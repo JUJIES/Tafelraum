@@ -87,10 +87,13 @@ try {
         api.updateScene({elements:api.getSceneElements().map(e=>e.id===top.id?{...e,angle,version:e.version+1,versionNonce:e.versionNonce+1}:e)});
       },angle);
       await room.waitForFunction(a=>{const m=[...document.querySelectorAll('[data-room-material-id]')].at(-1);return m && Math.abs(parseFloat(m.style.transform.slice(7))-a)<.0001;},angle);
-      const frame=await (await sheet.locator('iframe').elementHandle()).contentFrame();
-      const oldScroll=await frame.evaluate(()=>scrollY);
-      const sheetBox=await sheet.boundingBox();
-      await room.mouse.move(sheetBox.x+sheetBox.width/2,sheetBox.y+sheetBox.height/2);
+      // Wait until Hand actually exposes the loaded front worksheet to pointer input.
+      const iframe = sheet.locator('.live-interactive-material__surface:not([inert]):not([aria-busy="true"]) iframe');
+      const worksheet = iframe.contentFrame().locator('main');
+      await worksheet.waitFor();
+      await iframe.hover();
+      const frame = await (await iframe.elementHandle()).contentFrame();
+      const oldScroll = await frame.evaluate(() => scrollY);
       await room.mouse.wheel(0,180);
       const scrollY=await (await frame.waitForFunction(old=>scrollY>old && scrollY,oldScroll)).jsonValue();
       await choose('Stift');
