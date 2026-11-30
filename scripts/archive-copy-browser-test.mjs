@@ -42,21 +42,28 @@ try {
     ctx.fillRect(0, 0, 64, 64);
     return { id: "image-" + i, mimeType: "image/png", dataURL: canvas.toDataURL(), created: 1 };
   }));
-  const elements = files.map(({ id }, i) => ({
-    type: "image", id: "element-" + i, fileId: id, x: 360 + 150*i, y: 240,
-    width: 100, height: 100, angle: 0, opacity: 100, strokeColor: "transparent",
+  const geometry = {
+    x: 360, y: 240, width: 100, height: 100, angle: 0, opacity: 100, strokeColor: "transparent",
     backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
-    roughness: 0, seed: i+1, version: 1, versionNonce: i+1, isDeleted: false,
-    groupIds: [], boundElements: null, frameId: null, roundness: null, updated: 1,
-    link: null, locked: false, status: "saved", scale: [1, 1], crop: null,
+    roughness: 0, version: 1, isDeleted: false, groupIds: [], boundElements: null,
+    frameId: null, roundness: null, updated: 1, link: null, locked: false,
+  };
+  const elements = files.map(({ id }, i) => ({
+    ...geometry, type: "image", id: "element-" + i, fileId: id, x: 360 + 150*i,
+    seed: i+1, versionNonce: i+1, status: "saved", scale: [1, 1], crop: null,
   }));
+  // Remains visible in the source after its two image files have been removed.
+  const sourceMarker = {
+    ...geometry, type: "rectangle", id: "source-ready", x: 660,
+    backgroundColor: "#2448cc", seed: 3, versionNonce: 3,
+  };
   const source = apiUrl + "lesson-start/";
   const put = async (url, body, headers = {}) => {
     const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
     assert.equal(res.status, 200, await res.text());
   };
   await put(source + "assets", { files });
-  await put(source + "board", { schemaVersion: 1, elements, viewport: { scrollX: 0, scrollY: 0, zoom: { value: 1 } } }, { "If-None-Match": "*" });
+  await put(source + "board", { schemaVersion: 1, elements: [...elements, sourceMarker], viewport: { scrollX: 0, scrollY: 0, zoom: { value: 1 } } }, { "If-None-Match": "*" });
 
   async function openNavigation(page) {
     await page.goto(origin);
@@ -65,8 +72,8 @@ try {
     if (await open.isVisible()) await open.click();
     await page.locator(".lesson-link").filter({ hasText: "Erster Unterricht" }).first().waitFor();
   }
-  async function expectBothColors(page) {
-    await page.waitForFunction(() => {
+  async function expectCanvasColors(page, expected) {
+    await page.waitForFunction(expected => {
       const colors = new Set();
       for (const canvas of document.querySelectorAll(".excalidraw canvas")) {
         const ctx = canvas.getContext("2d");
@@ -75,16 +82,16 @@ try {
         for (let y = 0; y < canvas.height; y += 12) {
           for (let x = 0; x < canvas.width; x += 12) {
             const n = (canvas.width * y + x) * 4;
-            if (data[n] === 234 && data[n+1] === 24 && data[n+2] === 151) colors.add(1);
-            if (data[n] === 22 && data[n+1] === 197 && data[n+2] === 150) colors.add(2);
+            const rgb = (data[n] << 16) | (data[n+1] << 8) | data[n+2];
+            if (expected.includes(rgb)) colors.add(rgb);
           }
         }
       }
-      return colors.size === 2;
-    }, null, { polling: 250 });
+      return colors.size === expected.length;
+    }, expected, { polling: 250 });
   }
   await openNavigation(page);
-  await expectBothColors(page);
+  await expectCanvasColors(page, [0xea1897, 0x16c596]);
   await page.locator(".lesson-link").filter({ hasText: "Erster Unterricht" }).click({ button: "right" });
   const saved = page.waitForResponse(r => r.url() === origin + "api/archive" && r.request().method() === "PUT" &&
     r.request().postDataJSON().catalog.lessons.length === 2);
@@ -120,8 +127,11 @@ try {
   const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const reopened = await fresh.newPage();
   await openNavigation(reopened);
+  // Lesson switching flushes the active canvas and rejects a still-loading scene.
+  await reopened.locator(".lesson-link[aria-current=page]").filter({ hasText: /^Erster Unterricht$/ }).waitFor();
+  await expectCanvasColors(reopened, [0x2448cc]);
   await reopened.locator(".lesson-link").filter({ hasText: copy.title }).click();
-  await expectBothColors(reopened);
+  await expectCanvasColors(reopened, [0xea1897, 0x16c596]);
   // Startup can load the copy before the click. Verify the durable bytes independently.
   const stored = await fresh.request.post(apiUrl + copy.id + "/assets", {
     data: { fileIds: files.map(file => file.id) },
