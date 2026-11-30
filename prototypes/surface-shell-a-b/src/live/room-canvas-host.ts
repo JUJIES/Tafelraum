@@ -3,7 +3,8 @@ import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
 import {withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
-import {isMaterialAnnotationTarget} from '../canvas/material-annotation-targets.ts';
+import {editedTextNote} from "../canvas/text-box-transform.ts";
+import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
 import { timerIntersectsViewport, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
 import { isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -40,7 +41,7 @@ type RoomMessage = {type:'ready'; channel:string;width:number;height:number}|{ty
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
   | {type:'media-error';channel:string;generation:number;id:string;message:string}
   | {type:'shown'; channel:string; generation:number; revision:number} | RoomInkCommand | RoomHistoryCommand | RoomObjectCommand | RoomMaterialStateCommand | RoomTimerCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
-type RoomFrame = {type:'frame'; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+type RoomFrame = {type:'frame'; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 
 const canvasTarget:RoomTarget = {kind:'canvas'};
 const roomStartupTimeoutMs = 8_000;
@@ -478,6 +479,11 @@ export class RoomCanvasHost {
             const original=projected&&source.find(element=>element.id===projected.sourceId&&!element.isDeleted);
             if(!projected||!original||original.version!==version||projected.version!==version)
               throw new Error('Das Objekt wurde inzwischen verändert. Bitte erneut auswählen.');
+            if(command.action==='text'){
+              if(original.type!=='text'||original.containerId||original.locked||!projected.textContent)
+                throw new Error('Diese Textnotiz kann nicht bearbeitet werden.');
+              return [{original,updated:newElementWith(original,editedTextNote(original,command.text!))}];
+            }
             if(command.action==='erase'){
               if(!projected.erasable||!isErasableInk(original))throw new Error('Der Radierer entfernt nur Stift- und Markerstriche.');
               return [{original,updated:newElementWith(original,{isDeleted:true})}];
@@ -512,19 +518,17 @@ export class RoomCanvasHost {
         if(!source.some(element=>element.id===command.id)){
           const material=target.kind==='material'?source.find(element=>element.id===target.id&&!element.isDeleted):null;
           if(target.kind==='material'&&!material)throw new Error('Das Material ist nicht mehr auf der Fläche.');
-          const bounds=target.kind==='clip'?target.clip:material;
-          if(bounds&&command.points.some(([x,y])=>x<bounds.x-1||y<bounds.y-1
-            ||x>bounds.x+bounds.width+1||y>bounds.y+bounds.height+1))
+          const clip=target.kind==='clip'?target.clip:null;
+          if(command.points.some(([x,y])=>material ? !materialContainsPoint(material,{x,y},1)
+            : clip && (x<clip.x-1||y<clip.y-1||x>clip.x+clip.width+1||y>clip.y+clip.height+1)))
             throw new Error('Der Strich liegt außerhalb des gezeigten Bereichs.');
           const element=roomInkElement(command);
-          const requested=command.htmlScroll;
-          const scrollMaterial=requested&&source.find(candidate=>candidate.id===requested.materialId&&!candidate.isDeleted
-            &&candidate.customData?.materialKind==='interactive-html'
-            &&command.points[0][0]>=candidate.x&&command.points[0][0]<=candidate.x+candidate.width
-            &&command.points[0][1]>=candidate.y&&command.points[0][1]<=candidate.y+candidate.height);
-          const scrollOffsets=scrollMaterial?new Map([[scrollMaterial.id,requested!.offset]])
-            :material?.customData?.materialKind==='interactive-html'
-              ?new Map([[material.id,getInteractiveHtmlScroll(material.id)]]):undefined;
+          const scrollOffsets=new Map<string,{x:number;y:number}>();
+          if(material?.customData?.materialKind==='interactive-html')
+            scrollOffsets.set(material.id,getInteractiveHtmlScroll(material.id));
+          // Attachment resolves the actual owner against the canonical scene.
+          // Only that owner's entry can become the persisted scroll anchor.
+          if(command.htmlScroll)scrollOffsets.set(command.htmlScroll.materialId,command.htmlScroll.offset);
           const next=attachNewAnnotationsToCanvasTargets([...source,element],new Set([element.id]),scrollOffsets).elements;
           api.updateScene({elements:this.engineScene(next),captureUpdate:CaptureUpdateAction.NEVER});
           this.roomHistory.record(next.find(candidate=>candidate.id===element.id)!);
@@ -852,7 +856,7 @@ export class RoomCanvasHost {
       const timers=this.timerFrames();
       this.pendingPreview={revision,value:{scene,assets:projection.assets,materialBaseUrl:'/',renderVersion:revision,roomMedia:media,roomTimers:timers}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
-        objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
+        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));
       if(target.kind==='canvas')this.camera();
       for(const {roomLocalId} of projection.materials){

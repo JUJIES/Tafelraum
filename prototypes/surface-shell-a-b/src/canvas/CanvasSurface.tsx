@@ -22,6 +22,8 @@ import type { LaserToolState } from "../live/LaserTool";
 import { HostPointerOverlay } from "../live/HostPointerOverlay";
 import { ClipLayer, type ClipControls } from "../live/ClipLayer";
 import { isMaterialClip, readClipFrames, restoreAreaClip, type PresentationClip } from "./clip-frames";
+import { TextNoteEditor } from "./TextNoteEditor";
+import { editedTextNote } from "./text-box-transform";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -2331,6 +2333,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const [panCursorDragging, setPanCursorDragging] = useState(false);
   const [textFormattingContext, setTextFormattingContext] = useState<TextFormattingContext | null>(null);
   const [textFormattingExpanded, setTextFormattingExpanded] = useState(false);
+  const [noteError,setNoteError]=useState<string|null>(null);
+  const [noteDraft,setNoteDraft]=useState<ExcalidrawTextElement|null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [textEditorBounds, setTextEditorBounds] = useState<TextEditorBounds | null>(null);
   const [editingRichText, setEditingRichText] = useState(false);
@@ -5109,6 +5113,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
 
     const point = viewportCoordsToSceneCoords({ clientX: event.clientX, clientY: event.clientY }, appState);
     const elements = api.getSceneElements();
+    const hitNote=document.elementsFromPoint(event.clientX,event.clientY).find(node=>node.hasAttribute("data-canvas-text-note"));
+    const note=hitNote && elements.find(element=>element.id===hitNote.getAttribute("data-canvas-text-note"));
+    if(note?.type==="text" && !note.locked){
+      event.preventDefault();event.stopPropagation();setNoteError(null);setNoteDraft(note);return;
+    }
     const hitTarget = topmostElementAtPoint(elements, point, 8 / appState.zoom.value);
     const richSourceId = hitTarget ? richTextImageSourceId(hitTarget) : null;
     const target = richSourceId
@@ -6456,7 +6465,15 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     : null;
 
   return (
-    <><CanvasRecoveryDialog resolve={recoveryResolver}/><div
+    <>
+    <CanvasRecoveryDialog resolve={recoveryResolver}/>
+    {noteDraft && <TextNoteEditor initial={noteDraft.originalText??noteDraft.text} error={noteError} onClose={()=>setNoteDraft(null)} onSave={value=>{
+        if(!api)return;
+        const elements=api.getSceneElements(),current=elements.find(e=>e.id===noteDraft.id);
+        if(current?.type!=="text"||current.version!==noteDraft.version){setNoteError("Die Textnotiz wurde inzwischen geändert. Bitte Entwurf kopieren und Notiz erneut öffnen.");return;}
+        api.updateScene({elements:elements.map(e=>e===current?newElementWith(current,editedTextNote(current,value)):e),captureUpdate:CaptureUpdateAction.IMMEDIATELY});setNoteDraft(null);
+      }}/>}
+    <div
       className={`canvas-engine${projectedMediaMoveActive ? " is-material-moving" : ""}${textFormattingContext?.containerId ? " is-editing-bound-text" : ""}${editingRichText ? " is-editing-rich-text" : ""}${simpleMarkerSelection ? " is-simple-marker-selection" : ""}${activeTool === "hand" || spacePanReady ? " is-pan-cursor-ready" : ""}${panCursorDragging ? " is-pan-cursor-dragging" : ""}${projectedMediaZoomModifierActive ? " is-projected-media-zooming" : ""}`}
       ref={rootRef}
       onSelectCapture={() => {

@@ -1,10 +1,13 @@
+import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import {bindSentenceCheckFrame} from '../canvas/interactive-html-sentence-check';
 import {htmlPageProjection} from "../canvas/interactive-html-pages";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Lock } from "lucide-react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import type { JsonValue, JoinResponse, LiveInteractiveMaterial, LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
+import { createPortal } from "react-dom";
+import { RemoteMaterialInput, type RemoteMaterialEdit } from "./remote-material-input";
+import { LIMITS, type JsonValue, type JoinResponse, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
 import {
   getInteractiveHtmlCoverProjection,
@@ -23,7 +26,7 @@ function allowed(material:LiveInteractiveMaterial, participant?:JoinResponse) {
   return material.access.mode === 'all' || (material.access.mode === 'participants' && Boolean(participant && material.access.participantIds.includes(participant.participantId)));
 }
 
-function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=true,room=false,playbackOutput=false,onReady}:{material:RoomInteractiveMaterial;baseUrl:string;api:ExcalidrawImperativeAPI;participant?:JoinResponse;onAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;inputReady?:boolean;room?:boolean;playbackOutput?:boolean;onReady?(id:string):void}) {
+function MaterialFrame({material,baseUrl,api,participant,onEdit,onAction,inputReady=true,room=false,playbackOutput=false,onReady}:{material:RoomInteractiveMaterial;baseUrl:string;api:ExcalidrawImperativeAPI;participant?:JoinResponse;onEdit?:RemoteMaterialEdit;onAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;inputReady?:boolean;room?:boolean;playbackOutput?:boolean;onReady?(id:string):void}) {
   useUiLocale();
   const iframe = useRef<HTMLIFrameElement>(null); const [,render] = useState(0);
   const contentZoom=room?normalizeInteractiveHtmlContentZoom(material.roomContentZoom??1):1;
@@ -43,6 +46,11 @@ function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=tru
     if(surfaceRef.current)surfaceRef.current.inert=room&&!inputReady;
     if(room)iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-input-enabled',enabled:inputReady},'*');
   },[room,inputReady]);
+  const remote=useRef(new RemoteMaterialInput());
+  const [inputError,setInputError]=useState<"size"|"unavailable"|null>(null);
+  const oversized=useRef(false);
+  const remoteApply=useRef<number|null>(null);
+  const [receiptVersion,refreshReceipt]=useState(0);
   const synchronized = useRef(false);
   const lastRoomSubmission=useRef<string|null>(null);
   const roomSubmissions=useRef<string[]>([]);
@@ -50,16 +58,48 @@ function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=tru
   const applySequence=useRef(0);
   const pendingApplies=useRef(new Map<number,JsonValue>());
   const unlocked = room || allowed(material,participant);
+  const supportsEdits=Boolean(onEdit);
+  useLayoutEffect(()=>{
+    if(!supportsEdits) return;
+    return ()=>{
+      remote.current.discardQueued();remote.current=new RemoteMaterialInput();
+      synchronized.current=false;remoteApply.current=null;oversized.current=false;
+    };
+  },[supportsEdits,unlocked]);
   useEffect(() => api.onScrollChange(() => render(value => value + 1)),[api]);
   useEffect(() => {
     const receive = (event:MessageEvent) => {
       if (event.source !== iframe.current?.contentWindow || event.data?.type !== 'tafelraum:interactive-state') return;
       let text:string;
       try { text=JSON.stringify(event.data.state); } catch { return; }
+      if(typeof text!=="string")return;
+      const tooLarge=new TextEncoder().encode(text).byteLength>LIMITS.interactiveStateBytes;
+      const wasOversized=oversized.current;
+      oversized.current=tooLarge;
+      const displayAck=onEdit && event.data.origin==="apply" && remoteApply.current===event.data.applyId;
+      if(displayAck) remoteApply.current=null;
+      if(tooLarge){setInputError("size");return;}
+      if(wasOversized) refreshReceipt(value=>value+1);
+      if(wasOversized || !onEdit) setInputError(null);
       const authoritative=JSON.stringify(material.state);
       if (!synchronized.current) {
-        if (text === authoritative){synchronized.current=true;acknowledgedState.current=material.state;}
+        if (text === authoritative){synchronized.current=true;acknowledgedState.current=material.state;remote.current.displayed=material.state;}
         else sync();
+        return;
+      }
+      if(onEdit){
+        const input=remote.current;
+        if(event.data.origin==="apply"){
+          input.projected(event.data.state);
+          if(displayAck)refreshReceipt(value=>value+1);
+          return;
+        }
+        if(!unlocked || JSON.stringify(input.displayed)===text) return;
+        setInputError(null);
+        input.change(event.data.state);
+        void input.flush((state,base)=>onEdit(material,state,base)).then(
+          finished=>{if(finished && input===remote.current)refreshReceipt(value=>value+1);},
+          error=>{if(input===remote.current)setInputError(error?.message==="size"?"size":"unavailable");});
         return;
       }
       if(room&&event.data.origin==='apply'&&typeof event.data.applyId==='number'){
@@ -68,15 +108,20 @@ function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=tru
       }
       const baseline=room?acknowledgedState.current:material.state;
       if(text===JSON.stringify(baseline)){lastRoomSubmission.current=null;return;}
-      if(unlocked && (!room||inputReady)&& (!room||text!==lastRoomSubmission.current) && new TextEncoder().encode(text).byteLength <= 64*1024){
+      if(unlocked && (!room||inputReady)&& (!room||text!==lastRoomSubmission.current)){
         if(room){lastRoomSubmission.current=text;roomSubmissions.current.push(text);
           if(roomSubmissions.current.length>16)roomSubmissions.current.shift();}
         onAction?.(material,JSON.parse(text) as JsonValue,baseline);
       }
     };
     window.addEventListener('message',receive); return () => window.removeEventListener('message',receive);
-  },[material,unlocked,onAction,inputReady]);
+  },[material,unlocked,onAction,onEdit,inputReady]);
   const sync = () => {if(material.state!==null){
+    if(unlocked && oversized.current) return;
+    if(onEdit && synchronized.current){
+      if(remoteApply.current!==null || unlocked && !remote.current.canProject(material.stateRevision)) return;
+      if(JSON.stringify(remote.current.displayed)===JSON.stringify(material.state)) return;
+    }
     // Acknowledging this output's own paused position must not seek/reload its
     // native media again. A different host state still follows the normal apply.
     if(room&&synchronized.current){
@@ -90,14 +135,16 @@ function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=tru
       }
     }
     const applyId=++applySequence.current;
+    if(onEdit && synchronized.current) remoteApply.current=applyId;
     if(room)pendingApplies.current.set(applyId,material.state);
     iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state:material.state,applyId,
+      ...(onEdit&&unlocked&&synchronized.current?{displayBase:remote.current.displayed}:{}),
       ...(room&&synchronized.current?{preserveFocusedValue:true}:{})},'*');
   }};
   // Room frames are structured clones: camera movement gives an unchanged state
   // a new object identity. Reapplying it can pause/restart an HTML player.
   const stateContent=JSON.stringify(material.state);
-  useEffect(() => {if(!room)synchronized.current=false;sync();},[material.stateRevision,stateContent]);
+  useEffect(() => {if(!room&&!onEdit)synchronized.current=false;sync();},[material.stateRevision,stateContent,receiptVersion,unlocked,supportsEdits]);
   const state = api.getAppState(), zoom = state.zoom.value;
   const style = {left:(material.x+state.scrollX)*zoom,top:(material.y+state.scrollY)*zoom,width:material.width*zoom,height:material.height*zoom,
     "--room-html-titlebar-height": `${getInteractiveHtmlTitlebarProjection(material.height*zoom,zoom,material.roomContentOnly?0:interactiveHtmlTitlebarHeight).viewportHeight}px`,
@@ -123,6 +170,8 @@ function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=tru
         {room&&material.roomAppChannel?<Suspense fallback={null}><AppMirrorSurface channel={material.roomAppChannel} onReady={()=>onReady?.(material.instanceId)}/></Suspense>:<iframe ref={iframe} src={src} title={material.title} sandbox="allow-scripts"
           allow={room&&playbackOutput&&material.roomPlayback?'fullscreen *':undefined}
           allowFullScreen={Boolean(room&&playbackOutput&&material.roomPlayback)} referrerPolicy="no-referrer" onLoad={()=>{
+          synchronized.current=false;
+          remote.current.discardQueued();remote.current=new RemoteMaterialInput();remoteApply.current=null;oversized.current=false;setInputError(null);
           if(room){
             iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-input-enabled',enabled:inputReady},'*');
             iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-room-input'},'*');
@@ -135,16 +184,18 @@ function MaterialFrame({material,baseUrl,api,participant,onAction,inputReady=tru
       {material.annotations.map((annotation,index) => {
         const anchor=(annotation as LiveMaterialAnnotation & {roomScrollAnchor?:{x:number;y:number}}).roomScrollAnchor;
         const translation=room?getInteractiveHtmlAnnotationScrollTranslation(anchor,roomScroll,contentZoom,material.roomPageOrientation?surface.scale/zoom:undefined):{x:0,y:0};
-        return <g key={index} transform={`translate(${translation.x} ${translation.y})`}>{annotation.kind === 'stroke' ? <polyline fill={annotation.fillColor ?? 'none'} opacity={annotation.opacity}
-        points={annotation.points.map(point => point.join(',')).join(' ')} stroke={annotation.strokeColor} strokeLinecap="round" strokeLinejoin="round" strokeWidth={annotation.strokeWidth}/>
-        : <foreignObject x={annotation.x-annotation.width/2} y={annotation.y-annotation.height/2} width={annotation.width} height={annotation.height}
+        return <g key={index} transform={`translate(${translation.x} ${translation.y})`}>{annotation.kind === 'stroke' ? <RoomMaterialStroke annotation={annotation} />
+        : <foreignObject data-room-text-note={room?annotation.roomObjectId:undefined} style={room?{pointerEvents:"auto",touchAction:"manipulation"}:undefined} x={annotation.x-annotation.width/2} y={annotation.y-annotation.height/2} width={annotation.width} height={annotation.height}
           opacity={annotation.opacity} transform={`rotate(${annotation.angle*180/Math.PI} ${annotation.x} ${annotation.y})`}>
           <div className="live-interactive-material__annotation-text" style={{color:annotation.color,fontSize:annotation.fontSize,lineHeight:annotation.lineHeight,textAlign:annotation.textAlign}}>{annotation.text}</div>
         </foreignObject>}</g>})}</svg> : null}
+    {inputError && unlocked && createPortal(<div className="live-interactive-material__input-error" role="alert">{inputError==="size"
+      ?t("Eingabe zu groß. Bitte kürze den Text, damit das Arbeitsblatt übernommen wird.")
+      :t("Eingabe noch nicht bestätigt. Bitte ändere den Text, um es erneut zu versuchen.")}</div>,document.fullscreenElement??document.body)}
     {!room && !unlocked && <div className="live-interactive-material__lock" aria-label={t("Nur ansehen")}><span><Lock aria-hidden="true"/>{t("Nur ansehen")}</span></div>}
   </div>;
 }
 
-export function LiveInteractiveMaterialLayer({materials,baseUrl,api,participant,onAction,inputReady=true,room=false,playbackOutput=false,onReady}:{materials:RoomInteractiveMaterial[];baseUrl:string;api:ExcalidrawImperativeAPI;participant?:JoinResponse;onAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;inputReady?:boolean;room?:boolean;playbackOutput?:boolean;onReady?(id:string):void}) {
-  return <div className="live-interactive-material-layer">{materials.map(material => <MaterialFrame key={material.instanceId} material={material} baseUrl={baseUrl} api={api} participant={participant} onAction={onAction} inputReady={inputReady} room={room} playbackOutput={playbackOutput} onReady={onReady}/>)}</div>;
+export function LiveInteractiveMaterialLayer({materials,baseUrl,api,participant,onEdit,onAction,inputReady=true,room=false,playbackOutput=false,onReady}:{materials:RoomInteractiveMaterial[];baseUrl:string;api:ExcalidrawImperativeAPI;participant?:JoinResponse;onEdit?:RemoteMaterialEdit;onAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;inputReady?:boolean;room?:boolean;playbackOutput?:boolean;onReady?(id:string):void}) {
+  return <div className="live-interactive-material-layer">{materials.map(material => <MaterialFrame key={material.instanceId} material={material} baseUrl={baseUrl} api={api} participant={participant} onEdit={onEdit} onAction={onAction} inputReady={inputReady} room={room} playbackOutput={playbackOutput} onReady={onReady}/>)}</div>;
 }

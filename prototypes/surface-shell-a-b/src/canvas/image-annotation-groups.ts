@@ -52,7 +52,7 @@ function isMaterialCoverTarget(element: ExcalidrawElement) {
     || isEmbeddedAppElement(element);
 }
 
-function elementCenter(element: ExcalidrawElement) {
+export function elementCenter(element: ExcalidrawElement) {
   return {
     x: element.x + element.width / 2,
     y: element.y + element.height / 2,

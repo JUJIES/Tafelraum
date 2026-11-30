@@ -17,6 +17,12 @@ checkout-local archive. Neither command packages or installs a desktop app.
 
 From `prototypes/surface-shell-a-b/`, run `npm run typecheck`, `npm test` and `npm run build`. Run `node scripts/check-distribution.mjs public` from the repository root to verify the edition. The [UI style guide](docs/design/00_UI_UX_STYLEGUIDE.md) and [agent workflow](docs/AGENT_WORKFLOW.md) document the shared conventions. The [documentation index](docs/README.md) distinguishes current guides from the original engineering records.
 
+`npm test` discovers Node unit tests named `*.test.js`, `*.test.mjs`, `*.test.cjs` or
+`*.test.ts` at the app root, under `src/` and under the repository's `scripts/`.
+Both public CI jobs use this command. For a focused presentation run, use
+`npm run test:live`. The [browser checks](scripts/BROWSER_TESTS.md) cover user flows
+with synthetic lessons.
+
 By submitting a contribution, you confirm that you have the rights to offer it under the [project licence](LICENSE). You retain your copyright. Keep third-party attributions with their assets and list new dependencies in the [notices](THIRD_PARTY_NOTICES.md). Contact the maintainer at mail@jujies.app.
 
 ## Repository privacy maintenance (8 November 2026)

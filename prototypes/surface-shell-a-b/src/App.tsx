@@ -956,14 +956,16 @@ export function App() {
     saveLocalLessonCatalog(nextCatalog);
     window.localStorage.setItem(archiveDirtyStorageKey, dirtyRevision);
     setLocalLessonCatalog(nextCatalog);
-    void saveFileArchiveCatalog(nextCatalog)
+    return saveFileArchiveCatalog(nextCatalog)
       .then((savedCatalog) => {
         if (savedCatalog && window.localStorage.getItem(archiveDirtyStorageKey) === dirtyRevision) {
           window.localStorage.removeItem(archiveDirtyStorageKey);
         }
+        return Boolean(savedCatalog);
       })
       .catch((error: unknown) => {
         console.error(t("Unterrichtsarchiv konnte nicht gespeichert werden."), error);
+        return false;
       });
   };
 
@@ -1381,6 +1383,9 @@ export function App() {
       for (const copy of result.lessonCopies) {
         await copyCanvasLessonState(copy.sourceLessonId, copy.targetLessonId);
       }
+      if (localLessonCatalogRef.current !== localLessonCatalog) {
+        throw new Error(t("Unterrichtsorganisation wurde während des Kopierens geändert. Bitte erneut versuchen."));
+      }
     } catch (error) {
       await Promise.all(result.lessonCopies.flatMap((copy) => [
         clearCanvasSnapshot(copy.targetLessonId),
@@ -1394,7 +1399,7 @@ export function App() {
 
   const pasteArchiveItem = async (item: ArchiveClipboardItem, target: ArchivePasteTarget) => {
     const result = await copyArchiveItemWithState(item, target);
-    persistLessonCatalog(result.catalog);
+    if (!await persistLessonCatalog(result.catalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
     setActiveClassId(target.classId);
   };
 
@@ -1407,7 +1412,7 @@ export function App() {
       "after",
     );
     const nextCatalog = withCatalogOrder(result.catalog, placement.level, placement.parentId, orderedIds);
-    persistLessonCatalog(nextCatalog);
+    if (!await persistLessonCatalog(nextCatalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
     setActiveClassId(placement.target.classId);
   };
 

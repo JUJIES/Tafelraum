@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent,
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawLinearElement, ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
-import { attachNewAnnotationsToCanvasTargets } from "./image-annotation-groups";
+import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
 import { canStraightenMarker, markerGeometry, markerOpacity, markerRole, type MarkerUnionCache } from "./marker-stroke";
-import { createStrokeSampler, sampleStrokePoint, type StrokeSampler } from "./stroke-sampling";
+import { createStrokeSampler, sampleStrokePoint, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
 import { penDiameter, penEngineWidth, penGeometry, penRole } from "./pen-stroke";
-import type { StrokePoint } from "./stroke-sampling";
+import { inkExitFraction, materialContainsPoint, type InkBounds } from "./material-annotation-targets";
 
 export type ExternalInkCommit = {
   id: string;
@@ -18,11 +18,13 @@ export type ExternalInkCommit = {
 };
 
 type InkGesture = {
+  bounds?: InkBounds;
   kind: "pen" | "marker";
   color: string;
   geometryCache: MarkerUnionCache;
   element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement;
   pointerId: number;
+  pointerType: string;
   sampler: StrokeSampler;
   target: HTMLDivElement;
   width: number;
@@ -37,9 +39,10 @@ export function useInkInput(
   previewId: RefObject<string | null>,
   onLivePreviewChange?: (elementId: string | null) => void,
   interactiveHtmlScrollOffsets?: RefObject<ReadonlyMap<string, InteractiveHtmlScrollOffset>>,
-  onExternalCommit?: (stroke: ExternalInkCommit) => void,
-  onTransientElement?: (element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement) => void,
+  onExternalCommit?: (stroke: ExternalInkCommit, center: { x: number; y: number }) => void,
+  onTransientElement?: (element: ExcalidrawLinearElement | ExcalidrawFreeDrawElement | null) => void,
   resolveStartColor?: (event: ReactPointerEvent<HTMLDivElement>, color: string) => string,
+  bounds?: InkBounds,
 ) {
   const enabled = tool !== null;
   const gesture = useRef<InkGesture | null>(null);
@@ -96,9 +99,10 @@ export function useInkInput(
       onExternalCommit({
         id: current.element.id, kind: current.kind,
         color: current.color, width: current.width, points,
-      });
+      }, elementCenter(current.element));
       return;
     }
+    if (cancel) onTransientElement?.(null);
     const elements = !cancel ? attachNewAnnotationsToCanvasTargets(
       api.getSceneElements(),
       new Set([current.element.id]),
@@ -113,10 +117,19 @@ export function useInkInput(
     });
     if (!cancel) api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     onLivePreviewChange?.(null);
-  }, [api, clearTimers, interactiveHtmlScrollOffsets, onExternalCommit, onLivePreviewChange, previewId, render]);
+  }, [api, clearTimers, interactiveHtmlScrollOffsets, onExternalCommit, onLivePreviewChange, previewId, onTransientElement, render]);
 
   useEffect(() => {
     if (!api || !enabled) return;
+    const sampleEvent = (current: InkGesture, event: PointerEvent) => {
+      const point = viewportCoordsToSceneCoords(event, api.getAppState());
+      const from = current.sampler.tip;
+      const fraction = current.bounds ? inkExitFraction(current.bounds, from, point) : 1;
+      const changed = sampleStrokePoint(current.sampler, fraction === 1 ? [point.x, point.y] : [
+        from[0] + (point.x - from[0]) * fraction, from[1] + (point.y - from[1]) * fraction,
+      ]);
+      return {changed, exited: fraction < 1};
+    };
     const move = (event: PointerEvent) => {
       const current = gesture.current;
       if (!current || event.pointerId !== current.pointerId) return;
@@ -125,8 +138,9 @@ export function useInkInput(
       const samples = event.getCoalescedEvents?.() ?? [];
       let changed = false;
       for (const sample of samples.length ? samples : [event]) {
-        const point = viewportCoordsToSceneCoords(sample, api.getAppState());
-        changed = sampleStrokePoint(current.sampler, [point.x, point.y]) || changed;
+        const result = sampleEvent(current, sample);
+        if (result.exited) { finish(); return; }
+        changed = result.changed || changed;
       }
       if (!changed) return;
       current.straight = current.kind === "marker" && event.shiftKey;
@@ -144,8 +158,7 @@ export function useInkInput(
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.type === "pointerup" && gesture.current) {
-        const point = viewportCoordsToSceneCoords(event, api.getAppState());
-        sampleStrokePoint(gesture.current.sampler, [point.x, point.y]);
+        sampleEvent(gesture.current, event);
       }
       finish(event.type === "pointercancel");
     };
@@ -177,18 +190,21 @@ export function useInkInput(
   }, [api, enabled, tool, finish, onExternalCommit, render]);
 
   return useCallback((event: ReactPointerEvent<HTMLDivElement>, temporaryPan: boolean) => {
-    if (enabled && gesture.current && event.target instanceof HTMLCanvasElement) {
-      // A second contact must not start an unrelated native freedraw gesture.
+    if (!api || !enabled || temporaryPan || !(event.target instanceof HTMLCanvasElement)
+      || !event.target.classList.contains("interactive")) return false;
+    const canStart = event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (gesture.current) {
       event.preventDefault();
       event.stopPropagation();
-      return true;
+      if (!canStart || event.pointerType !== "pen" || gesture.current.pointerType !== "touch") return true;
+      // A palm may reach the screen before the nib. Withdraw only that live touch preview.
+      finish(true);
     }
-    if (!api || !enabled || temporaryPan || gesture.current || event.button !== 0
-      || !event.isPrimary || event.ctrlKey || event.metaKey || event.altKey
-      || !(event.target instanceof HTMLCanvasElement) || !event.target.classList.contains("interactive")) return false;
+    if (!canStart) return false;
     event.preventDefault();
     event.stopPropagation();
     const point = viewportCoordsToSceneCoords(event, api.getAppState());
+    if (bounds && !materialContainsPoint(bounds, point)) return true;
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
     const width = tool === "pen" ? penDiameter(strokeWidth) : strokeWidth * 4.25;
     const sampler = createStrokeSampler([point.x, point.y], api.getAppState().zoom.value, width, tool === "pen" ? 1 : 2.5);
@@ -207,7 +223,7 @@ export function useInkInput(
       roughness: 0, roundness: null, opacity: markerOpacity,
       startArrowhead: null, endArrowhead: null, customData: { role: markerRole, markerGeometryVersion: 4 },
     }])[0] as ExcalidrawLinearElement;
-    gesture.current = { kind: tool!, color: startColor, element, geometryCache: new Map(), pointerId: event.pointerId, sampler, target: event.currentTarget,
+    gesture.current = { bounds, kind: tool!, color: startColor, element, geometryCache: new Map(), pointerId: event.pointerId, pointerType: event.pointerType, sampler, target: event.currentTarget,
       width, straight: false };
     previewId.current = element.id;
     onLivePreviewChange?.(element.id);
@@ -216,5 +232,5 @@ export function useInkInput(
     api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();
     return true;
-  }, [api, color, enabled, tool, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor]);
+  }, [api, color, enabled, finish, tool, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds]);
 }

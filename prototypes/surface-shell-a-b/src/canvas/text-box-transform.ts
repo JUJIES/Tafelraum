@@ -43,3 +43,16 @@ export function textBoxTransformPatch(element:ExcalidrawTextElement,base:TextBox
   const {richText,...content}=result.content;
   return {...result.geometry,...content,customData:richText?{...element.customData,richText}:element.customData};
 }
+
+export function editedTextNote(element:ExcalidrawTextElement,value:string) {
+  const rich=readRichText(element.customData?.richText);
+  const document=rich && rebaseRichText(rich,value);
+  const note={text:value,originalText:value,customData:document?{...element.customData,richText:document}:element.customData};
+  if(document){
+    const layout=layoutRichText(document,element.width,!element.autoResize,element.lineHeight);
+    return {...note,height:layout.height,width:element.autoResize?Math.max(1,layout.width):element.width,
+      text:layout.lines.map(line=>line.chars.map(char=>char.value).join("")).join("\n")};
+  }
+  const measured=engine.restoreElements([{...element,...note}],null,{refreshDimensions:true,repairBindings:false})[0];
+  return measured?.type==='text'?{...note,width:measured.width,height:measured.height,text:measured.text}:note;
+}

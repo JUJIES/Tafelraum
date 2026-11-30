@@ -1,6 +1,23 @@
+/** Three-way JSON edit. Object fields are independent; arrays are atomic values.
+ * Self-contained because the sandbox receives this function as source. */
+export function mergeMaterialEdit(base, next, current) {
+  if (JSON.stringify(base) === JSON.stringify(next)) return current;
+  const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (![base, next, current].every(record)) return next;
+  const merged = new Map(Object.entries(current));
+  for (const key of new Set([...Object.keys(base), ...Object.keys(next)])) {
+    if (!Object.hasOwn(next, key)) merged.delete(key);
+    else if (Object.hasOwn(base, key)) {
+      if (JSON.stringify(base[key]) !== JSON.stringify(next[key]))
+        merged.set(key, mergeMaterialEdit(base[key], next[key], Object.hasOwn(current,key) ? current[key] : undefined));
+    } else merged.set(key, next[key]);
+  }
+  return Object.fromEntries(merged);
+}
+
 /** Injected into trusted, manifest-validated local HTML packages. The package
  * owns semantic state; the bridge only transports it across the sandbox. */
-export function installInteractiveHtmlStateBridge() {
+export function installInteractiveHtmlStateBridge(mergeEdit) {
   const fieldSelector = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
   let api = null;
   let apiKind = null;
@@ -49,7 +66,7 @@ export function installInteractiveHtmlStateBridge() {
           } else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
             fields[key] = { kind: "value", value: element.value };
           } else {
-            fields[key] = { kind: "text", value: element.textContent || "" };
+            fields[key] = { kind: "text", value: element.innerText ?? element.textContent ?? "" };
           }
         }
         return { version: 1, fields };
@@ -67,7 +84,7 @@ export function installInteractiveHtmlStateBridge() {
           } else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
             if (typeof entry.value === "string" && element.value !== entry.value) element.value = entry.value;
           } else if (typeof entry.value === "string") {
-            if (element.textContent !== entry.value) element.textContent = entry.value;
+            if (element.innerText !== entry.value) element.innerText = entry.value;
           }
         }
       },
@@ -365,7 +382,24 @@ export function installInteractiveHtmlStateBridge() {
     const selection=editable&&focused.selectionStart!==null
       ?{start:focused.selectionStart,end:focused.selectionEnd,direction:focused.selectionDirection}:null;
     applying = true;
-    try { api.applyState(message.state); } finally { applying = false; }
+    try {
+      let next = message.state;
+      if (Object.hasOwn(message, "editBase")) {
+        next = mergeEdit(message.editBase, next, api.getState());
+        if (new TextEncoder().encode(JSON.stringify(next)).byteLength > message.maxBytes) {
+          window.parent.postMessage({type:"tafelraum:interactive-edit-error", applyId:message.applyId, reason:"size"}, "*");
+          return;
+        }
+      } else if (Object.hasOwn(message, "displayBase")) {
+        // A keystroke can reach the frame after the parent scheduled this projection.
+        next = mergeEdit(message.displayBase, api.getState(), next);
+      }
+      api.applyState(next);
+    } catch (error) {
+      if (!Object.hasOwn(message, "editBase")) throw error;
+      window.parent.postMessage({type:"tafelraum:interactive-edit-error", applyId:message.applyId}, "*");
+      return;
+    } finally { applying = false; }
     if(message.preserveFocusedValue===true&&document.hasFocus()&&editable&&document.activeElement===focused&&previousValue!==null
       &&focused.value!==previousValue)focused.value=previousValue;
     if(editable&&document.activeElement===focused&&focused.value===previousValue&&selection)

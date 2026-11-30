@@ -1,3 +1,4 @@
+import {penRole} from "../canvas/pen-stroke.ts";
 import {transformedTextBox} from '../canvas/text-box-transform.ts';
 import type {Scene,PublicElement} from '../../../../shared/live-canvas/protocol.ts';
 import type {RoomInteractiveMaterial} from '../canvas/interactive-html-live.ts';
@@ -20,7 +21,7 @@ export function previewRoomAnnotation(scene:Scene,preview:RoomObjectPreview|null
     ...(text?{fontSize:text.content.fontSize,text:text.content.text}:source.fontSize?{fontSize:source.fontSize*Math.min(sx,sy)}:{})};
   const candidate={...moved,angle:moved.angle??0,opacity:moved.opacity??100,strokeColor:moved.strokeColor??'#000000',
     strokeWidth:moved.strokeWidth??1,version:moved.version??1,groupIds:[],
-    customData:object.markerRibbon?{role:'marker-ribbon'}:{}};
+    customData:object.markerRibbon?{role:'marker-ribbon'}:object.nativePen?{role:penRole}:{}};
   const materials=(scene.materials as RoomInteractiveMaterial[]|undefined)?.map(material=>{
     const id=material.roomLocalId??material.instanceId,current=scroll.get(id)??{x:0,y:0};
     const projected=projectInteractiveHtmlAnnotations({...material,id},[candidate],'',{},new Set(),current,object.id);
@@ -28,6 +29,7 @@ export function previewRoomAnnotation(scene:Scene,preview:RoomObjectPreview|null
       kind:'stroke' as const,x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
       opacity:annotation.opacity,strokeColor:annotation.strokeColor,strokeWidth:annotation.strokeWidth,
       points:annotation.points.map(point=>[point.x,point.y] as [number,number]),
+      ...(annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
       ...(annotation.fillColor?{fillColor:annotation.fillColor}:{}),roomObjectId:object.id,roomScrollAnchor:current,
     }:{kind:'text' as const,x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
       opacity:annotation.opacity,color:annotation.color,fontSize:annotation.fontSize,lineHeight:annotation.lineHeight,

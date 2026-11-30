@@ -11,6 +11,7 @@ import {
   readdir,
   realpath,
   rename,
+  rmdir,
   stat,
   unlink,
   writeFile,
@@ -21,7 +22,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { installInteractiveHtmlStateBridge } from "./interactive-html-state-bridge.mjs";
+import { installInteractiveHtmlStateBridge, mergeMaterialEdit } from "./interactive-html-state-bridge.mjs";
 import {playbackSharedScript,playbackSilentScript,playbackOutputScript} from './interactive-html-playback.mjs';
 import {
   interactiveMaterialFolderName,
@@ -97,7 +98,7 @@ async function streamMaterialFile(request, response, filePath) {
 }
 
 function safeSegment(value) {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9._-]+$/.test(value)) {
+  if (typeof value !== "string" || value === "." || value === ".." || !/^[a-zA-Z0-9._-]+$/.test(value)) {
     throw new Error("Ungültige Archiv-ID.");
   }
   return value;
@@ -790,7 +791,7 @@ function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackL
   const styleOffset = insertionPoint >= 0 ? insertionPoint : doctypeEnd;
   html = `${html.slice(0, styleOffset)}${interactiveMaterialScrollbarStyle}${html.slice(styleOffset)}`;
   const bridge = interactiveMaterialBridge
-    + `<script>(${installInteractiveHtmlStateBridge.toString()})()</script>`
+    + `<script>(${installInteractiveHtmlStateBridge.toString()})(${mergeMaterialEdit.toString()})</script>`
     + (playbackOutput || playbackLocal ? playbackOutputScript(playbackLocal) : '')
     + (sentenceCheck ? sentenceCheckBridgeScript() : '');
   const bodyEnd = html.toLowerCase().lastIndexOf("</body>");
@@ -1132,10 +1133,12 @@ async function readArchive(archiveRoot) {
   return document;
 }
 
-async function saveArchive(archiveRoot, incomingCatalog) {
+async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   const catalog = ensureLessonMaterialBases(mergeCatalog(current.catalog, incomingCatalog), current.catalog);
+  // Publish the catalog only after all referenced copy targets have their durable canvas data.
+  await adoptCatalogCanvases(catalog);
   if (isDeepStrictEqual(current.catalog, catalog)) {
     await materializeCatalog(archiveRoot, current);
     return current;
@@ -1321,24 +1324,24 @@ async function saveAssets(lessonDirectory, files) {
   const manifestPath = path.join(assetsRoot, "manifest.json");
   const manifest = (await exists(manifestPath)) ? await readJson(manifestPath) : { schemaVersion: 1, assets: [] };
   const assetsById = new Map(manifest.assets.map((asset) => [asset.fileId, asset]));
+  const conflicts = new Set();
   await mkdir(assetsRoot, { recursive: true });
 
   for (const file of files) {
     const fileId = safeSegment(file.id);
     const { mimeType, bytes } = assetPayloadToBuffer(file);
     const fileName = `${fileId}${extensionForMimeType(mimeType)}`;
-    const filePath = path.join(assetsRoot, fileName);
-    if (await exists(filePath)) {
-      const currentBytes = await readFile(filePath);
-      if (!currentBytes.equals(bytes)) {
-        const conflictRoot = path.join(lessonDirectory, ".history", "asset-conflicts");
-        await mkdir(conflictRoot, { recursive: true });
-        await writeFile(path.join(conflictRoot, `${fileId}-${timestamp()}${extensionForMimeType(mimeType)}`), bytes, { flag: "wx" });
-        throw new Error(`Materialkonflikt für ${fileId}; beide Fassungen wurden erhalten.`);
-      }
-    } else {
-      await writeFile(filePath, bytes, { flag: "wx" });
+    const existing = assetsById.get(fileId);
+    const filePath = path.join(assetsRoot, existing?.fileName ?? fileName);
+    const present = await exists(filePath);
+    if ((existing && existing.mimeType !== mimeType) || (present && !(await readFile(filePath)).equals(bytes))) {
+      const conflictRoot = path.join(lessonDirectory, ".history", "asset-conflicts");
+      await mkdir(conflictRoot, { recursive: true });
+      await writeFile(path.join(conflictRoot, `${fileId}-${randomUUID()}${extensionForMimeType(mimeType)}`), bytes, { flag: "wx" });
+      conflicts.add(fileId);
+      continue;
     }
+    if (!present) await writeFile(filePath, bytes, { flag: "wx" });
     const { dataURL: _dataURL, id: _id, ...metadata } = file;
     assetsById.set(fileId, {
       ...metadata,
@@ -1355,6 +1358,12 @@ async function saveAssets(lessonDirectory, files) {
     historyRoot: path.join(lessonDirectory, ".history", "assets"),
     historyPrefix: "manifest",
   });
+  if (conflicts.size) {
+    // All other entries in this request have now been committed.
+    const error = new ArchiveHttpError(409, "asset_content_conflict", `Materialkonflikt für ${[...conflicts].join(", ")}. Beide Fassungen wurden erhalten.`);
+    error.fileIds = [...conflicts];
+    throw error;
+  }
 }
 
 async function loadAssets(lessonDirectory, fileIds) {
@@ -1376,6 +1385,108 @@ async function loadAssets(lessonDirectory, fileIds) {
   return result;
 }
 
+// Copy missing entries from a split legacy copy. Keep the current manifest authoritative
+// and retain the complete older directory in history once the merged manifest is durable.
+async function mergeStagedAssets(source, target, history) {
+  const previous = await readJson(path.join(source, "manifest.json"));
+  const manifestPath = path.join(target, "manifest.json");
+  const current = await exists(manifestPath) ? await readJson(manifestPath) : { schemaVersion: 1, assets: [] };
+  const known = new Set(current.assets.map(asset => asset.fileId));
+  for (const asset of previous.assets) {
+    if (known.has(asset.fileId)) continue;
+    const name = safeSegment(asset.fileName);
+    const from = path.join(source, name);
+    const to = path.join(target, name);
+    try {
+      await copyFile(from, to, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      // A retry can find bytes copied before the manifest commit.
+      if (!(await readFile(from)).equals(await readFile(to))) continue;
+    }
+    current.assets.push(asset);
+    known.add(asset.fileId);
+  }
+  await writeAtomicJson(manifestPath, current, { historyRoot: path.join(history, "assets"), historyPrefix: "manifest" });
+}
+
+// Before the catalog knows a new lesson, its confirmed canvas writes live under _unassigned.
+async function adoptLessonCanvas(root, staged) {
+  if (root === staged || !(await exists(staged))) return;
+  for (const resource of ["board", "assets"]) {
+    const source = path.join(staged, resource);
+    if (!(await exists(source))) continue;
+    const target = path.join(root, resource);
+    const history = path.join(root, ".history");
+    const assetsWereReset = resource === "assets" && await exists(path.join(history, "assets-reset"));
+    await mkdir(root, { recursive: true });
+    if (!(await exists(target)) && !assetsWereReset) {
+      await rename(source, target);
+      continue;
+    }
+    // A previous copy may already have been edited or explicitly reset at its final location.
+    if (resource === "assets" && !assetsWereReset && await exists(path.join(source, "manifest.json"))) {
+      await mergeStagedAssets(source, target, history);
+    }
+    await mkdir(history, { recursive: true });
+    await rename(source, path.join(history, `pre-catalog-${resource}-${randomUUID()}`));
+  }
+  // Failed copy attempts may also have an independent history to retain here.
+  try { await rmdir(staged); } catch (error) {
+    if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+  }
+}
+
+async function handleCanvasAssets(root, method, body, response) {
+  if (method === "POST") return jsonResponse(response, 200, { files: await loadAssets(root, body.fileIds ?? []) });
+  if (method === "PUT") {
+    await saveAssets(root, body.files ?? []);
+    return jsonResponse(response, 200, { saved: true });
+  }
+  if (method === "DELETE") {
+    const assets = path.join(root, "assets");
+    const archived = await exists(assets);
+    if (archived) {
+      const history = path.join(root, ".history", "assets-reset");
+      await mkdir(history, { recursive: true });
+      await rename(assets, path.join(history, `assets-${randomUUID()}`));
+    }
+    return jsonResponse(response, 200, { archived });
+  }
+  return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
+}
+
+async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response) {
+  const method = request.method;
+  const boardPath = path.join(root, "board", "scene.json");
+  if (method === "GET") {
+    if (!(await exists(boardPath))) return jsonResponse(response, 404, { error: "Kein archivierter Canvasstand." });
+    const board = await readBoard(boardPath);
+    response.setHeader("ETag", board.revision);
+    return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
+  }
+  if (method === "PUT") {
+    if (await exists(boardPath)) requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
+    else requireNewBoardRevision(request);
+    const snapshot = pruneRemovedMaterials(body, await readMaterialRemovals(archiveRoot), lessonId);
+    await writeAtomicJson(boardPath, snapshot, {
+      historyRoot: path.join(root, ".history", "board"),
+      historyPrefix: "scene",
+      minimumHistoryIntervalMs: request.headers["x-tafelraum-recovery"] === "1" ? 0 : boardHistoryIntervalMs,
+    });
+    const { revision } = await readBoard(boardPath);
+    response.setHeader("ETag", revision);
+    return jsonResponse(response, 200, { saved: true, revision });
+  }
+  if (method === "DELETE") {
+    if (!(await exists(boardPath))) return jsonResponse(response, 200, { archived: false });
+    requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
+    const archived = await archiveCurrentPath(boardPath, path.join(root, ".history", "board"), "scene-reset");
+    return jsonResponse(response, 200, { archived });
+  }
+  return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
+}
+
 export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway} = {}) {
   const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
@@ -1388,17 +1499,33 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
     materialWriteQueue = result.then(() => undefined, () => undefined);
     return result;
   }
-  const boardWriteQueues = new Map();
+  const lessonCanvasQueues = new Map();
 
-  function queueBoardWrite(boardPath, write) {
-    const previous = boardWriteQueues.get(boardPath) ?? Promise.resolve();
-    const result = previous.then(write, write);
+  function queueLessonCanvas(lessonId, operation) {
+    const previous = lessonCanvasQueues.get(lessonId) ?? Promise.resolve();
+    const result = previous.then(operation);
     const settled = result.then(() => undefined, () => undefined);
-    boardWriteQueues.set(boardPath, settled);
+    lessonCanvasQueues.set(lessonId, settled);
     void settled.finally(() => {
-      if (boardWriteQueues.get(boardPath) === settled) boardWriteQueues.delete(boardPath);
+      if (lessonCanvasQueues.get(lessonId) === settled) lessonCanvasQueues.delete(lessonId);
     });
     return result;
+  }
+
+  async function resolveCanvasRoot(catalog, lessonId) {
+    const root = lessonRoot(archiveRoot, catalog, lessonId);
+    const staged = path.join(archiveRoot, "_unassigned", "stunden", safeSegment(lessonId));
+    await adoptLessonCanvas(root, staged);
+    return root;
+  }
+
+  async function adoptCatalogCanvases(catalog) {
+    const staging = path.join(archiveRoot, "_unassigned", "stunden");
+    if (!(await exists(staging))) return;
+    const staged = new Set(await readdir(staging));
+    for (const { id } of catalog.lessons) {
+      if (staged.has(id)) await queueLessonCanvas(id, () => resolveCanvasRoot(catalog, id));
+    }
   }
 
   return async function archiveMiddleware(request, response, next) {
@@ -1432,7 +1559,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body.catalog);
+        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases);
         const result = catalogWriteQueue.then(save, save);
         catalogWriteQueue = result.then(() => undefined, () => undefined);
         jsonResponse(response, 200, await result);
@@ -1597,7 +1724,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           for (const lesson of archive.catalog.lessons) {
             const root = lessonRoot(archiveRoot, archive.catalog, lesson.id);
             const boardPath = path.join(root, "board", "scene.json");
-            await queueBoardWrite(boardPath, async () => {
+            await queueLessonCanvas(lesson.id, async () => {
               if (!(await exists(boardPath))) return;
               const board = await readBoard(boardPath);
               const next = pruneRemovedMaterials(board.snapshot, removals, lesson.id);
@@ -1808,88 +1935,25 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
         return;
       }
 
-      const canvasMatch = /^\/api\/archive\/lessons\/([^/]+)\/board$/.exec(requestUrl.pathname);
+      const canvasMatch = /^\/api\/archive\/lessons\/([^/]+)\/(board|assets)$/.exec(requestUrl.pathname);
       if (canvasMatch) {
         const lessonId = decodeURIComponent(canvasMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const root = lessonRoot(archiveRoot, archive.catalog, lessonId);
-        const boardPath = path.join(root, "board", "scene.json");
-        if (request.method === "GET") {
-          if (!(await exists(boardPath))) {
-            jsonResponse(response, 404, { error: "Kein archivierter Canvasstand." });
-            return;
-          }
-          const board = await readBoard(boardPath);
-          response.setHeader("ETag", board.revision);
-          jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
-          return;
-        }
-        if (request.method === "PUT") {
-          const incomingSnapshot = await readRequestJson(request);
-          const result = await queueBoardWrite(boardPath, async () => {
-            if (await exists(boardPath)) {
-              requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
-            } else {
-              requireNewBoardRevision(request);
-            }
-            const snapshot = pruneRemovedMaterials(incomingSnapshot, await readMaterialRemovals(archiveRoot), lessonId);
-            await writeAtomicJson(boardPath, snapshot, {
-              historyRoot: path.join(root, ".history", "board"),
-              historyPrefix: "scene",
-              minimumHistoryIntervalMs: request.headers["x-tafelraum-recovery"] === "1" ? 0 : boardHistoryIntervalMs,
-            });
-            return readBoard(boardPath);
-          });
-          response.setHeader("ETag", result.revision);
-          jsonResponse(response, 200, { saved: true, revision: result.revision });
-          return;
-        }
-        if (request.method === "DELETE") {
-          const archived = await queueBoardWrite(boardPath, async () => {
-            if (!(await exists(boardPath))) return false;
-            requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
-            return archiveCurrentPath(boardPath, path.join(root, ".history", "board"), "scene-reset");
-          });
-          jsonResponse(response, 200, { archived });
-          return;
-        }
-      }
-
-      const assetMatch = /^\/api\/archive\/lessons\/([^/]+)\/assets$/.exec(requestUrl.pathname);
-      if (assetMatch) {
-        const lessonId = decodeURIComponent(assetMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const root = lessonRoot(archiveRoot, archive.catalog, lessonId);
-        if (request.method === "POST") {
-          const body = await readRequestJson(request);
-          jsonResponse(response, 200, { files: await loadAssets(root, body.fileIds ?? []) });
-          return;
-        }
-        if (request.method === "PUT") {
-          const body = await readRequestJson(request);
-          await saveAssets(root, body.files ?? []);
-          jsonResponse(response, 200, { saved: true });
-          return;
-        }
-        if (request.method === "DELETE") {
-          const assetsRoot = path.join(root, "assets");
-          if (!(await exists(assetsRoot))) {
-            jsonResponse(response, 200, { archived: false });
-            return;
-          }
-          const historyRoot = path.join(root, ".history", "assets-reset");
-          await mkdir(historyRoot, { recursive: true });
-          await rename(assetsRoot, path.join(historyRoot, `assets-${timestamp()}`));
-          jsonResponse(response, 200, { archived: true });
-          return;
-        }
+        const resource = canvasMatch[2];
+        const method = request.method;
+        const body = method === "PUT" || method === "POST" ? await readRequestJson(request) : null;
+        return await queueLessonCanvas(lessonId, async () => {
+          const archive = await readArchive(archiveRoot);
+          const root = await resolveCanvasRoot(archive.catalog, lessonId);
+          if (resource === "assets") return handleCanvasAssets(root, method, body, response);
+          return handleCanvasBoard(archiveRoot, lessonId, root, request, body, response);
+        });
       }
 
       jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
     } catch (error) {
       jsonResponse(response, error instanceof ArchiveHttpError ? error.status : 500, {
         error: error instanceof Error ? error.message : "Archivfehler",
-        ...(error instanceof ArchiveHttpError ? { code: error.code } : {}),
+        ...(error instanceof ArchiveHttpError ? { code: error.code, fileIds: error.fileIds } : {}),
       });
     }
   };

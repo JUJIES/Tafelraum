@@ -8,8 +8,7 @@ import {htmlPageProjection, type HtmlPageOrientation} from "./interactive-html-p
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ExternalLink, LoaderCircle, TriangleAlert } from "lucide-react";
 import { registerInteractiveHtmlFrame, interactiveHtmlFrameLoaded, subscribeHtmlPlaybackMode, teacherHtmlPlaybackUrl,htmlPlaybackRestoring } from "./interactive-html-live";
-import { getFreeDrawSvgPath } from "@excalidraw/excalidraw";
-import type { ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
+import { NativePenPath } from "./NativePenPath";
 import {
   getInteractiveHtmlCoverProjection,
   getInteractiveHtmlContentProjection,
@@ -375,15 +374,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
               return (
                 <g key={annotation.id} transform={`translate(${scrollTranslation.x} ${scrollTranslation.y})`}>
                   <g key="stroke-content">
-                    {annotation.nativeInk ? <path
-                      // The public 0.18.1 helper only reads the five fields in
-                      // nativeInk. Reuse its actual outline rather than drawing
-                      // a thinner, differently smoothed HTML polyline.
-                      d={getFreeDrawSvgPath(annotation.nativeInk as ExcalidrawFreeDrawElement)}
-                      transform={`translate(${annotation.x} ${annotation.y}) rotate(${annotation.angle * 180 / Math.PI}) translate(${-annotation.width / 2} ${-annotation.height / 2})`}
-                      fill={annotation.strokeColor}
-                      opacity={annotation.opacity}
-                    /> : <polyline
+                    {annotation.nativeInk ? <NativePenPath {...annotation} ink={annotation.nativeInk} /> : <polyline
                       fill={annotation.fillColor ?? "none"}
                       opacity={annotation.opacity}
                       points={points}
@@ -429,7 +420,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
                     </div>
                   </foreignObject>
                   {/* WebKit does not reliably hit a foreignObject with passive HTML children. */}
-                  <rect className="interactive-html-canvas-frame__annotation-text-hit"
+                  <rect data-canvas-text-note={annotation.id} className="interactive-html-canvas-frame__annotation-text-hit"
                     width={annotation.width} height={annotation.height} fill="transparent"
                     onPointerDown={(event) => onAnnotationPointerDown(event, annotation.id)}/>
                 </g>

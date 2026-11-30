@@ -1,4 +1,9 @@
 {
+  "0.1.97": [
+    "Duplizierte Stunden behalten ihre Canvasbilder auch im frischen Browser.",
+    "Room Canvas verbessert Stifteingabe, Arbeitsblattannotation und Textbearbeitung per Doppeltipp.",
+    "Die Desktop-App lässt sich nach einem fehlgeschlagenen Start schließen. Reguläres Beenden auf macOS wartet auf den Speicherabschluss."
+  ],
   "0.1.96": [
     "HTML worksheet clips follow the text in the teacher view while Room Canvas keeps showing the selected passage. Clip frames can still be moved and resized.",
     "PDF clips stay attached to their page when it moves on the canvas, including pages from multi-page PDFs.",

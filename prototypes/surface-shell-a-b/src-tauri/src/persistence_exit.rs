@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 pub struct PersistenceExit {
     pub approved: AtomicBool,
     pub busy: AtomicBool,
+    teacher_opened: AtomicBool,
     sequence: AtomicU64,
     pending: Mutex<Option<(u64, mpsc::Sender<Result<(), String>>)>>,
 }
@@ -16,6 +17,20 @@ pub fn confirm_desktop_persistence(window: WebviewWindow, id: u64, saved: bool, 
 }
 
 impl PersistenceExit {
+  pub fn new(teacher_opened: bool) -> Self {
+    Self { teacher_opened: AtomicBool::new(teacher_opened), ..Self::default() }
+  }
+
+  #[cfg(any(not(debug_assertions), test))]
+  pub fn teacher_opened(&self) {
+    // Stay armed across reloads and service restarts once the teacher could edit.
+    self.teacher_opened.store(true, Ordering::SeqCst);
+  }
+
+  pub fn needs_saved_exit(&self) -> bool {
+    self.teacher_opened.load(Ordering::SeqCst) && !self.approved.load(Ordering::SeqCst)
+  }
+
   fn confirm(&self, id: u64, saved: bool, error: Option<String>) -> Result<(), String> {
     let mut pending = self.pending.lock().map_err(|_| "Speicherabschluss nicht verfügbar.")?;
     if pending.as_ref().map(|entry| entry.0) != Some(id) { return Err("Speicherauftrag abgelaufen.".into()); }
@@ -60,6 +75,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn closing_the_startup_shell_does_not_wait_for_a_teacher_acknowledgement() {
+        let state = PersistenceExit::new(false);
+        assert!(!state.needs_saved_exit());
+        state.teacher_opened();
+        assert!(state.needs_saved_exit());
+        state.approved.store(true, Ordering::SeqCst);
+        assert!(!state.needs_saved_exit());
+    }
+
+    #[test]
+    fn direct_dev_navigation_starts_with_save_protection() {
+        assert!(PersistenceExit::new(true).needs_saved_exit());
+    }
+
+    #[test]
     fn stale_and_duplicate_acknowledgements_cannot_approve_another_exit() {
         let state = PersistenceExit::default();
         let (sender, receiver) = mpsc::channel();
@@ -73,12 +103,12 @@ mod tests {
 
     #[test]
     fn failed_commit_releases_the_request_without_approving_exit() {
-        let state = PersistenceExit::default();
+        let state = PersistenceExit::new(true);
         let (sender, receiver) = mpsc::channel();
         *state.pending.lock().unwrap() = Some((7, sender));
         state.confirm(7, false, Some("Disk full".into())).unwrap();
         assert_eq!(receiver.recv().unwrap(), Err("Disk full".into()));
-        assert!(!state.approved.load(Ordering::SeqCst));
+        assert!(state.needs_saved_exit());
         assert!(state.pending.lock().unwrap().is_none());
     }
 }

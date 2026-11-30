@@ -19,7 +19,9 @@ export function isMaterialAnnotationTarget(element: MaterialAnnotationTarget) {
       || element.customData?.surfaceKind === "embedded-app");
 }
 
-export function materialContainsPoint(element: MaterialAnnotationTarget, point: { x: number; y: number }) {
+export type InkBounds = Pick<MaterialAnnotationTarget, "x" | "y" | "width" | "height" | "angle">;
+
+function localPoint(element: InkBounds, point: { x: number; y: number }) {
   const centerX = element.x + element.width / 2;
   const centerY = element.y + element.height / 2;
   const deltaX = point.x - centerX;
@@ -29,8 +31,29 @@ export function materialContainsPoint(element: MaterialAnnotationTarget, point: 
   const localX = deltaX * cos + deltaY * sin;
   const localY = -deltaX * sin + deltaY * cos;
 
-  return Math.abs(localX) <= Math.abs(element.width) / 2
-    && Math.abs(localY) <= Math.abs(element.height) / 2;
+  return [localX, localY] as const;
+}
+
+export function materialContainsPoint(element: InkBounds, point: { x: number; y: number }, margin = 0) {
+  const [localX,localY] = localPoint(element, point);
+  return Math.abs(localX) <= Math.abs(element.width) / 2 + margin
+    && Math.abs(localY) <= Math.abs(element.height) / 2 + margin;
+}
+
+/** Fraction of the segment inside the target, starting at the previous in-bounds tip. */
+export function inkExitFraction(bounds: InkBounds, from: readonly [number, number], to: {x:number;y:number}) {
+  const end = localPoint(bounds, to);
+  const half = [Math.abs(bounds.width)/2, Math.abs(bounds.height)/2];
+  if (end.every((coordinate, axis) => Math.abs(coordinate) <= half[axis])) return 1;
+  const start = localPoint(bounds, {x:from[0], y:from[1]});
+  let fraction = 1;
+  for (const [axis, coordinate] of end.entries()) {
+    if (Math.abs(coordinate) > half[axis]) {
+      const edge = Math.sign(coordinate) * half[axis];
+      fraction = Math.min(fraction, (edge - start[axis]) / (coordinate - start[axis]));
+    }
+  }
+  return Math.max(0, fraction);
 }
 
 export function findTopmostMaterialAnnotationTargetAtPoint(

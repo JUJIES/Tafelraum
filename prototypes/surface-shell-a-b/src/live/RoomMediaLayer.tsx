@@ -1,3 +1,4 @@
+import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import type {RoomVideoStatus} from './room-video-status';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -128,9 +129,7 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
     </div>
     {!docked&&media.annotations.length>0&&<svg className="room-media__annotations" viewBox={`0 0 ${media.width} ${media.height}`} preserveAspectRatio="none">
       {media.annotations.map((annotation,index)=>annotation.kind==='stroke'
-        ?<polyline key={index} fill={annotation.fillColor??'none'} opacity={annotation.opacity}
-          points={annotation.points.map(point=>point.join(',')).join(' ')} stroke={annotation.strokeColor}
-          strokeLinecap="round" strokeLinejoin="round" strokeWidth={annotation.strokeWidth}/>
+        ? <RoomMaterialStroke key={index} annotation={annotation} />
         :<foreignObject key={index} x={annotation.x-annotation.width/2} y={annotation.y-annotation.height/2}
           width={annotation.width} height={annotation.height} opacity={annotation.opacity}
           transform={`rotate(${annotation.angle*180/Math.PI} ${annotation.x} ${annotation.y})`}>

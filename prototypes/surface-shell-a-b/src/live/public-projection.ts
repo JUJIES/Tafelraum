@@ -1,3 +1,4 @@
+import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
 import {readHtmlPageOrientation} from "../canvas/interactive-html-pages";
 import { isTimerWidget, timerConfig, timerRemainingMs, type TimerState, type TimerWidget } from "../widgets/timer.ts";
@@ -65,6 +66,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
   project(api: ExcalidrawImperativeAPI, materialId?: string): Promise<PublicProjection>;
   projectInk(element:ExcalidrawElement):PublicElement;
   sampleTimers?(elements:PublicElement[]):PublicElement[];
+  applyMaterialEdit(instanceId:string,base:JsonValue,state:JsonValue):Promise<number>;
   applyMaterialState(instanceId:string,state:JsonValue):boolean;
   stop(): void;
 } {
@@ -86,6 +88,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       return state?{...element,timer:{durationSeconds:state.durationSeconds,remainingMs:timerRemainingMs(state),status:state.status,revision:state.revision}}:element;
     }),
     projectInk: (element) => sanitizeElement(sanitizePublicElements([element],publicId)[0]),
+    applyMaterialEdit: html.applyEdit,
     applyMaterialState: (instanceId,state) => html.apply(instanceId,state),
     async project(api, materialId) {
       // Capture one immutable native snapshot before the first await. Camera changes
@@ -343,6 +346,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
             ...(owner&&native.customData?.interactiveHtmlScrollAnchor?{scrollAnchor:native.customData.interactiveHtmlScrollAnchor as {x:number;y:number}}:{})};
           object.renderElement=sanitizeElement(sanitizePublicElements([native],publicId)[0]);
           object.markerRibbon=native.customData?.role==='marker-ribbon';
+          object.nativePen=native.customData?.role===penRole;
           if('points' in native)object.path=object.renderElement.points;
           object.strokeWidth=native.strokeWidth;
           if(native.type==='text'){

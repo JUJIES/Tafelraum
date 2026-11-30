@@ -1,6 +1,6 @@
 import type {RoomVideoCommand} from './room-video-status.ts';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
-import type { LiveMaterialAnnotation } from '../../../../shared/live-canvas/protocol';
+import type { RoomMaterialAnnotation } from '../canvas/interactive-html-live.ts';
 import { lessonMaterialFileUrl } from '../lesson-materials.ts';
 import { imageAnnotationGroupId } from '../canvas/image-annotation-selection.ts';
 import { imageCoverBelongsTo, sceneCoverToImageRect, constrainImageCoverRect, type ImageCoverRect } from '../canvas/image-cover.ts';
@@ -12,7 +12,7 @@ export type RoomMedia = RoomMediaPlayback & {
   attempt?: number;outsideTarget?:boolean;suspended?:boolean;command?:{sequence:number;action:RoomVideoCommand};
   x: number; y: number; width: number; height: number; angle: number;
   sourceUrl?: string; videoId?: string;
-  cover?: ImageCoverRect; annotations: LiveMaterialAnnotation[];
+  cover?: ImageCoverRect; annotations: RoomMaterialAnnotation[];
 };
 
 /** Audio stays audible at the teacher device and never controls the Room target. */
@@ -43,10 +43,11 @@ export function roomMediaFromElement(
   const coverElement = elements.find(candidate => !candidate.isDeleted && candidate.type === 'rectangle' && imageCoverBelongsTo(candidate, element.id));
   const cover = coverElement ? constrainImageCoverRect(sceneCoverToImageRect(element, coverElement)) : undefined;
   const projected = projectInteractiveHtmlAnnotations(element, elements, imageAnnotationGroupId(element.id), {});
-  const annotations: LiveMaterialAnnotation[] = projected.annotations.map(annotation => annotation.kind === 'stroke' ? {
+  const annotations: RoomMaterialAnnotation[] = projected.annotations.map(annotation => annotation.kind === 'stroke' ? {
     kind: 'stroke', x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height,
     angle: annotation.angle, opacity: annotation.opacity, strokeColor: annotation.strokeColor,
     strokeWidth: annotation.strokeWidth, points: annotation.points.map(point => [point.x, point.y]),
+    ...(annotation.nativeInk ? { nativeInk: annotation.nativeInk } : {}),
     ...(annotation.fillColor ? { fillColor: annotation.fillColor } : {}),
   } : {
     kind: 'text', x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height,

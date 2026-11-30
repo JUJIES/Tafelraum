@@ -474,11 +474,16 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     });
     #[cfg(not(windows))]
     let about = None;
+    // The predefined macOS Quit calls terminate: directly, bypassing Tauri's exit request.
+    let quit = MenuItemBuilder::with_id("quit-app", "Tafelraum beenden");
+    #[cfg(target_os = "macos")]
+    let quit = quit.accelerator("Cmd+Q");
+    let quit = quit.build(app)?;
     let mut app_menu = SubmenuBuilder::new(app, "Tafelraum").about_with_text("Über Tafelraum", about).separator();
     if official_updates_enabled(app.handle()) { app_menu = app_menu.item(&check_updates); }
     let app_menu = app_menu.text("open-data", "Lokalen Datenordner öffnen")
         .separator()
-        .quit_with_text("Tafelraum beenden")
+        .item(&quit)
         .build()?;
     let edit_menu = SubmenuBuilder::new(app, "Bearbeiten")
         .undo_with_text("Rückgängig")
@@ -570,7 +575,12 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         let _ = handle.run_on_main_thread(move || {
             if let Some(window) = window_handle.get_webview_window("main") {
                 if let Ok(url) = format!("http://127.0.0.1:{local_port}/").parse() {
-                    let _ = window.navigate(url);
+                    if window.navigate(url).is_ok() {
+                        window_handle.state::<PersistenceExit>().teacher_opened();
+                    } else {
+                        show_message(&window_handle, "Tafelraum konnte nicht starten",
+                            "Die Lehreransicht konnte nicht geöffnet werden.", MessageDialogKind::Error);
+                    }
                 }
             }
         });
@@ -610,7 +620,7 @@ pub fn run() {
         .manage(release)
         .manage(UpdateState::new())
         .manage(UiLanguage::default())
-        .manage(PersistenceExit::default())
+        .manage(PersistenceExit::new(cfg!(debug_assertions)))
         .invoke_handler(tauri::generate_handler![
             desktop_update_overview,
             request_desktop_update_check,
@@ -622,11 +632,14 @@ pub fn run() {
             set_ui_language,
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            macos_termination::install(app.handle())?;
             install_menu(app)?;
             start_local_server(app.handle()).map_err(|error| error.to_string())?;
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "quit-app" => app.exit(0),
             "check-updates" => check_for_updates(app.clone(), true),
             "open-data" => {
                 let result = app.path().app_data_dir().map_err(|e| e.to_string())
@@ -648,12 +661,12 @@ pub fn run() {
     app.run(|handle, event| {
         match &event {
             RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
-                if label == "main" && !handle.state::<PersistenceExit>().approved.load(Ordering::SeqCst) => {
+                if label == "main" && handle.state::<PersistenceExit>().needs_saved_exit() => {
                     api.prevent_close();
                     request_saved_exit(handle);
                 }
             RunEvent::ExitRequested { api, .. }
-                if !handle.state::<PersistenceExit>().approved.load(Ordering::SeqCst) => {
+                if handle.state::<PersistenceExit>().needs_saved_exit() => {
                     api.prevent_exit();
                     request_saved_exit(handle);
                 }
@@ -710,3 +723,6 @@ fn request_saved_exit(app: &AppHandle) {
         }
     });
 }
+
+#[cfg(target_os = "macos")]
+mod macos_termination;

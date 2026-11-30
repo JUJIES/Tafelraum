@@ -18,6 +18,13 @@ type PendingSnapshot = { snapshot: StoredCanvasSnapshot; confirmed?: (revision: 
 const pendingSnapshots = new Map<string, PendingSnapshot>();
 const canvasFailures = new Map<string, Error>();
 export class CanvasRevisionConflict extends Error {}
+export class CanvasAssetConflict extends Error {
+  readonly fileIds: FileId[];
+  constructor(message: string, fileIds: FileId[]) {
+    super(message);
+    this.fileIds = fileIds;
+  }
+}
 export const hasCanvasRevisionConflict = (lessonId: string) => canvasFailures.get(lessonId) instanceof CanvasRevisionConflict;
 const snapshotTimers = new Map<string, number>();
 const boardRevisions = new Map<string, string | null>();
@@ -68,9 +75,13 @@ async function archiveRequest<T>(path: string, init?: RequestInit, missingIsNull
   }
   if (missingIsNull && response.status === 404) return null;
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+    const body = await response.json().catch(() => null) as { error?: string; code?: string; fileIds?: FileId[] } | null;
     const message = body?.error ?? t("Archivzugriff fehlgeschlagen ({0}).", response.status);
     if (response.status === 409 && body?.code === "board_revision_conflict") throw new CanvasRevisionConflict(message);
+    if (response.status === 409 && body?.code === "asset_content_conflict" && Array.isArray(body.fileIds)
+        && body.fileIds.length && body.fileIds.every(id => typeof id === "string")) {
+      throw new CanvasAssetConflict(message, body.fileIds);
+    }
     throw new Error(message);
   }
   return await response.json() as T;
@@ -285,7 +296,13 @@ export async function saveFileCanvasFiles(lessonId: string, files: readonly Bina
   if (files.length === 0) return;
   await queueCanvasFileWrite(lessonId, async () => {
     // Retry the original batch separately; merging imports could exceed the API body limit.
-    await writePendingCanvasFiles(lessonId);
+    try {
+      await writePendingCanvasFiles(lessonId);
+    } catch (error) {
+      // The earlier import already reported failure. A terminal conflict must not block this new import.
+      if (!(error instanceof CanvasAssetConflict)) throw error;
+      console.warn(error.message);
+    }
     // Register this batch in queue order, including relative to an asset reset.
     const pending = pendingCanvasFiles.get(lessonId) ?? new Map<FileId, BinaryFileData>();
     for (const file of files) pending.set(file.id, file);
@@ -298,7 +315,9 @@ function queueCanvasFileWrite(lessonId: string, write: () => Promise<void>) {
   const previous = canvasFileSaveQueues.get(lessonId) ?? Promise.resolve();
   const result = previous.then(write, write);
   let succeeded = false;
-  const settled = result.then(() => { succeeded = true; }, () => undefined);
+  const settled = result.then(() => { succeeded = true; }, error => {
+    succeeded = error instanceof CanvasAssetConflict && !pendingCanvasFiles.has(lessonId);
+  });
   canvasFileSaveQueues.set(lessonId, settled);
   void settled.finally(() => {
     if (canvasFileSaveQueues.get(lessonId) !== settled) return;
@@ -328,6 +347,7 @@ function flushFileCanvasFiles(lessonId: string) {
 async function writePendingCanvasFiles(lessonId: string) {
   const files = [...(pendingCanvasFiles.get(lessonId)?.values() ?? [])];
   if (files.length === 0) return;
+  const conflicts: CanvasAssetConflict[] = [];
   let failureState: "browser-only" | "error" = "error";
   try {
     // Recovery may stage a whole lesson, larger than one ordinary import.
@@ -339,12 +359,18 @@ async function writePendingCanvasFiles(lessonId: string) {
       while (index < encoded.length && characters + encoded[index].json.length < 32 * 1024 * 1024) {
         characters += encoded[index].json.length; batch.push(encoded[index++]);
       }
-      const result = await writeArchiveRequest(`/api/archive/lessons/${encodeURIComponent(lessonId)}/assets`, {
-        method: "PUT", body: `{"files":[${batch.map(entry => entry.json).join(",")}]}`,
-      });
-      if (!result) {
-        failureState = "browser-only";
-        throw new Error("Material konnte nicht im lokalen Archiv gespeichert werden. Bitte erneut versuchen.");
+      try {
+        const result = await writeArchiveRequest(`/api/archive/lessons/${encodeURIComponent(lessonId)}/assets`, {
+          method: "PUT", body: `{"files":[${batch.map(entry => entry.json).join(",")}]}`,
+        });
+        if (!result) {
+          failureState = "browser-only";
+          throw new Error("Material konnte nicht im lokalen Archiv gespeichert werden. Bitte erneut versuchen.");
+        }
+      } catch (error) {
+        if (!(error instanceof CanvasAssetConflict)) throw error;
+        // The archive preserved these alternatives in history and committed the other IDs.
+        conflicts.push(error);
       }
       confirmCanvasFiles(lessonId, batch.map(entry => entry.file));
     }
@@ -353,6 +379,9 @@ async function writePendingCanvasFiles(lessonId: string) {
     setArchiveFileState(failureState);
     throw error;
   }
+  if (conflicts.length) throw new CanvasAssetConflict(
+    conflicts.map(error => error.message).join("\n"), conflicts.flatMap(error => error.fileIds),
+  );
 }
 
 export async function archiveFileCanvasFiles(lessonId: string) {

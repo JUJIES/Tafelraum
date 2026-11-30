@@ -290,3 +290,18 @@ bestätigte Archivspeicherung und Reload. Dieselben Checks für personal/public,
 Chromium/WebKit. Der Brückentest prüft Elternfensterbindung, Sperre und Blur.
 Belege liegen lokal unter output/room-input-ready/. Quelländerung, keine neue
 Installation, Systemdruck-, Touch- oder native Hardwareabnahme.
+
+## 30.11.2026 – Room-Eingabe auf gescrolltem Material
+
+`node scripts/room-ink-input-browser-test.mjs` prüft mit Chromium den Stiftvorrang,
+das Zeichnen mit dem Finger und den gespeicherten Endpunkt am Cliprand beim
+Bewegen und Loslassen. Auf den um 90 beziehungsweise 180 Pixel gescrollten
+Arbeitsblättern bei 0° und 90° wich die bestätigte Kontur im Prüflauf maximal
+0,25 CSS-Pixel von der Vorschau ab.
+
+`node scripts/room-text-input-browser-test.mjs chromium` und derselbe Aufruf mit
+`webkit` prüfen die Notiz bei 115 Pixeln Scrollversatz, Doppeltipp mit Hand und
+Auswahl, sichtbaren Cursor, das Wiederöffnen und Übernehmen des Entwurfs nach
+Clipwechsel, Bearbeitungskonflikt, Größenmeldung und Weiterarbeiten nach Kürzen.
+Beide Entwicklungsquellen liefen mit Wegwerfarchiven. Die Abnahme am physischen
+Schulboard und die native Installation stehen aus.

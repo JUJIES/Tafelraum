@@ -160,3 +160,64 @@ Chromium und WebKit in Vollfassung und öffentlichem Entwicklungscheckout
 mit synthetischen Archiven geprüft. Enthalten sind echter Griffdrag,
 unabhängiges Room-Scrollen, Reload, PDF-Seitenbewegung und Linkeingabe
 ohne Textauswahl. Gemessener Textkontrast 12,77:1 hell und 14,38:1 dunkel.
+
+## 30.11.2026 – Stiftkontur auf Material im Room Canvas
+
+Persönliche und öffentliche Entwicklung verwenden auf HTML- und Videomaterial
+dieselbe native Stiftkontur wie der Lehrer-Canvas. Auch die lokale Vorschau
+beim Schreiben auf HTML verwendet die Kontur. Der Raumkanal leitet Punkte,
+Druckwerte und Engine-Breite aus dem vorhandenen Stundenstrich ab.
+Browserprüfung mit synthetischem HTML-Material in Chromium und WebKit:
+Room-Geste bis zur Übernahme, identischer SVG-Pfad in beiden Ansichten.
+
+## 30.11.2026 – Stiftvorrang und Scrollanker beim Zeichnen im Room Canvas
+
+In beiden Entwicklungsvarianten übernimmt eine primäre Stiftspitze eine laufende
+Fingergeste im Zeichenwerkzeug. Die Touchvorschau wird verworfen. Ein einzelner
+Finger kann weiterhin zeichnen. Room ermittelt den Scrollstand des obersten
+HTML-Blatts an der Mitte der fertigen Strichgeometrie mit gedrehter Trefferfläche.
+Der Host entscheidet die Gruppenzugehörigkeit im bestehenden Stundenmodell.
+
+Browserregression mit getrennter Teststunde:
+`node scripts/room-ink-input-browser-test.mjs` prüft Stift und Touch sowie die
+sichtbare Strichposition vor und nach Bestätigung auf überlappenden, gescrollten
+Blättern bei 0° und 90°. Native Installation und Schulboard-Test stehen aus.
+
+## 30.11.2026 – Textnotizen vorne bearbeiten
+
+Persönliche und öffentliche Entwicklung: Room öffnet vorhandene freie Textnotizen
+per Doppeltipp mit Hand oder Auswahl. Der Lehrer-Doppelklick auf eine projizierte
+HTML-Notiz verwendet die sichtbare Objekt-ID. Beide öffnen einen lokalen
+Textdialog mit dunklem Cursor. Übernehmen läuft im Room revisionsgebunden über
+den Host. Normale mehrzeilige HTML-Freitexte übertragen sichtbare Zeilenumbrüche.
+Browserprüfung: `node scripts/room-text-input-browser-test.mjs chromium`
+bzw. `webkit`. Lokale Entwicklung, keine Auslieferung.
+
+## 30.11.2026 – Eingaben an Clipgrenzen und bei verzögerter Bestätigung
+
+Room begrenzt Stift und Marker beim Abtasten der Geste. Vorschau und Übernahme
+verwenden denselben Randpunkt. Textentwürfe bleiben pro Notiz und Stundengeneration
+im Raumfenster. Der Host prüft weiterhin Objektversion, Ziel und Geometrie.
+
+Bei freigegebenen Remote-Arbeitsblättern führt die Lehrerinstanz Änderungen
+feldweise mit ihrem aktuellen Zustand zusammen. Der Teilnehmer fasst weitere
+Tastenanschläge bis zur Bestätigung lokal zusammen. Die gemeinsame Größenprüfung
+umfasst den serialisierten UTF-8-Zustand des gesamten Blatts (64 KiB).
+Room-Regressionen prüfen Cliprand, Scrollposition, Doppeltipp, Entwurfsübernahme
+und Größenmeldungen. Remote Canvas ist im öffentlichen Profil deaktiviert.
+
+## 30.11.2026 – Dauerhafte Stundenkopien und konkurrierende Canvasbilder
+
+Stundenkopien veröffentlichen ihren Katalogeintrag nach dem dauerhaften Tafel- und Bildstand.
+Der Archivdienst ordnet Canvaszugriffe pro Stunde und meldet endgültige Bild-ID-Konflikte
+getrennt von wiederholbaren Schreibfehlern. Altbestände, Cacheverhalten und Regressionen
+stehen im [Speichervertrag](56_APP_STABILITY_AND_PERFORMANCE.md#stundenkopien-und-canvasbilder-30112026).
+
+## 30.11.2026 – Beenden aus Startfenster und Lehreransicht
+
+Die native Shell aktiviert den Speicherschutz mit der ersten Navigation in die
+Lehreransicht. Menü und Fenster verwenden die Tauri-Ereignisse für den Abschluss.
+Zustände und Prüfumfang stehen im [Speichervertrag](56_APP_STABILITY_AND_PERFORMANCE.md#beenden-beim-desktopstart-30112026).
+
+Reguläres externes Beenden unter macOS verwendet ebenfalls den bestätigten Speicherabschluss.
+Der AppKit-Adapter übernimmt ausschließlich die Beendenanfrage des Laufzeitdelegaten.

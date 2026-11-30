@@ -85,7 +85,7 @@ export type Scene = {
   rasters?: InlineRaster[];
 };
 export type InlineRaster = { id: string; data: string };
-export type AuthMessage = { type: 'auth'; roomId: string; token: string; protocolVersion?: 1; supportsDiff?: boolean; supportsInlineRasters?: boolean; supportsPresentation?: boolean; supportsClipMotion?: boolean; supportsViewportClips?: boolean; supportsInteractiveMaterials?: boolean; supportsPatches?: boolean; supportsFreePresentation?: boolean; supportsTimerWidgets?: boolean };
+export type AuthMessage = { type: 'auth'; supportsMaterialEdits?:boolean; roomId: string; token: string; protocolVersion?: 1; supportsDiff?: boolean; supportsInlineRasters?: boolean; supportsPresentation?: boolean; supportsClipMotion?: boolean; supportsViewportClips?: boolean; supportsInteractiveMaterials?: boolean; supportsPatches?: boolean; supportsFreePresentation?: boolean; supportsTimerWidgets?: boolean };
 /** replace=true: full scene; generation must increase for a source switch.
  * replace=false: elements are upserts; baseRevision must match; order lists ALL
  * resulting IDs once. assetIds is always the complete resulting asset set. */
@@ -103,8 +103,10 @@ export type InkPreviewPatch = PatchEnvelope & ({
   channel: 'ink'; operation: 'end' | 'cancel';
 });
 export type PatchMessage = MaterialStatePatch | InkPreviewPatch;
-export type HostMessage = PresentationMessage | PublishMessage | CameraMessage | PointerMessage | PatchMessage | { type: 'availability'; available: boolean } | { type: 'start' } | { type: 'kick'; participantId: string } | { type: 'end' } | { type: 'ping' };
-export type MaterialActionMessage = { type: 'materialAction'; generation: number; instanceId: string; baseStateRevision: number; state: JsonValue };
+export type MaterialReceipt = { type:'materialReceipt'; participantId:string; generation:number; instanceId:string;
+  requestId:string; result:'accepted'|'size'|'unavailable'; revision:number };
+export type HostMessage = MaterialReceipt | PresentationMessage | PublishMessage | CameraMessage | PointerMessage | PatchMessage | { type: 'availability'; available: boolean } | { type: 'start' } | { type: 'kick'; participantId: string } | { type: 'end' } | { type: 'ping' };
+export type MaterialActionMessage = { type: 'materialAction'; generation: number; instanceId: string; baseStateRevision: number; state: JsonValue; edit?:{requestId:string;base:JsonValue} };
 export type ViewerMessage = { type: 'ping' } | { type: 'resync' } | { type: 'leave' } | MaterialActionMessage;
 export type ClientMessage = AuthMessage | HostMessage | ViewerMessage;
 export type Participant = { id: string; name: string; connected: boolean };
@@ -122,10 +124,10 @@ export type RoomMessage = {
   supportsInlineRasters?: boolean;
 };
 export type ErrorCode = 'invalid_message' | 'unauthorized' | 'forbidden' | 'not_found' | 'participation_expired' | 'conflict' | 'missing_assets' | 'not_ready' | 'rate_limited' | 'capacity' | 'too_large' | 'unsupported_media' | 'version_mismatch' | 'internal_error';
-export type ServerMessage = PresentationMessage | RoomMessage | (Scene & { type: 'snapshot' })
+export type ServerMessage = MaterialReceipt | PresentationMessage | RoomMessage | (Scene & { type: 'snapshot' })
   | { type: 'published'; generation: number; revision: number }
   | (Scene & { type: 'diff'; baseRevision: number; removed: string[]; order: string[] })
-  | CameraMessage | PointerMessage | PatchMessage | { type: 'status'; state: RoomState; hostConnected: boolean; publicationReady: boolean }
+  | CameraMessage | PointerMessage | PatchMessage | { type: 'status'; state: RoomState; hostConnected: boolean; publicationReady: boolean; supportsMaterialEdits?:boolean }
   | (MaterialActionMessage & { participantId: string })
   | { type: 'removed' } | { type: 'ended' } | { type: 'left' } | { type: 'pong' }
   | { type: 'error'; code: ErrorCode };
@@ -346,11 +348,22 @@ export function parseClientMessage(value: unknown): ClientMessage {
     case 'presentation': return { type: 'presentation', generation: integer(v.generation, 1), presentation: parsePresentation(v.presentation) };
     case 'auth':
       if (v.protocolVersion !== undefined && v.protocolVersion !== PROTOCOL_VERSION) throw new ProtocolError('version_mismatch');
-      return { ...(v.supportsTimerWidgets === undefined ? {} : { supportsTimerWidgets: bool(v.supportsTimerWidgets) }), ...(v.supportsPatches === undefined ? {} : { supportsPatches: bool(v.supportsPatches) }), ...(v.supportsFreePresentation === undefined ? {} : { supportsFreePresentation: bool(v.supportsFreePresentation) }), ...(v.supportsInteractiveMaterials === undefined ? {} : { supportsInteractiveMaterials: bool(v.supportsInteractiveMaterials) }), ...(v.supportsViewportClips === undefined ? {} : { supportsViewportClips: bool(v.supportsViewportClips) }), ...(v.supportsClipMotion === undefined ? {} : { supportsClipMotion: bool(v.supportsClipMotion) }), ...(v.supportsPresentation === undefined ? {} : { supportsPresentation: bool(v.supportsPresentation) }), type: 'auth', roomId: id(v.roomId), token: id(v.token), ...(v.supportsDiff === undefined ? {} : { supportsDiff: bool(v.supportsDiff) }), ...(v.supportsInlineRasters === undefined ? {} : { supportsInlineRasters: bool(v.supportsInlineRasters) }) };
+      return { ...(v.supportsMaterialEdits === undefined ? {} : {supportsMaterialEdits:bool(v.supportsMaterialEdits)}), ...(v.supportsTimerWidgets === undefined ? {} : { supportsTimerWidgets: bool(v.supportsTimerWidgets) }), ...(v.supportsPatches === undefined ? {} : { supportsPatches: bool(v.supportsPatches) }), ...(v.supportsFreePresentation === undefined ? {} : { supportsFreePresentation: bool(v.supportsFreePresentation) }), ...(v.supportsInteractiveMaterials === undefined ? {} : { supportsInteractiveMaterials: bool(v.supportsInteractiveMaterials) }), ...(v.supportsViewportClips === undefined ? {} : { supportsViewportClips: bool(v.supportsViewportClips) }), ...(v.supportsClipMotion === undefined ? {} : { supportsClipMotion: bool(v.supportsClipMotion) }), ...(v.supportsPresentation === undefined ? {} : { supportsPresentation: bool(v.supportsPresentation) }), type: 'auth', roomId: id(v.roomId), token: id(v.token), ...(v.supportsDiff === undefined ? {} : { supportsDiff: bool(v.supportsDiff) }), ...(v.supportsInlineRasters === undefined ? {} : { supportsInlineRasters: bool(v.supportsInlineRasters) }) };
     case 'ping': case 'resync': case 'start': case 'end': case 'leave': return { type: v.type };
+    case 'materialReceipt': {
+      check(v.result==='accepted'||v.result==='size'||v.result==='unavailable');
+      return {type:v.type,participantId:id(v.participantId),generation:integer(v.generation,1),instanceId:id(v.instanceId),
+        requestId:id(v.requestId),result:v.result,revision:integer(v.revision,0)};
+    }
     case 'materialAction': {
       const state = jsonValue(v.state); check(BufferByteLength(state) <= LIMITS.interactiveStateBytes);
-      return { type:'materialAction', generation:integer(v.generation,1), instanceId:id(v.instanceId),
+      let edit:MaterialActionMessage['edit'];
+      if (v.edit!==undefined) {
+        const input=record(v.edit), base=jsonValue(input.base);
+        check(BufferByteLength(base)<=LIMITS.interactiveStateBytes);
+        edit={requestId:id(input.requestId),base};
+      }
+      return { type:'materialAction', ...(edit?{edit}:{}), generation:integer(v.generation,1), instanceId:id(v.instanceId),
         baseStateRevision:integer(v.baseStateRevision,0), state };
     }
     case 'patch': {

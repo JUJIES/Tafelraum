@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import { canBeMaterialClipElement, readClipFrames } from '../canvas/clip-frames.ts';
+import { imageAnnotationGroupId } from '../canvas/image-annotation-selection.ts';
+import { penEngineWidth, penGeometry, penRole } from '../canvas/pen-stroke.ts';
 import { isRoomMediaElement, roomMediaFromElement } from './room-media.ts';
 
 function material(kind:'audio'|'video'|'youtube',customData:Record<string,unknown>) {
@@ -42,4 +44,17 @@ test('Room media derives local file URLs, canonical YouTube IDs and no archived 
   assert.equal(cue?.sourceUrl,undefined);
   assert.equal(roomMediaFromElement(material('youtube',{videoId:'invalid'}),[],playback),null);
   assert.equal(roomMediaFromElement(material('video',{}),[],playback),null);
+});
+
+test('Room media projects the native outline inputs of an attached pen stroke',()=>{
+  const video=material('video',{sourceLessonId:'lesson',sourceMaterialPath:'video/test.mp4'});
+  const geometry=penGeometry([[120,220],[150,226],[180,220]]);
+  const stroke={...geometry,type:'freedraw',id:'pen',groupIds:[imageAnnotationGroupId(video.id)],
+    version:1,angle:0,opacity:100,strokeColor:'#000000',strokeWidth:penEngineWidth(4),
+    customData:{role:penRole}} as unknown as ExcalidrawElement;
+  const cue=roomMediaFromElement(video,[video,stroke],{playing:false,position:0,updatedAt:0});
+  assert.deepEqual(cue?.annotations[0]?.nativeInk,{
+    points:geometry.points,pressures:geometry.pressures,simulatePressure:false,
+    lastCommittedPoint:null,strokeWidth:stroke.strokeWidth,
+  });
 });

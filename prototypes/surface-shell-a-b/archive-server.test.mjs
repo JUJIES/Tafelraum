@@ -951,3 +951,97 @@ test("material order persists in the basis, rejects stale/invalid writes and app
     for(const server of servers)await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});
   }
 });
+
+async function openCanvasArchive(t) {
+  const { createDesktopServer } = await import("./desktop-server.mjs");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "tafelraum-canvas-archive-"));
+  const root = path.join(directory, "archive");
+  await writeFile(path.join(directory, "index.html"), "<!doctype html>");
+  const server = await createDesktopServer({ archiveRoot: root, webRoot: directory });
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const origin = `http://127.0.0.1:${server.address().port}/api/archive`;
+  const api = (suffix, method = "GET", body, headers = {}) => fetch(origin + suffix, {
+    method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+  });
+  return { root, api };
+}
+
+test("independent archive requests preserve every acknowledged image and order resets with uploads", async t => {
+  const { api } = await openCanvasArchive(t);
+  const endpoint = "/lessons/lesson-start/assets";
+  const files = Array.from({ length: 16 }, (_, i) => ({
+    id: `image-${i}`, created: 1, mimeType: "image/png",
+    dataURL: "data:image/png;base64," + Buffer.alloc(i * 5000 + 1, i).toString("base64"),
+  }));
+  const save = file => api(endpoint, "PUT", { files: [file] });
+  const read = async () => (await (await api(endpoint, "POST", { fileIds: files.map(f => f.id) })).json()).files;
+  const responses = await Promise.all(files.map(save));
+  assert.ok(responses.every(r => r.status === 200));
+  const order = by => [...by].sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(order(await read()), order(files));
+  const race = await Promise.all([api(endpoint, "DELETE"), save(files[0])]);
+  assert.ok(race.every(r => r.ok));
+  const remaining = await read();
+  assert.ok(remaining.length === 0 || remaining.length === 1 && remaining[0].id === files[0].id);
+  assert.ok((await save(files[1])).ok);
+  assert.deepEqual((await read()).find(file => file.id === files[1].id), files[1]);
+});
+
+test("split legacy copies recover missing images, preserve current data and respect an explicit reset", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const old = id => ({ id, mimeType: "image/png", dataURL: "data:image/png;base64,T0xE", created: 1 });
+  const target = id => `/lessons/${id}/assets`;
+  const { catalog } = await (await api("")).json();
+  const lesson = catalog.lessons[0];
+  const mergedId = "legacy-edited", resetId = "legacy-reset";
+  for (const id of [mergedId, resetId]) {
+    assert.ok((await api(target(id), "PUT", { files: [old("same-id"), old("missing")] })).ok);
+  }
+  // Old versions registered the lesson but left the previously written images under _unassigned.
+  const archivePath = path.join(root, "archive.json");
+  const document = JSON.parse(await readFile(archivePath, "utf8"));
+  for (const id of [mergedId, resetId]) document.catalog.lessons.push({ ...lesson, id });
+  await writeFile(archivePath, JSON.stringify(document));
+  const lessonDir = id => path.join(root, "faecher", lesson.subjectId, "reihen", lesson.seriesId, "stunden", id);
+  const current = { ...old("same-id"), dataURL: "data:image/png;base64,TkVX" };
+  const assets = path.join(lessonDir(mergedId), "assets");
+  await mkdir(assets, { recursive: true });
+  await writeFile(path.join(assets, "same-id.png"), Buffer.from("NEW"));
+  await writeFile(path.join(assets, "manifest.json"), JSON.stringify({ schemaVersion: 1, assets: [
+    { fileId: current.id, mimeType: current.mimeType, created: 1, fileName: "same-id.png" },
+  ] }));
+  await mkdir(path.join(lessonDir(resetId), ".history", "assets-reset"), { recursive: true });
+  const read = async id => (await (await api(target(id), "POST", { fileIds: ["same-id", "missing"] })).json()).files;
+  assert.deepEqual(await read(mergedId), [current, old("missing")]);
+  assert.deepEqual(await read(mergedId), [current, old("missing")], "recovery is idempotent");
+  assert.deepEqual(await read(resetId), []);
+  const retained = await readdir(path.join(lessonDir(mergedId), ".history"));
+  assert.ok(retained.some(name => name.startsWith("pre-catalog-assets-")));
+});
+
+test("failed adoption keeps a multi-lesson copy out of the catalog until retry", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const { catalog } = await (await api("")).json();
+  const original = catalog.lessons[0];
+  const copies = ["first-copy", "second-copy"];
+  const file = { id: "img", mimeType: "image/png", dataURL: "data:image/png;base64,QQ==", created: 1 };
+  for (const id of copies) {
+    catalog.lessons.push({ ...original, id });
+    assert.ok((await api(`/lessons/${id}/assets`, "PUT", { files: [file] })).ok);
+  }
+  const parent = path.join(root, "faecher", original.subjectId, "reihen", original.seriesId, "stunden");
+  await mkdir(parent, { recursive: true });
+  const obstacle = path.join(parent, copies[1]);
+  await writeFile(obstacle, "synthetic filesystem failure");
+  assert.equal((await api("", "PUT", { catalog })).status, 500);
+  assert.deepEqual((await (await api("")).json()).catalog.lessons.map(l => l.id), [original.id]);
+  await unlink(obstacle);
+  assert.ok((await api("", "PUT", { catalog })).ok);
+  for (const id of copies) {
+    const response = await api(`/lessons/${id}/assets`, "POST", { fileIds: [file.id] });
+    assert.deepEqual((await response.json()).files, [file]);
+  }
+});

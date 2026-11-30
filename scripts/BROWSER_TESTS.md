@@ -13,12 +13,14 @@ The suite uses its own temporary archives, browser profiles and loopback servers
 | Check | What it exercises |
 | --- | --- |
 | `test:storage-material-browser` | Archive writes, the browser cache, lesson switching and material recovery. |
+| `test:archive-copy-browser` | Duplicate through the teacher menu and check the rendered images in a fresh browser context. Also covers conflicting image IDs. Pass `-- webkit` for WebKit. |
 | [Image clipboard](image-clipboard-browser-test.mjs) | Built app, isolated archive and simulated system clipboard. Covers external PNGs, same-lesson paste, cross-lesson asset write failure and retry, and reload without a browser cache. After `npm run build`, run `node scripts/image-clipboard-browser-test.mjs [chromium\|webkit]` from the repository root. |
 | `test:hardening-browser` | Public settings, Room presentation, draft recovery and the native save handshake through a simulated bridge. |
 | `test:developer-start` | A clean source checkout, explicit development start, Vite dev/preview, lesson/class navigation, material rendering, saving and reload. |
 | `test:source-browser` | Real `npm start`, including the production build and normal local archive server, UI objects/image import, full server restart, restoration in a fresh profile and Room Canvas. Rejects a development-client entry page. Optional argument `msedge` or `chrome` selects an installed browser channel; port 5173 must be free. |
 | `test:agent-onboarding` | The local agent kit, real command-line tools, material validation, canvas changes and Room input using synthetic lessons. Live marker previews must not repeat canonical readiness ACKs; cancellation and later scene/HTML readiness are exercised. |
 | `test:ui-language`, `test:ui-settings`, `test:button-states` | Language switching, settings, keyboard and pointer behaviour, and teacher/Room controls. |
+| `test:room-input-browser` | Room pen and touch input in Chromium, plus note editing and worksheet input in Chromium and WebKit. Included in the core browser suite. |
 | `test:browser:clips` | Additional clip-number zoom, touch-target and keyboard checks. Run separately when changing clip behaviour. |
 
 Use `npm run test:browser:check` to diagnose missing browsers. The tests write reports under `output/`. Run one instance of a test at a time because individual tests use fixed report directories. The [CI workflow](../.github/workflows/ci.yml) runs the core suite on a macOS runner with Node 24 and retains selected diagnostic files for seven days on failure.

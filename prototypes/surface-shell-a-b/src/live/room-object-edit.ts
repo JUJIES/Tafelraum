@@ -13,7 +13,7 @@ import {textBoxResizeHandles,type TextBoxHandle} from '../canvas/text-box-geomet
 export type RoomObject = {
   id:string; sourceId:string; version:number; type:ExcalidrawElement['type'];
   x:number;y:number;width:number;height:number;angle:number;erasable:boolean;pageOrientation?:'portrait'|'landscape'|null;
-  path?:[number,number][];strokeWidth?:number;markerRibbon?:boolean;
+  path?:[number,number][];strokeWidth?:number;markerRibbon?:boolean;nativePen?:boolean;
   locked?:boolean;
   annotation?:{materialId?:string;scrollAnchor?:{x:number;y:number}};
   renderElement?:PublicElement;
@@ -25,7 +25,7 @@ export type RoomObjectGeometry = CanvasObjectGeometry & {textHandle?:TextBoxHand
 export type RoomObjectTarget = {mode:'free';id:null}|{mode:'clip';id:string};
 export type RoomObjectCommand = {
   type:'object-edit';channel:string;generation:number;revision:number;target:RoomObjectTarget;
-  action:'erase'|'transform';objects:{id:string;version:number}[];geometry?:RoomObjectGeometry;
+  action:'erase'|'transform'|'text';text?:string;objects:{id:string;version:number}[];geometry?:RoomObjectGeometry;
   htmlScroll?:{materialId:string;offset:{x:number;y:number}}[];
 };
 
@@ -73,7 +73,7 @@ export function validRoomObjectCommand(value:unknown):value is RoomObjectCommand
     &&Number.isSafeInteger(command.revision)&&command.revision!>0
     &&(command.target?.mode==='free'&&command.target.id===null
       ||command.target?.mode==='clip'&&typeof command.target.id==='string'&&command.target.id.length<=128)
-    &&(command.action==='erase'||command.action==='transform')
+    &&(command.action==='erase'||command.action==='transform'||command.action==='text')
     &&Array.isArray(command.objects)&&command.objects.length>0&&command.objects.length<=64
     &&command.objects.every(object=>typeof object.id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(object.id)
       &&Number.isSafeInteger(object.version)&&object.version>=0)
@@ -82,7 +82,8 @@ export function validRoomObjectCommand(value:unknown):value is RoomObjectCommand
       &&new Set(command.htmlScroll.map(entry=>entry?.materialId)).size===command.htmlScroll.length
       &&command.htmlScroll.every(entry=>entry&&typeof entry.materialId==='string'&&entry.materialId.length<=128
         &&entry.offset&&[entry.offset.x,entry.offset.y].every(value=>finite(value)&&value>=0))))
-    &&(command.action==='erase'&&command.geometry===undefined
+    &&(command.action==='text'&&typeof command.text==='string'&&command.text.length<=50000&&command.objects.length===1&&command.geometry===undefined
+      ||command.action==='erase'&&command.geometry===undefined
       ||command.action==='transform'&&command.objects.length===1&&command.geometry!==undefined
         &&[command.geometry.x,command.geometry.y,command.geometry.width,command.geometry.height,command.geometry.angle].every(finite)
         &&command.geometry.width>=0&&command.geometry.height>=0&&Math.abs(command.geometry.angle)<=Math.PI*8

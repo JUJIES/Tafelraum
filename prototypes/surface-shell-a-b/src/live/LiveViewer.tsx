@@ -1,6 +1,6 @@
 import { t, useUiLocale } from "../i18n";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { applyInkPreviewPatch, defaultPresentation, type JsonValue, type LiveInteractiveMaterial, type Presentation, type JoinResponse, type Scene, type ServerMessage } from "../../../../shared/live-canvas/protocol";
+import { applyInkPreviewPatch, defaultPresentation, type JsonValue, type LiveInteractiveMaterial, type Presentation, type JoinResponse, type Scene, type ServerMessage, type MaterialReceipt } from "../../../../shared/live-canvas/protocol";
 import { ViewerFullscreenButton } from "./ViewerFullscreenButton";
 import { createHostPointerChannel } from "./host-pointer-channel";
 import { ViewerStagePending } from "./ViewerStagePending";
@@ -22,6 +22,8 @@ export function LiveViewer() {
   const inkPreviews=useRef(new Map<string,{revision:number;element:Scene['elements'][number]}>());
   const [hostPointer] = useState(createHostPointerChannel);
   const [state, setState] = useState<"join" | "idle" | "waiting" | "live" | "ended" | "removed">("join");
+  const [editReceipts,setEditReceipts]=useState(false);
+  const receipts=useRef(new Map<string,(receipt?:MaterialReceipt)=>void>());
   const socketRef = useRef<WebSocket | null>(null);
   const [connected, setConnected] = useState(false);
   const [hostConnected, setHostConnected] = useState(true);
@@ -107,7 +109,9 @@ export function LiveViewer() {
         lastMessageAt = Date.now();
         let message: ServerMessage;
         try { message = JSON.parse(event.data); } catch { return; }
-        if (message.type === "presentation") {
+        if(message.type==="materialReceipt"){
+          receipts.current.get(message.requestId)?.(message);
+        } else if (message.type === "presentation") {
           const previous = controlRef.current;
           if (message.generation < previous.generation || message.presentation.revision < previous.presentation.revision) return;
           controlRef.current = message; setPresentation(message.presentation); hostPointer.set(null);
@@ -115,6 +119,7 @@ export function LiveViewer() {
             cancelAnimationFrame(frame); frame = 0; sceneRef.current = null; setScene(null); setPublicationReady(false);
           }
         } else if (message.type === "status") {
+          setEditReceipts(message.supportsMaterialEdits===true);
           if (message.state !== "live" || !message.hostConnected || !message.publicationReady) hostPointer.set(null);
           setConnected(true); setError(null); setHostConnected(message.hostConnected);
           setPublicationReady(message.publicationReady);
@@ -186,6 +191,7 @@ export function LiveViewer() {
         }
       };
       socket.onclose = (event) => {
+        for(const finish of receipts.current.values()) finish();
         hostPointer.set(null); inkPreviews.current.clear(); queueScene(true);
         clearInterval(heartbeat); setConnected(false);
         if (!disposed && event.code === 4002) {
@@ -204,11 +210,29 @@ export function LiveViewer() {
   }, [participation, storageKey, attempt, hostPointer]);
 
   const preparing = <ViewerStagePending connected={connected} hostConnected={hostConnected} choosingClip={presentation.mode === "clip" && !presentation.clip} error={error}/>;
+  const sendMaterialEdit = (material:LiveInteractiveMaterial,state:JsonValue,base:JsonValue):Promise<number> => {
+    const socket=socketRef.current, generation=scene?.generation, requestId=crypto.randomUUID();
+    if(!socket || socket.readyState!==WebSocket.OPEN || !generation || sceneRef.current?.generation!==generation)
+      return Promise.reject(new Error("unavailable"));
+    return new Promise((resolve,reject)=>{
+      const finish=(receipt?:MaterialReceipt)=>{
+        clearTimeout(timer);receipts.current.delete(requestId);
+        if(receipt?.generation===generation && receipt.instanceId===material.instanceId && receipt.result==="accepted")
+          resolve(receipt.revision);
+        else reject(new Error(receipt?.result==="size"?"size":"unavailable"));
+      };
+      const timer=setTimeout(finish,10000);
+      receipts.current.set(requestId,finish);
+      try { socket.send(JSON.stringify({type:"materialAction",generation,instanceId:material.instanceId,
+        baseStateRevision:material.stateRevision,edit:{requestId,base},state})); }
+      catch { finish(); }
+    });
+  };
   const sendMaterialAction = (material:LiveInteractiveMaterial,nextState:JsonValue) => {
     if (socketRef.current?.readyState !== WebSocket.OPEN || !sceneRef.current || sceneRef.current.generation !== scene?.generation) return;
     socketRef.current.send(JSON.stringify({type:'materialAction',generation:scene.generation,instanceId:material.instanceId,baseStateRevision:material.stateRevision,state:nextState}));
   };
-  if (state === "live" && scene && participation) return <Suspense fallback={preparing}><CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} participation={participation} connected={connected} hostConnected={hostConnected} publicationReady={publicationReady} presentation={presentation} hostPointer={hostPointer} materialBaseUrl={`/api/live/rooms/${participation.roomId}/materials`} onMaterialAction={sendMaterialAction}/></Suspense>;
+  if (state === "live" && scene && participation) return <Suspense fallback={preparing}><CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} participation={participation} connected={connected} hostConnected={hostConnected} publicationReady={publicationReady} presentation={presentation} hostPointer={hostPointer} materialBaseUrl={`/api/live/rooms/${participation.roomId}/materials`} onMaterialEdit={editReceipts?sendMaterialEdit:undefined} onMaterialAction={sendMaterialAction}/></Suspense>;
   if(state === "live" && !scene) return preparing;
   const terminal = state === "ended" || state === "removed";
   return <main className="live-entry">

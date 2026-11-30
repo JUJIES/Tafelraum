@@ -1,7 +1,9 @@
 import { t, useUiLocale } from "../i18n";
 import {validRoomVideoCommand,type RoomVideoCommand,type RoomVideoStatus} from './room-video-status';
 import {previewRoomAnnotation,hideRoomAnnotations,type RoomObjectPreview} from './room-object-preview';
-import {visibleRoomObject} from './room-object-edit';
+import {TextNoteEditor} from "../canvas/TextNoteEditor";
+import {viewportCoordsToSceneCoords} from "@excalidraw/excalidraw";
+import {roomObjectAtPoint,visibleRoomObject} from './room-object-edit';
 import type { RoomTimerCommand, RoomTimerStateMessage } from "./room-timer";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
@@ -21,6 +23,7 @@ import { clampRoomToolbarPosition, type RoomToolbarPosition, type RoomToolbarSiz
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
 import type { RoomHtmlFocusMessage } from './room-html-focus';
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from '../canvas/interactive-html-focus';
+import { materialContainsPoint } from "../canvas/material-annotation-targets";
 import type { ExternalInkCommit } from '../canvas/useInkInput';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { RoomInkCommand } from './room-ink';
@@ -35,7 +38,7 @@ import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
 import './room-view.css';
 
-type FrameMessage={type:'frame';channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+type FrameMessage={type:'frame';inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
 type ScrollMessage={type:'html-scroll';channel:string;localId:string;offset:{x:number;y:number}};
@@ -53,6 +56,7 @@ const channelId=new URLSearchParams(location.search).get('channel')??'';
 
 function RoomView() {
   useUiLocale();
+  const inkTargetAngle=useRef(0);
   const [scene,setScene]=useState<Scene|null>(null);
   const [timers,setTimers]=useState<TimerWidget[]>([]);
   const [media,setMedia]=useState<RoomMedia|null>(null);
@@ -94,6 +98,12 @@ function RoomView() {
   const [toolbarDragging,setToolbarDragging]=useState(false);
   const toolbarRef=useRef<HTMLDivElement>(null);
   const toolbarDrag=useRef<{pointerId:number;startX:number;startY:number;origin:RoomToolbarPosition;size:RoomToolbarSize}|null>(null);
+  const pendingNote=useRef<{id:string;text:string}|null>(null);
+  const noteDrafts=useRef(new Map<string,{original:RoomVisibleObject;text:string}>());
+  const [savingNote,setSavingNote]=useState(false);
+  const dismissNote=()=>{pendingNote.current=null;setSavingNote(false);setNoteDraft(null);};
+  const lastNoteTap=useRef<{id:string;x:number;y:number;time:number}|null>(null);
+  const [noteDraft,setNoteDraft]=useState<RoomVisibleObject|null>(null);
   const [roomReady,setRoomReady]=useState(false);
   const [htmlInputReady,setHtmlInputReady]=useState(false);
   const [inkError,setInkError]=useState<string|null>(null);
@@ -199,14 +209,12 @@ function RoomView() {
     const current=sceneRef.current;
     if(current)channelRef.current?.postMessage({type:'media-error',channel:channelId,generation:current.generation,id,message});
   },[]);
-  const onRoomInkCommit=useCallback((stroke:ExternalInkCommit)=>{
+  const onRoomInkCommit=useCallback((stroke:ExternalInkCommit,center:{x:number;y:number})=>{
     const current=sceneRef.current;
     if(!current||!channelRef.current)return;
     setInkError(null);
-    const hit=(current.materials as RoomInteractiveMaterial[]|undefined)?.find(material=>material.roomLocalId&&stroke.points[0]
-      &&stroke.points[0][0]>=material.x&&stroke.points[0][0]<=material.x+material.width
-      &&stroke.points[0][1]>=material.y&&stroke.points[0][1]<=material.y+material.height);
-    const materialId=hit?.roomLocalId;
+    const materials = current.materials as RoomInteractiveMaterial[] | undefined;
+    const materialId = materials?.slice().reverse().find(material => material.roomLocalId && materialContainsPoint(material,center))?.roomLocalId;
     const command:RoomInkCommand={type:'ink-commit',channel:channelId,generation:current.generation,
       target:current.presentation?.mode==='clip'
         ?{mode:'clip',id:current.presentation.clip?.id??null}:{mode:'free',id:null},...stroke,
@@ -232,14 +240,14 @@ function RoomView() {
     channelRef.current.postMessage({type:'material-state',channel:channelId,generation:current.generation,
       instanceId:material.instanceId,baseState,state} satisfies RoomMaterialStateCommand);
   },[]);
-  const objectCommand=useCallback((action:RoomObjectCommand['action'],objects:RoomVisibleObject[],geometry?:RoomObjectGeometry)=>{
+  const objectCommand=useCallback((action:RoomObjectCommand['action'],objects:RoomVisibleObject[],geometry?:RoomObjectGeometry,text?:string)=>{
     const current=sceneRef.current;
     if(!current||!channelRef.current||!objects.length)return;
     setInkError(null);
     const command:RoomObjectCommand={type:'object-edit',channel:channelId,generation:current.generation,
       revision:current.revision,target:current.presentation?.mode==='clip'
         ?{mode:'clip',id:current.presentation.clip?.id??''}:{mode:'free',id:null},
-      action,objects:objects.map(({id,version})=>({id,version})),...(geometry?{geometry,htmlScroll:[...(current.materials as RoomInteractiveMaterial[]??[])].filter(material=>material.roomLocalId).slice(0,64).map(material=>({materialId:material.roomLocalId!,offset:roomScroll.current.get(material.roomLocalId!)??scroll.current.get(material.roomLocalId!)??{x:0,y:0}}))}:{})};
+      action,...(text!==undefined?{text}:{}),objects:objects.map(({id,version})=>({id,version})),...(geometry?{geometry,htmlScroll:[...(current.materials as RoomInteractiveMaterial[]??[])].filter(material=>material.roomLocalId).slice(0,64).map(material=>({materialId:material.roomLocalId!,offset:roomScroll.current.get(material.roomLocalId!)??scroll.current.get(material.roomLocalId!)??{x:0,y:0}}))}:{})};
     if(command.target.mode==='clip'&&!command.target.id)return;
     if(action==='erase'){
       const timer=setTimeout(()=>{
@@ -340,7 +348,8 @@ function RoomView() {
           &&(previous.presentation?.mode!==message.scene.presentation?.mode
           ||previous.presentation?.clip?.id!==message.scene.presentation?.clip?.id));
         if(previous&&(targetChanged||previous.generation!==message.scene.generation)){
-          clearErase();teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
+          if(previous.generation!==message.scene.generation)noteDrafts.current.clear();
+          dismissNote();clearErase();teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
         }
         if(targetChanged){
           runningTargetMotion.current?.cancel();runningTargetMotion.current=null;
@@ -358,6 +367,7 @@ function RoomView() {
         if(targetChanged)inkPreviews.current.clear();
         for(const element of message.scene.elements)inkPreviews.current.delete(element.id);
         const nextScene=message.scene;
+        inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
           &&!(material.cover?.width===1&&material.cover?.height===1)))sendRoomFocus(null);
         setTimers(message.timers??[]);
@@ -382,6 +392,8 @@ function RoomView() {
           return element?.points?.length&&(element.strokeColor!=='transparent'||object.markerRibbon)
             ?{...object,path:element.points,strokeWidth:element.strokeWidth}:object;
         });
+        const submitted=pendingNote.current;
+        if(submitted&&objects.some(object=>object.id===submitted.id&&object.textContent?.originalText===submitted.text)){noteDrafts.current.delete(submitted.id);dismissNote();}
         mediaLease.current=Date.now();sceneRef.current=nextScene;setUrls(nextUrls);
         setMedia(current=>{
           const next=message.media??null;
@@ -412,6 +424,7 @@ function RoomView() {
       }else if(message.type==='history-error'&&sceneRef.current?.generation===message.generation){
         objectPreview.current=null;clearTimeout(transformTimeout.current);refreshErasePreview();setInkError(message.error);
       }else if(message.type==='object-error'&&sceneRef.current?.generation===message.generation){
+        pendingNote.current=null;setSavingNote(false);
         clearErase();objectPreview.current=null;clearTimeout(transformTimeout.current);refreshErasePreview();setInkError(message.error);
       }else if(message.type==='material-error'&&sceneRef.current?.generation===message.generation){
         objectPreview.current=null;clearTimeout(transformTimeout.current);refreshErasePreview();setInkError(message.error);
@@ -575,9 +588,51 @@ function RoomView() {
   useEffect(()=>{
     if(eraseDraft.current.size){eraseDraft.current.clear();refreshErasePreview();}
   },[tool,toolsOpen]);
+  const openNote=(note:RoomVisibleObject)=>{
+    const saved=noteDrafts.current.get(note.id);
+    const text=note.textContent?.originalText??note.textContent?.text;
+    if(saved?.text===text) noteDrafts.current.delete(note.id);
+    // A geometry-only edit may change the version while the clip is hidden.
+    // Retain the original version guard if the text itself was edited elsewhere.
+    const original=saved?.original.textContent;
+    const changed=Boolean(saved && (original?.originalText??original?.text)!==text && saved.text!==text);
+    setInkError(changed?t("Die Notiz wurde inzwischen geändert. Kopiere deinen Entwurf vor dem Schließen."):null);
+    setNoteDraft(changed?saved!.original:note);
+  };
   const cameraIndependent=!mediaFullscreen&&toolsOpen&&scene?.presentation?.mode==='clip';
-  return <div className={`room-view${fullscreen?' is-fullscreen':''}${mediaFullscreen?' is-video-fullscreen':''}${cameraIndependent?' is-camera-independent':''}${toolsOpen&&tool!=='hand'?' is-inking':''}`}
+  function noteAt(event:React.MouseEvent<HTMLDivElement>){
+    if(!viewerApi||!roomReady||noteDraft||(toolsOpen&&tool!=="selection"&&tool!=="hand")||
+      (event.target as Element).closest("dialog,.room-tools,.room-fullscreen"))return;
+    const point=viewportCoordsToSceneCoords(event,viewerApi.getAppState());
+    const offsets=new Map([...scroll.current,...roomScroll.current]);
+    const visible=editableObjects.map(o=>visibleRoomObject(o,scene?.materials??[],offsets));
+    const id=(event.target as Element).closest("[data-room-text-note]")?.getAttribute("data-room-text-note");
+    const note=id?visible.find(o=>o.id===id):roomObjectAtPoint(visible,point,0);
+    return note?.textContent&&!note.locked?note:undefined;
+  }
+  return <div onPointerDownCapture={event=>{
+    if(!event.isPrimary||event.pointerType==="mouse")return;
+    const note=noteAt(event),last=lastNoteTap.current;
+    lastNoteTap.current=null;
+    if(note&&last?.id===note.id&&performance.now()-last.time<480&&Math.hypot(event.clientX-last.x,event.clientY-last.y)<18){
+      event.preventDefault();event.stopPropagation();openNote(note);
+    }
+  }} onPointerUpCapture={event=>{
+    if(!event.isPrimary||event.pointerType==="mouse")return;
+    const note=noteAt(event);
+    lastNoteTap.current=note?{id:note.id,x:event.clientX,y:event.clientY,time:performance.now()}:null;
+  }} onDoubleClickCapture={event=>{
+    const note=noteAt(event);
+    if(note){event.preventDefault();event.stopPropagation();openNote(note);}
+  }} className={`room-view${fullscreen?' is-fullscreen':''}${mediaFullscreen?' is-video-fullscreen':''}${cameraIndependent?' is-camera-independent':''}${toolsOpen&&tool!=='hand'?' is-inking':''}`}
     data-theme={palette?.theme??'light'} data-theme-variant={palette?.variant??'calm'}>
+    {noteDraft?.textContent&&<TextNoteEditor initial={noteDraft.textContent.originalText??noteDraft.textContent.text}
+      draft={noteDrafts.current.get(noteDraft.id)?.text}
+      onDraftChange={text=>noteDrafts.current.set(noteDraft.id,{original:noteDraft,text})}
+      error={inkError} pending={savingNote} onClose={()=>{noteDrafts.current.delete(noteDraft.id);dismissNote();}} onSave={value=>{
+        pendingNote.current={id:noteDraft.id,text:value};setSavingNote(true);
+        objectCommand("text",[noteDraft],undefined,value);
+      }}/>}
     {scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} connected hostConnected publicationReady hostPointer={pointer.current}
       presentation={scene.presentation} previewAssets={urls} materialBaseUrl="/" room roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
       onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers}
@@ -593,7 +648,7 @@ function RoomView() {
       roomCameraIndependent={cameraIndependent} roomPendingInkIds={pendingInkIds} roomActiveInkId={activeInkId} onRoomApi={setViewerApi}
       roomInkOverlay={toolsOpen&&roomReady&&viewerApi
         ?tool==='pen'||tool==='marker'
-          ?<RoomInkInput api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
+          ?<RoomInkInput bounds={scene.presentation?.clip?{...scene.presentation.clip,angle:inkTargetAngle.current}:undefined} api={viewerApi} tool={tool} color={inkColor} width={inkWidth} materials={scene.materials??[]}
             pendingInkIds={pendingInkIds} onCommit={onRoomInkCommit} onPreviewChange={setActiveInkId}/>
           :tool==='eraser'||tool==='selection'
             ?<RoomObjectInput pendingPreview={objectPreview.current} key={`${scene.generation}:${scene.presentation?.clip?.id??'canvas'}`} api={viewerApi} mode={tool} objects={editableObjects.filter(object=>!pendingErase.current.has(object.id)).map(object=>visibleRoomObject(object,scene.materials as RoomInteractiveMaterial[]??[],new Map([...scroll.current,...roomScroll.current])))} onPreview={onObjectPreview} onErasePreview={onErasePreview}

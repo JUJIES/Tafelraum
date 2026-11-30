@@ -5,7 +5,7 @@ import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterial
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { imageAnnotationGroupId } from "./image-annotation-selection";
 import { constrainImageCoverRect, imageCoverBelongsTo, sceneCoverToImageRect } from "./image-cover";
-import { projectInteractiveHtmlAnnotations } from "./interactive-html-annotations";
+import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation } from "./interactive-html-annotations";
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from "./interactive-html-focus";
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
@@ -28,8 +28,13 @@ type PackageDescriptor = {
   files:{path:string;mimeType:string;size:number;url:string}[];
 };
 export type LiveMaterialBundle = { id:string; files:{path:string;blob:Blob}[] };
+export type RoomMaterialAnnotation = LiveMaterialAnnotation & {
+  nativeInk?: InteractiveHtmlStrokeAnnotation["nativeInk"];
+  roomScrollAnchor?: {x:number;y:number}; roomObjectId?: string;
+};
+
 export type RoomInteractiveMaterial = Omit<LiveInteractiveMaterial,'annotations'> & { roomAppChannel?:string; roomPlayback?:boolean; roomSourceUrl?: string; roomContentZoom?: number; roomPageOrientation?:HtmlPageOrientation|null; roomContentOnly?: boolean; roomLocalId?:string;
-  annotations?: (LiveMaterialAnnotation & {roomScrollAnchor?:{x:number;y:number};roomObjectId?:string})[] };
+  annotations?: RoomMaterialAnnotation[] };
 
 const frames = new Map<string,FrameEntry>();
 const playbackFrames=new Set<string>();
@@ -354,10 +359,11 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
         const cover = coverElement ? constrainImageCoverRect(sceneCoverToImageRect(element,coverElement)) : undefined;
         const projected = projectInteractiveHtmlAnnotations(element,elements,imageAnnotationGroupId(element.id),{});
         projected.annotations.forEach(annotation => projectedElementIds.add(annotation.id));
-        const annotations:LiveMaterialAnnotation[] = projected.annotations.map(annotation => annotation.kind === "stroke" ? {
+        const annotations:RoomMaterialAnnotation[] = projected.annotations.map(annotation => annotation.kind === "stroke" ? {
           kind:"stroke",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
           opacity:annotation.opacity,strokeColor:annotation.strokeColor,strokeWidth:annotation.strokeWidth,
           points:annotation.points.map(point => [point.x,point.y]),...(annotation.fillColor?{fillColor:annotation.fillColor}:{}),
+          ...(output==='room'&&annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
           ...(output==='room'&&annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
           ...(output==='room'?{roomObjectId:roomAnnotationId(annotation.id)}:{}),
         } : {
@@ -373,6 +379,30 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
           ...(output === 'room' ? {roomPlayback:playbackFrames.has(element.id),roomPageOrientation:readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation),roomContentOnly:element.customData?.interactiveHtmlFrameLayout === "content",...(app?{roomAppChannel:app.channel}:{roomSourceUrl:entry!.sourceUrl}),roomLocalId:element.id,roomContentZoom:app?Number(element.customData?.embeddedAppContentZoom)||1:typeof element.customData?.interactiveHtmlContentZoom === 'number' ? element.customData.interactiveHtmlContentZoom : 1} : {})});
       }
       return {materials,bundles:[...usedBundles.values()],projectedElementIds};
+    },
+    async applyEdit(instanceId:string,base:JsonValue,state:JsonValue):Promise<number> {
+      const localId=[...publicIds].find(([,id])=>id===instanceId)?.[0];
+      const target=localId && frames.get(localId)?.iframe.contentWindow;
+      if(!localId || !target) throw new Error("unavailable");
+      const applyId=crypto.randomUUID();
+      return new Promise<number>((resolve,reject)=>{
+        const clear=()=>{window.removeEventListener("message",receive);clearTimeout(timer);};
+        const receive=(event:MessageEvent)=>{
+          if(event.source!==target || event.data?.applyId!==applyId) return;
+          const entry=frames.get(localId);
+          if(event.data.type==="tafelraum:interactive-state" && event.data.origin==="apply"){
+            clear();
+            if(entry?.iframe.contentWindow===target && JSON.stringify(entry.state)===JSON.stringify(event.data.state))
+              resolve(entry.stateRevision);
+            else reject(new Error("unavailable"));
+          }else if(event.data.type==="tafelraum:interactive-edit-error"){
+            clear();reject(new Error(event.data.reason==="size"?"size":"unavailable"));
+          }
+        };
+        const timer=setTimeout(()=>{clear();reject(new Error("unavailable"));},5000);
+        window.addEventListener("message",receive);
+        target.postMessage({type:"tafelraum:interactive-apply",applyId,editBase:base,state,maxBytes:LIMITS.interactiveStateBytes},"*");
+      });
     },
     apply(instanceId:string,state:JsonValue) {
       const localId = [...publicIds].find(([,id]) => id === instanceId)?.[0]; if (!localId) return false;

@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
+import { getFreeDrawSvgPath, sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
 import type { ExcalidrawFreeDrawElement, ExcalidrawLinearElement } from '@excalidraw/excalidraw/element/types';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
 import { useInkInput, type ExternalInkCommit } from '../canvas/useInkInput';
 
+import type { InkBounds } from "../canvas/material-annotation-targets";
+
 type InkElement = ExcalidrawFreeDrawElement | ExcalidrawLinearElement;
 
-export function RoomInkInput({api,tool,color,width,materials,pendingInkIds,onCommit,onPreviewChange}:{
+export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkIds,onCommit,onPreviewChange}:{
   api:ExcalidrawImperativeAPI|null;
+  bounds?:InkBounds;
   tool:'pen'|'marker';
   color:string;
   width:number;
   materials:readonly RoomInteractiveMaterial[];
   pendingInkIds:readonly string[];
-  onCommit(stroke:ExternalInkCommit):void;
+  onCommit(stroke:ExternalInkCommit,center:{x:number;y:number}):void;
   onPreviewChange(id:string|null):void;
 }){
   const previewId=useRef<string|null>(null);
@@ -47,31 +50,36 @@ export function RoomInkInput({api,tool,color,width,materials,pendingInkIds,onCom
       context.setTransform(ratio,0,0,ratio,0,0);
       for(const element of previews.current.values()){
         const origin=sceneCoordsToViewportCoords({sceneX:element.x,sceneY:element.y},state);
+        context.globalAlpha=element.opacity/100;
+        if(element.type==='freedraw'){
+          context.save();
+          context.translate(origin.x-rect.left,origin.y-rect.top);
+          context.scale(zoom,zoom);
+          context.fillStyle=element.strokeColor;
+          context.fill(new Path2D(getFreeDrawSvgPath(element)));
+          context.restore();
+          continue;
+        }
         context.beginPath();
         element.points.forEach(([x,y],index)=>{
           const px=origin.x-rect.left+x*zoom,py=origin.y-rect.top+y*zoom;
           if(index===0)context.moveTo(px,py);else context.lineTo(px,py);
         });
-        context.globalAlpha=element.opacity/100;
-        if(element.type==='freedraw'){
-          context.strokeStyle=element.strokeColor;context.lineWidth=element.strokeWidth*zoom;
-          context.lineCap='round';context.lineJoin='round';context.stroke();
-        }else{
-          context.fillStyle=element.backgroundColor;context.fill('evenodd');
-        }
+        context.fillStyle=element.backgroundColor;context.fill('evenodd');
       }
       context.restore();
     }
   },[api]);
 
-  const onTransient=useCallback((element:InkElement)=>{
-    previews.current.set(element.id,element);
+  const onTransient=useCallback((element:InkElement|null)=>{
+    if(element)previews.current.set(element.id,element);
+    else if(activeId.current)previews.current.delete(activeId.current);
     paint();
   },[paint]);
   const handlePreviewChange=useCallback((id:string|null)=>{
     activeId.current=id;onPreviewChange(id);
   },[onPreviewChange]);
-  const start=useInkInput(api,tool,color,width,previewId,handlePreviewChange,undefined,onCommit,onTransient);
+  const start=useInkInput(api,tool,color,width,previewId,handlePreviewChange,undefined,onCommit,onTransient,undefined,bounds);
 
   useEffect(()=>{
     const keep=new Set(pendingInkIds);

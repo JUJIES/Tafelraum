@@ -8,6 +8,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
+import {canvasAgentPlugin,teachingAgentPlugin} from '../prototypes/surface-shell-a-b/canvas-agent-server.mjs';
 const repository=fileURLToPath(new URL('../',import.meta.url));
 const app=path.join(repository,'prototypes/surface-shell-a-b');
 const require=createRequire(path.join(app,'package.json'));
@@ -34,7 +35,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
 </script></body></html>`;
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),
  define:{__TAFELRAUM_VERSION__:JSON.stringify('hardening-test')},server:{host:'127.0.0.1',port:0},
- plugins:[react(),{name:'isolated-hardening',configureServer(vite){
+ plugins:[react(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
   vite.middlewares.use((req,res,next)=>{
    if(req.url==='/guard.html'){void vite.transformIndexHtml(req.url,guardHtml).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
    if(req.url==='/api/live/config'){res.setHeader('Content-Type','application/json');res.statusCode=remoteFails?503:200;res.end(JSON.stringify({configured:remoteConfigured,baseUrl:remoteConfigured?'https://fixture.invalid':null}));return;}

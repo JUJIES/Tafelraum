@@ -42,3 +42,12 @@ test('Room accepts a bounded local HTML scroll anchor with an ink gesture',()=>{
   assert.equal(validRoomInkCommand({...command,htmlScroll:{materialId:'../html',offset:{x:0,y:71}}}),false);
   assert.equal(validRoomInkCommand({...command,htmlScroll:null} as unknown as RoomInkCommand),false);
 });
+
+test('ink stops on the crossed edge of an axis-aligned or rotated paper',async()=>{
+  const {inkExitFraction}=await import('../canvas/material-annotation-targets.ts');
+  const bounds={x:-50,y:-20,width:100,height:40,angle:0};
+  assert.equal(inkExitFraction(bounds,[0,0],{x:100,y:30}),.5);
+  assert.equal(inkExitFraction(bounds,[50,0],{x:60,y:10}),0);
+  assert.equal(inkExitFraction(bounds,[50,0],{x:30,y:10}),1);
+  assert.ok(Math.abs(inkExitFraction({...bounds,angle:Math.PI/2},[0,0],{x:40,y:0})-.5)<1e-8);
+});

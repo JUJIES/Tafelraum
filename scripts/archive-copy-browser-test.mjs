@@ -1,0 +1,142 @@
+// Real teacher navigation, IndexedDB and archive. Use a new browser context after duplicating.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createArchiveMiddleware } from "../prototypes/surface-shell-a-b/archive-server.mjs";
+import { initializeEmptyArchive } from "../prototypes/surface-shell-a-b/desktop-server.mjs";
+
+const app = fileURLToPath(new URL("../prototypes/surface-shell-a-b/", import.meta.url));
+const require = createRequire(path.join(app, "package.json"));
+const { createServer } = await import(require.resolve("vite"));
+const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
+const { chromium, webkit } = require("playwright");
+const engine = process.argv[2] ?? "chromium";
+assert.ok(["chromium", "webkit"].includes(engine));
+
+const temporary = await mkdtemp(path.join(tmpdir(), "tafelraum-archive-copy-"));
+let server, browser;
+try {
+  const archive = path.join(temporary, "archive");
+  await initializeEmptyArchive(archive);
+  const api = createArchiveMiddleware(archive);
+  server = await createServer({
+    root: app, configFile: false, cacheDir: path.join(temporary, "vite"),
+    define: { __TAFELRAUM_VERSION__: JSON.stringify("archive-copy-test") },
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
+    plugins: [react(), { name: "test-archive", configureServer(vite) { vite.middlewares.use(api); } }],
+  });
+  await server.listen();
+  const origin = server.resolvedUrls.local[0];
+  const apiUrl = origin + "api/archive/lessons/";
+  browser = await ({ chromium, webkit })[engine].launch();
+  const first = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await first.newPage();
+  const files = await page.evaluate(() => ["#ea1897", "#16c596"].map((color, i) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 64, 64);
+    return { id: "image-" + i, mimeType: "image/png", dataURL: canvas.toDataURL(), created: 1 };
+  }));
+  const elements = files.map(({ id }, i) => ({
+    type: "image", id: "element-" + i, fileId: id, x: 360 + 150*i, y: 240,
+    width: 100, height: 100, angle: 0, opacity: 100, strokeColor: "transparent",
+    backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
+    roughness: 0, seed: i+1, version: 1, versionNonce: i+1, isDeleted: false,
+    groupIds: [], boundElements: null, frameId: null, roundness: null, updated: 1,
+    link: null, locked: false, status: "saved", scale: [1, 1], crop: null,
+  }));
+  const source = apiUrl + "lesson-start/";
+  const put = async (url, body, headers = {}) => {
+    const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    assert.equal(res.status, 200, await res.text());
+  };
+  await put(source + "assets", { files });
+  await put(source + "board", { schemaVersion: 1, elements, viewport: { scrollX: 0, scrollY: 0, zoom: { value: 1 } } }, { "If-None-Match": "*" });
+
+  async function openNavigation(page) {
+    await page.goto(origin);
+    await page.locator(".excalidraw").first().waitFor();
+    const open = page.getByRole("button", { name: "Unterricht öffnen", exact: true });
+    if (await open.isVisible()) await open.click();
+    await page.locator(".lesson-link").filter({ hasText: "Erster Unterricht" }).first().waitFor();
+  }
+  async function expectBothColors(page) {
+    await page.waitForFunction(() => {
+      const colors = new Set();
+      for (const canvas of document.querySelectorAll(".excalidraw canvas")) {
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !canvas.width || !canvas.height) continue;
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        for (let y = 0; y < canvas.height; y += 12) {
+          for (let x = 0; x < canvas.width; x += 12) {
+            const n = (canvas.width * y + x) * 4;
+            if (data[n] === 234 && data[n+1] === 24 && data[n+2] === 151) colors.add(1);
+            if (data[n] === 22 && data[n+1] === 197 && data[n+2] === 150) colors.add(2);
+          }
+        }
+      }
+      return colors.size === 2;
+    }, null, { polling: 250 });
+  }
+  await openNavigation(page);
+  await expectBothColors(page);
+  await page.locator(".lesson-link").filter({ hasText: "Erster Unterricht" }).click({ button: "right" });
+  const saved = page.waitForResponse(r => r.url() === origin + "api/archive" && r.request().method() === "PUT" &&
+    r.request().postDataJSON().catalog.lessons.length === 2);
+  await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+  assert.ok((await saved).ok());
+  const { catalog } = await (await fetch(origin + "api/archive")).json();
+  const copy = catalog.lessons.find(lesson => lesson.id !== "lesson-start");
+  assert.ok(copy);
+  const conflicts = await page.evaluate(async files => {
+    const storage = await import("/src/canvas/canvas-persistence.ts");
+    const archive = await import("/src/archive-file-persistence.ts");
+    const source = "lesson-start";
+    const [a, b] = files;
+    const valid = { ...a, id: "valid-in-same-batch" };
+    let rejected;
+    try {
+      await storage.saveCanvasFiles(source, [valid, { ...a, dataURL: b.dataURL }, { ...b, dataURL: a.dataURL }]);
+    } catch (error) {
+      rejected = error.fileIds;
+    }
+    const next = { ...b, id: "after-conflict" };
+    await storage.saveCanvasFiles(source, [next]);
+    await archive.flushArchiveWrites();
+    const loaded = await storage.loadCanvasFiles(source, [a.id, b.id, valid.id, next.id]);
+    return { rejected, actual: [a, b, valid, next].map(({ id }) => loaded[id]?.dataURL) };
+  }, files);
+  assert.deepEqual(conflicts.rejected.sort(), files.map(f => f.id).sort());
+  assert.deepEqual(conflicts.actual, [files[0], files[1], files[0], files[1]].map(f => f.dataURL));
+  await first.close();
+
+  // Remove the source images from this disposable archive to prove the copy is independent.
+  assert.ok((await fetch(source + "assets", { method: "DELETE" })).ok);
+  const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const reopened = await fresh.newPage();
+  await openNavigation(reopened);
+  const loaded = reopened.waitForResponse(r => r.url() === apiUrl + copy.id + "/assets" && r.request().method() === "POST");
+  await reopened.locator(".lesson-link").filter({ hasText: copy.title }).click();
+  const { files: restored } = await (await loaded).json();
+  const imageBytes = items => Object.fromEntries(items.map(f => [f.id, f.dataURL]));
+  assert.deepEqual(imageBytes(restored), imageBytes(files));
+  await expectBothColors(reopened);
+  // The source still references its explicitly removed files. An incomplete second copy must fail.
+  const navigation = reopened.getByRole("button", { name: "Unterricht öffnen", exact: true });
+  if (await navigation.isVisible()) await navigation.click();
+  await reopened.locator(".lesson-link").filter({ hasText: /^Erster Unterricht$/ }).click({ button: "right" });
+  await reopened.getByRole("menuitem", { name: "Duplizieren" }).click();
+  await reopened.locator(".archive-copy-error").filter({ hasText: "Duplizieren fehlgeschlagen" }).waitFor();
+  const afterFailure = await (await fetch(origin + "api/archive")).json();
+  assert.deepEqual(afterFailure.catalog.lessons.map(l => l.id), catalog.lessons.map(l => l.id));
+  console.log(engine, "– Duplizieren im Kontextmenü, beide PNGs bytegleich und im frischen Browser sichtbar.");
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(temporary, { recursive: true, force: true });
+}

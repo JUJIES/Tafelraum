@@ -41,10 +41,13 @@ const viewerInitial = { appState: { activeTool: { type: "hand" as const, customT
 const coverTransitionDuration = 180;
 type PreparedFile = { file: BinaryFileData; decoded: HTMLImageElement };
 
-export default function CanvasViewer({ scene, renderVersion=0, participation, connected, hostConnected, publicationReady, hostPointer, presentation, previewAssets, materialBaseUrl, onMaterialAction, roomInputReady=true, room=false, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomActiveInkId=null, roomInkOverlay, onRoomApi, roomTimers=[], onTimerAction, onTimerTransform }: {
+import type { RemoteMaterialEdit } from "./remote-material-input";
+
+export default function CanvasViewer({ scene, renderVersion=0, participation, connected, hostConnected, publicationReady, hostPointer, presentation, previewAssets, materialBaseUrl, onMaterialEdit, onMaterialAction, roomInputReady=true, room=false, roomPlaybackOutput=false, roomMedia, onRoomVideoStatus, onRoomMediaError, onSceneReady, roomCameraIndependent=false, roomPendingInkIds=[], roomActiveInkId=null, roomInkOverlay, onRoomApi, roomTimers=[], onTimerAction, onTimerTransform }: {
   scene: Scene; participation?: JoinResponse; connected: boolean; hostConnected: boolean; publicationReady: boolean;
   renderVersion?:number;
   hostPointer: HostPointerChannel; presentation?: Presentation; previewAssets?: Record<string,string>; materialBaseUrl?:string;
+  onMaterialEdit?:RemoteMaterialEdit;
   onMaterialAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;
   roomInputReady?:boolean; room?:boolean; roomPlaybackOutput?:boolean; roomMedia?:RoomMedia|null; onRoomMediaError?(id:string,message:string):void; onRoomVideoStatus?(id:string,status:RoomVideoStatus,sequence:number):void;
   onSceneReady?(generation:number,revision:number):void;
@@ -396,7 +399,7 @@ export default function CanvasViewer({ scene, renderVersion=0, participation, co
         langCode={uiLanguageTag()} theme="light" handleKeyboardGlobally={false}
         onLinkOpen={(_element, event) => event.preventDefault()}
         UIOptions={{ canvasActions: { clearCanvas: false, export: false, loadScene: false, saveAsImage: false, saveToActiveFile: false, toggleTheme: false, changeViewBackgroundColor: false }, tools: { image: false } }}/>
-      {api && materialBaseUrl && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} baseUrl={materialBaseUrl} api={api} participant={participation} onAction={onMaterialAction} inputReady={roomInputReady} room={room} playbackOutput={roomPlaybackOutput} onReady={room?materialLoaded:undefined}/> : null}
+      {api && materialBaseUrl && scene.materials?.length ? <LiveInteractiveMaterialLayer materials={scene.materials} baseUrl={materialBaseUrl} api={api} participant={participation} onEdit={onMaterialEdit} onAction={onMaterialAction} inputReady={roomInputReady} room={room} playbackOutput={roomPlaybackOutput} onReady={room?materialLoaded:undefined}/> : null}
       {/* RoomView gates input on its confirmed target. A cosmetic native
           re-render of that same scene must not unmount the active gesture. */}
       {room&&roomInkOverlay}

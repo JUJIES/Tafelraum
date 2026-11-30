@@ -1,6 +1,7 @@
 import type { AppState, BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { FileId, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import {
+  CanvasAssetConflict,
   archiveFileCanvasFiles,
   archiveFileCanvasSnapshot,
   loadFileCanvasFiles,
@@ -39,6 +40,7 @@ type StoredCanvasAsset = {
   lessonId: string;
   fileId: FileId;
   file: BinaryFileData;
+  confirmed?: boolean;
 };
 
 let databasePromise: Promise<IDBDatabase> | null = null;
@@ -150,7 +152,7 @@ export async function loadCanvasSnapshot(lessonId: string, resolveConflict?: Res
         if (conflict) recoveryWrites.add(lessonId);
         // Stage cached image bytes before any recovered board can be committed.
         const ids = [...new Set(local.snapshot.elements.flatMap(referencedImageFileIds))];
-        const files = await loadLocalCanvasFiles(lessonId, ids).catch(() => ({}));
+        const files = await loadCanvasFiles(lessonId, ids);
         stageFileCanvasFiles(lessonId, Object.values(files));
         return local.snapshot;
       }
@@ -223,7 +225,7 @@ export async function clearCanvasSnapshot(lessonId: string) {
   } catch (error) { console.warn("Archivstand entfernt; Canvascache nicht verfügbar.", error); }
 }
 
-async function loadLocalCanvasFiles(lessonId: string, fileIds: readonly FileId[]) {
+async function loadLocalCanvasFiles(lessonId: string, fileIds: readonly FileId[], unconfirmed: Set<FileId>) {
   if (fileIds.length === 0) return {};
   const database = await openDatabase();
   const transaction = database.transaction([legacyAssetStore, assetStore], "readwrite");
@@ -246,7 +248,10 @@ async function loadLocalCanvasFiles(lessonId: string, fileIds: readonly FileId[]
 
   const files: BinaryFiles = {};
   for (const record of records) {
-    if (record) files[record.fileId] = record.file;
+    if (record) {
+      files[record.fileId] = record.file;
+      if (!record.confirmed) unconfirmed.add(record.fileId);
+    }
   }
   if (legacyFiles) {
     for (const file of Object.values(legacyFiles)) {
@@ -256,30 +261,57 @@ async function loadLocalCanvasFiles(lessonId: string, fileIds: readonly FileId[]
   return files;
 }
 
-async function saveLocalCanvasFiles(lessonId: string, files: readonly BinaryFileData[]) {
+async function saveLocalCanvasFiles(lessonId: string, files: readonly BinaryFileData[], confirmed: boolean) {
   if (files.length === 0) return;
   const database = await openDatabase();
   const transaction = database.transaction(assetStore, "readwrite");
   const store = transaction.objectStore(assetStore);
   for (const file of files) {
-    store.put({ lessonId, fileId: file.id, file } satisfies StoredCanvasAsset);
+    const record = { lessonId, fileId: file.id, file, confirmed } satisfies StoredCanvasAsset;
+    if (confirmed) store.put(record);
+    else {
+      const existing = store.getKey([lessonId, file.id]);
+      existing.onsuccess = () => { if (existing.result === undefined) store.put(record); };
+    }
   }
   await transactionDone(transaction);
 }
 
 export async function loadCanvasFiles(lessonId: string, fileIds: readonly FileId[]) {
-  const localFiles = await loadLocalCanvasFiles(lessonId, fileIds).catch(() => ({} as BinaryFiles));
-  const missingFileIds = fileIds.filter((fileId) => !localFiles[fileId]);
+  const unconfirmed = new Set<FileId>();
+  const localFiles = await loadLocalCanvasFiles(lessonId, fileIds, unconfirmed).catch(() => ({} as BinaryFiles));
+  const missingFileIds = fileIds.filter((fileId) => !localFiles[fileId] || unconfirmed.has(fileId));
   if (missingFileIds.length === 0) return localFiles;
-  const fileArchiveFiles = await loadFileCanvasFiles(lessonId, missingFileIds);
+  const fileArchiveFiles = await loadFileCanvasFiles(lessonId, missingFileIds).catch(error => {
+    if (missingFileIds.every(id => localFiles[id])) return {} as BinaryFiles;
+    throw error;
+  });
   const loadedFiles = Object.values(fileArchiveFiles);
-  if (loadedFiles.length > 0) await saveLocalCanvasFiles(lessonId, loadedFiles).catch(error => console.warn("Archivmaterial geladen; Cache nicht verfügbar.", error));
+  if (loadedFiles.length > 0) await saveLocalCanvasFiles(lessonId, loadedFiles, true).catch(error => console.warn("Archivmaterial geladen; Cache nicht verfügbar.", error));
   return { ...localFiles, ...fileArchiveFiles };
 }
 
 export async function saveCanvasFiles(lessonId: string, files: readonly BinaryFileData[]) {
-  await saveLocalCanvasFiles(lessonId, files).catch(error => console.warn("Materialcache nicht verfügbar; direkt im Archiv speichern.", error));
-  await saveFileCanvasFiles(lessonId, files);
+  // Keep new image bytes through a reload during upload without replacing an earlier original.
+  await saveLocalCanvasFiles(lessonId, files, false).catch(error => console.warn("Materialcache nicht verfügbar.", error));
+  try {
+    await saveFileCanvasFiles(lessonId, files);
+  } catch (error) {
+    if (error instanceof CanvasAssetConflict) {
+      // Only the archive may decide which bytes remain current after an ID collision.
+      try {
+        const db = await openDatabase();
+        const transaction = db.transaction(assetStore, "readwrite");
+        const done = transactionDone(transaction);
+        for (const id of error.fileIds) transaction.objectStore(assetStore).delete([lessonId, id]);
+        await done;
+        const originals = await loadFileCanvasFiles(lessonId, error.fileIds);
+        await saveLocalCanvasFiles(lessonId, Object.values(originals), true);
+      } catch (cacheError) { console.warn("Originalbild konnte nicht im Cache aktualisiert werden.", cacheError); }
+    }
+    throw error;
+  }
+  await saveLocalCanvasFiles(lessonId, files, true).catch(error => console.warn("Archivmaterial gespeichert; Cache nicht verfügbar.", error));
 }
 
 export async function clearCanvasFiles(lessonId: string) {
@@ -314,7 +346,7 @@ export async function syncLocalCanvasStateToFileArchive() {
     const snapshot = await loadLocalCanvasSnapshot(lessonId);
     if (!snapshot) continue;
     const fileIds = [...new Set(snapshot.elements.flatMap(referencedImageFileIds))];
-    const files = await loadLocalCanvasFiles(lessonId, fileIds);
+    const files = await loadCanvasFiles(lessonId, fileIds);
     const assetFiles = Object.values(files);
     if (assetFiles.length > 0) {
       await saveFileCanvasFiles(lessonId, assetFiles);
@@ -332,6 +364,8 @@ export async function copyCanvasLessonState(sourceLessonId: string, targetLesson
 
   const fileIds = [...new Set(snapshot.elements.flatMap(referencedImageFileIds))];
   const files = await loadCanvasFiles(sourceLessonId, fileIds);
+  if (fileIds.some(id => !files[id])) throw new Error("Die Stunde konnte nicht vollständig kopiert werden. Bilddaten fehlen.");
   await saveCanvasFiles(targetLessonId, Object.values(files));
   await saveCanvasSnapshot(targetLessonId, snapshot);
+  await flushFileCanvasSnapshot(targetLessonId);
 }

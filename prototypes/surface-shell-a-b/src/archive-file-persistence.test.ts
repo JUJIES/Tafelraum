@@ -192,3 +192,23 @@ test("only a coded board revision conflict offers recovery and remains typed thr
   await assert.rejects(archive.saveFileCanvasSnapshot("other",snapshot));
   assert.equal(archive.hasCanvasRevisionConflict("other"), false);
 });
+
+test("an offline upload that later conflicts cannot block the next image or shutdown flush", async t => {
+  const archive = await freshArchive();
+  const rejected = file("old"), next = file("next");
+  const batches: string[][] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const ids = JSON.parse(String(init.body)).files.map((f: {id: string}) => f.id);
+    batches.push(ids);
+    if (batches.length === 1) throw Error("offline");
+    if (ids.includes(rejected.id)) return new Response(JSON.stringify({
+      error: "Different original", code: "asset_content_conflict", fileIds: [rejected.id],
+    }), { status: 409 });
+    return ok();
+  });
+  await assert.rejects(archive.saveFileCanvasFiles("source", [rejected]));
+  await archive.saveFileCanvasFiles("source", [next]);
+  await archive.flushArchiveWrites();
+  assert.deepEqual(batches, [[rejected.id], [rejected.id], [next.id]]);
+  assert.equal(archive.fileCanvasSaveStatus("source").state, "saved");
+});

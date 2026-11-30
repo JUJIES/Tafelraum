@@ -578,7 +578,7 @@ export class LiveHost {
     socket.onopen = () => {
       if (socket !== this.socket || this.stopped) return;
       this.lastMessageAt = Date.now();
-      socket.send(JSON.stringify({ type: "auth", roomId: session.roomId, token: session.hostToken, protocolVersion: 1, supportsPresentation: true, supportsViewportClips: true, supportsInteractiveMaterials: true, supportsPatches:true, supportsTimerWidgets:true, supportsFreePresentation: true }));
+      socket.send(JSON.stringify({ type: "auth", roomId: session.roomId, token: session.hostToken, protocolVersion: 1, supportsPresentation: true, supportsViewportClips: true, supportsInteractiveMaterials: true, supportsMaterialEdits:true, supportsPatches:true, supportsTimerWidgets:true, supportsFreePresentation: true }));
       clearInterval(this.heartbeat);
       this.heartbeat = setInterval(() => {
         if (socket !== this.socket || this.stopped) return;
@@ -645,7 +645,15 @@ export class LiveHost {
           if (this.dirty) this.schedule(0);
         }
       } else if (message.type === "materialAction") {
-        if (message.generation === this.generation) this.projector.applyMaterialState(message.instanceId,message.state);
+        if (message.generation !== this.generation) return;
+        if (!message.edit) { this.projector.applyMaterialState(message.instanceId,message.state); return; }
+        const {participantId,generation,instanceId,edit:{requestId,base}}=message;
+        const reply=(result:"accepted"|"size"|"unavailable",revision=0)=>{
+          if(this.socket===socket && generation===this.generation)
+            this.send({type:"materialReceipt",participantId,generation,instanceId,requestId,result,revision});
+        };
+        void this.projector.applyMaterialEdit(instanceId,base,message.state).then(
+          revision=>reply("accepted",revision), error=>reply(error?.message==="size"?"size":"unavailable"));
       } else if (message.type === "error") {
         const retryExpiredRecovery = this.recovering && ["unauthorized", "not_found"].includes(message.code);
         const resumeRequestedStart = retryExpiredRecovery && this.startRequested;
