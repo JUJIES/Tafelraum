@@ -120,12 +120,16 @@ try {
   const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const reopened = await fresh.newPage();
   await openNavigation(reopened);
-  const loaded = reopened.waitForResponse(r => r.url() === apiUrl + copy.id + "/assets" && r.request().method() === "POST");
   await reopened.locator(".lesson-link").filter({ hasText: copy.title }).click();
-  const { files: restored } = await (await loaded).json();
+  await expectBothColors(reopened);
+  // Startup can load the copy before the click. Verify the durable bytes independently.
+  const stored = await fresh.request.post(apiUrl + copy.id + "/assets", {
+    data: { fileIds: files.map(file => file.id) },
+  });
+  assert.equal(stored.status(), 200);
+  const { files: restored } = await stored.json();
   const imageBytes = items => Object.fromEntries(items.map(f => [f.id, f.dataURL]));
   assert.deepEqual(imageBytes(restored), imageBytes(files));
-  await expectBothColors(reopened);
   // The source still references its explicitly removed files. An incomplete second copy must fail.
   const navigation = reopened.getByRole("button", { name: "Unterricht öffnen", exact: true });
   if (await navigation.isVisible()) await navigation.click();
