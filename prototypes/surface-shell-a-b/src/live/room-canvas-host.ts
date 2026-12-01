@@ -721,7 +721,7 @@ export class RoomCanvasHost {
     if(this.state.target.kind!=='canvas'&&target.kind==='canvas'&&this.api&&this.sharedViewport){
       const appState=this.api.getAppState();
       if(appState.width&&appState.height)this.api.updateScene({
-        appState:boundedCamera(appState,this.sharedViewport,true,0,3) as Pick<typeof appState,'scrollX'|'scrollY'|'zoom'>,
+        appState:boundedCamera(appState,this.sharedViewport,true,0) as Pick<typeof appState,'scrollX'|'scrollY'|'zoom'>,
         captureUpdate:CaptureUpdateAction.NEVER,
       });
     }

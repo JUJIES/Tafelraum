@@ -1,3 +1,4 @@
+import { MaterialAnnotationText } from "../canvas/MaterialAnnotationText";
 import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import {bindSentenceCheckFrame} from '../canvas/interactive-html-sentence-check';
@@ -184,10 +185,11 @@ function MaterialFrame({material,baseUrl,api,participant,onEdit,onAction,inputRe
       {material.annotations.map((annotation,index) => {
         const anchor=(annotation as LiveMaterialAnnotation & {roomScrollAnchor?:{x:number;y:number}}).roomScrollAnchor;
         const translation=room?getInteractiveHtmlAnnotationScrollTranslation(anchor,roomScroll,contentZoom,material.roomPageOrientation?surface.scale/zoom:undefined):{x:0,y:0};
-        return <g key={index} transform={`translate(${translation.x} ${translation.y})`}>{annotation.kind === 'stroke' ? <RoomMaterialStroke annotation={annotation} />
+        return <g key={annotation.roomObjectId ?? index} transform={`translate(${translation.x} ${translation.y})`}>{annotation.kind === 'stroke' ? <RoomMaterialStroke annotation={annotation} />
         : <foreignObject data-room-text-note={room?annotation.roomObjectId:undefined} style={room?{pointerEvents:"auto",touchAction:"manipulation"}:undefined} x={annotation.x-annotation.width/2} y={annotation.y-annotation.height/2} width={annotation.width} height={annotation.height}
           opacity={annotation.opacity} transform={`rotate(${annotation.angle*180/Math.PI} ${annotation.x} ${annotation.y})`}>
-          <div className="live-interactive-material__annotation-text" style={{color:annotation.color,fontSize:annotation.fontSize,lineHeight:annotation.lineHeight,textAlign:annotation.textAlign}}>{annotation.text}</div>
+          <MaterialAnnotationText annotation={annotation} formatting={room ? annotation.roomTextFormatting : undefined}
+            className="live-interactive-material__annotation-text"/>
         </foreignObject>}</g>})}</svg> : null}
     {inputError && unlocked && createPortal(<div className="live-interactive-material__input-error" role="alert">{inputError==="size"
       ?t("Eingabe zu groß. Bitte kürze den Text, damit das Arbeitsblatt übernommen wird.")

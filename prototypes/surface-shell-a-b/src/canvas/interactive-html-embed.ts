@@ -1,3 +1,4 @@
+import { canvasZoomAtPoint, type CanvasZoomState } from "./canvas-zoom.ts";
 import {
   constrainImageCoverRect,
   isImageCoverFull,
@@ -67,13 +68,7 @@ export function parseInteractiveHtmlMaterialMoveMessage(value: unknown): Interac
   return candidate as InteractiveHtmlMaterialMoveMessage;
 }
 
-export type InteractiveHtmlCanvasZoomState = {
-  offsetLeft: number;
-  offsetTop: number;
-  scrollX: number;
-  scrollY: number;
-  zoom: { value: number };
-};
+export type InteractiveHtmlCanvasZoomState = CanvasZoomState;
 
 export function isInteractiveHtmlMaterialElement(element: {
   customData?: Record<string, unknown>;
@@ -258,6 +253,24 @@ export function parseInteractiveHtmlScrollMessage(value: unknown): InteractiveHt
   return candidate as InteractiveHtmlScrollMessage;
 }
 
+export function annotationScrollAnchor(
+  element: {groupIds: readonly string[]; customData?: Record<string, unknown>},
+  materialId: string,
+  copiedGroup: string | undefined,
+) {
+  const candidate = element.customData?.interactiveHtmlScrollAnchor;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return undefined;
+  const anchor = candidate as { materialId?: unknown; x?: unknown; y?: unknown };
+  // A pasted note keeps the source ID in customData. Its membership in
+  // the copied material group binds the stored offsets to this instance.
+  return typeof anchor.materialId === "string"
+    && (anchor.materialId === materialId || (copiedGroup !== undefined && element.groupIds.includes(copiedGroup)))
+    && typeof anchor.x === "number" && Number.isFinite(anchor.x) && anchor.x >= 0
+    && typeof anchor.y === "number" && Number.isFinite(anchor.y) && anchor.y >= 0
+    ? { x: anchor.x, y: anchor.y }
+    : undefined;
+}
+
 export function getInteractiveHtmlAnnotationScrollTranslation(
   anchor: InteractiveHtmlScrollOffset | null | undefined,
   current: InteractiveHtmlScrollOffset,
@@ -313,11 +326,5 @@ export function getInteractiveHtmlCanvasZoom(
     * -sign
     * Math.min(1, absoluteDelta / 20);
   const nextZoom = Math.min(30, Math.max(0.1, Number((currentZoom - limitedDelta / 100 + acceleratedDelta).toFixed(6))));
-  const appLayerX = viewportPoint.clientX - appState.offsetLeft;
-  const appLayerY = viewportPoint.clientY - appState.offsetTop;
-  return {
-    scrollX: appState.scrollX - appLayerX / currentZoom + appLayerX / nextZoom,
-    scrollY: appState.scrollY - appLayerY / currentZoom + appLayerY / nextZoom,
-    zoom: { value: nextZoom },
-  };
+  return canvasZoomAtPoint(appState, viewportPoint, nextZoom);
 }

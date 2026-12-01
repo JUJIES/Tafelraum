@@ -1,3 +1,6 @@
+import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
+import { getCanvasAnnotationSelectionIntent, isShapeAnnotationGroupId } from "./image-annotation-selection.ts";
+
 const basicShapeTypes = new Set(["rectangle", "ellipse", "diamond"]);
 
 type CanvasDoubleClickTarget = {
@@ -92,4 +95,37 @@ export function existingTextSelectionTarget<T extends CanvasDoubleClickTarget & 
     (binding) => binding.type === "text" && elements.some((element) => element.id === binding.id && element.type === "text"),
   );
   return hasBoundText ? target : null;
+}
+
+type DoubleClickAction =
+  | { kind: "select"; target: ExcalidrawElement }
+  | { kind: "edit-note" | "edit-text"; text: ExcalidrawTextElement }
+  | { kind: "native-edit"; text?: ExcalidrawTextElement }
+  | { kind: "ignore" | "hand" | "block" };
+
+export function resolveCanvasDoubleClick(
+  mode: "laser" | "hand" | "selection",
+  target: ExcalidrawElement | null,
+  projectedNote: ExcalidrawTextElement | null,
+  elements: readonly ExcalidrawElement[],
+): DoubleClickAction {
+  if (mode === "laser") {
+    const selected = projectedNote ?? target;
+    return selected ? { kind: "select", target: selected } : { kind: "ignore" };
+  }
+  if (projectedNote && !projectedNote.locked) return { kind: "edit-note", text: projectedNote };
+  if (!target) return { kind: mode === "selection" ? "hand" : "ignore" };
+
+  const container = target.type === "text" && target.containerId
+    ? elements.find(element => element.id === target.containerId) : null;
+  if (!allowsNativeTextDoubleClick(target, container)) {
+    return mode === "hand" ? { kind: "select", target } : { kind: "block" };
+  }
+  const text = target.type === "text" ? target : elements.find((element): element is ExcalidrawTextElement =>
+    element.type === "text" && !!target.boundElements?.some(binding => binding.id === element.id));
+  if (text && (target.groupIds.some(isShapeAnnotationGroupId) || text.groupIds.some(isShapeAnnotationGroupId)
+    || getCanvasAnnotationSelectionIntent(text)?.mode === "annotation" || (!text.containerId && text.groupIds.length === 0))) {
+    return { kind: "edit-text", text };
+  }
+  return { kind: "native-edit", text };
 }

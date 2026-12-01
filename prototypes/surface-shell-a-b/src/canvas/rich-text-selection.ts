@@ -65,3 +65,22 @@ export function richTextParagraphRange(text: string, offset: number): { start: n
   const nextBreak = text.indexOf("\n", position);
   return { start, end: nextBreak === -1 ? text.length : nextBreak };
 }
+
+export function transformBulletedLines(value: string, selectionStart: number, selectionEnd: number) {
+  const blockStart = richTextParagraphRange(value, selectionStart).start;
+  // DOM selections exclude their end. A selection ending after a newline
+  // still belongs to the paragraph before that newline.
+  const lastOffset = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
+  const blockEnd = richTextParagraphRange(value, lastOffset).end;
+  const lines = value.slice(blockStart, blockEnd).split("\n");
+  const bullet = /^(\s*)•\s/;
+  const nonEmptyLines = lines.filter(line => line.trim().length > 0);
+  const remove = nonEmptyLines.length > 0 && nonEmptyLines.every(line => bullet.test(line));
+  const replacement = lines.map(line => {
+    if (remove) return line.replace(bullet, "$1");
+    if (!line.trim() || bullet.test(line)) return line;
+    return line.replace(/^(\s*)/, "$1• ");
+  }).join("\n");
+
+  return { blockEnd, blockStart, replacement };
+}

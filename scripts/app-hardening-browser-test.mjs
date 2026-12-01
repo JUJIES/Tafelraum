@@ -1,5 +1,6 @@
 import distribution from '../prototypes/surface-shell-a-b/distribution.json' with {type:'json'};
 // Isolated archive and provider. No private configuration, service, login or live data.
+import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -35,7 +36,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
 </script></body></html>`;
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),
  define:{__TAFELRAUM_VERSION__:JSON.stringify('hardening-test')},server:{host:'127.0.0.1',port:0},
- plugins:[react(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
+ plugins:[react(),localExcalidrawFonts(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
   vite.middlewares.use((req,res,next)=>{
    if(req.url==='/guard.html'){void vite.transformIndexHtml(req.url,guardHtml).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
    if(req.url==='/api/live/config'){res.setHeader('Content-Type','application/json');res.statusCode=remoteFails?503:200;res.end(JSON.stringify({configured:remoteConfigured,baseUrl:remoteConfigured?'https://fixture.invalid':null}));return;}

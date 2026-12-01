@@ -50,6 +50,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { maxToolbarZoomPercent, minToolbarZoomPercent } from "./canvas/canvas-zoom";
 import { CanvasSurface } from "./canvas/CanvasSurface";
 import { ToolInkOptions, markerColors, penColors, type ToolColor, type ToolColorId, type ToolColorAnchor } from "./ToolInkOptions";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -2328,7 +2329,7 @@ export function App() {
               type="button"
               aria-label={t("Verkleinern")}
               title={t("Verkleinern")}
-              disabled={!canvasPort || zoomPercent <= 10}
+              disabled={!canvasPort || zoomPercent <= minToolbarZoomPercent}
               onClick={() => canvasPort?.zoomOut()}
             >
               <Minus aria-hidden="true" strokeWidth={2}/>
@@ -2348,7 +2349,7 @@ export function App() {
               type="button"
               aria-label={t("Vergrößern")}
               title={t("Vergrößern")}
-              disabled={!canvasPort || zoomPercent >= 300}
+              disabled={!canvasPort || zoomPercent >= maxToolbarZoomPercent}
               onClick={() => canvasPort?.zoomIn()}
             >
               <Plus aria-hidden="true" strokeWidth={2}/>

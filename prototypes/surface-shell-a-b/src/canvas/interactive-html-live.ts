@@ -3,9 +3,9 @@ import {canMirrorEmbeddedApp} from "../embedded-apps";
 import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive-html-pages";
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAccess, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { imageAnnotationGroupId } from "./image-annotation-selection";
+import { materialAnnotationGroupIds } from "./image-annotation-selection";
 import { constrainImageCoverRect, imageCoverBelongsTo, sceneCoverToImageRect } from "./image-cover";
-import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation } from "./interactive-html-annotations";
+import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation, type MaterialTextFormatting } from "./interactive-html-annotations";
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from "./interactive-html-focus";
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
@@ -29,6 +29,7 @@ type PackageDescriptor = {
 };
 export type LiveMaterialBundle = { id:string; files:{path:string;blob:Blob}[] };
 export type RoomMaterialAnnotation = LiveMaterialAnnotation & {
+  roomTextFormatting?: MaterialTextFormatting;
   nativeInk?: InteractiveHtmlStrokeAnnotation["nativeInk"];
   roomScrollAnchor?: {x:number;y:number}; roomObjectId?: string;
 };
@@ -289,7 +290,7 @@ export function applyInteractiveHtmlState(elementId:string,state:JsonValue) {
 
 export function resetInteractiveHtmlState(elementId:string) {
   const entry = frames.get(elementId);
-  if (!entry?.initialState) return false;
+  if (!entry || entry.initialState === null) return false;
   entry.iframe.contentWindow?.postMessage({type:"tafelraum:interactive-apply",state:cloneState(entry.initialState)},"*");
   return true;
 }
@@ -357,7 +358,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
         if (bundle) usedBundles.set(bundle.id,bundle);
         const coverElement = elements.find(candidate => !candidate.isDeleted && candidate.type === "rectangle" && imageCoverBelongsTo(candidate,element.id));
         const cover = coverElement ? constrainImageCoverRect(sceneCoverToImageRect(element,coverElement)) : undefined;
-        const projected = projectInteractiveHtmlAnnotations(element,elements,imageAnnotationGroupId(element.id),{});
+        const projected = projectInteractiveHtmlAnnotations(element,elements,materialAnnotationGroupIds(element),{});
         projected.annotations.forEach(annotation => projectedElementIds.add(annotation.id));
         const annotations:RoomMaterialAnnotation[] = projected.annotations.map(annotation => annotation.kind === "stroke" ? {
           kind:"stroke",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
@@ -370,6 +371,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
           kind:"text",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
           opacity:annotation.opacity,color:annotation.color,fontSize:annotation.fontSize,lineHeight:annotation.lineHeight,
           text:annotation.text,textAlign:annotation.textAlign,
+          ...(output === "room" && annotation.formatting ? {roomTextFormatting: annotation.formatting} : {}),
           ...(output==='room'&&annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
           ...(output==='room'?{roomObjectId:roomAnnotationId(annotation.id)}:{}),
         });

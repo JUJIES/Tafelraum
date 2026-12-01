@@ -1,3 +1,6 @@
+import type { BinaryFileData } from "@excalidraw/excalidraw/types";
+import { getInteractiveHtmlPlacementSize } from "./interactive-html-embed";
+import { htmlPagePlacement } from "./interactive-html-pages";
 import { convertToExcalidrawElements, FONT_FAMILY, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, FileId, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { CanvasAudioAsset, CanvasImageAsset, CanvasInteractiveHtmlAsset, CanvasLink, CanvasTheme, CanvasVideoAsset, CanvasYouTubeAsset } from "./canvas-port";
@@ -7,12 +10,24 @@ import { youtubePlayerHeight, youtubePlayerWidth, type YouTubeMaterialElement } 
 import { imageAnnotationGroupId } from "./image-annotation-groups";
 import { canvasLinkPresentation } from "./canvas-link";
 
-// Engine-native material creation only. Insertion, history, files and persistence
-// remain with CanvasSurface and the existing CanvasPort.
+// Shared material geometry and engine inputs for teacher placement and agent commands.
 const importedImageGap = 56;
 const importedImageMaxHeight = 720;
 const importedImageMaxWidth = 920;
 const videoPlayerRoundness = { type: 3 as const, value: 14 };
+
+export function canvasImageFiles(assets: readonly CanvasImageAsset[]): BinaryFileData[] {
+  return assets.map(asset => ({
+    created: Date.now(), dataURL: asset.dataUrl as BinaryFileData["dataURL"],
+    id: asset.id as FileId, mimeType: asset.mimeType,
+  }));
+}
+
+export function interactiveHtmlMaterialSize(asset: CanvasInteractiveHtmlAsset) {
+  return asset.print?.layout === "shared-pages"
+    ? htmlPagePlacement(asset.print.orientation)
+    : getInteractiveHtmlPlacementSize(asset.defaultViewport, asset.print);
+}
 
 export function displaySize(asset: CanvasImageAsset) {
   const scale = Math.min(

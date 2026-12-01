@@ -1,0 +1,152 @@
+import { useMemo, type RefObject } from "react";
+import type { CanvasTheme } from "./canvas-port";
+import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame } from "./canvas-element-frames";
+import { getElementFocusDimPanels } from "./element-focus";
+import { shapeShadowRegion } from "./shape-shadow-region";
+
+export function CanvasShadowLayer({
+  materialShadowFrames, shapeShadowFrames, materialShadows, theme, rootRef,
+}: {
+  materialShadowFrames: readonly ImageAppearanceFrame[];
+  shapeShadowFrames: readonly ShapeShadowFrame[];
+  materialShadows: boolean;
+  theme: CanvasTheme;
+  rootRef: RefObject<HTMLDivElement | null>;
+}) {
+  if (!materialShadowFrames.length && !shapeShadowFrames.length) return null;
+  return (
+    <div className="material-shadow-layer" aria-hidden="true">
+      {materialShadowFrames.map((frame) => (
+        <div
+          className={`material-shadow-frame${materialShadows ? " has-material-shadow" : ""}${frame.cornerRadius > 0 ? " has-image-border" : ""}`}
+          key={`material-shadow-${frame.elementId}`}
+          style={{
+            borderRadius: frame.cornerRadius,
+            opacity: frame.opacity,
+            height: frame.height,
+            left: frame.centerX,
+            top: frame.centerY,
+            transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
+            width: frame.width,
+          }}
+        />
+      ))}
+      {shapeShadowFrames.map(frame => {
+        // Use the same native box-shadow path as image materials for boxes.
+        // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
+        if (frame.shapeType === "rectangle") return <div
+          className="material-shadow-frame"
+          key={`shape-shadow-${frame.elementId}`}
+          style={{
+            left: frame.centerX, top: frame.centerY,
+            width: frame.width, height: frame.height,
+            borderRadius: frame.cornerRadius,
+            opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
+            transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
+            boxShadow: "0 8px 22px rgba(0,0,0,.34), 0 2px 5px rgba(0,0,0,.24)",
+          }}
+        />;
+        const region = shapeShadowRegion(frame, {
+          width: rootRef.current?.clientWidth ?? frame.width,
+          height: rootRef.current?.clientHeight ?? frame.height,
+        });
+        if (!region.width || !region.height) return null;
+        const dx = region.x + region.width / 2 - frame.width / 2;
+        const dy = region.y + region.height / 2 - frame.height / 2;
+        const c = Math.cos(frame.angle), sn = Math.sin(frame.angle);
+        const filterId = `shape-shadow-filter-${frame.elementId}`;
+        return <svg
+          className="shape-shadow-frame"
+          height={region.height}
+          key={`shape-shadow-${frame.elementId}`}
+          style={{
+            left: frame.centerX + dx * c - dy * sn,
+            opacity: frame.opacity * (theme === "dark" ? 1 : 0.48),
+            top: frame.centerY + dx * sn + dy * c,
+            overflow: "hidden",
+            transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
+          }}
+          viewBox={`${region.x} ${region.y} ${region.width} ${region.height}`}
+          width={region.width}
+        >
+          <defs>
+            <filter id={filterId} filterUnits="userSpaceOnUse" x={region.x} y={region.y} width={region.width} height={region.height} colorInterpolationFilters="sRGB">
+              <feGaussianBlur in="SourceAlpha" stdDeviation="11" result="wide" />
+              <feOffset in="wide" dy="8" result="wideOffset" />
+              <feComponentTransfer in="wideOffset" result="wideAlpha"><feFuncA type="linear" slope="0.34" /></feComponentTransfer>
+              <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="close" />
+              <feOffset in="close" dy="2" result="closeOffset" />
+              <feComponentTransfer in="closeOffset" result="closeAlpha"><feFuncA type="linear" slope="0.24" /></feComponentTransfer>
+              <feMerge result="shadows"><feMergeNode in="wideAlpha" /><feMergeNode in="closeAlpha" /></feMerge>
+              <feComposite in="shadows" in2="SourceAlpha" operator="out" />
+            </filter>
+          </defs>
+          <g fill="black" filter={`url(#${filterId})`}>
+            {frame.shapeType === "ellipse"
+              ? <ellipse cx={frame.width / 2} cy={frame.height / 2} rx={frame.width / 2} ry={frame.height / 2} />
+              : frame.shapeType === "diamond"
+                ? <polygon points={`${frame.width / 2},0 ${frame.width},${frame.height / 2} ${frame.width / 2},${frame.height} 0,${frame.height / 2}`} />
+                : <rect width={frame.width} height={frame.height} rx={frame.cornerRadius} ry={frame.cornerRadius} />}
+          </g>
+        </svg>;
+      })}
+    </div>
+  );
+}
+
+export function CanvasFocusLayer({ elementFocusFrames }: {
+  elementFocusFrames: readonly ElementFocusFrame[];
+}) {
+  const elementFocusDimPanels = useMemo(() => {
+    const viewport = elementFocusFrames[0];
+    if (!viewport) return null;
+    return getElementFocusDimPanels(
+      elementFocusFrames,
+      viewport.viewportWidth,
+      viewport.viewportHeight,
+    );
+  }, [elementFocusFrames]);
+  return (
+    <>
+      {elementFocusFrames.length > 0 && elementFocusDimPanels !== null && (
+        <div className="element-focus-layer element-focus-panel-layer" aria-hidden="true">
+          {elementFocusDimPanels.map((panel, index) => (
+            <div
+              className="element-focus-panel"
+              key={`focus-panel-${index}`}
+              style={{
+                height: panel.height,
+                transform: `translate3d(${panel.x}px, ${panel.y}px, 0)`,
+                width: panel.width,
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {elementFocusFrames.length > 0 && elementFocusDimPanels === null && (
+        <svg className="element-focus-layer" aria-hidden="true">
+          <defs>
+            <mask id="tafelraum-element-focus-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+              <rect className="element-focus-mask-base" width="100%" height="100%"/>
+              {elementFocusFrames.map((frame) => (
+                <rect
+                  className="element-focus-cutout"
+                  key={`focus-cutout-${frame.elementId}`}
+                  x={frame.centerX - frame.width / 2}
+                  y={frame.centerY - frame.height / 2}
+                  width={frame.width}
+                  height={frame.height}
+                  rx={Math.min(10, frame.width / 24, frame.height / 24)}
+                  transform={frame.angle === 0
+                    ? undefined
+                    : `rotate(${frame.angle * 180 / Math.PI} ${frame.centerX} ${frame.centerY})`}
+                />
+              ))}
+            </mask>
+          </defs>
+          <rect className="element-focus-dim" width="100%" height="100%" mask="url(#tafelraum-element-focus-mask)"/>
+        </svg>
+      )}
+    </>
+  );
+}

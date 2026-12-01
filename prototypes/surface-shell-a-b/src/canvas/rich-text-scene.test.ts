@@ -65,3 +65,22 @@ test('new rendition references reach the scene before addFiles initializes their
   applyRichTextScene(api as any,{changed:false,elements:[],files:[file] as any},'NEVER' as any);
   assert.deepEqual(calls,['files'],'unchanged geometry must still repair missing derived bytes');
 });
+
+test('a formatting commit installs the edited source and its rendition together before adding new bytes', async () => {
+  const {applyRichTextScene} = await import('./rich-text-scene.ts');
+  const calls: string[] = [];
+  const rendition = {type:'image', fileId:'new-bitmap'};
+  const elements = [source, rendition];
+  const api = {
+    updateScene(update: any) {
+      assert.equal(update.appState?.editingTextElement, source);
+      assert.equal(update.elements, elements);
+      assert.equal(update.captureUpdate, 'IMMEDIATELY');
+      calls.push('scene');
+    },
+    getFiles: () => ({}),
+    addFiles() { calls.push('files'); },
+  };
+  applyRichTextScene(api as any, {changed:true, elements, files:[{id:'new-bitmap'}]} as any, 'IMMEDIATELY' as any, source);
+  assert.deepEqual(calls, ['scene','files']);
+});

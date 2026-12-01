@@ -9,7 +9,7 @@ mock.module('@excalidraw/excalidraw',{namedExports:{newElementWith:(element:obje
     return elements.map(e=>({...e,text:'Alpha\nBeta',height:60}));
   },
 }});
-const {textBoxContent,transformedTextBox,textBoxTransformPatch}=await import('./text-box-transform.ts');
+const {editedTextNote,textBoxContent,transformedTextBox,textBoxTransformPatch}=await import('./text-box-transform.ts');
 const {transformRoomAnnotation,validRoomObjectCommand}=await import('../live/room-object-edit.ts');
 const base={id:'text',type:'text',x:10,y:20,width:100,height:30,angle:0,fontSize:24,fontFamily:6,lineHeight:1.25,
   text:'Alpha Beta',originalText:'Alpha Beta',autoResize:true,textAlign:'left',strokeColor:'#111111',containerId:null,
@@ -55,4 +55,16 @@ test('Room validates the text handle and rejects its use on other object types',
   assert.equal(validRoomObjectCommand({...command,geometry:{...base,textHandle:'n'}}),false);
   assert.throws(()=>transformRoomAnnotation({...base,type:'rectangle'} as any,[],{...base,textHandle:'e'}),/Textgriff/);
   assert.throws(()=>transformRoomAnnotation({...base,locked:true},[],{...base,textHandle:'e'}),/gesperrt/);
+});
+
+test('editing a rotated material note reflows its lines around the existing top-left corner', () => {
+  const note = {...base, angle: Math.PI / 2, autoResize: false};
+  const patch = editedTextNote(note, 'Alpha Beta');
+  assert.equal(patch.text, 'Alpha\nBeta');
+  assert.equal(patch.originalText, 'Alpha Beta');
+  assert.equal(patch.height, 60);
+  assert.equal(patch.width, note.width);
+  assert.equal(patch.x, note.x - 15);
+  assert.equal(patch.y, note.y - 15);
+  assert.deepEqual(patch.customData, note.customData);
 });

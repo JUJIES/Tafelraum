@@ -28,6 +28,7 @@ import {
   type InteractiveHtmlZoomMessage,
 } from "./interactive-html-embed";
 import type { ImageCoverRect } from "./image-cover";
+import { MaterialAnnotationText } from "./MaterialAnnotationText";
 import type { InteractiveHtmlAnnotation } from "./interactive-html-annotations";
 import {
   type EmbeddedAppId,
@@ -301,7 +302,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
       {frame.selected && canvasSelectionActive && !canvasToolActive && !frame.locked && !cover.fullyCovered &&
         <div className="interactive-html-canvas-frame__move-outline" aria-hidden="true">
           {['n','e','s','w'].flatMap(edge=>['before','after'].map(half=><span
-            key={`${edge}-${half}`} className={`interactive-html-canvas-frame__move-edge at-${edge} is-${half}`}
+            key={`${edge}-${half}`} data-canvas-context-target={frame.elementId} className={`interactive-html-canvas-frame__move-edge at-${edge} is-${half}`}
             onPointerDown={event=>{if(!event.isPrimary||event.button!==0)return;event.preventDefault();onMoveStart(event,frame.elementId);}}
           />))}
         </div>}
@@ -407,20 +408,11 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
                     height={annotation.height}
                     opacity={annotation.opacity}
                   >
-                    <div
-                      className="interactive-html-canvas-frame__annotation-text"
-                      style={{
-                        color: annotation.color,
-                        fontSize: annotation.fontSize,
-                        lineHeight: annotation.lineHeight,
-                        textAlign: annotation.textAlign,
-                      }}
-                    >
-                      {annotation.text}
-                    </div>
+                    <MaterialAnnotationText annotation={annotation} formatting={annotation.formatting}
+                      className="interactive-html-canvas-frame__annotation-text"/>
                   </foreignObject>
                   {/* WebKit does not reliably hit a foreignObject with passive HTML children. */}
-                  <rect data-canvas-text-note={annotation.id} className="interactive-html-canvas-frame__annotation-text-hit"
+                  <rect data-canvas-context-target={annotation.id} data-canvas-text-note={annotation.id} className="interactive-html-canvas-frame__annotation-text-hit"
                     width={annotation.width} height={annotation.height} fill="transparent"
                     onPointerDown={(event) => onAnnotationPointerDown(event, annotation.id)}/>
                 </g>

@@ -80,7 +80,7 @@ Worker. PNG-Paar bis zur bewussten Übernahme ausschließlich im RAM.
   Eckbedienung, validierte Geometrie und Vorschauzustand.
 - `document-image/perspective.py`, `worker.py`, `document-image-server.mjs`:
   deterministischer Perspektivschritt im vorhandenen lokalen Dienst.
-- `scan-enhancement.ts`, `document-image-state.ts`, `CanvasSurface.tsx`:
+- `scan-enhancement.ts`, `document-image-state.ts`, `useDocumentImageEnhancement.tsx`:
   drei erreichbare Dateien, Originalumschaltung, proportionaler Commit.
 - Desktop-Paketliste und Versionsdateien: 0.1.61, neue Pythondatei im Bundle;
   bestehende private Laufzeit bleibt unverändert.

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
+import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
+
+const root=fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.meta.url));
+const require=createRequire(path.join(root,'package.json'));
+const {createServer}=await import(require.resolve('vite'));
+const {default:react}=await import(require.resolve('@vitejs/plugin-react'));
+const temporary=await mkdtemp(path.join(tmpdir(),'html-state-'));
+const archive=path.join(temporary,'archive');
+await initializeEmptyArchive(archive);
+const catalogPath=path.join(archive,'archive.json');
+const catalog=JSON.parse(await readFile(catalogPath,'utf8'));
+catalog.catalog.lessons.push({...catalog.catalog.lessons[0],id:'lesson-next',title:'Zweite Stunde'});
+catalog.catalog.lessonOrderBySeriesId['series-start'].push('lesson-next');
+catalog.catalog.lessons[0].materialBasis={scope:'lesson',archivePath:'material',archiveSeriesId:'series-start'};
+await writeFile(catalogPath,JSON.stringify(catalog));
+const asset={id:'points',title:'Punkte',entry:'index.html',defaultViewport:{width:360,height:280}};
+const pkg=path.join(archive,'material/interaktiv/points');
+await mkdir(pkg,{recursive:true});
+await writeFile(path.join(pkg,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,...asset}));
+await writeFile(path.join(pkg,'index.html'),`<!doctype html><button>0</button><script>
+  const button=document.querySelector('button'); let points=0, notify=()=>{};
+  window.tafelraumLive={getState:()=>points,applyState:value=>{points=value;button.textContent=value},
+    subscribe:fn=>{notify=fn;return ()=>{}}};
+  button.onclick=()=>{points++;button.textContent=points;notify()};
+</script>`);
+const server=await createServer({configFile:false,root,cacheDir:path.join(temporary,'vite'),
+  define:{__TAFELRAUM_VERSION__:JSON.stringify('state-test')},server:{host:'127.0.0.1',port:0,hmr:false},
+  plugins:[react(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
+let browser;
+try {
+  await server.listen();
+  const origin='http://127.0.0.1:'+server.httpServer.address().port;
+  browser=await require('playwright')[process.argv[2]??'chromium'].launch();
+  const page=await browser.newPage({viewport:{width:1800,height:1000}});
+  page.setDefaultTimeout(10000);
+  await page.goto(origin+'/src/live/clip.browser.html?lesson=lesson-start');
+  await page.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
+  const place=x=>page.evaluate(async ({asset,x})=>{
+    const {api,port}=window.clipFixture;
+    await port.placeInteractiveHtml({...asset,lessonId:'lesson-start',archiveMaterialPath:'material/interaktiv/points'},
+      {clientX:x,clientY:440});
+    return api.getSceneElements().filter(e=>e.customData?.interactiveHtmlId==='points').at(-1).id;
+  },{asset,x});
+  const first=await place(620);
+  const sheet=id=>page.locator(`.interactive-html-canvas-frame[data-canvas-element-id="${id}"]`);
+  const counter=id=>sheet(id).frameLocator('iframe').getByRole('button');
+  await page.waitForFunction(()=>document.querySelector('.interactive-reset-button:enabled'));
+  await counter(first).click();
+  assert.equal(await counter(first).innerText(),'1');
+  await page.locator('.interactive-reset-button').click();
+  await page.getByRole('dialog').getByRole('button',{name:'Zurücksetzen',exact:true}).click();
+  await counter(first).filter({hasText:/^0$/}).waitFor();
+  console.log('Reset von 1 auf 0 bestanden.');
+  const second=await place(1250);
+  await counter(second).waitFor();
+  await page.evaluate(()=>window.clipFixture.port.flushPersistence());
+  await page.goto(origin+'/?dev=1');
+  await counter(first).filter({hasText:/^0$/}).waitFor();
+  await page.getByRole('button',{name:'Auswahl',exact:true}).click();
+  const next=page.locator('.lesson-link').filter({hasText:'Zweite Stunde'});
+  if (!await next.isVisible()) await page.getByRole('button',{name:'Unterricht öffnen',exact:true}).click();
+  const current=page.locator('.lesson-link').filter({hasText:'Erster Unterricht'});
+  const select=async id=>{
+    await sheet(id).frameLocator('iframe').locator('html').click({position:{x:140,y:110}});
+    await page.locator(`.interactive-html-canvas-frame.is-selected[data-canvas-element-id="${id}"]`).waitFor();
+  };
+  await select(second);
+  const remember=page.locator('.interactive-persist-button');
+  await remember.click();
+  assert.equal(await remember.getAttribute('aria-pressed'),'false');
+  await counter(first).click();
+  await counter(second).click();
+  await counter(second).click();
+  const prompts=[];
+  let allowSwitch=false;
+  page.on('dialog',async dialog=>{
+    prompts.push(dialog.message());
+    if (allowSwitch) await dialog.accept(); else await dialog.dismiss();
+  });
+  await next.click();
+  assert.equal(prompts.length,1);
+  assert.match(prompts[0],/Ungespeicherte Inhalte in einem interaktiven Material/);
+  const assertScores = async (firstScore, secondScore) => {
+    assert.equal(await sheet(first).count(), 1, 'Das erste Blatt muss auf der Fläche bleiben.');
+    assert.equal(await sheet(second).count(), 1, 'Das zweite Blatt muss auf der Fläche bleiben.');
+    assert.equal(await counter(first).innerText(), String(firstScore));
+    assert.equal(await counter(second).innerText(), String(secondScore));
+  };
+  await assertScores(1, 2);
+  await select(first);
+  const openReset = page.getByRole('button', {name:'Inhalte zurücksetzen', exact:true});
+  const resetDialog = page.getByRole('dialog', {name:'Inhalte zurücksetzen?'});
+  const cancelReset = resetDialog.getByRole('button', {name:'Abbrechen', exact:true});
+  await openReset.click();
+  await resetDialog.waitFor();
+  const cancelHasFocus = await cancelReset.evaluate(button => button === document.activeElement);
+  await page.keyboard.press('Delete');
+  if (!cancelHasFocus) {
+    await cancelReset.focus();
+    await page.keyboard.press('Delete');
+  }
+  await cancelReset.click();
+  await resetDialog.waitFor({state:'detached'});
+  await assertScores(1, 2);
+
+  await openReset.click();
+  await page.keyboard.press('Escape');
+  await resetDialog.waitFor({state:'detached'});
+  await assertScores(1, 2);
+  await openReset.click();
+  await resetDialog.getByRole('button', {name:'Zurücksetzen', exact:true}).click();
+  await counter(first).filter({hasText:/^0$/}).waitFor();
+  await assertScores(0, 2);
+  await counter(first).click();
+  await counter(first).filter({hasText:/^1$/}).waitFor();
+  allowSwitch=true;
+  await next.click();
+  await sheet(first).waitFor({state:'detached'});
+  assert.deepEqual(prompts,[prompts[0],prompts[0]]);
+  const board=await (await page.request.get(origin+'/api/archive/lessons/lesson-start/board')).json();
+  assert.equal(board.interactiveHtmlStates[first].state,1);
+  assert.equal(board.interactiveHtmlStates[second],undefined);
+  await current.click();
+  await counter(first).filter({hasText:/^1$/}).waitFor();
+  await counter(second).filter({hasText:/^0$/}).waitFor();
+  await next.click();
+  await sheet(first).waitFor({state:'detached'});
+  assert.equal(prompts.length,2,'A clean revisit must not warn');
+  console.log('Zwei Instanzen, Merken, Abbruch, bestätigter Stundenwechsel, Archiv und Wiederöffnen bestanden.');
+  await current.click();
+  await counter(first).filter({hasText:/^1$/}).waitFor();
+  await page.getByRole('button',{name:'Auswahl',exact:true}).click();
+  await counter(first).click();
+  await counter(first).filter({hasText:/^2$/}).waitFor();
+  await select(first);
+  await openReset.click();
+  await cancelReset.click();
+  await page.keyboard.press('Delete');
+  await sheet(first).waitFor({state:'detached'});
+  assert.equal(await counter(second).innerText(), '0');
+  console.log('Tastatur im Reset-Dialog und normales Löschen nach Schließen bestanden.');
+} finally {
+  await browser?.close();
+  await server.close();
+  await rm(temporary,{recursive:true,force:true});
+}

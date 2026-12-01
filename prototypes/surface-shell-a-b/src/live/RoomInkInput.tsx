@@ -79,7 +79,7 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
   const handlePreviewChange=useCallback((id:string|null)=>{
     activeId.current=id;onPreviewChange(id);
   },[onPreviewChange]);
-  const start=useInkInput(api,tool,color,width,previewId,handlePreviewChange,undefined,onCommit,onTransient,undefined,bounds);
+  const { startInkStroke } = useInkInput(api,tool,color,width,previewId,handlePreviewChange,undefined,onCommit,onTransient,undefined,bounds);
 
   useEffect(()=>{
     const keep=new Set(pendingInkIds);
@@ -96,7 +96,7 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
     return()=>{scroll();change();observer.disconnect();};
   },[api,paint]);
 
-  return <div className="room-ink-input" onPointerDownCapture={event=>{start(event,false);}}>
+  return <div className="room-ink-input" onPointerDownCapture={event=>{startInkStroke(event,false);}}>
     <canvas ref={canvasRef} className="interactive"/>
   </div>;
 }

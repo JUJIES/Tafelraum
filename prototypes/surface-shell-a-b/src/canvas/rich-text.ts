@@ -1,4 +1,4 @@
-import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
+import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import type { DataURL } from "@excalidraw/excalidraw/types";
 
 export type RichTextStyle = {
@@ -61,6 +61,12 @@ export function richTextFromNative(element: ExcalidrawTextElement): RichText {
     if (text[i] === "\n") paragraphs.push({ start: i + 1, align });
   }
   return { version: 1, text, runs: text.length ? [{ start: 0, end: text.length, style }] : [], paragraphs };
+}
+
+export function richTextOf(element: ExcalidrawElement | null | undefined): RichText | null {
+  if (element?.type !== "text") return null;
+  const stored = readRichText(element.customData?.richText);
+  return stored ?? (hasBulletedParagraph(element.originalText ?? element.text) ? richTextFromNative(element) : null);
 }
 
 export function readRichText(value: unknown): RichText | null {
@@ -208,13 +214,17 @@ export type RichTextLayoutChar = { value: string; style: RichTextStyle; width: n
 export type RichTextLayoutLine = { chars: RichTextLayoutChar[]; width: number; height: number; align: RichTextParagraph["align"]; start: number; end: number; y: number; x: number };
 export type RichTextLayout = { lines: RichTextLayoutLine[]; width: number; height: number };
 
+export function richTextFont(style: RichTextStyle) {
+  return `${style.italic ? "italic " : ""}${style.fontSize}px ${JSON.stringify(fontNames[style.fontFamily] ?? "Nunito")}`;
+}
+
 export function paintRichText(context: CanvasRenderingContext2D, layout: RichTextLayout, lineHeight: number): void {
   context.textBaseline = "top";
   for (const line of layout.lines) {
     let x = line.x;
     for (const char of line.chars) {
       const { style } = char;
-      context.font = `${style.italic ? "italic " : ""}${style.fontSize}px ${JSON.stringify(fontNames[style.fontFamily] ?? "Nunito")}`;
+      context.font = richTextFont(style);
       context.fillStyle = style.color;
       context.fillText(char.value, x, line.y + (line.height - style.fontSize * lineHeight) / 2);
       if (style.underline || style.strike) {
@@ -249,7 +259,7 @@ export function layoutRichText(richText: RichText, width: number, wrap: boolean,
     const paragraphChars: RichTextLayoutChar[] = [];
     for (const value of rawParagraph) {
       const style = styleAt(richText, offset);
-      measure.font = `${style.italic ? "italic " : ""}${style.fontSize}px ${JSON.stringify(fontNames[style.fontFamily] ?? "Nunito")}`;
+      measure.font = richTextFont(style);
       paragraphChars.push({ value, style, width: measure.measureText(value).width, start: offset, end: offset + value.length });
       offset += value.length;
     }
@@ -300,17 +310,22 @@ export function layoutRichText(richText: RichText, width: number, wrap: boolean,
   return { lines, width: contentWidth, height: Math.max(1, y) };
 }
 
-export function rasterizeRichText(richText: RichText, width: number, wrap: boolean, lineHeight: number): RichTextRaster {
-  const layout = layoutRichText(richText, width, wrap, lineHeight);
+export function drawRichTextBitmap(canvas: HTMLCanvasElement, layout: RichTextLayout, lineHeight: number) {
   const { width: contentWidth, height: contentHeight } = layout;
-  if (contentWidth > 4096 || contentHeight > 4096) throw new Error("Dieser Text ist für gemischte Formatierung zu groß.");
   const scale = Math.min(2, 4096 / Math.max(contentWidth, contentHeight));
-  const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(contentWidth * scale);
   canvas.height = Math.ceil(contentHeight * scale);
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Textdarstellung ist nicht verfügbar.");
   context.scale(scale, scale);
   paintRichText(context, layout, lineHeight);
+}
+
+export function rasterizeRichText(richText: RichText, width: number, wrap: boolean, lineHeight: number): RichTextRaster {
+  const layout = layoutRichText(richText, width, wrap, lineHeight);
+  const { width: contentWidth, height: contentHeight } = layout;
+  if (contentWidth > 4096 || contentHeight > 4096) throw new Error("Dieser Text ist für gemischte Formatierung zu groß.");
+  const canvas = document.createElement("canvas");
+  drawRichTextBitmap(canvas, layout, lineHeight);
   return { dataURL: canvas.toDataURL("image/png") as DataURL, width: contentWidth, height: contentHeight };
 }

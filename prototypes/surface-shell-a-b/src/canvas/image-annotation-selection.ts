@@ -21,6 +21,20 @@ export function imageAnnotationGroupId(imageId: string) {
   return `${imageAnnotationGroupPrefix}${imageId}`;
 }
 
+// Native paste renames the innermost material group. Later annotations
+// can already use the ID-based group on that same pasted sheet.
+export function materialAnnotationGroupIds(material: {
+  id: string;
+  groupIds?: readonly string[];
+  customData?: Record<string, unknown>;
+}) {
+  const canonical = imageAnnotationGroupId(material.id);
+  const kind = material.customData?.materialKind;
+  const inner = material.groupIds?.[0];
+  return (kind === "interactive-html" || kind === "youtube") && inner && inner !== canonical
+    ? [inner, canonical] : [canonical];
+}
+
 export function isImageAnnotationGroupId(groupId: string) {
   return groupId.startsWith(imageAnnotationGroupPrefix);
 }

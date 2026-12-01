@@ -1,7 +1,9 @@
+import { imageAnnotationGroupId } from "./image-annotation-selection.ts";
+import { readRichText, rebaseRichText, type RichText } from "./rich-text.ts";
 import { isImageCoverElement } from "./image-cover.ts";
 import { markerRole } from "./marker-stroke.ts";
 import { penRole } from "./pen-stroke.ts";
-import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed.ts";
+import { annotationScrollAnchor, type InteractiveHtmlScrollOffset } from "./interactive-html-embed.ts";
 import type { ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
 
 export type InteractiveHtmlStrokeAnnotation = {
@@ -22,7 +24,10 @@ export type InteractiveHtmlStrokeAnnotation = {
   y: number;
 };
 
+export type MaterialTextFormatting = { document: RichText; wrap: boolean; revision: string };
+
 export type InteractiveHtmlTextAnnotation = {
+  formatting?: MaterialTextFormatting;
   angle: number;
   color: string;
   fontSize: number;
@@ -66,9 +71,13 @@ type AnnotationGeometry = MaterialGeometry & {
   strokeColor: string;
   strokeWidth: number;
   text?: string;
+  originalText?: string;
+  autoResize?: boolean;
+  containerId?: string | null;
   textAlign?: string;
   type: string;
   version: number;
+  versionNonce?: number;
 };
 
 // One ephemeral index per scene inspection, shared by every HTML/app frame.
@@ -119,21 +128,10 @@ function localAnnotationPoints(material: MaterialGeometry, element: MaterialGeom
   }));
 }
 
-function annotationScrollAnchor(element: AnnotationGeometry, materialId: string) {
-  const candidate = element.customData?.interactiveHtmlScrollAnchor;
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return undefined;
-  const anchor = candidate as { materialId?: unknown; x?: unknown; y?: unknown };
-  return anchor.materialId === materialId
-    && typeof anchor.x === "number" && Number.isFinite(anchor.x) && anchor.x >= 0
-    && typeof anchor.y === "number" && Number.isFinite(anchor.y) && anchor.y >= 0
-    ? { x: anchor.x, y: anchor.y }
-    : undefined;
-}
-
 export function projectInteractiveHtmlAnnotations(
   material: MaterialGeometry,
   elements: readonly AnnotationGeometry[],
-  groupId: string,
+  materialGroups: string | readonly string[],
   selectedElementIds: Readonly<Record<string, boolean>>,
   transientAnnotationIds: ReadonlySet<string> = new Set(),
   transientScrollAnchor?: InteractiveHtmlScrollOffset,
@@ -143,10 +141,17 @@ export function projectInteractiveHtmlAnnotations(
   const annotations: InteractiveHtmlAnnotation[] = [];
   const versions: string[] = [];
   const liveElements = scene?.liveElements ?? new Map(elements.filter(element => !element.isDeleted).map(element => [element.id, element]));
-  let candidates = scene?.groups.get(groupId) ?? (scene ? [] : elements);
-  if (scene && (transientAnnotationIds.size || movingAnnotationId)) {
-    const ids = new Set([...candidates.map(element => element.id), ...transientAnnotationIds, ...(movingAnnotationId ? [movingAnnotationId] : [])]);
-    candidates = [...ids].flatMap(id => liveElements.has(id) ? [liveElements.get(id)!] : [])
+  const groups = typeof materialGroups === "string" ? [materialGroups] : materialGroups;
+  const copiedGroup = groups.length > 1 ? groups.find(id => id !== imageAnnotationGroupId(material.id)) : undefined;
+  const belongs = (element: AnnotationGeometry) => groups.some(group => element.groupIds.includes(group));
+  let candidates = scene ? scene.groups.get(groups[0]) ?? [] : elements;
+  if (scene && (groups.length > 1 || transientAnnotationIds.size || movingAnnotationId)) {
+    const ids = new Set(transientAnnotationIds);
+    if (movingAnnotationId) ids.add(movingAnnotationId);
+    for (const group of groups) {
+      for (const element of scene.groups.get(group) ?? []) ids.add(element.id);
+    }
+    candidates = [...ids].map(id => liveElements.get(id)).filter(element => element !== undefined)
       .sort((a, b) => scene.order.get(a.id)! - scene.order.get(b.id)!);
   }
   for (const element of candidates) {
@@ -155,14 +160,14 @@ export function projectInteractiveHtmlAnnotations(
     const coveredText = isImageCoverElement(element)
       ? liveElements.get(String(element.customData?.imageId)) : undefined;
     const textCover = element.type === "rectangle" && coveredText?.type === "text"
-      && coveredText.groupIds.includes(groupId) ? coveredText : undefined;
+      && belongs(coveredText) ? coveredText : undefined;
     // Each HTML surface fills only its own clipped area; the native canvas
     // supplies the rest. Do not wait for the dragged text's center to enter.
     const movingAnnotation = element.id === movingAnnotationId;
     if (
       element.isDeleted
       || element.id === material.id
-      || (!element.groupIds.includes(groupId) && !transientAnnotationIds.has(element.id) && !movingAnnotation && !textCover)
+      || (!belongs(element) && !transientAnnotationIds.has(element.id) && !movingAnnotation && !textCover)
     ) continue;
     const selected = Boolean(selectedElementIds[element.id]);
     // A live ink preview has not been attached to its material yet, so it does
@@ -170,7 +175,7 @@ export function projectInteractiveHtmlAnnotations(
     // transient preview the current material scroll position. Otherwise the
     // renderer subtracts the current scroll from an implicit zero anchor and
     // the stroke appears displaced before snapping into place on commit.
-    const scrollAnchor = annotationScrollAnchor(textCover ?? element, material.id)
+    const scrollAnchor = annotationScrollAnchor(textCover ?? element, material.id, copiedGroup)
       ?? (transientAnnotationIds.has(element.id) || movingAnnotation ? transientScrollAnchor : undefined);
     if (textCover) {
       const center = { x: element.x + element.width / 2, y: element.y + element.height / 2 };
@@ -230,7 +235,13 @@ export function projectInteractiveHtmlAnnotations(
         x: element.x + element.width / 2,
         y: element.y + element.height / 2,
       });
+      const rich = readRichText(element.customData?.richText);
       annotations.push({
+        ...(rich ? { formatting: {
+          document: rebaseRichText(rich, element.originalText ?? element.text),
+          wrap: Boolean(element.containerId) || !element.autoResize,
+          revision: `${element.version}:${element.versionNonce ?? 0}`,
+        } } : {}),
         angle: element.angle - material.angle,
         color: element.strokeColor,
         fontSize: element.fontSize ?? 20,

@@ -17,9 +17,15 @@ test('Play retains a partially visible video crop, excluding unrelated, deleted 
   assert.equal(roomTargetMedia([video,{...video,id:'video-2'}],crop,'video-2')?.id,'video-2');
 });
 mock.module('@excalidraw/excalidraw',{namedExports:{CaptureUpdateAction:{NEVER:'never'},newElementWith:(element:object,update:object)=>({...element,...update}),convertToExcalidrawElements:(values:unknown[])=>values}});
+let waitForProjection: (()=>Promise<void>) | undefined;
 mock.module(new URL('./public-projection.ts',import.meta.url).href,{namedExports:{
   getPublicViewport:()=>({x:0,y:0,width:1000,height:800}),
-  createPublicProjector:()=>({stop:()=>{},project:async()=>({elements:[],assets:[],assetIds:[],materials:[],roomObjects:[],background:'#fff'})}),
+  createPublicProjector:()=>({stop:()=>{},projectInk:(element:object)=>structuredClone(element),
+    project:async(api:{getSceneElements:()=>object[]})=>{
+      const elements=structuredClone(api.getSceneElements());
+      if(waitForProjection)await waitForProjection();
+      return {elements,assets:[],assetIds:[],materials:[],roomObjects:[],background:'#fff'};
+    }}),
 }});
 mock.module(new URL('../canvas/interactive-html-live.ts',import.meta.url).href,{namedExports:{prepareHtmlPlaybackRoom:async()=>{},setHtmlPlaybackRoomActive:()=>{},showInteractiveHtmlRoomFocus:()=>{},getInteractiveHtmlFocus:()=>null,getInteractiveHtmlScroll:()=>({x:0,y:0}),getInteractiveHtmlState:()=>null,subscribeInteractiveHtmlFocus:()=>()=>{},subscribeInteractiveHtmlScroll:()=>()=>{},subscribeHtmlPlayback:()=>()=>{},reportHtmlPlayback:()=>{}}});
 mock.module(new URL('../canvas/image-annotation-groups.ts',import.meta.url).href,{namedExports:{attachNewAnnotationsToCanvasTargets:(elements:unknown[])=>({elements})}});
@@ -153,3 +159,90 @@ test('Room retains a queued full projection until teacher ink finishes or cancel
     if(beforeWindow)Object.defineProperty(globalThis,'window',beforeWindow);else Reflect.deleteProperty(globalThis,'window');
   }
 });
+
+for (const timing of ['retry', 'queued', 'in flight'] as const) {
+  for (const outcome of ['commit', 'cancel'] as const) {
+    test(`Room teacher ink: ${timing} projection, ${outcome}`, async t => {
+      const beforeWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+      Object.defineProperty(globalThis, 'window', {configurable:true, value:{open:()=>({closed:false, close(){}, focus(){}})}});
+      const beforeChannel = globalThis.BroadcastChannel;
+      globalThis.BroadcastChannel = Channel as any;
+      t.mock.timers.enable({apis:['setTimeout','setInterval','Date']});
+      const host = new RoomCanvasHost();
+      t.after(() => {
+        waitForProjection = undefined;
+        host.stop();
+        globalThis.BroadcastChannel = beforeChannel;
+        if (beforeWindow) Object.defineProperty(globalThis, 'window', beforeWindow);
+        else Reflect.deleteProperty(globalThis, 'window');
+      });
+      const base = {...video, id:'board-object', customData:{}};
+      const draft = {id:'stroke', type:'freedraw', version:1, x:0, y:0, width:20, height:20, angle:0,
+        isDeleted:false, groupIds:[], points:[[0,0],[10,10]], pressures:[0.5,0.5]};
+      let elements: object[] = [base];
+      let changed: () => void;
+      const api = {getSceneElements:()=>elements, getSceneElementsIncludingDeleted:()=>elements, getFiles:()=>({}),
+        getAppState:()=>({viewBackgroundColor:'#fff', width:1000, height:800}),
+        onChange:(listener:()=>void)=>{changed=listener; return ()=>{};}, onScrollChange:()=>()=>{}};
+      const tick = async (ms=100) => {
+        t.mock.timers.tick(ms);
+        await new Promise<void>(resolve => setImmediate(resolve));
+      };
+      host.attach(api as any, 'lesson');
+      await host.start();
+      changed!();
+      await tick();
+      const channel = Channel.current, channelId = (host as any).channelId;
+      const frames = () => channel.sent.filter(message => message.type==='frame');
+      const patches = () => channel.sent.filter(message => message.type==='ink').map(message=>message.patch);
+      channel.receive({type:'ready', channel:channelId, width:1440, height:1000});
+      await tick();
+      assert.equal(frames().length, 1);
+      const first = frames()[0].scene;
+      assert.deepEqual(first.elements, [base]);
+      channel.receive({type:'shown', channel:channelId, generation:first.generation, revision:first.revision});
+
+      let releaseProjection: (()=>void) | undefined;
+      if (timing==='retry') {
+        host.retry();
+      } else {
+        elements = [{...base, x:20, version:2}];
+        changed!();
+        await tick(35); // Inspect the change and queue the canonical projection.
+        if (timing==='in flight') {
+          waitForProjection = () => new Promise<void>(resolve => {releaseProjection=resolve;});
+          await tick(50);
+          assert.ok(releaseProjection, 'the projector has taken its snapshot and is awaiting completion');
+        }
+      }
+      host.setInkPreview(draft.id);
+      const background = [...elements];
+      elements = [...background, draft];
+      changed!();
+      waitForProjection = undefined;
+      releaseProjection?.();
+      await tick();
+      await tick();
+      const finished = {...draft, version:2, points:[...draft.points,[20,20]], pressures:[...draft.pressures,0.5]};
+      elements = [...background, finished];
+      changed!();
+      await tick();
+      await tick();
+      assert.deepEqual(frames().map(message=>message.scene), [first], 'only the acknowledged frame during ink');
+      const incremental = timing!=='retry';
+      assert.deepEqual(patches().map(patch=>[patch.operation,patch.revision,patch.element.points]),
+        incremental ? [['upsert',1,draft.points],['upsert',2,[[20,20]]]] : []);
+
+      if (outcome==='cancel') elements = background;
+      host.setInkPreview(null);
+      await tick();
+      await tick();
+      await tick();
+      assert.equal(frames().length, 2, 'resume queued work exactly once');
+      assert.deepEqual(frames()[1].scene.elements, outcome==='cancel' ? background : [...background, finished]);
+      const cancel = patches().filter(patch=>patch.operation==='cancel');
+      assert.deepEqual(cancel.map(patch=>[patch.id,patch.baseRevision,patch.revision]),
+        incremental && outcome==='cancel' ? [[draft.id,2,3]] : []);
+    });
+  }
+}

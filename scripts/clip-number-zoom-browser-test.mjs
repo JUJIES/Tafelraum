@@ -24,6 +24,63 @@ const server = await createServer({
     s.middlewares.use((request,response,next) => archive(request,response,next));
   }}],
 });
+async function checkRoomCameraReturn(page) {
+  const ready = kind => page.waitForFunction(kind => {
+    const {state} = window.clipFixture.room;
+    return state.ready && state.target.kind === kind;
+  }, kind);
+  const camera = () => page.evaluate(() => {
+    const {scrollX, scrollY, zoom} = window.clipFixture.api.getAppState();
+    return {scrollX, scrollY, zoom: zoom.value};
+  });
+  const canvas = page.frameLocator('#clip-fixture-room').locator('.live-view-canvas.is-ready canvas.static');
+  const roomPixels = () => canvas.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return el.toDataURL();
+  });
+
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(() => window.clipFixture.api.updateScene({appState:{zoom:{value:1}, scrollX:0, scrollY:0}}));
+  await page.waitForFunction(() => window.clipFixture.api.getAppState().zoom.value === 1);
+  // Continue zooming from the restored camera for the second trip.
+  for (const aboveToolbarLimit of [false, true]) {
+    const previousZoom = (await camera()).zoom;
+    await page.mouse.move(650,300);
+    await page.keyboard.down('Control');
+    try {
+      const threshold = aboveToolbarLimit ? 4 : 2;
+      for (let step = 0; step < 20 && (await camera()).zoom < threshold; step++) {
+        const before = (await camera()).zoom;
+        await page.mouse.wheel(0,-95);
+        await page.waitForFunction(z => window.clipFixture.api.getAppState().zoom.value > z, before);
+      }
+    } finally { await page.keyboard.up('Control'); }
+    const shared = await camera();
+    assert.ok(shared.zoom > previousZoom);
+    assert.equal(shared.zoom > 3, aboveToolbarLimit);
+    const sharedPixels = await roomPixels();
+
+    await page.keyboard.press('1');
+    await ready('clip');
+    const clipPixels = await roomPixels();
+    assert.ok(clipPixels !== sharedPixels, 'The receiver shows the selected clip');
+    await page.mouse.move(850,760);
+    await page.mouse.wheel(475,280);
+    await page.waitForFunction(x => window.clipFixture.api.getAppState().scrollX !== x, shared.scrollX);
+    assert.ok(await roomPixels() === clipPixels, 'Private teacher pan leaves the room clip intact');
+
+    await page.getByRole('button',{name:'Zur Canvasansicht',exact:true}).click();
+    await ready('canvas');
+    const restored = await camera();
+    assert.ok(Math.abs(restored.zoom - shared.zoom) < 1e-6,
+      `Shared zoom ${shared.zoom} restored as ${restored.zoom}`);
+    assert.ok(Math.abs(restored.scrollX - shared.scrollX) < 0.01 && Math.abs(restored.scrollY - shared.scrollY) < 0.01,
+      'The teacher returns to the shared position');
+    assert.ok(await roomPixels() === sharedPixels, 'The receiver returns to the same visible canvas');
+  }
+  await page.emulateMedia({reducedMotion:'no-preference'});
+}
+
 const results = [];
 try {
   await server.listen();
@@ -103,6 +160,7 @@ try {
       await page.getByRole('button', {name:'Präsentieren',exact:true}).click();
       await page.getByRole('button', {name:'Starten',exact:true}).click();
       await page.waitForFunction(() => window.clipFixture.room.state.ready);
+      await checkRoomCameraReturn(page);
       await page.evaluate(() => window.clipFixture.api.updateScene({appState:{zoom:{value:.5},scrollX:0,scrollY:0}}));
       // A real touch tap in the badge selects; a tap in its invisible extension
       // still reaches the same accessible 48px control.
@@ -230,9 +288,15 @@ try {
       await page.keyboard.press('2');
       await page.waitForFunction(() => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind === 'clip');
       await page.getByRole('button', {name:'Auswahl',exact:true}).click();
+      await page.waitForFunction(() => window.clipFixture.api.getAppState().activeTool.type === 'selection');
       await page.mouse.move(pageX+300,pageY+210);
       await page.mouse.down();
-      await page.mouse.move(pageX+425,pageY+295,{steps:10});
+      // Excalidraw handles drag samples per animation frame. Keep the simulated
+      // mouse on the same display cadence before releasing at the final point.
+      for (let step = 1; step <= 10; step++) {
+        await page.mouse.move(pageX + 300 + 125 * step / 10, pageY + 210 + 85 * step / 10);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      }
       await page.mouse.up();
       await page.waitForFunction(({id,x,y}) => {
         const current = window.clipFixture.api.getSceneElements().find(element => element.id === id);
@@ -356,6 +420,45 @@ try {
       await htmlClip.waitFor();
       const reloaded = await framePosition(htmlFrame);
       assert.ok(Math.abs(reloaded.y-(movedHtmlFrame.y+150))<.1,'reload restores the document anchor with the teacher scrolled to the top');
+      // Teach on a rotated PDF page before and after a visible presentation change.
+      const sheetCenter = await page.evaluate(id => {
+        const {api} = window.clipFixture;
+        const sheet = api.getSceneElements().find(e => e.id === id);
+        api.updateScene({elements:api.getSceneElements().map(e => e.id === id
+          ? {...e, angle:Math.PI / 6, version:e.version + 1} : e)});
+        const s = api.getAppState();
+        return {x:(sheet.x + sheet.width / 2 + s.scrollX) * s.zoom.value + s.offsetLeft,
+          y:(sheet.y + sheet.height / 2 + s.scrollY) * s.zoom.value + s.offsetTop};
+      }, pdf.id);
+      await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
+      await page.getByRole('button',{name:'Starten',exact:true}).click();
+      await page.waitForFunction(() => window.clipFixture.room.state.ready);
+      await page.keyboard.press('1');
+      await page.waitForFunction(() => window.clipFixture.room.state.target.clip?.number === 1);
+      await page.getByRole('button',{name:'Stift',exact:true}).click();
+      await page.getByRole('button',{name:'Marker',exact:true}).click();
+      for (const dy of [0,45]) {
+        if (dy) {
+          await page.keyboard.press('2');
+          await page.waitForFunction(() => window.clipFixture.room.state.target.clip?.number === 2);
+        }
+        const y = sheetCenter.y + dy;
+        await page.mouse.move(sheetCenter.x, y);
+        await page.mouse.down();
+        await page.mouse.move(sheetCenter.x + 95, y, {steps:8});
+        await page.mouse.up();
+        await page.waitForFunction(({id,x,y}) => {
+          const {api} = window.clipFixture;
+          const s = api.getAppState();
+          const sheet = api.getSceneElements().find(e => e.id === id);
+          const mark = api.getSceneElements().filter(e => e.customData?.role === 'marker-ribbon').at(-1);
+          if (!mark || !sheet.groupIds.some(group => mark.groupIds.includes(group))) return false;
+          const cx = (mark.x + mark.width / 2 + s.scrollX) * s.zoom.value + s.offsetLeft;
+          const cy = (mark.y + mark.height / 2 + s.scrollY) * s.zoom.value + s.offsetTop;
+          return mark.backgroundColor === '#ffff00' && Math.abs(mark.height - 85) < 0.1
+            && Math.abs(cy - y) < 1 && Math.abs(cx - (x + 47.5)) < 2;
+        },{id:pdf.id,x:sheetCenter.x,y});
+      }
       assert.deepEqual(errors,[]);
       results.push({engine,checks:'clip controls, Room gestures and recovery, PDF clip binding, stable HTML scroll in active Room clip, manual Room scroll and clip movement',errors});
     } finally {await browser.close();}
