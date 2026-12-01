@@ -13,6 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rust-audit:
+    name: Audit native dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit --file prototypes/surface-shell-a-b/src-tauri/Cargo.lock
+
   windows:
     name: Windows source and Room checks
     runs-on: windows-latest

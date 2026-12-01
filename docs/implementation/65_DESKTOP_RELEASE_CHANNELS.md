@@ -77,3 +77,7 @@ and must not alter other products hosted on the same service.
   stable redirects and unchanged colleagues manifest. Record actual results in09.
 
 [Release workflow](../RELEASE_WORKFLOW.md) remains the delivery checklist.
+
+## Native dependency checks · 2026-12-01
+
+Both source editions use tauri-plugin-updater 2.14.1 and zip 9.9.0 in the Windows updater dependency graph. The Windows print adapter uses the same WebView2 and windows-core versions as the Tauri runtime. CI audits the committed Cargo.lock against RustSec on pushes and pull requests. The local macOS native tests cover channel configuration and persistence acknowledgement. Windows installer, update, rollback and print acceptance still use the native Windows release workflow.
