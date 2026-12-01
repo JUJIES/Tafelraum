@@ -84,6 +84,23 @@ stille Dateifallbacks. Der ältere Archivbefehl unten bleibt für explizite
 Offline-/Migrationsarbeit dokumentiert. Aktueller Vertrag und Beispiele:
 [Unterricht organisieren](../implementation/47_TEACHING_AGENT.md).
 
+## Verbindliche Canvas-Abnahme für ausfüllbare Arbeitsblätter
+
+Die Regel gilt für alle Fächer, ausdrücklich auch für Englisch.
+
+1. Liegt beim beauftragten Einfügen oder Austauschen eines Arbeitsblatts eine
+   ausfüllbare HTML-Fassung vor, diese als interaktives HTML-Embed auf dem
+   Canvas platzieren. PDF, Screenshot und Rasterbild dienen gegebenenfalls
+   als Druck- oder Archivfassung.
+2. Nach dem Einfügen das platzierte Embed in der laufenden Tafelraum-App
+   öffnen. In einem repräsentativen Antwortfeld kurz eine Eingabe machen,
+   prüfen, ob sie sichtbar übernommen wird, und die Testeingabe wieder
+   entfernen. Bei unterschiedlichen Feldtypen je einen prüfen. Die
+   Vorschau außerhalb des Canvas ersetzt diese Prüfung nicht.
+3. Erst nach erfolgreicher Eingabeprobe und bestätigter Speicherung die
+   Platzierung als geprüft melden. Scheitert die Probe, das Embed
+   korrigieren oder die offene Prüfung konkret benennen.
+
 ## Verbindliche Druckbarkeit von Arbeitsblättern
 
 Nutzerentscheidung vom 7. Oktober 2026: Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` umfasst grundsätzlich eine druckbare Ausgabe. Bei HTML muss das Paket eine echte `print`-Fähigkeit mit A4-Vorlage besitzen. Ausnahme: ausdrücklich bestellte rein digitale Fassung oder anderes Ausgabeformat. Aktuelle Canvas-Nutzung, ein früherer digitaler Bogen oder vorläufig kein geplanter Ausdruck sind keine stillschweigende Ausnahme. Ausgabeweg, Soll-Seitenzahl und eine bewusste Ausnahme mit Nutzerquelle werden vor Erstellung im Brief festgehalten.
@@ -123,9 +140,13 @@ Die folgenden Punkte sind bewährte Ausgangsfragen, aber keine verpflichtende Se
 Diese Regel gilt fachübergreifend für druckbare Materialien, insbesondere für HTML-Arbeitsblätter mit `print`-Fähigkeit. Sie legt keine Gestaltung oder Seitenzahl fest. Die Lehrkraft hat am 5. Oktober 2026 ausdrücklich bestätigt: **Der tatsächliche Ausgabeweg entscheidet über die Druckfreigabe.**
 
 1. Zielumfang und Druckweg festhalten. Für die native Tafelraum-App ist `Material drucken` in der laufenden App maßgeblich; bei ausdrücklich anderer Nutzung der entsprechende Druckdialog. Paketvalidierung, Bildschirmansicht und Headless-/Chromium-PDFs sind Vorprüfungen, kein Ersatz für diesen Zielweg. Ein Safari-Dialog allein bestätigt keine Tafelraum-Druckfreigabe.
+   Für reguläre A4-Arbeitsblätter einschließlich Lösungsblättern und Layoutreferenzen gilt ein Satzspiegel mit **10 mm oben und unten, 13 mm links und rechts**. Diesen Rand im Seitenlayout einmal vorsehen. Bei Platzmangel zuerst Abstände, Schreibbedarf und Aufgabenverteilung prüfen. Eine ausdrücklich gewünschte abweichende Vorlage in der Materialnotiz benennen.
 2. Die aktuelle Fassung im Ziel-Druckdialog bei `100 %`, passendem Papierformat und realistischen Rändern prüfen. Browserkopf/-fußzeilen bewusst einstellen und dokumentieren. Tatsächliche Seitenzahl mit dem vorgesehenen Umfang vergleichen; keine automatische Verkleinerung verwenden, um Überlauf zu verbergen.
+   - Bei mehrseitigen HTML-Arbeitsblättern im selben Dialog das Druckerprofil wechseln (z. B. Standardprofil und Schuldrucker). Papierformat und Skalierung erneut kontrollieren. In beiden Vorschauen müssen Seitenzahl, letzte Inhaltszeile und Fußzeile jedes Blatts zusammenpassen. Ist nur ein Profil verfügbar, als Vorprüfung zusätzlich mit größerem A4-Rand (z. B. 20 mm) rendern und den tatsächlichen Profilwechsel als ungeprüft vermerken.
+   - Bei Überlauf zuerst die Druckregeln des Pakets prüfen. Die A4-Geometrie für den Bildschirm beibehalten. Im Druck die Seitenbreite dem bedruckbaren Bereich überlassen, papierhohe Mindesthöhen zurücksetzen und den Umbruch zwischen den geplanten Blättern setzen. Reicht der Platz für Inhalt und Schreibfelder weiterhin nicht, die Inhalte neu verteilen.
 3. **Aus genau diesem Dialog eine Prüf-PDF erzeugen** (`Als PDF sichern` oder `In Vorschau öffnen` und lokal sichern). Unter `output/material-checks/<id>/` außerhalb des Materialpakets und Unterrichtsarchivs ablegen. Diese PDF dient der Qualitätssicherung und ist kein zusätzlich bestelltes Unterrichtsmaterial.
 4. **Alle Seiten dieser Druck-PDF rendern und visuell ansehen.** Seitenzahl allein genügt nicht. Prüfen: vollständiger Text, passende Abschnitts-/Aufgabenumbrüche, keine Leer-/Überlaufseiten, abgeschnittenen Felder oder Überlagerungen, lesbare Schrift und Grafiken, sichere Ränder und ausreichende Antwortkapazität anhand einer Beispielantwort. Die Bildschirmansicht wird ergänzend für digitale Bedienung und Reflow geprüft.
+   Für den Standardrand die tatsächliche Prüf-PDF zusätzlich messen: `node scripts/check-interactive-material.mjs --source-dir PAKET --require-print --print-pdf Bogen.pdf --pages 1` (Sollseitenzahl anpassen; Poppler). Der Check prüft A4, Seitenzahl, leere Seiten und sichtbaren Inhalt innerhalb des Satzspiegels. Der untere Weißraum darf je nach Aufgabenlänge größer sein. Die genauen Layoutwerte im Paket und die vollständige Seitensichtung bleiben Teil der Freigabe.
 5. Bei Abweichungen Layout korrigieren und erneut durch denselben Ziel-Druckdialog ausgeben. Nach der letzten druckrelevanten Änderung muss die aktuelle Fassung geprüft sein; eine PDF einer früheren Version genügt nicht.
 6. In der Materialnotiz kurz Ziel-App/Version, Druckeinstellungen, Soll-/Ist-Seitenzahl, Pfad der tatsächlich erzeugten Prüf-PDF und Ergebnis der Seitensichtung festhalten. Nur diesen belegten Stand als „druckgeprüft“ melden; physischer Ausdruck und Unterrichtserprobung bleiben getrennte Nachweise.
 

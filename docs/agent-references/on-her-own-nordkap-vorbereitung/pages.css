@@ -256,9 +256,9 @@
 
       .field input { color: black; }
 /* Plugin 0.1.7: same initial A4 page for screen and print; no responsive reflow. */
-@page{size:A4 portrait;margin:11mm 13mm}
+@page{size:A4 portrait;margin:10mm 13mm}
 html,body{margin:0;padding:0;width:210mm;min-height:0;height:auto;max-height:none;overflow:visible}
-[data-tafelraum-page]{box-sizing:border-box;display:flex;flex-direction:column;width:210mm;min-height:297mm;height:auto;max-height:none;padding:11mm 13mm;margin:0;overflow:visible;break-after:auto;page-break-after:auto}
+[data-tafelraum-page]{box-sizing:border-box;display:flex;flex-direction:column;width:210mm;min-height:297mm;height:auto;max-height:none;padding:10mm 13mm;margin:0;overflow:visible;break-after:auto;page-break-after:auto}
 input:focus-visible,textarea:focus-visible{outline:2px solid #bd573c;outline-offset:2px}
 textarea{resize:vertical;overflow:auto}
 @media print{

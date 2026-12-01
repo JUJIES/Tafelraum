@@ -1,5 +1,5 @@
 // A closed selection of the existing local pipeline; never copy archive/global skills.
-import {readFile,writeFile,mkdir,rm,rename,mkdtemp,lstat,realpath} from 'node:fs/promises';
+import {readFile,readdir,writeFile,mkdir,rm,rename,mkdtemp,lstat,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
@@ -27,6 +27,26 @@ export const agentKitFiles=[
  ...['starter-worksheet','starter-interactive'].flatMap(name=>['manifest.json','index.html'].map(file=>'docs/agent-examples/'+name+'/'+file)),
 ];
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+// A reviewed fingerprint shared across editions, independent of app and platform versions.
+const worksheetPath = name => name.startsWith('docs/agent-references/') ||
+ name.startsWith('docs/agent-examples/starter-worksheet/') ||
+ name.startsWith('.agents/skills/tafelraum-interactive-html/') ||
+ name === '.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md' ||
+ name === 'scripts/check-interactive-material.mjs';
+
+export async function verifyBuiltAgentKit(repository, directory){
+ const {files} = await collectAgentKit(repository);
+ const entries = await readdir(directory, {recursive:true, withFileTypes:true});
+ for(const entry of entries){
+  if(entry.isDirectory()) continue;
+  const name=path.relative(directory,path.join(entry.parentPath,entry.name)).split(path.sep).join('/');
+  if(!entry.isFile() || !files.has(name)) throw Error('Unerwartete Agentenpaket-Datei: '+name);
+ }
+ for(const [name, expected] of files){
+  const actual = await readFile(path.join(directory, name));
+  if(!expected.equals(actual)) throw Error('Veraltete Agentenpaket-Datei: '+name);
+ }
+}
 export async function collectAgentKit(repository){
  const root=await realpath(repository),files=new Map();
  const selection=[...agentKitFiles.map(name=>[name,name]),['README.md','docs/agent-kit/START.md'],['AGENTS.md','docs/agent-kit/AGENTS.md']];
@@ -35,6 +55,10 @@ export async function collectAgentKit(repository){
   if(!(await lstat(filename)).isFile()||!resolved.startsWith(root+path.sep))throw Error('Agentenpaket: unsichere Quelldatei '+source);
   files.set(target,await readFile(filename));
  }
+ const worksheetFiles=[...files.keys()].filter(worksheetPath).sort();
+ const worksheetRevision=digest(JSON.stringify(worksheetFiles.map(name=>[name,digest(files.get(name))])));
+ const approved=(await readFile(path.join(root,'docs/agent-kit/worksheet.sha256'),'utf8')).trim();
+ if(worksheetRevision!==approved)throw Error('Arbeitsblatt-Pipeline weicht vom freigegebenen Stand ab: '+worksheetRevision);
  const metadata=JSON.parse(await readFile(path.join(root,'prototypes/surface-shell-a-b/package.json'),'utf8'));
  files.set('prototypes/surface-shell-a-b/package.json',Buffer.from(JSON.stringify({name:'@tafelraum/agent-kit-runtime',version:metadata.version,type:'module'})+'\n'));
  // Keep the complete canonical text. Mark optional developer references absent
@@ -49,7 +73,7 @@ export async function collectAgentKit(repository){
   files.set(name,Buffer.from(parts.join('')));
  }
  const entries=[...files].map(([name,bytes])=>({path:name,bytes:bytes.length,sha256:digest(bytes)}));
- const manifest={format:agentKitFormat,appVersion:metadata.version,revision:digest(JSON.stringify(entries)),entry:'README.md',files:entries};
+ const manifest={format:agentKitFormat,appVersion:metadata.version,worksheetRevision,revision:digest(JSON.stringify(entries)),entry:'README.md',files:entries};
  files.set('agent-kit.json',Buffer.from(JSON.stringify(manifest,null,2)+'\n'));
  return {files,manifest};
 }
@@ -66,12 +90,17 @@ export async function prepareAgentKit(repository,destination){
  const staging=await mkdtemp(path.join(path.dirname(target),'.agent-kit-'));
  try{
   for(const [relative,bytes] of files){const output=path.join(staging,relative);await mkdir(path.dirname(output),{recursive:true});await writeFile(output,bytes,{flag:'wx'});}
+  await verifyBuiltAgentKit(repository,staging);
   await rm(target,{recursive:true,force:true});await rename(staging,target);
  }finally{await rm(staging,{recursive:true,force:true});}
  return {root:target,...manifest};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- if(process.argv.length!==3)throw Error('node scripts/prepare-agent-kit.mjs AUSGABEORDNER');
- const result=await prepareAgentKit(fileURLToPath(new URL('../',import.meta.url)),process.argv[2]);
- console.log(result.root);
+ if(process.argv[2]==='--verify' && process.argv.length===4){
+  await verifyBuiltAgentKit(fileURLToPath(new URL('../',import.meta.url)),process.argv[3]);
+ }else{
+  if(process.argv.length!==3)throw Error('node scripts/prepare-agent-kit.mjs [--verify] AUSGABEORDNER');
+  const result=await prepareAgentKit(fileURLToPath(new URL('../',import.meta.url)),process.argv[2]);
+  console.log(result.root);
+ }
 }

@@ -1,5 +1,6 @@
 // Run after an official unsigned Windows build; signing happens on the maintainer host.
 import assert from 'node:assert/strict';
+import {verifyBuiltAgentKit} from './prepare-agent-kit.mjs';
 import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -16,6 +17,7 @@ const run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',stdio:['ignore','pi
 const sourceCommit=run('git',['-C',root,'rev-parse','HEAD']),version=await checkPublicVersions(root);
 const changes=run('git',['-C',root,'status','--porcelain','--untracked-files=normal']).split('\n').filter(Boolean);
 assert.ok(changes.every(line=>/^(?: M|\?\?) prototypes\/surface-shell-a-b\/src-tauri\/gen\/schemas\/[^/]+\.json$/.test(line)), 'Source changed during Windows build');
+await verifyBuiltAgentKit(root,path.join(app,'windows-resources/agent-kit'));
 const delivery=JSON.parse(await readFile(path.join(app,'windows-resources/server/desktop-release.json'),'utf8'));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const binary=await readFile(installer),node=path.join(app,'windows-resources/runtime/node.exe');

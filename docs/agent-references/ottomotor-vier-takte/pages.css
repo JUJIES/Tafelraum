@@ -63,11 +63,11 @@ input::placeholder,textarea::placeholder{color:transparent}
 .page-number{right:13mm;bottom:4.5mm;font-size:7.5pt}
 
 /* Shared-pages revision 2026-10-20: original paper typography, identical initial geometry. */
-@page{size:A4 portrait;margin:11mm 13mm}
+@page{size:A4 portrait;margin:10mm 13mm}
 html,body{margin:0;padding:0;width:210mm;min-height:0;background:#fff;color-scheme:light}
 body{display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 main:not([data-tafelraum-page]){width:210mm}
-[data-tafelraum-page]{box-sizing:border-box;position:relative;display:block;width:210mm;max-width:none;height:auto;min-height:297mm;padding:11mm 13mm;margin:0;flex-shrink:0;overflow:visible;break-before:auto;page-break-before:auto;break-inside:avoid;break-after:page;page-break-after:always;background:#fff}
+[data-tafelraum-page]{box-sizing:border-box;position:relative;display:block;width:210mm;max-width:none;height:auto;min-height:297mm;padding:10mm 13mm;margin:0;flex-shrink:0;overflow:visible;break-before:auto;page-break-before:auto;break-inside:avoid;break-after:page;page-break-after:always;background:#fff}
 [data-tafelraum-page]+[data-tafelraum-page]{border-top:0}
 [data-tafelraum-page]:last-child{break-after:auto;page-break-after:auto}
 textarea{resize:vertical;overflow:auto}

@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AB 3 · Kreuzworträtsel zur Synapse</title>
+  <style>
+@page { size: A4 portrait; margin: 10mm 13mm; }
+
+:root {
+  color-scheme: light;
+  --ink: #203c35;
+  --heading: #173f43;
+  --puzzle-accent: #307156;
+  --section: #eaf2ed;
+  --cell: 7.5mm;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: white; color: var(--ink); }
+body { font: 11.5pt/1.42 Arial, sans-serif; }
+.page { width: 210mm; min-height: 297mm; padding: 10mm 13mm; }
+
+header { border-bottom: 1.5pt solid var(--heading); padding-bottom: 2.5mm; }
+.eyebrow {
+  margin: 0 0 1.4mm;
+  color: var(--puzzle-accent);
+  font-size: 9pt;
+  font-weight: 700;
+  letter-spacing: .11em;
+}
+h1 { margin: 0; color: var(--heading); font: 700 28pt/1.13 Georgia, serif; }
+.instructions { margin: 3mm 0; }
+
+.puzzle {
+  position: relative;
+  width: max-content;
+  display: grid;
+  grid-template-columns: repeat(17, var(--cell));
+  grid-template-rows: repeat(16, var(--cell));
+  margin: 2mm auto 2mm;
+}
+.grid-lines {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: #4a6e61;
+  stroke-width: .03;
+  stroke-linecap: square;
+}
+.cell { position: relative; }
+
+.cell input, .solution-cell input {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 1.4mm 0 0;
+  width: 100%;
+  height: 100%;
+  text-align: center;
+  color: var(--ink);
+  background: transparent;
+  font: 700 13pt/1 Arial, sans-serif;
+  text-transform: uppercase;
+}
+.cell input:focus, .solution-cell input:focus {
+  outline: 1.5pt solid var(--puzzle-accent);
+  outline-offset: -1.5pt;
+  background: #e2f2e9;
+}
+.number {
+  position: absolute;
+  top: .25mm;
+  left: .45mm;
+  font: 700 7.5pt/1 Arial, sans-serif;
+  color: var(--heading);
+  pointer-events: none;
+}
+
+.clues {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7mm;
+}
+.clues h2 {
+  margin: 0 0 1.5mm;
+  border-left: 1mm solid var(--puzzle-accent);
+  background: var(--section);
+  color: var(--heading);
+  padding: 1mm 2.5mm;
+  font-size: 12pt;
+}
+.clues ul { list-style: none; margin: 0; padding: 0; }
+.clues li {
+  display: grid;
+  grid-template-columns: 5.5mm 1fr;
+  margin: 0 0 0.9mm;
+  font-size: 10.8pt;
+  line-height: 1.28;
+}
+.clues b { color: var(--puzzle-accent); }
+
+.extract-cell { background: #eef5ef; }
+.extract-index {
+  position: absolute;
+  top: .25mm;
+  right: .35mm;
+  display: grid;
+  place-items: center;
+  width: 3mm;
+  height: 3mm;
+  border: .18mm solid #59856e;
+  border-radius: 50%;
+  color: #2a5a46;
+  font: 700 7pt/1 Arial, sans-serif;
+  pointer-events: none;
+}
+.solution { margin-top: 2.5mm; border-top: .25mm solid #83a798; padding-top: 1.4mm; }
+.solution-heading { display: flex; align-items: baseline; gap: 3mm; }
+.solution h2 { margin: 0; color: var(--heading); font-size: 12pt; }
+.solution p { margin: .7mm 0; font-size: 10.8pt; line-height: 1.32; }
+.solution-row { display: flex; margin: 1.4mm 0; }
+.solution-cell {
+  position: relative;
+  width: var(--cell);
+  height: var(--cell);
+  border: .24mm solid #4a6e61;
+  border-right: 0;
+}
+.solution-cell:last-child { border-right: .24mm solid #4a6e61; }
+
+@media print {
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .page { width: auto; min-height: 0; padding: 0; }
+  .cell input, .solution-cell input { visibility: hidden; }
+  .puzzle, .clues li, .solution { break-inside: avoid; }
+}
+
+.given-letter { position: absolute; inset: 0; display: grid; place-items: center; padding-top: 2.7mm; color: #1a5841; font: 700 11.5pt/1 Arial, sans-serif; }
+  </style>
+</head>
+<body>
+  <main class="page" data-tafelraum-page="1">
+    <header>
+      <p class="eyebrow">BIOLOGIE · NERVENSYSTEM · WIEDERHOLUNG · AB 3</p>
+      <h1>Kreuzworträtsel zur Synapse</h1>
+    </header>
+    <p class="instructions">Nutze deine Unterrichtsunterlagen und trage die passenden Fachbegriffe ein. Schreibe einen Buchstaben pro Kästchen, auch bei Ä und Ö. Lass Leerzeichen weg.</p>
+    <div class="puzzle" role="group" aria-label="Kreuzworträtsel">
+      <svg class="grid-lines" viewBox="0 0 17 16" aria-hidden="true" focusable="false">
+        <path d="M5 0H6 M7 0H17 M5 1H6 M7 1H17 M2 2H3 M5 2H6 M10 2H11 M15 2H16 M2 3H3 M5 3H6 M10 3H11 M13 3H14 M15 3H16 M1 4H12 M13 4H14 M15 4H16 M1 5H12 M13 5H14 M15 5H16 M1 6H17 M1 7H17 M2 8H3 M8 8H12 M13 8H14 M16 8H17 M0 9H1 M2 9H3 M8 9H12 M13 9H14 M16 9H17 M0 10H1 M2 10H3 M10 10H11 M13 10H14 M16 10H17 M0 11H17 M0 12H17 M0 13H1 M2 13H3 M10 13H11 M13 13H14 M16 13H17 M0 14H1 M2 14H3 M13 14H14 M16 14H17 M0 15H1 M2 15H3 M5 15H17 M0 16H1 M2 16H3 M5 16H17 M0 9V16 M1 4V5 M1 6V7 M1 9V16 M2 2V16 M3 2V16 M4 4V5 M4 6V7 M4 11V12 M5 0V5 M5 6V7 M5 11V12 M5 15V16 M6 0V5 M6 6V7 M6 11V12 M6 15V16 M7 0V1 M7 4V5 M7 6V7 M7 11V12 M7 15V16 M8 0V1 M8 4V5 M8 6V7 M8 8V9 M8 11V12 M8 15V16 M9 0V1 M9 4V5 M9 6V7 M9 8V9 M9 11V12 M9 15V16 M10 0V1 M10 2V13 M10 15V16 M11 0V1 M11 2V13 M11 15V16 M12 0V1 M12 4V5 M12 6V7 M12 8V9 M12 11V12 M12 15V16 M13 0V1 M13 3V14 M13 15V16 M14 0V1 M14 3V14 M14 15V16 M15 0V7 M15 11V12 M15 15V16 M16 0V16 M17 0V1 M17 6V16"/>
+      </svg>
+      <div class="cell" style="grid-column: 6; grid-row: 1"><input type="text" id="r1-c6" name="r1-c6" aria-label="1 senkrecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">1</span></div>
+      <div class="cell" style="grid-column: 8; grid-row: 1"><input type="text" id="r1-c8" name="r1-c8" aria-label="2 waagerecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">2</span></div>
+      <div class="cell" style="grid-column: 9; grid-row: 1"><input type="text" id="r1-c9" name="r1-c9" aria-label="2 waagerecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 10; grid-row: 1"><input type="text" id="r1-c10" name="r1-c10" aria-label="2 waagerecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 11; grid-row: 1"><input type="text" id="r1-c11" name="r1-c11" aria-label="2 waagerecht, Buchstabe 4. Lösungsbuchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">8</span></div>
+      <div class="cell" style="grid-column: 12; grid-row: 1"><input type="text" id="r1-c12" name="r1-c12" aria-label="2 waagerecht, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 13; grid-row: 1"><input type="text" id="r1-c13" name="r1-c13" aria-label="2 waagerecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 1"><input type="text" id="r1-c14" name="r1-c14" aria-label="2 waagerecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 15; grid-row: 1"><input type="text" id="r1-c15" name="r1-c15" aria-label="2 waagerecht, Buchstabe 8. Lösungsbuchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">10</span></div>
+      <div class="cell" style="grid-column: 16; grid-row: 1"><input type="text" id="r1-c16" name="r1-c16" aria-label="2 waagerecht, Buchstabe 9 und 3 senkrecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">3</span></div>
+      <div class="cell" style="grid-column: 17; grid-row: 1"><input type="text" id="r1-c17" name="r1-c17" aria-label="2 waagerecht, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 6; grid-row: 2"><input type="text" id="r2-c6" name="r2-c6" aria-label="1 senkrecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 16; grid-row: 2"><input type="text" id="r2-c16" name="r2-c16" aria-label="3 senkrecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 3; grid-row: 3"><input type="text" id="r3-c3" name="r3-c3" aria-label="4 senkrecht, Buchstabe 1. Lösungsbuchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">4</span><span class="extract-index" aria-hidden="true">1</span></div>
+      <div class="cell" style="grid-column: 6; grid-row: 3"><input type="text" id="r3-c6" name="r3-c6" aria-label="1 senkrecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 3"><input type="text" id="r3-c11" name="r3-c11" aria-label="5 senkrecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">5</span></div>
+      <div class="cell" style="grid-column: 16; grid-row: 3"><input type="text" id="r3-c16" name="r3-c16" aria-label="3 senkrecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 4"><input type="text" id="r4-c3" name="r4-c3" aria-label="4 senkrecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 6; grid-row: 4"><input type="text" id="r4-c6" name="r4-c6" aria-label="1 senkrecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 4"><input type="text" id="r4-c11" name="r4-c11" aria-label="5 senkrecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 4"><input type="text" id="r4-c14" name="r4-c14" aria-label="6 senkrecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">6</span></div>
+      <div class="cell" style="grid-column: 16; grid-row: 4"><input type="text" id="r4-c16" name="r4-c16" aria-label="3 senkrecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 2; grid-row: 5"><input type="text" id="r5-c2" name="r5-c2" aria-label="7 waagerecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">7</span></div>
+      <div class="cell" style="grid-column: 3; grid-row: 5"><input type="text" id="r5-c3" name="r5-c3" aria-label="4 senkrecht, Buchstabe 3 und 7 waagerecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 4; grid-row: 5"><input type="text" id="r5-c4" name="r5-c4" aria-label="7 waagerecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 5; grid-row: 5"><input type="text" id="r5-c5" name="r5-c5" aria-label="7 waagerecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 6; grid-row: 5"><input type="text" id="r5-c6" name="r5-c6" aria-label="1 senkrecht, Buchstabe 5 und 7 waagerecht, Buchstabe 5. Lösungsbuchstabe 16" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">16</span></div>
+      <div class="cell" style="grid-column: 7; grid-row: 5"><input type="text" id="r5-c7" name="r5-c7" aria-label="7 waagerecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 8; grid-row: 5"><input type="text" id="r5-c8" name="r5-c8" aria-label="7 waagerecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 9; grid-row: 5"><input type="text" id="r5-c9" name="r5-c9" aria-label="7 waagerecht, Buchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 10; grid-row: 5"><input type="text" id="r5-c10" name="r5-c10" aria-label="7 waagerecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 5"><input type="text" id="r5-c11" name="r5-c11" aria-label="5 senkrecht, Buchstabe 3 und 7 waagerecht, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 12; grid-row: 5"><input type="text" id="r5-c12" name="r5-c12" aria-label="7 waagerecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 5"><input type="text" id="r5-c14" name="r5-c14" aria-label="6 senkrecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 16; grid-row: 5"><input type="text" id="r5-c16" name="r5-c16" aria-label="3 senkrecht, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 6"><input type="text" id="r6-c3" name="r6-c3" aria-label="4 senkrecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 6"><input type="text" id="r6-c11" name="r6-c11" aria-label="5 senkrecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 6"><input type="text" id="r6-c14" name="r6-c14" aria-label="6 senkrecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 16; grid-row: 6"><input type="text" id="r6-c16" name="r6-c16" aria-label="3 senkrecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 2; grid-row: 7"><input type="text" id="r7-c2" name="r7-c2" aria-label="8 waagerecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">8</span></div>
+      <div class="cell" style="grid-column: 3; grid-row: 7"><input type="text" id="r7-c3" name="r7-c3" aria-label="4 senkrecht, Buchstabe 5 und 8 waagerecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 4; grid-row: 7"><input type="text" id="r7-c4" name="r7-c4" aria-label="8 waagerecht, Buchstabe 3. Lösungsbuchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">5</span></div>
+      <div class="cell" style="grid-column: 5; grid-row: 7"><input type="text" id="r7-c5" name="r7-c5" aria-label="8 waagerecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 6; grid-row: 7"><input type="text" id="r7-c6" name="r7-c6" aria-label="8 waagerecht, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 7; grid-row: 7"><input type="text" id="r7-c7" name="r7-c7" aria-label="8 waagerecht, Buchstabe 6. Lösungsbuchstabe 13" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">13</span></div>
+      <div class="cell" style="grid-column: 8; grid-row: 7"><input type="text" id="r7-c8" name="r7-c8" aria-label="8 waagerecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 9; grid-row: 7"><input type="text" id="r7-c9" name="r7-c9" aria-label="8 waagerecht, Buchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 10; grid-row: 7"><input type="text" id="r7-c10" name="r7-c10" aria-label="8 waagerecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 7"><input type="text" id="r7-c11" name="r7-c11" aria-label="5 senkrecht, Buchstabe 5 und 8 waagerecht, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 12; grid-row: 7"><input type="text" id="r7-c12" name="r7-c12" aria-label="8 waagerecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 13; grid-row: 7"><input type="text" id="r7-c13" name="r7-c13" aria-label="8 waagerecht, Buchstabe 12. Lösungsbuchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">2</span></div>
+      <div class="cell" style="grid-column: 14; grid-row: 7"><input type="text" id="r7-c14" name="r7-c14" aria-label="6 senkrecht, Buchstabe 4 und 8 waagerecht, Buchstabe 13" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 15; grid-row: 7"><input type="text" id="r7-c15" name="r7-c15" aria-label="8 waagerecht, Buchstabe 14" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 16; grid-row: 7"><input type="text" id="r7-c16" name="r7-c16" aria-label="3 senkrecht, Buchstabe 7 und 8 waagerecht, Buchstabe 15" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 7"><input type="text" id="r7-c17" name="r7-c17" aria-label="8 waagerecht, Buchstabe 16 und 9 senkrecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">9</span></div>
+      <div class="cell" style="grid-column: 3; grid-row: 8"><input type="text" id="r8-c3" name="r8-c3" aria-label="4 senkrecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 8"><input type="text" id="r8-c11" name="r8-c11" aria-label="5 senkrecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 8"><input type="text" id="r8-c14" name="r8-c14" aria-label="6 senkrecht, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 17; grid-row: 8"><input type="text" id="r8-c17" name="r8-c17" aria-label="9 senkrecht, Buchstabe 2. Lösungsbuchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">11</span></div>
+      <div class="cell" style="grid-column: 3; grid-row: 9"><input type="text" id="r9-c3" name="r9-c3" aria-label="4 senkrecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 9; grid-row: 9"><input type="text" id="r9-c9" name="r9-c9" aria-label="10 waagerecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">10</span></div>
+      <div class="cell" style="grid-column: 10; grid-row: 9"><input type="text" id="r9-c10" name="r9-c10" aria-label="10 waagerecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 9"><input type="text" id="r9-c11" name="r9-c11" aria-label="5 senkrecht, Buchstabe 7 und 10 waagerecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 12; grid-row: 9"><input type="text" id="r9-c12" name="r9-c12" aria-label="10 waagerecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 9"><input type="text" id="r9-c14" name="r9-c14" aria-label="6 senkrecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 9"><input type="text" id="r9-c17" name="r9-c17" aria-label="9 senkrecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 1; grid-row: 10"><input type="text" id="r10-c1" name="r10-c1" aria-label="11 senkrecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">11</span></div>
+      <div class="cell extract-cell" style="grid-column: 3; grid-row: 10"><input type="text" id="r10-c3" name="r10-c3" aria-label="4 senkrecht, Buchstabe 8. Lösungsbuchstabe 15" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">15</span></div>
+      <div class="cell" style="grid-column: 11; grid-row: 10"><input type="text" id="r10-c11" name="r10-c11" aria-label="5 senkrecht, Buchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 10"><input type="text" id="r10-c14" name="r10-c14" aria-label="6 senkrecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 10"><input type="text" id="r10-c17" name="r10-c17" aria-label="9 senkrecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 1; grid-row: 11"><input type="text" id="r11-c1" name="r11-c1" aria-label="11 senkrecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 11"><input type="text" id="r11-c3" name="r11-c3" aria-label="4 senkrecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 11"><input type="text" id="r11-c11" name="r11-c11" aria-label="5 senkrecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 11"><input type="text" id="r11-c14" name="r11-c14" aria-label="6 senkrecht, Buchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 11"><input type="text" id="r11-c17" name="r11-c17" aria-label="9 senkrecht, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 1; grid-row: 12"><input type="text" id="r12-c1" name="r12-c1" aria-label="11 senkrecht, Buchstabe 3 und 12 waagerecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">12</span></div>
+      <div class="cell" style="grid-column: 2; grid-row: 12"><input type="text" id="r12-c2" name="r12-c2" aria-label="12 waagerecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 12"><input type="text" id="r12-c3" name="r12-c3" aria-label="4 senkrecht, Buchstabe 10 und 12 waagerecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 4; grid-row: 12"><input type="text" id="r12-c4" name="r12-c4" aria-label="12 waagerecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 5; grid-row: 12"><input type="text" id="r12-c5" name="r12-c5" aria-label="12 waagerecht, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 6; grid-row: 12"><input type="text" id="r12-c6" name="r12-c6" aria-label="12 waagerecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 7; grid-row: 12"><input type="text" id="r12-c7" name="r12-c7" aria-label="12 waagerecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 8; grid-row: 12"><input type="text" id="r12-c8" name="r12-c8" aria-label="12 waagerecht, Buchstabe 8. Lösungsbuchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">9</span></div>
+      <div class="cell" style="grid-column: 9; grid-row: 12"><input type="text" id="r12-c9" name="r12-c9" aria-label="12 waagerecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 10; grid-row: 12"><input type="text" id="r12-c10" name="r12-c10" aria-label="12 waagerecht, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 12"><input type="text" id="r12-c11" name="r12-c11" aria-label="5 senkrecht, Buchstabe 10 und 12 waagerecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 12; grid-row: 12"><input type="text" id="r12-c12" name="r12-c12" aria-label="12 waagerecht, Buchstabe 12. Lösungsbuchstabe 14" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">14</span></div>
+      <div class="cell" style="grid-column: 13; grid-row: 12"><input type="text" id="r12-c13" name="r12-c13" aria-label="12 waagerecht, Buchstabe 13" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 12"><input type="text" id="r12-c14" name="r12-c14" aria-label="6 senkrecht, Buchstabe 9 und 12 waagerecht, Buchstabe 14" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 15; grid-row: 12"><input type="text" id="r12-c15" name="r12-c15" aria-label="12 waagerecht, Buchstabe 15" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 16; grid-row: 12"><input type="text" id="r12-c16" name="r12-c16" aria-label="12 waagerecht, Buchstabe 16" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 12"><input type="text" id="r12-c17" name="r12-c17" aria-label="9 senkrecht, Buchstabe 6 und 12 waagerecht, Buchstabe 17" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 1; grid-row: 13"><input type="text" id="r13-c1" name="r13-c1" aria-label="11 senkrecht, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 13"><input type="text" id="r13-c3" name="r13-c3" aria-label="4 senkrecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 11; grid-row: 13"><input type="text" id="r13-c11" name="r13-c11" aria-label="5 senkrecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 13"><input type="text" id="r13-c14" name="r13-c14" aria-label="6 senkrecht, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 13"><input type="text" id="r13-c17" name="r13-c17" aria-label="9 senkrecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 1; grid-row: 14"><input type="text" id="r14-c1" name="r14-c1" aria-label="11 senkrecht, Buchstabe 5. Lösungsbuchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">4</span></div>
+      <div class="cell" style="grid-column: 3; grid-row: 14"><input type="text" id="r14-c3" name="r14-c3" aria-label="4 senkrecht, Buchstabe 12" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 14"><input type="text" id="r14-c14" name="r14-c14" aria-label="6 senkrecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 17; grid-row: 14"><input type="text" id="r14-c17" name="r14-c17" aria-label="9 senkrecht, Buchstabe 8. Lösungsbuchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">3</span></div>
+      <div class="cell" style="grid-column: 1; grid-row: 15"><input type="text" id="r15-c1" name="r15-c1" aria-label="11 senkrecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 15"><input type="text" id="r15-c3" name="r15-c3" aria-label="4 senkrecht, Buchstabe 13" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 15"><input type="text" id="r15-c17" name="r15-c17" aria-label="9 senkrecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 1; grid-row: 16"><input type="text" id="r16-c1" name="r16-c1" aria-label="11 senkrecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 3; grid-row: 16"><input type="text" id="r16-c3" name="r16-c3" aria-label="4 senkrecht, Buchstabe 14" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 6; grid-row: 16"><input type="text" id="r16-c6" name="r16-c6" aria-label="13 waagerecht, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="number" aria-hidden="true">13</span></div>
+      <div class="cell" style="grid-column: 7; grid-row: 16"><input type="text" id="r16-c7" name="r16-c7" aria-label="13 waagerecht, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 8; grid-row: 16"><input type="text" id="r16-c8" name="r16-c8" aria-label="13 waagerecht, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell extract-cell" style="grid-column: 9; grid-row: 16"><input type="text" id="r16-c9" name="r16-c9" aria-label="13 waagerecht, Buchstabe 4. Lösungsbuchstabe 12" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">12</span></div>
+      <div class="cell extract-cell" style="grid-column: 10; grid-row: 16"><input type="text" id="r16-c10" name="r16-c10" aria-label="13 waagerecht, Buchstabe 5. Lösungsbuchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">6</span></div>
+      <div class="cell" style="grid-column: 11; grid-row: 16"><input type="text" id="r16-c11" name="r16-c11" aria-label="13 waagerecht, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 12; grid-row: 16"><input type="text" id="r16-c12" name="r16-c12" aria-label="13 waagerecht, Buchstabe 7" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 13; grid-row: 16"><input type="text" id="r16-c13" name="r16-c13" aria-label="13 waagerecht, Buchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 14; grid-row: 16"><input type="text" id="r16-c14" name="r16-c14" aria-label="13 waagerecht, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 15; grid-row: 16"><input type="text" id="r16-c15" name="r16-c15" aria-label="13 waagerecht, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 16; grid-row: 16"><input type="text" id="r16-c16" name="r16-c16" aria-label="13 waagerecht, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="cell" style="grid-column: 17; grid-row: 16"><input type="text" id="r16-c17" name="r16-c17" aria-label="9 senkrecht, Buchstabe 10 und 13 waagerecht, Buchstabe 12" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+    </div>
+    <div class="clues">
+      <section aria-labelledby="h"><h2 id="h">Waagerecht</h2><ul>
+          <li><b>2</b><span>Sendende Seite der Kontaktstelle, die Botenstoff freisetzt.</span></li>
+          <li><b>7</b><span>Hülle der Nervenzelle, mit der Vesikel bei der Freisetzung von Botenstoffen verschmelzen.</span></li>
+          <li><b>8</b><span>Fachwort für einen chemischen Botenstoff.</span></li>
+          <li><b>10</b><span>Langer Fortsatz einer Nervenzelle, der elektrische Impulse weiterleitet.</span></li>
+          <li><b>12</b><span>Schmaler Zwischenraum zwischen sendender und empfangender Seite.</span></li>
+          <li><b>13</b><span>Verdickung am Ende eines Nervenfortsatzes.</span></li>
+      </ul></section>
+      <section aria-labelledby="v"><h2 id="v">Senkrecht</h2><ul>
+          <li><b>1</b><span>Protein, das zum Beispiel den Abbau von Acetylcholin beschleunigt.</span></li>
+          <li><b>3</b><span>Kontaktstelle, über die eine Nervenzelle Signale an eine andere Zelle überträgt.</span></li>
+          <li><b>4</b><span>Rücktransport eines Botenstoffs in die sendende Zelle.</span></li>
+          <li><b>5</b><span>Membranprotein, das Dopamin in die sendende Zelle zurückbefördert.</span></li>
+          <li><b>6</b><span>Empfangende Seite mit Bindungsstellen für Botenstoffe.</span></li>
+          <li><b>9</b><span>Proteine, an die passende Botenstoffe nach dem Schlüssel-Schloss-Prinzip binden.</span></li>
+          <li><b>11</b><span>Bläschen, die Botenstoffe speichern.</span></li>
+      </ul></section>
+    </div>
+    <section class="solution" aria-labelledby="solution-heading">
+      <div class="solution-heading">
+        <h2 id="solution-heading">Lösungswort</h2>
+        <p>Übertrage die markierten Buchstaben. Das G ist vorgegeben.</p>
+      </div>
+      <div class="solution-row">
+        <div class="solution-cell"><input type="text" id="s1" name="s1" aria-label="Lösungswort, Buchstabe 1" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">1</span></div>
+        <div class="solution-cell"><input type="text" id="s2" name="s2" aria-label="Lösungswort, Buchstabe 2" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">2</span></div>
+        <div class="solution-cell"><input type="text" id="s3" name="s3" aria-label="Lösungswort, Buchstabe 3" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">3</span></div>
+        <div class="solution-cell"><input type="text" id="s4" name="s4" aria-label="Lösungswort, Buchstabe 4" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">4</span></div>
+        <div class="solution-cell"><input type="text" id="s5" name="s5" aria-label="Lösungswort, Buchstabe 5" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">5</span></div>
+        <div class="solution-cell"><input type="text" id="s6" name="s6" aria-label="Lösungswort, Buchstabe 6" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">6</span></div>
+        <div class="solution-cell"><span class="given-letter">G</span><span class="extract-index" aria-hidden="true">7</span></div>
+        <div class="solution-cell"><input type="text" id="s8" name="s8" aria-label="Lösungswort, Buchstabe 8" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">8</span></div>
+        <div class="solution-cell"><input type="text" id="s9" name="s9" aria-label="Lösungswort, Buchstabe 9" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">9</span></div>
+        <div class="solution-cell"><input type="text" id="s10" name="s10" aria-label="Lösungswort, Buchstabe 10" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">10</span></div>
+        <div class="solution-cell"><input type="text" id="s11" name="s11" aria-label="Lösungswort, Buchstabe 11" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">11</span></div>
+        <div class="solution-cell"><input type="text" id="s12" name="s12" aria-label="Lösungswort, Buchstabe 12" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">12</span></div>
+        <div class="solution-cell"><input type="text" id="s13" name="s13" aria-label="Lösungswort, Buchstabe 13" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">13</span></div>
+        <div class="solution-cell"><input type="text" id="s14" name="s14" aria-label="Lösungswort, Buchstabe 14" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">14</span></div>
+        <div class="solution-cell"><input type="text" id="s15" name="s15" aria-label="Lösungswort, Buchstabe 15" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">15</span></div>
+        <div class="solution-cell"><input type="text" id="s16" name="s16" aria-label="Lösungswort, Buchstabe 16" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="extract-index" aria-hidden="true">16</span></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    // Use the existing Tafelraum form keys so saved answers still load.
+    const fields = Array.from(document.querySelectorAll('input[type="text"]'));
+    window.tafelraumLive = {
+      getState() {
+        const answers = {};
+        for (const field of fields) {
+          answers['input:text:' + field.id] = { kind: 'value', value: field.value };
+        }
+        return { version: 1, fields: answers };
+      },
+      applyState(state) {
+        if (state?.version !== 1 || !state.fields) return;
+        for (const field of fields) {
+          const answer = state.fields['input:text:' + field.id];
+          if (typeof answer?.value === 'string' && field.value !== answer.value) field.value = answer.value;
+        }
+      }
+    };
+    document.addEventListener('input', () => window.dispatchEvent(new Event('tafelraum:statechange')));
+
+    const steps = new Map([
+      ['ArrowUp', [-1, 0]], ['ArrowDown', [1, 0]],
+      ['ArrowLeft', [0, -1]], ['ArrowRight', [0, 1]]
+    ]);
+    const solutionFields = Array.from(document.querySelectorAll('.solution-row input'));
+
+    document.addEventListener('keydown', event => {
+      const step = steps.get(event.key);
+      if (!step || event.defaultPrevented || event.isComposing ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement)) return;
+      const [dy, dx] = step;
+      const cell = /^r(\d+)-c(\d+)$/.exec(field.id);
+      let next;
+      if (cell) {
+        next = document.getElementById('r' + (Number(cell[1]) + dy) + '-c' + (Number(cell[2]) + dx));
+      } else {
+        const index = solutionFields.indexOf(field);
+        if (!dx || index < 0) return;
+        next = solutionFields[index + dx];
+      }
+      event.preventDefault();
+      if (next) {
+        next.focus();
+        next.select();
+      }
+    });
+  </script>
+</body>
+</html>

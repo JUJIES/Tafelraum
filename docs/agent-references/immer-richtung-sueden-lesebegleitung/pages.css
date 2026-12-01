@@ -235,7 +235,7 @@
       html, body { background: white; }
 
       .page {
-        width: 200mm;
+        width: 184mm;
         height: 287mm;
         min-height: 0;
         break-after: page;
@@ -260,11 +260,11 @@
       .order-input:focus { box-shadow: none; }
 
 /* Shared-pages revision 2026-10-20: original paper typography, identical initial geometry. */
-@page{size:A4 portrait;margin:5mm 5mm}
+@page{size:A4 portrait;margin:10mm 13mm}
 html,body{margin:0;padding:0;width:210mm;min-height:0;background:#fff;color-scheme:light}
 body{display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 main:not([data-tafelraum-page]){width:210mm}
-[data-tafelraum-page]{box-sizing:border-box;position:relative;display:block;width:210mm;max-width:none;height:auto;min-height:297mm;padding:5mm 5mm;margin:0;flex-shrink:0;overflow:visible;break-before:auto;page-break-before:auto;break-inside:avoid;break-after:page;page-break-after:always;background:#fff}
+[data-tafelraum-page]{box-sizing:border-box;position:relative;display:block;width:210mm;max-width:none;height:auto;min-height:297mm;padding:10mm 13mm;margin:0;flex-shrink:0;overflow:visible;break-before:auto;page-break-before:auto;break-inside:avoid;break-after:page;page-break-after:always;background:#fff}
 [data-tafelraum-page]+[data-tafelraum-page]{border-top:0}
 [data-tafelraum-page]:last-child{break-after:auto;page-break-after:auto}
 textarea{resize:vertical;overflow:auto}
@@ -278,9 +278,9 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent,var(--
  .choice input:checked+.radio-mark:after{content:"✓";color:white;font-size:16px;font-weight:800}
 }
 @media print{
- html,body{width:200mm;min-height:0;height:auto;overflow:visible}
- main:not([data-tafelraum-page]){width:200mm}
- [data-tafelraum-page]{width:200mm;min-height:0;height:auto;padding:0;margin:0;overflow:visible}
+ html,body{width:184mm;min-height:0;height:auto;overflow:visible}
+ main:not([data-tafelraum-page]){width:184mm}
+ [data-tafelraum-page]{width:184mm;min-height:0;height:auto;padding:0;margin:0;overflow:visible}
  input,textarea,select{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important;resize:none!important;box-shadow:none!important;outline:none!important}
  input::placeholder,textarea::placeholder{color:transparent!important}
  .choice:has(input:checked){background:transparent;box-shadow:none}
@@ -292,7 +292,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent,var(--
 .answer-field textarea{position:relative;display:block;top:auto;bottom:auto;left:auto;right:auto;width:calc(100% - 4mm);height:6.5mm;min-height:6.5mm;margin:7.6mm 2mm 1.8mm;resize:vertical}
 .answer-field.large textarea{top:auto;min-height:17mm;height:17mm;margin-top:7.5mm}
 @media print{
- [data-tafelraum-page]{min-height:286.5mm}
+ [data-tafelraum-page]{min-height:276.5mm}
  .answer-field textarea{height:6.5mm!important;min-height:6.5mm!important;max-height:6.5mm!important;margin:7.6mm 2mm 1.8mm!important}
  .answer-field.large textarea{height:17mm!important;min-height:17mm!important;max-height:17mm!important;margin-top:7.5mm!important}
 }

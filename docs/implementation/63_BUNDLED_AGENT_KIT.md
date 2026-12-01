@@ -132,3 +132,7 @@ kanonischen `promptTemplate` mit `promptValues`; der Dialog zeigt denselben
 Auftrag über den gemeinsamen DE-/EN-Katalog an. Sprache verändert weder Pfade,
 Zugriff noch Auftrag. Die ausführlichen Markdown-Anleitungen bleiben deutsch.
 [Sprachvertrag64](64_UI_LANGUAGE.md).
+
+## Verbindlicher Arbeitsblattstand
+
+Beide Editionen übernehmen denselben geprüften Fingerabdruck aus `docs/agent-kit/worksheet.sha256`. Er umfasst die Referenzen, Materialskills, A4-Vorlage und den Druckprüfer. Bei einer beabsichtigten Änderung die geänderten Dateien in beiden Quellen prüfen und den neuen Fingerabdruck gemeinsam übernehmen. Desktop-Pakete gegen die Buildquelle mit `node scripts/prepare-agent-kit.mjs --verify PFAD_ZUM_AGENT_KIT` prüfen. Die lokale Installation und der öffentliche Download sind getrennte Auslieferungswege.

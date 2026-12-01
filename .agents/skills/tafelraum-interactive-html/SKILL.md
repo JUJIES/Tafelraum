@@ -39,7 +39,8 @@ For new or substantially redesigned worksheets, read
 two or three suitable different examples from
 [the reference index](../../../docs/agent-references/README.md). Read their active
 manifest entries, CSS and assets and inspect the complete selected pages visually.
-These 13 maintained packages supply the same reference base in a checkout and
+Use the examples to inform individual design or interaction decisions. If only the arrow-key navigation fits a new puzzle, reuse that behavior and design the worksheet around its own learning task.
+These maintained packages supply the same reference base in a checkout and
 bundled kit. The minimal examples explain integration, not finished worksheet
 layout. Small revisions preserve the established design without a new reference
 round. Follow user choices; do not impose worksheet appearance on digital tools.
@@ -158,6 +159,8 @@ Typography, color, composition, number of pages, interaction model, subject, lan
 When a new capability is genuinely needed, extend the manifest and central renderer contract first. Do not encode it as a filename convention, folder meaning, title keyword, or one-off package workaround.
 
 Für native Druckabnahme müssen Paketstyles ihre Papierfarben und Formularfelder ausdrücklich bestimmen; die gemeinsame Vorlage darf sich nicht auf die Bildschirm-Sandbox oder ein helles Host-Theme verlassen. Die Referenz `shared-pages.css` zeigt Seitengröße und Rand, ersetzt aber nicht die paketeigene Typografie. Querformat ist im Canvas technisch vorgesehen; native Systemdruckorientierung separat im Ziel-Druckdialog abnehmen (siehe D-259-Teststand).
+
+Für reguläre A4-Bögen gilt der gemeinsame Satzspiegel (oben/unten 10 mm, links/rechts 13 mm). Verwende beim Abschluss zusätzlich `check-interactive-material.mjs --source-dir PAKET --require-print --print-pdf DRUCKDIALOG.pdf --pages SOLL`; die Sollseitenzahl stammt aus dem Materialauftrag. Seitensichtung und Prüfung des tatsächlich sichtbaren Schreibraums gehören weiter zur Druckfreigabe.
 
 ## Verbindlicher Intake-Abgleich (03.11.2026)
 

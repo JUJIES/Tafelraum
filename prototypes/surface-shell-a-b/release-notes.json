@@ -1,4 +1,7 @@
 {
+  "0.1.98": [
+    "Integrated worksheet pipeline with 16 reference packages and final print PDF checks."
+  ],
   "0.1.97": [
     "Duplizierte Stunden behalten ihre Canvasbilder auch im frischen Browser.",
     "Room Canvas verbessert Stifteingabe, Arbeitsblattannotation und Textbearbeitung per Doppeltipp.",

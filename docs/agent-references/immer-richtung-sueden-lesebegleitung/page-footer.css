@@ -8,4 +8,4 @@
 .ab-footer-note{font-size:6.5pt;text-align:left}
 .ab-footer-instruction{font-size:7.1pt}
 .ab-footer-folio{flex:0 0 auto;margin-left:auto;white-space:nowrap;text-align:right}
-@media print{[data-tafelraum-page]{height:286.5mm;min-height:286.5mm}}
+@media print{[data-tafelraum-page]{height:276.5mm;min-height:276.5mm}}

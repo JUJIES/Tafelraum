@@ -12,7 +12,7 @@ export function createAgentKitMiddleware({kitRoot}){
   try{
    const root=await realpath(kitRoot),manifest=JSON.parse(await readFile(path.join(root,'agent-kit.json'),'utf8'));
    if(manifest.format!=='tafelraum-agent-kit-v1'||manifest.entry!=='README.md')throw Error('Unbekanntes Agentenpaket.');
-   if(!Array.isArray(manifest.files)||manifest.files.length>128||!manifest.files.some(file=>file.path==='README.md'))throw Error('Unvollständiges Agentenpaket.');
+   if(!Array.isArray(manifest.files)||manifest.files.length>256||!manifest.files.some(file=>file.path==='README.md'))throw Error('Unvollständiges Agentenpaket.');
    for(const file of manifest.files){
     if(typeof file.path!=='string'||!/^[a-zA-Z0-9_.\/-]+$/.test(file.path)||file.path.split('/').some(part=>!part||part==='.'||part==='..')||!Number.isInteger(file.bytes)||file.bytes<0||file.bytes>2*1024*1024)throw Error('Ungültiger Paketpfad.');
     const filename=await realpath(path.join(root,file.path));if(!filename.startsWith(root+path.sep))throw Error('Paketpfad außerhalb des Pakets.');

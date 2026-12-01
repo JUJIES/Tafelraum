@@ -32,7 +32,7 @@ h1{margin:0;color:var(--ink);font:700 clamp(31px,5vw,46px)/1.02 Georgia,serif;le
 .extra-help{margin-top:3px;color:var(--muted)}
 /* Original paper rules, shared by screen and print. */
 html,body{width:210mm;min-height:0;background:#fff}
-.sheet{width:210mm;height:297mm;min-height:0;padding:11mm 13mm}
+.sheet{width:210mm;height:297mm;min-height:0;padding:10mm 13mm}
 .page-head{padding-bottom:3mm}
 .eyebrow{font-size:8pt;margin-bottom:1mm}
 h1{font-size:25pt}
@@ -59,9 +59,9 @@ html,body{height:296mm;max-height:296mm;overflow:hidden}
 .sheet{height:296mm;max-height:296mm;overflow:hidden;break-after:avoid-page;page-break-after:avoid}
 .writing-box textarea,.final-box textarea{height:63mm;min-height:63mm}
 /* Plugin 0.1.7: same initial A4 page for screen and print; no responsive reflow. */
-@page{size:A4 portrait;margin:11mm 13mm}
+@page{size:A4 portrait;margin:10mm 13mm}
 html,body{margin:0;padding:0;width:210mm;min-height:0;height:auto;max-height:none;overflow:visible}
-[data-tafelraum-page]{box-sizing:border-box;display:flex;flex-direction:column;width:210mm;min-height:297mm;height:auto;max-height:none;padding:11mm 13mm;margin:0;overflow:visible;break-after:auto;page-break-after:auto}
+[data-tafelraum-page]{box-sizing:border-box;display:flex;flex-direction:column;width:210mm;min-height:297mm;height:auto;max-height:none;padding:10mm 13mm;margin:0;overflow:visible;break-after:auto;page-break-after:auto}
 input:focus-visible,textarea:focus-visible{outline:2px solid #bd573c;outline-offset:2px}
 textarea{resize:vertical;overflow:auto}
 @media print{

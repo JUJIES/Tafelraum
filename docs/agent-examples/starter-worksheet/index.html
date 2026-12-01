@@ -3,6 +3,9 @@
 <title>Arbeitsblatt – technische Vorlage</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:white;color:#182126;font:18px/1.5 system-ui,sans-serif}.page{width:100%;min-height:100vh;padding:6%;}h1{font-size:1.6rem}label{display:block;margin-top:2rem}textarea{display:block;width:100%;min-height:12rem;padding:1rem;font:inherit;color:inherit;background:white;border:1px solid #65747b;resize:vertical}
-@page{size:A4 portrait;margin:12mm}@media print{html,body{margin:0}body{font-size:12pt}.page{min-height:0;padding:0;break-after:page}.page:last-child{break-after:auto}textarea{height:65mm;min-height:65mm;resize:none}h1{margin-top:0}}
+@page{size:A4 portrait;margin:10mm 13mm}@media print{html,body{margin:0}body{font-size:12pt}.page{min-height:0;padding:0;break-after:page}.page:last-child{break-after:auto}textarea{height:65mm;min-height:65mm;resize:none}h1{margin-top:0}}
+/* Fixed initial A4 geometry shared by screen and print. */
+html,body{width:210mm}body{font-size:12pt}.page{width:210mm;min-height:297mm;padding:10mm 13mm}h1{margin-top:0}textarea{min-height:65mm;height:65mm}
+@media print{html,body{width:184mm}.page{width:184mm;min-height:0;padding:0}textarea{height:65mm!important;min-height:65mm!important;max-height:65mm!important}}
 </style>
 <main class="page" data-tafelraum-page><h1>Beobachten und beschreiben</h1><p>Technische Vorlage: Ersetze diesen Arbeitsauftrag durch eine passende Aufgabe.</p><label for="answer">Deine Beobachtung</label><textarea id="answer" name="answer" aria-label="Deine Beobachtung"></textarea></main></html>

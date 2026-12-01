@@ -61,6 +61,16 @@ jobs:
           if ($files.Count -ne 1) { throw 'Expected exactly one Windows installer' }
           node scripts/windows-build-receipt.mjs $files[0].FullName output/windows-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify the worksheet kit inside the installed candidate
+        shell: pwsh
+        run: |
+          $installer = @(Get-ChildItem output/windows-release -Filter '*-setup.exe')
+          if ($installer.Count -ne 1) { throw 'Expected one Windows installer' }
+          $process = Start-Process $installer[0].FullName -ArgumentList '/S' -PassThru
+          if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) { throw 'Installation failed' }
+          $kit = Join-Path $env:LOCALAPPDATA 'Tafelraum Public/desktop-resources/agent-kit'
+          node scripts/prepare-agent-kit.mjs --verify $kit
+          if ($LASTEXITCODE -ne 0) { throw 'Installed worksheet kit differs from source' }
       - name: Upload candidate and receipt for signing-host verification
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

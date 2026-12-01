@@ -33,7 +33,7 @@ vor der Erstellung nach den dortigen Ziel- und Anschlussregeln beginnen.
 2. Für neue oder wesentlich neu gestaltete Arbeitsblätter die gemeinsame
    [Layoutorientierung](../../../docs/agent-references/LAYOUT.md) und den
    [Referenzindex](../../../docs/agent-references/README.md) verwenden. Die dortigen
-   13 vollständigen Pakete sind in Checkout und Agentenpaket enthalten. Bei
+   vollständigen Pakete sind in Checkout und Agentenpaket enthalten. Bei
    kleinen Revisionen den vorhandenen Materialstand erhalten. Zusätzlich, falls
    `docs/unterricht/beispiele/README.md` konkrete passende Beispiele enthält,
    einen relevanten Fall samt nötigem Feedback lesen. Ein Index ohne Fallkarten
@@ -80,6 +80,9 @@ vor der Erstellung nach den dortigen Ziel- und Anschlussregeln beginnen.
   Erstellung allein bleibt ein Materialentwurf.
 
 - Für ausdrücklich beauftragtes Einrichten/Anordnen auf dem Canvas nach der Materialvorbereitung `tafelraum-canvas-vorbereiten` verwenden; dort gelten die laufende Lehrerinstanz, Live-Revision und bestätigte Speicherung.
+  Eine vorhandene ausfüllbare HTML-Fassung für die Platzierung übergeben.
+  Die [Canvas-Abnahme im Unterrichtsworkflow](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-canvas-abnahme-für-ausfüllbare-arbeitsblätter)
+  gilt fachübergreifend, auch für Englisch.
 
 - Folge den drei Autorisierungsstufen in
   `docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md`: Entwurf im `output/`,

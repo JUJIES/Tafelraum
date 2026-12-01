@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createServer} from 'node:http';
-import {prepareAgentKit,collectAgentKit} from './prepare-agent-kit.mjs';
+import {prepareAgentKit,collectAgentKit,verifyBuiltAgentKit} from './prepare-agent-kit.mjs';
 import {createAgentKitMiddleware} from '../prototypes/surface-shell-a-b/agent-kit-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {createArchiveLesson} from '../prototypes/surface-shell-a-b/archive-server.mjs';
@@ -52,6 +52,21 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   await run(process.execPath,[path.join(root,'scripts/verify-archive-backup.mjs'),backup.backupPath],{cwd:temp});
   assert.ok((await collectAgentKit(repository)).manifest.revision===kit.revision);
  }finally{await rm(temp,{recursive:true,force:true});}
+});
+
+test('built kit verification rejects stale and extra resources', async () => {
+ const temp=await mkdtemp(path.join(tmpdir(),'tafelraum-kit-test-'));
+ try {
+  const target=path.join(temp,'kit');
+  await prepareAgentKit(repository,target);
+  await verifyBuiltAgentKit(repository,target);
+  const extra=path.join(target,'stale.txt');
+  await writeFile(extra,'obsolete');
+  await assert.rejects(verifyBuiltAgentKit(repository,target),/Unerwartete/);
+  await rm(extra);
+  await writeFile(path.join(target,'scripts/check-interactive-material.mjs'),'old checker');
+  await assert.rejects(verifyBuiltAgentKit(repository,target),/Veraltete/);
+ } finally {await rm(temp,{recursive:true,force:true});}
 });
 
 test('generator preserves unknown folders and symlink destinations',async()=>{
