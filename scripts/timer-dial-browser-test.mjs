@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Isolated real CanvasSurface + Room. Start live-canvas-browser-check.mjs --clips.
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -20,6 +21,7 @@ const dialPoint=async(fraction,scope=page)=>scope.locator('.timer-widget__dial')
 const touch=async(type,p)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x:p.x,y:p.y,radiusX:8,radiusY:8,force:1,id:1}]});
 const cdp=await context.newCDPSession(page);
 try {
+  await bindBrowserTestArchive(page.context(), origin);
   await page.goto(`${origin}/src/live/clip.browser.html?lesson=synthetic-timer-dial-${Date.now()}&theme=dark`);
   await page.waitForFunction(()=>window.clipFixture?.port&&window.clipFixture?.api);
   await page.waitForTimeout(500);

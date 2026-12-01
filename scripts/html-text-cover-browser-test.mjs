@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Start scripts/live-canvas-browser-check.mjs --clips first. Synthetic archive only.
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -16,6 +17,7 @@ const waitForCover=async visible=>{
   await page.waitForFunction(visible=>Boolean(document.querySelector('.interactive-html-canvas-frame__annotations polyline[fill="#3e4854"]'))===visible,visible);
 };
 try {
+  await bindBrowserTestArchive(page.context(), origin);
   await page.goto(`${origin}/src/live/clip.browser.html`);
   await page.waitForFunction(()=>window.clipFixture?.api&&window.clipFixture?.port);
   await page.getByRole('button',{name:'Lange Textbox',exact:true}).click();

@@ -1,3 +1,4 @@
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 const { chromium } = await import(process.argv[2]);
 const hostOrigin = `http://127.0.0.1:${Number(process.env.TAFELRAUM_INK_PERF_PORT ?? 5178)}`;
@@ -85,6 +86,7 @@ async function measure(tool) {
 }
 
 try {
+  await bindBrowserTestArchive(page.context(), hostOrigin);
   await page.goto(`${hostOrigin}/src/live/clip.browser.html`);
   await page.waitForFunction(() => window.clipFixture?.api && !window.clipFixture.api.getAppState().isLoading);
   const results = [];
