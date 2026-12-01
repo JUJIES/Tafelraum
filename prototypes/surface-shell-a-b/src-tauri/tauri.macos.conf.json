@@ -1,0 +1,7 @@
+{
+  "build": {
+    "beforeBundleCommand": {
+      "script": "node ../../scripts/prune-native-cache-bundles.mjs"
+    }
+  }
+}
