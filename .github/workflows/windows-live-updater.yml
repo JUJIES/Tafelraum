@@ -19,8 +19,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $sourceCommit = 'd7fd5da84153d784b60eb0ae22749f479507272f'
-          $candidateRun = 46719021985
+          $sourceCommit = 'd73bdb962a46dce638a450fe63c843feab0dc371'
+          $candidateRun = 46719437375
           $directory = Join-Path $env:RUNNER_TEMP 'tafelraum-parity-qa'
           New-Item -ItemType Directory $directory | Out-Null
           for ($attempt = 0; $attempt -lt 140; $attempt++) {
