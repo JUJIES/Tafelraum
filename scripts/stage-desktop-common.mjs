@@ -21,7 +21,7 @@ const files = [
   'distribution.json', 'desktop-server.mjs', 'agent-kit-server.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
   'live-canvas-provisioning.mjs', 'archive-server.mjs', 'student-notes-server.mjs',
-  'student-notes-store.mjs', 'office-import.mjs', 'material-removal.mjs',
+  'student-notes-store.mjs', 'office-import.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',
   'interactive-html-state-bridge.mjs', 'interactive-html-playback.mjs',
   'interactive-material.mjs', 'interactive-html-sentence-check.mjs',
   'sentence-check-contract.mjs', 'ai-settings-extension.mjs',

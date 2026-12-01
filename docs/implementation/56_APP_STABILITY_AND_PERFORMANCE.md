@@ -185,6 +185,14 @@ erzwang einen Schreibfehler. Nach dessen Behebung speicherte der nächste Versuc
 die Entwurfsbytes. Eine externe Anforderung während eines laufenden ⌘Q-Abschlusses
 löste keinen zweiten Schreibauftrag aus.
 
+## 01.12.2026 · Bildbytes und Browsercache
+
+Neue Canvasbilder werden in der Stundenqueue vollständig in eine temporäre Datei geschrieben und anschließend exklusiv am Ziel verlinkt. Ein bytegleiches Ziel kann erneut angemeldet werden. Ein unregistriertes, kürzeres Präfix aus älteren Schreibvorgängen wird vor der Reparatur in der Stundenhistorie gesichert. Für registrierte Bilder bleibt die Konfliktprüfung verbindlich.
+
+Die Lehreransicht verwendet die bisherigen Schlüssel für Präferenzen, Titel und Katalog. Bei abgewiesenem Cachezugriff bleiben Änderungen im Fenster verfügbar. Der Archivschreibauftrag läuft weiter. Ein nur im RAM verfügbarer Katalog markiert die Sitzung bis zum Archiv-ACK als ausstehend. Ein älterer ACK darf eine neuere Revision nicht bestätigen. Fallen Cache und Archiv aus, zeigt die Lehreransicht den Speicherfehler. Ein hartes Prozessende kann den flüchtigen Entwurf verlieren.
+
+Die Archivtests prüfen die Wiederaufnahme einschließlich Historie und Konflikt. Die Browser-Härtung prüft volle oder gesperrte lokale Ablage, fehlgeschlagenen Archivcommit und erfolgreichen Folgeschreibvorgang mit Reload in Chromium und WebKit.
+
 ## Darstellung im Lehrercanvas
 
 `CanvasSurface` koordiniert Szene, Werkzeuge, Gesten und Speicherung.

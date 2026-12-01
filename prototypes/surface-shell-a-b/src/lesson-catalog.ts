@@ -1,3 +1,4 @@
+import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { t } from "./i18n/translate.ts";
 export type LessonSeed = {
   prompt: string;
@@ -474,7 +475,7 @@ export function restoreArchiveItem(catalog: LocalLessonCatalog, kind: ArchiveTra
 
 export function loadLocalLessonCatalog(): LocalLessonCatalog {
   if (typeof window === "undefined") return emptyLocalLessonCatalog();
-  const storedValue = window.localStorage.getItem(localLessonCatalogStorageKey);
+  const storedValue = readBrowserCache(localLessonCatalogStorageKey);
   if (!storedValue) return emptyLocalLessonCatalog();
 
   try {
@@ -497,7 +498,7 @@ export function loadLocalLessonCatalog(): LocalLessonCatalog {
 }
 
 export function saveLocalLessonCatalog(catalog: LocalLessonCatalog) {
-  window.localStorage.setItem(localLessonCatalogStorageKey, JSON.stringify(catalog));
+  return writeBrowserCache(localLessonCatalogStorageKey, JSON.stringify(catalog));
 }
 
 export function buildLessonClasses(

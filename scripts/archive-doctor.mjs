@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { catalogHierarchyIssues, validCatalogShape } from "../prototypes/surface-shell-a-b/catalog-hierarchy.mjs";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,18 +100,6 @@ function objectItems(items, kind, issues) {
   });
 }
 
-function validCatalogShape(catalog) {
-  return catalog
-    && catalog.version === 1
-    && Array.isArray(catalog.subjects)
-    && Array.isArray(catalog.series)
-    && Array.isArray(catalog.lessons)
-    && Array.isArray(catalog.hiddenLessonIds)
-    && Array.isArray(catalog.trash)
-    && catalog.subjectOrderByClassId && typeof catalog.subjectOrderByClassId === "object"
-    && catalog.seriesOrderBySubjectId && typeof catalog.seriesOrderBySubjectId === "object"
-    && catalog.lessonOrderBySeriesId && typeof catalog.lessonOrderBySeriesId === "object";
-}
 
 function resolveArchiveRelativePath(archiveRoot, archivePath) {
   if (typeof archivePath !== "string" || !archivePath.trim() || path.isAbsolute(archivePath)) return null;
@@ -287,8 +276,11 @@ export async function inspectArchive(archiveRoot) {
     }
   }
 
+  for (const { code, message } of catalogHierarchyIssues(classes, { subjects, series: seriesItems, lessons })) {
+    issues.push(issue("error", code, message));
+  }
+
   for (const subject of subjects) {
-    if (!classById.has(subject.classId)) issues.push(issue("error", "catalog.subject-class", `Fach ${subject.id} verweist auf unbekannte Klasse ${subject.classId}.`));
     if (safeIdPattern.test(subject.id ?? "")) {
       await checkMaterializedDocument({
         archiveRoot: resolvedRoot,
@@ -302,9 +294,6 @@ export async function inspectArchive(archiveRoot) {
   }
 
   for (const series of seriesItems) {
-    const subject = subjectById.get(series.subjectId);
-    if (!subject) issues.push(issue("error", "catalog.series-subject", `Reihe ${series.id} verweist auf unbekanntes Fach ${series.subjectId}.`));
-    else if (subject.classId !== series.classId) issues.push(issue("error", "catalog.series-class", `Reihe ${series.id} und Fach ${series.subjectId} gehören zu verschiedenen Klassen.`));
     if (safeIdPattern.test(series.id ?? "") && safeIdPattern.test(series.subjectId ?? "")) {
       await checkMaterializedDocument({
         archiveRoot: resolvedRoot,
@@ -318,15 +307,6 @@ export async function inspectArchive(archiveRoot) {
   }
 
   for (const lesson of lessons) {
-    const subject = subjectById.get(lesson.subjectId);
-    const series = seriesById.get(lesson.seriesId);
-    if (!subject) issues.push(issue("error", "catalog.lesson-subject", `Stunde ${lesson.id} verweist auf unbekanntes Fach ${lesson.subjectId}.`));
-    if (!series) issues.push(issue("error", "catalog.lesson-series", `Stunde ${lesson.id} verweist auf unbekannte Reihe ${lesson.seriesId}.`));
-    if (subject && subject.classId !== lesson.classId) issues.push(issue("error", "catalog.lesson-class", `Stunde ${lesson.id} und Fach ${lesson.subjectId} gehören zu verschiedenen Klassen.`));
-    if (series && (series.subjectId !== lesson.subjectId || series.classId !== lesson.classId)) {
-      issues.push(issue("error", "catalog.lesson-hierarchy", `Stunde ${lesson.id} passt nicht zur Hierarchie ihrer Reihe ${lesson.seriesId}.`));
-    }
-
     const basis = lesson.materialBasis;
     if (!basis || basis.scope !== "lesson") {
       issues.push(issue("warning", "material.legacy-basis", `Stunde ${lesson.id} verwendet noch keine eindeutige stundenlokale Materialbasis.`));

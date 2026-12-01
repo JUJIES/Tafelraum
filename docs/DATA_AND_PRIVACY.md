@@ -93,3 +93,7 @@ not automatically create full lesson backups. Deleting the source checkout
 deletes its default archive too. An app-removal or cleanup tool may remove app
 data: make the copy before using one. Do not assume a Windows QA result proves
 the behaviour of a future installer or uninstaller.
+
+### Catalog hierarchy on save
+
+Before adopting staged canvases or writing the catalog, the archive server checks the merged hierarchy against its current classes. New invalid subject, series or lesson relationships return HTTP 409 (`catalog_hierarchy_conflict`). Unrelated edits and repairs remain possible in archives with existing broken references. Archive Doctor uses the same relationship checks.
