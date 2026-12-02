@@ -89,6 +89,8 @@ automatischen Wechsel. Nach asynchronen Schritten erneut Revision/Frist prüfen.
 Der CLI bestätigt erst, wenn die Zielstunde einen bereiten Canvas-Port meldet.
 Danach frische Canvas-Agent-Sitzung/Revision verwenden. Kein Präsentationsstart.
 
+Ein angenommener manueller Stundenwechsel hat Vorrang vor einem bereits laufenden `openLesson`. Zwischen Bestätigung der Präsentations-/HTML-Rückfragen und dem Speichern der Quellstunde erhöht die Lehreransicht `teacherSwitchRevision`. Der Agent vergleicht den bei Auftragsbeginn gelesenen Wert in seiner bestehenden Wechselprüfung. So kann er einen überholten Auftrag ablehnen, während im Fenster noch die Ausgangsstunde aktiv ist. Ein Klick auf die aktive Stunde, ein abgebrochener Dialog und ein während des Geräteimports verworfener weiterer Wechsel lassen die Kennung bestehen. [Prüfung über CLI und Lehreransicht](../../scripts/agent-lesson-switch-browser-test.mjs)
+
 ## Auffindbarkeit und Pflege
 
 Repository-Skill unter `.agents/skills/tafelraum-unterricht-organisieren/`;

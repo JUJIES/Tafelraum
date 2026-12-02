@@ -193,6 +193,77 @@ Die Lehreransicht verwendet die bisherigen Schlüssel für Präferenzen, Titel u
 
 Die Archivtests prüfen die Wiederaufnahme einschließlich Historie und Konflikt. Die Browser-Härtung prüft volle oder gesperrte lokale Ablage, fehlgeschlagenen Archivcommit und erfolgreichen Folgeschreibvorgang mit Reload in Chromium und WebKit.
 
+## Abschluss der sechs App.tsx-Arbeitspakete (2. Dezember 2026)
+
+Die sechs Pakete wurden in beiden Profilen geprüft. Die öffentliche Prüfquelle baute auf dem Room-Clip-Commit `5174cc3` auf. Die [App.tsx](../../prototypes/surface-shell-a-b/src/App.tsx) umfasst in beiden Quellen 2.549 Zeilen und 112.911 Bytes.
+
+| Paket | Gesicherter Unterrichtsablauf | Dauerhafte Browserprüfung |
+| --- | --- | --- |
+| 1 · Katalog | Bei gesperrtem Browsercache bestätigt nur die jüngste Schreibantwort den lokalen Stand. Zwei anschließende Agentenabrufe übernehmen ihn ohne erneuten Schreibauftrag. Er bleibt nach Reload erhalten. | `test:hardening-browser` |
+| 2 · Geräteimport | Ein Klick auf B während des Imports in A wartet auf Platzierung und Speicherabschluss. Das Bild bleibt genau einmal in A. Importfehler und Fristablauf geben die Navigation wieder frei. | `test:device-import-browser` |
+| 3 · Agentenwechsel | Während der Speicherbestätigung für A kann die Lehrkraft B wählen. Der ältere Agentenauftrag für C wird abgelehnt, bevor C geladen wird. B bleibt nach Reload aktiv. | `test:agent-switch-browser` |
+| 4 · Geöffnete Stunde | Die letzte sichtbare Stunde ist vor dem Papierkorb geschützt. Mit Ersatzstunde B gelingt die Aktion erst nach bestätigtem Wechsel. Nach Wiederherstellung besitzt A weiter ihr ursprüngliches Board. | `test:archive-trash-browser` |
+| 5 · Werkzeugkürzel | Im Reset-Dialog lässt S das Auswahlwerkzeug aktiv. Abbrechen erhält die Blattwerte. Nach dem Schließen aktiviert S wieder den Stift, und erst der nächste Stiftzug wird gespeichert. | `test:html-state-browser` |
+| 6 · Reihe der aktiven Stunde | Menü und Handler verwenden `archiveTrashDecision` für Stunde, Reihe, Fach und Klasse. Bei A und B in derselben Reihe muss die Ersatzstunde C außerhalb bleiben und nach dem Speichern noch erreichbar sein. Nach Reload trägt nur C den neuen Strich. A und B lassen sich mit ihren Boards wiederherstellen. | `test:archive-trash-browser` und Katalogtests |
+
+**Stopp-Punkt.** Die drei Abschlusswege in der App haben unterschiedliche Erfolgskriterien. In `openLesson` und `switchLesson` bleibt die Quellstunde bis zur Freigabe und Speicherung aktiv. Vor dem Umschalten prüft die App nochmals Agentenauftrag oder Ersatzstunde, wenn der Aufrufer dies verlangt. Beim regulären Beenden verhindert der Callback von `DesktopPersistenceGuard` neue Room-Eingaben, speichert Notizen und Board, wartet auf die Archivwarteschlangen und verlangt die aktuelle Katalogbestätigung. Bei „Konflikt lösen“ sichert `cacheRecoveryDraft` dagegen einen wiederherstellbaren lokalen Entwurf vor dem Reload. Ein regulärer Board-Schreibversuch wäre hier fachlich falsch. Die gemeinsamen Speicheroperationen und die Auskunft über ausstehende Bestätigung haben bereits eigene Einstiegspunkte. Aus den sechs geprüften Abläufen ergibt sich kein weiterer belegter Korrektur- oder Auslagerungsbedarf.
+
+**Quellvergleich.** App, Archivnavigation, Katalog-Hook und -Regeln, Materialimport, Canvas-Port und Materialplatzierung sind zwischen beiden Arbeitsbäumen bytegleich. Das gilt auch für die Katalogtests und die Browserdateien für Geräteimport, Agentenwechsel, Papierkorb und HTML-Zustand. Im Hardening-Test ist die Änderung für Paket 1 identisch. Das öffentliche Ausgangsskript besitzt zusätzliche Wartebedingungen bei der Konfliktwiederherstellung. Die englischen Wörterbücher sind inhaltlich gleich, mit bereits zuvor abweichender Schlüsselreihenfolge. Die Testketten und Distributionsprofile unterscheiden sich. `CanvasSurface.tsx` entspricht in beiden Arbeitsbäumen dem jeweiligen HEAD.
+
+**Abschlussläufe mit isolierten synthetischen Archiven.** Node 24.22.1, npm 10.8.2. Jede Prüfung lief aus dem jeweiligen Entwicklungsarbeitsbaum. Die folgende Tabelle enthält die bestandenen Prüfungen. Die beiden Erstläufe nach Aufnahme des Papierkorbtests in die Kernkette sind unten gesondert ausgewiesen.
+
+| Prüfung | Persönlich | Öffentlich |
+| --- | --- | --- |
+| Distribution, `typecheck` und `typecheck:live` | bestanden | bestanden |
+| `npm test` | 524 bestanden, zusätzlich 15 Playback-Prüfungen im Vorlauf | 646 bestanden, 3 Windows-spezifische Prüfungen auf dem Mac übersprungen |
+| `test:live` einschließlich Room | 128 bestanden | 104 bestanden |
+| `test:browser` | vollständige Kette bestanden, einschließlich Room-Text | vollständige Kette bestanden, einschließlich Room-Ink und Room-Text |
+| `test:archive-trash-browser` im ersten Abschlusslauf separat, im wiederholten Kernlauf integriert | Chromium und WebKit bestanden | Chromium und WebKit bestanden |
+
+Die erste Abschlussprüfung führte den Papierkorbtest für Paket 4 und 6 separat aus. Inzwischen ruft die Standard-CI über `npm run test:browser` denselben Test direkt nach der Archivkopie und vor dem Geräteimport auf. Der separate Einstieg bleibt verfügbar. Bei der lokalen Wiederholung liefen je Variante alle 16 Schritte der erweiterten Kernkette durch. Die Protokolle enthalten für den Papierkorbtest je eine Erfolgsmeldung aus Chromium und WebKit. Damit deckt der Standardlauf alle sechs Paketabläufe in beiden Engines je Variante ab. Arbeitsbaum und Index bestanden `git diff --check`.
+
+**Wiederholung des Standardlaufs.** Beide Erstläufe der erweiterten Kette bestanden den Papierkorbtest in beiden Engines und brachen später ab. Persönlich meldete WebKit im Einstellungstest einen Seitenfehler beim Agentenabruf unter `sessions/undefined/poll`. Die simulierte API liefert dort keine Sitzungs-ID. Öffentlich war im Entwicklertest nach Wiederherstellung und Reload die Stundenzeile vorhanden, ihre Überschrift erschien nach dem Klick innerhalb von 30 Sekunden nicht. Die genauere Ursache des Timeouts ist offen. Die öffentliche Kernkette bestand im zweiten Lauf. Im zweiten persönlichen Lauf bestand der Einstellungstest. Im HTML-Test blieb in Chromium der Schalter „Merken“ vor den Tastaturprüfungen deaktiviert („Inhalte werden vorbereitet“). Der dritte persönliche Lauf bestand vollständig. In allen fünf Läufen bestand der Papierkorbtest in beiden Engines.
+
+**Prüfgrenze.** Die Browserläufe bedienten eigene temporäre Instanzen der geprüften Arbeitsbäume mit synthetischen Archiven. Physischer Stift und Touch am Board, realer Zweitbildschirm sowie natives Beenden und Wiederherstellen mit diesem integrierten Stand bleiben offen. Frühere native Prüfungen stehen weiter oben. Die öffentliche Projektsuite lässt auf dem Mac die zwei Windows-CLI-Pfadprüfungen und den Windows-Dateisperrfall aus.
+
+## Geöffnete Stunde im Archiv-Kontextmenü (2. Dezember 2026)
+
+Die letzte sichtbare Stunde ließ sich bisher ausblenden, während weitere Stiftstriche in ihrem Board gespeichert wurden. Menü und Aktionshandler verwenden die gemeinsame Entscheidung `archiveTrashDecision` aus dem Unterrichtskatalog. Der Handler liest den aktuellen Katalog. Beim Wechsel zur Ersatzstunde prüft `switchLesson` nach dem Speicherabschluss nochmals, ob dieses Ziel sichtbar ist. Erst auf den erfolgreichen Wechsel folgt der Papierkorbeintrag.
+
+Der [Browsertest](../../scripts/archive-trash-browser-test.mjs) prüft die gesperrte Aktion samt Grund, Abbrechen, einen fehlgeschlagenen Board-Schreibzugriff und das Entfernen der Ersatzstunde während des Speicherns. Beim erfolgreichen Wechsel werden der neue Strich in B, der Katalog nach Reload und das ursprüngliche Board der wiederhergestellten Stunde A geprüft. Vor der Korrektur war die Menüaktion in Chromium und WebKit in beiden Entwicklungsquellen aktiv. Danach bestanden alle vier Läufe mit synthetischen Archiven.
+
+Beim Löschen einer Reihe konnten bisher alle sichtbaren Stunden verschwinden, während die Tafel weiterhin in die ausgeblendete Stunde schrieb. `archiveTrashDecision` ermittelt die verbleibenden sichtbaren Stunden außerhalb des gewählten Ziels für Stunde, Reihe, Fach und Klasse. Ist die aktive Stunde betroffen, hat eine Ersatzstunde derselben Reihe Vorrang. Beim Speichern prüft `App.tsx` am aktuellen Katalog, ob genau das gewählte Ziel auch nach dem Ausblenden erreichbar wäre. Die letzte Klasse bleibt gesondert geschützt.
+
+Der Papierkorb-Browsertest legt A und B in derselben Reihe und C in einer anderen Reihe an. Er prüft die gesperrte Aktion ohne C, einen abgewiesenen Board-Schreibzugriff und das Entfernen von C während des Speicherabschlusses. Mit C gelingt der Wechsel. Nach Reload ist ausschließlich C um den neuen Strich ergänzt, und die Wiederherstellung bringt A und B mit ihren ursprünglichen Strichen zurück. Der ergänzte Fall scheiterte vor der Änderung in beiden Quellprofilen in Chromium und WebKit. Alle vier Nachher-Läufe bestanden mit temporären Archiven.
+
+## Organisationsagent und manueller Stundenwechsel (2. Dezember 2026)
+
+In `App.tsx` prüft `switchLesson` vor dem Speicherabschluss die Präsentationsfreigabe und ungesicherte HTML-Eingaben. Bis zur Archivbestätigung bleibt die Quellstunde sichtbar. In diesem Zeitfenster konnte ein früherer Agentenauftrag für C noch erfolgreich enden, obwohl die Lehrkraft inzwischen B gewählt hatte. Die aktive Archivzeile sprang von A über C nach B. Der Host bestätigte C, die CLI wartete vergeblich auf dessen bereite Fläche.
+
+Die Lehreransicht erfasst jetzt den angenommenen Wechselwunsch vor dem Speichern. Der bestehende Agenten-Guard prüft seine Aktualität auch nach dem Speicherabschluss. Der [Browsertest](../../scripts/agent-lesson-switch-browser-test.mjs) hält die echte Schreibbestätigung für A zurück, klickt B und prüft die aktive Archivzeile, Boardabrufe, Host- und CLI-Antwort, archivierte Tafelobjekte sowie B nach Reload. Ein Klick auf die bereits aktive Zeile lässt einen gültigen Agentenwechsel zu. Eine laufende Room-Präsentation erfordert weiter die Entscheidung der Lehrkraft. [Organisationsvertrag](47_TEACHING_AGENT.md#verbindung-zur-lehreransicht)
+
+In der persönlichen und öffentlichen Entwicklungsquelle sind `App.tsx` und der Wechseltest bytegleich. Vor dem Umbau meldete der Host in allen vier Läufen C als geöffnet. Danach wechselte die Lehreransicht in Chromium und WebKit direkt von A nach B, ohne Boardabruf für C. Host und CLI meldeten dieselbe Ablehnung. Die gespeicherten Tafelobjekte und der Katalog entsprachen dem Ausgangsstand.
+
+## Geräteimport beim manuellen Stundenwechsel (2. Dezember 2026)
+
+Beim Dateidialog `Vom Gerät` hält die [Lehreransicht](../../prototypes/surface-shell-a-b/src/App.tsx) den Abschluss des laufenden Imports. Der erste Wechselwunsch wartet auf die Platzierung in der Quellstunde. Anschließend prüft die App Präsentation und ungesicherte HTML-Eingaben mit dem aktuellen Stand und führt den vorhandenen Speicherabschluss aus. Weitere Wechselwünsche während dieses Übergangs werden verworfen. Ein Importfehler beendet den vorgemerkten Wechsel und bleibt in der Quellstunde sichtbar.
+
+Die Wartefrist von 120 Sekunden beginnt mit dem Wechselwunsch. Bei Ablauf bricht die App den Geräteimport ab und gibt die Navigation für einen neuen Versuch frei. Bereits bestätigte Archivdateien bleiben erhalten. Späte Ergebnisse der Bildaufbereitung und der Bildspeicherung dürfen keine Canvasplatzierung mehr auslösen. Der bestehende Archivpfad und die Schreibwarteschlangen bleiben für die dauerhaften Daten zuständig.
+
+Der [Browsertest](../../scripts/device-import-navigation-browser-test.mjs) hält die HTTP-Antwort nach dem tatsächlichen Archivcommit zurück. Er prüft Archivbytes, gespeicherte Bildanzahl, gerenderte Bildfarbe beim Wiederöffnen, Materialfokus und Importstatus in der Zielstunde. Gegenproben decken eine zweite Zielwahl, Archivfehler, Ablauf der Wartefrist und den regulären Import ohne Wechsel ab. Der Prüfer nutzt temporäre Stunden in Chromium und WebKit.
+
+## Katalogzustand der Lehreransicht in App.tsx (2. Dezember 2026)
+
+Die [App](../../prototypes/surface-shell-a-b/src/App.tsx) verbindet Archivnavigation, aktive Stunde und Canvas-Port. `openLesson` koordiniert Präsentationsfreigabe, HTML-Warnung, Notiz- und Canvas-Speicherung vor dem Wechsel. Der Teaching-Agent prüft am aktuellen Zustand, ob er einen Auftrag fortsetzen darf. Geräteimport, Archivmaterial und Zwischenablage führen über die Material-API zum Port. Andocken, Tastenkürzel und Layout der Werkzeugleiste nutzen ihre bestehenden Fachmodule.
+
+Der [Hook für den Unterrichtskatalog](../../prototypes/surface-shell-a-b/src/useLessonCatalog.ts) hält den angezeigten Katalog, den sofort lesbaren Stand für laufende Befehle und die geladenen Klassendefinitionen. Der Einstieg richtet sich nach der Herkunft des Stands.
+
+- Beim Start führt `restoreInitialProfile` Dateibestand, ausstehenden Browserentwurf und ältere Titelüberschreibungen zusammen. Die App wählt daraus die aktive Stunde und Klasse.
+- Nach einer lokalen Organisationsänderung stellt `persistLessonCatalog` den neuen Stand sofort bereit, sichert ihn im verfügbaren Cache und übergibt ihn der bestehenden Archiv-Schreibqueue. Nur die Antwort zur aktuellen Änderungskennung darf die ausstehende Bestätigung aufheben.
+- Nach einem bestätigten Agentenabruf übernimmt `adoptArchiveProfile` Katalog und Klassen in die Ansicht. Das Archiv ist bereits aktuell. Agentenprüfung, Beenden und Konfliktreload fragen über `hasPendingCatalogWrite` ab, ob eine Bestätigung aussteht.
+
+Die Zusammenführungsregel bleibt in `lesson-catalog.ts`, der flüchtige Ersatz für gesperrten Browserspeicher in `browser-cache.ts` und die Schreibreihenfolge in `archive-file-persistence.ts`. Der [Hardening-Browsertest](../../scripts/app-hardening-browser-test.mjs) legt bei abgewiesenem Cache mehrere Fächer an, erzwingt einen Archivfehler und hält zwei nachfolgende Schreibbestätigungen getrennt zurück. Nach der älteren Antwort lehnt die Lehreransicht einen Agenten-Refresh weiter ab. Nach der jüngeren Antwort gelingen zwei Refreshs ohne Katalog-PUT. Nach Reload sind alle drei Fächer sichtbar. Die Probe läuft mit synthetischem Archiv in Chromium und WebKit.
+
 ## Darstellung im Lehrercanvas
 
 `CanvasSurface` koordiniert Szene, Werkzeuge, Gesten und Speicherung.
@@ -524,7 +595,7 @@ Stand 01.12.2026. Persönliche und öffentliche Arbeitsquelle wurden direkt verg
 | 27 | 2185–2294 | JSX: Dialoge, Eingabe, Seitenrahmen, Laser, Clips, Engine, Texteditor und Timer | Bleibt | Eingabepriorität und Reihenfolge der Ebenen bleiben am gemeinsamen Renderpunkt. Clip-/Room-Wechsel und Textübernahme im Browser geprüft. |
 | 28 | 2295–2387 | JSX: Medien, Schatten, Fokus, Abdeckungsgriffe und Formatleisten | Bleibt | Medienrahmen entstehen im Projektionsmodul. Fokus, Teilabdeckung, gemeinsamer Zweifingerzug und Palettenbedienung im Browser geprüft. |
 | 29 | 2388–2464 | JSX: Statusmeldungen, Textaktionen und Abdeckung für Canvasobjekte | Bleibt | Codeprüfung. Fehler-, Druckstatus und Textaktionen beziehen ihre Werte vom jeweiligen Adapter. Abdeckung und Textpalette in der Canvas-Suite. |
-| 30 | 2465–2615 | JSX: HTML-Schnellaktionen und Bestätigung zum Zurücksetzen | Bleibt | Merken und Reset sind mit zwei Exemplaren desselben Materials in Chromium und WebKit geprüft. Der [Lehreransicht-Test](../../scripts/html-state-browser-test.mjs) prüft Entf im Reset-Dialog, Abbrechen, Escape, den bestätigten Reset und Löschen nach dem Schließen. Drucken, Freigabe und Präsentieren besitzen eigene Fähigkeiten und Ziele. Die konkreten Schaltflächen bleiben zusammen. Physischer Druck gehört zur Geräteabnahme. |
+| 30 | 2465–2615 | JSX: HTML-Schnellaktionen und Bestätigung zum Zurücksetzen | Bleibt | Merken und Reset sind mit zwei Exemplaren desselben Materials in Chromium und WebKit geprüft. Der [Lehreransicht-Test](../../scripts/html-state-browser-test.mjs) prüft Entf, Enter auf Abbrechen, Escape, den bestätigten Reset und Löschen nach dem Schließen. `App.tsx` lässt die Werkzeugwahl bei geöffnetem Reset-Dialog aus. Der Test vergleicht die fünf Werkzeugkürzel im Dialog und auf der Fläche sowie die gespeicherten Striche nach Auswahlzug und Stiftzug. Drucken, Freigabe und Präsentieren besitzen eigene Fähigkeiten und Ziele. Die konkreten Schaltflächen bleiben zusammen. Physischer Druck gehört zur Geräteabnahme. |
 | 31 | 2616–2773 | JSX: Video-, App- und Bildaktionen sowie Abschluss der Komponente | Bleibt | Archivfokus entfernt veraltete Videoaktionen. Video-Abdeckungsgriff, Bildzuschnitt und Bildbearbeitung im Browser geprüft. |
 
 Alle 31 Abschnitte wurden gesichtet. Einträge mit reiner Codeprüfung sind weiterhin offen für gezielte Ablaufprüfungen. Die Tests verwenden isolierte Archive. Reale Stifteingabe, Mehrfingerbedienung am Smartboard und physischer Druck bleiben Geräteprüfungen. Für einen erneuten Umbau sind ein konkreter Befund oder eine neue Produktanforderung der Einstieg.

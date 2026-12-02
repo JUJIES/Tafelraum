@@ -1,11 +1,12 @@
+import { useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
 import { LanguageSettings } from "./LanguageSettings";
 import { t, useUiLocale } from "./i18n";
 import {AgentConnectionSettings} from './AgentConnectionSettings';
 import { DistributionSettings } from "./DistributionSettings";
-import { ArchiveNavigation, type ArchiveCreateTarget, type ArchiveMutableTarget, type ArchiveDuplicatePlacement } from "./ArchiveNavigation";
-import { formatLessonDate, nextPlanningDate, lessonTitleStorageKey, storedLessonTitle, storedLessonTitleOverride } from "./lesson-labels";
+import { ArchiveNavigation, type ArchiveCreateTarget, type ArchiveDuplicatePlacement } from "./ArchiveNavigation";
+import { formatLessonDate, nextPlanningDate, lessonTitleStorageKey, storedLessonTitle } from "./lesson-labels";
 import { requiresLiveSourceChangeConfirmation } from "./live/live-host";
 import { useTeachingAgent } from "./teaching-agent-client";
 import { teachingCatalog } from "../teaching-agent-protocol.mjs";
@@ -81,17 +82,13 @@ import {
   copyArchiveItem,
   defaultLesson,
   findLesson,
-  loadLocalLessonCatalog,
-  mergeLocalLessonCatalog,
   moveArchiveItemToTrash,
-  classTrashUnavailableReason,
+  archiveTrashDecision,
+  type ArchiveMutableTarget,
   reorderSiblingIds,
-  reconcileFileAndBrowserCatalog,
   restoreArchiveItem,
-  saveLocalLessonCatalog,
   withCatalogOrder,
   type ArchiveClipboardItem,
-  type ArchiveClassDefinition,
   type ArchivePasteTarget,
   type ArchiveTrashItem,
   type CatalogOrderLevel,
@@ -104,7 +101,6 @@ import {
 import {
   loadFileArchiveProfile,
   saveFileArchiveClass,
-  saveFileArchiveCatalog,
   subscribeArchiveFileState,
   flushArchiveWrites,
   hasCanvasRevisionConflict,
@@ -228,28 +224,6 @@ function initialToolbar(): ToolbarPosition {
 
 const activeLessonStorageKey = "surface-lab-active-lesson";
 const archiveStateStorageKey = "surface-lab-archive-state";
-const archiveDirtyStorageKey = "surface-lab-local-archive-dirty-v1";
-function applyStoredLessonTitleOverlays(catalog: LocalLessonCatalog, classes: ArchiveClassDefinition[]) {
-  const visibleClasses = buildLessonClasses(catalog, classes);
-  const titleOverlayCatalog: LocalLessonCatalog = {
-    version: 1,
-    subjects: [],
-    series: [],
-    lessons: visibleClasses.flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => (
-      series.lessons.flatMap((lesson) => {
-        const title = storedLessonTitleOverride(lesson);
-        return title ? [{ ...lesson, title }] : [];
-      })
-    )))),
-    hiddenLessonIds: [],
-    trash: [],
-    subjectOrderByClassId: {},
-    seriesOrderBySubjectId: {},
-    lessonOrderBySeriesId: {},
-  };
-  return mergeLocalLessonCatalog(catalog, titleOverlayCatalog);
-}
-
 const archiveSaveFeedbackCopy: Record<ArchiveSaveFeedback, string> = {
   checking: "Archiv wird geprüft …",
   saving: "Wird gespeichert …",
@@ -541,13 +515,16 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
   );
 }
 
+type LessonSwitchOptions = { agentGuard?: () => void; fallbackStillVisible?: () => boolean };
+
 export function App() {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
   const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
-  const [localLessonCatalog, setLocalLessonCatalog] = useState<LocalLessonCatalog>(loadLocalLessonCatalog);
-  const localLessonCatalogRef = useRef(localLessonCatalog);
-  const [archiveClassDefinitions, setArchiveClassDefinitions] = useState<ArchiveClassDefinition[] | null>(null);
+  const {
+    localLessonCatalog, getCurrentCatalog, archiveClassDefinitions, setArchiveClassDefinitions,
+    catalogSaveFailed, persistLessonCatalog, adoptArchiveProfile, restoreInitialProfile, hasPendingCatalogWrite,
+  } = useLessonCatalog();
   const lessonClasses = useMemo(
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? undefined),
     [archiveClassDefinitions, localLessonCatalog],
@@ -633,6 +610,9 @@ export function App() {
   const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
   const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
   const archiveSaveFailurePendingRef = useRef(false);
+  const deviceImport = useRef<{ controller: AbortController; finished: Promise<boolean> } | null>(null);
+  const switchingAfterDeviceImport = useRef(false);
+  const teacherSwitchRevision = useRef(0);
   const materialInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
   const toolbarRef = useRef<HTMLElement>(null);
@@ -936,6 +916,8 @@ export function App() {
         shiftKey: event.shiftKey,
       });
       if (!shortcut.suppress) return;
+      // The reset layer owns tool keys even while focus is moving to its Cancel button.
+      if (shortcut.tool && document.querySelector('.interactive-reset-dialog-layer [role="dialog"][aria-modal="true"]')) return;
 
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -952,43 +934,15 @@ export function App() {
     return () => window.removeEventListener("keydown", handleDesktopShortcut, true);
   }, [canvasPort, toolContext, isToolbarDragging, toolbarVisible]);
 
-  const [catalogSaveFailed, setCatalogSaveFailed] = useState(false);
-  useEffect(() => {
-    const warnIfCatalogPending = (event: BeforeUnloadEvent) => {
-      if (readBrowserCache(archiveDirtyStorageKey)) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", warnIfCatalogPending);
-    return () => window.removeEventListener("beforeunload", warnIfCatalogPending);
-  }, []);
-  const persistLessonCatalog = (nextCatalog: LocalLessonCatalog) => {
-    const dirtyRevision = crypto.randomUUID();
-    localLessonCatalogRef.current = nextCatalog;
-    const cached = saveLocalLessonCatalog(nextCatalog);
-    const recoverable = writeBrowserCache(archiveDirtyStorageKey, dirtyRevision, cached);
-    setLocalLessonCatalog(nextCatalog);
-    return saveFileArchiveCatalog(nextCatalog)
-      .then((savedCatalog) => {
-        if (readBrowserCache(archiveDirtyStorageKey) === dirtyRevision) {
-          setCatalogSaveFailed(!savedCatalog && !recoverable);
-          if (savedCatalog) writeBrowserCache(archiveDirtyStorageKey, null);
-        }
-        return Boolean(savedCatalog);
-      })
-      .catch((error: unknown) => {
-        if (readBrowserCache(archiveDirtyStorageKey) === dirtyRevision) setCatalogSaveFailed(true);
-        console.error(t("Unterrichtsarchiv konnte nicht gespeichert werden."), error);
-        return false;
-      });
-  };
-
   const persistLessonTitle = (lesson: TestLesson, title: string) => {
     const replacement: TestLesson = { ...lesson, title, metadata: { ...lesson.metadata }, seed: { ...lesson.seed } };
-    const exists = localLessonCatalogRef.current.lessons.some((candidate) => candidate.id === lesson.id);
+    const catalog = getCurrentCatalog();
+    const exists = catalog.lessons.some((candidate) => candidate.id === lesson.id);
     const nextCatalog: LocalLessonCatalog = {
-      ...localLessonCatalogRef.current,
+      ...catalog,
       lessons: exists
-        ? localLessonCatalogRef.current.lessons.map((candidate) => candidate.id === lesson.id ? replacement : candidate)
-        : [...localLessonCatalogRef.current.lessons, replacement],
+        ? catalog.lessons.map((candidate) => candidate.id === lesson.id ? replacement : candidate)
+        : [...catalog.lessons, replacement],
     };
     const titleKey = lessonTitleStorageKey(lesson.id);
     // A legacy title overlay survives reload and takes precedence over the archived title.
@@ -1036,15 +990,7 @@ export function App() {
     void (async () => {
       const fileProfile = await loadFileArchiveProfile();
       if (cancelled || !fileProfile) return;
-      const fileCatalog = fileProfile.catalog;
-      const dirtyRevision = readBrowserCache(archiveDirtyStorageKey);
-      const browserCatalog = localLessonCatalogRef.current;
-      const baseCatalog = reconcileFileAndBrowserCatalog(fileCatalog, browserCatalog, Boolean(dirtyRevision));
-      const mergedCatalog = applyStoredLessonTitleOverlays(baseCatalog, fileProfile.classes);
-      localLessonCatalogRef.current = mergedCatalog;
-      saveLocalLessonCatalog(mergedCatalog);
-      setLocalLessonCatalog(mergedCatalog);
-      setArchiveClassDefinitions(fileProfile.classes);
+      const mergedCatalog = restoreInitialProfile(fileProfile);
       const activeClasses = buildLessonClasses(mergedCatalog, fileProfile.classes);
       const activeMatch = activeClasses
         .flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)))
@@ -1057,11 +1003,6 @@ export function App() {
       }
       const storedClassId = readBrowserCache("tafelraum-active-class");
       if (storedClassId && activeClasses.some((entry) => entry.id === storedClassId)) setActiveClassId(storedClassId);
-      const savedCatalog = await saveFileArchiveCatalog(mergedCatalog);
-      if (savedCatalog && dirtyRevision && readBrowserCache(archiveDirtyStorageKey) === dirtyRevision) {
-        writeBrowserCache(archiveDirtyStorageKey, null);
-        setCatalogSaveFailed(false);
-      }
     })().catch((error: unknown) => {
       console.error(t("Browserbestand konnte nicht mit dem Unterrichtsarchiv zusammengeführt werden."), error);
     });
@@ -1399,7 +1340,7 @@ export function App() {
       for (const copy of result.lessonCopies) {
         await copyCanvasLessonState(copy.sourceLessonId, copy.targetLessonId);
       }
-      if (localLessonCatalogRef.current !== localLessonCatalog) {
+      if (getCurrentCatalog() !== localLessonCatalog) {
         throw new Error(t("Unterrichtsorganisation wurde während des Kopierens geändert. Bitte erneut versuchen."));
       }
     } catch (error) {
@@ -1468,7 +1409,10 @@ export function App() {
   };
 
   const trashArchiveItem = async (target: ArchiveMutableTarget) => {
-    if (target.kind === "class" && classTrashUnavailableReason(lessonClasses, target.lessonClass.id, activeLesson.id)) return;
+    const currentClasses = () => buildLessonClasses(getCurrentCatalog(), archiveClassDefinitions ?? undefined);
+    const decide = () => archiveTrashDecision(currentClasses(), target, activeLesson.id);
+    const decision = decide();
+    if (decision.unavailableReason) return;
     const deletedAt = new Date().toISOString();
     const trashItem: ArchiveTrashItem = target.kind === "class"
       ? { kind: "class", id: target.lessonClass.id, classId: target.lessonClass.id, label: target.lessonClass.label, deletedAt }
@@ -1502,16 +1446,14 @@ export function App() {
     const consequence = trashItem.kind === "class" ? t("\n\nAlle zugehörigen Fächer, Reihen und Stunden werden ausgeblendet. Du kannst sie zusammen im Papierkorb wiederherstellen.") : "";
     if (!window.confirm(t("{0} „{1}“ in den Papierkorb verschieben?{2}", typeLabel, trashItem.label, consequence))) return;
 
-    const nextCatalog = moveArchiveItemToTrash(localLessonCatalog, trashItem);
-    const nextClasses = buildLessonClasses(nextCatalog, archiveClassDefinitions ?? undefined);
-    const remainingLessons = nextClasses.flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)));
-    if (!remainingLessons.some((candidate) => candidate.id === activeLesson.id) && remainingLessons.length > 0) {
-      const sameSeriesLesson = remainingLessons.find((candidate) => candidate.seriesId === activeLesson.seriesId);
-      if (!await openLesson(sameSeriesLesson ?? remainingLessons[0])) return;
+    const fallback = decision.fallback;
+    if (fallback) {
+      const fallbackStillVisible = () => decide().remainingLessons.some(lesson => lesson.id === fallback.id);
+      if (!await openLesson(fallback, { fallbackStillVisible })) return;
     }
-    persistLessonCatalog(moveArchiveItemToTrash(localLessonCatalogRef.current, trashItem));
+    persistLessonCatalog(moveArchiveItemToTrash(getCurrentCatalog(), trashItem));
     if (target.kind === "class" && activeClassId === trashItem.classId) {
-      const nextClassId = remainingLessons.find(lesson => lesson.classId !== trashItem.classId)?.classId ?? nextClasses[0].id;
+      const nextClassId = fallback?.classId ?? decision.remainingLessons[0]?.classId ?? currentClasses()[0].id;
       setActiveClassId(nextClassId);
       writeBrowserCache("tafelraum-active-class", nextClassId);
     }
@@ -1524,7 +1466,7 @@ export function App() {
     writeBrowserCache("tafelraum-active-class", item.classId);
   };
 
-  const openLesson = async (lesson: TestLesson, guard?: () => void) => {
+  const switchLesson = async (lesson: TestLesson, { agentGuard: guard, fallbackStillVisible }: LessonSwitchOptions) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
     if (!await liveCanvas.confirmSourceChange(storedLessonTitle(lesson))) return false;
@@ -1537,10 +1479,13 @@ export function App() {
         t("Ungespeicherte Inhalte in {0}\n\nBeim Stundenwechsel gehen dort Eingaben oder Spielstände verloren, weil das Speichern ausgeschaltet ist. Trotzdem wechseln?", materialLabel),
       )) return false;
     }
-    guard?.();
+    // A teacher switch is accepted after the presentation and HTML prompts, before saving.
+    if (guard) guard();
+    else teacherSwitchRevision.current += 1;
     try { await flushNotes(); await canvasPort?.flushPersistence(); }
     catch { setMaterialImportError("Die aktuelle Stunde konnte nicht gespeichert werden. Bitte erneut versuchen."); return false; }
     guard?.();
+    if (fallbackStillVisible && !fallbackStillVisible()) return false;
     liveCanvas.host.prepareSource(lesson.id);
     setLiveApi(null);
     setCanvasPort(null);
@@ -1548,9 +1493,33 @@ export function App() {
     setOpenColorTool(null);
     setActiveTool("hand");
     setActiveClassId(lesson.classId);
+    setMaterialImportError(null);
     setActiveLesson(lesson);
     setLessonTitle(storedLessonTitle(lesson));
     return true;
+  };
+
+  // Check presentation, HTML drafts and the Canvas port as they are when the import settles.
+  const currentSwitchLesson = useRef(switchLesson);
+  currentSwitchLesson.current = switchLesson;
+  const openLesson = async (lesson: TestLesson, options: LessonSwitchOptions = {}) => {
+    if (switchingAfterDeviceImport.current) return false;
+    const pending = deviceImport.current;
+    if (!pending) return switchLesson(lesson, options);
+    options.agentGuard?.();
+    if (lesson.id === activeLesson.id) return true;
+    switchingAfterDeviceImport.current = true;
+    const timeout = window.setTimeout(() => pending.controller.abort(new Error(
+      t("Der Dateiimport dauert zu lange. Bitte den Materialbestand prüfen und den Stundenwechsel erneut versuchen."),
+    )), 120_000);
+    try {
+      if (!await pending.finished) return false;
+      window.clearTimeout(timeout);
+      return await currentSwitchLesson.current(lesson, options);
+    } finally {
+      window.clearTimeout(timeout);
+      switchingAfterDeviceImport.current = false;
+    }
   };
 
   // Read current app state after every asynchronous step; another user action wins.
@@ -1571,10 +1540,11 @@ export function App() {
       return {ok:true};
     }
     if (command.type === 'context') return {ok:true,context:context()};
-    const initialCatalog = localLessonCatalogRef.current;
+    const initialTeacherSwitch = teacherSwitchRevision.current;
+    const initialCatalog = getCurrentCatalog();
     const guardCatalog = () => {
       if (Date.now() > expiresAt) throw new Error(t("Organisationsauftrag abgelaufen."));
-      if (readBrowserCache(archiveDirtyStorageKey) || localLessonCatalogRef.current !== initialCatalog)
+      if (hasPendingCatalogWrite() || getCurrentCatalog() !== initialCatalog)
         throw new Error(t("Archivnavigation wird gerade geändert oder ist noch nicht gespeichert. Erneut prüfen."));
     };
     guardCatalog();
@@ -1631,41 +1601,39 @@ export function App() {
       const guard = () => {
         guardCatalog();
         const state = teachingStateRef.current, current = state.port?.inspectAgentCanvas();
-        if (state.lessonId !== command.expectedLessonId || current?.revision !== command.expectedRevision || current.busy || state.importing)
+        if (teacherSwitchRevision.current !== initialTeacherSwitch || state.lessonId !== command.expectedLessonId
+          || current?.revision !== command.expectedRevision || current.busy || state.importing)
           throw new Error(t("Lehreransicht wurde verändert oder wird gerade bedient. Kontext erneut lesen."));
         if (state.lessonId !== target.id && (state.presenting || state.port?.getUnsavedInteractiveHtmlChangeCount()))
           throw new Error(t("Stundenwechsel benötigt eine Entscheidung in der App: laufende Präsentation oder ungespeicherte HTML-Eingaben."));
       };
       guard();
-      if (!await openLesson(lesson,guard)) throw new Error(t("Stundenwechsel wurde nicht ausgeführt."));
-      // No catalog rewrite: server catalog remains the source of truth.
-      localLessonCatalogRef.current = profile.catalog;
-      saveLocalLessonCatalog(profile.catalog);
-      setLocalLessonCatalog(profile.catalog);
-      setArchiveClassDefinitions(profile.classes);
+      if (!await openLesson(lesson, { agentGuard: guard })) throw new Error(t("Stundenwechsel wurde nicht ausgeführt."));
+      adoptArchiveProfile(profile);
       setMaterialRefreshRevision(revision => revision + 1);
       return {ok:true,opened:true,lesson:target};
     }
-    localLessonCatalogRef.current = profile.catalog;
-    saveLocalLessonCatalog(profile.catalog);
-    setLocalLessonCatalog(profile.catalog);
-    setArchiveClassDefinitions(profile.classes);
+    adoptArchiveProfile(profile);
     setMaterialRefreshRevision(revision => revision + 1);
     return {ok:true,refreshed:true,context:context()};
   },activity.disconnectWork);
 
-  const importMaterialFiles = async (files: readonly File[], point?: { clientX: number; clientY: number }) => {
-    if (!canvasPort || isImportingMaterial || files.length === 0) return;
+  const importMaterialFiles = async (files: readonly File[], point?: { clientX: number; clientY: number }, signal?: AbortSignal) => {
+    if (!canvasPort || isImportingMaterial || files.length === 0) return false;
     setIsImportingMaterial(true);
     setMaterialImportError(null);
-    try {
+    const placeFiles = async () => {
       const visualAssets: CanvasImageAsset[] = [];
       let mediaIndex = 0;
       for (const file of files) {
+        signal?.throwIfAborted();
         const word = /\.docx$/i.test(file.name);
         setIsConvertingWord(word);
-        const uploaded = await uploadLessonMaterial(activeLesson.id, file);
-        await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
+        const uploaded = await uploadLessonMaterial(activeLesson.id, file, signal);
+        const removals = await loadMaterialRemovals(signal);
+        signal?.throwIfAborted();
+        await canvasPort.applyArchiveMaterialRemovals(removals);
+        signal?.throwIfAborted();
         if (uploaded.material.kind === "audio") {
           canvasPort.placeAudio({
             archiveMaterialPath: uploaded.archiveMaterialPath,
@@ -1692,7 +1660,7 @@ export function App() {
           throw new Error(t("Die Datei wurde nicht als unterstütztes Material erkannt."));
         }
         // A Word upload returns a PDF rendition; never relabel DOCX bytes as PDF.
-        const archivedFile = word ? await lessonMaterialToFile(activeLesson.id, uploaded.material) : new File([file], uploaded.material.name, {
+        const archivedFile = word ? await lessonMaterialToFile(activeLesson.id, uploaded.material, signal) : new File([file], uploaded.material.name, {
           type: uploaded.material.mimeType,
           lastModified: file.lastModified,
         });
@@ -1706,17 +1674,44 @@ export function App() {
           },
         })));
       }
-      if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, point);
+      signal?.throwIfAborted();
+      if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, point, signal);
+    };
+
+    // Decoding and browser storage can outlive a network abort. Late results must not place an image.
+    let rejectOnAbort: (() => void) | undefined;
+    try {
+      if (signal) {
+        const aborted = new Promise<never>((_, reject) => {
+          rejectOnAbort = () => reject(signal.reason);
+          signal.addEventListener("abort", rejectOnAbort, { once: true });
+        });
+        await Promise.race([placeFiles(), aborted]);
+      } else {
+        await placeFiles();
+      }
       setMaterialRefreshRevision((revision) => revision + 1);
+      return true;
     } catch (error) {
       console.error(t("Material konnte nicht importiert werden."), error);
       setMaterialImportError(error instanceof Error
         ? error.message
         : "Das Material konnte nicht in die Stunde übernommen werden.");
+      if (signal) setMaterialRefreshRevision(revision => revision + 1);
+      return false;
     } finally {
+      if (rejectOnAbort) signal?.removeEventListener("abort", rejectOnAbort);
       setIsImportingMaterial(false);
       setIsConvertingWord(false);
     }
+  };
+
+  const importDeviceFiles = (files: readonly File[]) => {
+    if (!files.length || deviceImport.current || switchingAfterDeviceImport.current) return;
+    const controller = new AbortController();
+    const finished = importMaterialFiles(files, undefined, controller.signal);
+    deviceImport.current = { controller, finished };
+    void finished.finally(() => { deviceImport.current = null; });
   };
 
   const importLessonMaterial = async (
@@ -2018,7 +2013,7 @@ export function App() {
         await flushNotes();
         await canvasPort.flushPersistence();
         await flushArchiveWrites();
-        if (readBrowserCache(archiveDirtyStorageKey)) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
+        if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
       }}/>
       <NativeUiLanguage/>
       <header className="topbar">
@@ -2059,7 +2054,7 @@ export function App() {
                     if (canvasPort.getUnsavedInteractiveHtmlChangeCount() > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
                     liveCanvas.room.stop();
                     await flushNotes();
-                    if (readBrowserCache(archiveDirtyStorageKey)) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
+                    if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
                     await canvasPort.cacheRecoveryDraft();
                     window.location.reload();
                   } catch (error) { window.alert(error instanceof Error ? error.message : t("Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.")); }
@@ -2545,7 +2540,7 @@ export function App() {
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
-          void importMaterialFiles(files);
+          importDeviceFiles(files);
         }}
       />
 

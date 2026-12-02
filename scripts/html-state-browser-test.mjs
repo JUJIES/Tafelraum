@@ -98,17 +98,46 @@ try {
   const openReset = page.getByRole('button', {name:'Inhalte zurücksetzen', exact:true});
   const resetDialog = page.getByRole('dialog', {name:'Inhalte zurücksetzen?'});
   const cancelReset = resetDialog.getByRole('button', {name:'Abbrechen', exact:true});
+  const toolButton = name => page.getByRole('button', {name, exact:true});
+  const toolKeys = [['m','Marker'], ['r','Radierer'], ['t','Text'], ['s','Stift'], ['a','Auswahl']];
+  const selection = toolButton('Auswahl');
+  const dragOnBlankCanvas = async (x, y) => {
+    await page.mouse.move(1000, 740);
+    await page.mouse.down();
+    await page.mouse.move(x, y, {steps:10});
+    await page.mouse.up();
+  };
+  await page.mouse.click(1000, 740);
+  for (const [key, name] of toolKeys) {
+    await page.keyboard.press(key);
+    assert.equal(await toolButton(name).getAttribute('aria-pressed'), 'true', key + ' auf der Arbeitsfläche');
+  }
+  await select(first);
   await openReset.click();
   await resetDialog.waitFor();
+  await page.keyboard.press('s');
+  assert.equal(await selection.getAttribute('aria-pressed'), 'true', 'S beim Öffnen des Reset-Dialogs');
   const cancelHasFocus = await cancelReset.evaluate(button => button === document.activeElement);
   await page.keyboard.press('Delete');
   if (!cancelHasFocus) {
     await cancelReset.focus();
     await page.keyboard.press('Delete');
   }
-  await cancelReset.click();
+  await cancelReset.focus();
+  for (const [key] of toolKeys) {
+    await page.keyboard.press(key);
+    assert.equal(await selection.getAttribute('aria-pressed'), 'true', key + ' mit Fokus auf Abbrechen');
+  }
+  await page.keyboard.press('Enter');
   await resetDialog.waitFor({state:'detached'});
   await assertScores(1, 2);
+  assert.equal(await selection.getAttribute('aria-pressed'), 'true');
+  await dragOnBlankCanvas(1080, 740);
+  await page.keyboard.press('s');
+  assert.equal(await toolButton('Stift').getAttribute('aria-pressed'), 'true');
+  await dragOnBlankCanvas(1000, 820);
+  await selection.click();
+  await select(first);
 
   await openReset.click();
   await page.keyboard.press('Escape');
@@ -125,6 +154,11 @@ try {
   await sheet(first).waitFor({state:'detached'});
   assert.deepEqual(prompts,[prompts[0],prompts[0]]);
   const board=await (await page.request.get(origin+'/api/archive/lessons/lesson-start/board')).json();
+  const strokes = board.elements.filter(element => element.type === 'freedraw' && !element.isDeleted);
+  assert.equal(strokes.length, 1, 'Nur der Stiftzug nach der erneuten Werkzeugwahl wird gespeichert.');
+  // The selection drag was horizontal. Only the subsequent vertical pen stroke may survive.
+  const [dx, dy] = strokes[0].points.at(-1);
+  assert.ok(Math.abs(dx) < 1 && dy > 10, 'Der gespeicherte Strich stammt vom vertikalen Stiftzug.');
   assert.equal(board.interactiveHtmlStates[first].state,1);
   assert.equal(board.interactiveHtmlStates[second],undefined);
   await current.click();

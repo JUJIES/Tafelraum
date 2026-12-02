@@ -238,3 +238,23 @@ Die öffentlichen Arbeitsblatt-Kit- und Windows-CLI-Änderungen stammen bereits 
 ## 02.12.2026 · Room-Clips bis zur verfügbaren Fensterkante einpassen
 
 Room Canvas und die Raumvorschau verwenden beim Einpassen eines Clips die Größe der verfügbaren Zeichenfläche und eine schwarze Außenfläche. Ein Größenwechsel passt den Clip erneut ein. Zoom und Handgesten arbeiten innerhalb seiner Grenzen weiter. Der [Browsertest](../../scripts/room-ink-input-browser-test.mjs) prüft in beiden Entwicklungsvarianten die Pixel an allen vier Kanten eines Ausschnitts über einem größeren HTML-Blatt in drei Fensterformaten sowie den gespeicherten Strichendpunkt. Entwicklungsstand ohne Desktopauslieferung.
+
+## 02.12.2026 · Stundenwechsel nach einem Geräteimport
+
+Der erste Wechselwunsch während eines Geräteimports wird nach der Platzierung und dem Speicherabschluss der Quellstunde ausgeführt. Bei Fehler oder Ablauf der Wartefrist bleibt die Quellstunde mit Rückmeldung geöffnet. [Vertrag und Browserprüfung](56_APP_STABILITY_AND_PERFORMANCE.md#geräteimport-beim-manuellen-stundenwechsel-2-dezember-2026).
+
+## 02.12.2026 · Vorrang beim konkurrierenden Stundenwechsel
+
+Ein angenommener Lehrerwechsel überholt einen laufenden Öffnungsauftrag des Organisationsagenten bereits während des Speicherabschlusses. Der Host weist den veralteten Auftrag zurück, bevor er dessen Zielstunde lädt. [Vertrag und Prüfstand](56_APP_STABILITY_AND_PERFORMANCE.md#organisationsagent-und-manueller-stundenwechsel-2-dezember-2026)
+
+## 02.12.2026 · Letzte geöffnete Stunde im Papierkorbmenü schützen
+
+Die Lehreransicht braucht eine sichtbare aktive Stunde. Beim Löschen der geöffneten Stunde muss deshalb ein erfolgreicher Wechsel zu einer weiterhin sichtbaren Ersatzstunde vorausgehen. [Prüfstand und Browserfall](56_APP_STABILITY_AND_PERFORMANCE.md#geöffnete-stunde-im-archiv-kontextmenü-2-dezember-2026)
+
+## 02.12.2026 · Werkzeugwahl während der HTML-Resetbestätigung
+
+Die Lehreransicht behält ihr Werkzeug bis zum Schließen der Rückfrage. Die App prüft die gerenderte Reset-Ebene vor der Werkzeugwahl per Tastatur. Damit funktionieren Werkzeugkürzel auf der Fläche auch bei intern vorhandenen Farbwählern der Engine. [Browserprüfung](../../scripts/html-state-browser-test.mjs)
+
+## 02.12.2026 · Ersatzstunde außerhalb der gelöschten Reihe
+
+Menü und Handler bestimmen das Wechselziel anhand des gesamten Teilbaums, der in den Papierkorb soll. Enthält er die geöffnete Stunde, muss das Wechselziel bis zum Speicherabschluss außerhalb des Teilbaums sichtbar bleiben. [Prüfstand](56_APP_STABILITY_AND_PERFORMANCE.md#geöffnete-stunde-im-archiv-kontextmenü-2-dezember-2026)

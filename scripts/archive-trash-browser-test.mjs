@@ -1,0 +1,220 @@
+// Exercise the archive menu and the actual lesson-save boundary on an isolated archive.
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {createArchiveMiddleware} from "../prototypes/surface-shell-a-b/archive-server.mjs";
+import {initializeEmptyArchive} from "../prototypes/surface-shell-a-b/desktop-server.mjs";
+import {localExcalidrawFonts} from "../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts";
+
+const app = fileURLToPath(new URL("../prototypes/surface-shell-a-b/", import.meta.url));
+const require = createRequire(path.join(app, "package.json"));
+const {createServer} = await import(require.resolve("vite"));
+const {default: react} = await import(require.resolve("@vitejs/plugin-react"));
+const {chromium, webkit} = require("playwright");
+const engine = process.argv[2] ?? "chromium";
+assert.ok(["chromium", "webkit"].includes(engine));
+const directory = await mkdtemp(path.join(tmpdir(), "tafelraum-trash-"));
+let server, browser, releaseSave;
+try {
+  const archive = path.join(directory, "archive");
+  await initializeEmptyArchive(archive);
+  server = await createServer({
+    root: app, configFile: false, cacheDir: path.join(directory, "vite"),
+    define: {__TAFELRAUM_VERSION__: JSON.stringify("archive-trash-test")},
+    server: {host: "127.0.0.1", port: 0, watch: null, hmr: false},
+    plugins: [react(), localExcalidrawFonts(), {name: "test-archive", configureServer(vite) {
+      vite.middlewares.use(createArchiveMiddleware(archive));
+    }}],
+  });
+  await server.listen();
+  const origin = server.resolvedUrls.local[0];
+  const catalogUrl = origin + "api/archive";
+  const boardUrl = id => catalogUrl + "/lessons/" + id + "/board";
+  const catalog = async () => (await (await fetch(catalogUrl)).json()).catalog;
+  const strokes = async id => (await (await fetch(boardUrl(id))).json()).elements
+    .filter(element => !element.isDeleted && element.type === "freedraw")
+    .map(({id, x, y, points}) => ({id, x, y, points}));
+  browser = await ({chromium, webkit})[engine].launch();
+  const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  await page.route(url => !url.href.startsWith(origin), route => route.abort());
+  const a = "Erster Unterricht", b = "Ersatzstunde";
+  const button = name => page.getByRole("button", {name, exact: true});
+  const row = name => page.locator(".lesson-link").filter({has: page.getByText(name, {exact: true})});
+  const remove = page.getByRole("menuitem", {name: "Löschen", exact: true});
+  async function current(name) {
+    await page.locator('.lesson-link[aria-current="page"]').filter({hasText: name}).waitFor();
+    assert.equal(await page.locator(".topbar-lesson-title").innerText(), name);
+  }
+  async function trash(name, accept = true, target = row(name)) {
+    await target.click({button: "right"});
+    const handled = page.waitForEvent("dialog").then(async dialog => {
+      assert.ok(dialog.message().includes(name));
+      if (accept) await dialog.accept(); else await dialog.dismiss();
+    });
+    await Promise.all([remove.click(), handled]);
+  }
+  function confirmedCatalog(matches) {
+    return page.waitForResponse(r => r.url() === catalogUrl && r.request().method() === "PUT" &&
+      r.ok() && matches(r.request().postDataJSON().catalog));
+  }
+  async function restore(name) {
+    const action = button(name + " wiederherstellen");
+    if (!await action.isVisible()) await page.locator(".archive-trash summary").click();
+    await Promise.all([confirmedCatalog(c => !c.trash.some(i => i.label === name)), action.click()]);
+  }
+  async function draw(id, y, expectedCount = 1) {
+    const saved = page.waitForResponse(r => r.url() === boardUrl(id) && r.request().method() === "PUT" &&
+      r.ok() && r.request().postDataJSON().elements.filter(e => e.type === "freedraw" && !e.isDeleted).length === expectedCount);
+    await button("Stift").click();
+    await page.mouse.move(700, y);
+    await page.mouse.down();
+    await page.mouse.move(800, y + 40, {steps: 10});
+    await page.mouse.up();
+    await saved;
+    const result = await strokes(id);
+    assert.equal(result.length, expectedCount);
+    return result;
+  }
+
+  await page.goto(origin);
+  await current(a);
+  const aId = "lesson-start";
+  const originalA = await draw(aId, 400);
+  await row(a).click({button: "right"});
+  assert.equal(await remove.isDisabled(), true, "last active lesson must be protected");
+  assert.equal(await remove.getAttribute("title"), "Lege zuerst einen weiteren Unterricht an.");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await current(a);
+  assert.deepEqual((await catalog()).trash, []);
+  assert.deepEqual(await strokes(aId), originalA);
+
+  await button("Neuer Unterricht in Meine Reihe").click();
+  const title = page.getByRole("textbox", {name: "Titel des Unterrichts"});
+  await title.fill(b);
+  await Promise.all([confirmedCatalog(c => c.lessons.some(l => l.title === b)), title.press("Enter")]);
+  await current(b);
+  const bId = (await catalog()).lessons.find(l => l.title === b).id;
+  await row(a).click();
+  await current(a);
+  await trash(a, false);
+  assert.deepEqual((await catalog()).trash, []);
+
+  // Prevent a successful switch by failing the final board write.
+  const failSave = route => route.request().method() === "PUT"
+    ? route.fulfill({status: 503, json: {error: "Synthetischer Speicherfehler"}}) : route.continue();
+  await page.route(boardUrl(aId), failSave);
+  await trash(a);
+  await page.getByRole("alert").filter({hasText: "Die aktuelle Stunde konnte nicht gespeichert werden"}).waitFor();
+  await current(a);
+  assert.deepEqual((await catalog()).trash, []);
+  await page.unroute(boardUrl(aId), failSave);
+
+  // The initially valid fallback disappears while A is being saved.
+  async function loseFallbackWhileSaving(name, target, fallbackName, fallbackId) {
+    const gate = Promise.withResolvers();
+    releaseSave = gate.resolve;
+    const holdSave = async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      await gate.promise;
+      await route.continue();
+    };
+    await page.route(boardUrl(aId), holdSave);
+    const saving = page.waitForRequest(r => r.url() === boardUrl(aId) && r.method() === "PUT");
+    await trash(name, true, target);
+    await saving;
+    await Promise.all([confirmedCatalog(c => c.trash.some(i => i.id === fallbackId)), trash(fallbackName)]);
+    const saved = page.waitForResponse(r => r.url() === boardUrl(aId) && r.request().method() === "PUT" && r.ok());
+    releaseSave();
+    await saved;
+    await page.unroute(boardUrl(aId), holdSave);
+    await target.click({button: "right"});
+    assert.equal(await remove.isDisabled(), true);
+    await page.keyboard.press("Escape");
+    await current(a);
+    assert.deepEqual((await catalog()).trash.map(i => i.id), [fallbackId]);
+  }
+  await loseFallbackWhileSaving(a, row(a), b, bId);
+  await restore(b);
+
+  await Promise.all([confirmedCatalog(c => c.trash.some(i => i.id === aId)), trash(a)]);
+  await current(b);
+  await row(a).waitFor({state: "detached"});
+  const editedB = await draw(bId, 510);
+  assert.deepEqual(await strokes(aId), originalA);
+  await page.reload();
+  await current(b);
+  assert.deepEqual((await catalog()).trash.map(i => i.id), [aId]);
+  assert.deepEqual(await strokes(bId), editedB);
+  await restore(a);
+  await row(a).click();
+  await current(a);
+  assert.deepEqual(await strokes(aId), originalA);
+  assert.deepEqual((await catalog()).trash, []);
+  const seriesName = "Meine Reihe";
+  const series = page.locator(".archive-series > summary").getByText(seriesName, {exact:true});
+  await series.click({button:"right"});
+  assert.equal(await remove.isDisabled(), true, "B in the same series cannot replace A");
+  assert.equal(await remove.getAttribute("title"), "Lege zuerst einen Unterricht in einer anderen Reihe an.");
+  await page.keyboard.press("Escape");
+  const retainedA = await draw(aId, 450, 2);
+  await page.reload();
+  await current(a);
+  assert.deepEqual(await strokes(aId), retainedA);
+  assert.deepEqual(await strokes(bId), editedB);
+  await row(b).waitFor();
+  assert.deepEqual((await catalog()).trash, []);
+
+  await page.getByRole("button", {name:/^Klassen & Kurse:/}).click();
+  assert.equal(await button("Löschen").isDisabled(), true);
+  assert.equal(await button("Löschen").getAttribute("title"), "Die letzte Klasse oder der letzte Kurs bleibt erhalten.");
+  await page.keyboard.press("Escape");
+
+  const outsideSeries = "Weitere Reihe", c = "Unterricht C";
+  await button("Neue Reihe in Mein Fach").click();
+  const seriesInput = page.getByRole("textbox", {name:"Name der Reihe"});
+  await seriesInput.fill(outsideSeries);
+  await seriesInput.press("Enter");
+  await button("Neuer Unterricht in " + outsideSeries).click();
+  await title.fill(c);
+  await Promise.all([confirmedCatalog(cat => cat.lessons.some(l => l.title === c)), title.press("Enter")]);
+  await current(c);
+  const cId = (await catalog()).lessons.find(l => l.title === c).id;
+  await row(a).click();
+  await current(a);
+  await page.route(boardUrl(aId), failSave);
+  await trash(seriesName, true, series);
+  await page.getByRole("alert").filter({hasText: "Die aktuelle Stunde konnte nicht gespeichert werden"}).waitFor();
+  await current(a);
+  assert.deepEqual((await catalog()).trash, []);
+  await page.unroute(boardUrl(aId), failSave);
+
+  await loseFallbackWhileSaving(seriesName, series, c, cId);
+  await restore(c);
+  await Promise.all([confirmedCatalog(cat => cat.trash.some(i => i.kind === "series" && i.label === seriesName)),
+    trash(seriesName, true, series)]);
+  await current(c);
+  await row(a).waitFor({state:"detached"});
+  await row(b).waitFor({state:"detached"});
+  const editedC = await draw(cId, 620);
+  await page.reload();
+  await current(c);
+  assert.deepEqual((await catalog()).trash.map(i => [i.kind, i.label]), [["series", seriesName]]);
+  assert.deepEqual(await strokes(cId), editedC);
+  await restore(seriesName);
+  await row(b).waitFor();
+  await row(a).click();
+  await current(a);
+  assert.deepEqual(await strokes(aId), retainedA);
+  assert.deepEqual(await strokes(bId), editedB);
+  assert.deepEqual((await catalog()).trash, []);
+  console.log(engine, "– Papierkorbschutz, Speicherfehler, Wechselziel, Reload und Wiederherstellung bestanden.");
+} finally {
+  releaseSave?.();
+  await browser?.close();
+  await server?.close();
+  await rm(directory, {recursive: true, force: true});
+}

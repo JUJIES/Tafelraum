@@ -97,7 +97,7 @@ export interface CanvasPort {
   executeAgentCommand(command: unknown, materials?: Map<string, AgentMaterial>, expiresAt?: number, onSaving?: () => void): Promise<AgentCanvasResult>;
   selectTool(tool: CanvasTool, context: CanvasToolContext): void;
   rotateSelection(direction: CanvasRotationDirection): void;
-  placeImages(assets: readonly CanvasImageAsset[], point?: CanvasViewportPoint): Promise<void>;
+  placeImages(assets: readonly CanvasImageAsset[], point?: CanvasViewportPoint, signal?: AbortSignal): Promise<void>;
   placeAudio(asset: CanvasAudioAsset, point?: CanvasViewportPoint): void;
   placeVideo(asset: CanvasVideoAsset, point?: CanvasViewportPoint): void;
   placeInteractiveHtml(asset: CanvasInteractiveHtmlAsset, point?: CanvasViewportPoint): void;
