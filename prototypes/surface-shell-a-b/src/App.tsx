@@ -82,6 +82,7 @@ import {
   copyArchiveItem,
   defaultLesson,
   findLesson,
+  findVisibleLesson,
   moveArchiveItemToTrash,
   archiveTrashDecision,
   type ArchiveMutableTarget,
@@ -515,7 +516,18 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
   );
 }
 
-type LessonSwitchOptions = { agentGuard?: () => void; fallbackStillVisible?: () => boolean };
+type LessonSwitchOptions = { agentGuard?: () => void; pendingTrash?: ArchiveTrashItem };
+
+type FilePlacement = { controller: AbortController; finished: Promise<boolean> };
+type LessonSwitchFiles = { placement: FilePlacement | null };
+
+async function waitForFilePlacement(placement: FilePlacement) {
+  const timeout = window.setTimeout(() => placement.controller.abort(new Error(
+    t("Der Dateiimport dauert zu lange. Bitte den Materialbestand prüfen und den Stundenwechsel erneut versuchen."),
+  )), 120_000);
+  try { return await placement.finished; }
+  finally { window.clearTimeout(timeout); }
+}
 
 export function App() {
   useUiLocale();
@@ -610,8 +622,9 @@ export function App() {
   const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
   const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
   const archiveSaveFailurePendingRef = useRef(false);
-  const deviceImport = useRef<{ controller: AbortController; finished: Promise<boolean> } | null>(null);
-  const switchingAfterDeviceImport = useRef(false);
+  const activeFilePlacement = useRef<FilePlacement | null>(null);
+  const [waitingForSourceScene, setWaitingForSourceScene] = useState(false);
+  const lessonSwitchFiles = useRef<LessonSwitchFiles | null>(null);
   const teacherSwitchRevision = useRef(0);
   const materialInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -1408,10 +1421,17 @@ export function App() {
     persistLessonCatalog(nextCatalog);
   };
 
+  // An in-flight switch can outlive a render or a refresh of the archive profile.
+  const currentClassDefinitions = useRef(archiveClassDefinitions);
+  currentClassDefinitions.current = archiveClassDefinitions;
+  const currentClasses = (pendingTrash?: ArchiveTrashItem) => {
+    const catalog = getCurrentCatalog();
+    return buildLessonClasses(pendingTrash ? moveArchiveItemToTrash(catalog, pendingTrash) : catalog,
+      currentClassDefinitions.current ?? undefined);
+  };
+
   const trashArchiveItem = async (target: ArchiveMutableTarget) => {
-    const currentClasses = () => buildLessonClasses(getCurrentCatalog(), archiveClassDefinitions ?? undefined);
-    const decide = () => archiveTrashDecision(currentClasses(), target, activeLesson.id);
-    const decision = decide();
+    const decision = archiveTrashDecision(currentClasses(), target, activeLesson.id);
     if (decision.unavailableReason) return;
     const deletedAt = new Date().toISOString();
     const trashItem: ArchiveTrashItem = target.kind === "class"
@@ -1447,10 +1467,7 @@ export function App() {
     if (!window.confirm(t("{0} „{1}“ in den Papierkorb verschieben?{2}", typeLabel, trashItem.label, consequence))) return;
 
     const fallback = decision.fallback;
-    if (fallback) {
-      const fallbackStillVisible = () => decide().remainingLessons.some(lesson => lesson.id === fallback.id);
-      if (!await openLesson(fallback, { fallbackStillVisible })) return;
-    }
+    if (fallback && !await openLesson(fallback, { pendingTrash: trashItem })) return;
     persistLessonCatalog(moveArchiveItemToTrash(getCurrentCatalog(), trashItem));
     if (target.kind === "class" && activeClassId === trashItem.classId) {
       const nextClassId = fallback?.classId ?? decision.remainingLessons[0]?.classId ?? currentClasses()[0].id;
@@ -1466,7 +1483,9 @@ export function App() {
     writeBrowserCache("tafelraum-active-class", item.classId);
   };
 
-  const switchLesson = async (lesson: TestLesson, { agentGuard: guard, fallbackStillVisible }: LessonSwitchOptions) => {
+  const switchLesson = async (
+    lesson: TestLesson, { agentGuard: guard, pendingTrash }: LessonSwitchOptions, filesDuringSwitch?: LessonSwitchFiles,
+  ) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
     if (!await liveCanvas.confirmSourceChange(storedLessonTitle(lesson))) return false;
@@ -1482,10 +1501,18 @@ export function App() {
     // A teacher switch is accepted after the presentation and HTML prompts, before saving.
     if (guard) guard();
     else teacherSwitchRevision.current += 1;
-    try { await flushNotes(); await canvasPort?.flushPersistence(); }
-    catch { setMaterialImportError("Die aktuelle Stunde konnte nicht gespeichert werden. Bitte erneut versuchen."); return false; }
-    guard?.();
-    if (fallbackStillVisible && !fallbackStillVisible()) return false;
+    try {
+      await flushNotes();
+      await canvasPort?.flushPersistence();
+      // The first snapshot can predate a file accepted while A was still on screen.
+      if (filesDuringSwitch?.placement) {
+        if (!await waitForFilePlacement(filesDuringSwitch.placement)) return false;
+        await canvasPort?.flushPersistence();
+      }
+    } catch { setMaterialImportError("Die aktuelle Stunde konnte nicht gespeichert werden. Bitte erneut versuchen."); return false; }
+    // The agent validates its fetched archive profile; teacher targets come from the current navigation.
+    if (guard) guard();
+    else if (!findVisibleLesson(lesson.id, currentClasses(pendingTrash))) return false;
     liveCanvas.host.prepareSource(lesson.id);
     setLiveApi(null);
     setCanvasPort(null);
@@ -1503,22 +1530,33 @@ export function App() {
   const currentSwitchLesson = useRef(switchLesson);
   currentSwitchLesson.current = switchLesson;
   const openLesson = async (lesson: TestLesson, options: LessonSwitchOptions = {}) => {
-    if (switchingAfterDeviceImport.current) return false;
-    const pending = deviceImport.current;
-    if (!pending) return switchLesson(lesson, options);
+    if (lessonSwitchFiles.current) return false;
+    const pending = activeFilePlacement.current;
+    // An agent waiting for an archive ACK must still yield to an accepted teacher switch.
+    if (options.agentGuard && !pending) return switchLesson(lesson, options);
     options.agentGuard?.();
     if (lesson.id === activeLesson.id) return true;
-    switchingAfterDeviceImport.current = true;
-    const timeout = window.setTimeout(() => pending.controller.abort(new Error(
-      t("Der Dateiimport dauert zu lange. Bitte den Materialbestand prüfen und den Stundenwechsel erneut versuchen."),
-    )), 120_000);
+    const files: LessonSwitchFiles = { placement: pending };
+    lessonSwitchFiles.current = files;
     try {
-      if (!await pending.finished) return false;
-      window.clearTimeout(timeout);
-      return await currentSwitchLesson.current(lesson, options);
+      if (pending && !await waitForFilePlacement(pending)) return false;
+      const source = teachingStateRef.current;
+      const scene = source.port?.initialScene;
+      if (!options.agentGuard && !scene?.ready) {
+        const notReady = "Die Tafel ist noch nicht bereit. Bitte erneut versuchen oder die Ansicht neu laden.";
+        if (!scene) { setMaterialImportError(notReady); return false; }
+        setMaterialImportError(current => current === notReady ? null : current);
+        setWaitingForSourceScene(true);
+        const ready = await scene.waitUntilReady(8_000);
+        setWaitingForSourceScene(false);
+        const current = teachingStateRef.current;
+        if (current.lessonId !== source.lessonId || current.port?.initialScene !== scene) return false;
+        if (!ready) { setMaterialImportError(notReady); return false; }
+        if (!findVisibleLesson(lesson.id, currentClasses(options.pendingTrash))) return false;
+      }
+      return await currentSwitchLesson.current(lesson, options, pending ? undefined : files);
     } finally {
-      window.clearTimeout(timeout);
-      switchingAfterDeviceImport.current = false;
+      lessonSwitchFiles.current = null;
     }
   };
 
@@ -1706,12 +1744,15 @@ export function App() {
     }
   };
 
-  const importDeviceFiles = (files: readonly File[]) => {
-    if (!files.length || deviceImport.current || switchingAfterDeviceImport.current) return;
+  const startFilePlacement = (files: readonly File[], point?: { clientX: number; clientY: number }) => {
+    const switching = lessonSwitchFiles.current;
+    if (!canvasPort || isImportingMaterial || !files.length || activeFilePlacement.current || switching?.placement) return;
     const controller = new AbortController();
-    const finished = importMaterialFiles(files, undefined, controller.signal);
-    deviceImport.current = { controller, finished };
-    void finished.finally(() => { deviceImport.current = null; });
+    const placement = { controller, finished: importMaterialFiles(files, point, controller.signal) };
+    activeFilePlacement.current = placement;
+    // Keep the accepted operation on the switch even if it finishes before the first board ACK.
+    if (switching) switching.placement = placement;
+    void placement.finished.finally(() => { activeFilePlacement.current = null; });
   };
 
   const importLessonMaterial = async (
@@ -1877,7 +1918,7 @@ export function App() {
       );
       return;
     }
-    void importMaterialFiles(Array.from(event.dataTransfer.files), point);
+    startFilePlacement(Array.from(event.dataTransfer.files), point);
   };
 
   const forwardCanvasPaste = (target: Element, sceneText: string) => {
@@ -1998,7 +2039,8 @@ export function App() {
     : findLesson(activeLesson.id, lessonClasses).metadata.scheduledFor;
   const combinedSaveFeedback = (catalogSaveFailed || privateNotesStatus === 'error') ? 'error'
     : privateNotesStatus === 'saving' && !['error', 'browser-only'].includes(archiveSaveFeedback ?? '') ? 'saving' : archiveSaveFeedback;
-  const ArchiveFeedbackIcon = combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
+  const showSceneLoading = waitingForSourceScene && (!combinedSaveFeedback || combinedSaveFeedback === "checking");
+  const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
   return (
     <main className="app-shell">
@@ -2036,16 +2078,16 @@ export function App() {
             <LiveClipTool live={liveCanvas} header/>
             <LiveCanvasControls live={liveCanvas}/>
           </div>
-          {combinedSaveFeedback && ArchiveFeedbackIcon && <div
+          {ArchiveFeedbackIcon && <div
               className="save-status"
-              data-state={combinedSaveFeedback}
+              data-state={showSceneLoading ? "checking" : combinedSaveFeedback}
               role={combinedSaveFeedback === "error" ? "alert" : "status"}
               aria-label={combinedSaveFeedback === "browser-only"
                 ? t("Änderungen konnten nicht in das Unterrichtsarchiv geschrieben werden.")
                 : undefined}
             >
               <ArchiveFeedbackIcon aria-hidden="true"/>
-              <span>{t(archiveSaveFeedbackCopy[combinedSaveFeedback])}</span>
+              <span>{showSceneLoading ? t("Tafel wird geladen …") : combinedSaveFeedback && t(archiveSaveFeedbackCopy[combinedSaveFeedback])}</span>
               {canvasRevisionConflict && <button className="action-button" type="button"
                 title={t("Aktuellen Entwurf sichern, Stunde neu laden und eine Fassung wählen")}
                 onClick={async () => {
@@ -2540,7 +2582,7 @@ export function App() {
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
-          importDeviceFiles(files);
+          startFilePlacement(files);
         }}
       />
 

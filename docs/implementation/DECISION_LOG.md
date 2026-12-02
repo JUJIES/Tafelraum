@@ -258,3 +258,7 @@ Die Lehreransicht behält ihr Werkzeug bis zum Schließen der Rückfrage. Die Ap
 ## 02.12.2026 · Ersatzstunde außerhalb der gelöschten Reihe
 
 Menü und Handler bestimmen das Wechselziel anhand des gesamten Teilbaums, der in den Papierkorb soll. Enthält er die geöffnete Stunde, muss das Wechselziel bis zum Speicherabschluss außerhalb des Teilbaums sichtbar bleiben. [Prüfstand](56_APP_STABILITY_AND_PERFORMANCE.md#geöffnete-stunde-im-archiv-kontextmenü-2-dezember-2026)
+
+## 02.12.2026 · Stundenwahl während des Tafelstarts
+
+Ein Klick auf eine andere sichtbare Stunde darf die laufende Wiederherstellung der Ausgangstafel abwarten. Die Lehreransicht bindet den Wunsch an diese Szene, begrenzt die Wartezeit und prüft das Ziel vor dem Speicherabschluss erneut. [Prüfstand 56](56_APP_STABILITY_AND_PERFORMANCE.md#app-audit-68--paket-3--stundenwahl-während-der-tafelwiederherstellung-2-dezember-2026)

@@ -598,6 +598,8 @@
   "Kopieren nicht möglich": "Unable to copy",
   "Link konnte nicht geöffnet werden.": "Could not open link.",
   "Textformatierung fehlgeschlagen.": "Text formatting failed.",
+  "Tafel wird geladen …": "Loading board…",
+  "Die Tafel ist noch nicht bereit. Bitte erneut versuchen oder die Ansicht neu laden.": "The board is not ready yet. Please try again or reload the view.",
   "Canvas ist noch nicht geladen.": "The canvas has not loaded yet.",
   "Clipsteuerung noch nicht bereit.": "Clip controls are not ready yet.",
   "Diese App ist nicht für Tafelraum freigegeben.": "This app is not approved for Tafelraum.",

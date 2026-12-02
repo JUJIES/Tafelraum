@@ -311,8 +311,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
   const resolveRecovery = useCallback<ResolveCanvasRecovery>(() => {
-    // StrictMode may start initial loading twice. Both loads must wait on the
-    // same decision, not leave the first promise stranded behind a second UI.
+    // All callers resolving this lesson’s recovery must share the same user decision.
     if (recoveryRequest.current?.lessonId === lessonId) return recoveryRequest.current.choice;
     const choice = new Promise<CanvasRecoveryChoice>(resolve => {
       setRecoveryResolver(() => (value: CanvasRecoveryChoice) => { setRecoveryResolver(null); resolve(value); });
@@ -558,12 +557,24 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     isHtmlReady, isHtmlRemembered, toggleInteractiveHtmlPersistence,
     interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,
   } = useInteractiveHtmlSession(api, lessonId, scheduleHtmlSnapshot, setCanvasActionError);
-  const initialData = useMemo(() => () => buildInitialData(theme, resolvedCanvasBackgroundColor, lessonId, lessonSeed, removals => { removedArchiveMaterials.current = removals; }, (loadedClips, loadedInteractiveHtmlStates) => {
-    clipsRef.current = loadedClips;
-    loadStoredStates(loadedInteractiveHtmlStates);
-    setClips(loadedClips);
-  }, resolveRecovery), [lessonId, loadStoredStates, resolveRecovery]);
-
+  const initialDataLoaded = useRef(false);
+  const initialData = useMemo(() => {
+    // StrictMode can request the same mounted scene twice. Hydrate its clips and HTML session once.
+    let initialLoad: ReturnType<typeof buildInitialData> | undefined;
+    return () => {
+      initialLoad ??= buildInitialData(theme, resolvedCanvasBackgroundColor, lessonId, lessonSeed,
+        removals => { removedArchiveMaterials.current = removals; },
+        (loadedClips, loadedInteractiveHtmlStates) => {
+          clipsRef.current = loadedClips;
+          loadStoredStates(loadedInteractiveHtmlStates);
+          setClips(loadedClips);
+        }, resolveRecovery).then(data => {
+          initialDataLoaded.current = true;
+          return data;
+        });
+      return initialLoad;
+    };
+  }, [lessonId, loadStoredStates, resolveRecovery]);
 
   useEffect(() => subscribeInteractiveHtmlPrintCapabilities(() => {
     setInteractiveHtmlPrintCapabilityRevision((revision) => revision + 1);
@@ -1874,8 +1885,29 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
 
   const toolCommands = useMemo(() => api ? createCanvasToolCommands(api, finishInkBeforeToolChange) : null, [api, finishInkBeforeToolChange]);
 
+  const initialScene = useMemo<CanvasPort["initialScene"] | null>(() => {
+    if (!api) return null;
+    const ready = () => initialDataLoaded.current && !api.getAppState().isLoading;
+    return {
+      get ready() { return ready(); },
+      waitUntilReady(timeoutMs) {
+        if (!api.getAppState().isLoading) return Promise.resolve(ready());
+        return new Promise(resolve => {
+          // Excalidraw emits onChange after it applies initialData and clears isLoading.
+          const finish = (loaded: boolean) => {
+            unsubscribe();
+            window.clearTimeout(timeout);
+            resolve(loaded);
+          };
+          const unsubscribe = api.onChange(() => finish(ready()));
+          const timeout = window.setTimeout(() => finish(false), timeoutMs);
+        });
+      },
+    };
+  }, [api]);
+
   const port = useMemo<CanvasPort | null>(() => {
-    if (!api || !toolCommands) return null;
+    if (!api || !toolCommands || !initialScene) return null;
 
     const flushPersistence = async () => {
       if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
@@ -2017,6 +2049,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         return true;
       },
       getUnsavedInteractiveHtmlChangeCount,
+      initialScene,
       flushPersistence,
       cacheRecoveryDraft: async () => {
         if (api.getAppState().isLoading || agent.inspect().busy) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
@@ -2037,7 +2070,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         }
       },
     };
-  }, [api, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands]);
+  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.

@@ -65,14 +65,17 @@ try {
     if (!await action.isVisible()) await page.locator(".archive-trash summary").click();
     await Promise.all([confirmedCatalog(c => !c.trash.some(i => i.label === name)), action.click()]);
   }
-  async function draw(id, y, expectedCount = 1) {
-    const saved = page.waitForResponse(r => r.url() === boardUrl(id) && r.request().method() === "PUT" &&
-      r.ok() && r.request().postDataJSON().elements.filter(e => e.type === "freedraw" && !e.isDeleted).length === expectedCount);
+  async function penStroke(y) {
     await button("Stift").click();
     await page.mouse.move(700, y);
     await page.mouse.down();
     await page.mouse.move(800, y + 40, {steps: 10});
     await page.mouse.up();
+  }
+  async function draw(id, y, expectedCount = 1) {
+    const saved = page.waitForResponse(r => r.url() === boardUrl(id) && r.request().method() === "PUT" &&
+      r.ok() && r.request().postDataJSON().elements.filter(e => e.type === "freedraw" && !e.isDeleted).length === expectedCount);
+    await penStroke(y);
     await saved;
     const result = await strokes(id);
     assert.equal(result.length, expectedCount);
@@ -211,6 +214,59 @@ try {
   assert.deepEqual(await strokes(aId), retainedA);
   assert.deepEqual(await strokes(bId), editedB);
   assert.deepEqual((await catalog()).trash, []);
+  // Ordinary row click: B is visible when chosen, then trashed after A commits but before its ACK.
+  const beforeSwitchA = await draw(aId, 555, retainedA.length + 1);
+  const bBoardRequests = [];
+  page.on("request", request => {
+    if (request.url() === boardUrl(bId)) bBoardRequests.push(request.method());
+  });
+  const committed = Promise.withResolvers();
+  const ack = Promise.withResolvers();
+  releaseSave = ack.resolve;
+  const delayAck = async route => {
+    if (route.request().method() !== "PUT") return route.continue();
+    const response = await route.fetch();
+    committed.resolve(response.status());
+    await ack.promise;
+    await route.fulfill({response});
+  };
+  await page.route(boardUrl(aId), delayAck);
+  await row(b).click();
+  const timeout = AbortSignal.timeout(12000);
+  assert.equal(await Promise.race([committed.promise, new Promise((_, reject) =>
+    timeout.addEventListener("abort", () => reject(new Error("Board-Commit von A fehlt")), {once: true}))]), 200);
+  const hidden = confirmedCatalog(cat => cat.trash.some(item => item.kind === "lesson" && item.id === bId));
+  await trash(b);
+  await (await hidden).finished();
+  await row(b).waitFor({state: "detached"});
+  const acknowledged = page.waitForResponse(r => r.url() === boardUrl(aId) && r.request().method() === "PUT" && r.ok());
+  releaseSave();
+  await (await acknowledged).finished();
+  await page.unroute(boardUrl(aId), delayAck);
+
+  // The committed new stroke identifies the actual active board on either side of the regression.
+  const previousIds = new Set([...beforeSwitchA, ...editedB].map(element => element.id));
+  const nextStroke = page.waitForResponse(r => [boardUrl(aId), boardUrl(bId)].includes(r.url())
+    && r.request().method() === "PUT" && r.ok() && r.request().postDataJSON().elements.some(
+      element => element.type === "freedraw" && !element.isDeleted && !previousIds.has(element.id)));
+  await penStroke(710);
+  assert.equal((await nextStroke).url(), boardUrl(aId), "Neuer Strich muss in der weiterhin sichtbaren Stunde A landen");
+  await current(a);
+  await page.reload();
+  await current(a);
+  await row(b).waitFor({state: "detached"});
+  assert.deepEqual((await catalog()).trash.map(item => item.id), [bId]);
+  const finalA = await strokes(aId);
+  assert.equal(finalA.length, beforeSwitchA.length + 1);
+  assert.deepEqual(finalA.filter(element => previousIds.has(element.id)), beforeSwitchA);
+  assert.deepEqual(await strokes(bId), editedB);
+  await draw(aId, 760, finalA.length + 1);
+  assert.deepEqual(bBoardRequests, [], "Die Lehreransicht darf Bs Board weder laden noch beschreiben");
+  await restore(b);
+  await row(b).click();
+  await current(b);
+  assert.deepEqual(await strokes(bId), editedB);
+  console.log(engine, "– Manueller Wechsel mit ausgeblendetem Ziel, Strich in A, Reload und sichtbares Ziel bestanden.");
   console.log(engine, "– Papierkorbschutz, Speicherfehler, Wechselziel, Reload und Wiederherstellung bestanden.");
 } finally {
   releaseSave?.();

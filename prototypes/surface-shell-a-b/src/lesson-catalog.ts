@@ -618,7 +618,7 @@ export function buildLessonClasses(
   return classes;
 }
 
-export function findLesson(lessonId: string, classes: LessonClass[] = lessonClasses) {
+export function findVisibleLesson(lessonId: string, classes: LessonClass[]) {
   for (const lessonClass of classes) {
     for (const subject of lessonClass.subjects) {
       for (const series of subject.series) {
@@ -627,5 +627,8 @@ export function findLesson(lessonId: string, classes: LessonClass[] = lessonClas
       }
     }
   }
-  return defaultLesson;
+}
+
+export function findLesson(lessonId: string, classes: LessonClass[] = lessonClasses) {
+  return findVisibleLesson(lessonId, classes) ?? defaultLesson;
 }

@@ -59,8 +59,26 @@ try {
   await counter(first).filter({hasText:/^0$/}).waitFor();
   console.log('Reset von 1 auf 0 bestanden.');
   const second=await place(1250);
+  assert.notEqual(first, second);
   await counter(second).waitFor();
   await page.evaluate(()=>window.clipFixture.port.flushPersistence());
+  const boardUrl = origin + '/api/archive/lessons/lesson-start/board';
+  let boardReads = 0;
+  let checkingInitialMount = true;
+  const releaseDuplicate = Promise.withResolvers();
+  await page.route(boardUrl, async route => {
+    if (route.request().method() === 'GET') {
+      boardReads++;
+      if (checkingInitialMount && boardReads > 1) {
+        // Deliver a duplicate snapshot only after the two mounted frames have reported.
+        const response = await route.fetch();
+        await releaseDuplicate.promise;
+        await route.fulfill({response});
+        return;
+      }
+    }
+    await route.continue();
+  });
   await page.goto(origin+'/?dev=1');
   await counter(first).filter({hasText:/^0$/}).waitFor();
   await page.getByRole('button',{name:'Auswahl',exact:true}).click();
@@ -71,12 +89,31 @@ try {
     await sheet(id).frameLocator('iframe').locator('html').click({position:{x:140,y:110}});
     await page.locator(`.interactive-html-canvas-frame.is-selected[data-canvas-element-id="${id}"]`).waitFor();
   };
-  await select(second);
-  const remember=page.locator('.interactive-persist-button');
+  const remember = page.locator('.interactive-persist-button');
+  try {
+    for (const id of [first, second]) {
+      await select(id);
+      await remember.and(page.locator(':enabled')).waitFor();
+    }
+  } finally {
+    checkingInitialMount = false;
+    releaseDuplicate.resolve();
+  }
+  if (boardReads > 1) {
+    // Reapplying the duplicate snapshot clears the engine selection. Select B again
+    // so the assertion tests B's readiness, independently of selection loss.
+    await sheet(second).and(page.locator('.is-selected')).waitFor({state:'detached'});
+    await select(second);
+  }
+  assert.equal(await remember.isEnabled(), true,
+    `Merken auf dem zweiten Blatt nach ${boardReads} Boardabruf(en): ${await remember.getAttribute('title')}`);
+  assert.equal(boardReads, 1, 'Eine gemountete Stundenfläche lädt ihre Anfangsdaten nur einmal');
   await remember.click();
   assert.equal(await remember.getAttribute('aria-pressed'),'false');
   await counter(first).click();
+  assert.equal(await counter(first).innerText(), '1', 'Erster Klick auf Blatt A');
   await counter(second).click();
+  assert.equal(await counter(second).innerText(), '1', 'Erster Klick auf Blatt B');
   await counter(second).click();
   const prompts=[];
   let allowSwitch=false;
@@ -164,12 +201,18 @@ try {
   await current.click();
   await counter(first).filter({hasText:/^1$/}).waitFor();
   await counter(second).filter({hasText:/^0$/}).waitFor();
+  assert.equal(boardReads, 2, 'Rückkehr zur Stunde liest das gespeicherte Board neu');
   await next.click();
   await sheet(first).waitFor({state:'detached'});
   assert.equal(prompts.length,2,'A clean revisit must not warn');
   console.log('Zwei Instanzen, Merken, Abbruch, bestätigter Stundenwechsel, Archiv und Wiederöffnen bestanden.');
   await current.click();
   await counter(first).filter({hasText:/^1$/}).waitFor();
+  assert.equal(boardReads, 3, 'Jede erneut geöffnete Tafel hat einen eigenen Ladevorgang');
+  await page.reload();
+  await counter(first).filter({hasText:/^1$/}).waitFor();
+  await counter(second).filter({hasText:/^0$/}).waitFor();
+  assert.equal(boardReads, 4, 'Reload liest das Board mit neuen Frame-Instanzen neu');
   await page.getByRole('button',{name:'Auswahl',exact:true}).click();
   await counter(first).click();
   await counter(first).filter({hasText:/^2$/}).waitFor();

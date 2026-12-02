@@ -18,7 +18,7 @@ assert.ok(["chromium", "webkit"].includes(engine));
 
 const fixture = await mkdtemp(path.join(tmpdir(), "tafelraum-device-import-"));
 const archive = path.join(fixture, "archive");
-let server, browser, gate;
+let server, browser, gate, boardGate;
 const uploads = [];
 try {
   await initializeEmptyArchive(archive);
@@ -41,22 +41,22 @@ try {
     server: {host: "127.0.0.1", port: 0, watch: null, hmr: false},
     plugins: [react(), localExcalidrawFonts(), {name: "device-import-fixture", configureServer(vite) {
       vite.middlewares.use((request, response, next) => {
-        if (request.method === "PUT" && request.url.includes("/materials/file?")) {
-          uploads.push(request.url);
-          const held = gate;
-          if (held) {
-            // Hold the real HTTP response. The archive has committed when it calls end().
-            const end = response.end.bind(response);
-            response.end = (...args) => {
-              held.ready.resolve(response.statusCode);
-              void held.release.promise.then(() => end(...args));
-              return response;
-            };
-            if (held.fail) {
-              response.writeHead(503, {"Content-Type": "application/json"});
-              response.end(JSON.stringify({error: "Testarchiv nicht erreichbar"}));
-              return;
-            }
+        const upload = request.method === "PUT" && request.url.includes("/materials/file?");
+        if (upload) uploads.push(request.url);
+        const board = request.method === "PUT" && request.url === "/api/archive/lessons/" + a.id + "/board";
+        const held = upload ? gate : board && boardGate;
+        if (held) {
+          // The real archive has committed when its middleware calls end().
+          const end = response.end.bind(response);
+          response.end = (...args) => {
+            held.ready.resolve(response.statusCode);
+            void held.release.promise.then(() => end(...args));
+            return response;
+          };
+          if (held.fail) {
+            response.writeHead(503, {"Content-Type": "application/json"});
+            response.end(JSON.stringify({error: "Testarchiv nicht erreichbar"}));
+            return;
           }
         }
         next();
@@ -78,29 +78,35 @@ try {
   await current("Import A").waitFor();
   await button("Material hinzufügen").click();
   await page.getByText("Noch kein Material", {exact: true}).waitFor();
-  const png = Buffer.from(await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 180; canvas.height = 100;
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#f51c95"; context.fillRect(0, 0, 180, 100);
-    return canvas.toDataURL().split(",")[1];
-  }), "base64");
-  async function pick(name) {
+  async function pictureBytes(color, width, height) {
+    return Buffer.from(await page.evaluate(({color, width, height}) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width; canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = color; context.fillRect(0, 0, width, height);
+      return canvas.toDataURL().split(",")[1];
+    }, {color, width, height}), "base64");
+  }
+  const png = await pictureBytes("#f51c95", 180, 100);
+  async function pick(name, buffer = png) {
     const chooser = page.waitForEvent("filechooser");
     await button("Vom Gerät").click();
-    await (await chooser).setFiles({name, mimeType: "image/png", buffer: png});
+    await (await chooser).setFiles({name, mimeType: "image/png", buffer});
+  }
+  function responseGate(fail = false) {
+    return {ready: Promise.withResolvers(), release: Promise.withResolvers(), fail};
   }
   function holdUpload(fail = false) {
-    gate = {ready: Promise.withResolvers(), release: Promise.withResolvers(), fail};
+    gate = responseGate(fail);
   }
-  async function heldStatus() {
+  async function heldStatus(held = gate) {
     const {promise, reject} = Promise.withResolvers();
-    const timeout = setTimeout(() => reject(new Error("Fixture did not receive the upload")), 15000);
-    try { return await Promise.race([gate.ready.promise, promise]); }
+    const timeout = setTimeout(() => reject(new Error("Testarchiv hat die erwartete Antwort nicht erreicht")), 15000);
+    try { return await Promise.race([held.ready.promise, promise]); }
     finally { clearTimeout(timeout); }
   }
   function releaseUpload() {
-    gate.release.resolve();
+    gate?.release.resolve();
     gate = undefined;
   }
   async function storedImages(lesson) {
@@ -114,16 +120,16 @@ try {
     assert.ok(response.ok);
     return (await response.json()).materials;
   }
-  async function expectPicture(visible = true) {
-    await page.waitForFunction(expected => expected === [...document.querySelectorAll(".excalidraw canvas")].some(canvas => {
+  async function expectPicture(visible = true, rgb = [245, 28, 149]) {
+    await page.waitForFunction(({visible, rgb}) => visible === [...document.querySelectorAll(".excalidraw canvas")].some(canvas => {
       if (!canvas.width || !canvas.height) return false;
       const {data} = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
       for (let y = 0; y < canvas.height; y += 8) for (let x = 0; x < canvas.width; x += 8) {
         const i = 4 * (y * canvas.width + x);
-        if (data[i] === 245 && data[i + 1] === 28 && data[i + 2] === 149) return true;
+        if (data[i] === rgb[0] && data[i + 1] === rgb[1] && data[i + 2] === rgb[2]) return true;
       }
       return false;
-    }), visible);
+    }), {visible, rgb});
   }
 
   const visitsToC = [];
@@ -157,6 +163,98 @@ try {
   await expectPicture();
   assert.equal((await materials(a.id)).length, 1);
 
+  const control = (await storedImages(a.id))[0];
+  const cases = process.argv[3] ? [process.argv[3]] : ["drop", "device-after-switch", "device-before-board-ack"];
+  const expectedFiles = new Map([[control.customData.sourceFileName, control.fileId]]);
+  for (const order of cases) {
+    assert.ok(["drop", "device-after-switch", "device-before-board-ack"].includes(order));
+    const drop = order === "drop";
+    const earlyPlacement = order === "device-before-board-ack";
+    const name = order + ".png";
+    const rgb = drop ? [23, 140, 70] : earlyPlacement ? [211, 73, 34] : [37, 104, 221];
+    const bytes = await pictureBytes("rgb(" + rgb.join(",") + ")", 72, 54);
+    const boardA = resource(a.id, "board");
+    let savedBeforeOpeningB = false;
+    const recordSave = response => {
+      if (response.url() === boardA && response.request().method() === "PUT" && response.ok()
+        && response.request().postDataJSON().elements.some(image => !image.isDeleted && image.customData?.sourceFileName === name)) {
+        savedBeforeOpeningB = true;
+      }
+    };
+    page.on("response", recordSave);
+    const boardReads = [];
+    const recordOpen = request => {
+      if (request.url() === resource("lesson-B", "board") && request.method() === "GET") boardReads.push(savedBeforeOpeningB);
+    };
+    page.on("request", recordOpen);
+    holdUpload();
+    try {
+      if (drop) {
+        await page.locator(".canvas-engine").evaluate((canvas, {name, bytes}) => {
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([Uint8Array.from(bytes)], name, {type: "image/png"}));
+          const box = canvas.getBoundingClientRect();
+          canvas.dispatchEvent(new DragEvent("drop", {bubbles: true, cancelable: true, dataTransfer: transfer,
+            clientX: box.left + box.width / 2 - 200, clientY: box.top + box.height / 2}));
+        }, {name, bytes: [...bytes]});
+      } else {
+        boardGate = responseGate();
+        await button("Import B").click();
+        assert.equal(await heldStatus(boardGate), 200);
+        await current("Import A").waitFor();
+        await pick(name, bytes);
+      }
+      assert.equal(await heldStatus(), 201);
+      assert.equal((await materials(a.id)).filter(item => item.name === name).length, 1);
+      if (drop) {
+        await button("Import B").click();
+      } else {
+        await button("Import C").click();
+        if (earlyPlacement) {
+          releaseUpload();
+          await expectPicture(true, rgb);
+          await button("Material hinzufügen").waitFor();
+        }
+        const delivered = page.waitForResponse(r => r.url() === boardA && r.request().method() === "PUT" && r.ok());
+        boardGate.release.resolve();
+        boardGate = undefined;
+        await (await delivered).finished();
+      }
+    } finally {
+      boardGate?.release.resolve();
+      boardGate = undefined;
+      releaseUpload();
+    }
+    await current("Import B").waitFor();
+    const saved = await storedImages(a.id);
+    assert.deepEqual(saved.map(image => image.customData.sourceFileName).sort(), [...expectedFiles.keys(), name].sort(),
+      order + ": Bestätigtes Board von A muss jedes angenommene Bild einmal enthalten");
+    await page.getByText("Noch kein Material", {exact: true}).waitFor();
+    await expectPicture(false, rgb);
+    assert.ok(boardReads.length && boardReads.every(Boolean), "Das Bild in A muss vor dem ersten Boardabruf für B bestätigt sein");
+    page.off("request", recordOpen);
+    page.off("response", recordSave);
+    assert.deepEqual(visitsToC, []);
+    const added = saved.find(image => image.customData.sourceFileName === name);
+    assert.ok(added.fileId && ![...expectedFiles.values()].includes(added.fileId));
+    expectedFiles.set(name, added.fileId);
+    assert.equal(await page.locator('.lesson-material-item[data-focused="true"], .material-import-error').count(), 0);
+    assert.equal(await button("Wird importiert").count(), 0);
+    assert.deepEqual(await materials("lesson-B"), []);
+    assert.deepEqual(await storedImages("lesson-B"), []);
+    await button("Import A").click();
+    await current("Import A").waitFor();
+    await expectPicture(true, rgb);
+    await page.reload();
+    await current("Import A").waitFor();
+    await expectPicture(true, rgb);
+    await expectPicture();
+    assert.deepEqual(new Map((await storedImages(a.id)).map(image => [image.customData.sourceFileName, image.fileId])), expectedFiles);
+    if (!await button("Vom Gerät").isVisible()) await button("Material hinzufügen").click();
+    await materialRow.filter({hasText: name}).locator(".lesson-material-used").waitFor();
+    console.log(engine, order, "– Archivdatei, einmalige Platzierung in A, Bild-IDs und sichtbare Pixel nach Reload bestätigt.");
+  }
+
   holdUpload(true);
   await pick("Fehler.png");
   assert.equal(await heldStatus(), 503);
@@ -174,8 +272,8 @@ try {
   await button("Import A").click();
   await current("Import A").waitFor();
   assert.equal((await storedImages("lesson-B")).length, 1);
-  assert.equal((await storedImages(a.id)).length, 1);
-  assert.equal(uploads.length, 3);
+  assert.equal((await storedImages(a.id)).length, expectedFiles.size);
+  assert.equal(uploads.length, 3 + cases.length);
   // The timeout is for the requested switch. A slow import without a switch has no such deadline.
   await page.clock.install();
   holdUpload();
@@ -193,11 +291,12 @@ try {
   await expectPicture();
   await button("Import A").click();
   await current("Import A").waitFor();
-  assert.equal((await storedImages(a.id)).length, 1, "late completion must not place an aborted image");
+  assert.equal((await storedImages(a.id)).length, expectedFiles.size, "late completion must not place an aborted image");
   assert.equal((await storedImages("lesson-B")).length, 1);
   console.log(engine, "– Geräteimport, ausstehender Stundenwechsel, zweiter Klick und Fehlerfreigabe bestanden.");
 } finally {
   gate?.release.resolve();
+  boardGate?.release.resolve();
   await browser?.close();
   await server?.close();
   await rm(fixture, {recursive: true, force: true});

@@ -115,6 +115,8 @@ export interface CanvasPort {
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   getUnsavedInteractiveHtmlChangeCount(): number;
+  /** Stable for the mounted engine even as other port commands are refreshed. */
+  initialScene: { readonly ready: boolean; waitUntilReady(timeoutMs: number): Promise<boolean> };
   flushPersistence(): Promise<void>;
   cacheRecoveryDraft(): Promise<void>;
 }
