@@ -72,6 +72,11 @@ export type LocalLessonSubject = {
   label: string;
 };
 
+export type ArchiveMutableTarget = { kind: "class"; lessonClass: LessonClass }
+  | { kind: "subject"; lessonClass: LessonClass; subject: LessonSubject }
+  | { kind: "series"; lessonClass: LessonClass; subject: LessonSubject; series: LessonSeries }
+  | { kind: "lesson"; lesson: TestLesson };
+
 export type ArchiveTrashItem =
   | { kind: "class"; id: string; label: string; classId: string; deletedAt: string }
   | { kind: "subject"; id: string; label: string; classId: string; deletedAt: string }
@@ -454,14 +459,35 @@ export function withCatalogOrder(catalog: LocalLessonCatalog, level: CatalogOrde
   return { ...catalog, lessonOrderBySeriesId: { ...catalog.lessonOrderBySeriesId, [parentId]: normalizedIds } };
 }
 
-// The current shell requires a class and an active lesson; avoid a new empty-app mode.
-export function classTrashUnavailableReason(classes: LessonClass[], classId: string, activeLessonId: string): string | undefined {
-  if (classes.length <= 1) return "Die letzte Klasse oder der letzte Kurs bleibt erhalten.";
-  const hasActiveLesson = (entry: LessonClass) => entry.subjects.some(subject => subject.series.some(series => series.lessons.some(lesson => lesson.id === activeLessonId)));
-  const target = classes.find(entry => entry.id === classId);
-  const hasOtherLesson = classes.some(entry => entry.id !== classId && entry.subjects.some(subject => subject.series.some(series => series.lessons.length > 0)));
-  if (target && hasActiveLesson(target) && !hasOtherLesson) return "Lege zuerst einen Unterricht in einer anderen Klasse oder einem anderen Kurs an.";
-  return undefined;
+const missingFallbackReason = {
+  class: "Lege zuerst einen Unterricht in einer anderen Klasse oder einem anderen Kurs an.",
+  subject: "Lege zuerst einen Unterricht in einem anderen Fach an.",
+  series: "Lege zuerst einen Unterricht in einer anderen Reihe an.",
+  lesson: "Lege zuerst einen weiteren Unterricht an.",
+};
+
+export function archiveTrashDecision(classes: LessonClass[], target: ArchiveMutableTarget, activeLessonId: string) {
+  const lessons = classes.flatMap(group => group.subjects.flatMap(subject => subject.series.flatMap(series => series.lessons)));
+  const remainingLessons = lessons.filter(lesson => {
+    switch (target.kind) {
+      case "class": return lesson.classId !== target.lessonClass.id;
+      case "subject": return lesson.subjectId !== target.subject.id;
+      case "series": return lesson.seriesId !== target.series.id;
+      case "lesson": return lesson.id !== target.lesson.id;
+    }
+  });
+  const active = lessons.find(lesson => lesson.id === activeLessonId);
+  const needsSwitch = !remainingLessons.some(lesson => lesson.id === activeLessonId);
+  const fallback = needsSwitch
+    ? remainingLessons.find(lesson => lesson.seriesId === active?.seriesId) ?? remainingLessons[0]
+    : undefined;
+  let unavailableReason: string | undefined;
+  if (target.kind === "class" && classes.length <= 1) {
+    unavailableReason = "Die letzte Klasse oder der letzte Kurs bleibt erhalten.";
+  } else if (active && needsSwitch && !fallback) {
+    unavailableReason = missingFallbackReason[target.kind];
+  }
+  return { unavailableReason, fallback, remainingLessons };
 }
 
 export function moveArchiveItemToTrash(catalog: LocalLessonCatalog, item: ArchiveTrashItem): LocalLessonCatalog {
@@ -592,7 +618,7 @@ export function buildLessonClasses(
   return classes;
 }
 
-export function findLesson(lessonId: string, classes: LessonClass[] = lessonClasses) {
+export function findVisibleLesson(lessonId: string, classes: LessonClass[]) {
   for (const lessonClass of classes) {
     for (const subject of lessonClass.subjects) {
       for (const series of subject.series) {
@@ -601,5 +627,8 @@ export function findLesson(lessonId: string, classes: LessonClass[] = lessonClas
       }
     }
   }
-  return defaultLesson;
+}
+
+export function findLesson(lessonId: string, classes: LessonClass[] = lessonClasses) {
+  return findVisibleLesson(lessonId, classes) ?? defaultLesson;
 }

@@ -170,8 +170,11 @@ Die bestehenden Surface-Lab-Texte bleiben unverändert. Klassen-, Fach-, Reihen-
 - Canvas und lokale Materialien einer kopierten Stunde öffnen nach Reload unter der neuen Lesson-ID.
 - Bei einem Fehler wird der Katalog nicht teilweise sichtbar erweitert; der Modus bleibt mit knapper Fehlermeldung aktiv.
 - Die Titelzeile verändert beim Anlegen oder Umbenennen weder Breite noch Kartenhierarchie und zeigt keinen zusätzlichen Formularrahmen.
+- Enthält eine Reihe oder ein Fach die geöffnete Stunde, benötigt das Löschen eine sichtbare Ersatzstunde außerhalb dieses Teilbaums. Fehlt sie, nennt der Titel der deaktivierten Aktion den benötigten Ort. Die Papierkorbmarkierung folgt erst nach erfolgreichem Wechsel.
+- Für die geöffnete Unterrichtsstunde ist `Löschen` nur mit einer anderen sichtbaren Stunde möglich. Andernfalls bleibt die Menüaktion deaktiviert und trägt den Titel `Lege zuerst einen weiteren Unterricht an.` Mit Ersatzstunde muss der reguläre Wechsel gelingen, bevor die geöffnete Stunde in den Papierkorb kommt.
 - Nach bestätigtem Löschen verschwindet das Fach, die Reihe oder der Unterricht aus dem Baum und erscheint im Papierkorb; beim Löschen eines Ordners verschwindet der vollständige sichtbare Teilbaum, ohne seine Kinddaten zusätzlich zu verändern.
 - Wiederherstellen entfernt nur die Papierkorbmarkierung und bringt dadurch das Objekt mitsamt seinem erhaltenen Teilbaum, Canvas und Material zurück; der Zustand überlebt einen Reload.
+- Wird nach dem Reload eine sichtbare Stunde gewählt, während die bisherige Tafel noch lädt, bleibt dieser Klick vorgemerkt. Der bestehende Status zeigt `Tafel wird geladen …`. Bleibt die Tafel unbereit, endet der Wechsel in der bisherigen Stunde mit einem Hinweis auf erneuten Versuch oder Neuladen.
 - In geschlossenem Zustand erhält die Arbeitsfläche wieder die volle Breite.
 - Der Test beobachtet insbesondere, ob Klasse, Fach, Reihe und Stunde als zu viele Ebenen erlebt werden.
 - Breite, Animation und Touchzielwirkung bleiben bis zum Hardwaretest vorläufig.

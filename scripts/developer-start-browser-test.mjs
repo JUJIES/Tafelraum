@@ -8,6 +8,7 @@ import {access, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
+import {checkRestoredLessonSwitch} from './restored-lesson-switch.browser.mjs';
 import {snapshotBuildSource} from './snapshot-build-source.mjs';
 
 const run = promisify(execFile);
@@ -16,7 +17,7 @@ const output = path.join(repository, 'output/developer-onboarding');
 const source = path.join(output, `source-${process.pid}`);
 const app = path.join(source, 'prototypes/surface-shell-a-b');
 const require = createRequire(path.join(repository, 'prototypes/surface-shell-a-b/package.json'));
-const {chromium} = process.argv[2]
+const {chromium, webkit} = process.argv[2]
   ? await import(pathToFileURL(path.resolve(process.argv[2])).href)
   : require('playwright');
 const {createServer, preview} = await import(pathToFileURL(require.resolve('vite')).href);
@@ -25,7 +26,7 @@ const environment = {...process.env};
 // This test must never inherit an archive or private provisioning from the shell.
 for (const key of Object.keys(process.env)) if (key.startsWith('TAFELRAUM_')) delete process.env[key];
 const checks = [], errors = [];
-let browser, server;
+let browser, webkitBrowser, server;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 try {
   await mkdir(output, {recursive:true});
@@ -59,6 +60,7 @@ try {
   assert.equal(image.readUInt32BE(20),1024);
   process.chdir(app); // loadEnv in the actual vite.config.ts uses the app cwd.
   browser = await chromium.launch({headless:true,...(process.argv[3]?{executablePath:process.argv[3]}:{})});
+  webkitBrowser = await webkit.launch({headless:true});
   for (const mode of ['dev','preview']) {
     // The browser-only converter fixture must be optimized before navigation;
     // discovering it later intentionally makes Vite reload the current page.
@@ -173,7 +175,22 @@ try {
     await page.getByText('Papierkorb',{exact:true}).click();
     await page.getByRole('button',{name:`${groupName} wiederherstellen`,exact:true}).click();
     await lessonRow(groupLesson).waitFor();
-    await waitForClassTrash(false);
+    const restored = await waitForClassTrash(false);
+    const target = restored.catalog.lessons.find(lesson => lesson.title === groupLesson);
+    const storageState = await context.storageState();
+    for (const engine of [browser, webkitBrowser]) {
+      const outcomes = mode === 'dev' ? ['ready','timeout','read-error','target-trashed'] : ['ready'];
+      for (const outcome of outcomes) {
+        const label = `${mode}/${engine.browserType().name()} restored lesson with outgoing board GET held (${outcome})`;
+        try {
+          await checkRestoredLessonSwitch(engine, storageState, origin, target, outcome);
+          checks.push(label);
+        } catch (error) {
+          errors.push(`${label}: ${error.message}`);
+          console.error(errors.at(-1));
+        }
+      }
+    }
     await page.reload();
     await lessonRow(groupLesson).waitFor();
     await lessonRow(groupLesson).click();
@@ -262,6 +279,7 @@ try {
   await writeFile(path.join(output,'report.json'),JSON.stringify({checks,errors,demoSha256:hash(image)},null,2)+'\n');
   console.log(checks.join('\n'));
 } finally {
+  await webkitBrowser?.close();
   await browser?.close();
   if (server) {
     if (server.close) await server.close();

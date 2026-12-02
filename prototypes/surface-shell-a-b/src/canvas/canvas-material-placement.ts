@@ -51,12 +51,13 @@ export function canvasMaterialPlacement({
   }
 
   return {
-    async placeImages(assets, point) {
+    async placeImages(assets, point, signal) {
       if (!assets.length) return;
       clearFocus();
       const anchor = placementAnchor(point);
       const files = canvasImageFiles(assets);
       await saveCanvasFiles(lessonId, files);
+      signal?.throwIfAborted();
       api.addFiles(files);
       const images = createImageElements(assets, anchor.x - displaySize(assets[0]).width / 2, anchor.y, true);
       api.updateScene({

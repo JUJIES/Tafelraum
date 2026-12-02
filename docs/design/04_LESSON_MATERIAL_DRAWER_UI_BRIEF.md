@@ -11,6 +11,8 @@ spät abgeschlossene Entfernung mit anschließendem Nachladen darf die neue List
 nicht ersetzen. Nachladen innerhalb derselben Stunde behält den bestehenden Flow.
 Keine neue Bedienfläche, Änderung von Materialpfaden oder Canvas-Provenienz.
 
+Für eine über `Vom Gerät` oder per Datei-Drop angenommene Datei bleibt die geöffnete Stunde das Platzierungsziel. Der erste angeforderte Stundenwechsel wartet auf die Platzierung und das Speichern dieser Fläche. Das gilt auch, wenn die Datei angenommen wird, während die bisherige Stunde bereits gespeichert wird. Scheitert der Import, bleibt die bisherige Stunde mit der Fehlermeldung offen. Ein erneuter Klick kann den Wechsel ausführen.
+
 **D-272:** `.docx` darf über den bestehenden Geräte-/Dropimport eingehen. Während der lokalen Konvertierung `Word wird umgewandelt …`; danach ein gewöhnliches PDF-Material, keine zusätzliche Wordzeile oder Editoroberfläche. Quelle bleibt neben PDF in der Stundenbasis. Siehe UI-Brief 26.
 
 ## Kontext

@@ -4,7 +4,7 @@ import { remoteTimerWidgets } from "./remote-timer";
 import { dispatchWheelToCanvas } from "../canvas/projected-media-gestures";
 import { TimerWidgetLayer, type TimerGeometry } from "../widgets/TimerWidgetLayer";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CaptureUpdateAction, Excalidraw, newElementWith, restoreElements } from "@excalidraw/excalidraw";
 import { LocateFixed } from "lucide-react";
 import type { BinaryFileData, DataURL, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -23,10 +23,15 @@ import type { RoomMedia } from './room-media';
 import { incrementalLinearElementIndex } from "./viewer-elements";
 import { createViewerRenderScheduler } from './viewer-render-scheduler';
 
+function viewerPadding(state: Pick<Viewport, "width" | "height">, preview: boolean, roomClip: boolean) {
+  if (roomClip) return 0;
+  return preview ? 24 * state.width / (state.width > state.height ? 1093 : 820) : 24;
+}
+
 function fit(api: ExcalidrawImperativeAPI, viewport: Viewport, preview = false) {
   const state = api.getAppState();
   if (!state.width || !state.height) return;
-  const padding = preview ? 24*state.width/(state.width>state.height?1093:820) : 24;
+  const padding = viewerPadding(state, preview, false);
   const zoom = Math.max(0.1, Math.min(30, (state.width - padding) / viewport.width, (state.height - padding) / viewport.height));
   const scrollX = -viewport.x + (state.width / zoom - viewport.width) / 2;
   const scrollY = -viewport.y + (state.height / zoom - viewport.height) / 2;
@@ -129,10 +134,10 @@ export default function CanvasViewer({ scene, renderVersion=0, participation, co
     const start=api.getAppState(), started=performance.now();
     const duration=animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 320 : 0;
     const tick=(now:number)=>{const t=duration?Math.min(1,(now-started)/duration):1;
-      api.updateScene({appState:recallCamera(start,bounds,t,previewAssets ? 24*start.width/(start.width>start.height?1093:820) : 24) as Pick<typeof start,"scrollX"|"scrollY"|"zoom">,captureUpdate:CaptureUpdateAction.NEVER});
+      api.updateScene({appState:recallCamera(start,bounds,t,viewerPadding(start, Boolean(previewAssets), room && Boolean(clipRef.current))) as Pick<typeof start,"scrollX"|"scrollY"|"zoom">,captureUpdate:CaptureUpdateAction.NEVER});
       recallFrame.current=t<1?requestAnimationFrame(tick):0;};
     tick(started);
-  },[api,cancelRecall,Boolean(previewAssets)]);
+  },[api,cancelRecall,Boolean(previewAssets),room]);
   useEffect(()=>cancelRecall,[cancelRecall]);
   sceneRef.current = scene;
 
@@ -245,7 +250,7 @@ export default function CanvasViewer({ scene, renderVersion=0, participation, co
       if (firstCommit) {
         const state = api.getAppState();
         const target = currentClip ?? sceneRef.current.viewport;
-        const padding = previewAssets ? 24*state.width/(state.width>state.height?1093:820) : 24;
+        const padding = viewerPadding(state, Boolean(previewAssets), room && Boolean(currentClip));
         api.updateScene({ appState: boundedCamera(state, target, true, padding) as Pick<typeof state, "scrollX" | "scrollY" | "zoom">,
           captureUpdate: CaptureUpdateAction.NEVER });
       }
@@ -329,7 +334,7 @@ export default function CanvasViewer({ scene, renderVersion=0, participation, co
     return () => observer.disconnect();
   }, [api, roomCameraIndependent]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const next = presentation?.mode === "clip" ? presentation.clip : null;
     if (JSON.stringify(next) === JSON.stringify(clipRef.current)) return;
     cancelRecall();
@@ -338,63 +343,75 @@ export default function CanvasViewer({ scene, renderVersion=0, participation, co
     if (!api) return;
     if (next) {
       const state = api.getAppState();
-      const padding = previewAssets ? 24*state.width/(state.width>state.height?1093:820) : 24;
+      const padding = viewerPadding(state, Boolean(previewAssets), room);
       api.updateScene({ appState: boundedCamera(state, next, true, padding) as Pick<typeof state, "scrollX" | "scrollY" | "zoom">,
         captureUpdate: CaptureUpdateAction.NEVER });
     }
   }, [api, presentation?.mode, presentation?.clip?.id, presentation?.clip?.x, presentation?.clip?.y,
-    presentation?.clip?.width, presentation?.clip?.height, cancelRecall, Boolean(previewAssets)]);
+    presentation?.clip?.width, presentation?.clip?.height, cancelRecall, Boolean(previewAssets), room]);
 
   useEffect(() => {
     if (!api || roomCameraIndependent) return;
     const target=clipRef.current ?? sceneRef.current.viewport;
     recall(target,rendered.current.revision > 0 && !previewAssets);
   }, [api, presentation?.reset, recall, previewAssets, roomCameraIndependent]);
-  useEffect(() => {
-    if (!api || !clip) return;
+  useLayoutEffect(() => {
+    const stage = root.current;
+    if (!api || !clip || !stage) {
+      setClipInset(undefined);
+      return;
+    }
+    const fixedCamera = Boolean(previewAssets) && !roomCameraIndependent;
+    let previousWidth = stage.clientWidth, previousHeight = stage.clientHeight;
     let updating = false;
-    // Room also receives local asset URLs via previewAssets. Only a fixed
-    // view should refit on every move; Room's local camera must only clamp.
-    const refit = Boolean(previewAssets) && !roomCameraIndependent;
     const constrain = () => {
       if (updating) return;
-      const state = api.getAppState(), next = boundedCamera(state, clip, refit, previewAssets ? 24*state.width/(state.width>state.height?1093:820) : 24);
-      if (Math.abs(next.scrollX-state.scrollX) < .001 && Math.abs(next.scrollY-state.scrollY) < .001 && Math.abs(next.zoom.value-state.zoom.value) < .00001) return;
-      updating = true;
-      try { api.updateScene({appState: next as Pick<typeof state, "scrollX" | "scrollY" | "zoom">, captureUpdate: CaptureUpdateAction.NEVER}); } finally { updating = false; }
-    };
-    const unsubscribe = api.onScrollChange(constrain);
-    const resize = new ResizeObserver(() => {cancelRecall();requestAnimationFrame(constrain);});
-    if (root.current) resize.observe(root.current);
-    constrain(); return () => { unsubscribe(); resize.disconnect(); };
-  }, [api, clip, Boolean(previewAssets), roomCameraIndependent]);
-
-  useEffect(() => {
-    if (!api || !clip) {setClipInset(undefined);return;}
-    const update = () => {
-      const state=api.getAppState(),zoom=state.zoom.value;
-      const left=Math.max(0,(clip.x+state.scrollX)*zoom),top=Math.max(0,(clip.y+state.scrollY)*zoom);
-      const right=Math.max(0,state.width-(clip.x+clip.width+state.scrollX)*zoom);
-      const bottom=Math.max(0,state.height-(clip.y+clip.height+state.scrollY)*zoom);
+      const width = stage.clientWidth, height = stage.clientHeight;
+      if (!width || !height) return;
+      // The engine can still report the old dimensions during a DOM resize.
+      // Fit and mask the same physical stage, including the space left by a docked video.
+      const state = api.getAppState();
+      const resized = width !== previousWidth || height !== previousHeight;
+      previousWidth = width;
+      previousHeight = height;
+      const camera = { width, height, zoom: state.zoom, scrollX: state.scrollX, scrollY: state.scrollY };
+      const padding = viewerPadding(camera, Boolean(previewAssets), room);
+      const next = boundedCamera(camera, clip, fixedCamera || (room && resized), padding);
+      if (Math.abs(next.scrollX-state.scrollX) >= .001 || Math.abs(next.scrollY-state.scrollY) >= .001 ||
+        Math.abs(next.zoom.value-state.zoom.value) >= .00001) {
+        updating = true;
+        try {
+          api.updateScene({appState: next as Pick<typeof state, "scrollX" | "scrollY" | "zoom">,
+            captureUpdate: CaptureUpdateAction.NEVER});
+        } finally { updating = false; }
+      }
+      const zoom = next.zoom.value;
+      const left = Math.max(0, (clip.x + next.scrollX) * zoom);
+      const top = Math.max(0, (clip.y + next.scrollY) * zoom);
+      const right = Math.max(0, width - (clip.x + clip.width + next.scrollX) * zoom);
+      const bottom = Math.max(0, height - (clip.y + clip.height + next.scrollY) * zoom);
       setClipInset(`inset(${top}px ${right}px ${bottom}px ${left}px)`);
     };
-    const stop=api.onScrollChange(update);
-    const observer=new ResizeObserver(update);if(root.current)observer.observe(root.current);
-    update();return()=>{stop();observer.disconnect();};
-  },[api,clip]);
+    const stop = api.onScrollChange(constrain);
+    const resize = new ResizeObserver(() => { cancelRecall(); constrain(); });
+    resize.observe(stage);
+    constrain();
+    return () => { stop(); resize.disconnect(); };
+  }, [api, clip, Boolean(previewAssets), roomCameraIndependent, room, cancelRecall]);
 
   // Unrelated ink/camera projections must not re-anchor an old time sample.
   const remoteTimerKey = JSON.stringify([scene.generation, scene.serverTime, scene.elements.filter(e=>e.timer)]);
   const remoteTimers = useMemo(() => remoteTimerWidgets(scene), [remoteTimerKey]);
   const dark = /^#[0-4][0-9a-f][0-4][0-9a-f][0-4][0-9a-f]$/i.test(scene.background);
   const live = connected && hostConnected && publicationReady && ready && !error;
-  return <main className={`live-view ${dark ? "is-dark" : ""}${dockedVideo?' has-docked-video':''}`} style={{ background: scene.background } as CSSProperties}>
-    <div className={`live-view-canvas ${clip ? "is-clip" : ""} ${ready ? "is-ready" : "is-preparing"}`} ref={root} style={dockedVideo?undefined:{clipPath:clipInset}}
+  const contentClip = room && clip && !clipInset ? "inset(50%)" : clipInset;
+  return <main className={`live-view ${dark ? "is-dark" : ""}${dockedVideo?' has-docked-video':''}`} style={{ background: room && clip ? "#000" : scene.background } as CSSProperties}>
+    <div className={`live-view-canvas ${clip ? "is-clip" : ""} ${ready ? "is-ready" : "is-preparing"}`} ref={root} style={dockedVideo?undefined:{clipPath:contentClip}}
       onWheelCapture={() => cancelRecall()}
       onPointerDownCapture={() => cancelRecall()}
       onContextMenu={(event) => event.preventDefault()}
       onDropCapture={(event) => { event.preventDefault(); event.stopPropagation(); }}>
-      <div className="live-view-content" style={dockedVideo?{clipPath:clipInset}:undefined}>
+      <div className="live-view-content" style={dockedVideo?{clipPath:contentClip}:undefined}>
       <Excalidraw autoFocus={!previewAssets} excalidrawAPI={setApi} initialData={viewerInitial} viewModeEnabled zenModeEnabled
         langCode={uiLanguageTag()} theme="light" handleKeyboardGlobally={false}
         onLinkOpen={(_element, event) => event.preventDefault()}
