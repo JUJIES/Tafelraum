@@ -221,3 +221,16 @@ Zustände und Prüfumfang stehen im [Speichervertrag](56_APP_STABILITY_AND_PERFO
 
 Reguläres externes Beenden unter macOS verwendet ebenfalls den bestätigten Speicherabschluss.
 Der AppKit-Adapter übernimmt ausschließlich die Beendenanfrage des Laufzeitdelegaten.
+
+## 01.12.2026 · Öffentliche Quellbaseline nach der Canvas-Konsolidierung
+
+Ausgangspunkt ist Public-Main `d73bdb962a46` (0.1.98). Für Canvas wurden die manifestierten Public-Exportdateien mit der eingefrorenen Public-Quelle und dem eigenständigen Entwicklungscheckout verglichen. 61 Canvas-Dateien erhielten Änderungen. Die beiden Druckhelfer und die Sperre gegen vorzeitige Room-Vollframes waren bereits in der öffentlichen Basis enthalten. Der dauerhafte Room-Test deckt die Wiederaufnahme bei Abschluss und Abbruch ab. [Canvas-Verantwortlichkeiten und Prüfstand](56_APP_STABILITY_AND_PERFORMANCE.md)
+
+Die folgenden Themen sind als getrennte Änderungen integriert:
+
+- Der Archivserver prüft neue Hierarchiefehler vor der Übernahme vorbereiteter Canvasdaten und kann unterbrochene Bildschreibvorgänge wiederaufnehmen. Bei gesperrtem oder vollem Browsercache bleibt der Archivcommit maßgeblich. [Datenvertrag](../DATA_AND_PRIVACY.md)
+- Schreibende externe Lehrer- und Room-Browserfixtures binden ihren Kontext an ein temporäres Archiv. Die Chromium-Gegenprobe tauscht den Server am selben Port aus und prüft, dass dessen Archiv unberührt bleibt. [Browserprüfungen](../../scripts/BROWSER_TESTS.md)
+- Das native Lockfile und die Windows-WebView-Bindings verwenden dieselben Schnittstellenversionen wie die öffentliche Tauri-Laufzeit. Die eingecheckten Tauri-Berechtigungsschemata folgen dem Lockfile. Die öffentliche App-Version bleibt 0.1.98. [Abhängigkeitsprüfung](65_DESKTOP_RELEASE_CHANNELS.md)
+- Für lokale Mac-Builds und Quellstarttests sind die Aufbewahrung fertiger Testpakete und die Bereinigung reproduzierbarer Abhängigkeitskopien begrenzt. Die Tests verwenden künstliche Pakete und temporäre Verzeichnisse. [Lokaler Buildcache](09_DESKTOP_APP_UND_UPDATES.md)
+
+Die öffentlichen Arbeitsblatt-Kit- und Windows-CLI-Änderungen stammen bereits aus der Main-Historie. Für den älteren Entwicklungscheckout offene Anpassungen an Remote-Teilnehmerprüfern liegen außerhalb des lokalen Room-Profils. Der kursgebundene native QA-Wrapper setzt separates Unterrichtsmaterial voraus und ist ebenfalls ausgenommen. Der Branch ist ein Quellstand. Die Geräteabnahme mit realem Stift, Handballen und zweitem Kontakt sowie die native Windows-Druckabnahme sind separate Prüfschritte.

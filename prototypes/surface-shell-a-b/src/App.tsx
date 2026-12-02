@@ -1,3 +1,4 @@
+import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
 import { LanguageSettings } from "./LanguageSettings";
 import { t, useUiLocale } from "./i18n";
@@ -50,6 +51,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { maxToolbarZoomPercent, minToolbarZoomPercent } from "./canvas/canvas-zoom";
 import { CanvasSurface } from "./canvas/CanvasSurface";
 import { ToolInkOptions, markerColors, penColors, type ToolColor, type ToolColorId, type ToolColorAnchor } from "./ToolInkOptions";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -210,7 +212,7 @@ function initialTheme(): Theme {
   const queryValue = new URLSearchParams(window.location.search).get("theme");
   if (isTheme(queryValue)) return queryValue;
 
-  const storedValue = window.localStorage.getItem("surface-lab-theme");
+  const storedValue = readBrowserCache("surface-lab-theme");
   if (isTheme(storedValue)) return storedValue;
 
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -220,7 +222,7 @@ function initialToolbar(): ToolbarPosition {
   const queryValue = new URLSearchParams(window.location.search).get("toolbar");
   if (validToolbar(queryValue)) return queryValue;
 
-  const storedValue = window.localStorage.getItem("surface-lab-toolbar");
+  const storedValue = readBrowserCache("surface-lab-toolbar");
   return validToolbar(storedValue) ? storedValue : "bottom";
 }
 
@@ -265,12 +267,12 @@ const archiveSaveFeedbackIcon: Record<ArchiveSaveFeedback, LucideIcon> = {
 };
 
 function initialActiveLesson(classes: LessonClass[]) {
-  const storedId = window.localStorage.getItem(activeLessonStorageKey);
+  const storedId = readBrowserCache(activeLessonStorageKey);
   return storedId ? findLesson(storedId, classes) : defaultLesson;
 }
 
 function initialArchiveOpen() {
-  return window.localStorage.getItem(archiveStateStorageKey) !== "closed";
+  return readBrowserCache(archiveStateStorageKey) !== "closed";
 }
 
 function Icon({ name }: { name: IconName }) {
@@ -542,7 +544,7 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
 export function App() {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
-  const initialStoredLessonId = useRef(window.localStorage.getItem(activeLessonStorageKey));
+  const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
   const [localLessonCatalog, setLocalLessonCatalog] = useState<LocalLessonCatalog>(loadLocalLessonCatalog);
   const localLessonCatalogRef = useRef(localLessonCatalog);
   const [archiveClassDefinitions, setArchiveClassDefinitions] = useState<ArchiveClassDefinition[] | null>(null);
@@ -556,7 +558,7 @@ export function App() {
   const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [themeVariants, setThemeVariants] = useState<ThemeVariants>(() => (
-    readThemeVariants(window.localStorage.getItem(themeVariantStorageKey))
+    readThemeVariants(readBrowserCache(themeVariantStorageKey))
   ));
   const [toolbar, setToolbar] = useState<ToolbarPosition>(initialToolbar);
   const [toolbarVisible, setToolbarVisible] = useState(true);
@@ -950,20 +952,30 @@ export function App() {
     return () => window.removeEventListener("keydown", handleDesktopShortcut, true);
   }, [canvasPort, toolContext, isToolbarDragging, toolbarVisible]);
 
+  const [catalogSaveFailed, setCatalogSaveFailed] = useState(false);
+  useEffect(() => {
+    const warnIfCatalogPending = (event: BeforeUnloadEvent) => {
+      if (readBrowserCache(archiveDirtyStorageKey)) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warnIfCatalogPending);
+    return () => window.removeEventListener("beforeunload", warnIfCatalogPending);
+  }, []);
   const persistLessonCatalog = (nextCatalog: LocalLessonCatalog) => {
     const dirtyRevision = crypto.randomUUID();
     localLessonCatalogRef.current = nextCatalog;
-    saveLocalLessonCatalog(nextCatalog);
-    window.localStorage.setItem(archiveDirtyStorageKey, dirtyRevision);
+    const cached = saveLocalLessonCatalog(nextCatalog);
+    const recoverable = writeBrowserCache(archiveDirtyStorageKey, dirtyRevision, cached);
     setLocalLessonCatalog(nextCatalog);
     return saveFileArchiveCatalog(nextCatalog)
       .then((savedCatalog) => {
-        if (savedCatalog && window.localStorage.getItem(archiveDirtyStorageKey) === dirtyRevision) {
-          window.localStorage.removeItem(archiveDirtyStorageKey);
+        if (readBrowserCache(archiveDirtyStorageKey) === dirtyRevision) {
+          setCatalogSaveFailed(!savedCatalog && !recoverable);
+          if (savedCatalog) writeBrowserCache(archiveDirtyStorageKey, null);
         }
         return Boolean(savedCatalog);
       })
       .catch((error: unknown) => {
+        if (readBrowserCache(archiveDirtyStorageKey) === dirtyRevision) setCatalogSaveFailed(true);
         console.error(t("Unterrichtsarchiv konnte nicht gespeichert werden."), error);
         return false;
       });
@@ -978,7 +990,10 @@ export function App() {
         ? localLessonCatalogRef.current.lessons.map((candidate) => candidate.id === lesson.id ? replacement : candidate)
         : [...localLessonCatalogRef.current.lessons, replacement],
     };
-    window.localStorage.setItem(lessonTitleStorageKey(lesson.id), title);
+    const titleKey = lessonTitleStorageKey(lesson.id);
+    // A legacy title overlay survives reload and takes precedence over the archived title.
+    // If quota blocks its replacement, remove it so the catalog supplies the new title.
+    if (!writeBrowserCache(titleKey, title)) writeBrowserCache(titleKey, null);
     persistLessonCatalog(nextCatalog);
     if (lesson.id === activeLesson.id) {
       setActiveLesson(replacement);
@@ -1022,7 +1037,7 @@ export function App() {
       const fileProfile = await loadFileArchiveProfile();
       if (cancelled || !fileProfile) return;
       const fileCatalog = fileProfile.catalog;
-      const dirtyRevision = window.localStorage.getItem(archiveDirtyStorageKey);
+      const dirtyRevision = readBrowserCache(archiveDirtyStorageKey);
       const browserCatalog = localLessonCatalogRef.current;
       const baseCatalog = reconcileFileAndBrowserCatalog(fileCatalog, browserCatalog, Boolean(dirtyRevision));
       const mergedCatalog = applyStoredLessonTitleOverlays(baseCatalog, fileProfile.classes);
@@ -1040,11 +1055,12 @@ export function App() {
         setActiveClassId(activeMatch.classId);
         setLessonTitle(storedLessonTitle(activeMatch));
       }
-      const storedClassId = window.localStorage.getItem("tafelraum-active-class");
+      const storedClassId = readBrowserCache("tafelraum-active-class");
       if (storedClassId && activeClasses.some((entry) => entry.id === storedClassId)) setActiveClassId(storedClassId);
       const savedCatalog = await saveFileArchiveCatalog(mergedCatalog);
-      if (savedCatalog && dirtyRevision && window.localStorage.getItem(archiveDirtyStorageKey) === dirtyRevision) {
-        window.localStorage.removeItem(archiveDirtyStorageKey);
+      if (savedCatalog && dirtyRevision && readBrowserCache(archiveDirtyStorageKey) === dirtyRevision) {
+        writeBrowserCache(archiveDirtyStorageKey, null);
+        setCatalogSaveFailed(false);
       }
     })().catch((error: unknown) => {
       console.error(t("Browserbestand konnte nicht mit dem Unterrichtsarchiv zusammengeführt werden."), error);
@@ -1058,22 +1074,22 @@ export function App() {
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.themeVariant = themeVariant;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvasBackgroundColor);
-    window.localStorage.setItem("surface-lab-theme", theme);
-    window.localStorage.setItem(themeVariantStorageKey, JSON.stringify(themeVariants));
+    writeBrowserCache("surface-lab-theme", theme);
+    writeBrowserCache(themeVariantStorageKey, JSON.stringify(themeVariants));
   }, [canvasBackgroundColor, theme, themeVariant, themeVariants]);
 
   useEffect(() => {
     document.documentElement.dataset.toolbar = toolbar;
-    window.localStorage.setItem("surface-lab-toolbar", toolbar);
+    writeBrowserCache("surface-lab-toolbar", toolbar);
   }, [toolbar]);
 
   useEffect(() => {
     document.documentElement.dataset.archive = archiveOpen ? "open" : "closed";
-    window.localStorage.setItem(archiveStateStorageKey, archiveOpen ? "open" : "closed");
+    writeBrowserCache(archiveStateStorageKey, archiveOpen ? "open" : "closed");
   }, [archiveOpen]);
 
   useEffect(() => {
-    window.localStorage.setItem(activeLessonStorageKey, activeLesson.id);
+    writeBrowserCache(activeLessonStorageKey, activeLesson.id);
   }, [activeLesson.id]);
 
   useEffect(() => {
@@ -1497,7 +1513,7 @@ export function App() {
     if (target.kind === "class" && activeClassId === trashItem.classId) {
       const nextClassId = remainingLessons.find(lesson => lesson.classId !== trashItem.classId)?.classId ?? nextClasses[0].id;
       setActiveClassId(nextClassId);
-      window.localStorage.setItem("tafelraum-active-class", nextClassId);
+      writeBrowserCache("tafelraum-active-class", nextClassId);
     }
   };
 
@@ -1505,7 +1521,7 @@ export function App() {
     const nextCatalog = restoreArchiveItem(localLessonCatalog, item.kind, item.id);
     persistLessonCatalog(nextCatalog);
     setActiveClassId(item.classId);
-    window.localStorage.setItem("tafelraum-active-class", item.classId);
+    writeBrowserCache("tafelraum-active-class", item.classId);
   };
 
   const openLesson = async (lesson: TestLesson, guard?: () => void) => {
@@ -1558,7 +1574,7 @@ export function App() {
     const initialCatalog = localLessonCatalogRef.current;
     const guardCatalog = () => {
       if (Date.now() > expiresAt) throw new Error(t("Organisationsauftrag abgelaufen."));
-      if (window.localStorage.getItem(archiveDirtyStorageKey) || localLessonCatalogRef.current !== initialCatalog)
+      if (readBrowserCache(archiveDirtyStorageKey) || localLessonCatalogRef.current !== initialCatalog)
         throw new Error(t("Archivnavigation wird gerade geändert oder ist noch nicht gespeichert. Erneut prüfen."));
     };
     guardCatalog();
@@ -1985,7 +2001,7 @@ export function App() {
   const activeLessonDate = activeLesson.metadata
     ? activeLesson.metadata.scheduledFor
     : findLesson(activeLesson.id, lessonClasses).metadata.scheduledFor;
-  const combinedSaveFeedback = privateNotesStatus === 'error' ? 'error'
+  const combinedSaveFeedback = (catalogSaveFailed || privateNotesStatus === 'error') ? 'error'
     : privateNotesStatus === 'saving' && !['error', 'browser-only'].includes(archiveSaveFeedback ?? '') ? 'saving' : archiveSaveFeedback;
   const ArchiveFeedbackIcon = combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
@@ -2002,7 +2018,7 @@ export function App() {
         await flushNotes();
         await canvasPort.flushPersistence();
         await flushArchiveWrites();
-        if (window.localStorage.getItem(archiveDirtyStorageKey)) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
+        if (readBrowserCache(archiveDirtyStorageKey)) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
       }}/>
       <NativeUiLanguage/>
       <header className="topbar">
@@ -2043,7 +2059,7 @@ export function App() {
                     if (canvasPort.getUnsavedInteractiveHtmlChangeCount() > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
                     liveCanvas.room.stop();
                     await flushNotes();
-                    if (window.localStorage.getItem(archiveDirtyStorageKey)) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
+                    if (readBrowserCache(archiveDirtyStorageKey)) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
                     await canvasPort.cacheRecoveryDraft();
                     window.location.reload();
                   } catch (error) { window.alert(error instanceof Error ? error.message : t("Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.")); }
@@ -2077,7 +2093,7 @@ export function App() {
           const classes = await saveFileArchiveClass(id, label, previousLabel);
           setArchiveClassDefinitions(classes);
           setActiveClassId(id);
-          window.localStorage.setItem("tafelraum-active-class", id);
+          writeBrowserCache("tafelraum-active-class", id);
         }}
         activeClassId={activeClassId}
         activeLessonId={activeLesson.id}
@@ -2085,7 +2101,7 @@ export function App() {
         isOpen={archiveOpen}
         lessonClasses={lessonClasses}
         onArchiveItemTrash={trashArchiveItem}
-        onClassSelect={(id) => { setActiveClassId(id); window.localStorage.setItem("tafelraum-active-class", id); }}
+        onClassSelect={(id) => { setActiveClassId(id); writeBrowserCache("tafelraum-active-class", id); }}
         onDuplicateArchiveItem={duplicateArchiveItem}
         onLessonCreate={createLesson}
         onLessonRename={renameLesson}
@@ -2328,7 +2344,7 @@ export function App() {
               type="button"
               aria-label={t("Verkleinern")}
               title={t("Verkleinern")}
-              disabled={!canvasPort || zoomPercent <= 10}
+              disabled={!canvasPort || zoomPercent <= minToolbarZoomPercent}
               onClick={() => canvasPort?.zoomOut()}
             >
               <Minus aria-hidden="true" strokeWidth={2}/>
@@ -2348,7 +2364,7 @@ export function App() {
               type="button"
               aria-label={t("Vergrößern")}
               title={t("Vergrößern")}
-              disabled={!canvasPort || zoomPercent >= 300}
+              disabled={!canvasPort || zoomPercent >= maxToolbarZoomPercent}
               onClick={() => canvasPort?.zoomIn()}
             >
               <Plus aria-hidden="true" strokeWidth={2}/>

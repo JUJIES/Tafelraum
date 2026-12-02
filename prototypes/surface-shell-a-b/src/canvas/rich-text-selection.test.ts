@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RichTextLayout } from "./rich-text.ts";
-import { richTextCaretRect, richTextOffsetAtPoint, richTextParagraphRange, richTextSelectionRects, richTextWordRange } from "./rich-text-selection.ts";
+import { richTextCaretRect, richTextOffsetAtPoint, richTextParagraphRange, richTextSelectionRects, richTextWordRange, transformBulletedLines } from "./rich-text-selection.ts";
 
 const style = { color: "#ffffff", fontFamily: 6, fontSize: 28, underline: false, strike: false };
 const layout: RichTextLayout = {
@@ -44,4 +44,28 @@ test("double click selects the authored paragraph including its bullet and wrapp
   });
   assert.deepEqual(richTextParagraphRange(text, text.indexOf("\n")), { start: 0, end: 5 });
   assert.deepEqual(richTextParagraphRange("\nText", 0), { start: 0, end: 0 });
+});
+
+test("bullets leave the unselected next paragraph alone", () => {
+  assert.deepEqual(transformBulletedLines("Eins\nZwei", 0, 5), {
+    blockStart: 0, blockEnd: 4, replacement: "• Eins",
+  });
+});
+
+test("bullets preserve existing markers, indentation and blank lines in a mixed range", () => {
+  const mixed = "  • Eins\n\n  Zwei";
+  const marked = "  • Eins\n\n  • Zwei";
+  assert.deepEqual(transformBulletedLines(mixed, 0, mixed.length), {
+    blockStart: 0, blockEnd: mixed.length, replacement: marked,
+  });
+  assert.equal(transformBulletedLines(marked, 0, marked.length).replacement, "  Eins\n\n  Zwei");
+});
+
+test("a caret on an empty first line produces a valid empty replacement range", () => {
+  assert.deepEqual(transformBulletedLines("\nZwei", 0, 0), {
+    blockStart: 0, blockEnd: 0, replacement: "",
+  });
+  assert.deepEqual(transformBulletedLines("\nZwei", 1, 1), {
+    blockStart: 1, blockEnd: 5, replacement: "• Zwei",
+  });
 });

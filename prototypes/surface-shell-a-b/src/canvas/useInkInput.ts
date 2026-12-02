@@ -8,6 +8,7 @@ import { canStraightenMarker, markerGeometry, markerOpacity, markerRole, type Ma
 import { createStrokeSampler, sampleStrokePoint, type StrokePoint, type StrokeSampler } from "./stroke-sampling";
 import { penDiameter, penEngineWidth, penGeometry, penRole } from "./pen-stroke";
 import { inkExitFraction, materialContainsPoint, type InkBounds } from "./material-annotation-targets";
+import type { CanvasTool } from "./canvas-port";
 
 export type ExternalInkCommit = {
   id: string;
@@ -189,7 +190,7 @@ export function useInkInput(
     };
   }, [api, enabled, tool, finish, onExternalCommit, render]);
 
-  return useCallback((event: ReactPointerEvent<HTMLDivElement>, temporaryPan: boolean) => {
+  const startInkStroke = useCallback((event: ReactPointerEvent<HTMLDivElement>, temporaryPan: boolean) => {
     if (!api || !enabled || temporaryPan || !(event.target instanceof HTMLCanvasElement)
       || !event.target.classList.contains("interactive")) return false;
     const canStart = event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey;
@@ -233,4 +234,10 @@ export function useInkInput(
     render();
     return true;
   }, [api, color, enabled, finish, tool, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds]);
+
+  const finishInkBeforeToolChange = useCallback((nextTool: CanvasTool) => {
+    if (gesture.current && gesture.current.kind !== nextTool) finish();
+  }, [finish]);
+
+  return { startInkStroke, finishInkBeforeToolChange };
 }

@@ -32,6 +32,7 @@ import {
   resolveInteractiveMaterialFile,
 } from "./interactive-material.mjs";
 
+import { catalogHierarchyIssues, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 
 const archiveFormat = "tafelraum-unterrichtsarchiv";
@@ -97,8 +98,12 @@ async function streamMaterialFile(request, response, filePath) {
   stream.pipe(response);
 }
 
+function isSafeSegment(value) {
+  return typeof value === "string" && value !== "." && value !== ".." && /^[a-zA-Z0-9._-]+$/.test(value);
+}
+
 function safeSegment(value) {
-  if (typeof value !== "string" || value === "." || value === ".." || !/^[a-zA-Z0-9._-]+$/.test(value)) {
+  if (!isSafeSegment(value)) {
     throw new Error("Ungültige Archiv-ID.");
   }
   return value;
@@ -1136,7 +1141,31 @@ async function readArchive(archiveRoot) {
 async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
+  if (!validCatalogShape(incomingCatalog)) {
+    throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogstruktur.");
+  }
+  for (const items of [incomingCatalog.subjects, incomingCatalog.series, incomingCatalog.lessons]) {
+    const ids = new Set();
+    for (const item of items) {
+      const id = item?.id;
+      if (!isSafeSegment(id) || ids.has(id)) {
+        throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige oder doppelte Katalog-ID.");
+      }
+      ids.add(id);
+    }
+  }
+  for (const order of [incomingCatalog.subjectOrderByClassId, incomingCatalog.seriesOrderBySubjectId, incomingCatalog.lessonOrderBySeriesId]) {
+    if (Array.isArray(order) || !Object.values(order).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string"))) {
+      throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogsortierung.");
+    }
+  }
   const catalog = ensureLessonMaterialBases(mergeCatalog(current.catalog, incomingCatalog), current.catalog);
+  const issues = catalogHierarchyIssues(current.classes ?? [], catalog);
+  if (issues.length) {
+    const previous = new Set(catalogHierarchyIssues(current.classes ?? [], current.catalog).map(issue => issue.key));
+    const introduced = issues.find(issue => !previous.has(issue.key));
+    if (introduced) throw new ArchiveHttpError(409, "catalog_hierarchy_conflict", introduced.message);
+  }
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
   await adoptCatalogCanvases(catalog);
   if (isDeepStrictEqual(current.catalog, catalog)) {
@@ -1333,15 +1362,34 @@ async function saveAssets(lessonDirectory, files) {
     const fileName = `${fileId}${extensionForMimeType(mimeType)}`;
     const existing = assetsById.get(fileId);
     const filePath = path.join(assetsRoot, existing?.fileName ?? fileName);
-    const present = await exists(filePath);
-    if ((existing && existing.mimeType !== mimeType) || (present && !(await readFile(filePath)).equals(bytes))) {
+    const previous = await exists(filePath) ? await readFile(filePath) : null;
+    // Old writers could leave an unregistered prefix at the final path. Keep it in history
+    // before repairing; a registered file (including a case-insensitive alias) is immutable.
+    const normalizedName = name => name.normalize("NFD").toLowerCase();
+    const partial = previous && !existing && previous.length < bytes.length
+      && bytes.subarray(0, previous.length).equals(previous)
+      && ![...assetsById.values()].some(asset => normalizedName(asset.fileName) === normalizedName(fileName));
+    if ((existing && existing.mimeType !== mimeType) || (previous && !partial && !previous.equals(bytes))) {
       const conflictRoot = path.join(lessonDirectory, ".history", "asset-conflicts");
       await mkdir(conflictRoot, { recursive: true });
       await writeFile(path.join(conflictRoot, `${fileId}-${randomUUID()}${extensionForMimeType(mimeType)}`), bytes, { flag: "wx" });
       conflicts.add(fileId);
       continue;
     }
-    if (!present) await writeFile(filePath, bytes, { flag: "wx" });
+    if (!previous || partial) {
+      const temporaryPath = path.join(assetsRoot, `.upload-${randomUUID()}`);
+      try {
+        await writeFile(temporaryPath, bytes, { flag: "wx" });
+        if (partial) {
+          const history = path.join(lessonDirectory, ".history", "partial-assets");
+          await mkdir(history, { recursive: true });
+          await rename(filePath, path.join(history, `${randomUUID()}-${fileName}`));
+        }
+        await link(temporaryPath, filePath);
+      } finally {
+        await unlink(temporaryPath).catch(error => { if (error.code !== "ENOENT") throw error; });
+      }
+    }
     const { dataURL: _dataURL, id: _id, ...metadata } = file;
     assetsById.set(fileId, {
       ...metadata,

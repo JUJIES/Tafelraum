@@ -1,5 +1,5 @@
 // Isolated fixture; run scripts/live-canvas-browser-check.mjs --clips.
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import {CanvasSurface} from './CanvasSurface';
@@ -11,6 +11,7 @@ function Fixture(){
  const [api,setApi]=useState<ExcalidrawImperativeAPI|null>(null),[port,setPort]=useState<CanvasPort|null>(null);
  const [theme,setTheme]=useState<CanvasTheme>('dark'),[tool,setTool]=useState<CanvasTool>('selection'),[result,setResult]=useState('');
  const [inkColor,setInkColor]=useState('#111111');
+ useEffect(()=>{Object.assign(window,{inkFixture:{api,port}});},[api,port]);
  document.documentElement.dataset.theme=theme;
  function selectInk(kind:'pen'|'marker',color='#111111'){setInkColor(color);setTool(kind);port?.selectTool(kind,{theme,markerColor:'#ffff00',markerStrokeWidth:20,penColor:color,penStrokeWidth:2,shape:'rectangle',shapeColor:'#111111',shapeFill:'empty'});}
  async function insert(dark:boolean){

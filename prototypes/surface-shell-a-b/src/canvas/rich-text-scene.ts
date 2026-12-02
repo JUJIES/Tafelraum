@@ -1,7 +1,7 @@
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
 import type { BinaryFileData, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, ExcalidrawImageElement, ExcalidrawTextElement, FileId } from "@excalidraw/excalidraw/element/types";
-import { hasBulletedParagraph, scaleRichText, rasterizeRichText, readRichText, rebaseRichText, richTextFromNative, type RichText, type RichTextRaster } from "./rich-text.ts";
+import { scaleRichText, rasterizeRichText, rebaseRichText, richTextOf, type RichTextRaster } from "./rich-text.ts";
 import { boundTextY, inferLegacyBoundTextAlign } from "./bound-text-vertical-align.ts";
 
 export const richTextImageRole = "rich-text-rendition-v1";
@@ -9,11 +9,21 @@ const rasterCache = new Map<FileId, RichTextRaster>();
 
 /** addFiles initializes the engine bitmap cache for images already in its
  * scene. Install new rendition references first, then their actual bytes. */
-export function applyRichTextScene(api:ExcalidrawImperativeAPI,scene:ReturnType<typeof reconcileRichTextScene>,
-  captureUpdate:Parameters<ExcalidrawImperativeAPI['updateScene']>[0]['captureUpdate']) {
-  if(scene.changed)api.updateScene({elements:scene.elements,captureUpdate});
-  const missing=scene.files.filter(file=>!api.getFiles()[file.id]);
-  if(missing.length)api.addFiles(missing);
+export function applyRichTextScene(
+  api: ExcalidrawImperativeAPI,
+  scene: ReturnType<typeof reconcileRichTextScene>,
+  captureUpdate: Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]["captureUpdate"],
+  editingTextElement?: ExcalidrawTextElement,
+) {
+  if (scene.changed) {
+    api.updateScene({
+      elements: scene.elements,
+      ...(editingTextElement ? { appState: { editingTextElement } } : {}),
+      captureUpdate,
+    });
+  }
+  const missing = scene.files.filter(file => !api.getFiles()[file.id]);
+  if (missing.length) api.addFiles(missing);
 }
 let rasterGeneration = 0;
 export function clearRichTextRasterCache() {
@@ -23,11 +33,7 @@ export function clearRichTextRasterCache() {
   rasterGeneration += 1;
 }
 
-export function richTextOf(element: ExcalidrawElement | null | undefined): RichText | null {
-  if (element?.type !== "text") return null;
-  const stored = readRichText(element.customData?.richText);
-  return stored ?? (hasBulletedParagraph(element.originalText ?? element.text) ? richTextFromNative(element) : null);
-}
+export { richTextOf } from "./rich-text.ts";
 
 export function richTextImageSourceId(element: ExcalidrawElement): string | null {
   return element.type === "image" && element.customData?.role === richTextImageRole

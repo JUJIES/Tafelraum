@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {annotationAfterIndependentMove,independentAnnotationMovePatch} from './annotation-move.ts';
+import {annotationAfterIndependentMove,annotationScrollProjection,independentAnnotationMovePatch} from './annotation-move.ts';
 import {getMaterialBundleElements,translateMaterialBundleElements} from './material-bundle-drag.ts';
 const group='tafelraum-image-annotations:sheet';
 const sheet={id:'sheet',type:'rectangle',x:0,y:0,width:100,height:200,angle:0,customData:{materialKind:'interactive-html'}};
@@ -86,4 +86,19 @@ for(const kind of ['text','pen','marker'] as const){
 test('ink belonging to a shape never acquires a second material owner',()=>{
  const ink={...text,type:'freedraw',groupIds:['tafelraum-shape-annotations:shape']};
  assert.equal(annotationAfterIndependentMove(ink,[sheet]),ink);
+});
+
+test('a pasted note uses the copy scroll and releases only its material groups on drop', () => {
+  const copy = {...sheet, id: 'copy', groupIds: ['pasted', 'outer', 'tafelraum-image-annotations:copy']};
+  const note = {...text, groupIds: [...copy.groupIds], customData: {
+    ...text.customData, interactiveHtmlScrollAnchor: {materialId: sheet.id, x: 0, y: 100},
+  }};
+  const scene = [sheet, copy, note];
+  const scroll = new Map([[sheet.id, {x: 0, y: 100}], [copy.id, {x: 0, y: 180}]]);
+  assert.deepEqual(annotationScrollProjection(note, scene, scroll), {
+    translation: {x: 0, y: -80}, currentScrollAnchor: {materialId: copy.id, x: 0, y: 180},
+  });
+  const detached = annotationAfterIndependentMove({...note, x: 150}, scene, {x: 0, y: -80}, scroll);
+  assert.deepEqual(detached.groupIds, ['outer']);
+  assert.deepEqual(detached.customData, {other: 'kept'});
 });

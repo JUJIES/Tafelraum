@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, access, symlink, rm, realpath } from 'node:fs/promises';
+import { utimes, mkdtemp, mkdir, writeFile, readFile, access, symlink, rm, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { pruneBuildArtifacts } from './prune-build-artifacts.mjs';
+import { pruneBuildArtifacts, pruneOldCopyResources } from './prune-build-artifacts.mjs';
 import { snapshotBuildSource } from './snapshot-build-source.mjs';
 import { execFileSync } from 'node:child_process';
 
@@ -143,4 +144,93 @@ test('snapshot uses current tracked/untracked source, omits ignored generated da
   await mkdir(path.join(f.repository, 'outside'));
   await symlink(path.join(f.repository, 'outside'), path.join(f.repository, 'output/link'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(snapshotBuildSource(f.repository, path.join(f.repository, 'output/link/source')), /verlinkten/);
+});
+
+test('MDM downloads require matching version and descriptor, and a publication receipt', async t => {
+  const f = await fixture(t);
+  for (const version of ['0.1.1', '0.1.2', '0.1.3', '0.1.4']) {
+    await f.release(version);
+    const dir = 'prototypes/surface-shell-a-b/release-output/tafelraum/' + version;
+    const filename = `Tafelraum-MDM-${version}-macOS-arm64.zip`;
+    await f.file(dir + '/' + filename);
+    await f.file(dir + '/INSTALLATIONSANLEITUNG.txt');
+    await f.file(dir + '/download.json', JSON.stringify({
+      channel: 'mdm', profile: 'personal', platform: 'darwin-aarch64', updateChannel: 'colleagues', version: version === '0.1.2' ? '0.1.0' : version, filename }));
+  }
+  assert.equal((await pruneBuildArtifacts(f.options)).removed.length, 0);
+  await f.file('output/release-0.1.4/public-latest.json', '{"version":"0.1.4"}');
+  const result = await pruneBuildArtifacts({ ...f.options, apply: true });
+  assert.deepEqual(result.removed.map(item => path.basename(item.path)), ['0.1.1']);
+});
+
+test('public package cleanup preserves receipts, other channels and newer release sets', async t => {
+  const f = await fixture(t);
+  await f.file('prototypes/surface-shell-a-b/distribution.json', '{"profile":"public"}');
+  f.options.inspect = async () => ({ id:'app.jujies.tafelraum.public', version:'0.1.10' });
+  const sourceCommit = 'a'.repeat(40);
+  const hash = createHash('sha256').update('keep').digest('hex');
+  for (const version of ['1.0.0','1.0.1','1.0.2','1.0.3','1.0.4']) {
+    const directory = `output/public-${version}/release/`;
+    const base = `https://github.com/JUJIES/Tafelraum/releases/download/v${version}/`;
+    const platforms = {};
+    for (const platform of ['darwin-aarch64', 'windows-x86_64']) {
+      const mac = platform === 'darwin-aarch64';
+      const filename = `Tafelraum-Public-${version}-` + (mac ? 'macOS-arm64.zip' : 'Windows-x64-setup.exe');
+      const updater = { filename: mac ? 'Tafelraum-Public.app.tar.gz' : filename, signature:'sig', bytes:4, sha256:hash };
+      const download = { schemaVersion:1, version, sourceCommit, profile:'public', channel:'public', updateChannel:'public',
+        filename, platform, instructions:mac?'INSTALLATIONSANLEITUNG.txt':'WINDOWS-INSTALLATION.txt', instructionsSha256:hash,
+        url:base+filename, bytes:4, sha256:hash, updater };
+      await f.file(directory + filename);
+      await f.file(directory + updater.filename);
+      if (mac || version !== '1.0.1') await f.file(directory + (mac?'download.json':'windows-download.json'), JSON.stringify(download));
+      platforms[platform] = { url: base + updater.filename, signature:'sig' };
+    }
+    await f.file(directory + 'latest.json', JSON.stringify({version, sourceCommit, edition:'public', platforms}));
+    await f.file(directory + 'notes.txt');
+  }
+  assert.equal((await pruneBuildArtifacts(f.options)).removed.length, 0);
+  await f.file('output/public-1.0.2/release/publication-proof.json', JSON.stringify({version:'1.0.2',sourceCommit,published:true}));
+  const altered = await f.file('output/public-1.0.0/release/Tafelraum-Public.app.tar.gz', 'diff');
+  const result = await pruneBuildArtifacts({...f.options, apply:true});
+  assert.equal(await readFile(altered, 'utf8'), 'diff');
+  assert.equal(result.removed.length, 2);
+  assert.ok(result.removed.every(item => item.path.includes('/public-1.0.0/release/') || item.path.includes('\\public-1.0.0\\release\\')));
+  assert.equal(await readFile(path.join(f.repository,'output/public-1.0.0/release/notes.txt'),'utf8'),'keep');
+});
+
+test('copy retention only removes idle reproducible outputs and completed Office size probes', async t => {
+  const f = await fixture(t);
+  const out = path.join(f.repository,'output');
+  const app = 'prototypes/surface-shell-a-b';
+  const name = '@tafelraum/surface-shell-a-b';
+  const old = new Date(Date.now() - 3 * 86400000);
+  async function modules(source, timestamp = old) {
+    const base = 'output/'+source+'/'+app;
+    await f.file(base+'/package.json', JSON.stringify({name}));
+    await f.file(base+'/package-lock.json', JSON.stringify({name,lockfileVersion:3}));
+    const file = await f.file(base+'/node_modules/probe');
+    await utimes(path.dirname(file),timestamp,timestamp);
+    return file;
+  }
+  async function office(date, complete) {
+    const base = 'output/office-size-'+date;
+    await f.file(base+'/current.json', JSON.stringify({completedAt:old.toISOString(),installationOrPublication:false,size:{notAReleaseOrInstallCandidate:complete}}));
+    const file = await f.file(base+'/final-selection/desktop-resources/probe');
+    await utimes(path.dirname(file),old,old);
+    return file;
+  }
+  const gone = [await modules('older/source'),await modules('source-browser-start/source-1234'),
+    await modules('release/source/output/source-browser-start/source-5678'),await office('2026-01-01',true)];
+  const kept = [await modules('in-use/source'),await modules('new/source'),await modules('recent/source',new Date()),
+    await modules('dev-public-pinned/source'),await office('2026-02-02',false),
+    await f.file('local-data/office-runtime/probe'),await f.file('data/unterrichtsarchiv/probe'),await f.file('app-backups/rollback/probe')];
+  const linked = await modules('link/source');
+  await rm(path.dirname(linked),{recursive:true});
+  await symlink(path.dirname(kept[4]),path.dirname(linked),process.platform==='win32'?'junction':'dir');
+  const dest = path.join(out,'new/source');
+  const active = {getActivePaths:async()=>[path.join(out,'in-use/source',app)]};
+  assert.equal((await pruneOldCopyResources(f.repository,dest,active)).length,4);
+  for(const file of gone)assert.equal(await exists(file),false);
+  for(const file of [...kept,linked,path.join(out,'older/source',app,'package-lock.json'),path.join(out,'office-size-2026-01-01/current.json')])assert.ok(await exists(file));
+  assert.deepEqual(await pruneOldCopyResources(f.repository,dest,active),[]);
 });

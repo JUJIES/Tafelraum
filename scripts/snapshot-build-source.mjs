@@ -3,7 +3,7 @@ import { copyFile, lstat, mkdir, realpath, symlink, readdir } from 'node:fs/prom
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { findRepository } from './prune-build-artifacts.mjs';
+import { findRepository, pruneOldCopyResources } from './prune-build-artifacts.mjs';
 
 const run = promisify(execFile);
 
@@ -23,6 +23,16 @@ export async function snapshotBuildSource(repository, destination, { includeLoca
   await mkdir(path.dirname(destination), { recursive: true });
   if (await realpath(path.dirname(destination)) !== path.dirname(destination)) throw new Error('Keine verlinkten Ausgabeordner.');
   await mkdir(destination); // Never overwrite an existing frozen source.
+  // Read-only public preview comparisons also make short-lived snapshots.
+  const job = path.relative(output, destination).split(path.sep)[0];
+  if (process.platform === 'darwin' && !job.startsWith('dev-public-')) {
+    try {
+      await pruneOldCopyResources(repository, destination);
+    } catch (error) {
+      // An inaccessible old output must not strand the new, still-empty snapshot.
+      console.warn('Bereinigung alter Testkopien unvollständig:', error.message);
+    }
+  }
   const { stdout } = await run('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: repository, maxBuffer: 16 * 1024 * 1024 });
   let files = 0;
   async function copySource(relative) {

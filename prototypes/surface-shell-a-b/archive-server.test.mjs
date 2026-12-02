@@ -1045,3 +1045,69 @@ test("failed adoption keeps a multi-lesson copy out of the catalog until retry",
     assert.deepEqual((await response.json()).files, [file]);
   }
 });
+
+
+test("asset retry repairs an unregistered partial write and protects committed bytes", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const lesson = path.join(root, "_unassigned", "stunden", "partial-write");
+  const assets = path.join(lesson, "assets");
+  await mkdir(assets, { recursive: true });
+  await writeFile(path.join(assets, "image.png"), Buffer.from([1]));
+  const endpoint = "/lessons/partial-write/assets";
+  const save = bytes => api(endpoint, "PUT", { files: [{ id: "image", mimeType: "image/png",
+    created: 1, dataURL: "data:image/png;base64," + Buffer.from(bytes).toString("base64") }] });
+  assert.equal((await save([1, 2, 3])).status, 200);
+  assert.equal((await save([1, 2, 3])).status, 200);
+  assert.equal((await save([1, 2, 3, 4])).status, 409);
+  assert.deepEqual(await readFile(path.join(assets, "image.png")), Buffer.from([1, 2, 3]));
+  const history = path.join(lesson, ".history", "partial-assets");
+  const entries = await readdir(history);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(await readFile(path.join(history, entries[0])), Buffer.from([1]));
+  assert.equal(JSON.parse(await readFile(path.join(assets, "manifest.json"))).assets.length, 1);
+});
+
+test("catalog rejects newly broken ancestry before writes and allows old defects to be repaired", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "tafelraum-hierarchy-"));
+  const catalog = emptyCatalog();
+  catalog.subjects.push({ id: "legacy", classId: "absent", label: "Alt" });
+  const doc = { format: "tafelraum-unterrichtsarchiv", schemaVersion: 1,
+    classes: [{ id: "course", label: "Kurs" }], catalog };
+  const file = path.join(root, "archive.json");
+  await writeFile(file, JSON.stringify(doc));
+  const middleware = createArchiveMiddleware(root);
+  const server = http.createServer((req, res) => middleware(req, res, () => res.end()));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(root, { recursive: true, force: true }); });
+  const save = incoming => fetch(`http://127.0.0.1:${server.address().port}/api/archive`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog: incoming }) });
+  for (const amend of [
+    c => c.subjects.push({ id: "new", classId: "absent" }),
+    c => { c.subjects[0].classId = "another-missing-parent"; },
+    c => c.series.push({ id: "s", subjectId: "missing", classId: "course" }),
+    c => c.series.push({ id: "s", subjectId: "legacy", classId: "course" }),
+    c => c.lessons.push({ id: "lesson", subjectId: "legacy", classId: "absent", seriesId: "missing" }),
+    c => { c.subjects.push({ id: "other", classId: "course" });
+      c.series.push({ id: "s", subjectId: "other", classId: "course" });
+      c.lessons.push({ id: "lesson", subjectId: "legacy", classId: "absent", seriesId: "s" }); },
+  ]) {
+    const incoming = structuredClone(catalog);
+    amend(incoming);
+    const response = await save(incoming);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "catalog_hierarchy_conflict");
+    assert.equal(await readFile(file, "utf8"), JSON.stringify(doc));
+    assert.deepEqual(await readdir(root), ["archive.json"]);
+  }
+  for (const invalid of [{}, { ...catalog, subjects: [null] },
+    { ...catalog, subjects: [...catalog.subjects, ...catalog.subjects] },
+    { ...catalog, seriesOrderBySubjectId: { legacy: "s" } }]) {
+    assert.equal((await save(invalid)).status, 400);
+    assert.equal(await readFile(file, "utf8"), JSON.stringify(doc));
+  }
+  catalog.subjects.push({ id: "valid", classId: "course", label: "Neu" });
+  assert.equal((await save(catalog)).status, 200);
+  catalog.subjects[0].classId = "course";
+  assert.equal((await save(catalog)).status, 200);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")).catalog.subjects, catalog.subjects);
+});

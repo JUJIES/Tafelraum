@@ -1,3 +1,5 @@
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import { isBasicShapeType } from "./canvas-double-click.ts";
 import type { ShapeFillMode } from "./canvas-port";
 
 export type ShapeColorId = "blue" | "green" | "yellow" | "coral" | "neutral";
@@ -57,4 +59,30 @@ export function shapeTextColor(fillMode: ShapeFillMode, shapeColor: string, canv
   const darkContrast = (backgroundLuminance + 0.05) / (darkLuminance + 0.05);
   const lightContrast = (lightLuminance + 0.05) / (backgroundLuminance + 0.05);
   return darkContrast >= lightContrast ? "#111111" : "#fffdf8";
+}
+
+const legacyTranslucentShapeColor = "rgba(98, 177, 230, 0.24)";
+const legacySolidShapeColor = "#6aa6c5";
+
+export function isBasicShapeElement(element: ExcalidrawElement | null | undefined): element is ExcalidrawElement {
+  return Boolean(
+    element
+    && isBasicShapeType(element.type)
+    && (!element.customData || Object.keys(element.customData).length === 0),
+  );
+}
+
+export function getShapeColor(element: ExcalidrawElement) {
+  if (element.backgroundColor === legacyTranslucentShapeColor || element.backgroundColor === legacySolidShapeColor) {
+    return shapeColorOptions[0].value;
+  }
+  return element.strokeColor;
+}
+
+export function getShapeFillMode(element: ExcalidrawElement): ShapeFillMode {
+  if (element.backgroundColor === "transparent") return "empty";
+  if (element.backgroundColor === legacyTranslucentShapeColor || /^rgba\(.+,\s*0\.24\)$/i.test(element.backgroundColor)) {
+    return "translucent";
+  }
+  return "solid";
 }

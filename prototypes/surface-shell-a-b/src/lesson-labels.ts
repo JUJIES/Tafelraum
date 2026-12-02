@@ -1,3 +1,4 @@
+import { readBrowserCache } from "./browser-cache.ts";
 import { uiLanguageTag } from "./i18n/locale.ts";
 import type { TestLesson } from "./lesson-catalog";
 
@@ -35,10 +36,10 @@ export function nextPlanningDate() {
 
 export function storedLessonTitleOverride(lesson: TestLesson) {
   const legacyDefaults = legacyDefaultTitlesByLessonId[lesson.id] ?? [];
-  const storedValue = window.localStorage.getItem(lessonTitleStorageKey(lesson.id))?.trim();
+  const storedValue = readBrowserCache(lessonTitleStorageKey(lesson.id))?.trim();
   if (storedValue && !legacyDefaults.includes(storedValue)) return storedValue;
   if (lesson.id === "means-of-transport") {
-    const legacyValue = window.localStorage.getItem(legacyLessonTitleStorageKey)?.trim();
+    const legacyValue = readBrowserCache(legacyLessonTitleStorageKey)?.trim();
     if (legacyValue && !legacyDefaults.includes(legacyValue)) return legacyValue;
   }
   return null;

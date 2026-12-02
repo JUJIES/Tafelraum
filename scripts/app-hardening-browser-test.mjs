@@ -1,5 +1,6 @@
 import distribution from '../prototypes/surface-shell-a-b/distribution.json' with {type:'json'};
 // Isolated archive and provider. No private configuration, service, login or live data.
+import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -35,7 +36,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
 </script></body></html>`;
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),
  define:{__TAFELRAUM_VERSION__:JSON.stringify('hardening-test')},server:{host:'127.0.0.1',port:0},
- plugins:[react(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
+ plugins:[react(),localExcalidrawFonts(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
   vite.middlewares.use((req,res,next)=>{
    if(req.url==='/guard.html'){void vite.transformIndexHtml(req.url,guardHtml).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
    if(req.url==='/api/live/config'){res.setHeader('Content-Type','application/json');res.statusCode=remoteFails?503:200;res.end(JSON.stringify({configured:remoteConfigured,baseUrl:remoteConfigured?'https://fixture.invalid':null}));return;}
@@ -114,7 +115,7 @@ try{
    await page.getByRole('region',{name:'Präsentieren',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
    checks.push(name+': public presentation offers Room without Remote setup or requests');
   }
-  assert.equal(outbound.filter(entry=>entry.engine===name).length,0,'empty canvas must not contact providers');
+  assert.deepEqual(outbound.filter(entry=>entry.engine===name),[],'empty canvas must not contact providers');
   if(distribution.embeddedApps.length){
   const appSaved=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200).then(()=>true,error=>error.message);
   await page.getByRole('button',{name:'Apps',exact:true}).click();
@@ -273,6 +274,39 @@ try{
   assert.deepEqual(await guard.evaluate(()=>window.ack[2]),{id:20,saved:true});
   checks.push(name+': desktop handshake blocks edits, waits for commit, rejects errors and releases after cancelled update');
   await guard.close();
+  // The archive remains authoritative when the teacher's localStorage is full or disabled.
+  const limited=await browser.newContext({viewport:{width:1440,height:1000}});
+  await limited.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+  const limitedPage=await limited.newPage();
+  limitedPage.on('pageerror',error=>errors.push({engine:name,error:error.message}));
+  await limitedPage.addInitScript(denyReads=>{
+    Storage.prototype.setItem=()=>{throw new DOMException('Synthetic quota','QuotaExceededError');};
+    if(denyReads) Storage.prototype.getItem=()=>{throw new DOMException('Synthetic policy','SecurityError');};
+  },name==='webkit');
+  await limitedPage.goto(origin);
+  const addSubject=limitedPage.getByRole('button',{name:/^Fach in .+ anlegen$/});
+  const createSubject=async label=>{
+    await addSubject.click();
+    const input=limitedPage.getByRole('textbox',{name:'Name des Fachs',exact:true});
+    await input.fill(label);
+    const commit=limitedPage.waitForResponse(response=>response.url()===origin+'/api/archive'
+      && response.request().method()==='PUT' && response.request().postData()?.includes(label));
+    await input.press('Enter');
+    return await commit;
+  };
+  await limitedPage.route('**/api/archive',route=>route.request().method()==='PUT'
+    ?route.fulfill({status:503,contentType:'application/json',body:'{"error":"Synthetic archive failure"}'}):route.continue());
+  const first='Cache test '+name;
+  assert.equal((await createSubject(first)).status(),503);
+  await limitedPage.getByText('Änderungen nicht gespeichert',{exact:true}).first().waitFor();
+  await limitedPage.unroute('**/api/archive');
+  assert.equal((await createSubject(first+' retry')).status(),200);
+  const committed=await (await limitedPage.request.get(origin+'/api/archive')).json();
+  assert.ok([first,first+' retry'].every(label=>committed.catalog.subjects.some(subject=>subject.label===label)));
+  await limitedPage.reload();
+  await limitedPage.getByRole('button',{name:`Neue Reihe in ${first} retry`,exact:true}).waitFor();
+  await limited.close();
+  checks.push(name+': unavailable localStorage keeps teacher usable, failed archive commit visible and retry durable');
   await context.close();await browser.close();browser=null;
  }
  await writeFile(path.join(output,'verification.json'),JSON.stringify({checks,errors,outbound},null,2)+'\n');

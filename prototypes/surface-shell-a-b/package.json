@@ -28,7 +28,10 @@
     "test:browser:install": "playwright install chromium webkit",
     "test:browser:check": "node ../../scripts/check-browser-test-setup.mjs chromium webkit",
     "test:hardening-browser": "node ../../scripts/app-hardening-browser-test.mjs",
-    "test:browser": "npm run test:browser:check && npm run test:storage-material-browser && npm run test:archive-copy-browser && npm run test:room-input-browser && npm run test:hardening-browser && npm run test:developer-start && npm run test:agent-onboarding && npm run test:ui-language && npm run test:ui-settings && npm run test:button-states",
+    "test:canvas-formatting-browser": "node ../../scripts/canvas-formatting-browser-test.mjs chromium && node ../../scripts/canvas-formatting-browser-test.mjs webkit",
+    "test:html-state-browser": "node ../../scripts/html-state-browser-test.mjs chromium && node ../../scripts/html-state-browser-test.mjs webkit",
+    "test:browser:archive-guard": "node ../../scripts/browser-test-archive-check.mjs",
+    "test:browser": "npm run test:browser:check && npm run test:browser:archive-guard && npm run test:storage-material-browser && npm run test:archive-copy-browser && npm run test:canvas-formatting-browser && npm run test:html-state-browser && npm run test:room-input-browser && npm run test:hardening-browser && npm run test:developer-start && npm run test:agent-onboarding && npm run test:ui-language && npm run test:ui-settings && npm run test:button-states",
     "test:room-input-browser": "node ../../scripts/room-ink-input-browser-test.mjs && node ../../scripts/room-text-input-browser-test.mjs chromium && node ../../scripts/room-text-input-browser-test.mjs webkit",
     "test:browser:clips": "node ../../scripts/check-browser-test-setup.mjs chromium webkit && node ../../scripts/clip-number-zoom-browser-test.mjs",
     "prebuild": "node ../../scripts/check-distribution.mjs && node ../../scripts/check-pdf-license-notices.mjs && node ../../scripts/check-web-license-notices.mjs && node ../../scripts/check-project-license.mjs && node ../../scripts/check-source-distribution.mjs",
@@ -43,7 +46,7 @@
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
     "@fluentui/svg-icons": "1.1.339",
-    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/api": "2.12.5",
     "lucide-react": "1.37.0",
     "pdfjs-dist": "^6.3.289",
     "polygon-clipping": "0.15.7",
@@ -53,7 +56,7 @@
     "rrweb": "2.2.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4",
+    "@tauri-apps/cli": "2.12.6",
     "@types/qrcode": "1.5.6",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",

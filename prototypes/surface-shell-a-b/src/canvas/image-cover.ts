@@ -1,3 +1,5 @@
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+
 export const imageCoverRole = "image-cover";
 const imageCoverMemoryKey = "tafelraumImageCoverMemory";
 
@@ -249,4 +251,11 @@ export function sceneCoverToImageRect(image: ImageGeometry, cover: ImageGeometry
 
 export function constrainImageCoverGeometry(image: ImageGeometry, cover: ImageGeometry): ImageGeometry {
   return imageCoverRectToScene(image, constrainImageCoverRect(sceneCoverToImageRect(image, cover)));
+}
+
+export function getImageCover(elements: readonly ExcalidrawElement[], imageId: ExcalidrawElement["id"]) {
+  return elements.find((element) => (
+    !element.isDeleted
+    && imageCoverBelongsTo(element, imageId)
+  )) ?? null;
 }

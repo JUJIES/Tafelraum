@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {spawn, execFile} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {mkdir, readFile, writeFile, lstat, unlink, cp} from 'node:fs/promises';
+import {mkdir, readFile, writeFile, lstat, unlink, cp, rm} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -25,6 +25,8 @@ const environment={...process.env};
 for(const key of Object.keys(environment))if(key.startsWith('TAFELRAUM_'))delete environment[key];
 const origin='http://127.0.0.1:5173';
 const report={platform:process.platform,node:process.version,channel:channel||'chromium',source,archive,checks:[],errors:[]};
+const dependencies=path.join(app,'node_modules');
+let ownsDependencies=false;
 let child,browser,page,log='',stage='setup';
 function observe(target){
   target.on('pageerror',error=>report.errors.push(error.message));
@@ -55,14 +57,15 @@ async function start(){
 }
 async function stop(){
   if(!child)return;
-  const running=child;child=null;
+  const running=child;
   // Only this test's own npm process tree. Vite must release its Windows
   // handles before the next start; killing npm alone leaves its child alive.
-  if(running.exitCode===null){
+  if(running.exitCode===null && running.signalCode===null){
     if(process.platform==='win32')await run('taskkill',['/PID',String(running.pid),'/T','/F']);
     else process.kill(-running.pid,'SIGTERM');
   }
   await waitFor(async()=>{try{await fetch(origin+'/api/archive/status');return false;}catch{return true;}},'server shutdown');
+  child=null;
 }
 async function board(){const response=await fetch(origin+'/api/archive/lessons/lesson-start/board');return response.ok?response.json():null;}
 async function assets(scene){
@@ -83,10 +86,10 @@ try{
   // npm start must also serve real font paths. A dependency junction into the
   // outer checkout puts those paths outside Vite's normal filesystem boundary.
   // Copy the installed dependencies for this check instead of relaxing it.
-  const dependencies=path.join(app,'node_modules');
   assert.ok(dependencies.startsWith(source+path.sep));
   assert.ok((await lstat(dependencies)).isSymbolicLink());
   await unlink(dependencies);
+  ownsDependencies=true;
   await cp(path.join(repository,'prototypes/surface-shell-a-b/node_modules'),dependencies,{recursive:true});
   report.dependencyMode='copied installed dependencies; default Vite filesystem restrictions';
   await start();report.checks.push('Normal npm start creates its own public lesson archive');
@@ -154,8 +157,11 @@ try{
   if(page)await writeFile(path.join(output,'failure.html'),await page.content()).catch(()=>{});
   console.error(error);process.exitCode=1;
 }finally{
-  await browser?.close();
-  try{await stop();}catch(error){report.status='failed';report.cleanupFailure=error.stack;process.exitCode=1;}
+  try{await browser?.close();}catch(error){report.status='failed';report.browserCleanupFailure=error.stack;process.exitCode=1;}
+  try{
+    await stop();
+    if(ownsDependencies)await rm(dependencies,{recursive:true,force:true,maxRetries:3});
+  }catch(error){report.status='failed';report.cleanupFailure=error.stack;process.exitCode=1;}
   await writeFile(path.join(output,'server.log'),log);
   await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
 }

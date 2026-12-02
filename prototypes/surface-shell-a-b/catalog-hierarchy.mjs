@@ -1,0 +1,57 @@
+// Both the write path and the read-only archive doctor use these relationships.
+export function catalogHierarchyIssues(classes, { subjects, series, lessons }) {
+  const classIds = new Set(classes.map(item => item.id));
+  const subjectsById = new Map(subjects.map(item => [item.id, item]));
+  const seriesById = new Map(series.map(item => [item.id, item]));
+  const issues = [];
+  function report(code, relationship, message) {
+    issues.push({ code, key: JSON.stringify([code, ...relationship]), message });
+  }
+  for (const subject of subjects) {
+    if (!classIds.has(subject.classId)) {
+      report("catalog.subject-class", [subject.id, subject.classId], `Fach ${subject.id} verweist auf unbekannte Klasse ${subject.classId}.`);
+    }
+  }
+  for (const item of series) {
+    if (!classIds.has(item.classId)) {
+      report("catalog.series-unknown-class", [item.id, item.classId], `Reihe ${item.id} verweist auf unbekannte Klasse ${item.classId}.`);
+    }
+    const subject = subjectsById.get(item.subjectId);
+    if (!subject) {
+      report("catalog.series-subject", [item.id, item.subjectId], `Reihe ${item.id} verweist auf unbekanntes Fach ${item.subjectId}.`);
+    } else if (item.classId !== subject.classId) {
+      report("catalog.series-class", [item.id, item.subjectId, item.classId, subject.classId], `Reihe ${item.id} und Fach ${item.subjectId} gehören zu verschiedenen Klassen.`);
+    }
+  }
+  for (const lesson of lessons) {
+    if (!classIds.has(lesson.classId)) {
+      report("catalog.lesson-unknown-class", [lesson.id, lesson.classId], `Stunde ${lesson.id} verweist auf unbekannte Klasse ${lesson.classId}.`);
+    }
+    const subject = subjectsById.get(lesson.subjectId);
+    const parent = seriesById.get(lesson.seriesId);
+    if (!subject) {
+      report("catalog.lesson-subject", [lesson.id, lesson.subjectId], `Stunde ${lesson.id} verweist auf unbekanntes Fach ${lesson.subjectId}.`);
+    } else if (subject.classId !== lesson.classId) {
+      report("catalog.lesson-class", [lesson.id, lesson.subjectId, lesson.classId, subject.classId], `Stunde ${lesson.id} und Fach ${lesson.subjectId} gehören zu verschiedenen Klassen.`);
+    }
+    if (!parent) {
+      report("catalog.lesson-series", [lesson.id, lesson.seriesId], `Stunde ${lesson.id} verweist auf unbekannte Reihe ${lesson.seriesId}.`);
+    } else if (parent.subjectId !== lesson.subjectId || parent.classId !== lesson.classId) {
+      report("catalog.lesson-hierarchy", [lesson.id, lesson.seriesId, lesson.subjectId, lesson.classId, parent.subjectId, parent.classId], `Stunde ${lesson.id} passt nicht zur Hierarchie ihrer Reihe ${lesson.seriesId}.`);
+    }
+  }
+  return issues;
+}
+
+export function validCatalogShape(catalog) {
+  return catalog
+    && catalog.version === 1
+    && Array.isArray(catalog.subjects)
+    && Array.isArray(catalog.series)
+    && Array.isArray(catalog.lessons)
+    && Array.isArray(catalog.hiddenLessonIds)
+    && Array.isArray(catalog.trash)
+    && catalog.subjectOrderByClassId && typeof catalog.subjectOrderByClassId === "object"
+    && catalog.seriesOrderBySubjectId && typeof catalog.seriesOrderBySubjectId === "object"
+    && catalog.lessonOrderBySeriesId && typeof catalog.lessonOrderBySeriesId === "object";
+}

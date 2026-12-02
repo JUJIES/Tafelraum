@@ -1,11 +1,12 @@
 // Isolated synthetic fixture using the real host CanvasSurface and archive persistence.
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CaptureUpdateAction, convertToExcalidrawElements, sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
+import { CaptureUpdateAction, newElementWith, convertToExcalidrawElements, sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { TimerRuntime } from '../widgets/timer';
 import { useLaserTool,LaserToolButton } from './LaserTool';
 import { useHostPointer } from './useHostPointer';
+import { imageAnnotationGroupId } from "../canvas/image-annotation-selection";
 import { CanvasSurface } from '../canvas/CanvasSurface';
 import { richTextFromNative, styleRichText } from '../canvas/rich-text';
 import { canvasBackgrounds } from '../theme-preferences';
@@ -107,6 +108,19 @@ function Fixture() {
         await port.placeImages([{id:crypto.randomUUID(),dataUrl,mimeType:'image/png',pixelWidth:640,pixelHeight:427,
           source:{fileName:'Testbild.png',kind:'image'}}],{clientX:330,clientY:310});
       }}>Testbild</button>
+      {fixtureLessonId === 'lesson-rotation' && <button onClick={() => {
+        const image = api?.getSceneElements().find(e => e.type === 'image');
+        if (!api || !image) return;
+        const group = imageAnnotationGroupId(image.id);
+        const angle = 13 * Math.PI / 180;
+        const [note] = convertToExcalidrawElements([{type:'text', id:'rotation-note',
+          x:560, y:340, text:'Randnotiz', groupIds:[group]}], {regenerateIds:false});
+        api.updateScene({elements:[newElementWith(image, {x:400, y:250, width:320, height:200, angle,
+          groupIds:[group]}), note], appState:{scrollX:0, scrollY:0, zoom:{value:1 as any},
+          selectedElementIds:{[image.id]:true,[note.id]:true}, selectedGroupIds:{[group]:true}},
+          captureUpdate:CaptureUpdateAction.IMMEDIATELY});
+        setTool('selection');
+      }}>Drehbeispiel vorbereiten</button>}
       <button onClick={()=>port?.placeInteractiveHtml({
         archiveMaterialPath:'_unassigned/stunden/synthetic-clips/material/interaktiv/live-canvas-html',
         id:'live-canvas-html',title:'Gemeinsame Aufgabe',lessonId:'synthetic-clips',entry:'index.html',

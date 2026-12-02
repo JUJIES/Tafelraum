@@ -25,7 +25,7 @@ import {
   shapeAnnotationGroupId,
   preservesIndependentImageAnnotationMultiSelection,
 } from "./image-annotation-selection.ts";
-import { getMaterialBundleElements, translateMaterialBundleElements } from "./material-bundle-drag.ts";
+import { getMaterialBundleElements, getMaterialMoveSelection, translateMaterialBundleElements } from "./material-bundle-drag.ts";
 import { findTopmostCanvasAnnotationTargetAtPoint, findTopmostMaterialAnnotationTargetAtPoint } from "./material-annotation-targets.ts";
 import { projectInteractiveHtmlAnnotations, createInteractiveHtmlAnnotationScene } from "./interactive-html-annotations.ts";
 import { getInteractiveHtmlAnnotationScrollTranslation } from "./interactive-html-embed.ts";
@@ -492,3 +492,56 @@ test('composed annotation transforms preserve rotated material/ink geometry', ()
     });
   }
 });
+
+test("material text projects the authored paragraphs and spans independently of native line wrapping", () => {
+  const material = { id:"sheet", x:0, y:0, width:400, height:300, angle:0 };
+  const group = imageAnnotationGroupId(material.id);
+  const style = { color:"#a84f4b", fontSize:24, fontFamily:6, italic:true, underline:true, strike:false };
+  const document = { version:1, text:"• longer line", paragraphs:[{ start:0, align:"right" }],
+    runs:[{ start:0, end:13, style }] };
+  const note = { id:"note", type:"text", x:20, y:40, width:100, height:60, angle:0, groupIds:[group],
+    opacity:100, strokeWidth:1, strokeColor:"transparent", autoResize:false, text:"• longer\nline",
+    originalText:document.text, version:3, customData:{richText:document} };
+  const [annotation] = projectInteractiveHtmlAnnotations(material, [note], group, {}).annotations;
+  assert.equal(annotation.kind, "text");
+  if (annotation.kind !== "text") throw new Error("Missing text projection");
+  assert.deepEqual(annotation.formatting?.document, document);
+  assert.equal(annotation.formatting?.wrap, true);
+  assert.equal(annotation.text, note.text);
+  const plain = { ...note, strokeColor:"#171717", customData:{} };
+  assert.equal("formatting" in projectInteractiveHtmlAnnotations(material, [plain], group, {}).annotations[0], false);
+});
+
+test("copied HTML notes retain their scroll offsets and paint once in native order", () => {
+  const material = {id: "copy", x: 0, y: 0, width: 400, height: 300, angle: 0};
+  const canonical = imageAnnotationGroupId(material.id);
+  const groups = ["pasted", canonical];
+  const note = {id: "note", type: "text", x: 20, y: 40, width: 90, height: 30, angle: 0,
+    groupIds: groups, opacity: 100, version: 1, strokeWidth: 1, strokeColor: "#111", text: "Zeile",
+    customData: {interactiveHtmlScrollAnchor: {materialId: "original", x: 0, y: 100}}};
+  const elements = [{...note, id: "later-binding", groupIds: [canonical]}, note,
+    {...note, id: "original-note", groupIds: [imageAnnotationGroupId("original")]}];
+  for (const index of [undefined, createInteractiveHtmlAnnotationScene(elements)]) {
+    const {annotations} = projectInteractiveHtmlAnnotations(material, elements, groups, {}, new Set(), undefined, undefined, index);
+    assert.deepEqual(annotations.map(a => [a.id, a.scrollAnchor]), [
+      ["later-binding", undefined], ["note", {x: 0, y: 100}],
+    ]);
+  }
+});
+
+for (const materialKind of ["youtube", "interactive-html"]) {
+  test(`pasted ${materialKind} movement includes both sets of notes and excludes outer groups`, () => {
+    const canonical = imageAnnotationGroupId("copy");
+    const material = {id: "copy", customData: {materialKind}, groupIds: ["pasted-inner", "outer", canonical]};
+    const pastedNote = {id: "pasted-note", groupIds: ["pasted-inner", "outer"]};
+    const newNote = {id: "new-note", groupIds: [canonical]};
+    const other = {id: "other", groupIds: ["outer"]};
+    const scene = [material, pastedNote, newNote, other];
+    assert.deepEqual(getMaterialMoveSelection(scene, material), {
+      members: [material, pastedNote, newNote],
+      selectedGroupIds: {"pasted-inner": true, [canonical]: true},
+    });
+    const original = {...material, groupIds: [canonical, "outer"]};
+    assert.deepEqual(getMaterialMoveSelection([original, newNote, other], original).members, [original, newNote]);
+  });
+}
