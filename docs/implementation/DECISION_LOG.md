@@ -234,3 +234,7 @@ Die folgenden Themen sind als getrennte Änderungen integriert:
 - Für lokale Mac-Builds und Quellstarttests sind die Aufbewahrung fertiger Testpakete und die Bereinigung reproduzierbarer Abhängigkeitskopien begrenzt. Die Tests verwenden künstliche Pakete und temporäre Verzeichnisse. [Lokaler Buildcache](09_DESKTOP_APP_UND_UPDATES.md)
 
 Die öffentlichen Arbeitsblatt-Kit- und Windows-CLI-Änderungen stammen bereits aus der Main-Historie. Für den älteren Entwicklungscheckout offene Anpassungen an Remote-Teilnehmerprüfern liegen außerhalb des lokalen Room-Profils. Der kursgebundene native QA-Wrapper setzt separates Unterrichtsmaterial voraus und ist ebenfalls ausgenommen. Der Branch ist ein Quellstand. Die Geräteabnahme mit realem Stift, Handballen und zweitem Kontakt sowie die native Windows-Druckabnahme sind separate Prüfschritte.
+
+## 02.12.2026 · Room-Clips bis zur verfügbaren Fensterkante einpassen
+
+Room Canvas und die Raumvorschau verwenden beim Einpassen eines Clips die Größe der verfügbaren Zeichenfläche und eine schwarze Außenfläche. Ein Größenwechsel passt den Clip erneut ein. Zoom und Handgesten arbeiten innerhalb seiner Grenzen weiter. Der [Browsertest](../../scripts/room-ink-input-browser-test.mjs) prüft in beiden Entwicklungsvarianten die Pixel an allen vier Kanten eines Ausschnitts über einem größeren HTML-Blatt in drei Fensterformaten sowie den gespeicherten Strichendpunkt. Entwicklungsstand ohne Desktopauslieferung.

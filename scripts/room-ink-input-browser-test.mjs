@@ -6,6 +6,46 @@ import {fileURLToPath} from 'node:url';
 import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 
+// The green worksheet extends beyond the square clip on all four sides.
+// Sample the composited output so a leaking iframe also fails the test.
+async function checkSquareClip(viewer) {
+  await viewer.locator('.live-view-canvas.is-clip.is-ready').waitFor();
+  const screenshot = await viewer.screenshot({ scale: 'css' });
+  const samples = await viewer.evaluate(async (_, png) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = image.width;
+    const height = canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const side = Math.min(width, height);
+    const left = (width - side) / 2, top = (height - side) / 2;
+    const right = left + side, bottom = top + side;
+    const horizontal = Math.floor(left + side * .24);
+    const vertical = Math.floor(top + side * .31);
+    const points = [
+      [left + 1, vertical], [right - 2, vertical],
+      [horizontal, top + 1], [horizontal, bottom - 2],
+      [left - 3, vertical], [right + 2, vertical],
+      [horizontal, top - 3], [horizontal, bottom + 2],
+    ];
+    if (width === height) points.push([0,vertical],[width-1,vertical],[horizontal,0],[horizontal,height-1]);
+    return points.filter(([x,y]) => x >= 0 && y >= 0 && x < width && y < height)
+      .map(([x,y]) => ({
+        x, y, expected: x >= left && x < right && y >= top && y < bottom ? [68,187,102] : [0,0,0],
+        actual: [...context.getImageData(x,y,1,1).data].slice(0,3),
+      }));
+  }, screenshot.toString('base64'));
+  for (const {x,y,actual,expected} of samples) {
+    // Composited iframe pixels can differ by one RGB level at fractional scales.
+    const tolerance = expected[0] === 0 ? 0 : 2;
+    assert.ok(actual.every((channel,i) => Math.abs(channel-expected[i]) <= tolerance),
+      JSON.stringify({x,y,actual,expected}));
+  }
+}
+
 const root = fileURLToPath(new URL('../',import.meta.url));
 const out = root + 'output/room-ink-input/';
 await mkdir(out, {recursive:true});
@@ -38,7 +78,7 @@ try {
     format:'tafelraum-interactive-html',schemaVersion:1,id:'scroll-test',title:'Scrolltest',entry:'index.html',
     defaultViewport:{width:600,height:448},
   }));
-  await writeFile(htmlPath + '/index.html','<!doctype html><meta charset="utf-8"><title>Scrolltest</title><main style="height:1600px">Scrollbares Testblatt</main>');
+  await writeFile(htmlPath + '/index.html','<!doctype html><meta charset="utf-8"><title>Scrolltest</title><style>html{background:#44bb66}</style><main style="height:1600px">Scrollbares Testblatt</main>');
   archive = createArchiveMiddleware(engineArchive);
   const browser = await pw.chromium.launch({headless:true});
   try {
@@ -167,6 +207,17 @@ try {
       assert.ok(Math.abs(end-clip.x-clip.width)<.01,'Der gespeicherte Endpunkt liegt am Cliprand');
     }
     console.log('Cliprand bei Bewegung und Loslassen bestätigt');
+    await page.locator('.live-host-trigger').click();
+    await page.getByRole('button', {name:'Raumvorschau',exact:true}).click();
+    const preview = page.locator('.student-preview.is-room .live-view');
+    for (const [width, height] of [[800,480],[480,480],[480,800]]) {
+      await room.setViewportSize({width,height});
+      await room.waitForFunction(({width,height}) => innerWidth === width && innerHeight === height, {width,height});
+      await page.waitForFunction(({width,height}) => document.querySelector('.student-preview-caption')?.textContent.includes(width+' × '+height), {width,height});
+      await checkSquareClip(room.locator('.live-view'));
+      await checkSquareClip(preview);
+    }
+    console.log('Clipfläche und schwarze Restflächen in Room und Vorschau in drei Fensterformaten bestätigt');
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 }finally{await server.close();await rm(archiveRoot,{recursive:true,force:true});}
