@@ -262,3 +262,7 @@ Menü und Handler bestimmen das Wechselziel anhand des gesamten Teilbaums, der i
 ## 02.12.2026 · Stundenwahl während des Tafelstarts
 
 Ein Klick auf eine andere sichtbare Stunde darf die laufende Wiederherstellung der Ausgangstafel abwarten. Die Lehreransicht bindet den Wunsch an diese Szene, begrenzt die Wartezeit und prüft das Ziel vor dem Speicherabschluss erneut. [Prüfstand 56](56_APP_STABILITY_AND_PERFORMANCE.md#app-audit-68--paket-3--stundenwahl-während-der-tafelwiederherstellung-2-dezember-2026)
+
+## 02.12.2026 · Mac-Displaywechsel bei Room Canvas
+
+Beide Mac-Entwicklungsfassungen koppeln den expliziten Start an das Displaypaar und die bestätigte Platzierung des Raumfensters. Nur die Aktion `Beenden und Monitor spiegeln` fordert nach Fensterschluss die Lehrerspiegelung an. Rollenwahl und Wechsel bleiben lokal. Entwicklungs- und Geräteprüfung stehen im [Room-Prüfstand](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#room-am-mac-hub). Keine Installation oder Veröffentlichung.

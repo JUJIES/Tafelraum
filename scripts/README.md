@@ -25,3 +25,7 @@ The public [preview build](../preview/README.md) has its own read-only hosting p
 
 
 Headless Office selection: `prepare-headless-office.mjs`; pixel/text parity: `headless-office-qa.mjs`. Build-time only, vendor cache untouched. See DOCX contract39.
+
+### Test Room display switching on macOS
+
+Run `npm run test:room-displays` in the prototype directory to check how the Room host, window and display adapter handle display changes. From the repository root, `bash scripts/room-display-probe/build.sh` builds the standalone native probe for testing on a physical hub. See the [Room display test protocol](../docs/implementation/22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#room-am-mac-hub) for the setup and acceptance steps.

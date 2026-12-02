@@ -28,6 +28,8 @@ use persistence_exit::{PersistenceExit, confirm_desktop_persistence};
 
 #[cfg(target_os = "macos")]
 mod room_fullscreen;
+#[cfg(target_os = "macos")]
+mod room_display;
 
 mod desktop_print;
 
@@ -378,18 +380,44 @@ fn open_external_web_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum RoomDisplayReply {
+    State(bool),
+    Choice { paired: bool, error: Option<String> },
+}
+
 #[tauri::command]
-// WebView2 creation must not block a synchronous command on Windows.
-async fn open_room_canvas(app: AppHandle, channel: String) -> Result<(), String> {
+async fn room_display_transition(window: tauri::WebviewWindow, app: AppHandle, channel: String, action: String) -> Result<RoomDisplayReply, String> {
+    if window.label() != "main" { return Err("Nur die Lehreransicht steuert die Displays.".into()); }
+    #[cfg(target_os = "macos")]
+    {
+        room_url(&app, &channel)?;
+        let action = serde_json::from_value(serde_json::Value::String(action)).map_err(|_| "Ungültige Displayaktion.")?;
+        tauri::async_runtime::spawn_blocking(move || room_display::transition(app, channel, action))
+            .await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = (app, channel, action); Err("Displaysteuerung ist nur auf dem Mac verfügbar.".into()) }
+}
+
+fn room_url(app: &AppHandle, channel: &str) -> Result<Url, String> {
     if channel.len() != 36 || !channel.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err("Ungültige Raumansicht.".into());
     }
     #[cfg(debug_assertions)]
-    let base = "http://127.0.0.1:5173";
+    let base = app.config().build.dev_url.as_ref().map(|url| url.origin().ascii_serialization())
+        .ok_or("Die Entwicklungsadresse fehlt.")?;
     #[cfg(not(debug_assertions))]
     let base = format!("http://127.0.0.1:{}", app.state::<DesktopRelease>().port);
-    let url = Url::parse(&format!("{base}/room.html?channel={channel}"))
-        .map_err(|error| error.to_string())?;
+    Url::parse(&format!("{base}/room.html?channel={channel}"))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+// WebView2 creation must not block a synchronous command on Windows.
+async fn open_room_canvas(app: AppHandle, channel: String) -> Result<(), String> {
+    let url = room_url(&app, &channel)?;
     if let Some(window) = app.get_webview_window("room-canvas") {
         if window.url().ok().as_ref() != Some(&url) {
             window.navigate(url).map_err(|error| error.to_string())?;
@@ -626,6 +654,7 @@ pub fn run() {
             request_desktop_update_check,
             desktop_print::print_desktop_webview,
             open_external_web_url,
+            room_display_transition,
             open_room_canvas,
             close_room_canvas,
             confirm_desktop_persistence,

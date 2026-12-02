@@ -2,6 +2,11 @@ fn main() {
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/macos_termination.m");
+        println!("cargo:rerun-if-changed=src/room_displays.m");
+        println!("cargo:rerun-if-changed=src/room_displays.h");
+        println!("cargo:rerun-if-changed=src/room_display_choice.m");
+        println!("cargo:rustc-link-lib=framework=ColorSync");
+        cc::Build::new().files(["src/room_displays.m", "src/room_display_choice.m"]).flag("-fobjc-arc").compile("room_displays");
         cc::Build::new().file("src/macos_termination.m").flag("-fobjc-arc").compile("macos_termination");
     }
     tauri_build::try_build(
@@ -12,6 +17,7 @@ fn main() {
                     "request_desktop_update_check",
                     "print_desktop_webview",
                     "open_external_web_url",
+                    "room_display_transition",
                     "open_room_canvas",
                     "close_room_canvas",
                     "confirm_desktop_persistence",

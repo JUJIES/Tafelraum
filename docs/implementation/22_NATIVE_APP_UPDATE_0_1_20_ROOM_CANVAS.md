@@ -150,3 +150,50 @@ Die Nummernschaltfläche für Ausschnitt- und Materialclips verwendet jetzt dies
 ## Veröffentlichung 0.1.36
 
 D-233 ist im signierten und veröffentlichten App-Paket 0.1.36 enthalten. Releaseprüfungen, Paket-Smoke-Test und öffentliche Hash-/Signaturprüfung stehen in [Desktop-App und Updates](09_DESKTOP_APP_UND_UPDATES.md).
+
+## Room am Mac-Hub
+
+Entwicklungsstand für beide Mac-Fassungen, 02.12.2026. Die Host-Sitzung bindet Start, ersten Inhaltsnachweis und Fensterende an denselben Kanal. Im nativen Mac-Adapter laufen Displaywechsel nacheinander. Quartz stellt die Displays für die Anmeldesitzung um. AppKit prüft das tatsächliche Lehrerfenster, Raumfenster und Vollbild. Eine bekannte Zuordnung liegt gerätelokal in den App-Voreinstellungen. Stundenarchiv und Projektion enthalten keine Displaykennung. Ein fehlgeschlagener Start nimmt seine eigene Änderung bei geeignetem, identischem Gerätepaar zurück. Gewöhnlicher Fensterschluss, Reload und App-Ende geben keinen Spiegelauftrag.
+
+### Isolierte Prüfung
+
+- Im Prototypverzeichnis führt `npm run test:room-displays` die synthetischen Quartz- und Chromium-Regressionen aus. Geprüft werden Richtung, verzögerte Bestätigung, Gerätewechsel, Fehler und Wiederholung sowie Fokus, alter Schließkanal, schneller Neustart, ausbleibender erster Inhalt und die ausdrücklich beschriftete Spiegelaktion.
+- Aus der Repositorywurzel baut `bash scripts/room-display-probe/build.sh` eine separate native App unter `output/room-display-probe/Room-Hub-Test.app`. Sie nutzt denselben Displayadapter, eigene Appkennung und zwei synthetische Testflächen. Das Lehrertestbild zeigt einen Kreis, der Raum ein Quadrat mit antippbarem Touchziel. Die Test-App greift auf kein Unterrichtsarchiv zu.
+- Auf dem Entwicklungs-Mac wurden das interne Display und ein erweiterter Philips PHL 275E1 erkannt. Das synthetische Vollbild wurde auf dem Ziel gemessen. Die öffentliche native QA-App wurde mit einer isolierten synthetischen Stunde auf diesen Anzeigen geprüft. Die automatisierten Rücknahme- und Spiegelrichtungsprüfungen verwenden simulierte Quartz-Geräte.
+
+Mit `bash scripts/room-display-probe/pack-hub.sh` entsteht auf dem Mac mit FFmpeg zusätzlich `output/Room-Hub-Test.zip`. Das Paket enthält die Test-App, die Browserprobe mit lokalem synthetischem Video und leisem Prüfton sowie die Abnahmefolge.
+
+Am Philips-Monitor ließ sich während der Entwicklung nach raschem Neustart ein ausgebliebener Vollbildwechsel beobachten. Der Abschluss wartet nun auf das Verlassen des alten macOS-Vollbilds. Der Start prüft nach dem Wechsel Anzeige und Fenstergeometrie. In zehn nativen Start-/Schließdurchläufen der öffentlichen QA-App wurden Raumziel und Inhalt bestätigt, einschließlich Sofortstart, bestehendem Raumfenster und gewöhnlichem Fensterschluss. Diese Durchläufe begannen im erweiterten Betrieb. Die vollständigen Spiegelwechsel gehören zur Abnahme am Arbeitshub.
+
+### Nachprüfung der drei Reviewbefunde (02.12.2026)
+
+- **Bildschirm wechseln.** Die native Auswahl verwendet das laufende Raumfenster und denselben Kanal. Der Hosttest prüft bei Abbruch und bestätigter Wahl auch das Empfängerdokument und den ausgewählten Clip. In der öffentlichen nativen QA-App blieb Clip 1 nach Abbruch auf dem Philips PHL 275E1. Der Wechsel auf das MacBook und zurück gelang mit derselben Sitzung. Die gemeldeten Ausgabebreiten waren 2560 → 1470 → 2560 Punkte. Auf dem MacBook berücksichtigt die Vollbildprüfung den von AppKit ausgesparten Kamerabereich.
+- **Stopp vor Startverarbeitung.** Der Rust-Test hält den Startworker vor seiner Freigabe mit einer Barriere an. Ein zwischenzeitlicher Stopp entzieht dem Kanal die Startberechtigung. Der Hosttest prüft nach Freigabe das fehlende Raumfenster, die inaktive Oberfläche und die Abfolge ohne Spiegelauftrag. Der nächste bewusste Start erhält einen eigenen Kanal und zeigt wieder Inhalt.
+- **Schließfehler.** Die Hosttests simulieren einen abgelehnten und einen verspätet bestätigten Fensterschluss. Solange das Fenster offen ist, bleiben Clip, Empfänger und Bedienung erhalten. Ein erneuter Versuch schließt dieselbe Sitzung. Bei ausdrücklich beauftragter Spiegelung prüft die Gegenprobe, dass die Spiegelung erst nach Fensterende genau einmal gelingt. Ein Fehler der anschließenden Spiegelung ist separat wiederholbar.
+
+In beiden Entwicklungsarbeitsbäumen bestanden `npm run test:room-displays`, `npm run typecheck` und die nativen Rust-Bibliothekstests (persönlich 9, öffentlich 10). Die Fehler- und Reihenfolgeprüfungen liefen mit synthetischen Inhalten. Die native Prüfung am Philips erfolgte im erweiterten Betrieb. Die zehn vollständigen Wechsel am Arbeitshub stehen aus.
+
+### Fehlendes Vollbild nach bestätigter Gerätewahl (02.12.2026)
+
+Die Spiegelaktion setzt ein nativ bestätigtes Gerätepaar voraus. Während der Wahl entzieht der Host die Aktion. Schlägt das neue Vollbild fehl, versucht der Mac bei weiterhin passender Topologie, das Lehrerfenster und Room auf die zuvor bestätigten Anzeigen zurückzusetzen. Er prüft beide Fenster und das Room-Vollbild erneut. Erst eine erfolgreiche gemeinsame Prüfung gibt das Paar frei. Die Gerätepräferenz wird erst nach Bestätigung einer neuen Wahl gespeichert. Ohne bestätigtes Paar bleiben der laufende Clip, gewöhnliches Beenden und eine erneute Bildschirmwahl verfügbar.
+
+| Gegenprobe mit laufendem Clip | Lehrerfenster | Room-Fenster | Spiegelaktion |
+| --- | --- | --- | --- |
+| Wechsel auf das MacBook, Vollbild abgelehnt | bereits auf Philips | auf MacBook, im Fenster | während der Wahl gesperrt |
+| Rücknahme bestätigt | wieder auf MacBook | wieder auf Philips, im Vollbild | für das alte Paar freigegeben |
+| Rücknahme gezielt abgelehnt | auf Philips | auf MacBook, im Fenster | gesperrt |
+| Erneute Wahl erfolgreich | auf Philips | auf MacBook, im Vollbild | für das neue Paar freigegeben |
+
+Diese Zustände wurden in einer isolierten nativen Prüffassung der öffentlichen App mit zwei echten AppKit-Fenstern, synthetischem Clip und gezielt ausgelösten Fehlern gemessen. Abbrechen und der abschließende Wechsel zurück zum Philips erhielten dieselbe Sitzung. In beiden Entwicklungsfassungen prüft `test:room-displays` zusätzlich die native Wahl mit simuliertem Geräteverlust und abgelehnter gemeinsamer Endbestätigung, die unveränderte Gerätepräferenz, den gewöhnlichen Schließauftrag aus der Oberfläche und den erfolgreichen Wahlversuch nach Fehler. Der Schulhub, ein physisches Abziehen, Touch und Ton sind in diesem Nachtest offen.
+
+### Abnahme am Arbeitsplatz
+
+MacBook schließen, USB-C-Monitor und HDMI-Beamer oder Touchdisplay am Arbeitshub anschließen. Zunächst die eigenständige Test-App verwenden. Vor Ort für jeden Durchgang Startmodus, sichtbare Quelle, tatsächliches Ziel und Ergebnis festhalten.
+
+1. Je einmal aus Spiegelung und aus erweitertem Betrieb starten. Am Monitor muss der Kreis bleiben, vorne das Quadrat erscheinen. Im ersten unbekannten Raum die Namen und Nummern prüfen. Nach erneutem Anstecken die gemerkte Auswahl kontrollieren.
+2. Am physischen Board das Touchziel mit dem Finger antippen. Der Treffer muss in der Raumfläche ankommen. Anschließend die Zuordnung mit Stift in einer isolierten Tafelraum-Teststunde prüfen.
+3. Zehn vollständige Wechsel mit der integrierten Testfassung durchführen, fünf aus jedem Ausgangszustand. Room starten, ausdrücklich beenden und spiegeln, synthetisches Video im Browser zeigen und Room erneut starten. Browser-Vollbild, Ton am vorgesehenen Ausgang und unmittelbaren Neustart einbeziehen.
+4. Eine laufende Ausgabe über das rote Fensterkreuz schließen. Die Anzeigen müssen erweitert bleiben. Nur Vollbild verlassen, erneut starten, ein absichtlich falsch platziertes Room-Fenster und die Fokusaktion separat prüfen.
+5. HDMI beim Start verzögert einstecken und während eines weiteren Starts abziehen. Erneut verbinden und starten. Die Klasse darf eine bestätigte Room-Ausgabe nur auf dem gewählten Ziel erhalten.
+
+Die Geräteabnahme mit geschlossenem MacBook, Schulhub, Ton und Touch ist offen.

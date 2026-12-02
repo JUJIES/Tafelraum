@@ -1,3 +1,4 @@
+import {nativeMacRoom} from './room-canvas-host';
 import { t, useUiLocale } from "../i18n";
 import distribution from "../../distribution.json" with {type:"json"};
 import { isTimerWidget } from '../widgets/timer';
@@ -224,6 +225,8 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
         {live.remoteConfiguration === 'error' && <button className="live-host-copy" onClick={live.retryConfiguration}>{t("Erneut prüfen")}</button>}
       </p>}
       {selectedOutput==='remote'&&liveReady&&state.presentation.mode==='free'&&<button className="live-host-copy live-host-recall" onClick={() => host.recallAll()}><LocateFixed aria-hidden="true"/>{t("Alle zu mir")}</button>}
+      {selectedOutput==='room'&&roomState.ready&&nativeMacRoom()&&!room.canMirror&&<p className="live-host-muted" role="status">{t("Raumfenster manuell platzieren.")}</p>}
+      {selectedOutput==='room'&&roomState.ready&&nativeMacRoom()&&<button className="live-host-copy" onClick={()=>void room.chooseDisplay()}>{t("Bildschirm wechseln")}</button>}
       {selectedOutput==='room'&&roomState.active&&<button className="live-host-copy live-host-recall" onClick={()=>void room.showWindow()}><MonitorUp aria-hidden="true"/>{t("Fenster anzeigen")}</button>}
       {selectedOutput==='remote'&&<div className="live-host-invite">
         <div className="live-host-section-title">{t("Einladen")}</div>
@@ -252,13 +255,13 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
       <div className="live-host-footer">
         {selectedOutput==='room'&&!roomState.active&&<button className="live-host-primary live-host-session-action" disabled={!live.ready} onClick={()=>void room.start()}><Play aria-hidden="true"/>{t("Starten")}</button>}
         {selectedOutput==='remote'&&state.state==='waiting'&&<button className="live-host-primary live-host-session-action" disabled={state.busy||!live.ready} onClick={()=>{host.setFree();host.start();}}><Play aria-hidden="true"/>{state.busy?t("Wird vorbereitet …"):t("Starten")}</button>}
-        {selectedOutput==='room'&&roomState.active&&<button className="live-host-end live-host-session-action" onClick={()=>{room.stop();live.setOpen(false);}}><Square aria-hidden="true"/>{t("Beenden")}</button>}
+        {selectedOutput==='room'&&roomState.active&&<button className="live-host-end live-host-session-action" onClick={()=>{void (room.canMirror && roomState.ready ? room.endAndMirror() : room.stop()).then(()=>{if(!room.state.error)live.setOpen(false);});}}><Square aria-hidden="true"/>{room.canMirror && roomState.ready ? t("Beenden und Monitor spiegeln") : t("Beenden")}</button>}
         {selectedOutput==='remote'&&state.session&&state.state==='live'&&<button className="live-host-end live-host-session-action" onClick={() => { host.end(); live.setOpen(false); }}><Square aria-hidden="true"/>{t("Beenden")}</button>}
         {selectedOutput==='remote'&&state.session&&<button className="live-host-copy live-preview-toggle" aria-pressed={live.previewOpen} onClick={()=>{live.setPreviewOpen(!live.previewOpen);live.setOpen(false);}}><Eye/>{t("Schülervorschau")}</button>}
         {selectedOutput==='room'&&roomState.active&&<button className="live-host-copy live-preview-toggle" aria-pressed={live.previewOpen} onClick={()=>{live.setPreviewOpen(!live.previewOpen);live.setOpen(false);}}><Eye/>{t("Raumvorschau")}</button>}
       </div>
       {presentationError&&<div className="live-host-error" role="alert">{t(presentationError)}
-        {!(selectedOutput==='room'&&roomError?.includes('wurde entfernt'))&&<button onClick={() => {setLocalError(null);if(selectedOutput==='room')void room.retry();else if(state.session)host.retryPublish();else void host.create();}}>{t("Erneut versuchen")}</button>}
+        {!(selectedOutput==='room'&&roomError?.includes('wurde entfernt'))&&<button onClick={() => {setLocalError(null);if(selectedOutput==='room'&&room.canRetryMirroring)void room.retryMirroring();else if(selectedOutput==='room')void room.retry();else if(state.session)host.retryPublish();else void host.create();}}>{t(selectedOutput==='room'&&(room.canRetryMirroring||room.retryCloseLabel)?"Beenden und Monitor spiegeln":"Erneut versuchen")}</button>}
       </div>}
     </div>}
     <dialog ref={dialogRef} className="live-switch-dialog" onCancel={(event) => { event.preventDefault(); live.resolveSourceChange(false); }}>
