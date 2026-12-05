@@ -53,6 +53,12 @@ Choose its working directory and permissions deliberately, use invented names
 for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
+The built-in checks in development are separate from agent access. Supported
+official Mac builds can send the approved sentence or translation input to
+OpenAI after the teacher explicitly approves the request. The key stays in
+the macOS Keychain for that app identity. Agents and embedded materials have
+no access to it.
+
 ## When does the app contact other services?
 
 - The local archive server listens on the local computer; it is not an online

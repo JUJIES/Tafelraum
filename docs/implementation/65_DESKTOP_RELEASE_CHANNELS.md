@@ -1,32 +1,31 @@
 # Desktop release channels and download operations
 
-2026-11-02. Public and full are product profiles. Manual, public and colleagues
-are desktop delivery channels. A source checkout is not an installed desktop app.
+The source is shared by Public and Colleagues as of 2026-12-05. Both channels
+build the same product features for each supported platform. Channel identity
+governs updates, local data and native capabilities. Source commits, signed
+artifacts and deployments have separate evidence.
 
 ## Fixed boundaries
 
-| Product profile | Default desktop build | Official release build |
+| Build | Identity and local port | Delivery |
 | --- | --- | --- |
-| personal | colleagues updater, existing identifier/port/archive | same colleagues channel |
-| public | manual updates | public updater, enabled by tauri.public-release.conf.json |
+| Default source desktop build | `app.jujies.tafelraum.public`, 49318 | Manual updates |
+| Official Public Mac ARM64 and Windows x64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
+| Official Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |
 
-The public source includes the complete shared updater implementation and a
-reviewable official-build configuration. Self-built public apps do not contact
-an official updater unless deliberately built with that configuration. Browser
-source use remains npm start / git pull; a source ZIP does not install an app.
+`distribution/desktop-channels.json` binds each official lane to its identifier,
+loopback port, HTTPS endpoint and verification key. The historical catalog key
+`personal` identifies the Colleagues lane. It also appears in older personal
+build evidence. Current shared builds retain the `public` source profile.
+The native host validates the effective Tauri configuration and its local
+window capabilities at startup. The UI learns the channel from native overview
+IPC. Browser source use remains `npm start` with manual source updates.
 
-`distribution/desktop-channels.json` binds each official lane to one identifier,
-loopback port, HTTPS update endpoint and public signature key. The native host
-validates the effective compiled Tauri config before startup. Address/key/identity
-mismatches fail closed. The UI learns delivery from native overview IPC, never
-from a lesson, browser preference or the public feature profile alone.
-
-Personal keeps app.jujies.tafelraum, port49317 and its current archive/key/endpoint.
-Public uses app.jujies.tafelraum.public and port49318, including Room URLs and
-native capabilities. Its archive is separate. No silent copying of full-edition
-archives, credentials, browser drafts or service configuration. Public0.1.88 used
-the old identity; its guide requires a deliberate migration if that archive holds
-lessons. Original data are never removed by installing the new public app.
+Each identity retains its archive, browser drafts, credentials and service
+configuration. On supported official Macs, the approved sentence and translation
+checks use the Keychain entry for that identity. Public 0.1.88 used the older
+identity. Its migration guide records the deliberate move required for archives
+created by that build.
 
 ## Release integrity
 
@@ -42,12 +41,12 @@ public ZIP/update files are served by GitHub. Beelink holds stable landing pages
 small manifests/guides and fixed redirects for historical public file links.
 Public links must identify the exact repository/tag/filename: no open redirects.
 The colleagues updater and MDM download continue to use their existing Beelink
-channel. A local full-edition installation does not advance either release.
+channel. A local installation has its own receipt. Each channel advances through its own authorized publication.
 
 Both official channels share startup/background checks, confirmation, signature
 verification, presentation deferral and the canonical flush-before-install path.
 Do not implement a second installer or bypass a failed save. An unavailable
-update server leaves the app usable. No automatic switch between editions.
+update server leaves the app usable. Channel changes require a separate installation and deliberate data migration.
 
 ## Operational protection and statistics
 
@@ -78,8 +77,14 @@ and must not alter other products hosted on the same service.
 
 [Release workflow](../RELEASE_WORKFLOW.md) remains the delivery checklist.
 
-## Native dependency checks · 2026-12-01
+## Historical records
 
-Both source editions use tauri-plugin-updater 2.14.1 and zip 9.9.0 in the Windows updater dependency graph. The Windows print adapter uses the same WebView2 and windows-core versions as the Tauri runtime. CI audits the committed Cargo.lock against RustSec on pushes and pull requests. The local macOS native tests cover channel configuration and persistence acknowledgement. Windows installer, update, rollback and print acceptance still use the native Windows release workflow.
+The channel decision of 2026-11-02 still used separate Public and full product
+profiles. The full profile used the existing Colleagues identity and Beelink
+updater. The shared source workflow keeps that delivery identity.
+
+### Native dependency checks · 2026-12-01
+
+At that checkpoint both source editions used tauri-plugin-updater 2.14.1 and zip 9.9.0 in the Windows updater dependency graph. The Windows print adapter uses the same WebView2 and windows-core versions as the Tauri runtime. CI audits the committed Cargo.lock against RustSec on pushes and pull requests. The local macOS native tests cover channel configuration and persistence acknowledgement. Windows installer, update, rollback and print acceptance still use the native Windows release workflow.
 
 The public source pins the JavaScript API at 2.12.5 and the Tauri CLI at 2.12.6 for the locked Rust runtime 2.12.7. The CLI enforces matching API/runtime minor versions before the native build.

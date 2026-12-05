@@ -1,12 +1,15 @@
 # Keeping source, desktop packages and updates aligned
 
 This public Mac/Windows checklist complements the [release workflow](RELEASE_WORKFLOW.md).
-Until installer and real-update acceptance pass, Windows remains a candidate.
+A new Windows candidate needs installer and real-update acceptance before publication.
 Never move the stable feed to a partial or unaccepted release.
 
 ## Shared authoring resources
 
-For coordinated changes, check each selected source with `node scripts/prepare-agent-kit.mjs --verify KIT_DIRECTORY` against its own staged kit. Before freezing both editions, run `node scripts/prepare-agent-kit.mjs --compare OTHER_SOURCE_ROOT` from each. Record the common material revision. A public checkout builds independently without private sources. Confirm that each packaged server accepts its own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
+Verify each staged kit against its exact build source with
+`node scripts/prepare-agent-kit.mjs --verify-desktop RESOURCES_DIRECTORY`.
+Record its material revision and confirm that each packaged server accepts its
+own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
 
 ## One source release, two platform builds
 
@@ -17,11 +20,10 @@ required platform fails, fix/rebuild or defer publication. Do not announce a new
 shared version while retaining old Mac bytes. Independently advancing platform
 versions would require a deliberate change to the manifest/version contract.
 
-Colleagues/full edition remains a separate release decision, source profile,
-archive identity and signing channel. A public release never advances it. Review
-shared fixes for applicability there; record deferred synchronisation explicitly.
-Never copy private integrations/history into Public or infer source equality
-from matching version numbers.
+Colleagues use the common product source and keep their separate Mac delivery,
+archive identity and signing channel. Record the frozen commit and publication
+receipt for each channel. Matching version numbers alone cannot establish
+source equality.
 
 ## Corresponding updates
 
@@ -110,8 +112,7 @@ release completion.
 ## Deliberately independent states
 
 Track source commit and actual deployment separately for the hosted read-only
-demo, local development previews, installed apps and the full-edition colleagues
-channel. Do not redeploy them merely because Public advances. For each shared
+demo, local development previews, installed apps and the Colleagues channel. Do not redeploy them merely because Public advances. For each shared
 fix, record applied / not applicable / pending with its target source. Embedded
 agent kits and server resources are regenerated as part of both desktop builds;
 they must not be updated independently inside an already released package.

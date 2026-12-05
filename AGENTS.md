@@ -1,6 +1,10 @@
 # Working on Tafelraum
 
-This repository is the public source edition. At the beginning of a task run `node scripts/check-distribution.mjs public` in the root. State the target edition, workspace and test archive. Ask if a request could refer to the maintainer’s classroom build, a binary update or another edition. A code change does not authorise a release.
+This repository is the shared product source for Public and Colleagues.
+Start with `node scripts/check-distribution.mjs public` and the
+[working states](docs/WORKING_STATES.md). State the source commit, target,
+synthetic test archive and delivery scope. Use the same feature source for both
+channels. Keep private integrations in external personal build copies.
 
 For Tafelraum explanatory videos and tutorials use the local [HTML explanation workflow](docs/agent-video/README.md) with the teaching material and interactive HTML skills. No dependency on a separate video project, no automatic MP4 export. The source and the packaged workflow use the same tools.
 
@@ -23,7 +27,7 @@ scripts/downloads/release-policy.json. Public releases bind their clean,
 published Git commit/tag to the Public app package, GitHub release and public
 Beelink download, with the English guide. A source push alone does not complete
 a desktop release. The colleagues updater and MDM download belong to the
-separate full-edition channel; never use that package as a Public binary.
+separate Colleagues channel. A Public package requires its own channel identity.
 Report an explicitly omitted delivery step as pending. A local build does not
 authorize publishing. Official publisher tools run from the maintainer workspace.
 
@@ -34,30 +38,23 @@ the shared updater manifest with a single-platform manifest. Source-only docs
 publication does not silently rebuild desktop artifacts.
 
 
-## Official desktop delivery channels (2026-11-02)
+## Official desktop delivery channels
 
-Before desktop builds, updates or download operations read
-[contract65](docs/implementation/65_DESKTOP_RELEASE_CHANNELS.md). Product profile
-and delivery channel are separate: public source defaults to manual updates;
-official Public Mac packages use the public GitHub update lane. Colleagues retain
-the existing full-edition lane. Never switch an installed app between editions or
-copy archives implicitly. Official public releases must include signed updater
-artifacts and matching GitHub/download indexes, not just the source push or ZIP.
-Public GitHub README offers public source and public Mac/Windows packages; the full MDM
-package is a separate school distribution, not the public repository's default app.
+Read [channel contract 65](docs/implementation/65_DESKTOP_RELEASE_CHANNELS.md)
+before desktop builds, updates or download operations. Official Public packages
+use GitHub updates. Colleagues use the existing Beelink updater and MDM ZIP.
+Each channel retains its app identity, loopback origin, data location and
+signing key. Default source builds use manual updates. Any archive migration
+requires a deliberate choice. See the [release matrix](docs/RELEASE_MATRIX.md)
+and [Windows QA](docs/WINDOWS_QA.md) for recording acceptance and coverage.
 
+## Release evidence and download statistics
 
-## Download statistics and current public release (2026-11-04)
-
-Public desktop release0.1.92 binds Mac Apple Silicon and Windows x64 to source
-commit c370dbba60a3d14989a41bc572e0d9caa9934b15 and one signed GitHub updater
-manifest with both platform targets. Check the actual release/tag and receipts
-before delivery; newer documentation does not rebuild or relabel desktop bytes.
-Native Windows coverage and hardware limits are in [Windows QA](docs/WINDOWS_QA.md).
-The full-edition colleagues channel has an independent version and approval.
-Public contributors do not mirror its changing installation numbers. Version
-numbers never prove equal source profiles. Each later app release must pass the
-[release matrix](docs/RELEASE_MATRIX.md) for both platforms before publication.
+The documented Public 0.1.92 release bound Mac Apple Silicon and Windows x64
+to commit `c370dbba60a3d14989a41bc572e0d9caa9934b15` and one signed update
+manifest. Treat this as a historical receipt. Verify the actual release
+commit, tag and receipts before delivery. Record the deployed state of each
+channel, the installed app and the hosted demo separately.
 
 In the maintainer checkout, `node scripts/download-stats.mjs 14` reports fresh
 GitHub asset counts and private Beelink aggregates. Raw origin logs omit client

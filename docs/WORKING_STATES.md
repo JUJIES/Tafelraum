@@ -1,19 +1,31 @@
 # Public development and releases
 
-This checkout is the public source edition. Run `node scripts/check-distribution.mjs public` before building or changing the application. Use `npm start` with a local test lesson. The maintainer’s classroom app and binary update service have a separate release process.
+This checkout is the shared product source for Public and Colleagues. Run
+`node scripts/check-distribution.mjs public` before building or changing the
+application. Use a synthetic archive for tests. The historical `public`
+profile identifies the common source. Its `remoteCanvas: false` marker records
+the absence of Remote Canvas. Room Canvas is the active local presentation path.
 
 `npm start` rebuilds and serves the optimised browser app through the normal local
 archive server. For code iteration with Vite reload, use `npm run dev`. Both use
 `local-data/public-lessons/`; this does not change installed-app or release state.
 
-Changes here are made on Git branches and reviewed against this repository’s current main branch. Import shared changes selectively, preserve public contributions and keep public-only documentation and assets. Never merge private history or copy personal archives, deployment credentials or release data into Git.
+Changes here are made on Git branches and reviewed against this repository’s current main branch. Preserve public contributions. Keep private operating tools in the maintainer repository and private integrations such as Lerndeck in external personal build copies. Personal archives, credentials and release data stay outside the common source.
 
+
+## Track development and delivery separately
+
+Identify a source change by commit. Track local previews and their test
+archives, native installations, frozen packages, the hosted demo and each
+published update channel as separate states. A source version or successful
+local check establishes only the state it actually tested. Use the exact
+package receipt and commit when describing a release or installation.
 
 ## Release download contract
 
 A public desktop release includes the app matching the published Git commit,
 its GitHub release assets and https://updates.jujies.app/tafelraum-public/download/.
-The separate full-edition colleagues channel couples its updater and MDM ZIP.
+The Colleagues channel builds from the same product source and couples its Beelink updater and MDM ZIP under its existing app identity.
 Local builds do not advance these links. See [release workflow](RELEASE_WORKFLOW.md).
 
 ### Local release storage

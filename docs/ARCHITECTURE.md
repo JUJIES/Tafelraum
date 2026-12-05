@@ -65,9 +65,8 @@ online instance of the local archive service.
 ## Code layout and change boundaries
 
 The historical `prototypes/surface-shell-a-b/` directory is the current teacher
-app. `src/live/` contains shared presentation code; its name does not mean the
-public edition enables the separate Remote Canvas service. Keep this distinction
-when reading older implementation records.
+app. `src/live/` contains the local Room presentation and preview code. Remote
+Canvas belongs to historical implementation records.
 
 Use [the script catalogue](../scripts/README.md) for commands and
 [the browser-test guide](../scripts/BROWSER_TESTS.md) for synthetic checks. npm is
@@ -75,9 +74,8 @@ the documented app dependency workflow (`npm ci` and `package-lock.json`); Cargo
 has its own native lockfile. The existing pnpm lockfile is not a second supported
 setup instruction. Do not regenerate unrelated locks as part of a feature patch.
 
-Keep common logic shared and deliberate edition/platform differences at their
-adapters. The public checkout is independently editable; private history,
-archives, keys and publisher tools are not public build prerequisites. See
+Keep platform and delivery differences at their adapters. Public and Colleagues
+use this source without private history, archives, keys or publisher tools. See
 [distribution boundary61 (German)](implementation/61_DISTRIBUTION_BOUNDARY.md).
 
 Large components are candidates for focused extraction when responsibilities
@@ -88,13 +86,13 @@ current Windows acceptance work.
 
 ## Desktop delivery and Windows status
 
-Source profile and delivery channel are different. Source/self-built apps default
-to manual updates. Official Public Mac and Windows packages use the public GitHub updater;
-the full-edition colleagues channel is separate. Mac and Windows need separate
-binaries; a public update manifest can select artifacts by platform.
+Default source builds use manual updates. Public Mac and Windows use the GitHub
+updater and Colleagues use the existing Beelink updater. Each channel retains
+its identity and data location. Mac and Windows use separate binaries within
+the Public update manifest.
 
-Public0.1.92 provides Mac ARM64 and Windows x64 packages from the same frozen
-source commit. Installed Windows, Room, save/restart and isolated updater
+The Public 0.1.92 release documented Mac ARM64 and Windows x64 packages from
+the same frozen source commit. Installed Windows, Room, save/restart and isolated updater
 acceptance are recorded in [Windows QA](WINDOWS_QA.md). The [source checks](WINDOWS_SOURCE.md)
 and [historical native plan](WINDOWS_NATIVE_PLAN.md) retain earlier findings;
 they do not supersede that acceptance record. Clean-machine, physical stylus and

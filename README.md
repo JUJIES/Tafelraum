@@ -11,6 +11,8 @@
 
 [All GitHub releases](https://github.com/JUJIES/Tafelraum/releases)
 
+The links above point to published packages. The [development notes](docs/WORKING_STATES.md) describe the source separately.
+
 **[Try the live demo](https://tafelraum-demo.jujies.app/?lesson=volcanoes)** · No installation or account needed. Open the volcanoes lesson from the video, try its worksheet and send a numbered clip to Room Canvas. Reload to start fresh.
 
 ## Demo video
@@ -83,6 +85,14 @@ The **agent you choose** supplies the AI. Tafelraum gives it tools to work with 
 - **Prepare the board.** Place materials, text and shapes, arrange them together and set up numbered clips. Open the result, move anything by hand and choose when to show each clip.
 
 **Connect your agent:** in Tafelraum, open **Settings → Connect agent → Copy starting prompt**. Paste it into an assistant that can read files and run tools on your computer. Ask it to identify the open lesson first, then give it a task like the one above. The whiteboard works without an AI account. If you use a cloud-backed assistant, its own data settings apply to what you share with it. [Agent setup and supported operations](docs/AGENT_WORKFLOW.md)
+
+### Built-in checks in development
+
+Public and Colleagues share one product source. On supported official Mac
+builds, the optional OpenAI connection is limited to the sentence and
+translation checks in approved interactive materials. The teacher explicitly
+approves each check. Tafelraum keeps the key in the macOS Keychain for that
+app identity. Connected agents use their own tools and credentials.
 
 ## A lesson in three moves
 
