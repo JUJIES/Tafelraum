@@ -1,7 +1,17 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Synthetic worksheet quality</title>
 <body><p>Synthetic worksheet only; no archive or real classroom data.</p>
+<div id="root"></div>
 <script type="module">
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import CanvasViewer from './LiveViewerCanvas.tsx';
+import { createHostPointerChannel } from './host-pointer-channel.ts';
+import '@excalidraw/excalidraw/index.css';
+import './live-viewer.css';
+const root = createRoot(document.querySelector('#root'));
+const pointer = createHostPointerChannel();
+let generation=0, urls={};
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import { createPublicProjector } from './public-projection.ts';
 import { materialFilesToCanvasImages } from '../material-import.ts';
@@ -52,6 +62,15 @@ window.qualityFixture={
     let sum=0,squares=0;for(let i=0;i<data.length;i+=4){sum+=data[i];squares+=data[i]**2;}
     const count=data.length/4,contrast=Math.sqrt(squares/count-(sum/count)**2);
     const repeated=await projector.project(api);
+    projector.stop();
+    const previous=urls;
+    urls=Object.fromEntries(result.assets.map(asset=>[asset.id,URL.createObjectURL(asset.blob)]));
+    const clip=mode.startsWith('clip')?{id:'test',x:mode==='clip-edge'?260:100,y:100,width:400,height:560}:null;
+    const scene={generation:++generation,revision:1,elements:result.elements,assetIds:result.assetIds,
+      background:result.background,viewport:result.viewport,presentation:{mode:clip?'clip':'free',clip,revision:1,reset:1}};
+    await new Promise(resolve=>root.render(createElement(CanvasViewer,{key:generation,scene,
+      previewAssets:urls,hostPointer:pointer,onSceneReady:resolve})));
+    Object.values(previous).forEach(URL.revokeObjectURL);
     return {mode:inputMode,elapsed,contrast,sizes,bytes:result.assets.reduce((s,a)=>s+a.blob.size,0),reused:repeated.assets.every((a,i)=>a.blob===result.assets[i].blob)};
   },
 };
