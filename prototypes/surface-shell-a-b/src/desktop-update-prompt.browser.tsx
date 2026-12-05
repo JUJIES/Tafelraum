@@ -9,7 +9,7 @@ function Harness() {
   const trigger = useRef<HTMLButtonElement>(null);
   Object.assign(window, { setPresenting });
   return <header className="topbar"><div className="topbar-actions settings-menu">
-    <button ref={trigger} onClick={update.show}>Version und Updates</button>
+    <button ref={trigger} onClick={update.show}>{update.updatesEnabled ? "Version und Updates" : "Version"}</button>
     <DesktopUpdateMenu update={update} returnFocusRef={trigger}/>
   </div></header>;
 }

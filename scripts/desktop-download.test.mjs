@@ -213,6 +213,14 @@ test('signed Mac packaging checks the selected delivery and rejects private reso
  await configureBundle('colleagues',delivery=>({...delivery,sourceCommit}));
  await assert.rejects(packageDownload(source,{...args,output:path.join(root,'wrong-embedded-commit')}),/Embedded delivery/);
 
+ const personal = delivery => {
+  delete delivery.endpoint;
+  delete delivery.publicKey;
+  return {...delivery,updatesEnabled:false};
+ };
+ await configureBundle('colleagues',personal);
+ await assert.rejects(packageDownload(source,{...args,output:path.join(root,'personal-as-mdm')}),/Embedded delivery/);
+
  await configureBundle('public');
  const publicOutput=path.join(root,'public');
  const publicDownload=await packageDownload(source,{...args,output:publicOutput,channel:'public',instructions:publicGuide});

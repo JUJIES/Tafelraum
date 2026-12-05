@@ -65,6 +65,7 @@ struct UpdateOverview {
     available_version: Option<String>,
     phase: &'static str,
     update_channel: &'static str,
+    updates_enabled: bool,
 }
 
 impl UpdateState {
@@ -112,6 +113,7 @@ impl UpdateState {
             UPDATE_INSTALLING => "installing",
             _ => "idle",
         };
+        let release = app.state::<DesktopRelease>();
         UpdateOverview {
             current_version: app.package_info().version.to_string(),
             available_version: self
@@ -120,7 +122,8 @@ impl UpdateState {
                 .ok()
                 .and_then(|entry| entry.as_ref().map(|update| update.version.clone())),
             phase,
-            update_channel: app.state::<DesktopRelease>().channel,
+            update_channel: release.channel,
+            updates_enabled: release.updates_enabled(),
         }
     }
 

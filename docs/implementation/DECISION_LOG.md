@@ -14,6 +14,13 @@ access to that key. These are development decisions. Published package and
 installation receipts remain separate. [Distribution contract (German)](61_DISTRIBUTION_BOUNDARY.md)
 and [desktop channels](65_DESKTOP_RELEASE_CHANNELS.md).
 
+## 2026-12-05 · Local personal Mac update policy
+
+The personal Mac build keeps the Colleagues app identity, origin and Keychain
+selection with its updater disabled at build time. The native overview reports
+that policy to the UI. Personal installation and official packaging validate
+the embedded delivery record. [Desktop channels](65_DESKTOP_RELEASE_CHANNELS.md)
+
 ## 2026-12-05 · Material pipeline review
 
 Compare the built material files as well as the approved sources. Share inventory, archive path checks and covered-frame input handling. Keep playback authority separate from the player timeline. [Checks and limitations](63_BUNDLED_AGENT_KIT.md#modulreview-05122026).

@@ -182,9 +182,9 @@ try {
 
   // Mock only the native IPC boundary; exercise the real settings, hook and dialog.
   const native=await browser.newContext({viewport:{width:1440,height:1000}});
-  await native.addInitScript(({channel})=>{
+  await native.addInitScript(updatesEnabled=>{
    window.isTauri=true;window.testHandlers={};window.testCommands=[];
-   window.testOverview={currentVersion:'settings-test',availableVersion:null,phase:'idle',updateChannel:channel};
+   window.testOverview={currentVersion:'settings-test',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled};
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>fn,invoke:async(cmd,args)=>{
     window.testCommands.push(cmd);
     if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
@@ -195,12 +195,14 @@ try {
    }};
    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
    window.testEmitUpdate=payload=>{payload={...window.testOverview,...payload};window.testOverview=payload;window.testHandlers['tafelraum-update-overview']?.({payload});};
-  },{channel:distribution.officialUpdates?'colleagues':'manual'});
+  },distribution.officialUpdates);
   const nativePage=await native.newPage();nativePage.setDefaultTimeout(20000);
   nativePage.on('pageerror',error=>errors.push(name+' native boundary: '+error.message));
   await nativePage.goto(origin+'/?dev=1');
   const nativeSettings=nativePage.getByRole('button',{name:'Einstellungen',exact:true});await nativeSettings.waitFor();
-  await nativeSettings.click();await nativePage.getByRole('button',{name:versionLabel,exact:true}).click();
+  await nativeSettings.click();
+  if(process.platform==='darwin')await nativePage.getByRole('button',{name:'KI-Anschluss',exact:true}).waitFor();
+  await nativePage.getByRole('button',{name:versionLabel,exact:true}).click();
   const nativeDialog=nativePage.getByRole('dialog',{name:versionLabel,exact:true});await nativeDialog.waitFor();
   if(distribution.officialUpdates){
    const subscriptions=await nativePage.evaluate(()=>window.testCommands.filter(cmd=>cmd==='desktop_update_overview').length);assert.ok(subscriptions>=1);
@@ -216,6 +218,8 @@ try {
    assert.equal(await nativePage.evaluate(()=>window.testCommands.filter(cmd=>cmd==='desktop_update_overview').length),subscriptions,'settings toggles must not restart the native subscription');
    await nativePage.keyboard.press('Escape');
   }else{
+   await nativePage.evaluate(()=>window.testEmitUpdate({availableVersion:'0.2.0'}));
+   assert.equal(await nativeDialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),0);
    assert.equal(await nativePage.evaluate(()=>window.testCommands.some(cmd=>cmd==='request_desktop_update_check')),false);
    assert.equal(await nativePage.locator('.settings-update-dot').count(),0);
   }
@@ -227,19 +231,19 @@ try {
     window.__TAURI_INTERNALS__={transformCallback:fn=>fn,invoke:async(cmd,args)=>{
      if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
      if(cmd==='plugin:app|version')return 'settings-test';
-     if(cmd==='desktop_update_overview')return {currentVersion:'settings-test',availableVersion:null,phase:'idle',updateChannel:'colleagues'};
+     if(cmd==='desktop_update_overview')return {currentVersion:'settings-test',availableVersion:null,phase:'idle',updateChannel:'colleagues',updatesEnabled:true};
     }};
    });
    const test=await fixture.newPage();await test.goto(origin+'/src/desktop-update-prompt.browser.html');
    await test.waitForFunction(()=>window.setPresenting&&window.emitUpdate);
    await test.evaluate(()=>window.setPresenting(true));
-   await test.evaluate(()=>window.emitUpdate({currentVersion:'settings-test',availableVersion:'0.3.0',phase:'idle',updateChannel:'colleagues'}));
+   await test.evaluate(()=>window.emitUpdate({currentVersion:'settings-test',availableVersion:'0.3.0',phase:'idle',updateChannel:'colleagues',updatesEnabled:true}));
    assert.equal(await test.getByRole('dialog').count(),0);
    assert.equal(await test.evaluate(()=>window.updateCheckRequests??0),0);
    await test.evaluate(()=>window.setPresenting(false));await test.waitForFunction(()=>window.lastOfferedVersion==='0.3.0');
    await test.evaluate(()=>{window.setPresenting(true);});await test.evaluate(()=>window.setPresenting(false));
    assert.equal(await test.evaluate(()=>window.updateCheckRequests),1);
-   await test.evaluate(()=>window.emitUpdate({currentVersion:'settings-test',availableVersion:'0.4.0',phase:'idle',updateChannel:'colleagues'}));
+   await test.evaluate(()=>window.emitUpdate({currentVersion:'settings-test',availableVersion:'0.4.0',phase:'idle',updateChannel:'colleagues',updatesEnabled:true}));
    await test.waitForFunction(()=>window.lastOfferedVersion==='0.4.0' && window.updateCheckRequests===2);await fixture.close();
   }
   checks.push(`${name}: ${distribution.profile}, grouped settings, theme control, light/dark and narrow/short windows, keyboard return, Room collapse/reopen, native update lifecycle or public absence`);

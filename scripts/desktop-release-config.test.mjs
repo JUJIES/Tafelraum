@@ -90,6 +90,39 @@ test('colleagues rejects mixed identity, updater, bundle and QA settings', () =>
   }
 });
 
+test('only the explicit personal Mac override keeps the colleagues identity without updates', async () => {
+  const personal = structuredClone(colleagues);
+  personal.plugins.updater = null;
+  personal.plugins['tafelraum-personal'] = {updates:false};
+  personal.bundle.createUpdaterArtifacts = false;
+  const release = desktopReleaseIdentity('public', personal, catalog, {platform:'darwin'});
+  const {endpoint, publicKey, ...identity} = desktopReleaseIdentity('public', colleagues, catalog);
+  assert.deepEqual(release, {...identity,updatesEnabled:false});
+  for (const mutate of [
+    c => delete c.plugins['tafelraum-personal'],
+    c => c.plugins['tafelraum-personal'].updates = true,
+    c => c.plugins.updater = colleagues.plugins.updater,
+    c => c.plugins['tafelraum-qa'] = {platform:'macos',port:49321},
+    c => c.bundle.createUpdaterArtifacts = true,
+    c => c.app.security.capabilities.pop(),
+  ]) {
+    const mixed = structuredClone(personal);
+    mutate(mixed);
+    assert.throws(() => desktopReleaseIdentity('public', mixed, catalog, {platform:'darwin'}));
+  }
+  assert.throws(() => desktopReleaseIdentity('personal', personal, catalog, {platform:'darwin'}));
+  assert.throws(() => desktopReleaseIdentity('public', personal, catalog, {platform:'win32'}));
+  for (const target of ['public-release','macos-qa','windows-qa','windows-installer-qa','windows-update-qa']) {
+    const config = await readConfig('tauri.'+target+'.conf.json');
+    config.plugins = {...config.plugins, 'tafelraum-personal':{updates:false}};
+    assert.throws(() => desktopReleaseIdentity('public', config, catalog), /Personal delivery requires/);
+  }
+  if (process.platform === 'darwin') {
+    const manual = await readDesktopRelease(root, null);
+    assert.deepEqual(await readDesktopRelease(root, JSON.stringify(personal)), {...release,version:manual.version});
+  }
+});
+
 test('QA and colleagues can never grant access to each other’s origins', async () => {
   for (const target of ['macos-qa','windows-qa','windows-installer-qa','windows-update-qa']) {
     const qa = await readConfig('tauri.' + target + '.conf.json');

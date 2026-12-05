@@ -5,6 +5,7 @@ use serde_json::Value;
 pub struct DesktopRelease {
     pub channel: &'static str,
     pub port: u16,
+    pub(super) updates_enabled: bool,
 }
 
 impl DesktopRelease {
@@ -82,9 +83,16 @@ impl DesktopRelease {
     }
 
     fn select_delivery(profile: &str, config: &Value) -> Result<Self, String> {
+        let catalog: Value = serde_json::from_str(include_str!("../../distribution/desktop-channels.json")).unwrap();
+        let colleagues = profile == "public" && config["identifier"] == catalog["personal"]["identifier"];
+        let personal = &config["plugins"]["tafelraum-personal"];
+        let updater = &config["plugins"]["updater"];
+        if !personal.is_null() && (!colleagues || !cfg!(target_os = "macos")
+            || personal != &serde_json::json!({"updates":false}) || !updater.is_null())
+        {
+            return Err("Invalid personal desktop configuration".into());
+        }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.windows.update" {
-            let updater = &config["plugins"]["updater"];
-            let catalog: Value = serde_json::from_str(include_str!("../../distribution/desktop-channels.json")).unwrap();
             let disposable_key = updater["pubkey"].as_str().map(|key| key.len() > 100
                 && catalog.as_object().unwrap().values().all(|lane| lane["publicKey"] != key)).unwrap_or(false);
             if !cfg!(windows) || profile != "public"
@@ -96,7 +104,7 @@ impl DesktopRelease {
                 || config["mainBinaryName"] != "Tafelraum-Update-QA" {
                 return Err("Invalid isolated Windows update QA configuration".into());
             }
-            return Ok(Self {channel:"qa-update",port:49321});
+            return Ok(Self {channel:"qa-update",port:49321,updates_enabled:true});
         }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.macos" {
             if !cfg!(target_os = "macos") || profile != "public"
@@ -104,7 +112,7 @@ impl DesktopRelease {
                 || !config["plugins"]["updater"].is_null() {
                 return Err("Invalid isolated Mac QA configuration".into());
             }
-            return Ok(Self {channel:"qa-macos",port:49321});
+            return Ok(Self {channel:"qa-macos",port:49321,updates_enabled:false});
         }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.windows.installer" {
             // Tauri omits NSIS/targets from its generated context. Enforce those
@@ -117,7 +125,7 @@ impl DesktopRelease {
                 || config["mainBinaryName"] != "Tafelraum-Installer-QA" {
                 return Err("Invalid isolated Windows installer QA configuration".into());
             }
-            return Ok(Self {channel:"qa-installer", port:49320});
+            return Ok(Self {channel:"qa-installer", port:49320, updates_enabled:false});
         }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.windows" {
             if !cfg!(target_os = "windows") || profile != "public"
@@ -127,14 +135,12 @@ impl DesktopRelease {
                 || config["bundle"]["active"] != false {
                 return Err("Invalid isolated Windows QA configuration".into());
             }
-            return Ok(Self {channel:"qa", port:49319});
+            return Ok(Self {channel:"qa", port:49319, updates_enabled:false});
         }
         if !config["plugins"]["tafelraum-qa"].is_null() { return Err("QA metadata requires QA identity".into()); }
-        let catalog: Value = serde_json::from_str(include_str!("../../distribution/desktop-channels.json")).unwrap();
-        // The shared Mac build retains the existing personal/colleagues archive and updater.
-        let colleagues = profile == "public" && config["identifier"] == catalog["personal"]["identifier"];
+        // Packaging fields such as updater artifacts are validated before staging.
         if colleagues && (!cfg!(target_os = "macos") || config["productName"] != "Tafelraum"
-            || config["bundle"]["active"] != true || config["plugins"]["updater"].is_null())
+            || config["bundle"]["active"] != true || (personal.is_null() && updater.is_null()))
         {
             return Err("Invalid colleagues desktop configuration".into());
         }
@@ -142,8 +148,9 @@ impl DesktopRelease {
         if lane.is_null() || config["identifier"] != lane["identifier"] {
             return Err("App identity does not match its source edition".into());
         }
-        let updater = &config["plugins"]["updater"];
-        let channel = if updater.is_null() {
+        let channel = if !personal.is_null() {
+            "colleagues"
+        } else if updater.is_null() {
             "manual"
         } else {
             if updater["endpoints"] != serde_json::json!([lane["endpoint"]]) || updater["pubkey"] != lane["publicKey"] {
@@ -155,10 +162,14 @@ impl DesktopRelease {
                 _ => return Err("Unknown desktop update channel".into()),
             }
         };
-        Ok(Self { channel, port: lane["port"].as_u64().ok_or("Missing desktop port")? as u16 })
+        Ok(Self {
+            channel,
+            port: lane["port"].as_u64().ok_or("Missing desktop port")? as u16,
+            updates_enabled: !updater.is_null(),
+        })
     }
 
-    pub fn updates_enabled(&self) -> bool { matches!(self.channel, "public" | "colleagues" | "qa-update") }
+    pub fn updates_enabled(&self) -> bool { self.updates_enabled }
 }
 
 #[cfg(test)]
@@ -214,6 +225,36 @@ mod tests {
     }
 
     #[test]
+    fn personal_override_disables_the_updater_without_switching_identity() {
+        use serde_json::json;
+        let official: tauri::Config = serde_json::from_str(include_str!("../tauri.colleagues-release.conf.json")).unwrap();
+        let official = serde_json::to_value(official).unwrap();
+        let mut personal = official.clone();
+        personal["plugins"]["updater"] = Value::Null;
+        personal["plugins"]["tafelraum-personal"] = json!({"updates":false});
+        let result = DesktopRelease::validate("public", &personal);
+        if cfg!(target_os = "macos") {
+            let release = result.unwrap();
+            assert_eq!((release.channel, release.port), ("colleagues", 49317));
+            assert!(!release.updates_enabled());
+        } else {
+            assert!(result.is_err());
+        }
+        assert!(DesktopRelease::validate("personal", &personal).is_err());
+        for (field, value) in [
+            ("/plugins/updater", official["plugins"]["updater"].clone()),
+            ("/plugins/tafelraum-personal", Value::Null),
+            ("/plugins/tafelraum-personal", json!({"updates":true})),
+            ("/app/security/capabilities/1/windows", json!(["room-canvas"])),
+            ("/identifier", json!("app.jujies.tafelraum.public")),
+        ] {
+            let mut mixed = personal.clone();
+            *mixed.pointer_mut(field).unwrap() = value;
+            assert!(DesktopRelease::validate("public", &mixed).is_err(), "{field}");
+        }
+    }
+
+    #[test]
     fn native_channels_enforce_window_and_permission_contracts() {
         let cases = [
             ("colleagues", include_str!("../tauri.colleagues-release.conf.json")),
@@ -225,6 +266,11 @@ mod tests {
         for (channel, config) in cases {
             // The Windows QA patches contain null resource entries for Tauri to remove during merging.
             let config: Value = serde_json::from_str(config).unwrap();
+            if channel.starts_with("qa") {
+                let mut mixed = config.clone();
+                mixed["plugins"]["tafelraum-personal"] = serde_json::json!({"updates":false});
+                assert!(DesktopRelease::validate("public", &mixed).is_err(), "{channel}");
+            }
             let supported = match channel {
                 "colleagues" | "qa-macos" => cfg!(target_os = "macos"),
                 _ => cfg!(windows),
@@ -299,6 +345,7 @@ mod tests {
         }
         if context.config().identifier == "app.jujies.tafelraum" {
             assert_eq!((release.channel, release.port), ("colleagues", 49317));
+            assert_eq!(release.updates_enabled(), selected["plugins"]["tafelraum-personal"].is_null());
         }
         if context.config().identifier == "app.jujies.tafelraum.public.qa.macos" {
             assert_eq!((release.channel, release.port), ("qa-macos", 49321));

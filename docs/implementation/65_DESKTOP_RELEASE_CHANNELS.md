@@ -2,8 +2,8 @@
 
 The source is shared by Public and Colleagues as of 2026-12-05. Both channels
 build the same product features for each supported platform. Channel identity
-governs updates, local data and native capabilities. Source commits, signed
-artifacts and deployments have separate evidence.
+selects local data and native capabilities. The build also sets the update
+policy. Source commits, signed artifacts and deployments have separate evidence.
 
 ## Fixed boundaries
 
@@ -12,20 +12,29 @@ artifacts and deployments have separate evidence.
 | Default source desktop build | `app.jujies.tafelraum.public`, 49318 | Manual updates |
 | Official Public Mac ARM64 and Windows x64 | `app.jujies.tafelraum.public`, 49318 | GitHub updater using `tauri.public-release.conf.json` |
 | Official Colleagues Mac ARM64 / MDM | `app.jujies.tafelraum`, 49317 | Existing Beelink updater using `tauri.colleagues-release.conf.json` |
+| Local personal Mac ARM64 | `app.jujies.tafelraum`, 49317 | Local bundle replacement |
 
 `distribution/desktop-channels.json` binds each official lane to its identifier,
 loopback port, HTTPS endpoint and verification key. The historical catalog key
 `personal` identifies the Colleagues lane. It also appears in older personal
 build evidence. Current shared builds retain the `public` source profile.
 The native host validates the effective Tauri configuration and its local
-window capabilities at startup. The UI learns the channel from native overview
-IPC. Browser source use remains `npm start` with manual source updates.
+window capabilities at startup. Native overview IPC supplies both channel
+identity and whether updates are enabled. Browser source use remains
+`npm start` with manual source updates.
 
 Each identity retains its archive, browser drafts, credentials and service
-configuration. On supported official Macs, the approved sentence and translation
+configuration. On supported Mac desktop builds, the approved sentence and translation
 checks use the Keychain entry for that identity. Public 0.1.88 used the older
 identity. Its migration guide records the deliberate move required for archives
 created by that build.
+
+The personal Mac override uses `plugins.tafelraum-personal: {updates:false}`
+with no updater configuration or update artifacts. The app keeps the Colleagues
+origin and Keychain selection. Startup and manual checks are gated by the same
+native policy, and the settings entry shows only the version. The embedded
+delivery record carries `updatesEnabled: false`, and the official package
+checks reject it. External Finder or MDM replacement remains possible.
 
 ## Release integrity
 
@@ -68,8 +77,8 @@ and must not alter other products hosted on the same service.
 
 - desktop-release-config.test.mjs: manual/official builds, wrong key/URL/identity.
 - Rust desktop_release tests: same native channel boundaries.
-- desktop-update-channels-browser-test.mjs: both official channels and manual,
-  once-per-version hints and presentation deferral in Chromium/WebKit.
+- desktop-update-channels-browser-test.mjs: official, personal, manual and update
+  QA controls, once-per-version hints and presentation deferral in Chromium/WebKit.
 - Clean official public build: native overview, separate origin/archive, signed
   package and real update from a disposable previous-version probe.
 - After publication: exact Git commit/tag, asset digests, HTTPS ZIP/update/signature,

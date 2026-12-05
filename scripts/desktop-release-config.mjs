@@ -23,7 +23,7 @@ function assertExactEntries(actual, expected, message) {
 }
 
 export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}) {
-  const release = selectDelivery(profile, config, catalog);
+  const release = selectDelivery(profile, config, catalog, platform);
   const capabilities = config.app?.security?.capabilities ?? [];
   // Public Mac and legacy personal builds use their checked-in default capability.
   // Tauri uses all capability files when the configured list is empty.
@@ -62,7 +62,17 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
   return release;
 }
 
-function selectDelivery(profile, config, catalog) {
+function selectDelivery(profile, config, catalog, platform) {
+  const colleagues = profile === 'public' && config.identifier === catalog.personal.identifier;
+  const personal = config.plugins?.['tafelraum-personal'] != null;
+  const updater = config.plugins?.updater;
+  if (personal) {
+    assert.deepEqual(config.plugins['tafelraum-personal'], {updates:false});
+    assert.ok(colleagues && (platform === undefined || platform === 'darwin'),
+      'Personal delivery requires the existing shared Mac identity');
+    assert.ok(updater == null, 'Personal delivery must omit the updater');
+    assert.equal(config.bundle.createUpdaterArtifacts, false, 'Personal delivery must omit update artifacts');
+  }
   if (config.identifier === 'app.jujies.tafelraum.public.qa.windows.update') {
     assert.equal(profile, 'public');
     assert.deepEqual(config.plugins?.['tafelraum-qa'], {platform:'windows',port:49321,package:'nsis',update:'loopback'});
@@ -111,18 +121,15 @@ function selectDelivery(profile, config, catalog) {
   }
   assert.ok(!config.plugins?.['tafelraum-qa'], 'QA metadata requires QA identity');
   assert.ok(profile === 'personal' || profile === 'public', 'Unknown source profile');
-  // The existing colleagues identity is also used by the private personal build.
-  // Only the fixed Mac override may select it from the shared public source.
-  const colleagues = profile === 'public' && config.identifier === catalog.personal.identifier;
+  // Both Mac builds use the existing colleagues identity and origin.
   const lane = colleagues ? catalog.personal : catalog[profile];
   if (colleagues) {
     assert.equal(config.productName, 'Tafelraum');
     assert.equal(config.bundle.active, true);
     assert.deepEqual(config.bundle.targets, ['app']);
-    assert.ok(config.plugins?.updater, 'Colleagues builds require their signed updater');
+    assert.ok(personal || updater, 'Colleagues builds require their signed updater');
   }
   assert.equal(config.identifier, lane.identifier, 'App identity belongs to another edition');
-  const updater = config.plugins?.updater;
   if (updater) {
     assert.deepEqual(updater.endpoints, [lane.endpoint], 'Updater endpoint belongs to another channel');
     assert.equal(updater.pubkey, lane.publicKey, 'Updater key belongs to another channel');
@@ -130,8 +137,9 @@ function selectDelivery(profile, config, catalog) {
   } else {
     assert.equal(config.bundle.createUpdaterArtifacts, false, 'Manual builds must not claim an updater');
   }
-  return {schemaVersion:1, profile, channel:updater ? lane.channel : 'manual',
+  return {schemaVersion:1, profile, channel:updater || personal ? lane.channel : 'manual',
     identifier:lane.identifier, port:lane.port, version:config.version,
+    ...(personal ? {updatesEnabled:false} : {}),
     ...(updater ? {endpoint:lane.endpoint,publicKey:lane.publicKey} : {})};
 }
 

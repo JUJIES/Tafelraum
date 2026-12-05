@@ -182,7 +182,9 @@ mod tests {
             ("manual", 49318, None),
             ("qa-macos", 49321, None),
         ] {
-            assert_eq!(lane(&DesktopRelease { channel, port }), expected);
+            for updates_enabled in [false, true] {
+                assert_eq!(lane(&DesktopRelease { channel, port, updates_enabled }), expected);
+            }
         }
     }
     #[cfg(unix)]
