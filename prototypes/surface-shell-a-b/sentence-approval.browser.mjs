@@ -22,6 +22,12 @@ const channel=randomUUID();
 const input=new PassThrough(),output=new PassThrough();
 const approval=createTeacherApprovalPipe(input,output);
 const nativeRelease={schemaVersion:1,channel:'public',identifier:'app.jujies.tafelraum.public',port:49318};
+const desktopOverview={
+  currentVersion:'0.0.0',availableVersion:null,phase:'idle',
+  updateChannel:nativeRelease.channel,updatesEnabled:true,
+};
+const macUserAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15';
+const linuxUserAgent='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36';
 const syntheticKey='sk-synthetic_native_browser_test_key';
 let teacher,room,browser,server,credentialReplies=0,checks=0,alter=false,repeat=false,late=false;
 const errors=[];
@@ -54,7 +60,11 @@ async function start(){
         import {DistributionSettings} from './src/DistributionSettings';
         import {bindSentenceCheckFrame} from './src/canvas/interactive-html-sentence-check';
         import './src/styles.css';
-        if(location.pathname==='/')createRoot(document.querySelector('#settings')).render(React.createElement(DistributionSettings));
+        function SettingsFixture() {
+          React.useEffect(()=>{window.settingsMounted=true;},[]);
+          return React.createElement(DistributionSettings);
+        }
+        if(location.pathname==='/')createRoot(document.querySelector('#settings')).render(React.createElement(SettingsFixture));
         const frame=document.querySelector('#material');
         window.disposeFrame=bindSentenceCheckFrame(frame,frame.getAttribute('src'));
         window.loaded=true;
@@ -96,7 +106,7 @@ async function start(){
 
 async function exercise(engine,origin){
   browser=await engine.launch({headless:true});
-  const context=await browser.newContext({viewport:{width:1200,height:760}});
+  const context=await browser.newContext({viewport:{width:1200,height:760},userAgent:macUserAgent});
   const requests=[],responses=[];
   await context.route('**/*',async route=>{
     const request=route.request(),url=request.url();
@@ -108,25 +118,32 @@ async function exercise(engine,origin){
     responses.push(Promise.all([response.allHeaders(),response.text().catch(()=>null)]));
   });
   teacher=await context.newPage();room=await context.newPage();
+  // Exercise the non-Mac guard with the same native window and channel mock.
+  const linux=await browser.newPage({userAgent:linuxUserAgent});
+  await linux.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
   const initial=checks,initialCredentials=credentialReplies;
-  for(const [page,label] of [[teacher,'main'],[room,'room-canvas']]){
+  for(const [page,label] of [[teacher,'main'],[room,'room-canvas'],[linux,'main']]){
     page.setDefaultTimeout(4000);
     page.on('pageerror',e=>errors.push(String(e)));
     await page.exposeFunction('relay',async (target,event,payload)=>{
       const destination=target==='main'?teacher:room;
       await destination.evaluate(({event,payload})=>window.deliver(event,payload),{event,payload});
     });
-    await page.addInitScript(({label,channel})=>{
+    await page.addInitScript(({label,channel,desktopOverview})=>{
       if(top!==window)return;
       const callbacks=new Map(),listeners=new Map();
       window.isTauri=true;
       window.aiManagementCalls=[];
+      window.desktopOverviewCalls=0;
       window.deliver=(event,payload)=>{for(const [key,id] of listeners)if(key===event)callbacks.get(id)?.({payload});};
       window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:event=>listeners.delete(event)};
       window.__TAURI_INTERNALS__={metadata:{currentWindow:{label}},
         transformCallback(cb){callbacks.set(callbacks.size+1,cb);return callbacks.size;},
         async invoke(cmd,args){
-          if(cmd==='desktop_update_overview')return {updateChannel:'public'};
+          if(cmd==='desktop_update_overview'){
+            window.desktopOverviewCalls++;
+            return desktopOverview;
+          }
           if(cmd==='manage_ai_connection'){
             window.aiManagementCalls.push({args,label,path:location.pathname,
               focused:document.hasFocus(),activated:navigator.userActivation.isActive});
@@ -138,14 +155,19 @@ async function exercise(engine,origin){
           if(cmd==='plugin:event|emit_to')return window.relay(args.target.label,args.event,args.payload);
           throw Error(cmd);
         }};
-    },{label,channel});
-    await page.goto(origin+(page===teacher?'/':'/room.html?channel='+channel));
+    },{label,channel,desktopOverview});
+    await page.goto(origin+(label==='main'?'/':'/room.html?channel='+channel));
     await page.waitForFunction(()=>window.loaded);
   }
+  await linux.waitForFunction(()=>window.settingsMounted);
+  assert.equal(await linux.getByRole('button',{name:'KI-Anschluss',exact:true}).count(),0);
+  assert.equal(await linux.evaluate(()=>window.desktopOverviewCalls),0);
+  await linux.close();
   await teacher.bringToFront();
   if(engine===webkit)await teacher.evaluate(()=>document.documentElement.dataset.theme='dark');
   const manage=teacher.getByRole('button',{name:'KI-Anschluss',exact:true});
   await manage.evaluate(button=>button.click());
+  assert.equal(await teacher.evaluate(()=>window.desktopOverviewCalls),1);
   assert.equal(await teacher.evaluate(()=>window.aiManagementCalls.length),0);
   assert.equal(await room.getByRole('button',{name:'KI-Anschluss',exact:true}).count(),0);
   await manage.click();
