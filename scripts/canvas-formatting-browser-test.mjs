@@ -19,7 +19,7 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history'];
+const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
   catalog.catalog.lessonOrderBySeriesId['series-start'].push(id);
@@ -996,6 +996,10 @@ async function checkCoveredImageMoveHistory(page) {
 }
 
 async function checkRapidImageCovers(page) {
+  // Install before loading the fixture so the app and animation frames share one clock.
+  await page.clock.install();
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-rapid-covers`);
+  await page.waitForFunction(() => window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
   const button = name => page.getByRole('button', { name, exact: true });
   const imageIds = () => page.evaluate(() => window.clipFixture.api.getSceneElements()
     .filter(e => e.type === 'image' && !e.isDeleted).map(e => e.id));
@@ -1021,12 +1025,25 @@ async function checkRapidImageCovers(page) {
     await page.emulateMedia({ reducedMotion });
     await selectImage(ids[0]);
     const add = page.locator('.image-cover-button[aria-label="Abdeckung hinzufügen"]');
-    await add.click();
-    await selectImage(ids[1]);
-    // Dispatch to the rendered button without Playwright's actionability delay.
-    // The second command must arrive during the first sweep.
-    if (reducedMotion === 'no-preference') assert.equal((await covers())[0].length, 0);
-    await add.dispatchEvent('click');
+    if (reducedMotion === 'no-preference') {
+      // Hold the sweep open across browser round trips, even on a busy runner.
+      await add.hover();
+      const now = await page.evaluate(() => Date.now());
+      await page.clock.pauseAt(new Date(now + 1000));
+      await add.dispatchEvent('click');
+      await page.evaluate(id => window.clipFixture.api.updateScene({
+        appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {} },
+      }), ids[1]);
+      await page.clock.runFor(64);
+      assert.equal((await covers())[0].length, 0);
+      await add.dispatchEvent('click');
+      await expect(page.locator('.image-cover-feedback-frame.is-added')).toHaveCount(2);
+      await page.clock.resume();
+    } else {
+      await add.click();
+      await selectImage(ids[1]);
+      await add.dispatchEvent('click');
+    }
     await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
     const covered = await covers();
     assert.deepEqual(covered.map(list => list.length), [1, 1], 'Both cover commands must commit once');
@@ -1659,7 +1676,10 @@ try {
     frameDrag: [[0, 0], [0, 0], [40, 24], [40, 24]],
     arrowKey: [[0, 0], [0, 0], [0, 1], [0, 1]],
   }, 'Both HTML move commands carry the copied note and preserve both originals');
-  await checkRapidImageCovers(page);
+  const coverPage = await browser.newPage({ viewport: page.viewportSize() });
+  coverPage.on('pageerror', error => errors.push(error.message));
+  await checkRapidImageCovers(coverPage);
+  await coverPage.close();
   assert.deepEqual(errors, []);
   console.log('Text size and red pixels on the static scene, shape docking and fill, and pen position passed.');
 } finally {
