@@ -9,44 +9,56 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readDesktopRelease} from './desktop-release-config.mjs';
 
-export function downloadIdentity(profile,version,sourceCommit){
+const macDelivery = Object.freeze({
+ mdm: {updateChannel:'colleagues', bundleName:'Tafelraum.app', config:'tauri.colleagues-release.conf.json'},
+ public: {updateChannel:'public', bundleName:'Tafelraum Public.app', config:'tauri.public-release.conf.json'},
+});
+
+export function downloadIdentity(channel,profile,version,sourceCommit){
  assert.match(version,/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
- assert.ok(profile==='personal'||profile==='public');
- if(profile==='public')assert.match(sourceCommit??'',/^[a-f0-9]{40}$/,'Public downloads require their exact Git source commit');
- const channel=profile==='personal'?'mdm':'public';
+ assert.ok(Object.hasOwn(macDelivery,channel), 'Unknown download channel');
+ assert.ok(profile==='public' || (channel==='mdm' && profile==='personal'), 'Wrong download profile');
+ if(profile==='public'){
+  assert.match(sourceCommit??'',/^[a-f0-9]{40}$/,'Shared-source downloads require their exact Git source commit');
+ }
  return {schemaVersion:1,channel,profile,version,platform:'darwin-aarch64',
    filename:'Tafelraum-'+(channel==='mdm'?'MDM':'Public')+'-'+version+'-macOS-arm64.zip',
    instructions:'INSTALLATIONSANLEITUNG.txt',...(sourceCommit?{sourceCommit}:{})};
 }
-export async function packageDownload(root,{bundle,output,version,sourceCommit,instructions}){
+
+export async function packageDownload(root,{bundle,output,version,sourceCommit,instructions,channel='public'}){
+ const identity=downloadIdentity(channel,'public',version,sourceCommit);
+ const {bundleName,config,updateChannel}=macDelivery[channel];
  const app=path.join(root,'prototypes/surface-shell-a-b');
  const profile=JSON.parse(await readFile(path.join(app,'distribution.json'),'utf8'));
- const identity=downloadIdentity(profile.profile,version,sourceCommit);
- const embedded=JSON.parse(await readFile(path.join(bundle,'Contents/Resources/desktop-resources/server/distribution.json'),'utf8'));
+ assert.equal(profile.profile,'public','Packaging requires shared public source');
+ assert.equal(profile.officialUpdates,false);
+ assert.equal(profile.remoteCanvas,false);
+ assert.deepEqual(profile.embeddedApps,[]);
+ const resources=path.join(bundle,'Contents/Resources/desktop-resources/server');
+ const embedded=JSON.parse(await readFile(path.join(resources,'distribution.json'),'utf8'));
  assert.deepEqual(embedded,profile,'Bundle and source distribution profiles differ');
+
+ const commit=execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+ assert.equal(commit,sourceCommit,'Selected source commit differs');
+ assert.equal(execFileSync('git',['-C',root,'status','--porcelain','--untracked-files=normal'],{encoding:'utf8'}).trim(),'','Commit source changes before packaging');
+
+ const override=JSON.parse(await readFile(path.join(app,'src-tauri',config),'utf8'));
+ const expected=await readDesktopRelease(root,override);
+ assert.equal(expected.channel,updateChannel);
+ assert.equal(expected.version,version,'Source version differs');
+ const delivery=JSON.parse(await readFile(path.join(resources,'desktop-release.json'),'utf8'));
+ assert.deepEqual(delivery,{...expected,sourceCommit},'Embedded delivery does not match the selected channel and source');
+
  const plist=path.join(bundle,'Contents/Info.plist');
- const actual=execFileSync('/usr/libexec/PlistBuddy',['-c','Print :CFBundleShortVersionString',plist],{encoding:'utf8'}).trim();
- assert.equal(actual,version,'Wrong app version');
+ const readPlist=key=>execFileSync('/usr/libexec/PlistBuddy',['-c','Print :'+key,plist],{encoding:'utf8'}).trim();
+ assert.equal(readPlist('CFBundleShortVersionString'),version,'Wrong app version');
+ assert.equal(readPlist('CFBundleIdentifier'),expected.identifier,'Wrong app identifier');
  execFileSync('lipo',[path.join(bundle,'Contents/MacOS/tafelraum'),'-verify_arch','arm64']);
  execFileSync('codesign',['--verify','--deep','--strict',bundle]);
- if(identity.channel==='public'){
-   assert.equal(profile.officialUpdates,false);
-   const commit=execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
-   assert.equal(commit,sourceCommit,'Public source commit differs');
-   assert.equal(execFileSync('git',['-C',root,'status','--porcelain','--untracked-files=normal'],{encoding:'utf8'}).trim(),'','Commit public changes before packaging');
- }
- const releaseFile=path.join(bundle,'Contents/Resources/desktop-resources/server/desktop-release.json');
- let delivery=null;
- try { delivery=JSON.parse(await readFile(releaseFile,'utf8')); } catch(error) { if(error.code!=='ENOENT')throw error; }
- if(delivery) {
-   const override=delivery.channel==='public' ? JSON.parse(await readFile(path.join(app,'src-tauri/tauri.public-release.conf.json'),'utf8')) : null;
-   const expected=await readDesktopRelease(root,override);
-   for(const [key,value] of Object.entries(expected))assert.deepEqual(delivery[key],value,'Embedded delivery mismatch: '+key);
-   if(identity.channel==='public')assert.equal(delivery.sourceCommit,sourceCommit,'App was built from another source commit');
- }
- const bundleName=identity.channel==='public'&&delivery ? 'Tafelraum Public.app' : 'Tafelraum.app';
+ assert.ok(channel!=='mdm'||instructions,'MDM requires its installation guide');
  const guide=await readFile(instructions??path.join(app,'distribution/INSTALLATIONSANLEITUNG.txt'),'utf8');
- assert.ok(guide.includes(identity.channel==='mdm'?'KOLLEGEN / MDM':'PUBLIC EDITION'),'Wrong edition instructions');
+ assert.ok(guide.includes(channel==='mdm'?'KOLLEGEN / MDM':'PUBLIC EDITION'),'Wrong edition instructions');
  output=path.resolve(output);await mkdir(output,{recursive:true});
  const zip=path.join(output,identity.filename);
  // Refuse before entering cleanup: never delete a pre-existing artifact.
@@ -61,13 +73,15 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
   execFileSync('ditto',['-c','-k','--norsrc','--noextattr','--noacl','--zlibCompressionLevel','9','.',zip],{cwd:stage});
   const listing=execFileSync('unzip',['-Z1',zip],{encoding:'utf8',maxBuffer:16*1024*1024});
   assert.ok(listing.split('\n').includes(identity.instructions));
-  assert.doesNotMatch(listing,/Contents\/Resources\/desktop-resources\/(unterrichtsarchiv|personal-notes|live-canvas\.json|mobile-capture\.json|document-image\.json)|(?:^|\/)notes\.json$|\.(pkl|safetensors)$/im);
+  assert.doesNotMatch(listing,/(?:^|\/)(?:unterrichtsarchiv|personal-notes|dist-live)(?:\/|$)|(?:^|\/)(?:notes|live-canvas|mobile-capture|document-image)\.json$|(?:^|\/)apps\/lerndeck\.svg$|\.(?:pkl|safetensors)$/im,
+    'Private content in desktop ZIP');
+  await rm(path.join(stage,bundleName),{recursive:true});
   const verified=path.join(stage,'verify');await mkdir(verified);
   execFileSync('ditto',['-x','-k',zip,verified]);
   execFileSync('codesign',['--verify','--deep','--strict',path.join(verified,bundleName)]);
   const hash=createHash('sha256');let bytes=0;
   for await(const chunk of createReadStream(zip)){hash.update(chunk);bytes+=chunk.length;}
-  const manifest={...identity,...(delivery?{bundleName,updateChannel:delivery.channel}:{}),sha256:hash.digest('hex'),bytes,instructionsSha256:createHash('sha256').update(guide).digest('hex')};
+  const manifest={...identity,bundleName,updateChannel,sha256:hash.digest('hex'),bytes,instructionsSha256:createHash('sha256').update(guide).digest('hex')};
   await writeFile(path.join(output,identity.instructions),guide,{flag:'wx'});
   await writeFile(path.join(output,'download.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
   return manifest;
@@ -75,8 +89,8 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
  finally{await rm(stage,{recursive:true,force:true});}
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const [bundle,output,version,sourceCommit,instructions]=process.argv.slice(2);
- assert.ok(bundle&&output&&version,'BUNDLE OUTPUT VERSION [PUBLIC_SOURCE_COMMIT]');
+ const [bundle,output,version,sourceCommit,instructions,channel]=process.argv.slice(2);
+ assert.ok(bundle&&output&&version&&sourceCommit,'BUNDLE OUTPUT VERSION SOURCE_COMMIT [GUIDE [public|mdm]]');
  const root=fileURLToPath(new URL('../',import.meta.url));
- console.log(JSON.stringify(await packageDownload(root,{bundle,output,version,sourceCommit,instructions}),null,2));
+ console.log(JSON.stringify(await packageDownload(root,{bundle,output,version,sourceCommit,instructions,channel}),null,2));
 }
