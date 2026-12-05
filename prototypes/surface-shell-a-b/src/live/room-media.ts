@@ -20,7 +20,7 @@ export function isRoomMediaElement(element: ExcalidrawElement): boolean {
   return !element.isDeleted && ['video', 'youtube'].includes(String(element.customData?.materialKind));
 }
 
-/** Local Room channel only. Archive URLs never enter the Remote Canvas wire. */
+/** Archive URLs stay on the local Room channel. */
 export function roomMediaFromElement(
   element: ExcalidrawElement, elements: readonly ExcalidrawElement[], playback: RoomMediaPlayback,
 ): RoomMedia | null {

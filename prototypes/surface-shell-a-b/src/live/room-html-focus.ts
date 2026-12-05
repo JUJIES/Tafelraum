@@ -1,6 +1,6 @@
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from '../canvas/interactive-html-focus.ts';
 
-/** Ephemeral Room presence, separate from material edits and the remote wire. */
+/** Ephemeral Room presence, separate from material edits. */
 export type RoomHtmlFocusMessage = {
   type: 'room-html-focus'; channel: string; generation: number; revision: number;
   instanceId: string | null; key: string | null; active: boolean; presence: InteractiveHtmlTextPresence | null;

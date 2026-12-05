@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { boundedCamera } from './viewer-camera.ts';
 import { assignMaterialClip, readClipFrames, nextClipNumber } from '../canvas/clip-frames.ts';
-import { parseClientMessage } from '../../../../shared/live-canvas/protocol.ts';
+import { parsePresentation } from '../../../../shared/live-canvas/protocol.ts';
 
 test('clip framing letterboxes portrait/landscape and zoomed navigation cannot leave bounds', () => {
   const clip = {x:100,y:200,width:600,height:850};
@@ -56,16 +56,13 @@ test('one material owns one clip number, including old snapshots and reassignmen
   assert.equal(assignMaterialClip([first,area],'image-1','unused')?.changed,false);
   assert.deepEqual(assignMaterialClip([first,area],'image-2','new',2)?.clips,[first,{id:'new',number:2,kind:'material',elementId:'image-2'}]);
 });
-test('wire presentation strips obsolete permissions and unrelated metadata', () => {
-  const message = parseClientMessage({type:'presentation',generation:2,presentation:{revision:1,mode:'clip',allowFree:true,reset:1,clip:{id:'clip',x:0,y:0,width:300,height:400,secret:'private'}}});
-  assert.equal(message.type,'presentation');
+test('clip projection strips unrelated metadata and rejects empty bounds', () => {
+  const message = parsePresentation({revision:1,mode:'clip',allowFree:true,reset:1,clip:{id:'clip',x:0,y:0,width:300,height:400,secret:'private'}});
   assert.doesNotMatch(JSON.stringify(message),/allowFree|private|secret/);
-  assert.throws(()=>parseClientMessage({type:'presentation',generation:2,presentation:{revision:1,mode:'clip',clip:{x:0,y:0,width:0,height:400,id:'c'},reset:1}}));
+  assert.throws(()=>parsePresentation({revision:1,mode:'clip',clip:{x:0,y:0,width:0,height:400,id:'c'},reset:1}));
 });
 test('former follow presentations migrate to the canonical free mode', () => {
-  const message=parseClientMessage({type:'presentation',generation:2,presentation:{revision:1,mode:'follow',allowFree:false,clip:null,reset:1}});
-  assert.equal(message.type,'presentation');
-  if(message.type==='presentation')assert.deepEqual(message.presentation,{revision:1,mode:'free',clip:null,reset:1});
+  assert.deepEqual(parsePresentation({revision:1,mode:'follow',allowFree:false,clip:null,reset:1}),{revision:1,mode:'free',clip:null,reset:1});
 });
 
 test('timer instances share the material-clip list without turning arbitrary shapes into material', async () => {

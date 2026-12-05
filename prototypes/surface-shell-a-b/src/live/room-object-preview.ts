@@ -36,7 +36,7 @@ export function previewRoomAnnotation(scene:Scene,preview:RoomObjectPreview|null
       text:annotation.text,textAlign:annotation.textAlign,roomObjectId:object.id,roomScrollAnchor:current});
     return {...material,annotations:[...(material.annotations??[]).filter(annotation=>annotation.roomObjectId!==object.id),...annotations]};
   });
-  return {...scene,coverTransition:undefined,elements:[...scene.elements.filter(element=>element.id!==object.id&&!object.renderElementIds?.includes(element.id)),moved],materials};
+  return {...scene,elements:[...scene.elements.filter(element=>element.id!==object.id&&!object.renderElementIds?.includes(element.id)),moved],materials};
 }
 
 export function hideRoomAnnotations(scene:Scene,ids:ReadonlySet<string>):Scene {

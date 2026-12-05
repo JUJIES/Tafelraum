@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {installInteractiveHtmlStateBridge, mergeMaterialEdit} from '../prototypes/surface-shell-a-b/interactive-html-state-bridge.mjs';
+import {installInteractiveHtmlStateBridge} from '../prototypes/surface-shell-a-b/interactive-html-state-bridge.mjs';
 
 const root = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.meta.url));
 const require = createRequire(path.join(root,'package.json'));
@@ -27,20 +27,20 @@ const api={getAppState:()=>({scrollX:0,scrollY:0,zoom:{value:1}}),onScrollChange
 const sourceUrl='/pkg/index.html';
 const data={title:'Worksheet',materialId:'test',instanceId:'test',width:400,height:320,angle:0,
   zoom:1,contentZoom:1.25,roomContentZoom:1.25,entry:'index.html',sourceUrl,roomSourceUrl:sourceUrl,
-  access:{mode:'all'},elementId:'t',lessonId:'l',annotations:[],state:null};
+  elementId:'t',lessonId:'l',annotations:[],state:null};
 window.hits=0;
 window.draw=(height,ready=true)=>{
   const cover=height?{x:0,y:0,width:1,height}:null;
   root.render(<div className="room-view is-camera-independent"><div className="live-view-canvas canvas-engine" style={{position:"absolute",inset:0,opacity:1}}>
     <canvas id="native" width={950} height={400} onPointerDown={()=>window.hits++}/>
     <InteractiveHtmlCanvasFrame frame={{...data,centerX:220,centerY:180,coverRect:cover}} onScrollChange={noop}/>
-    <LiveInteractiveMaterialLayer api={api} room inputReady={ready} materials={[{...data,x:500,y:20,cover}]}/>
+    <LiveInteractiveMaterialLayer api={api} inputReady={ready} materials={[{...data,x:500,y:20,cover}]}/>
   </div></div>);
 };
 window.draw(0);`;
 const sheet = `<!doctype html><style>input{position:absolute;left:10px;width:120px;height:24px}</style>
   <input aria-label="Top" style="top:12px"><input aria-label="Bottom" style="top:150px">
-  <script>(${installInteractiveHtmlStateBridge})(${mergeMaterialEdit})</script>`;
+  <script>(${installInteractiveHtmlStateBridge})()</script>`;
 const server = await createServer({configFile:false,root,cacheDir,server:{host:'127.0.0.1',port:0,hmr:false},
   plugins:[react(),{name:'cover-fixture',
     resolveId(id){if(id==='/cover-check.tsx')return entry;},

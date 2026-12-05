@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {visibleTrail,withinClip} from './laser-trail.ts';
 import {boundedCamera} from './viewer-camera.ts';
-import {parseClientMessage} from '../../../../shared/live-canvas/protocol.ts';
+import {parseHostPointer} from '../../../../shared/live-canvas/protocol.ts';
 
 test('Room clip camera preserves local zoom, clamps panning and fits on reset',()=>{
   const clip={x:150,y:250,width:300,height:600};
@@ -21,9 +21,9 @@ test('ephemeral trails expire while annotation trails briefly survive and buffer
 });
 test('laser styles and clip boundary are explicit; private properties never enter wire',()=>{
   const pointer={x:20,y:30,tool:'laser' as const,style:'spark',color:'#e39722',pressed:true};
-  const parsed=parseClientMessage({type:'pointer',generation:1,pointer:{...pointer,archivePath:'secret'}});
-  assert.deepEqual(parsed,{type:'pointer',generation:1,pointer});
-  assert.throws(()=>parseClientMessage({type:'pointer',generation:1,pointer:{...pointer,style:'arbitrary-script'}}));
+  const parsed=parseHostPointer({...pointer,archivePath:'secret'});
+  assert.deepEqual(parsed,pointer);
+  assert.throws(()=>parseHostPointer({...pointer,style:'arbitrary-script'}));
   assert.equal(withinClip({...pointer,style:'spark'},{x:0,y:0,width:100,height:100}),true);
   assert.equal(withinClip({...pointer,x:200,style:'spark'},{x:0,y:0,width:100,height:100}),false);
 });

@@ -23,7 +23,7 @@ export function validRoomMaterialStateCommand(value:unknown):value is RoomMateri
     &&boundedState(command.baseState)&&boundedState(command.state);
 }
 
-/** Shared with Remote and with the iframe where incoming edits are applied. */
+/** Merge the Room edit against the latest canonical teacher state. */
 export function mergeRoomMaterialState(base:JsonValue,next:JsonValue,current:JsonValue):JsonValue {
   const merged=mergeMaterialEdit(base,next,current);
   if(!boundedState(merged))throw new Error('Der gemeinsame Materialzustand ist zu groß.');

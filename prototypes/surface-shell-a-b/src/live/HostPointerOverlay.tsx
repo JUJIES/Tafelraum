@@ -5,7 +5,7 @@ import type { HostPointerChannel } from './host-pointer-channel';
 import { laserStyles, trailLifetime, visibleTrail, type TrailPoint } from './laser-trail';
 import './laser.css';
 
-/** One bounded ephemeral renderer for local and remote presence. Never engine elements. */
+/** One bounded ephemeral renderer for Room and preview. Never engine elements. */
 export function HostPointerOverlay({ api, channel, generation, enabled, bounds, local = false }: {
   api: ExcalidrawImperativeAPI; channel: HostPointerChannel; generation: number; enabled: boolean;
   bounds?: Viewport | null; local?: boolean;

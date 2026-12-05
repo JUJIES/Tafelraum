@@ -1,7 +1,7 @@
 import {appMirrorDescriptor} from "./embedded-app-mirror";
 import {canMirrorEmbeddedApp} from "../embedded-apps";
 import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive-html-pages";
-import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAccess, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
+import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { materialAnnotationGroupIds } from "./image-annotation-selection";
 import { constrainImageCoverRect, imageCoverBelongsTo, sceneCoverToImageRect } from "./image-cover";
@@ -10,7 +10,7 @@ import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } fro
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
 type FrameDescriptor = { lessonId:string; materialId:string; entry:string; sourceUrl:string; title:string };
-type FrameEntry = FrameDescriptor & { iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; waiters:Set<() => void> };
+type FrameEntry = FrameDescriptor & { iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number };
 export type InteractiveHtmlPrintCapability = {
   entry:string;
   page:'A4';
@@ -21,13 +21,8 @@ export type InteractiveHtmlPrintCapability = {
 type PackageDescriptor = {
   sentenceCheck?:{protocol:'video-lab-v1';projectId:string}|null;
   playback?:{protocol:'room-v1';initialState:JsonValue}|null;
-  entry:string;
-  title:string;
-  live:{state:'v1'}|null;
   print:InteractiveHtmlPrintCapability|null;
-  files:{path:string;mimeType:string;size:number;url:string}[];
 };
-export type LiveMaterialBundle = { id:string; files:{path:string;blob:Blob}[] };
 export type RoomMaterialAnnotation = LiveMaterialAnnotation & {
   roomTextFormatting?: MaterialTextFormatting;
   nativeInk?: InteractiveHtmlStrokeAnnotation["nativeInk"];
@@ -130,7 +125,6 @@ function commitFrameState(elementId:string,entry:FrameEntry,state:JsonValue) {
   if(JSON.stringify(state)===JSON.stringify(entry.state))return;
   entry.initialState??=state;
   entry.state=state;entry.stateRevision+=1;
-  entry.waiters.forEach(resolve=>resolve());entry.waiters.clear();
   stateListeners.forEach(listener=>listener({elementId,lessonId:entry.lessonId,stateRevision:entry.stateRevision,state}));
   liveListeners.forEach(listener=>listener(elementId,entry));
 }
@@ -202,14 +196,14 @@ if (typeof window !== "undefined") {
       }
       const state = cloneState(event.data.state);
       commitFrameState(elementId,entry,state);
-    } catch { /* The package cannot put unvalidated state on the live wire. */ }
+    } catch { /* The package cannot put unvalidated state into the local projection. */ }
   });
 }
 
 export function registerInteractiveHtmlFrame(elementId:string, iframe:HTMLIFrameElement, descriptor:FrameDescriptor) {
   const previous = frames.get(elementId);
   const entry:FrameEntry = previous && (previous.iframe === iframe||playbackRestores.has(elementId))
-    ? {...previous,...descriptor,iframe} : {...descriptor,iframe,initialState:null,state:null,stateRevision:0,waiters:new Set()};
+    ? {...previous,...descriptor,iframe} : {...descriptor,iframe,initialState:null,state:null,stateRevision:0};
   frames.set(elementId,entry);
   void loadPackageDescriptor(entry).then(packageDescriptor => {
     if (frames.get(elementId) !== entry) return;
@@ -295,21 +289,8 @@ export function resetInteractiveHtmlState(elementId:string) {
   return true;
 }
 
-async function waitForState(entry:FrameEntry):Promise<JsonValue> {
-  if (entry.state !== null) return entry.state;
-  await new Promise<void>((resolve,reject) => {
-    const timer = window.setTimeout(() => { entry.waiters.delete(done); reject(new Error("HTML-Material ist noch nicht bereit.")); },3000);
-    const done = () => { window.clearTimeout(timer); resolve(); };
-    entry.waiters.add(done);
-    entry.iframe.contentWindow?.postMessage({type:"tafelraum:interactive-request-state"},"*");
-  });
-  if (entry.state === null) throw new Error("HTML-Material ist noch nicht bereit.");
-  return entry.state;
-}
-
-export function createInteractiveMaterialSource(onChange:(change:LiveMaterialStateChange)=>void, accessFor:(elementId:string)=>LiveMaterialAccess, output:'remote'|'room'='remote') {
+export function createInteractiveMaterialSource(onChange:(change:LiveMaterialStateChange)=>void) {
   const publicIds = new Map<string,string>();
-  const bundles = new Map<string,Promise<LiveMaterialBundle>>();
   const notify = (elementId:string,entry:FrameEntry) => {
     const instanceId = publicIds.get(elementId);
     if (instanceId && entry.state !== null) onChange({instanceId,stateRevision:entry.stateRevision,state:entry.state});
@@ -319,43 +300,15 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
   const publicId = (localId:string) => {
     let value = publicIds.get(localId); if (!value) { value = crypto.randomUUID(); publicIds.set(localId,value); } return value;
   };
-  const loadBundle = (entry:FrameEntry) => {
-    const key = `${entry.lessonId}:${entry.materialId}`;
-    let promise = bundles.get(key);
-    if (!promise) {
-      const id = crypto.randomUUID();
-      promise = loadPackageDescriptor(entry).then(async descriptor => {
-        if(descriptor.sentenceCheck)throw new Error('KI-Satzprüfung unterstützt nur den lokalen Lehrer-/Room-Betrieb.');
-        if(descriptor.playback)throw new Error('Room-Wiedergabe unterstützt noch keine Remote-Canvas-Veröffentlichung.');
-        if (descriptor.entry !== entry.entry || descriptor.live?.state !== 'v1' || !Array.isArray(descriptor.files) || descriptor.files.length > LIMITS.interactivePackageFiles) throw new Error("HTML-Material unterstützt noch keine Live-Zustände.");
-        if (descriptor.files.some(file => !Number.isSafeInteger(file.size) || file.size < 0)
-          || descriptor.files.reduce((total, file) => total + file.size, 0) > LIMITS.interactivePackageBytes) {
-          throw new Error("HTML-Paket ist für Remote Canvas zu groß; die lokale Room-Nutzung bleibt möglich.");
-        }
-        const files = await Promise.all(descriptor.files.map(async file => {
-          const resource = await fetch(file.url);
-          if (!resource.ok) throw new Error("HTML-Paketdatei konnte nicht gelesen werden.");
-          const blob = await resource.blob();
-          if (blob.size !== file.size && !file.mimeType.startsWith("text/html")) throw new Error("HTML-Paketdatei hat sich während der Freigabe geändert.");
-          return {path:file.path,blob:new Blob([blob],{type:file.mimeType})};
-        }));
-        return {id,files};
-      });
-      bundles.set(key,promise);
-    }
-    return promise;
-  };
   return {
     async read(elements:readonly ExcalidrawElement[], roomAnnotationId:(id:string)=>string=id=>id) {
-      const materials:RoomInteractiveMaterial[] = []; const usedBundles = new Map<string,LiveMaterialBundle>(); const projectedElementIds = new Set<string>();
-      for (const element of elements.filter(candidate => candidate.customData?.materialKind === "interactive-html" || output==='room'&&canMirrorEmbeddedApp(candidate))) {
-        const app=output==='room'&&canMirrorEmbeddedApp(element)?appMirrorDescriptor(element.id):null;
+      const materials:RoomInteractiveMaterial[] = []; const projectedElementIds = new Set<string>();
+      for (const element of elements.filter(candidate => candidate.customData?.materialKind === "interactive-html" || canMirrorEmbeddedApp(candidate))) {
+        const app=canMirrorEmbeddedApp(element)?appMirrorDescriptor(element.id):null;
         const entry = frames.get(element.id);
         if (!entry&&!app) throw new Error("Material ist auf der Fläche noch nicht bereit.");
-        const state = app ? {} : output === 'room' ? entry!.state : await waitForState(entry!);
-        const bundle = output === 'room' ? null : await loadBundle(entry!);
+        const state = app ? {} : entry!.state;
         if(app)projectedElementIds.add(element.id);
-        if (bundle) usedBundles.set(bundle.id,bundle);
         const coverElement = elements.find(candidate => !candidate.isDeleted && candidate.type === "rectangle" && imageCoverBelongsTo(candidate,element.id));
         const cover = coverElement ? constrainImageCoverRect(sceneCoverToImageRect(element,coverElement)) : undefined;
         const projected = projectInteractiveHtmlAnnotations(element,elements,materialAnnotationGroupIds(element),{});
@@ -364,53 +317,35 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
           kind:"stroke",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
           opacity:annotation.opacity,strokeColor:annotation.strokeColor,strokeWidth:annotation.strokeWidth,
           points:annotation.points.map(point => [point.x,point.y]),...(annotation.fillColor?{fillColor:annotation.fillColor}:{}),
-          ...(output==='room'&&annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
-          ...(output==='room'&&annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
-          ...(output==='room'?{roomObjectId:roomAnnotationId(annotation.id)}:{}),
+          ...(annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
+          ...(annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
+          roomObjectId:roomAnnotationId(annotation.id),
         } : {
           kind:"text",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
           opacity:annotation.opacity,color:annotation.color,fontSize:annotation.fontSize,lineHeight:annotation.lineHeight,
           text:annotation.text,textAlign:annotation.textAlign,
-          ...(output === "room" && annotation.formatting ? {roomTextFormatting: annotation.formatting} : {}),
-          ...(output==='room'&&annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
-          ...(output==='room'?{roomObjectId:roomAnnotationId(annotation.id)}:{}),
+          ...(annotation.formatting ? {roomTextFormatting: annotation.formatting} : {}),
+          ...(annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
+          roomObjectId:roomAnnotationId(annotation.id),
         });
-        materials.push({instanceId:publicId(element.id),bundleId:bundle?.id ?? entry?.materialId ?? app!.app.id,entry:entry?.entry??"app",title:entry?.title??app!.app.name,
+        materials.push({instanceId:publicId(element.id),title:entry?.title??app!.app.name,
           x:element.x,y:element.y,width:element.width,height:element.height,angle:element.angle,
-          stateRevision:entry?.stateRevision??0,state,access:accessFor(element.id),...(cover?{cover}:{}),...(annotations.length?{annotations}:{}),
-          ...(output === 'room' ? {roomPlayback:playbackFrames.has(element.id),roomPageOrientation:readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation),roomContentOnly:element.customData?.interactiveHtmlFrameLayout === "content",...(app?{roomAppChannel:app.channel}:{roomSourceUrl:entry!.sourceUrl}),roomLocalId:element.id,roomContentZoom:app?Number(element.customData?.embeddedAppContentZoom)||1:typeof element.customData?.interactiveHtmlContentZoom === 'number' ? element.customData.interactiveHtmlContentZoom : 1} : {})});
+          stateRevision:entry?.stateRevision??0,state,...(cover?{cover}:{}),...(annotations.length?{annotations}:{}),
+          roomPlayback:playbackFrames.has(element.id),
+          roomPageOrientation:readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation),
+          roomContentOnly:element.customData?.interactiveHtmlFrameLayout === "content",
+          ...(app?{roomAppChannel:app.channel}:{roomSourceUrl:entry!.sourceUrl}),
+          roomLocalId:element.id,
+          roomContentZoom:app?Number(element.customData?.embeddedAppContentZoom)||1:typeof element.customData?.interactiveHtmlContentZoom === 'number' ? element.customData.interactiveHtmlContentZoom : 1,
+        });
       }
-      return {materials,bundles:[...usedBundles.values()],projectedElementIds};
-    },
-    async applyEdit(instanceId:string,base:JsonValue,state:JsonValue):Promise<number> {
-      const localId=[...publicIds].find(([,id])=>id===instanceId)?.[0];
-      const target=localId && frames.get(localId)?.iframe.contentWindow;
-      if(!localId || !target) throw new Error("unavailable");
-      const applyId=crypto.randomUUID();
-      return new Promise<number>((resolve,reject)=>{
-        const clear=()=>{window.removeEventListener("message",receive);clearTimeout(timer);};
-        const receive=(event:MessageEvent)=>{
-          if(event.source!==target || event.data?.applyId!==applyId) return;
-          const entry=frames.get(localId);
-          if(event.data.type==="tafelraum:interactive-state" && event.data.origin==="apply"){
-            clear();
-            if(entry?.iframe.contentWindow===target && JSON.stringify(entry.state)===JSON.stringify(event.data.state))
-              resolve(entry.stateRevision);
-            else reject(new Error("unavailable"));
-          }else if(event.data.type==="tafelraum:interactive-edit-error"){
-            clear();reject(new Error(event.data.reason==="size"?"size":"unavailable"));
-          }
-        };
-        const timer=setTimeout(()=>{clear();reject(new Error("unavailable"));},5000);
-        window.addEventListener("message",receive);
-        target.postMessage({type:"tafelraum:interactive-apply",applyId,editBase:base,state,maxBytes:LIMITS.interactiveStateBytes},"*");
-      });
+      return {materials,projectedElementIds};
     },
     apply(instanceId:string,state:JsonValue) {
       const localId = [...publicIds].find(([,id]) => id === instanceId)?.[0]; if (!localId) return false;
       const entry = frames.get(localId); if (!entry) return false;
       entry.iframe.contentWindow?.postMessage({type:"tafelraum:interactive-apply",state:cloneState(state),
-        ...(output==='room'?{preserveFocusedValue:true}:{})},"*"); return true;
+        preserveFocusedValue:true},"*"); return true;
     },
     stop:unsubscribe,
   };

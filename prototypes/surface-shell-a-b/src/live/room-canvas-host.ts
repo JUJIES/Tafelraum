@@ -95,7 +95,7 @@ export class RoomCanvasHost {
   private stopFocus:(()=>void)|null=null;
   private roomFocus:RoomHtmlFocusMessage|null=null;
   private stopPointer:(()=>void)|null=null;
-  private projector = createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
+  private projector = createPublicProjector(() => this.materialChanged());
   private generation = 1;
   private revision = 0;
   private sceneVersion = 0;
@@ -213,7 +213,7 @@ export class RoomCanvasHost {
       this.generation++;this.revision=0;this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
       this.sentAssets.clear();this.missingTarget=false;
       this.neutralRevision=0;
-      this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
+      this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
       this.sharedViewport=null;
       this.pendingPreview=null;
       this.mediaPlayback.clear();clearRoomVideoStatus();
@@ -574,7 +574,7 @@ export class RoomCanvasHost {
     this.browserWindow=null;this.channelId='';this.sharedViewport=null;this.sentAssets.clear();this.missingTarget=false;this.neutralRevision=0;this.pendingPreview=null;
     this.mediaPlayback.clear();clearRoomVideoStatus();
     this.mediaAttempt=0;
-    this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
+    this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
     this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.generation++;this.revision=0;
     this.update({active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,screen:null,error:closeError});this.setPreview(null);
     setHtmlPlaybackRoomActive(false);

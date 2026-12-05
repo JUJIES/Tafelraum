@@ -113,7 +113,7 @@ export function placeholderKind(element: ExcalidrawElement): string | null {
 }
 
 /** Host-only plan. Never send its source elements or material names over the wire. */
-export function planPublicProjection(source: readonly ExcalidrawElement[], role:"remote"|"room"="remote") {
+export function planPublicProjection(source: readonly ExcalidrawElement[]) {
   const elements: ExcalidrawElement[] = [];
   const unsupported: string[] = [];
   for (const element of source) {
@@ -157,7 +157,7 @@ export function planPublicProjection(source: readonly ExcalidrawElement[], role:
       }
     }
     const kind = placeholderKind(element);
-    if (kind && kind !== "HTML" && !(role==="room"&&canMirrorEmbeddedApp(element))) {
+    if (kind && kind !== "HTML" && !canMirrorEmbeddedApp(element)) {
       const title = element.customData?.sourceTitle;
       unsupported.push(typeof title === "string" && title.trim() ? t("{0}: {1}", kind, title) : kind);
     }

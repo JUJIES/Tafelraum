@@ -28,7 +28,7 @@ mock.module(new URL('./public-projection.ts', import.meta.url).href, { namedExpo
       const native = api.getSceneElements()[0];
       const object = { id: 'opaque_timer', sourceId: native.id, version: native.version, type: 'rectangle',
         x: native.x, y: native.y, width: native.width, height: native.height, angle: 0, erasable: false };
-      return { elements: [], assets: [], assetIds: [], materials: [], materialBundles: [], unsupported: [], viewport,
+      return { elements: [], assets: [], assetIds: [], materials: [], unsupported: [], viewport,
         background: '#f4f3ef', roomObjects: [object], roomTimers: [{ ...object, sourceId: undefined, type: undefined, erasable: undefined }] };
     },
   }),

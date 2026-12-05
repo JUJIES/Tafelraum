@@ -34,7 +34,7 @@ mock.module(new URL('../canvas/interactive-html-live.ts', import.meta.url).href,
 mock.module(new URL('./public-projection.ts', import.meta.url).href, { namedExports: {
   getPublicViewport: () => viewport,
   createPublicProjector: () => ({ stop() {}, project: async () => ({ elements: [], assets: [], assetIds: [], materials,
-    materialBundles: [], unsupported: [], viewport, background: '#fff' }) }),
+    unsupported: [], viewport, background: '#fff' }) }),
 } });
 mock.module(new URL('./room-media.ts', import.meta.url).href, { namedExports: { isRoomMediaElement: () => false, roomMediaFromElement: () => null } });
 mock.module(new URL('./room-ink.ts', import.meta.url).href, { namedExports: { roomInkElement: () => null, validRoomInkCommand: () => false } });

@@ -20,7 +20,7 @@ export function mergeMaterialEdit(base, next, current) {
 
 /** Injected into trusted, manifest-validated local HTML packages. The package
  * owns semantic state; the bridge only transports it across the sandbox. */
-export function installInteractiveHtmlStateBridge(mergeEdit) {
+export function installInteractiveHtmlStateBridge() {
   const fieldSelector = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
   let api = null;
   let apiKind = null;
@@ -424,22 +424,7 @@ export function installInteractiveHtmlStateBridge(mergeEdit) {
       ?{start:focused.selectionStart,end:focused.selectionEnd,direction:focused.selectionDirection}:null;
     applying = true;
     try {
-      let next = message.state;
-      if (Object.hasOwn(message, "editBase")) {
-        next = mergeEdit(message.editBase, next, api.getState());
-        if (new TextEncoder().encode(JSON.stringify(next)).byteLength > message.maxBytes) {
-          window.parent.postMessage({type:"tafelraum:interactive-edit-error", applyId:message.applyId, reason:"size"}, "*");
-          return;
-        }
-      } else if (Object.hasOwn(message, "displayBase")) {
-        // A keystroke can reach the frame after the parent scheduled this projection.
-        next = mergeEdit(message.displayBase, api.getState(), next);
-      }
-      api.applyState(next);
-    } catch (error) {
-      if (!Object.hasOwn(message, "editBase")) throw error;
-      window.parent.postMessage({type:"tafelraum:interactive-edit-error", applyId:message.applyId}, "*");
-      return;
+      api.applyState(message.state);
     } finally { applying = false; }
     if(message.preserveFocusedValue===true&&document.hasFocus()&&editable&&document.activeElement===focused&&previousValue!==null
       &&focused.value!==previousValue)focused.value=previousValue;
