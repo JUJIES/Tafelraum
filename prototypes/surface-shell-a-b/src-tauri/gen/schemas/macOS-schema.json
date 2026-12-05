@@ -195,6 +195,12 @@
           "markdownDescription": "Enables the desktop_update_overview command without any pre-configured scope."
         },
         {
+          "description": "Enables the manage_ai_connection command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-manage-ai-connection",
+          "markdownDescription": "Enables the manage_ai_connection command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_external_web_url command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-external-web-url",
@@ -253,6 +259,12 @@
           "type": "string",
           "const": "deny-desktop-update-overview",
           "markdownDescription": "Denies the desktop_update_overview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the manage_ai_connection command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-manage-ai-connection",
+          "markdownDescription": "Denies the manage_ai_connection command without any pre-configured scope."
         },
         {
           "description": "Denies the open_external_web_url command without any pre-configured scope.",

@@ -38,6 +38,14 @@ test('organization protocol requires source revision; CLI rejects remote endpoin
   assert.throws(()=>parseTeachingArguments(['resolve','--lesson','a','--lesson','b']));
 });
 
+test('teaching library rejects a missing app address before requesting archive status',async t=>{
+  const fetch=t.mock.method(globalThis,'fetch',()=>assert.fail('Unexpected network request'));
+  assert.throws(()=>createTeachingClient(),/--url URL/);
+  await assert.rejects(runTeachingCommand('status'),/--url URL/);
+  await assert.rejects(runTeachingCommand('create',{'archive-root':path.resolve('synthetic-archive')}),/--url URL/);
+  assert.equal(fetch.mock.callCount(),0);
+});
+
 test('real archive workflow preserves source, deduplicates, protects target and worksheet installer, and reports refresh separately',async t=>{
   const root=await mkdtemp(path.join(tmpdir(),'tafelraum-organize-'));t.after(()=>rm(root,{recursive:true,force:true}));
   await writeFile(path.join(root,'archive.json'),JSON.stringify(archive()));

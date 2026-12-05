@@ -1,19 +1,22 @@
 fn main() {
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/ai_keychain.m");
+        println!("cargo:rustc-link-lib=framework=Security");
         println!("cargo:rerun-if-changed=src/macos_termination.m");
         println!("cargo:rerun-if-changed=src/room_displays.m");
         println!("cargo:rerun-if-changed=src/room_displays.h");
         println!("cargo:rerun-if-changed=src/room_display_choice.m");
         println!("cargo:rustc-link-lib=framework=ColorSync");
         println!("cargo:rustc-link-lib=framework=IOKit");
-        cc::Build::new().files(["src/room_displays.m", "src/room_display_choice.m"]).flag("-fobjc-arc").compile("room_displays");
+        cc::Build::new().files(["src/ai_keychain.m", "src/room_displays.m", "src/room_display_choice.m"]).flag("-fobjc-arc").compile("room_displays");
         cc::Build::new().file("src/macos_termination.m").flag("-fobjc-arc").compile("macos_termination");
     }
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new()
                 .commands(&[
+                    "manage_ai_connection",
                     "desktop_update_overview",
                     "request_desktop_update_check",
                     "print_desktop_webview",

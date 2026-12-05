@@ -13,7 +13,7 @@ mock.module(new URL('../canvas/interactive-html-live.ts',import.meta.url).href,{
  subscribeInteractiveHtmlFocus:()=>()=>undefined,subscribeInteractiveHtmlScroll:()=>()=>undefined,
  subscribeHtmlPlayback:()=>()=>undefined,reportHtmlPlayback:()=>undefined}});
 mock.module(new URL('./public-projection.ts',import.meta.url).href,{namedExports:{getPublicViewport:()=>viewport,createPublicProjector:()=>({stop(){},project:async()=>({
- elements:[],assets:[],assetIds:[],materials:[{instanceId:'html',roomLocalId:'page'}],materialBundles:[],unsupported:[],viewport,background:'#fff',
+ elements:[],assets:[],assetIds:[],materials:[{instanceId:'html',roomLocalId:'page'}],unsupported:[],viewport,background:'#fff',
  roomObjects:withoutTemporaryEraserState(source).filter(e=>!e.isDeleted).map(e=>({id:`public_${e.id}`,sourceId:e.id,version:e.version,type:e.type,
  x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,erasable:e.type==='line'}))})})}});
 mock.module(new URL('./room-media.ts',import.meta.url).href,{namedExports:{isRoomMediaElement:()=>false,roomMediaFromElement:()=>null}});

@@ -17,9 +17,15 @@ for seven days.
 The macOS and Windows jobs still run the complete Node suite, including its
 platform-specific tests, and exercise `npm start`, saving, server restart and
 Room in Chromium. The same macOS job also runs both engines for Canvas formatting
-and Room input. This keeps the established macOS rendering environment for
-ink, undo and text pixel assertions. Archive navigation, HTML state, hardening,
+and Room input. A separate step on that job runs the native display selection
+tests and the simulated Room host transitions in Chromium. Physical display
+and adapter acceptance is separate. Archive navigation, HTML state, hardening,
 developer startup, agent onboarding and UI checks run in the Ubuntu groups.
+The HTML and hardening group also checks Room presentation and video playback in
+Chromium. It exercises sentence approval, native settings invocation and sandbox
+document changes in Chromium and WebKit. It uses a simulated native bridge, a
+synthetic credential on the private pipe and a stub provider. The Node suite
+continues to cover the provider and approval contracts.
 For local commands, see [Browser tests](../scripts/BROWSER_TESTS.md).
 
 To start a Windows installer candidate, select **Actions → Windows release

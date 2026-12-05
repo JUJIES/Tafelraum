@@ -158,7 +158,6 @@ try {
   assert.deepEqual(await storedMarkers(), originalMarkers);
   // An active Room still requires a decision on the teacher surface.
   await button("Präsentieren").click();
-  await button("Room Canvas").click();
   const roomOpened = page.waitForEvent("popup");
   await button("Starten").click();
   const room = await roomOpened;
@@ -168,9 +167,13 @@ try {
   await page.getByRole("dialog").getByRole("button", {name: "Abbrechen"}).click();
   await expectLesson(b);
   assert.deepEqual(readsOfC, []);
+  await button(c.title).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Stunde zeigen",exact:true}).click();
+  await expectLesson(c);
+  await room.getByText("Gleich geht’s weiter",{exact:true}).waitFor();
   await room.close();
   await page.reload();
-  await expectLesson(b);
+  await expectLesson(c);
   console.log(engine, "– Manueller Wechsel, Agentenantwort, Archiv und Reload bestätigt.");
 } finally {
   releaseAck?.();

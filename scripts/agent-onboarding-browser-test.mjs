@@ -131,6 +131,7 @@ try{
    throw Error('Teacher session was not ready');
   };
   await waitForTeacher();
+  const originalLessonId=(await teaching('context')).context.lessonId;
   const created=await teaching('create','--series',seriesId,'--title','Agenten-Probe');
   assert.equal(created.persisted,true);assert.equal(created.view.refreshed,true);const lessonId=created.lesson.id;
   assert.equal((await teaching('create','--series',seriesId,'--title','Agenten-Probe')).created,false);
@@ -143,12 +144,29 @@ try{
   assert.deepEqual(bytes.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));assert.equal(bytes.readUInt32BE(16),1536);assert.equal(bytes.readUInt32BE(20),1024);
   const workCall=(action,workId,...options)=>teaching('work-'+action,'--lesson',lessonId,'--work-id',workId,...options);
   const archiveWorkId='44444444-4444-4444-8444-444444444444';
-  await workCall('start',archiveWorkId,'--work-scope','archive');
-  await page.locator('.agent-activity-dock [data-state="working"]').getByText('Bereitet Materialien vor',{exact:true}).waitFor();
+  const dock=page.locator('.agent-activity-dock');
+  const statusLabel=dock.locator('.agent-activity-label');
+  const backgroundStatus=dock.getByRole('button',{name:'Agentenziel öffnen: Agenten-Probe',exact:true});
+  assert.notEqual(originalLessonId,lessonId);
+  await workCall('start',archiveWorkId,'--work-scope','archive','--work-preparation','images');
+  await backgroundStatus.getByText('Bereitet Bilder vor',{exact:true}).waitFor();
+  assert.equal(await statusLabel.evaluate(label=>getComputedStyle(label).animationName),'agent-activity-shimmer');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await statusLabel.evaluate(label=>getComputedStyle(label).animationName),'none');
+  // The shared reduced-motion rule caps transitions at 0.01 ms.
+  assert.ok(await dock.evaluate(node=>parseFloat(getComputedStyle(node).transitionDuration)<0.001));
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await assert.rejects(workCall('finish',archiveWorkId));
   const imported=await teaching('import','--lesson',lessonId,'--file',materialFile,'--work-id',archiveWorkId);
   const archiveFinished=await workCall('finish',archiveWorkId);
   assert.equal(archiveFinished.persisted,true);
   assert.equal(archiveFinished.work.outcome,'finished');
+  assert.equal((await teaching('context')).context.lessonId,originalLessonId);
+  await backgroundStatus.getByText('Material archiviert',{exact:true}).waitFor();
+  await backgroundStatus.click();
+  await page.locator('h1').filter({hasText:'Agenten-Probe'}).waitFor();
+  assert.equal((await teaching('context')).context.lessonId,lessonId);
+  checks.push('Background import keeps the current lesson until the teacher opens the target and respects reduced motion');
   assert.equal(imported.persisted,true);assert.equal(imported.result.created,true);const materialPath=imported.result.material.path;
   assert.equal((await teaching('import','--lesson',lessonId,'--file',materialFile)).result.created,false);
   const materials=await teaching('materials','--lesson',lessonId);assert.equal(materials.materials.length,1);
@@ -165,11 +183,66 @@ try{
    {type:'shape',key:'notes',x:1080,y:160,width:420,height:550,shape:'rectangle'}],viewport:{scrollX:60,scrollY:60,zoom:0.7}};
   await writeFile(commandFile,JSON.stringify(command));
   assert.equal((await canvas('validate',null,['--file',commandFile])).type,'apply');
-  const requestId='onboarding-objects',applied=await canvas('apply',session,['--file',commandFile,'--request-id',requestId]);
+  const materialUrl=origin+`/api/archive/lessons/${lessonId}/materials/file?${new URLSearchParams({path:materialPath})}`;
+  const boardUrl=origin+`/api/archive/lessons/${lessonId}/board`;
+  const previews=page.locator('.agent-material-previews');
+  const failedWork='11111111-1111-4111-8111-111111111111';
+  await workCall('start',failedWork);
+  await page.route(materialUrl,route=>route.fulfill({status:404,json:{error:'Synthetic missing material'}}),{times:1});
+  // Retry the same request after the one-shot fault. It must replay the failure, not place the batch.
+  for(let attempt=0;attempt<2;attempt++){
+    const failed=await canvas('apply',session,['--file',commandFile,'--request-id','missing-material'],{failure:true});
+    assert.equal(failed.applied,false);
+  }
+  await dock.locator('[data-state="error"]').waitFor();
+  assert.equal(await previews.count(),0);
+  assert.equal((await canvas('inspect',session)).state.objects.length,0);
+  await assert.rejects(workCall('finish',failedWork));
+  await workCall('cancel',failedWork);
+  checks.push('Missing material leaves no partial batch or preview and replay cannot turn failure into success');
+
+  const placementWork='22222222-2222-4222-8222-222222222222';
+  await workCall('start',placementWork);
+  // Pause the material read and the changed snapshot separately. Let the preflight save through.
+  const fileGate=Promise.withResolvers(),saveGate=Promise.withResolvers();
+  await page.route(materialUrl,async route=>{await fileGate.promise;await route.continue();},{times:1});
+  const placementPut=request=>request.url()===boardUrl&&request.method()==='PUT'&&request.postData()?.includes('Agenten-Probe');
+  const holdPlacement=async route=>{
+    if(placementPut(route.request()))await saveGate.promise;
+    await route.continue();
+  };
+  await page.route(boardUrl,holdPlacement);
+  const requestId='onboarding-objects';
+  const checkPlacement=async()=>{
+   try{
+    await previews.locator('.agent-material-preview').waitFor();
+    assert.equal(await previews.evaluate(layer=>layer.inert),true);
+    await dock.getByText('Platziert 1 Bild',{exact:true}).waitFor();
+    assert.equal((await (await fetch(boardUrl)).json()).elements?.length??0,0);
+    const saving=page.waitForRequest(placementPut);
+    fileGate.resolve();
+    await saving;
+    await dock.locator('[data-state="working"]').getByText('Speichert den Canvas',{exact:true}).waitFor();
+    assert.equal(await previews.count(),0);
+    assert.equal((await (await fetch(boardUrl)).json()).elements?.length??0,0);
+   }finally{
+    fileGate.resolve();saveGate.resolve();
+   }
+  };
+  const [applied]=await Promise.all([
+    canvas('apply',session,['--file',commandFile,'--request-id',requestId]),checkPlacement()
+  ]);
+  await page.unroute(boardUrl,holdPlacement);
   assert.equal(applied.ok,true);assert.equal(applied.persisted,true);
   const replay=await canvas('apply',session,['--file',commandFile,'--request-id',requestId]);assert.deepEqual(replay.created,applied.created);
+  await dock.getByText('Bereitet Materialien vor',{exact:true}).waitFor();
+  await workCall('heartbeat',placementWork);
   const stale=await canvas('apply',session,['--file',commandFile,'--request-id','onboarding-stale'],{failure:true});
   assert.equal(stale.ok,false);assert.equal(stale.applied,false);
+  await assert.rejects(workCall('finish',placementWork));
+  await workCall('cancel',placementWork);
+  const clipWork='33333333-3333-4333-8333-333333333333';
+  await workCall('start',clipWork);
   const pictureId=applied.created.picture[0];
   for(const [number,target] of [[1,{rect:{x:0,y:0,width:1550,height:1000}}],[2,{elementId:pictureId}]]){
    inspected=await canvas('inspect',session);
@@ -181,7 +254,12 @@ try{
   assert.equal((await teaching('context')).context.lessonId,lessonId);
   assert.equal(await page.getByRole('button',{name:'Beenden',exact:true}).count(),0);
   await page.screenshot({path:path.join(output,`${engineName}-prepared.png`),animations:'disabled'});
-  const boardUrl=origin+`/api/archive/lessons/${lessonId}/board`,saved=await (await fetch(boardUrl)).json();
+  assert.equal((await workCall('finish',clipWork)).persisted,true);
+  await dock.locator('[data-state="done"]').getByText('Canvas gespeichert',{exact:true}).waitFor();
+  assert.equal(await statusLabel.evaluate(label=>getComputedStyle(label).animationName),'none');
+  assert.equal((await workCall('finish',clipWork)).work.outcome,'finished');
+  checks.push('Inert previews stay out of the archive, stale work cannot finish and a saved two-clip finish is idempotent');
+  const saved=await (await fetch(boardUrl)).json();
   const ids=inspected.state.objects.map(object=>object.id).sort();
   assert.deepEqual(saved.elements.filter(element=>!element.isDeleted).map(element=>element.id).sort(),ids);
   assert.equal(saved.clips.length,2);
@@ -229,8 +307,6 @@ try{
   assert.equal((await canvas('apply',session,['--file',commandFile,'--request-id','onboarding-html-clip'])).persisted,true);
   const teacherFrame=page.frameLocator('.interactive-html-canvas-frame iframe');
   await teacherFrame.getByRole('button',{name:'A',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  await page.getByRole('button',{name:'Room Canvas',exact:true}).click();
   const popup=context.waitForEvent('page');await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const room=await popup;room.on('pageerror',error=>report.errors.push({engine:engineName,room:error.message}));
   await page.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).click();
@@ -287,8 +363,6 @@ try{
   const sheetTeacher=page.frameLocator('iframe[title="Arbeitsblatt – technische Vorlage"]').locator('textarea').first();
   await page.bringToFront();await sheetTeacher.fill('Bestätigter Lehrertext');
   await page.evaluate(()=>{window.__holdRoomInputReady=true;});
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  await page.getByRole('button',{name:'Room Canvas',exact:true}).click();
   const waitingRoom=context.waitForEvent('page');await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const pendingRoom=await waitingRoom;
   await page.keyboard.press('Escape');

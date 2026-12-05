@@ -13,9 +13,32 @@ export async function verifyBackup(backupPath) {
   await run(process.execPath, [path.join(scriptDirectory, "verify-archive-backup.mjs"), backupPath]);
 }
 
+// A custom retention rule is bound to an exact directory, not a path alias.
+export async function assertManagedBackupTarget(directory, target) {
+  if (!target || !path.isAbsolute(target.directory ?? "") || path.resolve(directory) !== target.directory
+      || !Number.isSafeInteger(target.backupsPerSource) || target.backupsPerSource < 1) {
+    throw new Error("Ungültiges verwaltetes Backupziel.");
+  }
+  let existing = target.directory;
+  for (;;) {
+    try {
+      if (await realpath(existing) !== existing) throw new Error(`Verlinktes Backupziel: ${existing}`);
+      return;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const parent = path.dirname(existing);
+      if (parent === existing) throw error;
+      existing = parent;
+    }
+  }
+}
+
 // Only known archive/metadata pairs participate. Unknown files are never removed.
-export async function pruneArchiveBackups(directory, { apply = false } = {}) {
+export async function pruneArchiveBackups(directory, { apply = false, managedTarget } = {}) {
+  if (managedTarget) await assertManagedBackupTarget(directory, managedTarget);
   directory = await realpath(directory);
+  if (managedTarget && directory !== managedTarget.directory) throw new Error("Verwaltetes Backupziel wurde umgeleitet.");
+  const limit = managedTarget?.backupsPerSource ?? backupsPerSource;
   const lock = path.join(directory, ".retention-lock");
   if (apply) await mkdir(lock);
   try {
@@ -50,8 +73,8 @@ export async function pruneArchiveBackups(directory, { apply = false } = {}) {
     const removed = [];
     for (const backups of groups.values()) {
       backups.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.backupPath.localeCompare(a.backupPath));
-      kept.push(...backups.slice(0, backupsPerSource));
-      removed.push(...backups.slice(backupsPerSource));
+      kept.push(...backups.slice(0, limit));
+      removed.push(...backups.slice(limit));
     }
     if (apply && removed.length) {
       // Finish every restore check before deleting even the first old backup.
@@ -64,7 +87,7 @@ export async function pruneArchiveBackups(directory, { apply = false } = {}) {
         await rm(backup.metadataPath);
       }
     }
-    return { applied: apply, backupsPerSource, kept: kept.map((b) => b.backupPath),
+    return { applied: apply, backupsPerSource: limit, kept: kept.map((b) => b.backupPath),
       removed: removed.map((b) => b.backupPath), bytes: removed.reduce((sum, b) => sum + b.bytes, 0), ignored };
   } finally {
     if (apply) await rm(lock, { recursive: true });

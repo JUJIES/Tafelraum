@@ -1,10 +1,19 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Synthetic worksheet quality</title>
 <body><p>Synthetic worksheet only; no archive or real classroom data.</p>
+<div id="root"></div>
 <script type="module">
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import CanvasViewer from './LiveViewerCanvas.tsx';
+import { createHostPointerChannel } from './host-pointer-channel.ts';
+import '@excalidraw/excalidraw/index.css';
+import './live-viewer.css';
+const root = createRoot(document.querySelector('#root'));
+const pointer = createHostPointerChannel();
+let generation=0, urls={};
 import { convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import { createPublicProjector } from './public-projection.ts';
-import { LiveHost } from './live-host.ts';
 import { materialFilesToCanvasImages } from '../material-import.ts';
 const native = value => convertToExcalidrawElements([value], {regenerateIds:false})[0];
 const canvas = document.createElement('canvas'); canvas.width=1600; canvas.height=2240;
@@ -19,8 +28,8 @@ let file={id:'worksheet',dataURL:pngURL,mimeType:'image/png',created:1};
 const image=native({type:'image',id:'sheet',fileId:'worksheet',x:100,y:100,width:400,height:560,status:'saved'});
 const mask=native({type:'rectangle',id:'mask',x:450,y:96,width:54,height:568,strokeColor:'#3e4854',backgroundColor:'#3e4854',fillStyle:'solid',roughness:0,strokeWidth:0,roundness:null,customData:{role:'image-cover',imageId:'sheet'}});
 const state={scrollX:0,scrollY:0,width:650,height:800,zoom:{value:1},viewBackgroundColor:'#ffffff',isLoading:false};
-let elements,clip,host,change=()=>{};
-const api={getSceneElements:()=>elements,getFiles:()=>({worksheet:file}),getAppState:()=>state,onChange:callback=>{change=callback;return()=>{};},onScrollChange:()=>()=>{}};
+let elements;
+const api={getSceneElements:()=>elements,getFiles:()=>({worksheet:file}),getAppState:()=>state};
 // Minimal synthetic vector PDF, imported through the product's actual PDF path.
 async function pdfSource(){
   let paint='0 0 0 rg\n';for(let x=0;x<400;x++)paint+=`${x} 720 .5 400 re f\n`;
@@ -38,7 +47,6 @@ window.qualityFixture={
   async prepare(mode){
     const inputMode=mode;file={...file,dataURL:mode.endsWith('-pdf')?await pdfSource():pngURL};mode=mode.replace(/-pdf$/,'');
     elements=mode.endsWith('cover')?[image,mask]:[image];
-    clip=mode==='clip-edge'?{x:100,y:100,width:350,height:560}:mode.startsWith('clip')?{x:80,y:80,width:440,height:600}:undefined;
     const projector=createPublicProjector(),start=performance.now(),result=await projector.project(api);
     const elapsed=performance.now()-start;
     const output=document.createElement('canvas');output.width=2600;output.height=3200;
@@ -54,14 +62,16 @@ window.qualityFixture={
     let sum=0,squares=0;for(let i=0;i<data.length;i+=4){sum+=data[i];squares+=data[i]**2;}
     const count=data.length/4,contrast=Math.sqrt(squares/count-(sum/count)**2);
     const repeated=await projector.project(api);
+    projector.stop();
+    const previous=urls;
+    urls=Object.fromEntries(result.assets.map(asset=>[asset.id,URL.createObjectURL(asset.blob)]));
+    const clip=mode.startsWith('clip')?{id:'test',x:mode==='clip-edge'?260:100,y:100,width:400,height:560}:null;
+    const scene={generation:++generation,revision:1,elements:result.elements,assetIds:result.assetIds,
+      background:result.background,viewport:result.viewport,presentation:{mode:clip?'clip':'free',clip,revision:1,reset:1}};
+    await new Promise(resolve=>root.render(createElement(CanvasViewer,{key:generation,scene,
+      previewAssets:urls,hostPointer:pointer,onSceneReady:resolve})));
+    Object.values(previous).forEach(URL.revokeObjectURL);
     return {mode:inputMode,elapsed,contrast,sizes,bytes:result.assets.reduce((s,a)=>s+a.blob.size,0),reused:repeated.assets.every((a,i)=>a.blob===result.assets[i].blob)};
   },
-  async start(){
-    host=new LiveHost();host.attach(api,'synthetic-quality');host.activate();await host.create();
-    for(let i=0;i<1000&&!host.state.connected;i++)await new Promise(r=>setTimeout(r,5));
-    if(clip)host.showClip({id:'quality-clip',...clip});
-    return `${host.state.session.baseUrl}/join/${host.state.session.inviteId}`;
-  },
-  begin(){host.start();},end(){host.end();host.dispose();},state:()=>({error:host.state.error}),
 };
 </script></body></html>

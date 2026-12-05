@@ -264,7 +264,9 @@ try {
       await page.getByRole('button', {name:'Präsentieren',exact:true}).click();
       await page.getByRole('button', {name:'Starten',exact:true}).click();
       await page.getByRole('button', {name:'Room Canvas, Wird vorbereitet …',exact:true}).waitFor();
-      const firstRoomUrl = await page.locator('#clip-fixture-room').getAttribute('src');
+      // The simulated second display must not intercept clicks on the teacher's retry button.
+      await receiverFrame.evaluate(frame => { frame.style.left='8px'; frame.style.right='auto'; });
+      const firstRoomUrl = await receiverFrame.getAttribute('src');
       await material.focus(); await page.keyboard.press('Enter');
       await page.getByRole('button', {name:'Room Canvas, Nicht bereit',exact:true}).waitFor();
       const startupError = page.getByRole('alert').filter({hasText:'Room Canvas konnte nicht starten.'});

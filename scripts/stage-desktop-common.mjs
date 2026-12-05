@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {writeDesktopRelease} from './desktop-release-config.mjs';
 import {prepareAgentKit} from './prepare-agent-kit.mjs';
+import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const app = path.join(repository, 'prototypes/surface-shell-a-b');
@@ -14,29 +15,27 @@ await mkdir(resources); // Refuse to merge a partial or previous package.
 const server = path.join(resources, 'server');
 await mkdir(server);
 await mkdir(path.join(resources, 'runtime'));
-await writeDesktopRelease(repository, path.join(server, 'desktop-release.json'));
+const delivery = await writeDesktopRelease(repository, path.join(server, 'desktop-release.json'));
+const web = path.join(resources, 'web');
+await cp(path.join(app, 'dist'), web, {recursive:true});
+if (delivery.profile === 'public') await verifyDesktopWebDirectory(web);
 await prepareAgentKit(repository, path.join(resources, 'agent-kit'));
 const manifestSha256 = digest(await readFile(path.join(resources, 'agent-kit/agent-kit.json')));
 await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {flag:'wx'});
-await cp(path.join(app, 'dist'), path.join(resources, 'web'), {recursive:true});
 
 const files = [
-  'distribution.json', 'desktop-server.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
+  'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
-  'live-canvas-provisioning.mjs', 'archive-server.mjs', 'archive-material-paths.mjs', 'student-notes-server.mjs',
+  'archive-server.mjs', 'archive-material-paths.mjs', 'student-notes-server.mjs',
   'student-notes-store.mjs', 'office-import.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',
   'interactive-html-state-bridge.mjs', 'interactive-html-playback.mjs',
   'interactive-material.mjs', 'interactive-html-sentence-check.mjs',
   'sentence-check-contract.mjs', 'ai-settings-extension.mjs',
+  'sentence-assessment-core.mjs', 'sentence-assessment-direct.mjs', 'sentence-check-tasks.mjs',
   'mobile-capture-receiver.mjs', 'document-image-server.mjs', 'office-import/runtime.json',
   'document-image/worker.py', 'document-image/mbd.py',
   'document-image/perspective.py', 'document-image/LICENSE.DocRes',
 ];
-const distribution = JSON.parse(await readFile(path.join(app, 'distribution.json'), 'utf8'));
-if (distribution.profile === 'personal') {
-  files.push('sentence-assessment-core.mjs', 'sentence-check-tasks.mjs',
-    'personal-ai-key.mjs', 'personal-ai-settings.mjs');
-}
 for (const relative of files) {
   const destination = path.join(server, relative);
   await mkdir(path.dirname(destination), {recursive:true});

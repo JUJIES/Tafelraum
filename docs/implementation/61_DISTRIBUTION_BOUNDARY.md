@@ -1,9 +1,66 @@
-# Persönlicher Entwicklungsweg und öffentlicher Quellstand
+# Gemeinsame Produktquelle und Distributionsgrenze
 
-29.10.2026, D-330. Lokale Vorbereitung; kein Commit, Upload, Desktopaustausch oder
-Update veröffentlicht. Die installierte App und ihre Daten werden nicht geändert.
+## Aktueller Entwicklungsvertrag · 05.12.2026
 
-## Produktgrenze
+Public und Kollegen bauen aus derselben öffentlichen Produktquelle. Sie teilen
+den Funktionsumfang einschließlich Room Canvas, Archiv, Materialien und
+Agentenzugang. Die getrennten Updatekanäle, App-Identitäten, lokalen Origins
+und Datenbereiche beschreibt [Vertrag 65](65_DESKTOP_RELEASE_CHANNELS.md).
+Entwicklungscommit, Installationen und Auslieferung werden separat belegt.
+Siehe [Standregister](../WORKING_STATES.md) und [Release-Workflow](../RELEASE_WORKFLOW.md).
+
+- **Private Zusätze** wie Lerndeck werden ausschließlich außerhalb der
+  gemeinsamen Quelle in persönlichen Buildkopien ergänzt. Schlüssel, Archive,
+  persönliche Konfiguration und Betriebswerkzeuge bleiben außerhalb der
+  offiziellen Quellen und Pakete. Die Paketprüfung sperrt private
+  Registrierungen, Assets und Dienstverweise.
+- **Room Canvas** ist die aktive lokale Präsentation mit Clips und begrenzten
+  Raumeingaben. Remote Canvas ist historisch. Die gemeinsame Quelle enthält
+  keine Remote-Provisionierung, Wiederverbindung oder Teilnehmerpaketierung.
+  `remoteCanvas: false` bleibt ein historischer Negativmarker des Quellprofils.
+- **KI-Anschluss** ermöglicht auf unterstützten offiziellen Mac-Builds die
+  bestehenden Satz- und Übersetzungsprüfungen für freigegebene Materialien.
+  Jede Anfrage benötigt die sichtbare, ausdrückliche Freigabe der Lehrkraft.
+  Der Host nutzt den zur App-Identität gehörenden Schlüsselbund-Eintrag.
+  Der Schlüssel und die Anbieteranbindung bleiben im Host. Agenten arbeiten über die gemeinsamen
+  lokalen Produktbefehle mit ihren eigenen Werkzeugen und Zugangsdaten.
+
+## Prüfen
+
+Vom Repository-Root mit Node 24:
+
+```sh
+node scripts/check-distribution.mjs public
+node --test scripts/check-distribution.test.mjs scripts/license-evidence.test.mjs
+node scripts/check-source-distribution.mjs
+```
+
+Der Profilcheck läuft vor Builds, Tests und in CI. Er prüft das gemeinsame
+Profil, die native Kanalzuordnung und den Ausschluss privater Komponenten.
+Im Git-Checkout meldet er zusätzlich private oder generierte Indexpfade,
+Dateiverknüpfungen und personenbezogene lokale Pfade in Quelldateien.
+Quellarchive ohne Git-Index durchlaufen die Profil- und Komponentenprüfung.
+Die Lizenz- und Herkunftsprüfungen laufen weiterhin über den normalen Build.
+
+Desktop-Server und Vite enthalten keine Remote-Provisionierung. Frühere
+`/api/live/`-Aufrufe liefern 404. Eine alte lokale Remote-Konfigurationsdatei
+löst keinen Verbindungsversuch aus. Room Canvas bleibt ein lokaler Einstieg.
+Lizenzprüfungen am Web-Build verwenden `--built app`.
+
+Im Appverzeichnis die passenden Unit-, Typ- und Browserprüfungen mit einem
+synthetischen Archiv ausführen. Für Desktop-Pakete Quellcommit, Kanal,
+bereitgestellte Server- und Webressourcen sowie Agentenkit prüfen. Die
+[Release-Matrix](../RELEASE_MATRIX.md) bestimmt die plattformspezifische
+Abnahme. Einzelne bestandene Prüfungen sind Entwicklungsbelege.
+
+## Historischer Entscheidungsweg · Oktober und November 2026
+
+Die folgenden Festlegungen dokumentieren D-330 vom 29.10.2026 und D-331 vom
+31.10.2026. Die erste lokale Vorbereitung führte weder einen Upload noch einen
+Appaustausch oder ein Update aus. Die frühere Aufteilung der Funktionsprofile und der
+Privat-zu-Public-Export wurden durch den Entwicklungsvertrag oben abgelöst.
+
+### Produktgrenze
 
 | Bestandteil | Persönliche Entwicklung / Kollegenpaket | Öffentlicher Quellstand |
 | --- | --- | --- |
@@ -21,7 +78,7 @@ benötigt einen eigenen anbieterunabhängigen Vertrag. BYOA bleibt davon getrenn
 Handyaufnahme und lokale Bildaufbereitung sind weiterhin optional und brauchen
 eigene Einrichtung; ihr Umfang wird durch diese Entscheidung nicht erweitert.
 
-## Eine gemeinsame App, kleine Distributionsadapter
+### Eine gemeinsame App, kleine Distributionsadapter
 
 `prototypes/surface-shell-a-b/distribution.json` beschreibt den geprüften Umfang.
 Der gemeinsame Arbeitsbaum bleibt `personal`. Der öffentliche Export übernimmt
@@ -57,7 +114,7 @@ Aktion. Official native builds register the updater for their own channel; defau
 public source builds remain manual. Signature verification and orderly save
 completion remain shared. No user-facing switch between product editions.
 
-## Verbindliche Arbeitsregel je Repository (D-331, ergänzt31.10.2026)
+### Verbindliche Arbeitsregel je Repository (D-331, ergänzt31.10.2026)
 
 [Standregister und Zielklärung](../WORKING_STATES.md) ist der kanonische Vertrag
 für alle Agentenchats. [AGENTS.md](../../AGENTS.md) verpflichtet vor Änderungen
@@ -83,7 +140,7 @@ Persönliche Konfigurationen/Daten und bestehende Installationen bleiben außerh
 einer reinen Quelländerung. Die [Release-Matrix](../RELEASE_MATRIX.md) beschreibt
 Mac/Windows-Pakete, Ressourcen, Tests und bewusst getrennte Auslieferungsstände.
 
-## Arbeits- und Freigabeweg
+### Arbeits- und Freigabeweg
 
 1. Kleine nachvollziehbare Änderungen im privaten Entwicklungsstand prüfen und
    künftig regelmäßig lokal versionieren. Ein lokaler Commit ist kein Upload.
@@ -104,37 +161,7 @@ Der bisherige Updatekanal ist öffentlich erreichbar, kein zugangsgeschützter
 Kollegenbereich. Private Schlüssel, Unterricht und persönliche Konfigurationen
 werden weiterhin nie exportiert.
 
-## Prüfen und Exportieren
-
-Vom Repository-Root mit Node24:
-
-```sh
-node scripts/check-distribution.mjs
-node --test scripts/prepare-public-source.test.mjs
-node scripts/prepare-public-source.mjs output/<neuer-auftrag>/source
-node output/<neuer-auftrag>/source/scripts/check-distribution.mjs
-```
-
-Der Export verweigert bestehende Ziele und führt ein Manifest über Adapter,
-Ausschlüsse und Dateihashes. `check-distribution.mjs` prüft vor Tests/Builds und
-in CI, dass Profil, Quellumfang und native Konfiguration übereinstimmen. Die
-Lizenz-/Herkunftswächter bleiben aktiv; nur der Nachweis des tatsächlich nicht
-mitkopierten Lerndeck-Icons entfällt im Export.
-
-Im öffentlichen Appverzeichnis normal `npm ci`, `npm test`, `npm run test:live`,
-beide Typprüfungen, `npm run build` und `npm run test:browser` ausführen. CI prüft
-den enthaltenen Umfang; der entfernte Remote-Dienst und dessen eigene Tests sind
-keine öffentlichen Projektbestandteile. Die persönlichen Tests bleiben im
-Arbeitsbaum erhalten. Öffentliche Abwesenheitsprüfungen testen echte Desktop-
-API404, ausbleibenden Credential-/Netzzugriff und gesperrte Hostwiederaufnahme.
-
-Konkrete lokale Läufe und Grenzen werden unter `output/distribution-split/`
-aufgezeichnet. Browser-/Rusttests ersetzen keinen signierten nativen Installations-
-oder Updateversuch, keine echte Stift-/Zweitbildschirmabnahme und keinen
-Windows-/Linux-Nachweis. Keine solche Installation ist hier beauftragt.
-
-
-## Gemeinsame UI-Pflege (30.10.2026)
+### Gemeinsame UI-Pflege (30.10.2026)
 
 Room-Einklappen und Versionseinstieg werden in den gemeinsamen Komponenten
 gepflegt und unverändert exportiert. Einstellungen zeigen `Version und Updates` oder `Version` entsprechend dem
@@ -144,7 +171,7 @@ Der lokale Kandidat unter `output/ui-settings-public-final/source/` enthält
 diese Änderungen; kein Git-Remote, Upload oder installierter Appaustausch.
 
 
-## Superseding updater boundary (2026-11-02)
+### Superseding updater boundary (2026-11-02)
 
 The earlier blanket ban on public updating is superseded by
 [contract65](65_DESKTOP_RELEASE_CHANNELS.md). Public default builds remain manual;

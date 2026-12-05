@@ -36,7 +36,6 @@ function Fixture() {
       <LiveCanvasControls live={live}/>
       <button onClick={() => toggle("cover-a")}>Abdeckung A</button><button onClick={() => toggle("cover-b")}>Abdeckung B</button>
       <button onClick={() => { const s = api?.getAppState(); if (s) api!.updateScene({ appState: { scrollX: s.scrollX + 10 }, captureUpdate: CaptureUpdateAction.NEVER }); }}>Kamera bewegen</button>
-      {live.state.session && <a href={`${live.state.session.baseUrl}/join/${live.state.session.inviteId}`} target="_blank">Teilnehmer öffnen</a>}
     </header>
     <div style={{ position: "absolute", inset: "80px 30px 30px" }}><Excalidraw excalidrawAPI={setApi} initialData={initialData}/></div>
   </>;

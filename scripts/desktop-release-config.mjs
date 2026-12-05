@@ -5,7 +5,74 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-export function desktopReleaseIdentity(profile, config, catalog) {
+import teacherAi from '../prototypes/surface-shell-a-b/src-tauri/capabilities/teacher-ai.json' with {type:'json'};
+import defaultCapability from '../prototypes/surface-shell-a-b/src-tauri/capabilities/default.json' with {type:'json'};
+
+function checkTeacherAi(capability, port) {
+  assert.deepEqual(capability, {
+    identifier:port===49317?'teacher-ai-colleagues':'teacher-ai',
+    windows:['main'],local:false,platforms:['macOS'],
+    remote:{urls:[`http://127.0.0.1:${port}/*`]},
+    permissions:['allow-manage-ai-connection'],
+  }, 'Invalid teacher Keychain capability or origin');
+}
+
+function assertExactEntries(actual, expected, message) {
+  assert.ok(Array.isArray(actual) && actual.length === expected.length &&
+    expected.every(entry => actual.includes(entry)), message);
+}
+
+export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}) {
+  const release = selectDelivery(profile, config, catalog, platform);
+  const capabilities = config.app?.security?.capabilities ?? [];
+  // Public Mac and legacy personal builds use their checked-in default capability.
+  // Tauri uses all capability files when the configured list is empty.
+  const requiresOverride = release.channel.startsWith('qa') ||
+    (profile === 'public' && (release.channel === 'colleagues' || platform === 'win32'));
+  if (!requiresOverride && Array.isArray(capabilities) && capabilities.length === 0) {
+    checkTeacherAi(teacherAi, catalog.public.port);
+    return release;
+  }
+
+  const colleagues = release.channel === 'colleagues';
+  assert.ok(Array.isArray(capabilities) && capabilities.length === (colleagues ? 2 : 1),
+    'Expected isolated desktop capabilities for the selected origin');
+  if (colleagues) checkTeacherAi(capabilities[1], release.port);
+  const [capability] = capabilities;
+  assert.deepEqual(capability?.remote?.urls, [`http://127.0.0.1:${release.port}/*`],
+    'Desktop capability belongs to another origin');
+  assertExactEntries(capability.windows, defaultCapability.windows,
+    'Desktop capability does not match the main and Room Canvas windows');
+  assert.deepEqual(capability.webviews === undefined ? [] : capability.webviews, [],
+    'Desktop capability must not grant access by webview label');
+  assert.ok(capability.local === undefined || capability.local === true,
+    'Desktop capability must allow the local app');
+  assert.ok(capability.platforms == null, 'Desktop capability must apply on its target platform');
+
+  // Windows omits display selection and transition in both regular and QA builds.
+  const windows = ['qa', 'qa-installer', 'qa-update'].includes(release.channel) ||
+    (platform === 'win32' && ['manual', 'public'].includes(release.channel));
+  const permissions = windows
+    ? defaultCapability.permissions.filter(permission => ![
+      'allow-room-display-inventory', 'allow-room-display-transition',
+    ].includes(permission))
+    : defaultCapability.permissions;
+  assertExactEntries(capability.permissions, permissions,
+    'Desktop capability permissions do not match its channel');
+  return release;
+}
+
+function selectDelivery(profile, config, catalog, platform) {
+  const colleagues = profile === 'public' && config.identifier === catalog.personal.identifier;
+  const personal = config.plugins?.['tafelraum-personal'] != null;
+  const updater = config.plugins?.updater;
+  if (personal) {
+    assert.deepEqual(config.plugins['tafelraum-personal'], {updates:false});
+    assert.ok(colleagues && (platform === undefined || platform === 'darwin'),
+      'Personal delivery requires the existing shared Mac identity');
+    assert.ok(updater == null, 'Personal delivery must omit the updater');
+    assert.equal(config.bundle.createUpdaterArtifacts, false, 'Personal delivery must omit update artifacts');
+  }
   if (config.identifier === 'app.jujies.tafelraum.public.qa.windows.update') {
     assert.equal(profile, 'public');
     assert.deepEqual(config.plugins?.['tafelraum-qa'], {platform:'windows',port:49321,package:'nsis',update:'loopback'});
@@ -53,10 +120,16 @@ export function desktopReleaseIdentity(profile, config, catalog) {
     return {schemaVersion:1, profile, channel:'qa', identifier:config.identifier, port:49319, version:config.version};
   }
   assert.ok(!config.plugins?.['tafelraum-qa'], 'QA metadata requires QA identity');
-  const lane = catalog[profile];
-  assert.ok(lane, 'Unknown source profile');
+  assert.ok(profile === 'personal' || profile === 'public', 'Unknown source profile');
+  // Both Mac builds use the existing colleagues identity and origin.
+  const lane = colleagues ? catalog.personal : catalog[profile];
+  if (colleagues) {
+    assert.equal(config.productName, 'Tafelraum');
+    assert.equal(config.bundle.active, true);
+    assert.deepEqual(config.bundle.targets, ['app']);
+    assert.ok(personal || updater, 'Colleagues builds require their signed updater');
+  }
   assert.equal(config.identifier, lane.identifier, 'App identity belongs to another edition');
-  const updater = config.plugins?.updater;
   if (updater) {
     assert.deepEqual(updater.endpoints, [lane.endpoint], 'Updater endpoint belongs to another channel');
     assert.equal(updater.pubkey, lane.publicKey, 'Updater key belongs to another channel');
@@ -64,8 +137,9 @@ export function desktopReleaseIdentity(profile, config, catalog) {
   } else {
     assert.equal(config.bundle.createUpdaterArtifacts, false, 'Manual builds must not claim an updater');
   }
-  return {schemaVersion:1, profile, channel:updater ? lane.channel : 'manual',
+  return {schemaVersion:1, profile, channel:updater || personal ? lane.channel : 'manual',
     identifier:lane.identifier, port:lane.port, version:config.version,
+    ...(personal ? {updatesEnabled:false} : {}),
     ...(updater ? {endpoint:lane.endpoint,publicKey:lane.publicKey} : {})};
 }
 
@@ -84,10 +158,19 @@ export async function readDesktopRelease(root, override = process.env.TAURI_CONF
     if (patch.identifier) config.identifier = patch.identifier;
     if (patch.productName) config.productName = patch.productName;
     if (patch.mainBinaryName) config.mainBinaryName = patch.mainBinaryName;
+    // A JSON Merge Patch can also remove the enclosing app or security object.
+    if (patch.app === null || patch.app?.security === null ||
+        patch.app?.security?.capabilities !== undefined) {
+      config.app.security.capabilities = patch.app?.security?.capabilities;
+    }
     config.bundle = {...config.bundle,...patch.bundle};
     config.plugins = {...config.plugins,...patch.plugins};
   }
-  return desktopReleaseIdentity(profile, config, catalog);
+  const release = desktopReleaseIdentity(profile, config, catalog, {platform:process.platform});
+  if (profile === 'public' && release.channel === 'colleagues') {
+    assert.equal(process.platform, 'darwin', 'Colleagues delivery requires macOS');
+  }
+  return release;
 }
 
 export async function writeDesktopRelease(root, output) {

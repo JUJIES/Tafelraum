@@ -1,33 +1,32 @@
 # Tafelraum release and download workflow
 
-Updated 2026-11-04. This is a release contract, not permission to publish a working tree.
+This release contract reflects the shared source workflow as of 2026-12-05. Publishing requires explicit authorization.
 An explicit colleagues-update or public-release request includes all corresponding
 downloads below. A local build/install never advances a public pointer.
 
-For coordinated Mac/Windows development and the first combined public release,
+For coordinated Mac/Windows development and Public releases,
 follow [the release matrix](RELEASE_MATRIX.md). Both platform artifacts and their matching guides/metadata must pass the
 complete release-set checks before advancing the stable feed.
 
-## Two editions, three delivery surfaces
+## Shared source and separate delivery channels
 
-| Edition | Source | Distribution |
+| Channel | Source | Distribution |
 | --- | --- | --- |
-| Colleagues / MDM | Approved personal/full edition, identical to the locally tested signed bundle | Automatic updater AND manual ZIP on Beelink |
-| Public | Clean, published public Git commit | Git source/tag + GitHub app/update files AND stable Beelink download page/metadata |
+| Colleagues / MDM | Clean shared product commit bound to the locally tested signed bundle | Automatic updater AND manual ZIP on Beelink |
+| Public | Clean, published commit of the same product source | Git source/tag + GitHub app/update files AND stable Beelink download page/metadata |
 
-MDM is the full edition with a school-specific German installation guide, not
-a third source fork. Public uses its own English guide and its own GitHub updater in official desktop
-packages; source builds default to manual updates. It never consumes the
-colleagues updater. Mac ZIPs include the app and guide; Windows uses a per-user NSIS installer
+MDM uses the school-specific German guide and existing Beelink updater.
+Official Public packages use an English guide and the GitHub updater. Default
+source builds use manual updates. Platform support and update identities are
+listed in [channel contract 65](implementation/65_DESKTOP_RELEASE_CHANNELS.md).
+Mac ZIPs include the app and guide. Windows uses a per-user NSIS installer
 and separate guide. Public targets are macOS Apple Silicon and Windows x64.
 Ad-hoc Mac signing is not Apple notarization; the Windows installer has no
 Authenticode certificate. Intel Mac and Windows ARM are not supported packages.
 
-Fixed links:
-
-- Colleagues: https://updates.jujies.app/tafelraum/download/
-- Public: https://updates.jujies.app/tafelraum-public/download/
-- Public Git releases: https://github.com/JUJIES/Tafelraum/releases/latest
+Stable entry points are the [Colleagues download page](https://updates.jujies.app/tafelraum/download/),
+the [Public download page](https://updates.jujies.app/tafelraum-public/download/)
+and [Public GitHub releases](https://github.com/JUJIES/Tafelraum/releases/latest).
 
 The corresponding /releases/ pages retain older versioned packages.
 
@@ -35,29 +34,31 @@ Machine-readable channel definitions: scripts/downloads/release-policy.json.
 The Mac packager validates the embedded distribution profile, app version,
 ARM64 binary and codesign, includes the correct guide, rejects private runtime
 files and verifies the extracted ZIP. download.json binds version, edition,
-filename, ZIP hash/size, guide hash and (for Public) the source commit.
+filename, ZIP hash/size, guide hash and the source commit for new shared-source packages.
 The Windows receipt and `windows-download.json` bind the x64 installer to the
 same version/source, runtime pin, hash and platform guide. The complete-set guard
 requires both platform manifests and update targets before publication.
 
 ## Colleagues release
 
-1. Freeze and test the personal source. Build/sign the app with the normal
-   release:mac script. It must create the MDM ZIP and download.json.
+1. Freeze a clean commit of the common product source. Build and sign the
+   Mac app using `src-tauri/tauri.colleagues-release.conf.json` in the app
+   directory. Use the maintainer release tools to produce the MDM ZIP and
+   `download.json` bound to that commit.
 2. Install and verify that exact signed bundle locally. Keep the installation
    receipt and rollback copy required by WORKING_STATES and desktop protocol09.
-3. On an authorized colleagues update, use the frozen build's publish-update.sh.
+3. On an authorized Colleagues update, use the maintainer's Colleagues publisher.
    It requires the updater archive/signature, latest.json, MDM ZIP, download.json
    and guide. It extracts both packages and compares their signed bundle identity
    with the verified local installation. Missing or mismatched files block publication.
 4. The Beelink publisher validates hashes and profile/version, installs immutable
    versioned files, then advances latest.json. The download page follows that
    SAME updater manifest, so no separate manual-download latest can drift.
-5. Verify the public updater archive/signature AND manually downloadable ZIP.
+5. Verify the Colleagues updater archive and signature, plus the downloadable MDM ZIP.
    A release is incomplete until both checks pass and the receipt is recorded.
 
-A newer local app can legitimately precede the colleagues channel. Do not
-silently publish it just to refresh a download page.
+Record the installed app and the published Colleagues package independently.
+A personal build with external additions is outside both release inputs.
 
 ## Public Git release
 
@@ -70,7 +71,7 @@ silently publish it just to refresh a download page.
    Windows candidate workflow uploads the unchanged installer and build receipt.
    Assemble and sign the Windows updater on the signing host, then validate the
    complete two-platform set as described in [the release matrix](RELEASE_MATRIX.md).
-   Do not rename a full-edition or QA bundle to claim Public.
+   Verify the Public identity in the binary and receipt before assembling the release.
 3. The maintainer's scripts/publish-public-desktop.mjs SOURCE RELEASE_DIRECTORY
    performs a read-only preflight. Add --publish only on an authorized release.
    It checks the published main commit and stages a GitHub draft release.

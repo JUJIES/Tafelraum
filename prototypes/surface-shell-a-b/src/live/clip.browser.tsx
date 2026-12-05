@@ -49,7 +49,7 @@ function Fixture() {
   const [tool,setTool] = useState<CanvasTool>('hand');
   const [temporaryPan,setTemporaryPan] = useState(false);
   const live = useLiveCanvas(api,fixtureLessonId);
-  const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => { live.room.attachTimers(runtime); live.host.attachTimers(runtime); }, [live.room, live.host]);
+  const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => live.room.attachTimers(runtime), [live.room]);
   const addMedia=(kind:'audio'|'video'|'youtube')=>{
     if(!api)return;
     const item=convertToExcalidrawElements([{type:'rectangle',x:kind==='video'?180:10,
@@ -73,8 +73,9 @@ function Fixture() {
     api.updateScene({elements:[...elements,cover],captureUpdate:CaptureUpdateAction.IMMEDIATELY});
   };
   const laser = useLaserTool(api,live.creatingClip,temporaryPan);
-  useHostPointer(live.host,api,laser.active,'laser','#08a9da',laser.style,laser.channel);
-  useEffect(()=>{ Object.assign(window,{clipFixture:{api,host:live.host,room:live.room,port,clipControls:live.clipControls}}); },[api,port,live.host,live.room,live.clipControls]);
+  useEffect(()=>live.room.attachPointer(laser.channel),[live.room,laser.channel]);
+  useHostPointer(laser.channel,api,laser.active,'laser','#08a9da',laser.style);
+  useEffect(()=>{ Object.assign(window,{clipFixture:{api,room:live.room,port,clipControls:live.clipControls}}); },[api,port,live.room,live.clipControls]);
   useEffect(()=>{
     const key = (event:KeyboardEvent)=>{
       if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
@@ -145,16 +146,15 @@ function Fixture() {
       }}>Lange Textbox</button>
       <button onClick={()=>addMedia('audio')}>Testaudio</button><button onClick={()=>addMedia('video')}>Testvideo</button>
       <button onClick={()=>addMedia('youtube')}>Test-YouTube</button>
-      {live.state.session && <a href={`${live.state.session.baseUrl}/join/${live.state.session.inviteId}`}>Teilnehmer öffnen</a>}
       {live.roomState.active && <span data-testid="room-channel">{(live.room as unknown as {channelId:string}).channelId}</span>}
     </header>
     <output data-testid="text-geometry" style={{position:'fixed',bottom:0,left:0,zIndex:20,background:'white',color:'black'}}>{textGeometry}</output>
     <div style={{position:'absolute',inset:'70px 0 0'}}>
       <CanvasSurface activeShape="rectangle" activeTool={tool} canvasBackgroundColor={canvasBackgrounds[fixtureTheme].calm} lessonId={fixtureLessonId} lessonSeed={{prompt:'',showTransportImage:false}}
         markerColor="#ffff00" markerStrokeWidth={20} materialShadows={false} onMaterialUsageChange={noop} onTimerRuntimeReady={onTimerRuntimeReady} onPortReady={setPort} onLiveApiReady={setApi}
-        onLiveInkPreviewChange={live.host.setInkPreview}
+        onLiveInkPreviewChange={live.room.setInkPreview}
         onShapeColorChange={noop} onShapeFillChange={noop} onTemporaryPanChange={setTemporaryPan} onToolChange={setTool} onZoomChange={noop}
-        penColor="#000000" penStrokeWidth={2} shapeColor="#000000" shapeFill="empty" theme={fixtureTheme} clipControls={live.clipControls} laserControls={laser} interactiveLiveControls={live.interactiveControls} materialControls={live.materialControls}/>
+        penColor="#000000" penStrokeWidth={2} shapeColor="#000000" shapeFill="empty" theme={fixtureTheme} clipControls={live.clipControls} laserControls={laser} materialControls={live.materialControls}/>
     </div>
   </div>;
 }

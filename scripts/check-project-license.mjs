@@ -4,10 +4,9 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {hasRemoteDistribution} from './distribution-projects.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-const packages=['prototypes/surface-shell-a-b','services/live-canvas','services/mobile-capture'];
+const packages=['prototypes/surface-shell-a-b','services/mobile-capture'];
 function safeRelative(file) {
  assert.ok(typeof file==='string' && file && !file.includes('\\') && !file.includes(':') && !path.posix.isAbsolute(file)
   && !file.split('/').some(part=>!part || part==='.' || part==='..'),'Unsafe project evidence path');
@@ -15,8 +14,7 @@ function safeRelative(file) {
 }
 
 export async function checkProjectLicense(repository,{built=null}={}) {
- assert.ok(built===null || built==='app' || built==='live','Expected built target app or live');
- const remote=await hasRemoteDistribution(repository);
+ assert.ok(built===null || built==='app','Expected built target app');
  const app=path.join(repository,packages[0]);
  const publicRoot=path.join(app,'public/licenses/tafelraum');
  const manifestBytes=await readFile(path.join(publicRoot,'provenance.json'));
@@ -31,7 +29,7 @@ export async function checkProjectLicense(repository,{built=null}={}) {
   && normalized.includes('the License does not grant to you, the right to Sell the Software.'),'Missing combined license conditions');
  assert.ok(normalized.includes(`Licensor: ${manifest.licensor}`),'Project licensor differs');
  assert.deepEqual(await readFile(path.join(publicRoot,'LICENSE')),license,'Public project license differs');
- for(const project of packages.filter(project=>project!=='services/live-canvas' || remote)) {
+ for(const project of packages) {
   const pkg=JSON.parse(await readFile(path.join(repository,project,'package.json'),'utf8'));
   assert.equal(pkg.license,'SEE LICENSE IN ../../LICENSE',`Misleading project license metadata: ${project}`);
  }
@@ -46,7 +44,7 @@ export async function checkProjectLicense(repository,{built=null}={}) {
   assert.equal(hash(await readFile(path.join(repository,source))),asset.sha256,`Project asset changed: ${source}`);
  }
  if(built) {
-  const destination=path.join(app,built==='app'?'dist':'dist-live','licenses/tafelraum');
+  const destination=path.join(app,'dist','licenses/tafelraum');
   assert.deepEqual(await readFile(path.join(destination,'LICENSE')),license,'Built project license missing/changed');
   assert.deepEqual(await readFile(path.join(destination,'provenance.json')),manifestBytes,'Built project evidence differs');
  }
@@ -56,9 +54,9 @@ export async function checkProjectLicense(repository,{built=null}={}) {
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
  const args=process.argv.slice(2);
  if(args.length===1 && args[0]==='--help') {
-  console.log('node scripts/check-project-license.mjs [--built app|live]\nRead-only project license, package pointers and declared asset hashes; optionally compare actual build copies. No legal approval.');
+  console.log('node scripts/check-project-license.mjs [--built app]\nRead-only project license, package pointers and declared asset hashes; optionally compare actual build copies. No legal approval.');
   process.exit(0);
  }
- if(args.length && !(args.length===2 && args[0]==='--built' && ['app','live'].includes(args[1]))) throw Error('Expected --built app|live, --help or no arguments');
+ if(args.length && !(args.length===2 && args[0]==='--built' && args[1]==='app')) throw Error('Expected --built app, --help or no arguments');
  console.log(JSON.stringify(await checkProjectLicense(fileURLToPath(new URL('../',import.meta.url)),{built:args[1]??null})));
 }

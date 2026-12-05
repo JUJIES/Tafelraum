@@ -1,0 +1,62 @@
+{
+  "productName": "Tafelraum",
+  "identifier": "app.jujies.tafelraum",
+  "app": {
+    "security": {
+      "capabilities": [
+        {
+          "$schema": "../gen/schemas/desktop-schema.json",
+          "identifier": "colleagues-macos",
+          "description": "Colleagues desktop on its existing loopback origin",
+          "windows": [
+            "main",
+            "room-canvas"
+          ],
+          "remote": {
+            "urls": [
+              "http://127.0.0.1:49317/*"
+            ]
+          },
+          "permissions": [
+            "core:default",
+            "core:window:allow-is-fullscreen",
+            "core:window:allow-set-fullscreen",
+            "allow-desktop-update-overview",
+            "allow-request-desktop-update-check",
+            "allow-print-desktop-webview",
+            "allow-open-external-web-url",
+            "allow-room-display-inventory",
+            "allow-room-display-transition",
+            "allow-open-room-canvas",
+            "allow-close-room-canvas",
+            "allow-confirm-desktop-persistence",
+            "allow-set-ui-language"
+          ]
+        },
+        {
+          "identifier": "teacher-ai-colleagues",
+          "windows": ["main"],
+          "local": false,
+          "platforms": ["macOS"],
+          "remote": {"urls": ["http://127.0.0.1:49317/*"]},
+          "permissions": ["allow-manage-ai-connection"]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5QjQ4RDY4REYxRDg1MDIKUldRQ2hSM2ZhSTIwV1JlTGZpVnBzanlBM08rK0hlZUNFK1dhTFVKeE5vbWM4ZjZxclQxbTdId0YK",
+      "endpoints": [
+        "https://updates.jujies.app/tafelraum/latest.json"
+      ]
+    }
+  }
+}

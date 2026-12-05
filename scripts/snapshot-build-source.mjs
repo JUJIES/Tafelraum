@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, lstat, mkdir, realpath, symlink, readdir } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, realpath, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -9,7 +9,7 @@ const run = promisify(execFile);
 
 // Copy the actual working source, including untracked non-ignored source files.
 // Git's ignore contract excludes archives, output, targets and bundled runtimes.
-export async function snapshotBuildSource(repository, destination, { includeLocalFixtures = true } = {}) {
+export async function snapshotBuildSource(repository, destination) {
   repository = await realpath(repository);
   destination = path.resolve(destination);
   const output = path.join(repository, 'output');
@@ -46,22 +46,11 @@ export async function snapshotBuildSource(repository, destination, { includeLoca
   }
   for (const relative of new Set(stdout.split('\0').filter(Boolean))) {
     const parts = relative.split('/');
-    if (['output', 'data', 'local-data'].includes(parts[0]) || parts.some(part => ['.git', 'node_modules', 'target', 'desktop-resources', 'release-output', 'dist', 'dist-live'].includes(part))) continue;
+    if (['output', 'data', 'local-data', 'test-materials'].includes(parts[0]) || parts.some(part => ['.git', 'node_modules', 'target', 'desktop-resources', 'release-output', 'dist', 'dist-live'].includes(part))) continue;
     await copySource(relative);
   }
-  // Optional local browser-QA packages; never a build dependency.
-  async function copyFixture(relative) {
-    let children;
-    try { children = await readdir(path.join(repository, relative), { withFileTypes: true }); }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    for (const entry of children) {
-      const child = `${relative}/${entry.name}`;
-      if (entry.isDirectory()) await copyFixture(child); else await copySource(child);
-    }
-  }
-  if (includeLocalFixtures) await copyFixture('test-materials/live-canvas-html');
   // Reuse dependencies and only the pinned office build cache, never copy them.
-  for (const relative of ['prototypes/surface-shell-a-b/node_modules', 'services/live-canvas/node_modules', 'local-data/office-runtime']) {
+  for (const relative of ['prototypes/surface-shell-a-b/node_modules', 'local-data/office-runtime']) {
     const source = path.join(repository, relative);
     try { await lstat(source); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     const target = path.join(destination, relative);

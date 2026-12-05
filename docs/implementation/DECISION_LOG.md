@@ -2,6 +2,25 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-05 · Shared source for Public and Colleagues
+
+Both channels build the same product features from the public repository.
+Their app identities, data locations, signatures and update feeds stay separate.
+Private additions use external personal build copies. Room Canvas is the active
+local presentation path and Remote Canvas is historical. Supported official
+Mac builds offer the existing sentence and translation checks with explicit
+teacher approval and channel-bound Keychain access. Connected agents have no
+access to that key. These are development decisions. Published package and
+installation receipts remain separate. [Distribution contract (German)](61_DISTRIBUTION_BOUNDARY.md)
+and [desktop channels](65_DESKTOP_RELEASE_CHANNELS.md).
+
+## 2026-12-05 · Local personal Mac update policy
+
+The personal Mac build keeps the Colleagues app identity, origin and Keychain
+selection with its updater disabled at build time. The native overview reports
+that policy to the UI. Personal installation and official packaging validate
+the embedded delivery record. [Desktop channels](65_DESKTOP_RELEASE_CHANNELS.md)
+
 ## 2026-12-05 · Material pipeline review
 
 Compare the built material files as well as the approved sources. Share inventory, archive path checks and covered-frame input handling. Keep playback authority separate from the player timeline. [Checks and limitations](63_BUNDLED_AGENT_KIT.md#modulreview-05122026).

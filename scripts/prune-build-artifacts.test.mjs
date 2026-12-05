@@ -122,8 +122,9 @@ test('snapshot uses current tracked/untracked source, omits ignored generated da
   const demo = 'prototypes/surface-shell-a-b/src/assets/demo/transport-set.png';
   await f.file(demo, 'versioned demo');
   await f.file('test-materials/means-of-transport/assets/transport_set.png', 'private old corpus');
-  await f.file('test-materials/live-canvas-html/index.html', 'optional local fixture');
+  await f.file('test-materials/live-canvas-html/index.html', 'retired remote fixture');
   await f.file('data/unterrichtsarchiv/archive.json');
+  await f.file('services/live-canvas/node_modules/dependency');
   await f.file('prototypes/surface-shell-a-b/src-tauri/target/huge');
   await f.file('prototypes/surface-shell-a-b/node_modules/dependency');
   const destination = path.join(f.repository, 'output/build/source');
@@ -132,14 +133,11 @@ test('snapshot uses current tracked/untracked source, omits ignored generated da
   assert.equal(await readFile(path.join(destination, 'new.mjs'), 'utf8'), 'untracked');
   assert.equal(await readFile(path.join(destination, demo), 'utf8'), 'versioned demo');
   assert.equal(await exists(path.join(destination, 'test-materials/means-of-transport/assets/transport_set.png')), false);
-  assert.equal(await exists(path.join(destination, 'test-materials/live-canvas-html/index.html')), true);
+  assert.equal(await exists(path.join(destination, 'test-materials/live-canvas-html/index.html')), false);
   assert.equal(await exists(path.join(destination, 'data')), false);
+  assert.equal(await exists(path.join(destination, 'services/live-canvas')), false);
   assert.equal(await exists(path.join(destination, 'prototypes/surface-shell-a-b/src-tauri/target')), false);
   assert.equal(await exists(path.join(destination, 'prototypes/surface-shell-a-b/node_modules/dependency')), true);
-  const checkout = path.join(f.repository, 'output/build/checkout');
-  await snapshotBuildSource(f.repository, checkout, { includeLocalFixtures: false });
-  assert.equal(await readFile(path.join(checkout, demo), 'utf8'), 'versioned demo');
-  assert.equal(await exists(path.join(checkout, 'test-materials')), false);
   await assert.rejects(snapshotBuildSource(f.repository, destination), { code: 'EEXIST' });
   await mkdir(path.join(f.repository, 'outside'));
   await symlink(path.join(f.repository, 'outside'), path.join(f.repository, 'output/link'), process.platform === 'win32' ? 'junction' : 'dir');

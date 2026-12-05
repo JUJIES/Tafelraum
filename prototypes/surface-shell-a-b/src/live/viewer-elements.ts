@@ -2,19 +2,16 @@ import type { PublicElement } from "../../../../shared/live-canvas/protocol";
 
 type RenderedElement = { id: string };
 
-/** Canonical content supersedes an expendable preview of the same object.
- * This makes the scene commit sufficient recovery when an ink `end` packet
- * was dropped under backpressure. Unrelated active previews remain visible. */
+/** The canonical Room scene supersedes matching previews even if the
+ * final ink command was missed. Unrelated active previews remain visible. */
 export function discardCommittedInkPreviews<T>(
   previews: Map<string,T>,
-  upserts: readonly Pick<PublicElement,"id">[],
-  removed: readonly string[],
+  elements: readonly Pick<PublicElement,"id">[],
 ) {
-  for (const id of removed) previews.delete(id);
-  for (const element of upserts) previews.delete(element.id);
+  for (const element of elements) previews.delete(element.id);
 }
 
-/** Diff reconstruction retains object identity for unchanged wire elements.
+/** Room previews retain object identity for unchanged elements.
  * If exactly one unbound ink/line element changed, the viewer can restore only
  * that element and retain every decoded image and native element identity. */
 export function incrementalLinearElementIndex(

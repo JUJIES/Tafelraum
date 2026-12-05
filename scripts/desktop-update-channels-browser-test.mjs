@@ -14,24 +14,35 @@ try {
  await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  for(const [engine,name] of [[chromium,'chromium'],[webkit,'webkit']]) {
   browser=await engine.launch();
-  for(const channel of ['manual','public','colleagues']) {
+  for(const [mode,updateChannel,updatesEnabled] of [
+   ['manual','manual',false],['public','public',true],['colleagues','colleagues',true],
+   ['personal','colleagues',false],['qa-update','qa-update',true],
+  ]) {
    const context=await browser.newContext({viewport:{width:1100,height:800}});
-   await context.addInitScript(channel=>{window.testUpdateChannel=channel;},channel);
+   await context.addInitScript(delivery=>{window.testDelivery=delivery;},{updateChannel,updatesEnabled});
    const page=await context.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
    await page.goto(origin+'/src/desktop-update-prompt.browser.html');
    await page.waitForFunction(()=>window.setPresenting&&window.emitUpdate);
-   await page.getByRole('button',{name:'Version und Updates',exact:true}).click();
-   const dialog=page.getByRole('dialog');await dialog.waitFor();
-   assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),channel==='manual'?0:1);
-   await page.screenshot({path:new URL(name+'-'+channel+'.png',output).pathname});
+   const label=updatesEnabled?'Version und Updates':'Version';
+   await page.getByRole('button',{name:label,exact:true}).click();
+   const dialog=page.getByRole('dialog',{name:label,exact:true});
+   await dialog.getByText('Version 0.1.45',{exact:true}).waitFor();
+   assert.equal(await dialog.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),updatesEnabled?1:0);
+   await page.screenshot({path:new URL(name+'-'+mode+'.png',output).pathname});
    await page.keyboard.press('Escape');
-   await page.evaluate(()=>window.setPresenting(true));await page.evaluate(()=>window.emitUpdate({currentVersion:'channel-test',availableVersion:'9.9.9',phase:'idle',updateChannel:window.testUpdateChannel}));
+   const offer=()=>page.evaluate(()=>window.emitUpdate({currentVersion:'channel-test',availableVersion:'9.9.9',phase:'idle',...window.testDelivery}));
+   await page.evaluate(()=>window.setPresenting(true));
+   await offer();
    assert.equal(await page.evaluate(()=>window.updateCheckRequests??0),0);
    await page.evaluate(()=>window.setPresenting(false));
-   if(channel!=='manual')await page.waitForFunction(()=>window.updateCheckRequests>0);
-   await page.evaluate(()=>window.emitUpdate({currentVersion:'channel-test',availableVersion:'9.9.9',phase:'idle',updateChannel:window.testUpdateChannel}));await page.evaluate(()=>window.setPresenting(false));
-   assert.equal(await page.evaluate(()=>window.updateCheckRequests??0),channel==='manual'?0:1);
-   assert.deepEqual(errors,[]);checks.push(name+': '+channel+' UI, presentation guard and one-time offer');
+   if(updatesEnabled)await page.waitForFunction(()=>window.updateCheckRequests>0);
+   await offer();
+   await page.getByRole('button',{name:label,exact:true}).click();
+   await dialog.getByText('Version channel-test',{exact:true}).waitFor();
+   assert.equal(await dialog.getByRole('button',{name:'Jetzt aktualisieren …',exact:true}).count(),updatesEnabled?1:0);
+   assert.equal(await dialog.getByRole('button',{name:'Später',exact:true}).count(),updatesEnabled?1:0);
+   assert.equal(await page.evaluate(()=>window.updateCheckRequests??0),updatesEnabled?1:0);
+   assert.deepEqual(errors,[]);checks.push(name+': '+mode+' UI, presentation guard and one-time offer');
    await context.close();
   }
   await browser.close();browser=null;

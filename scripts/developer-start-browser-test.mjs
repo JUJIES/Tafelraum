@@ -180,6 +180,9 @@ try {
     const restored = await waitForClassTrash(false);
     const target = restored.catalog.lessons.find(lesson => lesson.title === groupLesson);
     const storageState = await context.storageState();
+    const setupUrl = page.url();
+    // Unload the setup canvas so it cannot autosave during the switch checks.
+    await page.goto('about:blank');
     for (const engine of [browser, webkitBrowser]) {
       const outcomes = mode === 'dev' ? ['ready','timeout','read-error','target-trashed'] : ['ready'];
       for (const outcome of outcomes) {
@@ -193,7 +196,7 @@ try {
         }
       }
     }
-    await page.reload();
+    await page.goto(setupUrl);
     await lessonRow(groupLesson).waitFor();
     await lessonRow(groupLesson).click();
     await page.getByRole('heading',{name:groupLesson,exact:true}).waitFor();

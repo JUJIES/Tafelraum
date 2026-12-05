@@ -1,4 +1,8 @@
 {
+  "0.1.124": [
+    "Shared source baseline for personal commissioning, with local Room Canvas presentation.",
+    "Supported Mac builds require teacher approval for each built-in sentence or translation check and manage the key through a native macOS dialog."
+  ],
   "0.1.98": [
     "Integrated worksheet pipeline with 16 reference packages and final print PDF checks."
   ],

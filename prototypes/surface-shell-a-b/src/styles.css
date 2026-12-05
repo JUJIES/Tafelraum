@@ -3479,12 +3479,6 @@ button {
   opacity: 1;
 }
 
-.interactive-live-lock-button[aria-pressed="true"] {
-  color: var(--toolbar);
-  border-color: var(--accent);
-  background-color: var(--accent-strong);
-}
-
 .interactive-persist-button[aria-pressed="true"] {
   color: var(--toolbar);
   border-color: var(--accent);
@@ -3573,10 +3567,6 @@ button {
   border-color: color-mix(in srgb, var(--danger) 60%, var(--line-strong));
   color: #fff;
   background: var(--danger);
-}
-
-.interactive-live-lock-button[aria-pressed="true"]:hover {
-  background-color: var(--accent);
 }
 
 .image-focus-button[aria-pressed="true"] {
@@ -5377,7 +5367,7 @@ button {
   .topbar-actions { gap: 6px; }
 }
 @container canvas-header (max-width: 620px) {
-  .live-host-title, .live-host-mode, .live-host-count { display: none; }
+  .live-host-title, .live-host-mode { display: none; }
   .presentation-actions .live-host-trigger { width: 48px; padding: 0; justify-content: center; }
   .topbar-utility-divider { display: none; }
   .topbar-utility-group { gap: 0; }

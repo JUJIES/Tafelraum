@@ -34,6 +34,7 @@ mod room_display;
 mod desktop_print;
 
 mod system_open;
+mod teacher_ai;
 mod desktop_release;
 use desktop_release::DesktopRelease;
 
@@ -64,6 +65,7 @@ struct UpdateOverview {
     available_version: Option<String>,
     phase: &'static str,
     update_channel: &'static str,
+    updates_enabled: bool,
 }
 
 impl UpdateState {
@@ -111,6 +113,7 @@ impl UpdateState {
             UPDATE_INSTALLING => "installing",
             _ => "idle",
         };
+        let release = app.state::<DesktopRelease>();
         UpdateOverview {
             current_version: app.package_info().version.to_string(),
             available_version: self
@@ -119,7 +122,8 @@ impl UpdateState {
                 .ok()
                 .and_then(|entry| entry.as_ref().map(|update| update.version.clone())),
             phase,
-            update_channel: app.state::<DesktopRelease>().channel,
+            update_channel: release.channel,
+            updates_enabled: release.updates_enabled(),
         }
     }
 
@@ -492,6 +496,23 @@ mod tests {
 
 
     #[test]
+    fn teacher_approval_only_evaluates_bounded_ids_and_hashes() {
+        let id = "5d147e02-9179-4150-963d-1152c53c5e35";
+        let line = format!("TAFELRAUM_AI_CHECK {id} {id} {} tafelraum-v1", "f".repeat(64));
+        let (challenge, script, direct) = super::teacher_ai_query(&line, 49318).unwrap();
+        assert!(direct);
+        assert!(!super::teacher_ai_query(&line.replace("tafelraum-v1","video-lab-v1"),49318).unwrap().2);
+        assert!(super::teacher_ai_query(&line.replace("tafelraum-v1","other"),49318).is_none());
+        assert_eq!(challenge, id);
+        assert!(script.contains("http://127.0.0.1:49318"));
+        assert!(script.contains("navigator.userActivation"));
+        for invalid in [line.replace(id, "';alert(1);//"), format!("{line} extra"),
+            line.replace('f', "'"), "TAFELRAUM_READY 49318".into()] {
+            assert!(super::teacher_ai_query(&invalid, 49318).is_none());
+        }
+    }
+
+    #[test]
     fn external_links_allow_only_http_and_https() {
         assert!(validate_external_web_url("https://example.org/material").is_ok());
         assert!(validate_external_web_url("http://example.org/material").is_ok());
@@ -546,6 +567,31 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+// The child sends only nonces, a digest and a fixed protocol. The callback
+// runs in the top-level teacher document. Only the child pipe receives a reply.
+#[cfg(any(not(debug_assertions), test))]
+fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
+    let mut fields = line.split_whitespace();
+    if fields.next()? != "TAFELRAUM_AI_CHECK" { return None; }
+    let challenge = fields.next()?;
+    let action = fields.next()?;
+    let digest = fields.next()?;
+    let protocol = fields.next()?;
+    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1") { return None; }
+    let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    if !is_id(challenge) || !is_id(action) || digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || fields.next().is_some() {
+        return None;
+    }
+    let script = format!(r#"(() => {{
+        if (window !== window.top || location.origin !== 'http://127.0.0.1:{port}' ||
+            !['/', '/index.html'].includes(location.pathname) || !document.hasFocus() ||
+            !navigator.userActivation?.isActive) return false;
+        return window.tafelraumConsumeTeacherAiAction?.('{action}', '{digest}', '{protocol}') === true;
+    }})()"#);
+    Some((challenge, script, protocol == "tafelraum-v1"))
+}
+
 #[cfg(not(debug_assertions))]
 fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.clone();
@@ -571,6 +617,15 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     let mut command = Command::new(node_path);
     #[cfg(target_os = "windows")]
     { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+    let release = app.state::<DesktopRelease>();
+    let native_ai = cfg!(target_os = "macos") && matches!(release.channel, "public" | "colleagues");
+    if native_ai {
+        // No inherited Node preload, debugging or TLS interception hooks.
+        for name in ["NODE_OPTIONS","NODE_PATH","NODE_DEBUG","NODE_DEBUG_NATIVE","NODE_EXTRA_CA_CERTS","NODE_TLS_REJECT_UNAUTHORIZED",
+            "NODE_USE_ENV_PROXY","SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","DYLD_INSERT_LIBRARIES"] {
+            command.env_remove(name);
+        }
+    }
     let mut child = command
         .arg(server_path)
         .arg("--web-root")
@@ -581,10 +636,14 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         .arg(local_port.to_string())
         .arg("--parent-pid")
         .arg(std::process::id().to_string())
-        .stdin(Stdio::null())
+        .arg("--native-ai-channel")
+        .arg(if native_ai { release.channel } else { "disabled" })
+        .stdin(if native_ai { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
         .spawn()?;
+    let ai_pid = child.id();
+    let ai_pipe = child.stdin.take();
     let stdout = child
         .stdout
         .take()
@@ -622,6 +681,15 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 }
             }
         });
+        if let Some(mut input) = ai_pipe {
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => teacher_ai::answer(&handle, ai_pid, &line, &mut input),
+                }
+            }
+        }
     });
     Ok(())
 }
@@ -660,6 +728,7 @@ pub fn run() {
         .manage(UiLanguage::default())
         .manage(PersistenceExit::new(cfg!(debug_assertions)))
         .invoke_handler(tauri::generate_handler![
+            teacher_ai::manage_ai_connection,
             desktop_update_overview,
             request_desktop_update_check,
             desktop_print::print_desktop_webview,

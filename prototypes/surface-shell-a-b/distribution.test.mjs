@@ -36,7 +36,8 @@ test('desktop distribution exposes only its selected services and preserves file
   for(const method of ['PUT','DELETE'])assert.equal((await fetch(origin+'/api/settings/sentence-check',{method,headers:{Origin:origin,'Content-Type':'application/json'},body:method==='PUT'?JSON.stringify({key:'synthetic-not-a-secret'}):undefined})).status,404);
   for(const endpoint of ['/api/live/config','/api/live/rooms'])assert.equal((await fetch(origin+endpoint)).status,404);
   assert.equal(credentials,0);
-  assert.equal(sentenceCheckBridgeScript(),'');
+  assert.ok(sentenceCheckBridgeScript().includes('window.tafelraumSentenceCheck'));
+  assert.doesNotMatch(sentenceCheckBridgeScript(),/fetch\(|X-Tafelraum-Teacher-Action|ConsumeTeacherAiAction|apiKey/i);
   await assert.rejects(createDirectSentenceGateway({keyStore:aiKeyStore})({},{}),{status:503});
  }else{
   assert.equal(distribution.embeddedApps[0]?.sourceUrl,'https://lerndeck.jujies.app/teacher?embed=tafelraum');

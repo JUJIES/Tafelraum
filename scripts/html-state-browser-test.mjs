@@ -5,6 +5,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {installInteractiveMaterial} from './install-interactive-material.mjs';
+import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts';
 import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 
@@ -30,7 +31,9 @@ await writeFile(path.join(pkg,'index.html'),`<!doctype html><button>0</button><s
   const button=document.querySelector('button'); let points=0, notify=()=>{};
   window.tafelraumLive={getState:()=>points,applyState:value=>{points=value;button.textContent=JSON.stringify(value)},
     subscribe:fn=>{notify=fn;return ()=>{}}};
-  button.onclick=()=>{points++;button.textContent=points;notify()};
+  button.onclick=()=>{if (typeof points === 'object') window.tafelraumLive.applyState({answers:{page:{room:'B'}}});
+    else {points++;button.textContent=points}
+    notify()};
 </script>`);
 // Two identically named fields exercise the form bridge's occurrence keys.
 const worksheetSource=path.join(temporary,'two-pages');
@@ -51,7 +54,7 @@ const {material:worksheet}=await installInteractiveMaterial({
 });
 const server=await createServer({configFile:false,root,cacheDir:path.join(temporary,'vite'),
   define:{__TAFELRAUM_VERSION__:JSON.stringify('state-test')},server:{host:'127.0.0.1',port:0,hmr:false},
-  plugins:[react(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
+  plugins:[react(),localExcalidrawFonts(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
 let browser;
 try {
   await server.listen();
@@ -59,6 +62,8 @@ try {
   browser=await require('playwright')[process.argv[2]??'chromium'].launch();
   const page=await browser.newPage({viewport:{width:1800,height:1000}});
   page.setDefaultTimeout(10000);
+  page.setDefaultNavigationTimeout(30000);
+  await page.context().route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const openFixture=async lessonId=>{
     await page.goto(origin+'/src/live/clip.browser.html?lesson='+lessonId);
     await page.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
@@ -124,6 +129,7 @@ try {
     for (const id of [first, second]) {
       await select(id);
       await remember.and(page.locator(':enabled')).waitFor();
+      assert.equal(await page.getByRole('button',{name:/Für Schüler (freigeben|sperren)/}).count(),0);
     }
   } finally {
     checkingInitialMount = false;
@@ -274,16 +280,39 @@ try {
   assert.equal(await counter(second).innerText(), '0');
   console.log('Tastatur im Reset-Dialog und normales Löschen nach Schließen bestanden.');
 
-  // Deliver a Room edit based on the state before the teacher created the same branch.
-  const teacher={answers:{page:{teacher:'A'}}}, room={answers:{page:{room:'B'}}};
+  // Delay one genuine Room submission until both windows have edited the same branch.
+  const teacher={answers:{page:{teacher:'A'}}};
   const merged={answers:{page:{teacher:'A',room:'B'}}};
-  const apply = message => sheet(second).locator('iframe').evaluate((frame,edit)=>{
-    frame.contentWindow.postMessage({type:'tafelraum:interactive-apply',...edit},'*');
-  },message);
-  await apply({state:teacher});
+  const apply = state => sheet(second).locator('iframe').evaluate((frame,value)=>{
+    frame.contentWindow.postMessage({type:'tafelraum:interactive-apply',state:value},'*');
+  },state);
+  await apply({});
+  await counter(second).filter({hasText:'{}'}).waitFor();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button',{name:'Raumansicht starten'}).click();
+  const room = await opened;
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  await page.getByRole('button',{name:'Tafelfläche live zeigen'}).click();
+  const output=room.locator(`[data-room-material-id="${second}"]`).frameLocator('iframe').getByRole('button');
+  await output.filter({hasText:'{}'}).waitFor({timeout:15000});
+  await room.evaluate(() => {
+    const send = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function(message) {
+      if (message.type !== 'material-state') return send.call(this,message);
+      BroadcastChannel.prototype.postMessage = send;
+      window.releaseRoomEdit = () => send.call(this,message);
+    };
+  });
+  await output.click();
+  await output.filter({hasText:'"room":"B"'}).waitFor({timeout:5000});
+  await room.waitForFunction(()=>Boolean(window.releaseRoomEdit),null,{timeout:5000});
+  await apply(teacher);
   await counter(second).filter({hasText:JSON.stringify(teacher)}).waitFor();
-  await apply({state:room,editBase:{},applyId:'room-edit',maxBytes:65536});
+  await output.filter({hasText:JSON.stringify(teacher)}).waitFor();
+  await room.evaluate(()=>window.releaseRoomEdit());
   await counter(second).filter({hasText:JSON.stringify(merged)}).waitFor();
+  await output.filter({hasText:JSON.stringify(merged)}).waitFor();
+  await room.close();
   const deadline=Date.now()+10000;
   let persisted;
   do {

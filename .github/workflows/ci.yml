@@ -157,6 +157,8 @@ jobs:
             output/*/*.log
             output/room-text-input/*/*.json
             output/room-text-input/*/*.png
+            output/room-video-controller/*/*.json
+            output/room-video-controller/*/*.png
 
   platform:
     name: ${{ matrix.name }} source and Room checks
@@ -216,6 +218,10 @@ jobs:
         env:
           BROWSER_SCRIPTS: ${{ needs.browser-plan.outputs.macos-scripts }}
         run: *run-browser-tests
+      - name: Test Room display selection and host transitions on macOS
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.macos-browsers.outcome == 'success' }}
+        working-directory: prototypes/surface-shell-a-b
+        run: npm run test:room-displays
       - name: Upload platform diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

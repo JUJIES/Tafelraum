@@ -41,7 +41,10 @@ node scripts/tafelraum-unterricht.mjs status --url http://127.0.0.1:5173
 node scripts/tafelraum-canvas-agent.mjs sessions --url http://127.0.0.1:5173
 ```
 
-Check that `status` reports your intended archive. Use the returned archive path with `--archive-root` for writes. Canvas operations require an active teacher session. Agents use the validated commands and the app’s save path rather than editing board files directly.
+Pass the confirmed address explicitly with `--url` on every command that connects
+to the app. Check that `status` reports your intended archive. Use the returned
+archive path with `--archive-root` for writes. Canvas operations require an active
+teacher session. Agents use the validated commands and the app’s save path.
 
 ## Compatibility and privacy
 

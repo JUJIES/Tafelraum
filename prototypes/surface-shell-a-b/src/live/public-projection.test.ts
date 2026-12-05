@@ -2,7 +2,7 @@ import { shapedCoverGeometry } from "../canvas/canvas-cover-geometry.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { parseClientMessage } from "../../../../shared/live-canvas/protocol.ts";
+import { parseCoverTransition } from "../../../../shared/live-canvas/protocol.ts";
 import {
   createPublicIds, placeholderKind, planPublicProjection, publicCoverFrame, publicCoverTransition, publicCoverChanges, publicRasterDimensions, publicRasterMaxDimension,
   publicRasterMaxPixels, publicImageRasterScale, publicLinearPointBudget, publicLinearPointIndexes, sanitizePublicElements, viewportFromState,
@@ -103,15 +103,9 @@ test("a shaped partial cover remains one validated public polygon and uses the s
   assert.equal(frame.shape, "polygon");
   assert.deepEqual(frame.points, points);
   assert.doesNotMatch(JSON.stringify(frame), /private|imageId|coverRect/);
-  const publish = parseClientMessage({ type: "publish", generation: 1, revision: 1, replace: true,
-    elements: [], assetIds: [], viewport: { x: 0, y: 0, width: 800, height: 600 }, background: "#1d242b",
-    coverTransition: { ...frame, type: "reveal" } });
-  assert.equal(publish.type, "publish");
-  if (publish.type === "publish") assert.deepEqual(publish.coverTransition?.points, points);
+  assert.deepEqual(parseCoverTransition({ ...frame, type: 'reveal' }).points, points);
   assert.throws(() => planPublicProjection([{ ...cover, strokeColor: "#3e4854" }]));
-  assert.throws(() => parseClientMessage({ type: "publish", generation: 1, revision: 1, replace: true,
-    elements: [], assetIds: [], viewport: { x: 0, y: 0, width: 800, height: 600 }, background: "#1d242b",
-    coverTransition: { ...frame, points: [[0, 0]], type: "reveal" } }));
+  assert.throws(() => parseCoverTransition({ ...frame, points: [[0, 0]], type: 'reveal' }));
 });
 
 test("invalid covers fail closed, while transient empty marker previews are skipped", () => {

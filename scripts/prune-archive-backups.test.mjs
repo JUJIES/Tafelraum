@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { createArchiveBackup } from "./create-archive-backup.mjs";
 import { pruneArchiveBackups } from "./prune-archive-backups.mjs";
 
 const run = promisify(execFile);
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 
 async function fixture(t, count = 6, sources = 1) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "tafelraum retention test-"));
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tafelraum retention test-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const output = path.join(root, "backups");
   const backups = [];
@@ -94,4 +95,41 @@ test("an existing retention lock prevents concurrent deletion", async (t) => {
   await mkdir(path.join(output, ".retention-lock"));
   await assert.rejects(pruneArchiveBackups(output, { apply: true }), { code: "EEXIST" });
   assert.ok((await readFile(backups[0][0])).length);
+});
+
+test("an explicit managed target retains one verified backup per source and leaves a separate target alone", async t => {
+  const { root, output, backups } = await fixture(t, 6, 2);
+  const target = { directory: output, backupsPerSource: 1 };
+  const foreign = path.join(root, "external");
+  await mkdir(foreign);
+  await writeFile(path.join(foreign, "fixture"), "external");
+  await assert.rejects(pruneArchiveBackups(foreign, { apply: true, managedTarget: target }), /Ungültiges verwaltetes Backupziel/);
+  const newest = await createArchiveBackup({ archiveRoot: path.join(root, "archive-0"), label: "new", managedTarget: target });
+  const retained = [newest.backupPath, backups[1].at(-1)];
+  assert.deepEqual((await readdir(output)).sort(), retained.flatMap(file =>
+    [path.basename(file), path.basename(file)+".json"]).sort());
+  assert.deepEqual(await readdir(foreign), ["fixture"]);
+});
+
+test("managed retention verifies all groups before deleting any old backup", async t => {
+  const { output, backups } = await fixture(t, 2, 2);
+  const laterGroup = backups[1].at(-1);
+  const contents = await readFile(laterGroup);
+  contents[15] ^= 1;
+  await writeFile(laterGroup, contents);
+  const before = await readdir(output);
+  await assert.rejects(pruneArchiveBackups(output, { apply: true, managedTarget: { directory: output, backupsPerSource: 1 } }));
+  assert.deepEqual(await readdir(output), before);
+});
+
+test("managed output refuses a symlinked ancestor before creating files", async t => {
+  const { root, output } = await fixture(t, 1);
+  const linked = path.join(root, "linked");
+  await symlink(output, linked, process.platform === "win32" ? "junction" : "dir");
+  const directory = path.join(linked, "new-target");
+  const before = await readdir(output);
+  await assert.rejects(createArchiveBackup({
+    archiveRoot: path.join(root, "archive-0"), managedTarget: { directory, backupsPerSource: 1 },
+  }), /Verlinktes Backupziel/);
+  assert.deepEqual(await readdir(output), before);
 });

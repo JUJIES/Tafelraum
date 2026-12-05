@@ -3,7 +3,6 @@ import {readFile,writeFile,readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {hasRemoteDistribution} from './distribution-projects.mjs';
 
 async function documents(directory) {
  let entries;
@@ -20,20 +19,19 @@ async function documents(directory) {
 
 export async function auditDependencyLicenses(repository,cargoMetadata) {
  const npm=[];
- for(const project of ['prototypes/surface-shell-a-b',...(await hasRemoteDistribution(repository)?['services/live-canvas']:[])]) {
-  const lock=JSON.parse(await readFile(path.join(repository,project,'package-lock.json'),'utf8'));
-  for(const [location,pkg] of Object.entries(lock.packages).sort(([a],[b])=>a.localeCompare(b))) {
-   if(!location) continue;
-   const directory=path.join(repository,project,location);
-   let installed;
-   try {installed=JSON.parse(await readFile(path.join(directory,'package.json'),'utf8'));}
-   catch(error) {if(error.code!=='ENOENT') throw error;}
-   const matches=installed?.version===pkg.version;
-   npm.push({project,location,name:pkg.name ?? location.split('node_modules/').at(-1),version:pkg.version,
-    license:pkg.license ?? (matches ? installed.license : null) ?? null,
-    developmentOnly:pkg.dev===true,optional:pkg.optional===true,
-    installedVersionMatches:matches,documents:matches ? await documents(directory) : []});
-  }
+ const project='prototypes/surface-shell-a-b';
+ const lock=JSON.parse(await readFile(path.join(repository,project,'package-lock.json'),'utf8'));
+ for(const [location,pkg] of Object.entries(lock.packages).sort(([a],[b])=>a.localeCompare(b))) {
+  if(!location) continue;
+  const directory=path.join(repository,project,location);
+  let installed;
+  try {installed=JSON.parse(await readFile(path.join(directory,'package.json'),'utf8'));}
+  catch(error) {if(error.code!=='ENOENT') throw error;}
+  const matches=installed?.version===pkg.version;
+  npm.push({project,location,name:pkg.name ?? location.split('node_modules/').at(-1),version:pkg.version,
+   license:pkg.license ?? (matches ? installed.license : null) ?? null,
+   developmentOnly:pkg.dev===true,optional:pkg.optional===true,
+   installedVersionMatches:matches,documents:matches ? await documents(directory) : []});
  }
  const cargo=[];
  for(const pkg of cargoMetadata.packages.filter(pkg=>pkg.source).sort((a,b)=>a.id.localeCompare(b.id))) {

@@ -11,14 +11,14 @@ type UpdateOverview = {
   currentVersion: string;
   availableVersion: string | null;
   phase: DesktopUpdatePhase;
-  updateChannel: "manual" | "colleagues" | "public" | "qa-update";
+  updatesEnabled: boolean;
 };
 
 const initialOverview: UpdateOverview = {
   currentVersion: __TAFELRAUM_VERSION__,
   availableVersion: null,
   phase: "idle",
-  updateChannel: "manual",
+  updatesEnabled: false,
 };
 
 export function useDesktopUpdate(presenting: boolean) {
@@ -28,7 +28,7 @@ export function useDesktopUpdate(presenting: boolean) {
   const [error, setError] = useState<string | null>(null);
   const promptedVersions = useRef(new Set<string>());
   const desktopApp = isTauri();
-  const updatesEnabled = desktopApp ? ["public", "colleagues", "qa-update"].includes(overview.updateChannel) : distribution.officialUpdates;
+  const updatesEnabled = desktopApp ? overview.updatesEnabled === true : distribution.officialUpdates;
 
   useEffect(() => {
     if (!desktopApp) return;
@@ -124,7 +124,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
     };
   }, [open, close, returnFocusRef]);
   if (!open) return null;
-  const available = overview.availableVersion;
+  const available = updatesEnabled ? overview.availableVersion : null;
   const busy = overview.phase !== "idle";
   const dismiss = () => { close(); returnFocusRef.current?.focus(); };
   return <section ref={rootRef} className="desktop-update-popover" role="dialog" tabIndex={-1}
@@ -144,7 +144,7 @@ export function DesktopUpdateMenu({ update, returnFocusRef }: {
     {overview.phase === "idle" && available && t("Version {0} ist verfügbar.", available)}
     {overview.phase === "idle" && !available && t("Du kannst jederzeit nach einer neuen Version suchen.")}
   </p>}
-  {error && <p className="desktop-update-error" role="alert">{t(error)}</p>}
+  {updatesEnabled && error && <p className="desktop-update-error" role="alert">{t(error)}</p>}
   {updatesEnabled && <button
     className="desktop-update-check"
     type="button"

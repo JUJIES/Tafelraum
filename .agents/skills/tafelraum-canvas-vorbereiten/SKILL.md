@@ -10,7 +10,7 @@ Der Skill wählt Inhalt und Anordnung; Tafelraum besitzt Objekte, Materialbindun
 Verlauf und Speicherung. Verwende den gemeinsamen Helfer
 `scripts/tafelraum-canvas-agent.mjs` aus dem Checkout oder dem mitgelieferten
 Agentenpaket. Appadresse und Node-Laufzeit aus dem Startauftrag verwenden; die
-Adresse bei jedem Aufruf als `--url` angeben.
+Adresse bei jedem Appzugriff als `--url` angeben.
 
 ## Ziel und Zustand zuerst bestimmen
 
@@ -18,10 +18,10 @@ Adresse bei jedem Aufruf als `--url` angeben.
   mehrdeutige Zuordnung anhand von Katalog/Hierarchie und dem genannten Kontext
   auf. Private Schülernotizen sind keine Quelle des Agenten-Inspect. Bei
   inhaltlichen Entscheidungen zusätzlich `tafelraum-unterrichtsmaterial` nutzen.
-- `node scripts/tafelraum-canvas-agent.mjs sessions` zeigt verbundene
-  Lehreransichten. Bei mehreren Instanzen explizit `--session <id>` verwenden;
-  Titel und `lessonId` gegen die gewünschte Stunde prüfen. Die Desktopadresse
-  ist standardmäßig `http://127.0.0.1:49317`, Testserver über `--url` wählen.
+- `node scripts/tafelraum-canvas-agent.mjs sessions --url "$APP_URL"` zeigt
+  die Lehreransichten an der Adresse aus dem Startauftrag. Bei mehreren
+  Lehreransichten die passende `--session` wählen. Titel und `lessonId`
+  gegen die gewünschte Stunde prüfen.
 - Mit `inspect` die lebenden Objekte, Auswahl, Kamera, Clips, Materialpfade,
   Revision und Speicherstatus lesen. IDs aus dieser Antwort verwenden. Eine
   Datei auf der Festplatte beschreibt nicht zuverlässig die offene Szene.
@@ -39,6 +39,10 @@ Kurze Aufträge, Überschriften, Fragen und gemeinsame Sicherung passen zu nativ
 Texten/Formen. Antwortkästen sind beschreibbare Flächen, keine Formularfelder.
 Für ein Arbeitsblatt oder eine komplexe Interaktion die vorhandenen Materialskills
 verwenden; Materialinstallation und Canvasplatzierung bleiben getrennte Schritte.
+
+Beim Einfügen oder Austauschen eines Arbeitsblatts die vorhandene ausfüllbare
+HTML-Fassung als Embed platzieren. Die [verbindliche Canvas-Abnahme](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-canvas-abnahme-für-ausfüllbare-arbeitsblätter)
+umfasst die Eingabeprobe im platzierten Embed und die bestätigte Speicherung.
 
 Eine Ergänzung im betroffenen Bereich einpassen; vorhandene Antworten, Ink und
 Materialpositionen berücksichtigen. Eine beauftragte Neuordnung darf mehr Fläche

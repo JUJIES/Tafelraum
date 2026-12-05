@@ -3,12 +3,11 @@ import { viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { HostPointer } from "../../../../shared/live-canvas/protocol";
 import type { HostPointerChannel } from "./host-pointer-channel";
-import type { LiveHost } from "./live-host";
 
 /** Only the actual canvas surface is public. In particular, neither archive,
  * tool popovers nor iframe interiors become a screen-wide mouse broadcast. */
-export function useHostPointer(host: LiveHost, api: ExcalidrawImperativeAPI | null,
-  enabled: boolean, tool: HostPointer["tool"], color: string, style?: HostPointer["style"], local?: HostPointerChannel) {
+export function useHostPointer(channel: HostPointerChannel, api: ExcalidrawImperativeAPI | null,
+  enabled: boolean, tool: HostPointer["tool"], color: string, style?: HostPointer["style"]) {
   const appearance = useRef({ tool, color, style });
   const active = useRef(enabled); active.current = enabled; appearance.current = { tool, color, style };
   const refresh = useRef<() => void>(() => {});
@@ -18,7 +17,7 @@ export function useHostPointer(host: LiveHost, api: ExcalidrawImperativeAPI | nu
     if (!api) return;
     let last: { clientX: number; clientY: number; buttons: number } | null = null;
     let visible = false;
-    const hide = () => { if(visible){host.pointer(null); local?.set(null); visible=false;} };
+    const hide = () => { if(visible){channel.set(null); visible=false;} };
     const forget = () => { last=null; hide(); };
     const publish = () => {
       if (!active.current || !last || document.hidden) return hide();
@@ -30,7 +29,7 @@ export function useHostPointer(host: LiveHost, api: ExcalidrawImperativeAPI | nu
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || Math.abs(point.x) > 1e6 || Math.abs(point.y) > 1e6) return hide();
       const pointer = { ...point, ...appearance.current, pressed: last.buttons !== 0 };
       visible = true;
-      local?.set({type:"pointer",generation:1,pointer}); host.pointer(pointer);
+      channel.set({type:"pointer",generation:1,pointer});
     };
     const move = (event: PointerEvent) => {
       if (!event.isPrimary) return;
@@ -53,6 +52,6 @@ export function useHostPointer(host: LiveHost, api: ExcalidrawImperativeAPI | nu
       window.removeEventListener("blur", forget);
       document.removeEventListener("visibilitychange", forget);
     };
-  }, [host, api, local]);
+  }, [channel, api]);
   useLayoutEffect(() => { refresh.current(); }, [enabled, tool, color, style]);
 }

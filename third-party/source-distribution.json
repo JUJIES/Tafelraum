@@ -162,8 +162,7 @@
   ],
   "dependencySources": {
     "npm": [
-      "prototypes/surface-shell-a-b/package-lock.json",
-      "services/live-canvas/package-lock.json"
+      "prototypes/surface-shell-a-b/package-lock.json"
     ],
     "cargo": "prototypes/surface-shell-a-b/src-tauri/Cargo.lock",
     "note": "Exact versions/registry archive integrity recorded in lockfiles; these dependency sources/binaries are obtained by the developer and are not copied into this source candidate."

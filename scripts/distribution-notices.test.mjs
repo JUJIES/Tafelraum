@@ -27,19 +27,17 @@ async function webFixture(t) {
  for(const file of notices) await f.file('public/licenses/'+file,'Original '+file);
  await f.file('public/licenses/web-provenance.json',manifest);
  await f.file('node_modules/@excalidraw/excalidraw/dist/prod/fonts/Assistant/regular.woff2','original font');
- for(const destination of ['dist','dist-live']) {
-  await cp(path.join(f.root,'public/licenses'),path.join(f.root,destination,'licenses'),{recursive:true});
-  await f.file(destination+'/fonts/Assistant/regular.woff2','original font');
- }
+ await cp(path.join(f.root,'public/licenses'),path.join(f.root,'dist/licenses'),{recursive:true});
+ await f.file('dist/fonts/Assistant/regular.woff2','original font');
  return {...f,manifest};
 }
 
-test('web notices reach both builds; deleted participant text fails even with correct source evidence',async t=>{
+test('web notices reach the app build and missing bundled notices fail despite valid source evidence',async t=>{
  const f=await webFixture(t);
  assert.equal((await checkWebLicenseNotices(f.root)).families,1);
- for(const built of ['app','live']) assert.equal((await checkWebLicenseNotices(f.root,{built})).bundledFonts,1);
- await rm(path.join(f.root,'dist-live/licenses/excalidraw/fonts/Assistant/OFL.txt'));
- await assert.rejects(checkWebLicenseNotices(f.root,{built:'live'}),{code:'ENOENT'});
+ assert.equal((await checkWebLicenseNotices(f.root,{built:'app'})).bundledFonts,1);
+ await rm(path.join(f.root,'dist/licenses/excalidraw/fonts/Assistant/OFL.txt'));
+ await assert.rejects(checkWebLicenseNotices(f.root,{built:'app'}),{code:'ENOENT'});
 });
 
 test('font/package changes cannot reuse older notice evidence or an unrelated family notice',async t=>{

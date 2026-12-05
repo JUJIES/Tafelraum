@@ -12,7 +12,7 @@ import './clip-layer.css';
 export type ClipControls = {
   creating: boolean; finish(): void; created(): void; show(clip: PresentationClip, scrollAnchor?: ClipScrollAnchor): void; removed(clip: PresentationClip): void; replaced(clip: PresentationClip): void;
   move(clip: ClipFrame, scrollAnchor?: ClipScrollAnchor): void;
-  activeClip: Omit<ClipFrame, "number"> | null; activeScrollAnchor?: ClipScrollAnchor | null; activeId: string | null; canShowMaterial(elementId:string): boolean; pending: boolean; shown: boolean;
+  activeClip: Omit<ClipFrame, "number"> | null; activeScrollAnchor?: ClipScrollAnchor | null; activeId: string | null; pending: boolean; shown: boolean;
   shortcut: RefObject<((number: number) => boolean) | null>;
   addSelected: RefObject<((number?: number) => boolean) | null>;
 };
@@ -125,8 +125,7 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
       const current = latest.current;
       const clip = current.clips.find(clip => clip.number === number);
       if (!clip || current.controls.creating || api.getAppState().editingTextElement
-        || (isMaterialClip(clip) && (!current.controls.canShowMaterial(clip.elementId)
-          || !api.getSceneElements().some(element => element.id === clip.elementId && canBeMaterialClipElement(element))))) return false;
+        || (isMaterialClip(clip) && !api.getSceneElements().some(element => element.id === clip.elementId && canBeMaterialClipElement(element)))) return false;
       const target = isMaterialClip(clip) ? clip : resolveAreaClip(clip, api.getSceneElements());
       if (!target) return false;
       current.controls.show(target,isMaterialClip(clip) ? undefined : areaClipScrollAnchor(clip)); return true;
@@ -247,7 +246,7 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
       if (isMaterialClip(clip) && !material) return null;
       // Keep older audio frames removable without creating or presenting new audio clips.
       const audioClip = material?.customData?.materialKind === "audio";
-      const canShow = !isMaterialClip(clip) || (controls.canShowMaterial(isMaterialClip(clip)?clip.elementId:'') && !audioClip);
+      const canShow = !audioClip;
       const bounds = material ? getCommonBounds([material]) : null;
       const output = isMaterialClip(clip) ? null : resolveAreaClip(clip,elements);
       const frame = isMaterialClip(clip) ? null : resolveAreaClip(clip,elements,getInteractiveHtmlScroll);
@@ -287,7 +286,7 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
         openMenu(clip,event.clientX,event.clientY);
       }}>
         <button className={`clip-number ${live ? 'is-live' : ''}`} aria-label={t(isMaterialClip(clip) ? "Materialclip {0} zeigen" : "Clip {0} zeigen", clip.number)} aria-description={live ? 'Live' : undefined} aria-pressed={selected}
-          title={audioClip ? t("Audio spielt ohne Materialansicht") : isMaterialClip(clip) && !controls.canShowMaterial(clip.elementId) ? t("Materialclip nur in Room Canvas") : t("Clip {0} zeigen{1}", clip.number, clip.number < 10 ? ` (${clip.number})` : '')}
+          title={audioClip ? t("Audio spielt ohne Materialansicht") : t("Clip {0} zeigen{1}", clip.number, clip.number < 10 ? ` (${clip.number})` : '')}
           aria-disabled={!canShow}
           onPointerDown={event => {
             event.stopPropagation(); clearPress();

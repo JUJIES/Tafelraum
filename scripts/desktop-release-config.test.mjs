@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {desktopReleaseIdentity} from './desktop-release-config.mjs';
+import {fileURLToPath} from 'node:url';
+import {desktopReleaseIdentity,readDesktopRelease} from './desktop-release-config.mjs';
 const catalog = JSON.parse(await readFile(new URL('../prototypes/surface-shell-a-b/distribution/desktop-channels.json',import.meta.url),'utf8'));
 const config = profile => ({identifier:catalog[profile].identifier,version:'1.2.3',bundle:{createUpdaterArtifacts:true},plugins:{updater:{endpoints:[catalog[profile].endpoint],pubkey:catalog[profile].publicKey}}});
 test('manual builds and two official channels retain distinct identities and ports',()=>{
@@ -28,4 +29,173 @@ test('cross-channel endpoints, keys, app identities and incomplete official buil
   const c=config(profile);c.bundle.createUpdaterArtifacts=false;
   assert.throws(()=>desktopReleaseIdentity(profile,c,catalog));
  }
+});
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const readConfig = async name => JSON.parse(await readFile(
+  new URL('../prototypes/surface-shell-a-b/src-tauri/' + name, import.meta.url), 'utf8'));
+const colleagues = await readConfig('tauri.colleagues-release.conf.json');
+
+test('shared source selects the existing colleagues Mac delivery only by explicit override', async () => {
+  const manual = await readDesktopRelease(root, null);
+  const official = await readDesktopRelease(root, await readConfig('tauri.public-release.conf.json'));
+  assert.equal(manual.channel, 'manual');
+  assert.equal(official.channel, 'public');
+  assert.equal(manual.port, 49318);
+  assert.equal(official.port, 49318);
+  const delivery = desktopReleaseIdentity('public', {...colleagues,version:manual.version}, catalog);
+  assert.deepEqual(delivery, {...desktopReleaseIdentity('personal', config('personal'), catalog),
+    profile:'public', version:manual.version});
+  assert.equal(delivery.identifier, 'app.jujies.tafelraum');
+  assert.equal(delivery.channel, 'colleagues');
+  assert.equal(delivery.port, 49317);
+  assert.equal(delivery.endpoint, 'https://updates.jujies.app/tafelraum/latest.json');
+  if (process.platform === 'darwin') {
+    assert.deepEqual(await readDesktopRelease(root, JSON.stringify(colleagues)), delivery);
+  } else {
+    await assert.rejects(readDesktopRelease(root, colleagues), /macOS/);
+  }
+  const regular = await readConfig('capabilities/default.json');
+  const [cap] = colleagues.app.security.capabilities;
+  assert.deepEqual(cap.permissions, regular.permissions);
+  assert.deepEqual(cap.windows, regular.windows);
+  assert.deepEqual(cap.remote.urls, ['http://127.0.0.1:49317/*']);
+  assert.ok(!regular.remote.urls.includes(cap.remote.urls[0]));
+});
+
+test('colleagues rejects mixed identity, updater, bundle and QA settings', () => {
+  for (const mutate of [
+    c => c.identifier = catalog.public.identifier,
+    c => c.productName = 'Tafelraum Public',
+    c => c.bundle.active = false,
+    c => c.bundle.targets = ['nsis'],
+    c => c.bundle.createUpdaterArtifacts = false,
+    c => delete c.plugins.updater,
+    c => c.plugins.updater.endpoints = [catalog.public.endpoint],
+    c => c.plugins.updater.pubkey = catalog.public.publicKey,
+    c => c.plugins['tafelraum-qa'] = {platform:'macos',port:49321},
+    c => delete c.app.security.capabilities,
+    c => c.app.security.capabilities.push('default'),
+    c => c.app.security.capabilities.pop(),
+    c => c.app.security.capabilities[1].windows.push('room-canvas'),
+    c => c.app.security.capabilities[1].remote.urls.push('http://127.0.0.1:49318/*'),
+    c => c.app.security.capabilities[1].local = true,
+    c => c.app.security.capabilities[1].permissions.push('core:default'),
+    c => c.app.security.capabilities[1].platforms.push('windows'),
+    c => c.app.security.capabilities[0].remote.urls.push('http://127.0.0.1:49318/*'),
+  ]) {
+    const bad = structuredClone(colleagues);
+    mutate(bad);
+    assert.throws(() => desktopReleaseIdentity('public', bad, catalog));
+  }
+});
+
+test('only the explicit personal Mac override keeps the colleagues identity without updates', async () => {
+  const personal = structuredClone(colleagues);
+  personal.plugins.updater = null;
+  personal.plugins['tafelraum-personal'] = {updates:false};
+  personal.bundle.createUpdaterArtifacts = false;
+  const release = desktopReleaseIdentity('public', personal, catalog, {platform:'darwin'});
+  const {endpoint, publicKey, ...identity} = desktopReleaseIdentity('public', colleagues, catalog);
+  assert.deepEqual(release, {...identity,updatesEnabled:false});
+  for (const mutate of [
+    c => delete c.plugins['tafelraum-personal'],
+    c => c.plugins['tafelraum-personal'].updates = true,
+    c => c.plugins.updater = colleagues.plugins.updater,
+    c => c.plugins['tafelraum-qa'] = {platform:'macos',port:49321},
+    c => c.bundle.createUpdaterArtifacts = true,
+    c => c.app.security.capabilities.pop(),
+  ]) {
+    const mixed = structuredClone(personal);
+    mutate(mixed);
+    assert.throws(() => desktopReleaseIdentity('public', mixed, catalog, {platform:'darwin'}));
+  }
+  assert.throws(() => desktopReleaseIdentity('personal', personal, catalog, {platform:'darwin'}));
+  assert.throws(() => desktopReleaseIdentity('public', personal, catalog, {platform:'win32'}));
+  for (const target of ['public-release','macos-qa','windows-qa','windows-installer-qa','windows-update-qa']) {
+    const config = await readConfig('tauri.'+target+'.conf.json');
+    config.plugins = {...config.plugins, 'tafelraum-personal':{updates:false}};
+    assert.throws(() => desktopReleaseIdentity('public', config, catalog), /Personal delivery requires/);
+  }
+  if (process.platform === 'darwin') {
+    const manual = await readDesktopRelease(root, null);
+    assert.deepEqual(await readDesktopRelease(root, JSON.stringify(personal)), {...release,version:manual.version});
+  }
+});
+
+test('QA and colleagues can never grant access to each other’s origins', async () => {
+  for (const target of ['macos-qa','windows-qa','windows-installer-qa','windows-update-qa']) {
+    const qa = await readConfig('tauri.' + target + '.conf.json');
+    const other = structuredClone(colleagues);
+    [qa.app,other.app] = [other.app,qa.app];
+    for (const bad of [qa,other]) {
+      assert.throws(() => desktopReleaseIdentity('public', bad, catalog), /origin/);
+    }
+  }
+});
+
+test('real Public, colleagues and QA capabilities preserve their window and permission contracts', async () => {
+  const base = await readConfig('tauri.conf.json');
+  const publicRelease = await readConfig('tauri.public-release.conf.json');
+  const windows = await readConfig('tauri.windows.conf.json');
+  const regular = { ...base, ...windows };
+  const official = { ...regular, ...publicRelease, bundle: { ...regular.bundle, ...publicRelease.bundle } };
+  const cases = [
+    ['manual', regular, 'win32'],
+    ['public', official, 'win32'],
+    ['colleagues', colleagues],
+    ['qa-macos', await readConfig('tauri.macos-qa.conf.json')],
+    ['qa', await readConfig('tauri.windows-qa.conf.json')],
+    ['qa-installer', await readConfig('tauri.windows-installer-qa.conf.json')],
+    ['qa-update', await readConfig('tauri.windows-update-qa.conf.json')],
+  ];
+  for (const [channel, config, platform] of cases) {
+    const options = {platform};
+    assert.equal(desktopReleaseIdentity('public', config, catalog, options).channel, channel);
+    for (const [mutate, error] of [
+      [cap => cap.windows = ['elsewhere'], /windows/],
+      [cap => cap.windows = ['main'], /windows/],
+      [cap => cap.windows.push('*'), /windows/],
+      [cap => cap.webviews = ['*'], /webview/],
+      [cap => cap.local = false, /local app/],
+      [cap => cap.platforms = [], /target platform/],
+      [cap => delete cap.permissions, /permissions/],
+      [cap => cap.permissions = [], /permissions/],
+      [cap => cap.permissions.pop(), /permissions/],
+      [cap => cap.permissions.push('core:window:allow-close'), /permissions/],
+      [cap => cap.permissions[0] = cap.permissions[1], /permissions/],
+      [cap => cap.permissions[0] = {identifier:cap.permissions[0], allow:[]}, /permissions/],
+    ]) {
+      const bad = structuredClone(config);
+      mutate(bad.app.security.capabilities[0]);
+      assert.throws(() => desktopReleaseIdentity('public', bad, catalog, options), error, channel);
+    }
+    const reordered = structuredClone(config);
+    reordered.app.security.capabilities[0].windows.reverse();
+    reordered.app.security.capabilities[0].permissions.reverse();
+    assert.equal(desktopReleaseIdentity('public', reordered, catalog, options).channel, channel);
+  }
+
+  // The Mac default is file-backed. On Windows an empty list would load
+  // that same file and grant the development origin in the desktop build.
+  assert.equal(desktopReleaseIdentity('public', base, catalog, {platform:'darwin'}).channel, 'manual');
+  assert.throws(() => desktopReleaseIdentity('public', base, catalog, {platform:'win32'}), /isolated/);
+  const macQa = await readConfig('tauri.macos-qa.conf.json');
+  const windowsUpdateQa = await readConfig('tauri.windows-update-qa.conf.json');
+  macQa.app.security.capabilities = windowsUpdateQa.app.security.capabilities;
+  await assert.rejects(readDesktopRelease(root, macQa), /permissions/);
+});
+
+test('the Mac Keychain command only belongs to the main window on its own channel',async()=>{
+  for(const [cap,port] of [[await readConfig('capabilities/teacher-ai.json'),49318],[colleagues.app.security.capabilities[1],49317]]){
+    assert.deepEqual(cap.windows,['main']);
+    assert.deepEqual(cap.permissions,['allow-manage-ai-connection']);
+    assert.deepEqual(cap.remote.urls,[`http://127.0.0.1:${port}/*`]);
+    assert.deepEqual(cap.platforms,['macOS']);
+    assert.equal(cap.local,false);
+  }
+  for(const name of ['capabilities/default.json','tauri.windows.conf.json','tauri.macos-qa.conf.json',
+    'tauri.windows-qa.conf.json','tauri.windows-installer-qa.conf.json','tauri.windows-update-qa.conf.json']){
+    assert.doesNotMatch(JSON.stringify(await readConfig(name)),/allow-manage-ai-connection/);
+  }
 });

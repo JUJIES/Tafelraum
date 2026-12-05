@@ -20,7 +20,6 @@ import type { HostPointerChannel } from './host-pointer-channel.ts';
 import type { InkPreviewPatch, PublicElement, Scene, Viewport } from '../../../../shared/live-canvas/protocol.ts';
 import { boundedCamera } from './viewer-camera.ts';
 import { createHostPointerChannel } from './host-pointer-channel.ts';
-import type { PublicPreview } from './live-host.ts';
 import { roomTargetContainsMedia, roomTargetMedia } from './room-media-presentation.ts';
 import { isRoomMediaElement, roomMediaFromElement, type RoomMedia, type RoomMediaPlayback } from './room-media.ts';
 import { attachNewAnnotationsToCanvasTargets } from '../canvas/image-annotation-groups.ts';
@@ -33,6 +32,10 @@ import { readRoomHtmlFocusMessage, type RoomHtmlFocusMessage } from './room-html
 import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playback.ts';
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
+export type RoomPreview = {
+  roomWaiting?: boolean; scene: Scene; assets: {id:string;blob:Blob}[];
+  renderVersion:number; roomTimers?: TimerWidget[]; roomMedia?: RoomMedia | null;
+};
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
 type CloseAction = 'close'|'closeAndMirror'|'abort';
@@ -72,7 +75,7 @@ export class RoomCanvasHost {
   state:RoomState = {active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,error:null,screen:null};
   private listeners = new Set<() => void>();
   private previewListeners=new Set<() => void>();
-  private preview:PublicPreview|null=null;
+  private preview:RoomPreview|null=null;
   private api:ExcalidrawImperativeAPI|null = null;
   private lessonId = '';
   private unsubscribes:(() => void)[] = [];
@@ -92,7 +95,7 @@ export class RoomCanvasHost {
   private stopFocus:(()=>void)|null=null;
   private roomFocus:RoomHtmlFocusMessage|null=null;
   private stopPointer:(()=>void)|null=null;
-  private projector = createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
+  private projector = createPublicProjector(() => this.materialChanged());
   private generation = 1;
   private revision = 0;
   private sceneVersion = 0;
@@ -110,7 +113,7 @@ export class RoomCanvasHost {
   private sentAssets = new Set<string>();
   private missingTarget = false;
   private neutralRevision = 0;
-  private pendingPreview:{revision:number;value:PublicPreview}|null=null;
+  private pendingPreview:{revision:number;value:RoomPreview}|null=null;
   private timer:ReturnType<typeof setTimeout>|undefined;
   private projecting = false;
   private dirty = false;
@@ -181,7 +184,7 @@ export class RoomCanvasHost {
     });
     this.listeners.forEach(listener=>listener());
   }
-  private setPreview(preview:PublicPreview|null){
+  private setPreview(preview:RoomPreview|null){
     this.preview=preview;
     if(this.roomFocus&&!this.focusMaterial(this.roomFocus.instanceId))this.clearRoomFocus();
     this.previewListeners.forEach(listener=>listener());
@@ -210,7 +213,7 @@ export class RoomCanvasHost {
       this.generation++;this.revision=0;this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
       this.sentAssets.clear();this.missingTarget=false;
       this.neutralRevision=0;
-      this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
+      this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
       this.sharedViewport=null;
       this.pendingPreview=null;
       this.mediaPlayback.clear();clearRoomVideoStatus();
@@ -571,7 +574,7 @@ export class RoomCanvasHost {
     this.browserWindow=null;this.channelId='';this.sharedViewport=null;this.sentAssets.clear();this.missingTarget=false;this.neutralRevision=0;this.pendingPreview=null;
     this.mediaPlayback.clear();clearRoomVideoStatus();
     this.mediaAttempt=0;
-    this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
+    this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
     this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.generation++;this.revision=0;
     this.update({active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,screen:null,error:closeError});this.setPreview(null);
     setHtmlPlaybackRoomActive(false);
@@ -974,7 +977,7 @@ export class RoomCanvasHost {
     const scene:Scene={generation:this.generation,revision,elements:[],assetIds:[],materials:[],
     viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
-    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],materialBaseUrl:'/',renderVersion:revision}};
+    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
     this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
   }
   private async publish() {
@@ -1032,7 +1035,7 @@ export class RoomCanvasHost {
       this.roomObjects=projection.roomObjects??[];this.roomObjectsRevision=revision;
       this.roomTimerGeometry=projection.roomTimers??[];
       const timers=this.timerFrames();
-      this.pendingPreview={revision,value:{scene,assets:projection.assets,materialBaseUrl:'/',renderVersion:revision,roomMedia:media,roomTimers:timers}};
+      this.pendingPreview={revision,value:{scene,assets:projection.assets,renderVersion:revision,roomMedia:media,roomTimers:timers}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
         inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));

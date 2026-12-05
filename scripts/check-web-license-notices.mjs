@@ -22,7 +22,7 @@ async function fontFiles(root,relative='') {
 }
 
 export async function checkWebLicenseNotices(appRoot,{built=null}={}) {
- assert.ok(built===null || built==='app' || built==='live','Expected built target app or live');
+ assert.ok(built===null || built==='app','Expected built target app');
  const root=path.join(appRoot,'public/licenses');
  const bytes=await readFile(path.join(root,'web-provenance.json'));
  const manifest=JSON.parse(bytes);
@@ -61,7 +61,7 @@ export async function checkWebLicenseNotices(appRoot,{built=null}={}) {
  }
  let bundledFonts=0;
  if(built) {
-  const destination=path.join(appRoot,built==='app'?'dist':'dist-live');
+  const destination=path.join(appRoot,'dist');
   assert.deepEqual(await readFile(path.join(destination,'licenses/web-provenance.json')),bytes,'Built web notice manifest differs');
   for(const row of manifest.files) assert.equal(hash(await readFile(path.join(destination,'licenses',row.file))),row.sha256,`Built notice missing/changed: ${row.file}`);
   const known=new Set(manifest.fonts.map(row=>row.sha256));
@@ -77,9 +77,9 @@ export async function checkWebLicenseNotices(appRoot,{built=null}={}) {
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
  const args=process.argv.slice(2);
  if(args.length===1 && args[0]==='--help') {
-  console.log('node scripts/check-web-license-notices.mjs [--built app|live]\nChecks pinned web package/font evidence and unchanged notices, optionally in the actual build. Read-only; no license approval.');
+  console.log('node scripts/check-web-license-notices.mjs [--built app]\nChecks pinned web package/font evidence and unchanged notices, optionally in the actual build. Read-only; no license approval.');
   process.exit(0);
  }
- if(args.length && !(args.length===2 && args[0]==='--built' && ['app','live'].includes(args[1]))) throw Error('Expected --built app|live, --help or no arguments');
+ if(args.length && !(args.length===2 && args[0]==='--built' && args[1]==='app')) throw Error('Expected --built app, --help or no arguments');
  console.log(JSON.stringify(await checkWebLicenseNotices(fileURLToPath(new URL('../prototypes/surface-shell-a-b',import.meta.url)),{built:args[1]??null})));
 }

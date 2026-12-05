@@ -1,8 +1,6 @@
 import {createAgentKitMiddleware} from './agent-kit-server.mjs';
-import distribution from "./distribution.json" with {type:"json"};
 import {createCanvasAgentBroker,createTeachingAgentBroker} from './canvas-agent-server.mjs';
-import { createLiveCanvasMiddleware } from "./live-canvas-provisioning.mjs";
-import {createDesktopAiServices} from './ai-settings-extension.mjs';
+import {createDesktopAiServices, nativeAiSession} from './ai-settings-extension.mjs';
 import { createHmac, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { access, mkdir, stat, writeFile } from "node:fs/promises";
@@ -142,16 +140,17 @@ async function serveStatic(webRoot, request, response) {
   else createReadStream(filePath).pipe(response);
 }
 
-export async function createDesktopServer({ archiveRoot, webRoot, port = 0, aiKeyStore, sentenceRequest = fetch, liveRequest = fetch, liveConfigPath = path.join(path.dirname(archiveRoot), "live-canvas.json"), captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
+export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, sentenceRequest = fetch, captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
   const resolvedWebRoot = path.resolve(webRoot);
   const agentKit = createAgentKitMiddleware({kitRoot:path.join(resolvedWebRoot,"..","agent-kit")});
   await access(path.join(resolvedWebRoot, "index.html"));
   await initializeEmptyArchive(archiveRoot);
-  const {settings:aiSettings,gateway} = createDesktopAiServices({aiKeyStore,sentenceRequest});
-  const archive = createArchiveMiddleware(path.resolve(archiveRoot),{directSentenceGateway:gateway});
+  const {gateway,companion} = createDesktopAiServices({
+    nativeSession, sentenceRequest, configPath:path.join(path.dirname(archiveRoot),'sentence-check.json'),
+  });
+  const archive = createArchiveMiddleware(path.resolve(archiveRoot),{directSentenceGateway:gateway,sentenceGateway:companion});
   const canvasAgent = createCanvasAgentBroker();
   const teachingAgent = createTeachingAgentBroker();
-  const live = distribution.remoteCanvas ? createLiveCanvasMiddleware({configPath:liveConfigPath,request:liveRequest}) : null;
   // Sandboxed HTML has an opaque origin. WebKit labels its relative asset
   // requests cross-site; grant only a scoped, unguessable read-only package URL.
   const materialSecret = randomBytes(32);
@@ -159,7 +158,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, aiKe
   const documentImage = createDocumentImageProcessor({ configPath: documentImageConfigPath, spawnWorker: documentImageSpawnWorker });
   const materialToken = (lesson, material) => createHmac("sha256", materialSecret).update(`${lesson}/${material}`).digest("hex");
   const server = createServer((request, response) => {
-    if(aiSettings && new URL(request.url??"/","http://local").pathname==="/api/settings/sentence-check"){void aiSettings(request,response);return;}
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     const pathname = requestUrl.pathname;
     if(pathname==="/api/agent-kit"){void agentKit(request,response,()=>json(response,404,{error:"Agentenpaket nicht verfügbar."}));return;}
@@ -182,11 +180,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, aiKe
     if (!localRequestOnly(request, response)) return;
     if (pathname.startsWith('/api/teaching-agent/')) { void teachingAgent.middleware(request,response,()=>json(response,404,{error:'Unbekannter Organisationspfad.'})); return; }
     if (pathname.startsWith('/api/canvas-agent/')) { void canvasAgent.middleware(request,response,()=>json(response,404,{error:'Unbekannter Agentpfad.'})); return; }
-    if (pathname === "/api/live/config" || pathname === "/api/live/rooms") {
-      if (!live) { json(response,404,{error:"Unbekannter API-Pfad."}); return; }
-      void live(request,response,() => json(response,404,{error:"Unbekannter Live-Pfad."}));
-      return;
-    }
     if (pathname.startsWith('/api/document-image/')) {
       void documentImage.middleware(request, response, () => json(response,404,{error:'Unbekannter Bildpfad.'}));
       return;
@@ -255,7 +248,9 @@ async function main() {
   if (!Number.isInteger(requestedPort) || requestedPort < 0 || requestedPort > 65535) throw new Error("Ungültiger Port.");
   const parentPid = Number(option("--parent-pid", "0"));
   if (!Number.isInteger(parentPid) || parentPid <= 1) throw new Error("Ungültige Elternprozess-ID.");
-  const server = await createDesktopServer({ archiveRoot, webRoot, port: requestedPort, ...(option('--capture-config') ? {captureConfigPath:path.resolve(option('--capture-config'))} : {}) });
+  const nativeSession = await nativeAiSession({parentPid, port:requestedPort, channel:option('--native-ai-channel')});
+  const server = await createDesktopServer({ archiveRoot, webRoot, port: requestedPort, nativeSession, ...(option('--capture-config') ? {captureConfigPath:path.resolve(option('--capture-config'))} : {}) });
+  server.once('close', () => nativeSession?.approval.close());
   stopWhenParentExits(server, parentPid);
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Lokaler Server konnte nicht gestartet werden.");

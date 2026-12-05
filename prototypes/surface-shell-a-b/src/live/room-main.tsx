@@ -17,6 +17,7 @@ import { ToolInkOptions, markerColors, penColors, type ToolColorId } from '../To
 import { defaultToolStrokeSizeId, toolStrokeWidth, type ToolStrokeSizeId } from '../canvas/tool-stroke-widths';
 import { FluentHighlighterIcon, FluentToolbarIcon } from '../icons/FluentToolbarIcon';
 import CanvasViewer from './LiveViewerCanvas';
+import {discardCommittedInkPreviews} from './viewer-elements';
 import {installRoomHtmlPlaybackReceiver,type HostPlaybackMessage} from './room-html-playback';
 import { RoomInkInput } from './RoomInkInput';
 import { RoomObjectInput } from './RoomObjectInput';
@@ -33,7 +34,7 @@ import type { RoomMedia } from './room-media';
 import type { RoomObjectCommand, RoomObjectGeometry, RoomVisibleObject } from './room-object-edit';
 import { createHostPointerChannel } from './host-pointer-channel';
 import { canvasBackgrounds, type Theme, type ThemeVariant } from '../theme-preferences';
-import { applyInkPreviewPatch, type InkPreviewPatch, type Scene, type Viewport, type HostPointer, type LiveInteractiveMaterial, type JsonValue } from '../../../../shared/live-canvas/protocol';
+import { applyInkPreviewPatch, parseHostPointer, type InkPreviewPatch, type Scene, type Viewport, type HostPointer, type LiveInteractiveMaterial, type JsonValue } from '../../../../shared/live-canvas/protocol';
 import type { RoomMaterialStateCommand } from './room-material-state';
 import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
@@ -143,7 +144,7 @@ function RoomView() {
       ...[...inkPreviews.current.values()].filter(preview=>!present.has(preview.element.id)).map(preview=>preview.element)]};
   };
   const refreshErasePreview=()=>{
-    if(sceneRef.current)setScene({...compose(sceneRef.current),coverTransition:undefined});
+    if(sceneRef.current)setScene(compose(sceneRef.current));
     setRenderVersion(value=>value+1);
   };
   const onErasePreview=(objects:RoomVisibleObject[])=>{
@@ -373,7 +374,7 @@ function RoomView() {
         const nextUrls=Object.fromEntries(message.scene.assetIds.flatMap(id=>assets.current.has(id)?[[id,assets.current.get(id)!]]:[]));
         if(message.scene.assetIds.some(id=>!nextUrls[id]))return;
         if(targetChanged)inkPreviews.current.clear();
-        for(const element of message.scene.elements)inkPreviews.current.delete(element.id);
+        discardCommittedInkPreviews(inkPreviews.current,message.scene.elements);
         const nextScene=message.scene;setWaiting(message.roomWaiting===true);
         inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
@@ -468,7 +469,10 @@ function RoomView() {
         else return;
         showTeacherFocus();
       }else if(message.type==='pointer'&&sceneRef.current?.generation===message.generation){
-        pointer.current.set({type:'pointer',generation:message.generation,pointer:message.pointer});
+        try {
+          const value=message.pointer===null?null:parseHostPointer(message.pointer);
+          pointer.current.set({type:'pointer',generation:message.generation,pointer:value});
+        } catch { pointer.current.set(null); }
       }
     };
     const size=()=>channel.postMessage({type:'size',channel:channelId,width:innerWidth,height:innerHeight});
@@ -641,8 +645,8 @@ function RoomView() {
         pendingNote.current={id:noteDraft.id,text:value};setSavingNote(true);
         objectCommand("text",[noteDraft],undefined,value);
       }}/>}
-    {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} connected hostConnected publicationReady hostPointer={pointer.current}
-      presentation={scene.presentation} previewAssets={urls} materialBaseUrl="/" room roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
+    {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} hostPointer={pointer.current}
+      previewAssets={urls} roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
       onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers}
       onTimerAction={(id:string,action:TimerAction,revision:number)=>{
         const current=sceneRef.current;

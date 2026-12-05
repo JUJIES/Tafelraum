@@ -1,0 +1,22 @@
+.sentence-approval {
+  position: fixed;
+  z-index: 1200;
+  top: 84px;
+  right: 18px;
+  width: min(410px, calc(100vw - 36px));
+  max-height: calc(100dvh - 104px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--toolbar);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.sentence-approval h2 { margin: 0 0 6px; font-size: 17px; }
+.sentence-approval-source, .sentence-approval p { margin: 0; font-size: 14px; color: var(--text-muted); line-height: 1.45; overflow-wrap: anywhere; }
+.sentence-approval blockquote { margin: 14px 0; padding: 12px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.sentence-approval footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.sentence-approval .action-button { width: auto; min-height: 48px; padding: 0 16px; }
+.sentence-approval footer .action-button:last-child { background: var(--accent); color: var(--on-accent); }
+.sentence-approval footer .action-button:last-child:is(:hover,:focus-visible) { background: var(--accent-strong); }
