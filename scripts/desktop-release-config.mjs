@@ -5,17 +5,45 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-export function desktopReleaseIdentity(profile, config, catalog) {
+import defaultCapability from '../prototypes/surface-shell-a-b/src-tauri/capabilities/default.json' with {type:'json'};
+
+function assertExactEntries(actual, expected, message) {
+  assert.ok(Array.isArray(actual) && actual.length === expected.length &&
+    expected.every(entry => actual.includes(entry)), message);
+}
+
+export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}) {
   const release = selectDelivery(profile, config, catalog);
-  const capabilities = config.app?.security?.capabilities;
+  const capabilities = config.app?.security?.capabilities ?? [];
   // Public Mac and legacy personal builds use their checked-in default capability.
-  // An inline override replaces that default and must grant only its own origin.
-  if (capabilities?.length || release.channel.startsWith('qa') ||
-      (profile === 'public' && release.channel === 'colleagues')) {
-    assert.equal(capabilities?.length, 1, 'Expected one isolated desktop capability');
-    assert.deepEqual(capabilities[0].remote?.urls, [`http://127.0.0.1:${release.port}/*`],
-      'Desktop capability belongs to another origin');
-  }
+  // Tauri uses all capability files when the configured list is empty.
+  const requiresOverride = release.channel.startsWith('qa') ||
+    (profile === 'public' && (release.channel === 'colleagues' || platform === 'win32'));
+  if (!requiresOverride && Array.isArray(capabilities) && capabilities.length === 0) return release;
+
+  assert.ok(Array.isArray(capabilities) && capabilities.length === 1,
+    'Expected one isolated desktop capability');
+  const [capability] = capabilities;
+  assert.deepEqual(capability?.remote?.urls, [`http://127.0.0.1:${release.port}/*`],
+    'Desktop capability belongs to another origin');
+  assertExactEntries(capability.windows, defaultCapability.windows,
+    'Desktop capability does not match the main and Room Canvas windows');
+  assert.deepEqual(capability.webviews === undefined ? [] : capability.webviews, [],
+    'Desktop capability must not grant access by webview label');
+  assert.ok(capability.local === undefined || capability.local === true,
+    'Desktop capability must allow the local app');
+  assert.ok(capability.platforms == null, 'Desktop capability must apply on its target platform');
+
+  // Windows omits display selection and transition in both regular and QA builds.
+  const windows = ['qa', 'qa-installer', 'qa-update'].includes(release.channel) ||
+    (platform === 'win32' && ['manual', 'public'].includes(release.channel));
+  const permissions = windows
+    ? defaultCapability.permissions.filter(permission => ![
+      'allow-room-display-inventory', 'allow-room-display-transition',
+    ].includes(permission))
+    : defaultCapability.permissions;
+  assertExactEntries(capability.permissions, permissions,
+    'Desktop capability permissions do not match its channel');
   return release;
 }
 
@@ -107,13 +135,15 @@ export async function readDesktopRelease(root, override = process.env.TAURI_CONF
     if (patch.identifier) config.identifier = patch.identifier;
     if (patch.productName) config.productName = patch.productName;
     if (patch.mainBinaryName) config.mainBinaryName = patch.mainBinaryName;
-    if (patch.app?.security?.capabilities !== undefined) {
-      config.app.security.capabilities = patch.app.security.capabilities;
+    // A JSON Merge Patch can also remove the enclosing app or security object.
+    if (patch.app === null || patch.app?.security === null ||
+        patch.app?.security?.capabilities !== undefined) {
+      config.app.security.capabilities = patch.app?.security?.capabilities;
     }
     config.bundle = {...config.bundle,...patch.bundle};
     config.plugins = {...config.plugins,...patch.plugins};
   }
-  const release = desktopReleaseIdentity(profile, config, catalog);
+  const release = desktopReleaseIdentity(profile, config, catalog, {platform:process.platform});
   if (profile === 'public' && release.channel === 'colleagues') {
     assert.equal(process.platform, 'darwin', 'Colleagues delivery requires macOS');
   }

@@ -17,16 +17,53 @@ impl DesktopRelease {
         let release = Self::select_delivery(profile, config)?;
         let capabilities = &config["app"]["security"]["capabilities"];
         let requires_override = release.channel.starts_with("qa")
-            || (profile == "public" && release.channel == "colleagues");
-        if requires_override || (!capabilities.is_null() && capabilities != &serde_json::json!([])) {
-            let origin = format!("http://127.0.0.1:{}/*", release.port);
-            if capabilities.as_array().map(Vec::len) != Some(1)
-                || capabilities[0]["remote"]["urls"] != serde_json::json!([origin])
-            {
-                return Err("Desktop capability does not match its channel origin".into());
-            }
+            || (profile == "public" && (release.channel == "colleagues" || cfg!(windows)));
+        if !requires_override && (capabilities.is_null() || capabilities == &serde_json::json!([])) {
+            return Ok(release);
         }
+        let origin = format!("http://127.0.0.1:{}/*", release.port);
+        if capabilities.as_array().map(Vec::len) != Some(1)
+            || capabilities[0]["remote"]["urls"] != serde_json::json!([origin])
+        {
+            return Err("Desktop capability does not match its channel origin".into());
+        }
+        Self::validate_capability(&capabilities[0])?;
         Ok(release)
+    }
+
+    fn validate_capability(capability: &Value) -> Result<(), String> {
+        fn exact_entries(actual: &Value, expected: &[Value]) -> bool {
+            actual.as_array().is_some_and(|entries| {
+                entries.len() == expected.len() && expected.iter().all(|entry| entries.contains(entry))
+            })
+        }
+
+        let default: Value = serde_json::from_str(include_str!("../capabilities/default.json"))
+            .expect("Invalid default desktop capability");
+        if !exact_entries(&capability["windows"], default["windows"].as_array().unwrap()) {
+            return Err("Desktop capability does not match the main and Room Canvas windows".into());
+        }
+        if capability.get("webviews").is_some_and(|labels| labels != &serde_json::json!([])) {
+            return Err("Desktop capability must not grant access by webview label".into());
+        }
+        if capability.get("local").is_some_and(|local| local != true) {
+            return Err("Desktop capability must allow the local app".into());
+        }
+        if !capability["platforms"].is_null() {
+            return Err("Desktop capability must apply on its target platform".into());
+        }
+
+        // Windows omits display selection and transition in both regular and QA builds.
+        let mut permissions = default["permissions"].as_array().unwrap().clone();
+        if cfg!(windows) {
+            permissions.retain(|entry| {
+                !matches!(entry.as_str(), Some("allow-room-display-inventory" | "allow-room-display-transition"))
+            });
+        }
+        if !exact_entries(&capability["permissions"], &permissions) {
+            return Err("Desktop capability permissions do not match its channel".into());
+        }
+        Ok(())
     }
 
     fn select_delivery(profile: &str, config: &Value) -> Result<Self, String> {
@@ -158,17 +195,95 @@ mod tests {
         assert!(DesktopRelease::validate("public", &bad).is_err());
     }
 
-    #[cfg(windows)]
     #[test]
-    fn generated_windows_context_keeps_its_delivery_identity() {
+    fn native_channels_enforce_window_and_permission_contracts() {
+        let cases = [
+            ("colleagues", include_str!("../tauri.colleagues-release.conf.json")),
+            ("qa-macos", include_str!("../tauri.macos-qa.conf.json")),
+            ("qa", include_str!("../tauri.windows-qa.conf.json")),
+            ("qa-installer", include_str!("../tauri.windows-installer-qa.conf.json")),
+            ("qa-update", include_str!("../tauri.windows-update-qa.conf.json")),
+        ];
+        for (channel, config) in cases {
+            // The Windows QA patches contain null resource entries for Tauri to remove during merging.
+            let config: Value = serde_json::from_str(config).unwrap();
+            let supported = match channel {
+                "colleagues" | "qa-macos" => cfg!(target_os = "macos"),
+                _ => cfg!(windows),
+            };
+            if !supported {
+                assert!(DesktopRelease::validate("public", &config).is_err());
+                continue;
+            }
+            assert_capability_contract(channel, &config);
+        }
+
+        let mut public: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows: Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        if cfg!(windows) {
+            assert!(DesktopRelease::validate("public", &public).is_err());
+            public["app"]["security"]["capabilities"] = windows["app"]["security"]["capabilities"].clone();
+        } else {
+            assert_eq!(DesktopRelease::validate("public", &public).unwrap().channel, "manual");
+            let mut capability: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+            capability["remote"]["urls"] = serde_json::json!(["http://127.0.0.1:49318/*"]);
+            public["app"]["security"]["capabilities"] = serde_json::json!([capability]);
+        }
+        assert_capability_contract("manual", &public);
+        let official: Value = serde_json::from_str(include_str!("../tauri.public-release.conf.json")).unwrap();
+        public["plugins"] = official["plugins"].clone();
+        assert_capability_contract("public", &public);
+    }
+
+    fn assert_capability_contract(channel: &str, config: &Value) {
+        use serde_json::json;
+
+        assert_eq!(DesktopRelease::validate("public", config).unwrap().channel, channel);
+        let capability = "/app/security/capabilities/0";
+        for (field, value, error) in [
+            ("windows", json!(["elsewhere"]), "windows"),
+            ("windows", json!(["main"]), "windows"),
+            ("windows", json!(["main", "room-canvas", "*"]), "windows"),
+            ("webviews", json!(["*"]), "webview"),
+            ("local", json!(false), "local app"),
+            ("platforms", json!([]), "target platform"),
+            ("permissions", json!([]), "permissions"),
+        ] {
+            let mut bad = config.clone();
+            bad.pointer_mut(capability).unwrap()[field] = value;
+            let result = DesktopRelease::validate("public", &bad).unwrap_err();
+            assert!(result.contains(error), "{channel}: {result}");
+        }
+        for extra in [false, true] {
+            let mut bad = config.clone();
+            let permissions = bad.pointer_mut(capability).unwrap()["permissions"].as_array_mut().unwrap();
+            if extra {
+                permissions.push(json!("core:window:allow-close"));
+            } else {
+                permissions.pop();
+            }
+            let result = DesktopRelease::validate("public", &bad).unwrap_err();
+            assert!(result.contains("permissions"), "{channel}: {result}");
+        }
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn generated_context_keeps_its_delivery_identity() {
         // generate_context deliberately drops bundler-only fields (NSIS, targets,
         // resources). Those are enforced by desktop-release-config.mjs before
         // staging. Exercise the real compiled context, not just JSON roundtrips.
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!(test = true);
         let release = DesktopRelease::from_config(context.config()).unwrap();
         let selected: Value = serde_json::from_str(option_env!("TAURI_CONFIG").unwrap_or("{}")).unwrap();
         if let Some(identifier) = selected["identifier"].as_str() {
             assert_eq!(context.config().identifier, identifier);
+        }
+        if context.config().identifier == "app.jujies.tafelraum" {
+            assert_eq!((release.channel, release.port), ("colleagues", 49317));
+        }
+        if context.config().identifier == "app.jujies.tafelraum.public.qa.macos" {
+            assert_eq!((release.channel, release.port), ("qa-macos", 49321));
         }
         if context.config().identifier == "app.jujies.tafelraum.public.qa.windows.installer" {
             assert_eq!(release.port, 49320);
@@ -240,6 +355,10 @@ mod tests {
         for profile in ["personal", "public"] {
             let lane = &lanes[profile];
             let mut config = serde_json::json!({"identifier":lane["identifier"]});
+            if cfg!(windows) && profile == "public" {
+                let windows: Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+                config["app"] = windows["app"].clone();
+            }
             assert_eq!(DesktopRelease::validate(profile, &config).unwrap().channel, "manual");
             config["plugins"] = serde_json::json!({"updater":{"endpoints":[lane["endpoint"]],"pubkey":lane["publicKey"]}});
             assert_eq!(DesktopRelease::validate(profile, &config).unwrap().channel, lane["channel"].as_str().unwrap());

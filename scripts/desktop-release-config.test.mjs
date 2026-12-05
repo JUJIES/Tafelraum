@@ -94,3 +94,55 @@ test('QA and colleagues can never grant access to each other’s origins', async
     }
   }
 });
+
+test('real Public, colleagues and QA capabilities preserve their window and permission contracts', async () => {
+  const base = await readConfig('tauri.conf.json');
+  const publicRelease = await readConfig('tauri.public-release.conf.json');
+  const windows = await readConfig('tauri.windows.conf.json');
+  const regular = { ...base, ...windows };
+  const official = { ...regular, ...publicRelease, bundle: { ...regular.bundle, ...publicRelease.bundle } };
+  const cases = [
+    ['manual', regular, 'win32'],
+    ['public', official, 'win32'],
+    ['colleagues', colleagues],
+    ['qa-macos', await readConfig('tauri.macos-qa.conf.json')],
+    ['qa', await readConfig('tauri.windows-qa.conf.json')],
+    ['qa-installer', await readConfig('tauri.windows-installer-qa.conf.json')],
+    ['qa-update', await readConfig('tauri.windows-update-qa.conf.json')],
+  ];
+  for (const [channel, config, platform] of cases) {
+    const options = {platform};
+    assert.equal(desktopReleaseIdentity('public', config, catalog, options).channel, channel);
+    for (const [mutate, error] of [
+      [cap => cap.windows = ['elsewhere'], /windows/],
+      [cap => cap.windows = ['main'], /windows/],
+      [cap => cap.windows.push('*'), /windows/],
+      [cap => cap.webviews = ['*'], /webview/],
+      [cap => cap.local = false, /local app/],
+      [cap => cap.platforms = [], /target platform/],
+      [cap => delete cap.permissions, /permissions/],
+      [cap => cap.permissions = [], /permissions/],
+      [cap => cap.permissions.pop(), /permissions/],
+      [cap => cap.permissions.push('core:window:allow-close'), /permissions/],
+      [cap => cap.permissions[0] = cap.permissions[1], /permissions/],
+      [cap => cap.permissions[0] = {identifier:cap.permissions[0], allow:[]}, /permissions/],
+    ]) {
+      const bad = structuredClone(config);
+      mutate(bad.app.security.capabilities[0]);
+      assert.throws(() => desktopReleaseIdentity('public', bad, catalog, options), error, channel);
+    }
+    const reordered = structuredClone(config);
+    reordered.app.security.capabilities[0].windows.reverse();
+    reordered.app.security.capabilities[0].permissions.reverse();
+    assert.equal(desktopReleaseIdentity('public', reordered, catalog, options).channel, channel);
+  }
+
+  // The Mac default is file-backed. On Windows an empty list would load
+  // that same file and grant the development origin in the desktop build.
+  assert.equal(desktopReleaseIdentity('public', base, catalog, {platform:'darwin'}).channel, 'manual');
+  assert.throws(() => desktopReleaseIdentity('public', base, catalog, {platform:'win32'}), /isolated/);
+  const macQa = await readConfig('tauri.macos-qa.conf.json');
+  const windowsUpdateQa = await readConfig('tauri.windows-update-qa.conf.json');
+  macQa.app.security.capabilities = windowsUpdateQa.app.security.capabilities;
+  await assert.rejects(readDesktopRelease(root, macQa), /permissions/);
+});
