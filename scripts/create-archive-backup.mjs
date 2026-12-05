@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { managedBackupDirectory, pruneArchiveBackups, verifyBackup } from "./prune-archive-backups.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { assertManagedBackupTarget, backupsPerSource, managedBackupDirectory, pruneArchiveBackups, verifyBackup } from "./prune-archive-backups.mjs";
 import { archiveTar } from './archive-tar.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,57 +44,87 @@ function sha256(filePath) {
   });
 }
 
-if (process.argv.includes("--help")) {
-  console.log("node scripts/create-archive-backup.mjs [--label NAME] [--archive-root PFAD] [--output-dir PFAD]");
-  process.exit(0);
-}
-
-const archiveRoot = path.resolve(optionValue("--archive-root", path.join(repositoryRoot, "data", "unterrichtsarchiv")));
-const outputDirectory = path.resolve(optionValue(
-  "--output-dir",
-  path.join(path.dirname(archiveRoot), `${path.basename(archiveRoot)}-backups`),
-));
-const outputRelativeToArchive = path.relative(archiveRoot, outputDirectory);
-if (outputRelativeToArchive === "" || (!outputRelativeToArchive.startsWith("..") && !path.isAbsolute(outputRelativeToArchive))) {
-  throw new Error("Der Backup-Ordner muss außerhalb des aktiven Unterrichtsarchivs liegen.");
-}
-const label = safeLabel(optionValue("--label", "manual"));
-const archiveDocument = JSON.parse(await readFile(path.join(archiveRoot, "archive.json"), "utf8"));
-if (archiveDocument.format !== "tafelraum-unterrichtsarchiv" || archiveDocument.schemaVersion !== 1) {
-  throw new Error("Die Quelle ist kein unterstütztes Tafelraum-Unterrichtsarchiv.");
-}
-
-await mkdir(outputDirectory, { recursive: true });
-const createdAt = new Date().toISOString();
-const timestamp = createdAt.replace(/[:.]/g, "-");
-const fileName = `${path.basename(archiveRoot)}-${timestamp}-${label}.tar.gz`;
-const backupPath = path.join(outputDirectory, fileName);
-const temporaryPath = `${backupPath}.tmp-${process.pid}`;
-
-try {
-  await run(archiveTar, ["-czf", temporaryPath, "-C", path.dirname(archiveRoot), path.basename(archiveRoot)]);
-  await rename(temporaryPath, backupPath);
-  const checksum = await sha256(backupPath);
-  const backupStat = await stat(backupPath);
-  const metadata = {
-    format: "tafelraum-unterrichtsarchiv-backup",
-    schemaVersion: 1,
-    createdAt,
-    archiveRoot,
-    archiveDirectoryName: path.basename(archiveRoot),
-    backupPath,
-    bytes: backupStat.size,
-    sha256: checksum,
-  };
-  await writeFile(`${backupPath}.json`, `${JSON.stringify(metadata, null, 2)}\n`, { flag: "wx" });
-  // A successful creation now also guarantees a tested restore. Keep stdout JSON-only
-  // for migration callers. External backup destinations retain their own policy.
-  await verifyBackup(backupPath);
-  if (outputDirectory === managedBackupDirectory) {
-    await pruneArchiveBackups(outputDirectory, { apply: true });
+export async function createArchiveBackup({
+  archiveRoot = path.join(repositoryRoot, "data", "unterrichtsarchiv"),
+  outputDirectory, label = "manual", managedTarget,
+} = {}) {
+  archiveRoot = path.resolve(archiveRoot);
+  outputDirectory = path.resolve(outputDirectory ?? managedTarget?.directory
+    ?? path.join(path.dirname(archiveRoot), `${path.basename(archiveRoot)}-backups`));
+  if (!managedTarget && outputDirectory === managedBackupDirectory) {
+    managedTarget = { directory: managedBackupDirectory, backupsPerSource };
   }
-  console.log(JSON.stringify(metadata, null, 2));
-} catch (error) {
-  await rm(temporaryPath, { force: true });
-  throw error;
+  if (managedTarget) await assertManagedBackupTarget(outputDirectory, managedTarget);
+  const archiveLocation = managedTarget ? await realpath(archiveRoot) : archiveRoot;
+  const outputRelativeToArchive = path.relative(archiveLocation, outputDirectory);
+  if (outputRelativeToArchive === "" || (!outputRelativeToArchive.startsWith(".."+path.sep)
+      && outputRelativeToArchive !== ".." && !path.isAbsolute(outputRelativeToArchive))) {
+    throw new Error("Der Backup-Ordner muss außerhalb des aktiven Unterrichtsarchivs liegen.");
+  }
+  label = safeLabel(label);
+  const archiveDocument = JSON.parse(await readFile(path.join(archiveRoot, "archive.json"), "utf8"));
+  if (archiveDocument.format !== "tafelraum-unterrichtsarchiv" || archiveDocument.schemaVersion !== 1) {
+    throw new Error("Die Quelle ist kein unterstütztes Tafelraum-Unterrichtsarchiv.");
+  }
+
+  await mkdir(outputDirectory, { recursive: true });
+  const creationLock = path.join(outputDirectory, ".creation-lock");
+  if (managedTarget) {
+    await assertManagedBackupTarget(outputDirectory, managedTarget);
+    await mkdir(creationLock);
+  }
+  let staging;
+  let temporaryPath;
+  try {
+    const createdAt = new Date().toISOString();
+    const timestamp = createdAt.replace(/[:.]/g, "-");
+    const fileName = `${path.basename(archiveRoot)}-${timestamp}-${label}.tar.gz`;
+    const backupPath = path.join(outputDirectory, fileName);
+    if (managedTarget) staging = await mkdtemp(path.join(outputDirectory, ".creating-"));
+    const candidate = staging ? path.join(staging, fileName) : backupPath;
+    temporaryPath = `${candidate}.tmp-${process.pid}`;
+    await run(archiveTar, ["-czf", temporaryPath, "-C", path.dirname(archiveRoot), path.basename(archiveRoot)]);
+    await rename(temporaryPath, candidate);
+    const checksum = await sha256(candidate);
+    const backupStat = await stat(candidate);
+    const metadata = {
+      format: "tafelraum-unterrichtsarchiv-backup",
+      schemaVersion: 1,
+      createdAt,
+      archiveRoot,
+      archiveDirectoryName: path.basename(archiveRoot),
+      backupPath,
+      bytes: backupStat.size,
+      sha256: checksum,
+    };
+    await writeFile(`${candidate}.json`, `${JSON.stringify(metadata, null, 2)}\n`, { flag: "wx" });
+    await verifyBackup(candidate);
+    if (managedTarget) {
+      // Retention can see the new metadata only after the verified archive is in place.
+      await rename(candidate, backupPath);
+      await rename(`${candidate}.json`, `${backupPath}.json`);
+      await pruneArchiveBackups(outputDirectory, { apply: true, managedTarget });
+    }
+    return metadata;
+  } finally {
+    try {
+      if (staging) await rm(staging, { recursive: true, force: true });
+      else if (temporaryPath) await rm(temporaryPath, { force: true });
+    } finally {
+      if (managedTarget) await rm(creationLock, { recursive: true });
+    }
+  }
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  if (process.argv.includes("--help")) {
+    console.log("node scripts/create-archive-backup.mjs [--label NAME] [--archive-root PFAD] [--output-dir PFAD]");
+  } else {
+    const metadata = await createArchiveBackup({
+      archiveRoot: optionValue("--archive-root"),
+      outputDirectory: optionValue("--output-dir"),
+      label: optionValue("--label"),
+    });
+    console.log(JSON.stringify(metadata, null, 2));
+  }
 }
