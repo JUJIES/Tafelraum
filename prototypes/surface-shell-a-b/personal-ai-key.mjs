@@ -13,6 +13,7 @@ function serviceFor(release) {
  }
  return null;
 }
+export const supportsAiRelease = release => serviceFor(release) !== null;
 const account='personal-api-key';
 const fail=()=>{throw Object.assign(new Error('Der macOS-Schlüsselbund ist nicht erreichbar. Bitte erneut versuchen.'),{status:503});};
 export const validApiKey=value=>typeof value==='string'&&/^sk-[a-zA-Z0-9_-]{16,}$/.test(value)&&value.length<=512;

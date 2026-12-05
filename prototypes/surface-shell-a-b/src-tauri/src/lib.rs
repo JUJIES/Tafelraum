@@ -492,6 +492,20 @@ mod tests {
 
 
     #[test]
+    fn teacher_approval_only_evaluates_bounded_ids_and_hashes() {
+        let id = "5d147e02-9179-4150-963d-1152c53c5e35";
+        let line = format!("TAFELRAUM_AI_CHECK {id} {id} {}", "f".repeat(64));
+        let (challenge, script) = super::teacher_ai_query(&line, 49318).unwrap();
+        assert_eq!(challenge, id);
+        assert!(script.contains("http://127.0.0.1:49318"));
+        assert!(script.contains("navigator.userActivation"));
+        for invalid in [line.replace(id, "';alert(1);//"), format!("{line} extra"),
+            line.replace('f', "'"), "TAFELRAUM_READY 49318".into()] {
+            assert!(super::teacher_ai_query(&invalid, 49318).is_none());
+        }
+    }
+
+    #[test]
     fn external_links_allow_only_http_and_https() {
         assert!(validate_external_web_url("https://example.org/material").is_ok());
         assert!(validate_external_web_url("http://example.org/material").is_ok());
@@ -546,6 +560,46 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+// Only fixed-format nonces and a digest cross the private child pipe. The
+// callback runs in the top-level teacher document, never in the requesting frame.
+#[cfg(any(not(debug_assertions), test))]
+fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String)> {
+    let mut fields = line.split_whitespace();
+    if fields.next()? != "TAFELRAUM_AI_CHECK" { return None; }
+    let challenge = fields.next()?;
+    let action = fields.next()?;
+    let digest = fields.next()?;
+    let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    if !is_id(challenge) || !is_id(action) || digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || fields.next().is_some() {
+        return None;
+    }
+    let script = format!(r#"(() => {{
+        if (window !== window.top || location.origin !== 'http://127.0.0.1:{port}' ||
+            !['/', '/index.html'].includes(location.pathname) || !document.hasFocus() ||
+            !navigator.userActivation?.isActive) return false;
+        return window.tafelraumConsumeTeacherAiAction?.('{action}', '{digest}') === true;
+    }})()"#);
+    Some((challenge, script))
+}
+
+#[cfg(not(debug_assertions))]
+fn answer_teacher_ai(handle: &AppHandle, port: u16, line: &str, input: &mut std::process::ChildStdin) {
+    let Some((challenge, script)) = teacher_ai_query(line, port) else { return };
+    let approved = handle.get_webview_window("main").is_some_and(|window| {
+        let Ok(url) = window.url() else { return false };
+        if url.origin().ascii_serialization() != format!("http://127.0.0.1:{port}")
+            || !matches!(url.path(), "/" | "/index.html") || !window.is_focused().unwrap_or(false) {
+            return false;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        window.eval_with_callback(script, move |value| { let _ = tx.send(value == "true"); }).is_ok()
+            && rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
+    });
+    let result = if approved { "yes" } else { "no" };
+    let _ = writeln!(input, "TAFELRAUM_AI_REPLY {challenge} {result}");
+}
+
 #[cfg(not(debug_assertions))]
 fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.clone();
@@ -571,6 +625,8 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     let mut command = Command::new(node_path);
     #[cfg(target_os = "windows")]
     { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+    let release = app.state::<DesktopRelease>();
+    let native_ai = cfg!(target_os = "macos") && matches!(release.channel, "public" | "colleagues");
     let mut child = command
         .arg(server_path)
         .arg("--web-root")
@@ -581,10 +637,13 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         .arg(local_port.to_string())
         .arg("--parent-pid")
         .arg(std::process::id().to_string())
-        .stdin(Stdio::null())
+        .arg("--native-ai-channel")
+        .arg(if native_ai { release.channel } else { "disabled" })
+        .stdin(if native_ai { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
         .spawn()?;
+    let ai_pipe = child.stdin.take();
     let stdout = child
         .stdout
         .take()
@@ -622,6 +681,15 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 }
             }
         });
+        if let Some(mut input) = ai_pipe {
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => answer_teacher_ai(&handle, local_port, &line, &mut input),
+                }
+            }
+        }
     });
     Ok(())
 }

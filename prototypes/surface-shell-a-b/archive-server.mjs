@@ -1520,7 +1520,11 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
   const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
   const direct=directSentenceGateway??createDirectSentenceGateway();
-  const assessSentence=(capability,data,signal)=>(capability.protocol==='tafelraum-v1'?direct:companion)(capability,data,signal);
+  const assessSentence=(capability,data,signal,context)=>{
+    if(capability.protocol==='tafelraum-v1')return direct(capability,data,signal,context);
+    if(capability.protocol==='video-lab-v1')return companion(capability,data,signal,context);
+    throw Object.assign(new Error('Unsupported sentence protocol.'),{status:403});
+  };
   let catalogWriteQueue = Promise.resolve();
   let materialWriteQueue = Promise.resolve();
   function queueMaterialWrite(write) {
@@ -1823,7 +1827,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
         if(!/^(?:127\.0\.0\.1|localhost)(?::[0-9]+)?$/.test(host)||request.headers.origin!==`http://${host}`||request.headers['sec-fetch-site']==='cross-site'){
           jsonResponse(response,403,{error:'Sentence check requires the local Tafelraum host.'});return;
         }
-        if(!request.headers['content-type']?.startsWith('application/json')){jsonResponse(response,415,{error:'JSON required.'});return;}
+        if(request.headers['content-type']?.split(';')[0]!=='application/json'){jsonResponse(response,415,{error:'JSON required.'});return;}
         const lessonId=decodeURIComponent(sentenceMatch[1]),materialId=decodeURIComponent(sentenceMatch[2]);
         const archive=await readArchive(archiveRoot),basis=lessonMaterialBasis(archiveRoot,archive.catalog,lessonId);
         if(!basis||!/^[a-z0-9][a-z0-9._-]*$/i.test(materialId)){jsonResponse(response,404,{error:'Activity unavailable.'});return;}
@@ -1831,10 +1835,13 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
         if(!interactive.sentenceCheck){jsonResponse(response,403,{error:'This activity does not support sentence checks.'});return;}
         const chunks=[];let bytes=0;
         for await(const chunk of request){bytes+=chunk.length;if(bytes>4096){jsonResponse(response,413,{error:'Sentence request is too large.'});return;}chunks.push(chunk);}
-        let data;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{jsonResponse(response,400,{error:'Invalid sentence check.'});return;}
+        const body=Buffer.concat(chunks).toString('utf8');
+        let data;try{data=JSON.parse(body);}catch{jsonResponse(response,400,{error:'Invalid sentence check.'});return;}
         const controller=new AbortController();const closed=()=>{if(!response.writableEnded)controller.abort();};response.once('close',closed);
-        try{jsonResponse(response,200,await assessSentence(interactive.sentenceCheck,data,controller.signal));}
-        catch(error){jsonResponse(response,[400,409,429,502,503].includes(error.status)?error.status:503,{error:'AI check is unavailable. Please ask your teacher to check the connection.'});}
+        if(response.destroyed)return;
+        const context={request,body,capability:interactive.sentenceCheck,signal:controller.signal};
+        try{jsonResponse(response,200,await assessSentence(interactive.sentenceCheck,data,controller.signal,context));}
+        catch(error){jsonResponse(response,[400,403,409,429,502,503].includes(error.status)?error.status:503,{error:'AI check is unavailable. Please ask your teacher to check the connection.'});}
         finally{response.off('close',closed);}
         return;
       }
