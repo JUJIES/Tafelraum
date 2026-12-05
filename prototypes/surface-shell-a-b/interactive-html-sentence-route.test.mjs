@@ -23,21 +23,24 @@ test('private challenges expire, abort, cannot cross sessions and never carry pl
   const input = new PassThrough(), output = new PassThrough();
   const pipe = createTeacherApprovalPipe(input, output, 50);
   const action = randomUUID(), hash = digest(data);
-  const first = pipe.confirm(action, hash);
+  assert.equal(pipe.confirm(action, hash, undefined, 'other'), false);
+  assert.equal(output.read(), null);
+  const first = pipe.confirm(action, hash, undefined, 'tafelraum-v1');
   const line = output.read().toString();
   assert.equal(line.includes(data.value), false);
   const challenge = line.split(' ')[1];
-  assert.equal(pipe.confirm(action, hash), false);
+  assert.equal(pipe.confirm(action, hash, undefined, 'tafelraum-v1'), false);
   input.write('TAFELRAUM_AI_REPLY ' + randomUUID() + ' yes\n');
   assert.equal(await first, false);
-  const next = pipe.confirm(randomUUID(), hash);
+  const next = pipe.confirm(randomUUID(), hash, undefined, 'tafelraum-v1');
   input.write('TAFELRAUM_AI_REPLY ' + challenge + ' yes\n');
   pipe.close();
   assert.equal(await next, false);
+  assert.equal(pipe.confirm(randomUUID(), hash, undefined, 'tafelraum-v1'), false);
   const secondInput = new PassThrough();
   const other = createTeacherApprovalPipe(secondInput, new PassThrough());
   const controller = new AbortController();
-  const pending = other.confirm(action, hash, controller.signal);
+  const pending = other.confirm(action, hash, controller.signal, 'tafelraum-v1');
   secondInput.write('TAFELRAUM_AI_REPLY ' + challenge + ' yes\n');
   controller.abort();
   assert.equal(await pending, false);
@@ -69,29 +72,26 @@ async function fixture(t) {
   output.on('data', bytes => {
     const line = bytes.toString().trim();
     messages.push(line);
-    const [,challenge,action,hash] = line.split(' ');
+    const [,challenge,action,hash,protocol] = line.split(' ');
     const accepted = grants.get(action) === hash;
     grants.delete(action);
-    input.write('TAFELRAUM_AI_REPLY ' + challenge + (accepted ? ' yes\n' : ' no\n'));
+    const direct = accepted && protocol === 'tafelraum-v1';
+    if (direct) credentials.push('read');
+    const reply = direct ? 'key sk-only_for_this_synthetic_check' : accepted ? 'yes' : 'no';
+    input.write('TAFELRAUM_AI_REPLY ' + challenge + ' ' + reply + '\n');
   });
   function grant(url, payload = data, protocol = 'tafelraum-v1', method = 'POST') {
     const action = randomUUID();
     grants.set(action, digest([method,url,protocol,protocol ? payload.projectId : '',payload === null ? '' : JSON.stringify(payload)]));
     return action;
   }
-  const aiKeyStore = {
-    read:async()=>{credentials.push('read');return 'synthetic';},
-    status:async()=>{credentials.push('status');return {supported:true,configured:true};},
-    save:async()=>{credentials.push('save');return {supported:true,configured:true};},
-    remove:async()=>{credentials.push('remove');return {supported:true,configured:false};},
-  };
   const sentenceRequest = async (url, options) => {
     calls.push({url, options});
     if (url === config.origin + '/api/assessment') return Response.json({correct:true,feedback:'Legacy'});
     const result = {grammar:true,meaning:true,wordForm:true,taskUse:true,feedback:'Direct'};
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]});
   };
-  const server = await createDesktopServer({archiveRoot,webRoot,aiKeyStore,sentenceRequest,nativeSession:{nativeRelease,approval}});
+  const server = await createDesktopServer({archiveRoot,webRoot,sentenceRequest,nativeSession:{nativeRelease,approval}});
   t.after(async()=>{approval.close();await new Promise(resolve=>server.close(resolve));});
   const lesson = JSON.parse(await readFile(path.join(archiveRoot,'archive.json'),'utf8')).catalog.lessons[0];
   for (const [id,protocol] of [['first','tafelraum-v1'],['copy','tafelraum-v1'],['old','video-lab-v1'],['plain',null]]) {
@@ -134,6 +134,8 @@ test('archive validates package, session and exact input before any paid request
   assert.deepEqual(credentials,['read']);
   assert.equal(calls.length,1);
   assert.equal(calls[0].url,'https://api.openai.com/v1/responses');
+  assert.equal(calls[0].options.headers.Authorization,'Bearer sk-only_for_this_synthetic_check');
+  assert.ok(messages.every(line=>!line.includes('sk-')));
 });
 
 test('explicit legacy companion requires the same teacher action and never falls back', async t => {
@@ -158,24 +160,14 @@ test('explicit legacy companion requires the same teacher action and never falls
   assert.deepEqual(credentials,[]);
 });
 
-test('settings require a fresh teacher action bound to method and exact body', async t => {
+test('even a verified native session exposes no HTTP settings operations',async t=>{
   const {send,grant,credentials,calls,messages} = await fixture(t);
-  const key = {key:'sk-synthetic_not_a_real_credential'};
-  const approve = (method,payload=null) => grant(settings,payload,'',method);
   for (const method of ['GET','PUT','DELETE']) {
-    assert.equal((await send(settings,randomUUID(),method==='PUT'?key:null,method)).status,403);
+    const body=method==='PUT'?{key:'synthetic'}:null;
+    const res=await send(settings,grant(settings,body,'',method),body,method);
+    assert.equal(res.status,404);
   }
-  assert.equal((await send(settings,approve('GET'),null,'DELETE')).status,403);
-  assert.equal((await send(settings,approve('PUT',key),{key:key.key+'2'},'PUT')).status,403);
-  assert.deepEqual(credentials,[]);
-  for (const method of ['GET','PUT','DELETE']) {
-    const body = method==='PUT'?key:null;
-    const res = await send(settings,approve(method,body),body,method);
-    assert.deepEqual(await res.json(),{supported:true,configured:method!=='DELETE'});
-  }
-  assert.deepEqual(credentials,['status','save','remove']);
-  assert.equal(messages.some(line=>line.includes(key.key)),false);
-  assert.equal(calls.length,0);
+  assert.deepEqual([credentials.length,calls.length,messages.length],[0,0,0]);
 });
 
 test('legacy rejects invalid protocol, oversized or unsafe feedback and provider errors', async t => {

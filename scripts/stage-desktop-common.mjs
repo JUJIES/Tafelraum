@@ -32,7 +32,6 @@ const files = [
   'interactive-material.mjs', 'interactive-html-sentence-check.mjs',
   'sentence-check-contract.mjs', 'ai-settings-extension.mjs',
   'sentence-assessment-core.mjs', 'sentence-assessment-direct.mjs', 'sentence-check-tasks.mjs',
-  'personal-ai-key.mjs', 'personal-ai-settings.mjs',
   'mobile-capture-receiver.mjs', 'document-image-server.mjs', 'office-import/runtime.json',
   'document-image/worker.py', 'document-image/mbd.py',
   'document-image/perspective.py', 'document-image/LICENSE.DocRes',

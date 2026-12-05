@@ -76,6 +76,12 @@ test('colleagues rejects mixed identity, updater, bundle and QA settings', () =>
     c => c.plugins['tafelraum-qa'] = {platform:'macos',port:49321},
     c => delete c.app.security.capabilities,
     c => c.app.security.capabilities.push('default'),
+    c => c.app.security.capabilities.pop(),
+    c => c.app.security.capabilities[1].windows.push('room-canvas'),
+    c => c.app.security.capabilities[1].remote.urls.push('http://127.0.0.1:49318/*'),
+    c => c.app.security.capabilities[1].local = true,
+    c => c.app.security.capabilities[1].permissions.push('core:default'),
+    c => c.app.security.capabilities[1].platforms.push('windows'),
     c => c.app.security.capabilities[0].remote.urls.push('http://127.0.0.1:49318/*'),
   ]) {
     const bad = structuredClone(colleagues);
@@ -145,4 +151,18 @@ test('real Public, colleagues and QA capabilities preserve their window and perm
   const windowsUpdateQa = await readConfig('tauri.windows-update-qa.conf.json');
   macQa.app.security.capabilities = windowsUpdateQa.app.security.capabilities;
   await assert.rejects(readDesktopRelease(root, macQa), /permissions/);
+});
+
+test('the Mac Keychain command only belongs to the main window on its own channel',async()=>{
+  for(const [cap,port] of [[await readConfig('capabilities/teacher-ai.json'),49318],[colleagues.app.security.capabilities[1],49317]]){
+    assert.deepEqual(cap.windows,['main']);
+    assert.deepEqual(cap.permissions,['allow-manage-ai-connection']);
+    assert.deepEqual(cap.remote.urls,[`http://127.0.0.1:${port}/*`]);
+    assert.deepEqual(cap.platforms,['macOS']);
+    assert.equal(cap.local,false);
+  }
+  for(const name of ['capabilities/default.json','tauri.windows.conf.json','tauri.macos-qa.conf.json',
+    'tauri.windows-qa.conf.json','tauri.windows-installer-qa.conf.json','tauri.windows-update-qa.conf.json']){
+    assert.doesNotMatch(JSON.stringify(await readConfig(name)),/allow-manage-ai-connection/);
+  }
 });

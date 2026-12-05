@@ -32,6 +32,14 @@
             "allow-confirm-desktop-persistence",
             "allow-set-ui-language"
           ]
+        },
+        {
+          "identifier": "teacher-ai-colleagues",
+          "windows": ["main"],
+          "local": false,
+          "platforms": ["macOS"],
+          "remote": {"urls": ["http://127.0.0.1:49317/*"]},
+          "permissions": ["allow-manage-ai-connection"]
         }
       ]
     }

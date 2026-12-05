@@ -1,9 +1,10 @@
+import {validSentenceRequest} from '../sentence-check-contract.mjs';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 declare global {
   interface Window {
-    tafelraumConsumeTeacherAiAction?: (id:string, digest:string) => boolean;
+    tafelraumConsumeTeacherAiAction?: (id:string, digest:string, protocol:string) => boolean;
   }
 }
 
@@ -26,10 +27,10 @@ export function hasNativeAi() {
 
 export type Capability = {protocol:'video-lab-v1'|'tafelraum-v1'; projectId:string};
 type TeacherRequest = {
-  method:'POST'|'GET'|'PUT'|'DELETE';
+  method:'POST';
   url:string;
-  body?:string;
-  capability?:Capability;
+  body:string;
+  capability:Capability;
   signal:AbortSignal;
   current?:()=>boolean;
 };
@@ -37,11 +38,14 @@ type TeacherRequest = {
 // A UUID identifies an action, it cannot approve it. Only the native process
 // can return the answer to the server over its private per-session pipe.
 export async function teacherRequest(event:Event, request:TeacherRequest) {
-  const {method, url, body='', capability, signal, current=()=>true} = request;
+  const {method, url, body, capability, signal, current=()=>true} = request;
+  if (method!=='POST'||!/^\/api\/archive\/lessons\/[^/?#]+\/materials\/interactive\/[^/?#]+\/sentence-check$/.test(url)
+    || !['tafelraum-v1','video-lab-v1'].includes(capability?.protocol)
+    || !validSentenceRequest(JSON.parse(body),capability.projectId)) throw Error('Unavailable');
   const active = () => !signal.aborted && current() && document.hasFocus() && navigator.userActivation?.isActive;
   if (!event.isTrusted || aiWindow() !== 'main' || !active() || !await hasNativeAi()) throw Error('Unavailable');
   const id = crypto.randomUUID();
-  const scope = JSON.stringify([method, url, capability?.protocol ?? '', capability?.projectId ?? '', body]);
+  const scope = JSON.stringify([method, url, capability.protocol, capability.projectId, body]);
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope));
   const hash = Array.from(new Uint8Array(bytes), value=>value.toString(16).padStart(2,'0')).join('');
   if (!active() || window.tafelraumConsumeTeacherAiAction) throw Error('Unavailable');
@@ -51,16 +55,16 @@ export async function teacherRequest(event:Event, request:TeacherRequest) {
     clearTimeout(timer);
     signal.removeEventListener('abort', clear);
   }
-  function consume(action:string, digest:string) {
+  function consume(action:string, digest:string, protocol:string) {
     if (action !== id || window.tafelraumConsumeTeacherAiAction !== consume) return false;
     clear();
-    return digest === hash && performance.now() < expires && active();
+    return protocol === capability.protocol && digest === hash && performance.now() < expires && active();
   }
   window.tafelraumConsumeTeacherAiAction = consume;
   const timer = window.setTimeout(clear, 3000);
   signal.addEventListener('abort', clear, {once:true});
   try {
     return await fetch(url, {method, headers:{'X-Tafelraum-Teacher-Action':id,'Content-Type':'application/json'},
-      body:body || undefined, signal, redirect:'error', mode:'same-origin', cache:'no-store'});
+      body, signal, redirect:'error', mode:'same-origin', cache:'no-store'});
   } finally { clear(); }
 }

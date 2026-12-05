@@ -28,7 +28,7 @@ export function createDirectSentenceGateway({keyStore, request = fetch, consumeA
         fail(403, 'Teacher approval required.');
       }
       signal?.throwIfAborted();
-      const apiKey = await keyStore.read();
+      const apiKey = await keyStore.read(context);
       signal?.throwIfAborted();
       return await assessSentence({target, value, apiKey, request, signal});
     } finally {

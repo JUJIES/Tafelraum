@@ -140,13 +140,13 @@ async function serveStatic(webRoot, request, response) {
   else createReadStream(filePath).pipe(response);
 }
 
-export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, aiKeyStore, sentenceRequest = fetch, captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
+export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, sentenceRequest = fetch, captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
   const resolvedWebRoot = path.resolve(webRoot);
   const agentKit = createAgentKitMiddleware({kitRoot:path.join(resolvedWebRoot,"..","agent-kit")});
   await access(path.join(resolvedWebRoot, "index.html"));
   await initializeEmptyArchive(archiveRoot);
-  const {settings:aiSettings,gateway,companion} = createDesktopAiServices({
-    nativeSession, aiKeyStore, sentenceRequest, configPath:path.join(path.dirname(archiveRoot),'sentence-check.json'),
+  const {gateway,companion} = createDesktopAiServices({
+    nativeSession, sentenceRequest, configPath:path.join(path.dirname(archiveRoot),'sentence-check.json'),
   });
   const archive = createArchiveMiddleware(path.resolve(archiveRoot),{directSentenceGateway:gateway,sentenceGateway:companion});
   const canvasAgent = createCanvasAgentBroker();
@@ -158,7 +158,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   const documentImage = createDocumentImageProcessor({ configPath: documentImageConfigPath, spawnWorker: documentImageSpawnWorker });
   const materialToken = (lesson, material) => createHmac("sha256", materialSecret).update(`${lesson}/${material}`).digest("hex");
   const server = createServer((request, response) => {
-    if(aiSettings && new URL(request.url??"/","http://local").pathname==="/api/settings/sentence-check"){void aiSettings(request,response);return;}
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     const pathname = requestUrl.pathname;
     if(pathname==="/api/agent-kit"){void agentKit(request,response,()=>json(response,404,{error:"Agentenpaket nicht verfügbar."}));return;}

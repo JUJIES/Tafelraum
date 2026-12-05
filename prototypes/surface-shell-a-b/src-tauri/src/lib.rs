@@ -34,6 +34,7 @@ mod room_display;
 mod desktop_print;
 
 mod system_open;
+mod teacher_ai;
 mod desktop_release;
 use desktop_release::DesktopRelease;
 
@@ -494,8 +495,11 @@ mod tests {
     #[test]
     fn teacher_approval_only_evaluates_bounded_ids_and_hashes() {
         let id = "5d147e02-9179-4150-963d-1152c53c5e35";
-        let line = format!("TAFELRAUM_AI_CHECK {id} {id} {}", "f".repeat(64));
-        let (challenge, script) = super::teacher_ai_query(&line, 49318).unwrap();
+        let line = format!("TAFELRAUM_AI_CHECK {id} {id} {} tafelraum-v1", "f".repeat(64));
+        let (challenge, script, direct) = super::teacher_ai_query(&line, 49318).unwrap();
+        assert!(direct);
+        assert!(!super::teacher_ai_query(&line.replace("tafelraum-v1","video-lab-v1"),49318).unwrap().2);
+        assert!(super::teacher_ai_query(&line.replace("tafelraum-v1","other"),49318).is_none());
         assert_eq!(challenge, id);
         assert!(script.contains("http://127.0.0.1:49318"));
         assert!(script.contains("navigator.userActivation"));
@@ -560,15 +564,17 @@ fn install_menu(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-// Only fixed-format nonces and a digest cross the private child pipe. The
-// callback runs in the top-level teacher document, never in the requesting frame.
+// The child sends only nonces, a digest and a fixed protocol. The callback
+// runs in the top-level teacher document. Only the child pipe receives a reply.
 #[cfg(any(not(debug_assertions), test))]
-fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String)> {
+fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
     let mut fields = line.split_whitespace();
     if fields.next()? != "TAFELRAUM_AI_CHECK" { return None; }
     let challenge = fields.next()?;
     let action = fields.next()?;
     let digest = fields.next()?;
+    let protocol = fields.next()?;
+    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1") { return None; }
     let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     if !is_id(challenge) || !is_id(action) || digest.len() != 64
         || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || fields.next().is_some() {
@@ -578,26 +584,9 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String)> {
         if (window !== window.top || location.origin !== 'http://127.0.0.1:{port}' ||
             !['/', '/index.html'].includes(location.pathname) || !document.hasFocus() ||
             !navigator.userActivation?.isActive) return false;
-        return window.tafelraumConsumeTeacherAiAction?.('{action}', '{digest}') === true;
+        return window.tafelraumConsumeTeacherAiAction?.('{action}', '{digest}', '{protocol}') === true;
     }})()"#);
-    Some((challenge, script))
-}
-
-#[cfg(not(debug_assertions))]
-fn answer_teacher_ai(handle: &AppHandle, port: u16, line: &str, input: &mut std::process::ChildStdin) {
-    let Some((challenge, script)) = teacher_ai_query(line, port) else { return };
-    let approved = handle.get_webview_window("main").is_some_and(|window| {
-        let Ok(url) = window.url() else { return false };
-        if url.origin().ascii_serialization() != format!("http://127.0.0.1:{port}")
-            || !matches!(url.path(), "/" | "/index.html") || !window.is_focused().unwrap_or(false) {
-            return false;
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        window.eval_with_callback(script, move |value| { let _ = tx.send(value == "true"); }).is_ok()
-            && rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
-    });
-    let result = if approved { "yes" } else { "no" };
-    let _ = writeln!(input, "TAFELRAUM_AI_REPLY {challenge} {result}");
+    Some((challenge, script, protocol == "tafelraum-v1"))
 }
 
 #[cfg(not(debug_assertions))]
@@ -627,6 +616,13 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
     let release = app.state::<DesktopRelease>();
     let native_ai = cfg!(target_os = "macos") && matches!(release.channel, "public" | "colleagues");
+    if native_ai {
+        // No inherited Node preload, debugging or TLS interception hooks.
+        for name in ["NODE_OPTIONS","NODE_PATH","NODE_DEBUG","NODE_DEBUG_NATIVE","NODE_EXTRA_CA_CERTS","NODE_TLS_REJECT_UNAUTHORIZED",
+            "NODE_USE_ENV_PROXY","SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","DYLD_INSERT_LIBRARIES"] {
+            command.env_remove(name);
+        }
+    }
     let mut child = command
         .arg(server_path)
         .arg("--web-root")
@@ -643,6 +639,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
         .spawn()?;
+    let ai_pid = child.id();
     let ai_pipe = child.stdin.take();
     let stdout = child
         .stdout
@@ -686,7 +683,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 line.clear();
                 match reader.read_line(&mut line) {
                     Ok(0) | Err(_) => break,
-                    Ok(_) => answer_teacher_ai(&handle, local_port, &line, &mut input),
+                    Ok(_) => teacher_ai::answer(&handle, ai_pid, &line, &mut input),
                 }
             }
         }
@@ -728,6 +725,7 @@ pub fn run() {
         .manage(UiLanguage::default())
         .manage(PersistenceExit::new(cfg!(debug_assertions)))
         .invoke_handler(tauri::generate_handler![
+            teacher_ai::manage_ai_connection,
             desktop_update_overview,
             request_desktop_update_check,
             desktop_print::print_desktop_webview,

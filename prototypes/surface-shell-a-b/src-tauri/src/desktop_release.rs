@@ -19,16 +19,31 @@ impl DesktopRelease {
         let requires_override = release.channel.starts_with("qa")
             || (profile == "public" && (release.channel == "colleagues" || cfg!(windows)));
         if !requires_override && (capabilities.is_null() || capabilities == &serde_json::json!([])) {
+            let ai: Value = serde_json::from_str(include_str!("../capabilities/teacher-ai.json")).unwrap();
+            Self::validate_ai_capability(&ai, 49318)?;
             return Ok(release);
         }
         let origin = format!("http://127.0.0.1:{}/*", release.port);
-        if capabilities.as_array().map(Vec::len) != Some(1)
+        let ai_override = release.channel == "colleagues";
+        if capabilities.as_array().map(Vec::len) != Some(if ai_override { 2 } else { 1 })
             || capabilities[0]["remote"]["urls"] != serde_json::json!([origin])
         {
             return Err("Desktop capability does not match its channel origin".into());
         }
         Self::validate_capability(&capabilities[0])?;
+        if ai_override { Self::validate_ai_capability(&capabilities[1], release.port)?; }
         Ok(release)
+    }
+
+    fn validate_ai_capability(cap: &Value, port: u16) -> Result<(), String> {
+        if cap["windows"] != serde_json::json!(["main"]) || cap["local"] != false
+            || cap["remote"]["urls"] != serde_json::json!([format!("http://127.0.0.1:{port}/*")])
+            || cap["platforms"] != serde_json::json!(["macOS"])
+            || cap["permissions"] != serde_json::json!(["allow-manage-ai-connection"])
+            || cap.get("webviews").is_some_and(|v| v != &serde_json::json!([])) {
+            return Err("Invalid teacher Keychain capability".into());
+        }
+        Ok(())
     }
 
     fn validate_capability(capability: &Value) -> Result<(), String> {
@@ -183,6 +198,9 @@ mod tests {
             ("/plugins/updater/pubkey", lanes["public"]["publicKey"].clone()),
             ("/plugins/updater/endpoints", serde_json::json!([lanes["public"]["endpoint"]])),
             ("/app/security/capabilities", serde_json::json!([])),
+            ("/app/security/capabilities/1/windows", serde_json::json!(["room-canvas"])),
+            ("/app/security/capabilities/1/remote/urls", serde_json::json!(["http://127.0.0.1:49318/*"])),
+            ("/app/security/capabilities/1/permissions", serde_json::json!(["core:default"])),
             ("/app/security/capabilities/0/remote/urls", serde_json::json!(["http://127.0.0.1:49318/*"])),
             ("/app/security/capabilities/0/remote/urls", serde_json::json!(["http://127.0.0.1:49321/*"])),
         ] {

@@ -5,7 +5,17 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+import teacherAi from '../prototypes/surface-shell-a-b/src-tauri/capabilities/teacher-ai.json' with {type:'json'};
 import defaultCapability from '../prototypes/surface-shell-a-b/src-tauri/capabilities/default.json' with {type:'json'};
+
+function checkTeacherAi(capability, port) {
+  assert.deepEqual(capability, {
+    identifier:port===49317?'teacher-ai-colleagues':'teacher-ai',
+    windows:['main'],local:false,platforms:['macOS'],
+    remote:{urls:[`http://127.0.0.1:${port}/*`]},
+    permissions:['allow-manage-ai-connection'],
+  }, 'Invalid teacher Keychain capability or origin');
+}
 
 function assertExactEntries(actual, expected, message) {
   assert.ok(Array.isArray(actual) && actual.length === expected.length &&
@@ -19,10 +29,15 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
   // Tauri uses all capability files when the configured list is empty.
   const requiresOverride = release.channel.startsWith('qa') ||
     (profile === 'public' && (release.channel === 'colleagues' || platform === 'win32'));
-  if (!requiresOverride && Array.isArray(capabilities) && capabilities.length === 0) return release;
+  if (!requiresOverride && Array.isArray(capabilities) && capabilities.length === 0) {
+    checkTeacherAi(teacherAi, catalog.public.port);
+    return release;
+  }
 
-  assert.ok(Array.isArray(capabilities) && capabilities.length === 1,
-    'Expected one isolated desktop capability');
+  const colleagues = release.channel === 'colleagues';
+  assert.ok(Array.isArray(capabilities) && capabilities.length === (colleagues ? 2 : 1),
+    'Expected isolated desktop capabilities for the selected origin');
+  if (colleagues) checkTeacherAi(capabilities[1], release.port);
   const [capability] = capabilities;
   assert.deepEqual(capability?.remote?.urls, [`http://127.0.0.1:${release.port}/*`],
     'Desktop capability belongs to another origin');
