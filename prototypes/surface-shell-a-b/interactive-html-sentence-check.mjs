@@ -49,22 +49,41 @@ export function createVideoLabSentenceGateway({configPath,request=fetch,consumeA
 
 // Injected only for explicitly declared packages. Sandboxed code never fetches.
 export function installSentenceCheckBridge(){
-  const pending=new Map();
+  // WindowProxy survives navigation. Keep both directions of each check on
+  // a fresh port owned by this document, never a window-wide result listener.
+  const pending=new Set();
+  window.addEventListener('pagehide',()=>{for(const cancel of pending)cancel();});
   window.tafelraumSentenceCheck={check(data,{signal}={}){
     return new Promise((resolve,reject)=>{
-      const id=crypto.randomUUID();
-      const finish=(error,result)=>{const item=pending.get(id);if(!item)return;pending.delete(id);clearTimeout(item.timer);signal?.removeEventListener('abort',cancel);error?reject(error):resolve(result);};
-      const cancel=()=>{parent.postMessage({type:'tafelraum:sentence-cancel',id},'*');finish(new Error('Sentence check cancelled.'));};
       if(signal?.aborted){reject(new Error('Sentence check cancelled.'));return;}
-      pending.set(id,{finish,timer:setTimeout(()=>{parent.postMessage({type:'tafelraum:sentence-cancel',id},'*');finish(new Error('AI check is unavailable. Please try again.'));},50000)});
+      const {port1,port2}=new MessageChannel();
+      function finish(error,result){
+        if(!pending.delete(cancel))return;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort',cancel);
+        port1.close();
+        error?reject(error):resolve(result);
+      }
+      function cancel(){
+        port1.postMessage({type:'cancel'});
+        finish(new Error('Sentence check cancelled.'));
+      }
+      const timer=setTimeout(cancel,50000);
+      pending.add(cancel);
       signal?.addEventListener('abort',cancel,{once:true});
-      parent.postMessage({type:'tafelraum:sentence-check',id,request:data},'*');
+      port1.onmessage=event=>{
+        if(event.data?.type==='probe'){
+          // The opaque frame knows its scoped desktop redirect. Only return
+          // it over our own port to the local parent, never to an arbitrary host.
+          port1.postMessage({type:'ready',probe:event.data.probe,href:location.href.split('#')[0]});
+        }else if(event.data?.type==='result'){
+          finish(event.data.error?new Error('AI check is unavailable. Please ask your teacher to check the connection.'):null,event.data.result);
+        }
+      };
+      try{
+        parent.postMessage({type:'tafelraum:sentence-check',request:data},location.origin,[port2]);
+      }catch(error){port2.close();finish(error);}
     });
   }};
-  window.addEventListener('message',event=>{
-    if(event.source!==parent||event.data?.type!=='tafelraum:sentence-result')return;
-    const item=pending.get(event.data.id);if(!item)return;
-    item.finish(event.data.error?new Error('AI check is unavailable. Please ask your teacher to check the connection.'):null,event.data.result);
-  });
 }
 export function sentenceCheckBridgeScript(){return `<script>(${installSentenceCheckBridge.toString()})()</script>`;}
