@@ -58,5 +58,5 @@ export function AppMirrorSurface({channel:token,onReady}:{channel:string;onReady
   },1500);
   return()=>{disposed=true;clearInterval(timer);channel.postMessage({kind:'release',viewer});channel.close();reset();};
  },[token]);
- return <div className="app-mirror-surface" aria-label={t("Lerndeck – Room-Ausgabe")}><div ref={root}/>{status&&<div className="app-mirror-status" role="status">{t(status)}</div>}</div>;
+ return <div className="app-mirror-surface" aria-label={t("Eingebettete App in der Raumansicht")}><div ref={root}/>{status&&<div className="app-mirror-status" role="status">{t(status)}</div>}</div>;
 }
