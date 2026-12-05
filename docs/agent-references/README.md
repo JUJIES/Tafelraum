@@ -1,19 +1,17 @@
 # Layoutreferenzen für Arbeitsblätter
 
-16 vollständige HTML-Pakete aus elf ausgewählten Unterrichtsfällen. Diese
+18 vollständige HTML-Pakete aus zwölf ausgewählten Unterrichtsfällen. Diese
 Referenzen gehören zur gemeinsamen lokalen Tafelraum-Pipeline und werden im
 Agentenpaket mitgeliefert. Die zwei technischen Beispiele unter
 `docs/agent-examples/` erklären ergänzend die minimale Integration.
 
-![Übersicht über die 19 bisherigen Referenzseiten](overview.png)
+![Historische Auswahl von 19 Referenzseiten ohne die späteren Ergänzungen](overview.png)
 
 Die Sammlung gibt dem Modell Beispiele zur Orientierung. Welche Idee sich übertragen lässt, entscheidet der konkrete Unterrichtsauftrag. Beim Kreuzworträtsel kann etwa die Pfeilnavigation passen, während Thema, Rätselaufbau und Seitengestaltung neu entstehen.
 
 Bei neuen oder wesentlich neu gestalteten Arbeitsblättern zuerst die
-[Layoutorientierung](LAYOUT.md) lesen. Zwei bis drei passende unterschiedliche
-Referenzen auswählen, deren Manifesteinstieg, CSS und Bilder lesen und die
-tatsächliche Darstellung ansehen. Bei kleinen Revisionen genügt der bestehende
-Materialstand. Nicht alle Referenzen laden. Eigene Entwürfe außerhalb dieses
+[Layoutorientierung](LAYOUT.md) lesen. Die Auswahl richtet sich nach der
+Lernhandlung. Es gibt keine Mindestzahl. Nicht alle Referenzen laden. Eigene Entwürfe außerhalb dieses
 Ordners erstellen, mit neuer Paket-ID und nur benötigten lokalen Assets.
 
 | Referenz | Orientierung und Grenze |
@@ -28,6 +26,8 @@ Ordners erstellen, mit neuer Paket-ID und nur benötigten lokalen Assets.
 | [Madeira: Reading to Speaking](unusual-transport-madeira-reading-to-speaking/pages.html) | Text/Bild, Auswahl von Informationen und vier Planungsfelder für einen Vortrag. |
 | [Translation Bridge 1](transport-language-bridge-1/pages.html) und [2](transport-language-bridge-2/pages.html) | Satzbreite, klare Sozialformen, Entwurfs-/Endfassungsflächen. |
 | [Kreuzworträtsel zur Synapse](bio-synapse-kreuzwortraetsel-zellmembran/index.html) | Für Kreuzworträtsel und räumliche Eingaberaster. Ein Feld je Kreuzung, Pfeiltasten in vier Richtungen, eigenes Lösungswort und gemeinsame A4-Seite. [Tastatursteuerung und Prüfschritte](LAYOUT.md#tastatursteuerung-für-ein-kreuzworträtsel). |
+| [Physik · Einheiten umrechnen](physik-einheiten/index.html) | Vom einzelnen Umrechnen über die Wahl des Rechenzeichens zum Vergleich in derselben Einheit. |
+| [Physik · Vorhang und Tauchroboter](physik-fahrzeit/index.html) | Zwei illustrierte Sachaufgaben mit kariertem Rechenfeld. Die Strecke aus der Skizze erschließen, dann Einheiten angleichen. [Hinweise zu Rechenwegen](LAYOUT.md#rechnen-mit-größen). |
 | [Filmbeobachtung](on-her-own-nordkap-vorbereitung/pages.html) | Wenige offene Beobachtungsfragen und großzügige Notizflächen; Film separat. |
 
 Jeder Paketordner enthält `manifest.json`; der dort angegebene Einstieg gilt für Bildschirm und Druck mit `shared-pages`. Die Pakete dienen als Gestaltungsreferenzen,

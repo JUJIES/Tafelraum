@@ -24,7 +24,7 @@ Adapter; Markdown lesen und normale lokale CLIs ausführen genügt technisch.
 vier Skills, zugehörige Referenzen, bestehende Organisations-/Canvas-CLIs,
 HTML-Prüfer/Installer samt ihren Laufzeitimports, Backuphelfer, gemeinsame
 Produkt-/Materialverträge und zwei neutrale eigene technische Beispiele sowie den ausgewählten
-Korpus aus 13 aktuellen Arbeitsblattreferenzen.
+Korpus aus [Arbeitsblattreferenzen](../agent-references/README.md) und [HTML-Erklärungen](../agent-video/README.md).
 Root-README und AGENTS werden aus `docs/agent-kit/` übernommen; dadurch enthält
 das Benutzerpaket keine privaten Entwicklerregeln. Es enthält keine Archive,
 Namenslisten, Notizen, Schlüssel, globalen Plugins oder privaten Unterrichtsverläufe.
@@ -34,8 +34,12 @@ Die kanonischen Quelldokumente bleiben dabei unverändert.
 `agent-kit.json` hält Format `tafelraum-agent-kit-v1`, Appversion, Inhaltsrevision
 und Datei-SHA256. Die Helfer bleiben bytegleich mit den Quellhelfern. Keine zweite
 Validierungs-/Archivlogik und keine zusätzliche npm-Abhängigkeit im Paket.
-Erzeugen ersetzt ausschließlich einen bereits markierten generierten Paketordner;
-unbekannte Ordner und Symlinkziele bleiben erhalten.
+Beim Ersetzen prüft der Build den bisherigen Bestand gegen sein eigenes Manifest.
+Verlinkte oder unvollständige Marker, fremde Dateien und lokale Inhaltsänderungen
+stoppen den Austausch. Intakte frühere v1-Kits bleiben aktualisierbar.
+Bei Video-Kits dürfen nur ganze spätere Ergänzungen in ihrer damaligen Reihenfolge
+fehlen (Archivpfadhelfer, Animationstechniken, Sprach-CLI samt Medienanleitung).
+Die App verlangt weiterhin die vollständige aktuelle Auswahl.
 
 ## App-Laufzeiten
 
@@ -111,7 +115,7 @@ Dateigrößen und SHA256 des Pakets vor Ausgabe des Startauftrags.
 
 ## Arbeitsblattreferenzen (30.10.2026)
 
-Der gemeinsame Agenteneinstieg enthält jetzt 13 vollständige HTML-/CSS-Referenzen
+Der gemeinsame Agenteneinstieg enthielt am 30.10.2026 zunächst 13 vollständige HTML-/CSS-Referenzen
 mit lokalen Assets und zentraler Layoutorientierung. Herkunft und gesonderte
 Bild-/Iconlizenzen stehen im [Referenznachweis](../agent-references/PROVENANCE.md).
 Eigene Inhalte folgen der Projektlizenz; CC-BY-SA-/ISC-Fremdanteile behalten
@@ -133,6 +137,39 @@ Auftrag über den gemeinsamen DE-/EN-Katalog an. Sprache verändert weder Pfade,
 Zugriff noch Auftrag. Die ausführlichen Markdown-Anleitungen bleiben deutsch.
 [Sprachvertrag64](64_UI_LANGUAGE.md).
 
-## Verbindlicher Arbeitsblattstand
+## Gemeinsamer Materialstand · 05.12.2026
 
-Beide Editionen übernehmen denselben geprüften Fingerabdruck aus `docs/agent-kit/worksheet.sha256`. Er umfasst die Referenzen, Materialskills, A4-Vorlage und den Druckprüfer. Bei einer beabsichtigten Änderung die geänderten Dateien in beiden Quellen prüfen und den neuen Fingerabdruck gemeinsam übernehmen. Desktop-Pakete gegen die Buildquelle mit `node scripts/prepare-agent-kit.mjs --verify PFAD_ZUM_AGENT_KIT` prüfen. Die lokale Installation und der öffentliche Download sind getrennte Auslieferungswege.
+Die optionalen [Animationstechniken](../agent-video/animationstechniken/README.md) ergänzen die didaktischen Fallkarten um fünf einzeln nutzbare SVG-Szenen mit Reviewhinweisen. Sie verwenden denselben Generator und Player. Der Kit-Test erzeugt und validiert alle fünf Pakete außerhalb des Checkouts.
+
+Vier Skills bleiben die Einstiege. Unterrichtsmaterial bestimmt die Lernhandlung, Interactive HTML den technischen Weg. Die [Erklärung](../agent-video/README.md) verwendet den bestehenden Pakettyp und `room-v1`. Das eigenständige Paket enthält die bearbeitbare Szenendatei und optional die fertige Sprachspur. Rohaufnahmen und Regie bleiben im Arbeitsprojekt. Keine zusätzliche Speicherung im Canvas, keine automatische Remote-Freigabe, keine MP4-Erstellung. Der optionale [Medienweg](../agent-examples/MEDIEN.md) übernimmt explizit ausgewählte Bilder und erzeugt außerhalb des Players auf Auftrag WAVs für Hörtexte oder Szenen. Standard ist die lokale Vorschau. Nur die separate Sprach-CLI verwendet mit `--send` einen externen Anbieter und dessen Prozessvariable. Der KI-Anschluss der App bleibt getrennt.
+
+- `docs/agent-kit/material.sha256` ersetzt den bisherigen reinen Arbeitsblatt-Pin. Der Build vergleicht die freigegebenen Quellen für Referenzen, Materialskills, gemeinsame Prüfer samt Laufzeitimporten, Installer und Erklärwerkzeuge. `worksheetRevision` bleibt als Teilinformation im Manifest. `materialRevision` gilt profilübergreifend, die komplette `revision` enthält auch Profildifferenzen.
+- Vor einer gemeinsamen Freigabe beide Quellen einzeln prüfen, dann `node scripts/prepare-agent-kit.mjs --compare PFAD_ZUR_ANDEREN_QUELLE` in beiden Richtungen. Ein einzelner Build kennt keine später freigegebene andere Arbeitskopie. Änderungen zuerst sichten, gemeinsame Prüfsumme erst nach dem Abgleich übernehmen. Keinen Pin im Build automatisch aktualisieren.
+- Nach dem Quellvergleich beide Kits bauen und jeweils mit der eigenen Quelle über `--verify` prüfen. Danach `node scripts/prepare-agent-kit.mjs --compare-built KIT_A KIT_B` ausführen. Der Befehl prüft beide Verzeichnisinhalte gegen ihre Manifeste und vergleicht die gemeinsamen Materialpfade und SHA-256-Werte nach der Markdown-Aufbereitung. Profilspezifische Dateien dürfen abweichen. Kein Code aus den Kits wird ausgeführt.
+- `agent-kit-contract.mjs` prüft dieselbe geschlossene Auswahl beim Erstellen und Öffnen. Grenzen sind 256 Dateien und 2 MiB pro Datei im Agentenpaket. Die separat erstellten Unterrichtsmaterialien behalten ihre eigenen Grenzen. Vite hält den Sollwert des Manifests im Speicher, der Desktop getrennt unter `server/agent-kit.sha256`. Bei Abweichung ist der Agenteneinstieg gesperrt. Die App bleibt nutzbar. Die Prüfung ersetzt keine Signatur.
+- `node scripts/prepare-agent-kit.mjs --verify PFAD_ZUM_AGENT_KIT` vergleicht mit der konkreten Buildquelle. Für Desktop-Ressourcen zusätzlich `--verify-desktop PFAD_ZU_DEN_RESSOURCEN` verwenden. Diese Prüfung umfasst Servermodule und den externen Sollwert. Tests mit `node --test scripts/agent-kit.test.mjs scripts/create-explanation.test.mjs scripts/lesson-audio.test.mjs scripts/lesson-speech.test.mjs`, dazu im App-Ordner `npm run test:browser:explanation`. Die Browserprobe verwendet ein temporäres Archiv und synthetische Töne. Native Ton-, Druck- und Windows-Abnahme getrennt dokumentieren.
+
+## Materialerstellung · Prüfbefund 05.12.2026
+
+Gemeinsamer Materialstand `868995c6b84d` in Vollfassung und öffentlicher Entwicklung. Der vollständige Kit-Hash unterscheidet sich je Profil. Die optionale Medienanleitung wird erst bei Bedarf gelesen. Bildgenerierung bleibt eine Fähigkeit des verbundenen Werkzeugs. Keine App-eigene Schlüsselablage für TTS.
+
+| Bereich | Nachweis im Entwicklungsstand |
+| --- | --- |
+| Paket und Import | 37 gezielte Tests je Profil. Unter anderem ungenutzte Skripte, Kommentare, inaktive Templates, `nomodule`, verteilte Modul-APIs, verlinkte Archivordner und unvollständige Ziele. Statische Prüfung ersetzt keinen Browserlauf. |
+| Arbeitsblätter | `node scripts/worksheet-print-browser-test.mjs` nach Kit-Build mit Chromium und Poppler. 19 Vorlagen, 26 Seiten. Die Gegenproben mit Leerseite, Zusatzseite und Randverletzung wurden abgewiesen. |
+| HTML und Unterricht | `npm run test:html-state-browser` und Agenteneinstieg in Chromium und WebKit mit separaten Archiven. Zustandswechsel, gleichnamige Felder auf zwei Seiten, gespeicherter Stand und Lehrer-/Room-Bedienung. |
+| Bilder und Video | Bild-Zwischenablage einschließlich fehlgeschlagenem Schreiben und Wiederholung. `npm run test:browser:explanation` mit archiviertem PNG, synthetischem Ton, Sprung ans Ende, Neustart und Wiederherstellung. Sieben stumme Beispiele zusätzlich bei 360 × 540, 800 × 600 und 1920 × 1080 mit Zeitsprüngen geprüft. |
+| Optionaler Sprachweg | Lokale Vorschau und simulierte Anbieterantworten, fehlende Schlüssel, HTTP 429, ungültige Audiodaten, Abbruch und Schutz vorhandener WAVs. Für reale Nutzung Kosten, Datenfreigabe, Stimme und Aussprache gesondert prüfen. |
+
+Gesamtprüfung der App-Room-Quellen mit Node 24.22.1. Persönlich 565 Tests bestanden, öffentlich 673 bestanden und drei Windows-spezifische übersprungen. Der öffentliche Stift-Leistungstest überschritt unter paralleler Last zunächst sein Zeitlimit, einzeln und im vollständigen Wiederholungslauf bestand er unverändert. Öffentliche Desktop-Ressourcen lokal bereitgestellt und verifiziert. Keine native Installation, Druckdialogabnahme, Klassenraum-Dauerlast, Claude-Abnahme, externe Bild- oder Sprachgenerierung oder Veröffentlichung.
+
+## Modulreview 05.12.2026
+
+Nach zehn Einzelprüfungen gilt der gemeinsame Materialstand `e794d203d75a`. Beide App-Room-Builds bestanden einschließlich Quell- und Ausgabevergleich, die öffentlichen Desktop-Ressourcen zusätzlich die lokale Stagingprüfung. Persönlich 579 Tests bestanden, öffentlich 687 bestanden und drei Windows-Tests übersprungen.
+
+- Kit-Austausch schützt unbekannte und geänderte Inhalte. Die Aufnahmeprüfung nutzt ein gemeinsames Inventar. Lesende Routen und Installer prüfen Archivverzeichnisse gemeinsam. Die erneute Zielprüfung vor dem Commit ist keine transaktionale Sperre.
+- Die Druckprobe erfasst Original und Top-Level-Aufbereitung aller 19 Vorlagen mit je insgesamt 26 Seiten, Umbrüche, Orientierung und Aufräumen nach Abbruch. Der Systemdialog bleibt simuliert.
+- Getrennte Feldidentitäten, gleichzeitige neue Objektfelder und Eingabesicherheit unter Abdeckungen sind in Chromium und WebKit geprüft. Die gemeinsame Fokuslogik für Teilmasken gilt für lokale Pakete mit Bridge. Die Prüfung ersetzt keine Touchhardware. Frühere überschriebene Werte lassen sich nicht wiederherstellen.
+- Die sieben animierten Beispiele haben gemeinsame Browserproben für Zeitpunkte und Ressourcen. Im Entwicklungscheckout prüft `node scripts/check-explanation-browser.mjs ORDNER chromium` ein einzelnes erzeugtes Paket. Der Room-Test prüft zusätzlich Wiedergabewechsel und Tonfehler. Bilder bleiben bytegleich, die Sprachprüfung nutzt simulierte Antworten. Keine Live-Abnahme externer Anbieter, nativer Installation oder Veröffentlichung.
+
+[Browserprüfungen](../../scripts/BROWSER_TESTS.md) und [Medienweg](../agent-examples/MEDIEN.md).

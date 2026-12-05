@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDesktopServer, initializeEmptyArchive } from '../prototypes/surface-shell-a-b/desktop-server.mjs';
+import {ownLessonMaterialBasis} from '../prototypes/surface-shell-a-b/archive-material-paths.mjs';
 import distribution from '../prototypes/surface-shell-a-b/distribution.json' with {type:'json'};
 
 const app = fileURLToPath(new URL('../prototypes/surface-shell-a-b/', import.meta.url));
@@ -20,7 +21,9 @@ try {
   await initializeEmptyArchive(archive);
   const catalogPath = path.join(archive, 'archive.json');
   const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-  catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id: 'lesson-target', title: 'Clipboard Testziel' });
+  const target = { ...catalog.catalog.lessons[0], id: 'lesson-target', title: 'Clipboard Testziel' };
+  target.materialBasis = ownLessonMaterialBasis(target);
+  catalog.catalog.lessons.push(target);
   catalog.catalog.lessonOrderBySeriesId['series-start'].push('lesson-target');
   await writeFile(catalogPath, JSON.stringify(catalog));
   server = await createDesktopServer({ archiveRoot: archive, webRoot: path.join(app, 'dist') });

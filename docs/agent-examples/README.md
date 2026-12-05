@@ -5,6 +5,8 @@ These two original examples demonstrate the package contract. Copy a package int
 - [Starter worksheet](starter-worksheet/manifest.json) uses ordinary input fields and a shared A4 screen and print page. The form bridge handles its state.
 - [Starter interactive activity](starter-interactive/manifest.json) implements `getState`, `applyState` and `tafelraum:statechange` for teacher and Room Canvas. It is digital only.
 
+Regular A4 worksheets use 10 mm top and bottom margins and 13 mm side margins. For [images and speech](MEDIEN.md), follow the relevant section only.
+
 Run these checks from the checkout or agent kit root:
 
 ```sh

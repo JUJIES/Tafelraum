@@ -1,3 +1,4 @@
+import {ownLessonMaterialBasis} from '../prototypes/surface-shell-a-b/archive-material-paths.mjs';
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
 import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
@@ -29,7 +30,9 @@ try {
   a.title = "Import A";
   for (const suffix of ["B", "C"]) {
     const id = "lesson-" + suffix;
-    catalog.lessons.push({...a, id, title: "Import " + suffix});
+    const lesson = {...a, id, title: "Import " + suffix};
+    lesson.materialBasis = ownLessonMaterialBasis(lesson);
+    catalog.lessons.push(lesson);
     catalog.lessonOrderBySeriesId[a.seriesId].push(id);
   }
   await writeFile(catalogFile, JSON.stringify(document));

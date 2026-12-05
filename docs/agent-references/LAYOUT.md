@@ -1,12 +1,10 @@
 # Bewährte Gestaltung als Orientierung
 
-Bei neuen oder wesentlich neu gestalteten Arbeitsblättern zwei bis drei
-unterschiedliche passende Beispiele aus [dem Index](README.md) heranziehen:
-etwa für Text/Bild, Auftragshierarchie und Arbeitsmodus. HTML/CSS und lokale
-Bilder zusammen lesen, die gewählten vollständigen Seiten im Browser ansehen.
-Fehlenden Bild-/Browserzugang offen benennen; bloß gelesenen Code nicht als
-visuell geprüft ausgeben. Bei kleinen Revisionen den Änderungsauftrag umsetzen,
-Unbetroffenes erhalten und keine neue Referenzrunde erzwingen.
+Für neue oder wesentlich geänderte Blätter kurz den [Index](README.md) prüfen.
+Bei Bedarf ein passendes Beispiel heranziehen, weitere nur für offene
+Gestaltungsfragen. Einstieg, CSS und relevante Assets prüfen und die gewählte
+Seite im Browser ansehen. Auch ganz eigene Entwürfe ohne Referenz sind möglich. Bei kleinen Revisionen reicht das bestehende Blatt.
+Den eigenen Entwurf immer visuell prüfen. Fehlenden Browserzugang benennen.
 
 Beim Vergleich fragen: Welche Entscheidung hilft den Lernenden bei der konkreten Aufgabe? Das kann etwa die Gliederung eines Auftrags, die Größe einer Antwortfläche oder die Bedienung eines Eingabefelds sein. Bewährtes CSS darf wiederverwendet
 werden. Fachliche Handlung und gewünschter Umfang bestimmen die neue Anordnung;
@@ -58,3 +56,9 @@ Der `keydown`-Handler am Ende der HTML-Datei berechnet für einen einfachen Pfei
 Beim Ableiten eines neuen Rätsels Gitter, Hinweise, Beschriftungen und Lösungswort gemeinsam anpassen. Stabile Feld-IDs erlauben der vorhandenen Tafelraum-Zustandsbrücke, Buchstaben beim erneuten Öffnen und zwischen Lehrer- und Room-Canvas zuzuordnen. Das Beispiel verwendet dafür in `window.tafelraumLive` die bisherigen Formularschlüssel. Der aktive Fokus bleibt jeweils im bedienten Fenster.
 
 **Kurzer Funktionstest:** Bei Wort 1 mit ↓ und ↑ wechseln. An der Kreuzung mit Wort 7 nach rechts und wieder nach links gehen. An einer Lücke den Pfeil noch einmal drücken. Im Lösungswort von Feld 6 über das vorgegebene G zu Feld 8 und zurück wechseln. In Lehrer- und Room-Canvas jeweils einen Buchstaben eingeben und seine Übernahme im anderen Fenster prüfen.
+
+## Rechnen mit Größen
+
+- [Einheiten](physik-einheiten/index.html) zeigt, wie Hilfen schrittweise entfallen. Erst steht die Zieleinheit am Feld. Bei der Geschwindigkeit wählen die Lernenden selbst zwischen Malnehmen und Teilen durch 3,6. Beim Vergleich von Pony und Hund sind beide gemeinsamen Einheiten zulässig. Prüfe, ob auch die Antwort mit Einheit ins Feld passt.
+- [Vorhang und Tauchroboter](physik-fahrzeit/index.html) trennt Verstehen und Rechnen. Welche Strecke legt **eine** Vorhanghälfte zurück? Wo beginnt der Tauchgang? Die Skizzen zeigen die Situation, ohne die Teilstrecke zu beschriften. Erst die zweite Aufgabe kombiniert die Wegdifferenz mit einer Umrechnung.
+- Für die ersten Rechnungen reichen kurze Felder für Gegeben, Gesucht und Formel. Platz brauchen vor allem die Umrechnung, der Bruch mit Einheiten und das Einsetzen auf dem 5-mm-Raster. Die Frage bestimmt die Zieleinheit bei „Gesucht“ und im Antwortsatz. Bei freier Formelwahl können Überschrift und Feldbeschriftungen neutral bleiben. Wer den Aufbau selbst zeigen soll, bekommt ein freies Raster.

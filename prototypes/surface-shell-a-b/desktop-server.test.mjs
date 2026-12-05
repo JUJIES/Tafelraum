@@ -12,6 +12,10 @@ test("creates a fresh archive only when no archive exists", async () => {
     assert.equal(await initializeEmptyArchive(root, new Date("2026-09-21T10:00:00.000Z")), true);
     const first = await readFile(path.join(root, "archive.json"), "utf8");
     const parsed = JSON.parse(first);
+    assert.deepEqual(parsed.catalog.lessons[0].materialBasis, {
+      scope: "lesson", archiveSeriesId: "series-start",
+      archivePath: "faecher/subject-start/reihen/series-start/stunden/lesson-start/material",
+    });
     assert.equal(parsed.format, "tafelraum-unterrichtsarchiv");
     assert.deepEqual(parsed.classes, [{ id: "class-start", label: "Meine Klasse" }]);
     assert.equal(parsed.catalog.lessons[0].title, "Erster Unterricht");

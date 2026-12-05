@@ -29,7 +29,11 @@ try{
  await teacher.evaluate(()=>window.tafelraumPlayback.execute({type:'pause'}));
  await teacher.evaluate(()=>window.tafelraumPlayback.execute({type:'seek',value:2}));
  await teacher.waitForFunction(()=>window.tafelraumLive.getState().frame===60);
- const popup=context.waitForEvent('page');await host.evaluate(()=>window.clipFixture.room.start());const room=await popup;room.on('pageerror',e=>errors.push(e.message));
+ const popup=context.waitForEvent('page');await host.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });const room=await popup;room.on('pageerror',e=>errors.push(e.message));
  teacher=await getFrame(host,'.interactive-html-canvas-frame iframe:not([src*="playback=local"])');await teacher.waitForFunction(()=>window.tafelraumPlaybackMirror&&window.tafelraumPlayback);
  let front=await getFrame(room,'[data-room-material-id] iframe');await front.waitForFunction(()=>window.tafelraumPlayback&&window.tafelraumLive);
  await teacher.waitForFunction(()=>window.tafelraumPlaybackMirror.getStatus());

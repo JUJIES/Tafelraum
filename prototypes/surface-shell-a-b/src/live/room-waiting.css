@@ -1,0 +1,2 @@
+.room-waiting-screen { position:absolute; inset:0; display:grid; place-items:center; container-type:inline-size; background:#182126; color:#f3f5f6; }
+.room-waiting-screen span { font:500 4cqw/1.3 system-ui,sans-serif; text-align:center; }

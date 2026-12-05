@@ -33,7 +33,17 @@ import { readRoomHtmlFocusMessage, type RoomHtmlFocusMessage } from './room-html
 import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playback.ts';
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
-export type RoomTarget = { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
+export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
+export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
+type CloseAction = 'close'|'closeAndMirror'|'abort';
+type DisplayAction = 'reserve'|'isOpen'|'start'|'choose'|'show'|'confirm'|'abort'|'close'|'closeAndMirror';
+type DisplayChoice = {paired:boolean; error:string|null};
+function displayTransition(channel:string, action:'choose'):Promise<DisplayChoice>;
+function displayTransition(channel:string, action:Exclude<DisplayAction,'choose'>,selection?:[string,string]|null):Promise<boolean>;
+function displayTransition(channel:string, action:DisplayAction,selection?:[string,string]|null) {
+  return invoke<boolean|DisplayChoice>('room_display_transition',{channel,action,selection});
+}
+
 export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; error:string|null; screen:{width:number;height:number}|null };
 type RoomMessage = {type:'ready'; channel:string;width:number;height:number}|{type:'closed';channel:string}
   | {type:'media-status';channel:string;generation:number;revision:number;id:string;sequence:number;status:unknown}
@@ -41,15 +51,25 @@ type RoomMessage = {type:'ready'; channel:string;width:number;height:number}|{ty
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
   | {type:'media-error';channel:string;generation:number;id:string;message:string}
   | {type:'shown'; channel:string; generation:number; revision:number} | RoomInkCommand | RoomHistoryCommand | RoomObjectCommand | RoomMaterialStateCommand | RoomTimerCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
-type RoomFrame = {type:'frame'; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 
+const waitingTarget:RoomTarget={kind:'waiting'};
 const canvasTarget:RoomTarget = {kind:'canvas'};
 const roomStartupTimeoutMs = 8_000;
 
 /** One local presenter and one receiver. All edits enter the canonical host scene. */
 export class RoomCanvasHost {
   readonly previewPointer=createHostPointerChannel();
-  state:RoomState = {active:false,ready:false,startup:null,target:canvasTarget,mediaId:null,mediaFullscreenId:null,error:null,screen:null};
+  canMirror = false;
+  displaySelection:[string,string]|null=null;
+  private displayChoiceError:string|null=null;
+  private reservation:Promise<boolean>|null=null;
+  private nativeClosedChannel='';
+  private failedClose:CloseAction|null=null;
+  get retryCloseLabel(){return this.failedClose==='closeAndMirror'?'Beenden und Monitor spiegeln':null;}
+  private mirrorRetryChannel: string|null = null;
+  get canRetryMirroring() { return this.mirrorRetryChannel !== null; }
+  state:RoomState = {active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,error:null,screen:null};
   private listeners = new Set<() => void>();
   private previewListeners=new Set<() => void>();
   private preview:PublicPreview|null=null;
@@ -153,6 +173,7 @@ export class RoomCanvasHost {
   getPreviewSnapshot=()=>this.preview;
   private update(patch:Partial<RoomState>) {
     const wasActive=this.state.active;
+    if(patch.error===null)patch={...patch,error:this.failedClose ? this.state.error : this.displayChoiceError};
     this.state={...this.state,...patch};
     if(wasActive!==this.state.active)setAppMirrorRoomActive(this.state.active);
     if(patch.ready===false&&this.state.active)this.channel?.postMessage({
@@ -198,11 +219,11 @@ export class RoomCanvasHost {
       this.pendingActions=[];clearTimeout(this.actionFlushTimer);this.actionFlushTimer=undefined;
       this.roomHistory.clear();this.roomHistoryState='';
       this.roomTimerGeometry=[];this.roomObjects=[];
-      this.update({target:canvasTarget,mediaId:null,mediaFullscreenId:null,ready:false,error:null});this.setPreview(null);
+      this.update({target:waitingTarget,mediaId:null,mediaFullscreenId:null,ready:false,error:null});this.setPreview(null);
       if(this.state.active&&this.receiverReady) {
         const revision=++this.revision;
         this.neutralRevision=revision;
-        this.channel?.postMessage({type:'frame',channel:this.channelId,scene:{
+        this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene:{
           generation:this.generation,revision,elements:[],assetIds:[],materials:[],
           viewport:{x:0,y:0,width:1,height:1},background:canvasBackgrounds.light[defaultThemeVariants.light],
           presentation:{mode:'free',clip:null,revision,reset:revision},
@@ -211,15 +232,50 @@ export class RoomCanvasHost {
     }
     clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
     this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.lastInspectionAt=null;
-    if (api) this.unsubscribes=[api.onChange(()=>this.changed()),api.onScrollChange(()=>this.camera())];
+    if (api) {
+      this.unsubscribes=[api.onChange(()=>this.changed()),api.onScrollChange(()=>this.camera())];
+      // The neutral frame clears the preceding lesson immediately. Confirm
+      // waiting as the new lesson's output once its canvas is attached.
+      if(this.state.target.kind==='waiting'&&this.neutralRevision===this.revision&&!this.pendingPreview)this.schedule(0);
+    }
     this.changed();
   }
 
-  start(){return this.startAttempt(false);}
-  private startAttempt(restart:boolean){return this.starting??=(this.beginStart(restart).finally(()=>{this.starting=null;}));}
+  start():Promise<void>{
+    if(this.stopping)return this.stopping.then(()=>this.failedClose?undefined:this.start());
+    if(this.failedClose)return Promise.resolve();
+    return this.startAttempt(nativeMacRoom() && this.state.active);
+  }
+  chooseDisplay(){
+    if(!this.state.ready || this.stopping || this.failedClose)return Promise.resolve();
+    return this.trackStart(()=>this.changeDisplay(this.channelId));
+  }
+  private async changeDisplay(channel:string){
+    this.canMirror=false;
+    this.displayChoiceError=null;
+    this.update({error:null});
+    let paired=false, failure:string|null=null;
+    try{
+      const result=await displayTransition(channel,'choose');
+      paired=result.paired===true;
+      failure=result.error;
+    }catch(error){failure=String(error);}
+    if(this.channelId!==channel || this.stopping || this.failedClose)return;
+    this.canMirror=paired;
+    this.displayChoiceError=failure;
+    this.update({error:failure});
+  }
+  private startAttempt(restart:boolean){return this.trackStart(()=>this.beginStart(restart));}
+  private trackStart(run:()=>Promise<void>){
+    if(this.starting)return this.starting;
+    const pending=run().finally(()=>{if(this.starting===pending)this.starting=null;});
+    this.starting=pending;
+    return pending;
+  }
   private async beginStart(restart:boolean) {
     if(this.stopping)await this.stopping;
-    const initialTarget=restart&&this.state.active?this.state.target:canvasTarget;
+    const restartTarget=restart?this.state.target:null;
+    const restartLessonId=this.lessonId;
     if (this.state.active) {
       if(!restart){await this.showWindow();return;}
       // Reuse the window, but never the unconfirmed receiver or its channel.
@@ -234,6 +290,13 @@ export class RoomCanvasHost {
     // Prepare host-only audio in this deliberate teacher gesture, before Room commands arrive.
     this.timerRuntime?.prepareSound();
     const channelId=crypto.randomUUID();this.channelId=channelId;this.receiverReady=false;
+    let placed = !nativeMacRoom();
+    let pendingShown:MessageEvent|null = null;
+    let nativeConfirmed = !nativeMacRoom();
+    let confirming = false;
+    let closedDuringStart = false;
+    this.canMirror = false;
+    this.mirrorRetryChannel = null;
     const channel=new BroadcastChannel(`tafelraum-room-${channelId}`);this.channel=channel;
     this.htmlPlayback=new RoomHtmlPlaybackHost(channel,channelId,()=>this.state.active&&this.state.ready?this.preview?.scene??null:null);
     channel.onmessage=(event:MessageEvent<RoomMessage>)=>{
@@ -257,7 +320,19 @@ export class RoomCanvasHost {
         if(this.receiverReady&&this.state.ready)for(const [id,previous] of this.mediaPlayback){this.mediaPlayback.set(id,{...previous,playing:false,updatedAt:Date.now()});pauseRoomVideoStatus(id);}
         this.receiverReady=true;this.sentAssets.clear();this.update({screen:{width:message.width,height:message.height}});this.sendRoomHistoryState(true);this.schedule(0);}
       if (message.type==='size') this.update({screen:{width:message.width,height:message.height}});
-      if (message.type==='shown' && message.generation===this.generation && message.revision===this.revision && message.revision!==this.neutralRevision && !this.missingTarget){
+      if (message.type==='shown' && message.generation===this.generation && message.revision===this.revision && message.revision!==this.neutralRevision && this.pendingPreview?.revision===message.revision && !this.missingTarget){
+        if (!nativeConfirmed) {
+          pendingShown = new MessageEvent('message',{data:message});
+          if (placed && !confirming) {
+            confirming=true;
+            void displayTransition(channelId,'confirm').then(confirmed=>{
+              if(this.channel!==channel || !confirmed)return;
+              nativeConfirmed=true;
+              if(pendingShown)channel.dispatchEvent(pendingShown);
+            }).catch(()=>{ /* The startup deadline handles failed native confirmation. */ });
+          }
+          return;
+        }
         const wasReady=this.state.ready;
         const preview=this.pendingPreview?.revision===message.revision?this.pendingPreview.value:null;
         if(preview&&this.inkWire&&preview.scene.elements.some(element=>element.id===this.inkWire?.id))this.inkWire=null;
@@ -278,7 +353,7 @@ export class RoomCanvasHost {
         this.mediaPlayback.set(message.id,{playing:message.status.playing,position:message.status.position,volume:message.status.volume,commandSequence:message.sequence,updatedAt:Date.now()});
         reportRoomVideoStatus(message.id,message.status);
       }
-      if (message.type==='closed') this.stop(false);
+      if (message.type==='closed' && !nativeMacRoom()) this.stop(false);
       if(message.type==='media-fullscreen-exit'&&message.generation===this.generation
         &&message.id===this.state.mediaFullscreenId)this.setMediaFullscreen(message.id,false);
       if (message.type==='media-error' && message.generation===this.generation
@@ -344,19 +419,45 @@ export class RoomCanvasHost {
     this.stopVideoCommands=subscribeRoomVideoCommands((id,action)=>this.commandVideo(id,action));
     this.mediaLeaseTimer=setInterval(()=>{if(this.state.active&&this.state.mediaId&&!this.missingTarget&&!this.state.error
       &&this.api?.getSceneElements().some(element=>element.id===this.state.mediaId&&isRoomMediaElement(element)))this.channel?.postMessage({type:'media-lease',channel:this.channelId,generation:this.generation,id:this.state.mediaId});},500);
-    this.sharedViewport=getPublicViewport(this.api);
-    this.update({active:true,ready:false,startup:'waiting',target:canvasTarget,error:null});
-    if(initialTarget.kind!=='canvas')this.setTarget(initialTarget);
+    const initialTarget=restartTarget&&restartLessonId===this.lessonId&&this.state.target.kind==='waiting'
+      ?restartTarget:this.state.target;
+    this.sharedViewport=null;
+    this.update({active:true,ready:false,startup:'waiting',target:waitingTarget,error:null});
+    if(initialTarget.kind!=='waiting')this.setTarget(initialTarget);
     this.stopScroll=subscribeInteractiveHtmlScroll((localId,offset)=>{
       if(this.state.target.kind!=='clip')this.sendScroll(localId,offset);
     });
     this.stopFocus=subscribeInteractiveHtmlFocus(()=>this.sendTeacherFocus());
     try {
       if (isTauri()) {
-        const unlisten=await listen('room-canvas-closed',()=>this.stop(false));
+        const mac = nativeMacRoom();
+        const unlisten=await listen<string>(mac?'room-display-closed':'room-canvas-closed',event=>{
+          if(this.channel!==channel || (mac && event.payload!==channelId))return;
+          this.nativeClosedChannel=channelId;
+          if(!placed && !this.stopping && !this.failedClose){closedDuringStart=true;return;}
+          const finish=()=>{
+            if(this.channel!==channel)return;
+            if(this.failedClose==='closeAndMirror')void this.endAndMirror();
+            else void this.stop(false);
+          };
+          if(this.stopping)void this.stopping.then(finish);
+          else finish();
+        });
         if(this.channel!==channel){unlisten();return;}
         this.unlisten=unlisten;
-        await invoke('open_room_canvas',{channel:channelId});
+        if(mac){
+          if(this.stopping)return;
+          this.reservation=displayTransition(channelId,'reserve');
+          await this.reservation;
+          if(this.channel!==channel || this.stopping)return;
+          const paired=await displayTransition(channelId,'start',this.displaySelection);
+          if(this.stopping)return;
+          if(this.channel!==channel)return;
+          if(closedDuringStart){await this.stop(false);return;}
+          this.canMirror=paired;
+          placed=true;
+          if(pendingShown)channel.dispatchEvent(pendingShown);
+        }else await invoke('open_room_canvas',{channel:channelId});
       } else {
         this.browserWindow=window.open(`/room.html?channel=${channelId}`,'tafelraum-room-canvas');
         if (!this.browserWindow) throw new Error('Das Raumfenster wurde blockiert.');
@@ -365,30 +466,92 @@ export class RoomCanvasHost {
       if(this.channel!==channel)return;
       if(this.state.startup==='waiting')this.startupTimer=setTimeout(()=>{
         this.startupTimer=undefined;
-        if(this.channel!==channel||this.state.startup!=='waiting')return;
+        if(this.channel!==channel||this.state.startup!=='waiting'||this.stopping||this.failedClose)return;
         console.warn('Room Canvas startup timed out', this.receiverReady?'first frame not confirmed':'receiver not connected');
         this.update({startup:'failed'});
+        if(nativeMacRoom())void this.stopWithAction(true,'abort').then(()=>{
+          if(!this.state.active && !this.state.error)this.update({error:'Room Canvas konnte nicht starten.'});
+        });
       },roomStartupTimeoutMs);
       this.schedule(0);
     } catch(error) {
-      if(this.channel!==channel)return;
-      await this.stop(false);
-      this.update({error:error instanceof Error?error.message:'Fenster konnte nicht geöffnet werden.'});
+      if(this.channel!==channel || this.stopping)return;
+      if(nativeMacRoom() && await displayTransition(channelId,'isOpen').catch(()=>true)){
+        if(this.channel!==channel || this.stopping)return;
+        // A failed native start may itself be waiting for window destruction.
+        await this.stopWithAction(true,'abort');
+        if(this.state.active)return;
+      }else{
+        if(this.channel!==channel || this.stopping)return;
+        await this.stop(false);
+      }
+      this.update({error:typeof error==='string'?error:error instanceof Error?error.message:'Fenster konnte nicht geöffnet werden.'});
     }
   }
 
   async showWindow() {
     if (!this.state.active) return;
-    if (isTauri()) await invoke('open_room_canvas',{channel:this.channelId});
+    if (nativeMacRoom()) await displayTransition(this.channelId,'show');
+    else if (isTauri()) await invoke('open_room_canvas',{channel:this.channelId});
     else this.browserWindow?.focus();
   }
 
-  stop(closeWindow=true) {
-    return this.stopping??=(this.finishStop(closeWindow).finally(()=>{this.stopping=null;}));
+  stopDisconnected(channel:string){
+    if(channel!==this.channelId || !this.state.active || this.starting || this.stopping || this.failedClose)return;
+    this.canMirror=false;
+    this.displaySelection=null;
+    return this.stop();
   }
-  private async finishStop(closeWindow:boolean){
-    if (!this.state.active && !this.channel) return;
+
+  private mirrorSelection?:[string,string];
+  endAndMirror(selection?:[string,string]){
+    if(selection)this.mirrorSelection=selection;
+    if(!this.canMirror || (!this.state.ready && this.failedClose!=='closeAndMirror'))return Promise.resolve();
+    return this.stopWithAction(true,'closeAndMirror');
+  }
+
+  async retryMirroring(){
+    const id=this.mirrorRetryChannel;
+    if(!id || this.state.active)return;
+    try{
+      await displayTransition(id,'closeAndMirror',this.mirrorSelection);
+      if(this.mirrorRetryChannel===id){this.mirrorRetryChannel=null;this.update({error:null});}
+    }catch(error){if(this.mirrorRetryChannel===id)this.update({error:String(error)});}
+  }
+
+  stop(closeWindow=true){ return this.stopWithAction(closeWindow,'close'); }
+
+  private stopWithAction(closeWindow:boolean,action:CloseAction) {
+    return this.stopping??=(this.finishStop(closeWindow,action).finally(()=>{this.stopping=null;}));
+  }
+  private async finishStop(closeWindow:boolean,action:CloseAction){
+    if (!this.state.active && !this.channel) {this.epoch++;this.starting=null;return;}
     if(this.htmlPlayback?.hasOutputs)await this.htmlPlayback.pauseAndFlush();
+    let closeError:string|null=null;
+    this.failedClose=null;
+    if(closeWindow && nativeMacRoom()){
+      // Keep the receiver, subscriptions and last confirmed target alive until
+      // macOS acknowledges that this particular window was destroyed.
+      try {
+        await this.reservation;
+        await displayTransition(this.channelId,action,action==='closeAndMirror'?this.mirrorSelection:undefined);
+      } catch(error) {
+        closeError=String(error);
+        const open=this.nativeClosedChannel!==this.channelId &&
+          await displayTransition(this.channelId,'isOpen').catch(()=>true);
+        if(open && this.nativeClosedChannel!==this.channelId){
+          this.failedClose=action;
+          this.update({error:closeError});
+          return;
+        }
+        if(action==='closeAndMirror')this.mirrorRetryChannel=this.channelId;
+      }
+    }else if(closeWindow){
+      if(isTauri())await invoke('close_room_canvas').catch(()=>undefined);
+      else this.browserWindow?.close();
+    }
+    if(closeWindow)this.starting=null;
+    this.reservation=null;
     this.htmlPlayback?.dispose();this.htmlPlayback=null;
     clearTimeout(this.startupTimer);this.startupTimer=undefined;
     this.epoch++;clearTimeout(this.timer);this.timer=undefined;clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
@@ -404,16 +567,13 @@ export class RoomCanvasHost {
     this.clipHtmlScroll.clear();
     this.stopFocus?.();this.stopFocus=null;
     this.previewPointer.set(null);
-    if (closeWindow) {
-      if (isTauri()) void invoke('close_room_canvas').catch(()=>undefined);
-      else this.browserWindow?.close();
-    }
+    this.canMirror=false;this.displayChoiceError=null;
     this.browserWindow=null;this.channelId='';this.sharedViewport=null;this.sentAssets.clear();this.missingTarget=false;this.neutralRevision=0;this.pendingPreview=null;
     this.mediaPlayback.clear();clearRoomVideoStatus();
     this.mediaAttempt=0;
     this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged(), () => ({mode:'locked',participantIds:[]}), 'room');
     this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.generation++;this.revision=0;
-    this.update({active:false,ready:false,startup:null,target:canvasTarget,mediaId:null,mediaFullscreenId:null,screen:null});this.setPreview(null);
+    this.update({active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,screen:null,error:closeError});this.setPreview(null);
     setHtmlPlaybackRoomActive(false);
   }
 
@@ -469,7 +629,7 @@ export class RoomCanvasHost {
             throw new Error('Die Raumansicht hat sich geändert.');
           const target=this.state.target;
           const targetId=target.kind==='clip'?target.clip.id:target.kind==='material'?target.id:null;
-          if(this.missingTarget||command.target.mode!==(target.kind==='canvas'?'free':'clip')||command.target.id!==targetId
+          if(target.kind==='waiting'||this.missingTarget||command.target.mode!==(target.kind==='canvas'?'free':'clip')||command.target.id!==targetId
             ||command.revision!==this.roomObjectsRevision)
             throw new Error('Der gezeigte Ausschnitt hat sich geändert.');
           const visible=new Map(this.roomObjects.map(object=>[object.id,object]));
@@ -512,7 +672,7 @@ export class RoomCanvasHost {
         if(!this.state.active||!api||command.generation!==this.generation)throw new Error('Die Raumansicht hat sich geändert.');
         const target=this.state.target;
         const targetId=target.kind==='clip'?target.clip.id:target.kind==='material'?target.id:null;
-        if(this.missingTarget||command.target.mode!==(target.kind==='canvas'?'free':'clip')||command.target.id!==targetId)
+        if(target.kind==='waiting'||this.missingTarget||command.target.mode!==(target.kind==='canvas'?'free':'clip')||command.target.id!==targetId)
           throw new Error('Der gezeigte Ausschnitt hat sich geändert.');
         const source=withoutTemporaryEraserState(api.getSceneElementsIncludingDeleted());
         if(!source.some(element=>element.id===command.id)){
@@ -577,14 +737,14 @@ export class RoomCanvasHost {
 
   private scheduleInk(delay?:number){
     if(!this.inkPreviewId||this.inkTimer!==undefined||!this.state.active||!this.receiverReady||!this.state.ready
-      ||this.state.target.kind==='material')return;
+      ||this.state.target.kind==='material'||this.state.target.kind==='waiting')return;
     const wait=delay??Math.max(0,34-(performance.now()-this.lastInkAt));
     this.inkTimer=setTimeout(()=>{this.inkTimer=undefined;this.flushInk();},wait);
   }
 
   private flushInk(){
     if(!this.api||!this.inkPreviewId||!this.state.active||!this.receiverReady||!this.state.ready
-      ||this.state.target.kind==='material')return;
+      ||this.state.target.kind==='material'||this.state.target.kind==='waiting')return;
     const source=this.api.getSceneElements().find(element=>element.id===this.inkPreviewId&&!element.isDeleted);
     if(!source||!('points' in source))return;
     let element:PublicElement;
@@ -676,6 +836,7 @@ export class RoomCanvasHost {
       value:{...this.pendingPreview.value,roomMedia:{...this.pendingPreview.value.roomMedia,...playback}}};
   }
   removed(id:string) {
+    if(!this.state.active && this.state.target.kind==='clip' && this.state.target.clip.id===id){this.waitForClip();return;}
     if(this.state.target.kind==='clip'&&this.state.target.clip.id===id) {
       this.missingTarget=true;this.update({ready:false,error:'Der gezeigte Clip wurde entfernt.'});this.setPreview(null);this.schedule(0);
     }
@@ -683,9 +844,12 @@ export class RoomCanvasHost {
       this.missingTarget=true;this.update({ready:false,error:'Das gezeigte Material wurde entfernt.'});this.setPreview(null);this.schedule(0);
     }
   }
+  waitForClip() {this.setTarget(waitingTarget);}
   setCanvas() {this.setTarget(canvasTarget);}
   retry() {
+    if(this.failedClose)return this.stopWithAction(true,this.failedClose);
     if(!this.state.active)return this.start();
+    if(this.displayChoiceError)return this.chooseDisplay();
     if(this.state.startup==='failed')return this.startAttempt(true);
     if(this.missingTarget)return;
     this.mediaAttempt++;
@@ -693,7 +857,7 @@ export class RoomCanvasHost {
     this.update({ready:false,error:null});this.schedule(0);
   }
   private setTarget(target:RoomTarget) {
-    if(!this.state.active)return;
+    if(!this.state.active){this.update({target});return;}
     const current=this.state.target;
     const targetChanged=current.kind!==target.kind
       || current.kind==='material'&&target.kind==='material'&&current.id!==target.id
@@ -731,9 +895,12 @@ export class RoomCanvasHost {
     // A clip changes the view. Keep the selected output available for Pause/Play
     // even when its video is outside the crop. Opening a specific video selects it.
     const keepOutput=currentMedia&&(!targetChanged||this.mediaPlayback.get(currentMedia.id)?.playing);
-    this.selectMedia(target.kind==='material'&&visibleMedia?visibleMedia.id
+    this.selectMedia(target.kind==='waiting'?null:target.kind==='material'&&visibleMedia?visibleMedia.id
       :keepOutput?currentMedia.id:visibleMedia?.id??null);
-    this.update({target,mediaFullscreenId:null,ready:targetChanged?false:this.state.ready,error:null});this.schedule(0);
+    this.update({target,mediaFullscreenId:null,ready:targetChanged?false:this.state.ready,error:null});
+    if(target.kind==='waiting'&&this.receiverReady){
+      clearTimeout(this.timer);this.timer=undefined;this.dirty=false;this.publishWaiting();
+    }else this.schedule(0);
   }
 
   private changed() {
@@ -762,11 +929,13 @@ export class RoomCanvasHost {
     if(!sceneChanged&&!filesChanged)return;
     this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
+    if(this.state.target.kind==='waiting')return;
     this.schedule();
   }
   private materialChanged() {
     if(!this.state.active)return;
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
+    if(this.state.target.kind==='waiting')return;
     this.schedule(0);
   }
   private camera() {
@@ -800,16 +969,25 @@ export class RoomCanvasHost {
     if(this.timer!==undefined)return;
     this.timer=setTimeout(()=>{this.timer=undefined;void this.publish();},delay);
   }
+  private publishWaiting(){
+    const revision=++this.revision;
+    const scene:Scene={generation:this.generation,revision,elements:[],assetIds:[],materials:[],
+    viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
+    this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
+    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],materialBaseUrl:'/',renderVersion:revision}};
+    this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
+  }
   private async publish() {
     if(this.projecting||!this.dirty||!this.api||!this.receiverReady||!this.state.active)return;
     // A queued/asynchronous full projection must not publish an unfinished
     // teacher stroke as canonical content. Keep dirty work for pointer-up;
     // the existing ink channel carries its expendable previews meanwhile.
-    if(this.inkPreviewId)return;
+    if(this.inkPreviewId && this.state.target.kind!=='waiting')return;
     this.projecting=true;this.dirty=false;
     const epoch=this.epoch,api=this.api,baseTarget=this.state.target,fullscreenId=this.state.mediaFullscreenId,version=this.sceneVersion;
     const target:RoomTarget=fullscreenId?{kind:'material',id:fullscreenId,title:'Video'}:baseTarget;
     try {
+      if(target.kind==='waiting'){this.publishWaiting();return;}
       if(this.missingTarget){
         const bounds=target.kind==='clip'?target.clip:target.kind==='material'
           ? this.sharedViewport??getPublicViewport(api):getPublicViewport(api);

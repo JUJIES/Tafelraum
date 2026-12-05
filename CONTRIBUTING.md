@@ -19,7 +19,7 @@ From `prototypes/surface-shell-a-b/`, run `npm run typecheck`, `npm test` and `n
 
 `npm test` discovers Node unit tests named `*.test.js`, `*.test.mjs`, `*.test.cjs` or
 `*.test.ts` at the app root, under `src/` and under the repository's `scripts/`.
-Both public CI jobs use this command. For a focused presentation run, use
+The [public CI workflow](docs/CI.md) uses this command on Linux, macOS and Windows. For a focused presentation run, use
 `npm run test:live`. The [browser checks](scripts/BROWSER_TESTS.md) cover user flows
 with synthetic lessons.
 

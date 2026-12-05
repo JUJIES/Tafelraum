@@ -114,18 +114,6 @@ export function interactiveMaterialMimeType(filePath) {
   return mimeTypes.get(path.extname(filePath).toLowerCase()) ?? null;
 }
 
-function checkPackageBudget(files) {
-  if (files.length > interactiveMaterialMaxFiles) throw new Error("HTML-Paket enthält zu viele Dateien.");
-  let contentBytes = 0, mediaBytes = 0;
-  for (const file of files) {
-    if (/^(audio|video)\//.test(file.mimeType)) mediaBytes += file.size;
-    else contentBytes += file.size;
-  }
-  if (contentBytes > interactiveMaterialMaxBytes || mediaBytes > interactiveMaterialMaxMediaBytes) {
-    throw new Error("HTML-Paket überschreitet das lokale Inhalts- oder Medienbudget.");
-  }
-}
-
 export async function resolveInteractiveMaterialFile(packageRoot, resourcePath) {
   const relativePath = safeRelativePath(resourcePath, "Ressourcenpfad");
   if (!interactiveMaterialMimeType(relativePath)) throw new Error("Dateityp wird nicht unterstützt.");
@@ -138,83 +126,149 @@ export async function resolveInteractiveMaterialFile(packageRoot, resourcePath) 
   return realFile;
 }
 
-export async function listInteractiveMaterialFiles(packageRoot) {
-  const resolvedRoot = path.resolve(packageRoot);
+async function packageInventory(packageRoot, forListing = false) {
+  const root = path.resolve(packageRoot);
   const files = [];
-  async function visit(currentRoot) {
-    const entries = await readdir(currentRoot, { withFileTypes: true });
-    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-      if (entry.name.startsWith(".") || entry.isSymbolicLink()) throw new Error("Ungültige Paketdatei.");
-      const entryPath = path.join(currentRoot, entry.name);
+  let contentBytes = 0, mediaBytes = 0, modifiedAt = 0;
+  async function visit(directory) {
+    const entries = await readdir(directory, { withFileTypes: true });
+    if (forListing) entries.sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.isSymbolicLink()) {
+        if (forListing) throw new Error("Ungültige Paketdatei.");
+        throw new Error(entry.name.startsWith(".") ? "Versteckte Paketdateien werden nicht unterstützt."
+          : "Symbolische Links sind in HTML-Paketen nicht erlaubt.");
+      }
+      const entryPath = path.join(directory, entry.name);
       if (entry.isDirectory()) { await visit(entryPath); continue; }
-      const mimeType = interactiveMaterialMimeType(entryPath);
+      const mimeType = interactiveMaterialMimeType(entry.name);
       if (!entry.isFile() || !mimeType) throw new Error(`Dateityp im HTML-Paket wird nicht unterstützt: ${entry.name}`);
-      const metadata = await stat(entryPath);
-      files.push({ path: path.relative(resolvedRoot, entryPath).split(path.sep).join("/"), mimeType, size: metadata.size });
+      if (files.length >= interactiveMaterialMaxFiles) throw new Error("HTML-Paket enthält zu viele Dateien.");
+      const { size, mtimeMs } = await stat(entryPath);
+      if (/^(audio|video)\//.test(mimeType)) mediaBytes += size;
+      else contentBytes += size;
+      if (contentBytes > interactiveMaterialMaxBytes || mediaBytes > interactiveMaterialMaxMediaBytes) {
+        throw new Error("HTML-Paket überschreitet das lokale Inhalts- oder Medienbudget.");
+      }
+      modifiedAt = Math.max(modifiedAt, mtimeMs);
+      files.push({ path: path.relative(root, entryPath).split(path.sep).join("/"), mimeType, size });
     }
   }
-  await visit(resolvedRoot);
-  checkPackageBudget(files);
-  return files;
+  await visit(root);
+  return { files, size: contentBytes + mediaBytes, modifiedAt: new Date(modifiedAt || Date.now()).toISOString() };
 }
 
-async function packageStats(packageRoot) {
-  let fileCount = 0;
-  let size = 0;
-  let modifiedAt = 0;
-  const files = [];
+export async function listInteractiveMaterialFiles(packageRoot) {
+  return (await packageInventory(packageRoot, true)).files;
+}
 
-  async function visit(currentRoot) {
-    const entries = await readdir(currentRoot, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.name.startsWith(".")) throw new Error("Versteckte Paketdateien werden nicht unterstützt.");
-      if (entry.isSymbolicLink()) throw new Error("Symbolische Links sind in HTML-Paketen nicht erlaubt.");
-      const entryPath = path.join(currentRoot, entry.name);
-      if (entry.isDirectory()) {
-        await visit(entryPath);
-        continue;
-      }
-      if (!entry.isFile() || !interactiveMaterialMimeType(entry.name)) {
-        throw new Error(`Dateityp im HTML-Paket wird nicht unterstützt: ${entry.name}`);
-      }
-      const metadata = await stat(entryPath);
-      fileCount += 1;
-      size += metadata.size;
-      files.push({mimeType: interactiveMaterialMimeType(entry.name), size: metadata.size});
-      modifiedAt = Math.max(modifiedAt, metadata.mtimeMs);
-      checkPackageBudget(files);
+// Static authoring check only. Never execute package code in the archive process.
+// Keep string contents out of the evidence, retaining literal module specifiers
+// separately so imports can only lead to files in the validated package inventory.
+function scriptSource(text, module, enqueue) {
+  const strings = [];
+  // Advance past each quoted region once, including an unfinished string at EOF.
+  const tokens = /\\\/|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|["'`]/g;
+  const parts = [];
+  let start = 0, match;
+  while ((match = tokens.exec(text))) {
+    const token = match[0];
+    if (token.startsWith("\\")) continue; // Escaped slash in a regular expression.
+    parts.push(text.slice(start, match.index));
+    if (token.startsWith("/")) {
+      parts.push(" ");
+    } else {
+      let end = tokens.lastIndex;
+      while (end < text.length && text[end] !== token) end += text[end] === "\\" ? 2 : 1;
+      const specifier = module && token !== "`" && end < text.length;
+      parts.push(specifier ? `"${strings.push(text.slice(tokens.lastIndex, end)) - 1}"` : '""');
+      tokens.lastIndex = Math.min(end + 1, text.length);
+    }
+    start = tokens.lastIndex;
+  }
+  const code = parts.join("") + text.slice(start);
+  if (module) {
+    for (const [, index] of code.matchAll(/\b(?:import|from)\s*"(\d+)"/g)) {
+      const specifier = strings[Number(index)];
+      if (/^\.{1,2}\//.test(specifier)) enqueue(specifier, true);
     }
   }
+  return code;
+}
 
-  await visit(packageRoot);
-  return { fileCount, size, modifiedAt: new Date(modifiedAt || Date.now()).toISOString() };
+async function entryScripts(packageRoot, entry, inventory) {
+  const files = new Set(inventory.map(file => file.path));
+  const html = await readFile(path.join(packageRoot, entry), "utf8");
+  const sources = [];
+  const pending = new Map();
+  function enqueueFrom(parent) {
+    return (src, module) => {
+      const relative = decodeURIComponent(src.trim().split(/[?#]/, 1)[0]);
+      const file = path.posix.join(path.posix.dirname(parent), relative);
+      if (/^(?:\/|[a-z]+:)/i.test(relative) || !files.has(file) || !/\.m?js$/i.test(file)) {
+        throw new Error(`HTML-Skript fehlt oder ist nicht paketlokal: ${src}`);
+      }
+      pending.set(file, module || pending.get(file) === true);
+    };
+  }
+  const enqueue = enqueueFrom(entry);
+  // Consume inert text and comments through their closing tag or EOF, even
+  // when an unfinished example contains many more apparent opening tags.
+  // Consume ordinary opening tags too: quoted attributes can contain script examples.
+  const elements = /<!--[\s\S]*?(?:-->|$)|<(\/?[a-z][^\s/><]*)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^'"><])*)>/gi;
+  let templateDepth = 0, element;
+  while ((element = elements.exec(html))) {
+    const tag = element[1]?.toLowerCase();
+    if (tag === "template") templateDepth++;
+    if (tag === "/template") templateDepth = Math.max(0, templateDepth - 1);
+    if (!["script", "textarea", "style", "title", "noscript"].includes(tag)) continue;
+    const close = new RegExp(`</${tag}\\s*>`, "gi");
+    close.lastIndex = elements.lastIndex;
+    const end = close.exec(html);
+    const body = html.slice(elements.lastIndex, end?.index);
+    elements.lastIndex = end ? close.lastIndex : html.length;
+    if (templateDepth || tag !== "script") continue;
+    const attributes = element[2];
+    const attrs = new Map();
+    for (const [, key, double, single, bare] of attributes.matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/g)) {
+      if (!attrs.has(key.toLowerCase())) attrs.set(key.toLowerCase(), double ?? single ?? bare ?? "");
+    }
+    const type = attrs.get("type")?.trim().toLowerCase();
+    if (attrs.has("nomodule") && type !== "module") continue;
+    if (type && type !== "module" && !/^(?:(?:application|text)\/(?:x-)?(?:java|ecma)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/.test(type)) continue;
+    if (attrs.has("src")) enqueue(attrs.get("src"), type === "module");
+    else sources.push(scriptSource(body, type === "module", enqueue));
+  }
+  // Map iteration visits newly discovered imports once, including cyclic graphs.
+  for (const [file, module] of pending) {
+    sources.push(scriptSource(await readFile(path.join(packageRoot, file), "utf8"), module, enqueueFrom(file)));
+  }
+  return sources;
 }
 
 export async function validateRoomStateContract(packageRoot) {
-  const files = await listInteractiveMaterialFiles(packageRoot);
-  const sources = await Promise.all(files
-    .filter((file) => /\.(?:html|m?js)$/i.test(file.path))
-    .map(async (file) => ({ path: file.path, text: await readFile(path.join(packageRoot, file.path), "utf8") })));
-  const hasScript = sources.some(({ path, text }) => {
-    if (!path.endsWith(".html")) return false;
-    return [...text.matchAll(/<script\b([^>]*)>/gi)].some(([, attributes]) => {
-      const type = attributes.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase();
-      return !type || !["application/json", "application/ld+json", "importmap"].includes(type);
-    });
-  });
-  const source = sources.map(({ text }) => text).join("\n");
-  const manifest=JSON.parse(await readFile(path.join(packageRoot,interactiveMaterialManifestName),'utf8'));
-  if(manifest.playback && (!/window\.tafelraumPlayback\s*=/.test(source)||!/\bgetStatus\s*[:(]/.test(source)||!/\bexecute\s*[:(]/.test(source)))
-    throw new Error('HTML-Wiedergabe benötigt window.tafelraumPlayback mit getStatus und execute.');
-  if (!hasScript) return;
-  if (!/window\.tafelraumLive\s*=/.test(source)
-    || !/\bgetState\s*[:(]/.test(source)
-    || !/\bapplyState\s*[:(]/.test(source)) {
+  const manifest = parseInteractiveMaterialManifest(
+    JSON.parse(await readFile(path.join(packageRoot, interactiveMaterialManifestName), "utf8")),
+    path.basename(packageRoot),
+  );
+  await checkRoomScripts(packageRoot, manifest, await listInteractiveMaterialFiles(packageRoot));
+}
+
+async function checkRoomScripts(packageRoot, manifest, files) {
+  const sources = await entryScripts(packageRoot, manifest.entry, files);
+  // Assignments and implementations may live in different linked scripts.
+  const has = pattern => sources.some(source => pattern.test(source));
+  if (manifest.playback && (!has(/\bwindow\s*\.\s*tafelraumPlayback\s*=(?!=)/)
+    || !has(/\bgetStatus\s*[:(]/) || !has(/\bexecute\s*[:(]/))) {
+    throw new Error("HTML-Wiedergabe benötigt window.tafelraumPlayback mit getStatus und execute.");
+  }
+  if (sources.length && (!has(/\bwindow\s*\.\s*tafelraumLive\s*=(?!=)/)
+    || !has(/\bgetState\s*[:(]/) || !has(/\bapplyState\s*[:(]/))) {
     throw new Error("HTML-Pakete mit Skripten benötigen window.tafelraumLive mit getState und applyState für Room Canvas.");
   }
 }
 
-export async function readInteractiveMaterialPackage(packageRoot, relativePath, { requirePrint = false } = {}) {
+export async function readInteractiveMaterialPackage(packageRoot, relativePath, { requirePrint = false, checkRoom = false } = {}) {
   const manifestPath = path.join(packageRoot, interactiveMaterialManifestName);
   const manifest = parseInteractiveMaterialManifest(
     JSON.parse(await readFile(manifestPath, "utf8")),
@@ -234,10 +288,11 @@ export async function readInteractiveMaterialPackage(packageRoot, relativePath, 
   if (manifest.print?.layout === "shared-pages" && !/\bdata-tafelraum-page(?:\s|=|>)/.test(await readFile(entryPath,"utf8"))) {
     throw new Error("Gemeinsame A4-Seiten benötigen explizite data-tafelraum-page-Seiten.");
   }
-  const stats = await packageStats(packageRoot);
+  const { files, size, modifiedAt } = await packageInventory(packageRoot);
+  if (checkRoom) await checkRoomScripts(packageRoot, manifest, files);
   return {
     ...manifest,
     path: relativePath.replaceAll(path.sep, "/"),
-    ...stats,
+    fileCount: files.length, size, modifiedAt,
   };
 }

@@ -2,6 +2,26 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-05 · Material pipeline review
+
+Compare the built material files as well as the approved sources. Share inventory, archive path checks and covered-frame input handling. Keep playback authority separate from the player timeline. [Checks and limitations](63_BUNDLED_AGENT_KIT.md#modulreview-05122026).
+
+## 2026-12-05 · Shared media tools and import checks
+
+The agent kit now pins digital starters, selected illustration support and optional speech generation. The authoring CLI defaults to local preview. Installation validates the staged package and rejects linked archive subdirectories. Browser acceptance remains necessary.
+
+## 2026-12-05 · Animation techniques
+
+The shared video kit includes five optional [SVG examples with review notes](../agent-video/animationstechniken/README.md). Each runs through the existing player and generator without additional runtime dependencies.
+
+## 2026-12-05 · Embedded material acceptance
+
+Examples are optional. Verify the actual capabilities inside Canvas and Room, including saved state. Fresh lessons and the installer share the archive path resolver. Explicit legacy series assignments remain protected.
+
+## 2026-12-05 · Material production stays inside the local agent kit
+
+Worksheets and narrated HTML explanations share the package validator and existing Room bridge. One reviewed material fingerprint spans both workflows. Desktop discovery checks the staged manifest against a separate server digest. [Contract 63](63_BUNDLED_AGENT_KIT.md) describes scope and checks. No provider, credentials, installation or release implied.
+
 ## Public documentation language
 
 English is the working language for public guides. The [documentation index](../README.md) directs teachers and contributors to the English entry points. Detailed German implementation records keep stable paths, and teaching examples retain their classroom language.
@@ -262,3 +282,11 @@ Menü und Handler bestimmen das Wechselziel anhand des gesamten Teilbaums, der i
 ## 02.12.2026 · Stundenwahl während des Tafelstarts
 
 Ein Klick auf eine andere sichtbare Stunde darf die laufende Wiederherstellung der Ausgangstafel abwarten. Die Lehreransicht bindet den Wunsch an diese Szene, begrenzt die Wartezeit und prüft das Ziel vor dem Speicherabschluss erneut. [Prüfstand 56](56_APP_STABILITY_AND_PERFORMANCE.md#app-audit-68--paket-3--stundenwahl-während-der-tafelwiederherstellung-2-dezember-2026)
+
+## 02.12.2026 · Mac-Displaywechsel bei Room Canvas
+
+Beide Mac-Entwicklungsfassungen koppeln den expliziten Start an das Displaypaar und die bestätigte Platzierung des Raumfensters. Nur die Aktion `Beenden und Monitor spiegeln` fordert nach Fensterschluss die Lehrerspiegelung an. Rollenwahl und Wechsel bleiben lokal. Entwicklungs- und Geräteprüfung stehen im [Room-Prüfstand](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#room-am-mac-hub). Keine Installation oder Veröffentlichung.
+
+## 05.12.2026 · Gemeinsame Room-Regie in der öffentlichen Arbeitsquelle
+
+Room startet ohne Clip mit bestätigtem Wartebild. Clipwahl, Inhalt ausblenden und Live-Tafel nutzen dieselbe laufende Sitzung. Der Mac-Adapter prüft die Bildschirmtopologie vor dem Start und die angezeigte Spiegelrichtung vor dem Schließen. Die explizite Spiegelaktion erhält bei einem externen Lehrermonitor dessen Format. Liegt die Lehrertafel auf der eingebauten Anzeige, bestimmt die Klassenanzeige das Format. Versions- und Profilgrenzen sowie Prüfstand siehe [Room-Prüfstand](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#öffentlicher-room-entwicklungsstand-am-05122026).

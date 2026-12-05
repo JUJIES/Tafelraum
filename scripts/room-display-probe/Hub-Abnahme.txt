@@ -1,0 +1,11 @@
+Room-Hub-Test auf dem Mac
+
+MacBook schließen. USB-C-Monitor und HDMI-Beamer oder Touchdisplay am Arbeitshub anschließen. Das ZIP entpacken, Browserprobe.html im Browser und Room-Hub-Test.app auf dem Lehrermonitor öffnen.
+
+1. Im gespiegelten Ausgangszustand „Starten“ drücken. Falls eine Auswahl erscheint, den Raumbildschirm anhand von Name oder Nummer wählen. Am Monitor bleibt der Kreis, vorne erscheint das Quadrat.
+2. Am Touchdisplay das Touchziel mit dem Finger antippen. Der Treffer muss im Raumfenster erscheinen.
+3. „Beenden und Monitor spiegeln“ drücken, das Browserfenster wählen und das synthetische Video abspielen. Beide Anzeigen müssen das Video zeigen. Vollbild und nächsten Start aus dem Browser-Vollbild prüfen. Den leisen Prüfton am vorgesehenen Lautsprecher beurteilen.
+4. Über „Starten“ zurück zur Raumfläche wechseln. Fünf Durchgänge aus Spiegelung und fünf aus erweitertem Betrieb durchführen. Für jeden Lauf Ausgangsmodus, Zielbild, Ton und Ergebnis festhalten.
+5. Die Ausgabe einmal am roten Fensterkreuz schließen. Die Anzeigen müssen erweitert bleiben. Danach sofort wieder starten. HDMI beim Start verzögert einstecken sowie während des Starts abziehen und erneut verbinden.
+
+Die kleine App prüft den Displayadapter mit synthetischen Testbildern. Inhaltsempfang, Room-Stift und Wiederanlauf zusätzlich mit einer isolierten Tafelraum-Testfassung am selben Aufbau abnehmen.

@@ -34,6 +34,7 @@ export function playbackCapability(value) {
 // Serialized into the sandboxed output iframe. Only its actual parent grants a lease.
 export function installPlaybackOutput(validCommand, validStatus, local = false) {
   let token = null, expires = 0, sequence = 0, error = '', lastApi = null, pendingFullscreen = null;
+  let leaseGeneration = 0, activeStart = 0;
   const api = () => window.tafelraumPlayback;
   const target=()=>api()?.getFullscreenTarget?.()??document.documentElement;
   const isFullscreen=()=>Boolean(document.fullscreenElement||document.webkitFullscreenElement
@@ -75,9 +76,9 @@ export function installPlaybackOutput(validCommand, validStatus, local = false) 
     // Only this previously validated command can use the activation.
     changeFullscreen(true).then(pending.resolve,pending.reject);
   });
-  const pause = () => { try { const result=api()?.execute({type:'pause'}); result?.catch?.(()=>{}); } catch {} };
+  const pause = () => { activeStart=0; try { const result=api()?.execute({type:'pause'}); result?.catch?.(()=>{}); } catch {} };
   const revoke = () => {
-    const owned=token;token=null;expires=0;
+    const owned=token;token=null;expires=0;activeStart=0;
     cancelFullscreen();
     if(isFullscreen())void changeFullscreen(false).catch(()=>{});
     try {if(owned||api()?.getStatus().playing)pause();}catch{pause();}
@@ -93,29 +94,38 @@ export function installPlaybackOutput(validCommand, validStatus, local = false) 
     }
     if(message.action==='release'){revoke();return;}
     if(message.action==='lease' && typeof message.token==='string' && /^[0-9a-f-]{36}$/i.test(message.token)) {
-      if(token!==message.token){pause();sequence=0;error='';}
+      if(token!==message.token||Date.now()>expires){leaseGeneration++;pause();sequence=0;error='';}
       token=message.token;expires=Date.now()+2400;
       return;
     }
     if(message.action!=='command'||!token||message.token!==token||Date.now()>expires
       ||!Number.isSafeInteger(message.sequence)||message.sequence<=sequence||!validCommand(message.command))return;
-    cancelFullscreen();sequence=message.sequence;const owned=token;error='';
+    cancelFullscreen();sequence=message.sequence;const owned=leaseGeneration;error='';
+    const authorized=()=>token===message.token&&leaseGeneration===owned&&Date.now()<=expires;
+    const start=message.command.type==='play';
     try {
       if(message.command.type==='fullscreen')await requestFullscreen(message.command.value);
       else {
         if(message.state!==undefined){
           await window.tafelraumLive?.applyState(message.state);
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-          if(token!==owned||sequence!==message.sequence||Date.now()>expires)return;
+          if(!authorized()||sequence!==message.sequence)return;
         }
+        if(start)activeStart=sequence;
+        if(message.command.type==='pause')activeStart=0;
         await api()?.execute(message.command,message.state);
       }
     }
-    catch { if(token===owned&&sequence===message.sequence)error=message.command.type==='fullscreen'
+    catch {
+      if(start&&authorized()&&activeStart===message.sequence)activeStart=0;
+      if(authorized()&&sequence===message.sequence)error=message.command.type==='fullscreen'
       ?'Vollbild wurde blockiert. Bitte die Vollbildtaste im Videoplayer im Room verwenden.'
       :'Wiedergabe blockiert. Bitte einmal im Room-Fenster auf Abspielen klicken.'; }
-    // A late play promise may settle after its owner disappeared.
-    if(token!==owned||Date.now()>expires)pause();
+    // Only a late start can revive playback. Respect a successor's own start,
+    // including direct Room controls when the player exposes synchronous intent.
+    if(start&&(!authorized()||activeStart!==message.sequence)){
+      if(!token||Date.now()>expires||!(api()?.isPlayRequested?.()??activeStart))pause();
+    }
   });
   const tick=()=>{
     const current=api();

@@ -1,6 +1,6 @@
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -1110,4 +1110,61 @@ test("catalog rejects newly broken ancestry before writes and allows old defects
   catalog.subjects[0].classId = "course";
   assert.equal((await save(catalog)).status, 200);
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")).catalog.subjects, catalog.subjects);
+});
+
+test("interactive routes and listing reject linked packages and ancestors below the archive root", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "tafelraum-linked-routes-"));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  const archive = path.join(root, "archive"), basis = "subject/material";
+  const folder = path.join(archive, basis, "interaktiv", "quiz");
+  await mkdir(folder, {recursive:true});
+  const catalog = emptyCatalog();
+  catalog.lessons.push({id:"lesson", materialBasis:{scope:"lesson", archivePath:basis}});
+  await writeFile(path.join(archive, "archive.json"), JSON.stringify({format:"tafelraum-unterrichtsarchiv", schemaVersion:1, catalog}));
+  await writeFile(path.join(folder, "manifest.json"), JSON.stringify({
+    format:"tafelraum-interactive-html", schemaVersion:1, id:"quiz", title:"Quiz", entry:"index.html",
+    sentenceCheck:{protocol:"video-lab-v1", projectId:"example"},
+  }));
+  await writeFile(path.join(folder, "index.html"), "<p>Quiz</p>");
+  await writeFile(path.join(folder, "picture.png"), "picture");
+  let calls = 0;
+  const middleware = createArchiveMiddleware(archive, {sentenceGateway:async () => {
+    calls++;
+    return {correct:true, feedback:"OK"};
+  }});
+  const server = http.createServer((req,res) => void middleware(req,res,() => {res.statusCode=404; res.end();}));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const list = origin + "/api/archive/lessons/lesson/materials", base = list + "/interactive/quiz";
+  async function check(allowed) {
+    const response = await fetch(list);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).materials.map(item => item.path), allowed ? ["interaktiv/quiz"] : []);
+    for (const url of [base, base+"/index.html", base+"/picture.png", list+"/file?path=interaktiv/quiz/picture.png"]) {
+      const result = await fetch(url);
+      assert.equal(result.status, allowed ? 200 : 404, url);
+      await result.arrayBuffer();
+    }
+    const sentence = await fetch(base+"/sentence-check", {method:"POST", headers:{Origin:origin,"Content-Type":"application/json"}, body:"{}"});
+    assert.equal(sentence.status, allowed ? 200 : 404);
+    await sentence.arrayBuffer();
+  }
+  await check(true);
+  for (const dir of [folder, path.dirname(folder), path.join(archive,basis), path.join(archive,"subject")]) {
+    const moved = path.join(root, "outside");
+    await rename(dir, moved);
+    await symlink(moved, dir, "junction");
+    await check(false);
+    await unlink(dir);
+    await rename(moved, dir);
+  }
+  const alias = path.join(folder, "alias.png");
+  await symlink(path.join(folder, "picture.png"), alias, "file");
+  const linkedFile = await fetch(list+"/file?path=interaktiv/quiz/alias.png");
+  assert.equal(linkedFile.status, 404);
+  await linkedFile.arrayBuffer();
+  await unlink(alias);
+  assert.equal(calls, 1);
+  await check(true);
 });

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Run live-canvas-browser-check.mjs --meeting first. Only synthetic content.
+import { blockBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -12,6 +13,7 @@ const invite = `${base}/join/${info.inviteId}`;
 const host = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const desktop = await browser.newPage({ viewport: { width: 1100, height: 760 } });
 const tablet = await browser.newPage({ viewport: { width: 820, height: 1180 }, hasTouch: true });
+await Promise.all([host, desktop, tablet].map(page => blockBrowserTestArchive(page.context())));
 await tablet.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
 const errors = [], checks = [];
 for (const page of [host, desktop, tablet]) { page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message)); }

@@ -93,7 +93,6 @@ material/interaktiv/<id>/
   "id": "physik-antrieb-zuordnung",
   "title": "Was passt zusammen? – Motoren und Energie",
   "entry": "index.html",
-  "live": { "state": "v1" },
   "defaultViewport": { "width": 1200, "height": 760 }
 }
 ```
@@ -110,6 +109,8 @@ Ein HTML-Arbeitsblatt kann unabhängig von `live` und Inhaltsspeicherung eine dr
 ```
 
 `entry` verweist auf eine vorhandene lokale HTML-Datei im Paket. `orientation` ist `portrait` oder `landscape`. Dieselbe explizite Fähigkeit legt den sichtbaren Materialframe auf dem Lehrercanvas auf die vollständige A4-Proportion in dieser Ausrichtung fest; wenig genutzter Platz bleibt dadurch als Blattfläche sichtbar, statt das Material scheinbar ins Querformat zu stauchen. Der Vorlagenmodus lädt beim Drucken bewusst eine frische, skriptfreie Paketdarstellung: Eingaben, Quizstände und gespeicherter Canvas-Instanzzustand werden nicht übernommen. Tafelraum öffnet synchron eine eigene Druckansicht, sperrt dort Paketskripte und Netzverbindungen und startet aus dieser Ansicht den Systemdialog; bleibt dessen automatischer Start browserbedingt aus, ist dieselbe Ansicht mit einer direkten Druckaktion bedienbar. Spiele und andere Materialien ohne sinnvolle Papierausgabe lassen `print` weg und erhalten weder Druckbutton noch Papierformatzwang. Bildschirm- und Drucklayout trennt das Paket weiterhin über `@media print` und `@page`; auf dem Bildschirm füllt es den von Tafelraum vorgegebenen vollständigen Blattrahmen responsiv und randlos. Mehrseitige Vorlagen sind erlaubt; das Paket setzt dafür stabile Seitengrenzen und wird im echten Systemdialog auf beabsichtigte Seitenzahl, fehlende Leerblätter und abgeschnittene Inhalte geprüft. Tafelraum errät oder erzeugt keine fachlichen Seitenumbrüche. Im Safari-/Mac-Hauptdokument-Druckpfad werden ausschließlich für das Druckmedium die feste Canvas-Dokumenthöhe und ihre Überlaufbegrenzung aufgehoben (D-241). Sonst können korrekt deklarierte Folgeseiten abgeschnitten werden. Paket-Seitenränder und Seitengrenzen bleiben maßgeblich.
+
+Beim Top-Level-Druck ergänzen HTML und Body der Vorlage einfache Klassen (außer `tafelraum-*`), gültige Sprach- und Richtungsangaben sowie einfache `data-print-*`-Werte. Vorhandene Hostattribute haben Vorrang. IDs, Inline-Stile und Ereignisattribute der Wurzelelemente werden nicht übertragen. Die Ergänzungen werden nach Druck oder Abbruch entfernt. Der Chromium-Nachweis prüft Original und Top-Level-Aufbereitung getrennt. Er ersetzt keine native Druckabnahme.
 
 Erlaubt sind lokale HTML-, CSS-, JavaScript-, JSON-, Markdown-/TXT-, Bild-, Webfont-, browserfähige Audio- sowie MP4-/WebM-Videodateien. Versteckte Dateien, Symlinks, Pfadtraversal und unbekannte Dateitypen bleiben gesperrt. D-277 begrenzt lokale Pakete auf 256 Dateien, 64 MiB Nichtmedien plus 512 MiB Audio/Video; Medien laufen mit Byte-Ranges innerhalb derselben HTML-Sandbox. Remote Canvas bleibt unabhängig davon auf 64 MiB insgesamt und ausdrücklich deklarierte Live-Fähigkeit begrenzt. Keine automatische Veröffentlichung lokaler Medien. Prüfstand einschließlich D-278s Room-only-Wiedergabe: [43_HTML_MEDIA_INTEGRATION_TEST.md](43_HTML_MEDIA_INTEGRATION_TEST.md).
 
@@ -152,7 +153,7 @@ node scripts/tafelraum-unterricht.mjs install-html \
 
 Die Organisations-CLI bindet den bestehenden Installer an die tatsächliche Archivbasis der laufenden App. Für Arbeitsblätter erzwingt `--mode worksheet` dessen `--require-print`-Prüfung; `digital` gilt nur für digitale Tools oder eine ausdrücklich rein digitale Fassung. Der direkte Installer bleibt für ausdrücklich beauftragte Offline-/Migrationsarbeit mit expliziter Archivwurzel erhalten, sein historischer Default ist keine normale Zielwahl. Der gemeinsame Paketleser verlangt bei dieser Prüfung gemeinsame A4-Seiten (`print.layout: "shared-pages"`, derselbe Entry und `data-tafelraum-page`). Bereits installierte Altvorlagen bleiben im normalen Lesepfad kompatibel. Die technische Prüfung bestätigt keine visuelle Druckfreigabe. Keine neue Laufzeitklassifikation oder Änderung an Altmaterialien.
 
-Der Installer liest die stundenspezifische `materialBasis`, validiert das gesamte Paket und kopiert es atomar nach `material/interaktiv/<id>/`. Eine bytegleiche Wiederholung ist idempotent. Abweichender Inhalt unter derselben ID wird nicht überschrieben. Für ein bewusstes Update gilt daher zuerst die Archiv-Backupregel; anschließend werden Quelle und kanonisches Paket gemeinsam aktualisiert und erneut geprüft.
+Der Installer liest die stundenspezifische `materialBasis`, validiert das gesamte Paket und kopiert es atomar nach `material/interaktiv/<id>/`. Vor dem Umbenennen und vor der Bestätigung einer bytegleichen Wiederholung prüft der Installer die aktuelle Stundenzuordnung, Sichtbarkeit und Materialbasis erneut. Das ist keine Sperre gegen gleichzeitige Archivänderungen. Liste, interaktive Leserouten, Satzprüfung und Installer folgen unterhalb der gewählten Archivwurzel keinen verlinkten Verzeichnissen. Eine bytegleiche Wiederholung ist idempotent. Abweichender Inhalt unter derselben ID wird nicht überschrieben. Für ein bewusstes Update gilt daher zuerst die Archiv-Backupregel; anschließend werden Quelle und kanonisches Paket gemeinsam aktualisiert und erneut geprüft.
 
 5. Eine Canvasplatzierung bleibt auch nach erfolgreicher Installation eine eigene, ausdrücklich beauftragte Handlung. Reine Archivinstallation endet mit dem sichtbaren Materialeintrag und verändert die Unterrichtsfläche nicht.
 
@@ -199,6 +200,8 @@ Der Room-Host verwendet die gespeicherte Geometrie und den gespeicherten
 Scrollstand. Bewusstes Verschieben oder Skalieren des Rahmens ändert den
 Ausschnitt. Direktes Scrollen im Raumfenster hat dort weiterhin Vorrang.
 Formulare bleiben über die vorhandene Zustandsbrücke gekoppelt.
+Bei gleichen Feldnamen bleiben die bisherigen Vorkommensnummern erhalten. Kollidiert eine erzeugte Nummer mit einem wörtlichen Schlüssel wie `answer:2`, bekommt nur das automatisch nummerierte Feld einen freien Zusatz. Bereits überschriebene Altwerte lassen sich nicht rekonstruieren.
+Legen beide Seiten denselben bisher fehlenden JSON-Objektzweig an, bleiben getrennte Unterfelder beider Eingaben erhalten. Arrays bleiben atomar.
 Die Bindung setzt eine vom Embed gemeldete Root-Scrollposition voraus.
 Isolierte Fremd-Iframes und innere Scrollcontainer ohne solche Meldung
 liefern keine verlässliche Dokumentposition.
@@ -207,7 +210,7 @@ D-247 ergänzt den bestehenden lokalen Lehrerfokus: Beim gemeinsamen Ausfüllen 
 
 Eigene JavaScript-Abläufe wie Quizrunde, Aufdeckstufe, Prüfrückmeldung oder Spielstand gehören ebenfalls in diesen semantischen Paketvertrag: `window.tafelraumLive.getState()`, `applyState(value)` und `tafelraum:statechange` nach jeder fachlichen Änderung. Die automatische Formularbrücke kann interne JavaScript-Variablen nicht erkennen. Dieser Room-Vertrag gilt auch ohne `manifest.live.state = v1`; dessen Deklaration würde die Paketdateien zusätzlich an Remote-Teilnehmer ausliefern und ist für lehrerseitige Lösungen ungeeignet. Vor der Übernahme eines solchen Pakets beide Klickrichtungen mit der konkreten Interaktion prüfen.
 
-Die gemeinsame Eingangsprüfung weist neue HTML-Pakete mit ausführbarem Skript ohne `window.tafelraumLive.getState()` und `applyState(value)` ab. Sie gilt sowohl für `check-interactive-material.mjs` als auch für die Archivinstallation; bereits vorhandene Pakete bleiben beim Laden lesbar. Eine gesonderte Room-Einstellung im Manifest gibt es nicht. Diese Quellprüfung erkennt das Fehlen der Schnittstelle, aber nicht eine vergessene `tafelraum:statechange`-Meldung nach einer konkreten Aktion. Deshalb bleibt der Browsercheck `Lehrer klickt → Room folgt; Room klickt → Lehrer folgt` für jedes neue Skriptpaket verpflichtend. Pakete ohne Skript und mit gewöhnlichen Formularfeldern verwenden weiter die automatische Formularbrücke.
+Die statische Eingangsprüfung sucht die Room-Schnittstelle in den Skripten des HTML-Einstiegs und ihren lokalen statischen Modulimporten. Ungenutzte Dateien, Kommentare und Skriptbeispiele in HTML-Attributen zählen nicht als Nachweis. Prüfer und Installer verwenden pro geprüftem Paketstand ein gemeinsames Inventar mit fortlaufender Datei-, Inhalts- und Mediengrenze. Die Installationskopie wird erneut geprüft. Dynamisch nachgeladene Schnittstellen sind damit nicht zuverlässig erkennbar. Die Prüfung führt keinen Materialcode aus. Sie gilt sowohl für `check-interactive-material.mjs` als auch für die Archivinstallation; bereits vorhandene Pakete bleiben beim Laden lesbar. Eine gesonderte Room-Einstellung im Manifest gibt es nicht. Diese Quellprüfung erkennt das Fehlen der Schnittstelle, aber nicht eine vergessene `tafelraum:statechange`-Meldung nach einer konkreten Aktion. Deshalb bleibt der Browsercheck `Lehrer klickt → Room folgt; Room klickt → Lehrer folgt` für jedes neue Skriptpaket verpflichtend. Pakete ohne Skript und mit gewöhnlichen Formularfeldern verwenden weiter die automatische Formularbrücke.
 
 ## Prüfen
 
@@ -217,14 +220,13 @@ Für jedes neue oder geänderte Arbeitsblatt zuerst die verpflichtende Druckfäh
 node scripts/check-interactive-material.mjs --source-dir <paketordner> --require-print
 ```
 
-```sh
-cd prototypes/surface-shell-a-b
-npm run typecheck
-npm test
-npm run build
-```
+Nur bei App-Entwicklung im Checkout zusätzlich im App-Ordner `npm test` und `npm run build` (einschließlich Typprüfung). Im ausgelieferten Agentenpaket sind diese Entwicklerprüfungen weder enthalten noch für eine Materialerstellung nötig.
 
-Zusätzlich im lokalen Browser: Materialfilter, Einfügen, direkter Tipp/Drag, Hand-Pan auf neutralem Inhaltshintergrund, unveränderte Control- und Dropinteraktion, Griffleistenbewegung, Größenänderung/Reflow, internes Scrollen, stabile Dokumentbindung einer zuvor erzeugten Annotation beim Vor- und Zurückscrollen, Mausradübergabe an den Canvas an beiden Scrollgrenzen, direkte Annotationsauswahl mit Rücktaste/Entf, Undo, Reload, Hell/Dunkel und fehlendes Paket. Bei deklarierter Druckfähigkeit gilt zusätzlich die [verbindliche Druckfreigabe](../unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial): echte Tafelraum-Druckaktion bei mindestens zwei unterschiedlichen Canvas- oder Inhaltszoomstufen prüfen, die aktuelle Druckfassung aus diesem Systemdialog als Prüf-PDF ausgeben und jede Seite gerendert visuell ansehen. Orientierung, tatsächliche Seitenzahl, lokale Assets, Antwortkapazität, Beschnitt und Leer-/Überlaufseiten anhand dieser Druckausgabe kontrollieren. Ein Headless-PDF oder ein anderer Browser genügt nicht als native Druckfreigabe. Modifizierter Trackpadzoom sowie Touch-, Stift- und Mehrpersonenbedienung bleiben auf der Zielhardware zu bestätigen.
+**Einbettung je Material.** Ohne Freigabe zur Übernahme nur in einer isolierten Teststunde arbeiten. Das geprüfte Paket über den Installer und den Canvas-Port einfügen. Freie Fläche und Materialclip in realer Zielgröße prüfen. Einzelne Bedienelemente müssen erreichbar bleiben, neutrale Flächen die Leinwand bewegen. Im Room denselben Inhalt öffnen. Eine Aktion an der Lehreransicht auslösen, vorne die Wirkung prüfen, dort ändern und zurückprüfen. Nach Speichern und Neuladen den fachlichen Stand kontrollieren. Bei statischen Materialien entfällt der Eingabetest. Bei Formularen auch löschen und längere Texte testen, bei Spielen Fehlerkorrektur und Neustart, bei Filmen Start, Pause, Sprung, stumme Spiegelung und pausierte Rückkehr. Ein Paketcheck allein belegt keine Einbettung. Offene Prüfungen benennen.
+
+**Nur bei Änderungen am Renderer oder an der App.** Zusätzlich Materialfilter, Griffleisten, Reflow, Scrollgrenzen und Mausradübergabe, Annotationsbindung beim Scrollen, Auswahl und Löschen, Undo, Hell/Dunkel und fehlende Pakete prüfen.
+
+**Druck und Geräte.** Bei deklarierter Druckfähigkeit gilt zusätzlich die [verbindliche Druckfreigabe](../unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial): echte Tafelraum-Druckaktion bei mindestens zwei unterschiedlichen Canvas- oder Inhaltszoomstufen prüfen, die aktuelle Druckfassung aus diesem Systemdialog als Prüf-PDF ausgeben und jede Seite gerendert visuell ansehen. Orientierung, tatsächliche Seitenzahl, lokale Assets, Antwortkapazität, Beschnitt und Leer-/Überlaufseiten anhand dieser Druckausgabe kontrollieren. Ein Headless-PDF oder ein anderer Browser genügt nicht als native Druckfreigabe. Modifizierter Trackpadzoom sowie Touch-, Stift- und Mehrpersonenbedienung bleiben auf der Zielhardware zu bestätigen.
 
 ## Referenzmaterialien und Mehrpakettest
 
@@ -333,6 +335,12 @@ nicht wieder pausieren. Antworten/fertige Bewertungen bleiben im vorhandenen
 semantischen Vertrag; laufende Prüfungen nicht replizieren. Fokus/Scrollen bleiben
 fensterlokal. Ein inaktives Fenster darf einen fremd geänderten Wert nicht über
 die Schutzregel für aktuell bearbeitete Felder zurückhalten.
+
+Ein verspäteter Start darf eine neue Room-Wiedergabe weder starten noch stoppen.
+Für direkte Room-Bedienung meldet der Erklärplayer über das optionale
+`isPlayRequested()` seine aktuelle Startabsicht. Ohne diese Angabe zählt der
+letzte Start- oder Pausenbefehl der aktuellen Lease. Bei Tonabbruch bestätigt
+der Erklärplayer die zuletzt gezeichnete Position zur pausierten Wiederherstellung.
 
 Room-Start pausiert/übergibt weiterhin den lokalen Player; Room-Ende stellt den
 bestätigten Inhalt ohne Autostart lokal wieder her. Keine Remote-Freigabe für diese

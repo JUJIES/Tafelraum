@@ -612,17 +612,29 @@ async function checkTextToolbarResize(page) {
   const original = await position();
   await button('Textgestaltung öffnen').click();
   const grip = button('Formatleiste verschieben');
-  const box = await grip.boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Initial layout can move the grip between a
+  // bounding-box read and pointerdown. Wait for a stable, hittable target.
+  await grip.evaluate(async element => {
+    await document.fonts.ready;
+    await Promise.all(element.closest('[role="toolbar"]').getAnimations().map(animation => animation.finished));
+  });
+  await grip.hover();
   await page.mouse.down();
   await page.mouse.move(1550, 400, {steps:10});
   await page.mouse.up();
   const palette = page.getByRole('toolbar', {name:'Textgestaltung'});
-  const detached = await palette.boundingBox();
+  // Resizing can move the canvas in the viewport. Its palette remains positioned within it.
+  const placement = () => palette.evaluate(toolbar => {
+    const box = toolbar.getBoundingClientRect();
+    const canvas = toolbar.offsetParent.getBoundingClientRect();
+    return {x: box.x - canvas.x, y: box.y - canvas.y, width: box.width, height: box.height};
+  });
+  await palette.and(page.locator('.is-detached')).waitFor();
+  const detached = await placement();
   assert.ok(detached.x > 850);
   await page.setViewportSize({width:1700, height:950});
   await settle();
-  assert.deepEqual(await palette.boundingBox(), detached, 'Keep a manually placed palette when it still fits');
+  assert.deepEqual(await placement(), detached, 'Keep a manually placed palette when it still fits');
   await page.setViewportSize({width:850, height:800});
   await settle();
   const color = button('Textfarbe');

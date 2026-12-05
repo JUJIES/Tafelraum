@@ -1,3 +1,4 @@
+import { useInteractiveHtmlInputGate } from "./useInteractiveHtmlInputGate";
 import { t, useUiLocale } from "../i18n";
 import {registerAppMirrorFrame,appMirrorFrameReady,receiveAppMirror} from "./embedded-app-mirror";
 import {bindSentenceCheckFrame} from './interactive-html-sentence-check';
@@ -186,6 +187,9 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     frame.contentOnly ? 0 : interactiveHtmlTitlebarHeight,
   );
   const cover = getInteractiveHtmlCoverProjection(frame.width, frame.height, frame.coverRect);
+  const inputBlocked = cover.fullyCovered || (!frame.embeddedApp && htmlPlaybackRestoring(frame.elementId));
+  const syncInput = useInteractiveHtmlInputGate(iframeRef, !inputBlocked, !frame.embeddedApp,
+    frame.coverRect, frame.width, frame.height, titlebar.viewportHeight, content.scale);
   const frameStyle = {
     "--interactive-html-canvas-scale": frame.zoom,
     "--interactive-html-corner-radius": `${interactiveHtmlCornerRadius}px`,
@@ -297,6 +301,8 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     <div
       className={`interactive-html-canvas-frame is-borderless${frame.embeddedApp ? " is-embedded-app" : ""}${frame.selected ? " is-selected" : ""}${frame.locked ? " is-locked" : ""}${materialShadow ? " has-material-shadow" : ""}${cover.fullyCovered ? " is-fully-covered" : ""}${canvasToolActive ? " defers-to-canvas-tool" : ""}${hasSelectedAnnotation && !annotationDragActive ? " has-selected-annotation" : ""}`}
       data-canvas-element-id={frame.elementId}
+      inert={cover.fullyCovered}
+      aria-hidden={cover.fullyCovered || undefined}
       style={frameStyle}
     >
       {frame.selected && canvasSelectionActive && !canvasToolActive && !frame.locked && !cover.fullyCovered &&
@@ -329,7 +335,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
         <div className="interactive-html-canvas-frame__layout-surface" style={frame.pageOrientation ? contentStyle : {display:"contents"}}>
         {appAllowed && <iframe
           key={sourceUrl}
-          inert={!frame.embeddedApp&&htmlPlaybackRestoring(frame.elementId)}
+          inert={inputBlocked}
           ref={iframeRef}
           className="interactive-html-canvas-frame__content"
           style={frame.pageOrientation ? {width:content.surfaceWidth,height:content.surfaceHeight,top:0} : contentStyle}
@@ -342,6 +348,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
           src={sourceUrl}
           title={frame.title}
           onLoad={() => {
+            syncInput();
             syncPanMode();
             if(frame.embeddedApp)appMirrorFrameReady(frame.elementId);
             if (!frame.embeddedApp) interactiveHtmlFrameLoaded(frame.elementId);

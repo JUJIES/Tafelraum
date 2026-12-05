@@ -52,10 +52,16 @@ Select **Capture clip**, then drag a frame around the picture and question.
 This creates a numbered view of that part of your board. A clip changes the
 presentation view; it does not duplicate or remove your materials.
 
-Open **Present → Room Canvas → Start**. Move the second window to your classroom
-display, or place both windows side by side on one screen. Select your clip number
-in the teacher window. Keep your overview in the teacher window while Room shows
-the detail. Create another clip to try switching between two views.
+Select **Start room view** to open the classroom window. On Mac, use **Present**
+to choose the class display before starting or **Change display** during a session.
+You can also position the window yourself. If your installed build still uses
+the earlier controls, open **Present → Room Canvas → Start**.
+
+Select a clip number in the teacher window. A clip selected before starting opens
+directly. Without a clip, Room shows **We’ll continue in a moment**. Use
+**Hide content** to return to that message while Room stays open. Use
+**Show the canvas live** in the room controls when you want the class to follow
+your board view. Create another clip to try switching between two views.
 
 ![Room Canvas showing one activity without the teacher navigation](images/room-canvas.png)
 

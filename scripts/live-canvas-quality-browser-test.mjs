@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Isolated browser-check runner required. Synthetic high-resolution worksheet.
+import { blockBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -9,6 +10,7 @@ const baseline=process.argv.includes('--baseline'),results=[];
 try{
   for(const mode of ['follow','follow-cover','clip','clip-cover','clip-edge',...baseline?[]:['follow-pdf','clip-cover-pdf']]){
     const context=await browser.newContext({viewport:{width:820,height:1180},deviceScaleFactor:2});
+    await blockBrowserTestArchive(context);
     const host=await context.newPage(),viewer=await context.newPage();
     const errors=[];for(const page of [host,viewer])page.on('pageerror',e=>errors.push(e.message));
     await host.goto('http://127.0.0.1:5174/src/live/quality.browser.html');

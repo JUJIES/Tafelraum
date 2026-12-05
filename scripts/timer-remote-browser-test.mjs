@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Fresh synthetic lesson + isolated Live service; no production data or deployment.
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -21,6 +22,7 @@ async function join(name,offset=0){
 }
 const seconds=async p=>{const text=await p.locator('.timer-widget__time span').textContent();const [m,s]=text.split(':').map(Number);return m*60+s};
 try{
+ await bindBrowserTestArchive(host.context(), origin);
  await host.goto(`${origin}/src/live/clip.browser.html?lesson=synthetic-remote-timer-${Date.now()}&theme=dark`);
  await host.waitForFunction(()=>window.clipFixture?.port&&window.clipFixture?.api);await host.waitForTimeout(500);
  await host.evaluate(()=>window.clipFixture.port.placeTimer({clientX:550,clientY:420}));await host.locator('.timer-widget').waitFor();
@@ -33,7 +35,11 @@ try{
  assert.equal(await host.evaluate(()=>window.clipFixture.clipControls.addSelected.current(3)),true);
  await host.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).waitFor();
  record('Existing material-clip assignment gives the timer slot 3');
- const popup=context.waitForEvent('page');await host.evaluate(()=>window.clipFixture.room.start());const room=await popup;
+ const popup=context.waitForEvent('page');await host.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });const room=await popup;
  await room.waitForLoadState();await room.locator('.timer-widget').waitFor();
  await host.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).click();
  await host.waitForFunction(()=>window.clipFixture.room.state.target.kind==='material'&&window.clipFixture.room.state.ready);

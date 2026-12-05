@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { installInteractiveHtmlStateBridge } from './interactive-html-state-bridge.mjs';
+import { installInteractiveHtmlStateBridge, mergeMaterialEdit } from './interactive-html-state-bridge.mjs';
 
 test('Room focus keeps the chosen teacher field while outside clicks clear it permanently', () => {
   const documentListeners = new Map(), windowListeners = new Map(), posted = [], frames = [];
@@ -175,4 +175,18 @@ test('Room input gate trusts only its parent, blocks the document and blurs old 
  receive(parent,false);assert.equal(document.body.inert,true);assert.equal(blurred,1);
  receive(parent,'true');assert.equal(document.body.inert,true);
  receive(parent,true);assert.equal(document.body.inert,false);assert.equal(blurred,1);
+});
+
+test('concurrent object creation merges nested siblings without reviving deletions or merging arrays', () => {
+  const teacher = {answers:{page:{a:'A', options:[1], same:'teacher'}}};
+  const room = {answers:{page:{b:'B', options:[2], same:'room'}}};
+  assert.deepEqual(mergeMaterialEdit({}, room, teacher),
+    {answers:{page:{a:'A', b:'B', options:[2], same:'room'}}});
+  assert.deepEqual(mergeMaterialEdit({}, teacher, room),
+    {answers:{page:{a:'A', b:'B', options:[1], same:'teacher'}}});
+  const base = {answers:{deleted:'old', untouched:true, options:[1]}};
+  assert.deepEqual(mergeMaterialEdit(base, {answers:{untouched:true, options:[1]}},
+    {answers:{deleted:'old', options:[2]}}), {answers:{options:[2]}});
+  assert.deepEqual(mergeMaterialEdit({answers:{a:1}}, {}, {answers:{a:1,b:2}}), {});
+  assert.deepEqual(mergeMaterialEdit({}, {answers:[]}, {answers:{a:1}}), {answers:[]});
 });

@@ -8,7 +8,7 @@ import { createPublicProjector, getPublicViewport } from "./public-projection.ts
 import { planPublicProjection } from "./public-projection-plan.ts";
 
 type Connection = CreateRoomResponse & { baseUrl: string };
-export type PublicPreview = { scene: Scene; assets: {id:string;blob:Blob}[]; materialBaseUrl:string; renderVersion:number;
+export type PublicPreview = { roomWaiting?:boolean; scene: Scene; assets: {id:string;blob:Blob}[]; materialBaseUrl:string; renderVersion:number;
   roomTimers?: import('../widgets/timer').TimerWidget[];
   roomMedia?: import('./room-media').RoomMedia | null };
 export type HostLiveState = {

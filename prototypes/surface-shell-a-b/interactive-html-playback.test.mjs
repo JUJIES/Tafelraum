@@ -129,6 +129,38 @@ test('late asynchronous play cannot survive revocation; new leases never auto-re
   assert.equal(fixture.calls.filter(call=>call.type==='play').length,plays);
 });
 
+test('late starts respect the current lease, pause and rejected starts even on token reuse',async()=>{
+  for(const mode of ['playing','paused','idle','released','expired','failed','reused','direct']){
+    for(const rejectOld of [false,true]){
+      const f=outputFixture(),next=mode==='reused'?token:'b'+token.slice(1);
+      let finish,playing=false;
+      f.api.execute=command=>{
+        if(command.type==='pause'){playing=false;return;}
+        if(command.type!=='play')return;
+        if(!finish)return new Promise((resolve,reject)=>{
+          finish=()=>{if(rejectOld)reject(Error('old'));else{playing=true;resolve();}};
+        });
+        if(mode==='failed')throw Error('new');
+        playing=true;
+      };
+      await f.send({action:'lease',token});
+      const pending=f.send({action:'command',token,sequence:1,command:{type:'play'}});
+      if(mode==='expired')f.advance(2500);
+      else if(mode==='released'||mode==='reused')await f.send({action:'release'});
+      if(!['released','expired'].includes(mode)){
+        await f.send({action:'lease',token:next});
+        const command=(type,sequence)=>f.send({action:'command',token:next,sequence,command:{type}});
+        if(mode==='direct'){playing=true;f.api.isPlayRequested=()=>true;}
+        else if(mode!=='idle')await command('play',1);
+        if(mode==='paused')await command('pause',2);
+      }
+      finish();await pending;f.tick();
+      assert.equal(playing,['playing','reused','direct'].includes(mode),mode);
+      assert.equal(Boolean(f.sent.at(-1).status?.error),mode==='failed',mode);
+    }
+  }
+});
+
 test('shared teacher view is the default, legacy controller metadata stays readable and timeline is bounded',()=>{
   assert.equal(playbackCapability({protocol:'room-v1',initialState:{},teacherView:'shared'}).teacherView,'shared');
   assert.throws(()=>playbackCapability({protocol:'room-v1',initialState:{},teacherView:'anything'}));

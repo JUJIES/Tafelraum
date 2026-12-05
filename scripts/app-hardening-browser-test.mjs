@@ -156,10 +156,14 @@ try{
    await page.getByRole('dialog',{name:'Version',exact:true}).waitFor();
    assert.equal(await page.getByRole('button',{name:'Nach Updates suchen',exact:true}).count(),0);
    await page.getByRole('dialog',{name:'Version',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
-   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
    const popup=page.waitForEvent('popup');
-   await page.getByRole('button',{name:'Starten',exact:true}).click();
+   await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
    const room=await popup;
+   await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+   assert.equal(await room.locator('canvas').count(),0);
+   await page.getByRole('button',{name:/^Room Canvas,/}).click();
+   await page.getByRole('region',{name:'Präsentieren',exact:true})
+     .getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
    await room.locator('canvas').first().waitFor();
    await page.getByRole('button',{name:'Fenster anzeigen',exact:true}).waitFor();
    await room.screenshot({path:path.join(output,name+'-public-room.png')});

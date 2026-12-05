@@ -8,3 +8,5 @@ third-party/** -text
 **/LICENSE* -text
 **/COPYING* -text
 **/NOTICE* -text
+scripts/fixtures/agent-media/*.pdf binary
+scripts/fixtures/agent-media/*.mp4 binary

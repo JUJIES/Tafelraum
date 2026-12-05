@@ -102,9 +102,13 @@ try{
   }
   await page.screenshot({path:path.join(output,name+'-after-stroke.png')});
   assert.ok(before.elements.length>0,name+': expected confirmed stroke, received '+JSON.stringify(before));
-  await page.getByRole('button',{name:'Present',exact:true}).click();
-  const popup=page.waitForEvent('popup');await page.getByRole('button',{name:'Start',exact:true}).click();
+  const popup=page.waitForEvent('popup');
+  await page.getByRole('button',{name:'Start room view',exact:true}).click();
   const room=await popup;room.on('pageerror',error=>errors.push(name+' Room: '+error.message));
+  await room.getByText('We’ll continue in a moment',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  await page.getByRole('region',{name:'Present',exact:true})
+    .getByRole('button',{name:'Show the canvas live',exact:true}).click();
   await room.locator('canvas').first().waitFor();
   assert.equal(await room.locator('html').getAttribute('lang'),'en');
   await room.getByRole('button',{name:'Show toolbar',exact:true}).click();

@@ -9,6 +9,8 @@ Run these scripts from the repository root unless a command specifies the app di
 
 | Task | Tool and effect |
 | --- | --- |
+| Images and speech | [Media guide](../docs/agent-examples/MEDIEN.md) and [optional speech CLI](lesson-speech.mjs). Local preview by default. |
+| HTML explanations | [create-explanation.mjs](create-explanation.mjs) creates a new local package from a scene script and optional local speech. [Guide](../docs/agent-video/README.md). Run `npm run test:browser:explanation` in the app directory for Chromium and WebKit. |
 | Verify the public edition | `node scripts/check-distribution.mjs public` checks the profile, native updater configuration and public adapters. |
 | Test the app | From the app directory, run the [unit and browser checks](BROWSER_TESTS.md). |
 | Check third-party evidence | [Source hashes](check-source-distribution.mjs), [PDF notices](check-pdf-license-notices.mjs), [web fonts and notices](check-web-license-notices.mjs), [project licence](check-project-license.mjs). The [inventory tool](audit-dependency-licenses.mjs) writes a report from installed dependencies and lockfiles. |
@@ -25,3 +27,7 @@ The public [preview build](../preview/README.md) has its own read-only hosting p
 
 
 Headless Office selection: `prepare-headless-office.mjs`; pixel/text parity: `headless-office-qa.mjs`. Build-time only, vendor cache untouched. See DOCX contract39.
+
+### Test Room display switching on macOS
+
+Run `npm run test:room-displays` in the prototype directory to check how the Room host, window and display adapter handle display changes. From the repository root, `bash scripts/room-display-probe/build.sh` builds the standalone native probe for testing on a physical hub. See the [Room display test protocol](../docs/implementation/22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#room-am-mac-hub) for the setup and acceptance steps.

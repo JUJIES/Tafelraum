@@ -69,7 +69,9 @@ async function checkRoomCameraReturn(page) {
     await page.waitForFunction(x => window.clipFixture.api.getAppState().scrollX !== x, shared.scrollX);
     assert.ok(await roomPixels() === clipPixels, 'Private teacher pan leaves the room clip intact');
 
-    await page.getByRole('button',{name:'Zur Canvasansicht',exact:true}).click();
+    await page.getByRole('button',{name:'Inhalt ausblenden',exact:true}).click();
+    await ready('waiting');
+    await page.evaluate(()=>window.clipFixture.room.setCanvas());
     await ready('canvas');
     const restored = await camera();
     assert.ok(Math.abs(restored.zoom - shared.zoom) < 1e-6,
@@ -157,9 +159,28 @@ try {
           if ([.25,.5,1,2].includes(zoom)) await page.screenshot({path:out + `${engine}-${theme}-${zoom}.png`});
         }
       }
-      await page.getByRole('button', {name:'Präsentieren',exact:true}).click();
-      await page.getByRole('button', {name:'Starten',exact:true}).click();
-      await page.waitForFunction(() => window.clipFixture.room.state.ready);
+      await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+      const receiverFrame=page.locator('#clip-fixture-room');
+      const receiver=page.frameLocator('#clip-fixture-room');
+      // Keep the synthetic receiver clear of the teacher preview while both are visible.
+      const inlineRoomStyle=await receiverFrame.evaluate(frame=>{
+        const original=frame.style.cssText;
+        frame.style.left='8px';
+        frame.style.right='auto';
+        return original;
+      });
+      const waitingText='Gleich geht’s weiter';
+      await receiver.getByText(waitingText,{exact:true}).waitFor();
+      assert.equal(await receiver.locator('.live-view-canvas,.room-tools').count(),0);
+      await page.getByRole('button',{name:/^Room Canvas,/}).click();
+      await page.getByRole('button',{name:'Raumvorschau',exact:true}).click();
+      await page.locator('.student-preview-screen').getByText(waitingText,{exact:true}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Auf Lehrerfläche zentrieren'}).isDisabled(),true);
+      await page.screenshot({path:out + engine + '-room-waiting-preview.png',animations:'disabled'});
+      await page.getByRole('button',{name:'Raumvorschau schließen',exact:true}).click();
+      await page.getByRole('button',{name:/^Room Canvas,/}).click();
+      await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
+      await receiverFrame.evaluate((frame,style)=>{frame.style.cssText=style;},inlineRoomStyle);
       await checkRoomCameraReturn(page);
       await page.evaluate(() => window.clipFixture.api.updateScene({appState:{zoom:{value:.5},scrollX:0,scrollY:0}}));
       // A real touch tap in the badge selects; a tap in its invisible extension
@@ -360,11 +381,16 @@ try {
       const htmlClip = page.getByRole('button',{name:'Clip 3 zeigen',exact:true});
       const htmlFrame = htmlClip.locator('xpath=../..');
       const initialHtmlFrame = await framePosition(htmlFrame);
-      await page.getByRole('button', {name:'Präsentieren',exact:true}).click();
-      await page.getByRole('button', {name:'Starten',exact:true}).click();
-      await page.waitForFunction(() => window.clipFixture.room.state.ready);
-      await page.keyboard.press('3');
-      await page.waitForFunction(() => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='clip');
+      await htmlClip.click();
+      await page.waitForFunction(() => {
+        const {state}=window.clipFixture.room;
+        return !state.active && state.target.kind==='clip' && state.target.clip.number===3;
+      });
+      await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+      await page.waitForFunction(() => {
+        const {state}=window.clipFixture.room;
+        return state.ready && state.target.kind==='clip' && state.target.clip.number===3;
+      });
       const roomHtml = roomFrame.frameLocator('[data-room-material-id] iframe').getByText('Scrollbares Testblatt',{exact:true});
       const waitForRoomOffset = y => roomHtml.evaluate((el,expected) => new Promise((resolve,reject) => {
         const view=el.ownerDocument.defaultView;

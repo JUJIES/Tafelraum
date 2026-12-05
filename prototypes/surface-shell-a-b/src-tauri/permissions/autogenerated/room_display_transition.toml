@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-display-transition"
+description = "Enables the room_display_transition command without any pre-configured scope."
+commands.allow = ["room_display_transition"]
+
+[[permission]]
+identifier = "deny-room-display-transition"
+description = "Denies the room_display_transition command without any pre-configured scope."
+commands.deny = ["room_display_transition"]

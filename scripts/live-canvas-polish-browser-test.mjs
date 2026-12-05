@@ -1,3 +1,4 @@
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 const {chromium}=await import(process.argv[2]);
@@ -9,6 +10,7 @@ const errors=[];for(const p of [host,tablet]){p.setDefaultTimeout(20000);p.on('p
 await host.addInitScript(()=>{window.laserFrames=0;const clear=CanvasRenderingContext2D.prototype.clearRect;CanvasRenderingContext2D.prototype.clearRect=function(...args){if(this.canvas.classList.contains('live-laser-overlay'))window.laserFrames++;return clear.apply(this,args);};});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 try{
+ await bindBrowserTestArchive(host.context(), hostOrigin);
  await host.goto(`${hostOrigin}/src/live/clip.browser.html`);await host.waitForFunction(()=>window.clipFixture?.api&&!window.clipFixture.api.getAppState().isLoading);
  await host.evaluate(async()=>{const r=await fetch('/api/archive/lessons/synthetic-clips/board');if(r.ok){const d=await r.json();await fetch('/api/archive/lessons/synthetic-clips/board',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':r.headers.get('ETag')},body:JSON.stringify({...d,clips:[]})});}});
  await host.reload();await host.waitForFunction(()=>window.clipFixture?.api&&!window.clipFixture.api.getAppState().isLoading);

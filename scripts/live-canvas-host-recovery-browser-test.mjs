@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Run live-canvas-browser-check.mjs --clips --meeting. No real archive/session.
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.argv[2]).href);
 const browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 const results=[];
-const route='http://127.0.0.1:5174/src/live/clip.browser.html';
+const route=`http://127.0.0.1:${Number(process.env.LIVE_CANVAS_HOST_PORT ?? 5174)}/src/live/clip.browser.html`;
 const ready=page=>page.waitForFunction(()=>window.clipFixture?.api&&!window.clipFixture.api.getAppState().isLoading);
 try{
   for(const mode of ['follow','clip']){
@@ -15,6 +16,7 @@ try{
     await tablet.setViewportSize({width:820,height:1180});
     const errors=[];context.on('page',page=>page.on('pageerror',e=>errors.push(e.message)));
     const frames=[];tablet.on('websocket',ws=>ws.on('framereceived',e=>frames.push(JSON.parse(String(e.payload)))));
+    await bindBrowserTestArchive(host.context(), new URL(route).origin);
     await host.goto(route);await ready(host);await host.getByRole('button',{name:'Testinhalt',exact:true}).click();
     await host.evaluate(()=>window.clipFixture.port.flushPersistence());
     if(mode==='clip')await host.evaluate(()=>window.clipFixture.host.showClip({id:'recovery-clip',x:95,y:95,width:350,height:490}));

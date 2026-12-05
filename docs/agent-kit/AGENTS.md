@@ -1,12 +1,26 @@
-# Working with the Tafelraum agent kit
+# Local agent kit rules
 
-Use this kit for lesson organisation and material preparation. Begin with the kit’s README. Its four skills and local commands are shared across agents.
-
-Für einen Tafelraum-Unterrichtsauftrag gilt die Arbeitsblatt-Pipeline der verbundenen App. Referenzen, Starter und Prüfer aus diesem Paket laden. Das eigenständige veröffentlichte Arbeitsblatt-Plugin wird nur auf ausdrücklichen Plugin-Auftrag verwendet.
-
-- Read the kit in place and create materials in a separate writable folder.
-- Resolve the target from the teacher’s request and the current archive. Honour agreed subject or unit rules where they exist. A fresh archive does not need private rules, historical classes or separately installed plugins.
-- Distinguish creating a draft, importing it and placing it on the canvas. Carry out actions already requested, including combined requests. A draft alone is not permission to change the archive.
-- Validate HTML with the supplied checker. For worksheets use `--require-print` unless the teacher requests a digital-only activity or another output format. Check the content, the browser rendering and the actual print output separately.
-- Use the validated organisation and canvas commands against the running app. Do not write board files directly.
-- Develop the tasks, difficulty and layout for the requested lesson. Preserve existing materials, notes and credentials. Start a presentation only when requested.
+- Start with the kit’s `README.md`. Use its skills, references, starters and
+  checker. Use a separate worksheet plugin only on explicit request. Keep the
+  kit read-only and draft in a separate writable folder.
+- Resolve the target from the request and confirmed catalogue. Respect scoped
+  teaching rules. No private history is required. Drafting, importing, canvas
+  placement and starting a presentation each need a request. Honour clear
+  combined and follow-up requests without asking twice.
+- For canvas changes or creation with handoff, follow “Sichtbare Arbeitsphase
+  in Tafelraum” in `.agents/skills/tafelraum-unterricht-organisieren/SKILL.md`
+  (German) from before preparation through confirmed saving. Report only
+  verified outcomes.
+- Use validated local commands with `--url` and, for archive operations,
+  `--archive-root` from `status`. Never switch archives implicitly or edit
+  board or archive files directly. Protect sources, names, notes and keys.
+  A materials request does not authorise uploads or app installation.
+- Before overwriting, moving or substantially restructuring existing data,
+  follow `docs/implementation/03_BACKUP_UND_WIEDERHERSTELLUNG_LOKAL.md` (German).
+  Run `scripts/create-archive-backup.mjs` and `scripts/verify-archive-backup.mjs`
+  with explicit archive and output paths. Additive imports need no full backup.
+  Use backups only for recovery.
+- Validate HTML with the kit checker. Worksheets require `--require-print`
+  unless explicitly digital-only or in another format. Check content, browser
+  behaviour, the target print dialog and every page of its current proof PDF
+  separately. Report missing tools and remaining checks.
