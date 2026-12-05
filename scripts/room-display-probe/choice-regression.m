@@ -18,8 +18,8 @@ void room_remember_displays(RoomDisplays p) {
     preferred = p.target;
     ++saved;
 }
-char *room_prepare_displays(NSWindow *teacher, bool choose, const char *q, const char *c, RoomDisplays *p) {
-    assert(choose);
+char *room_prepare_displays(NSWindow *teacher, NSWindow *currentRoom, const char *q, const char *c, RoomDisplays *p) {
+    assert(currentRoom == (NSWindow *)@42);
     *p = requested;
     if (cancelChoice) { p->selectionCancelled = true; return strdup("Abbrechen"); }
     teacherScreen = p->source;
@@ -52,7 +52,7 @@ static void checkFailure(bool disconnect, bool finalCheck) {
     connected = roomFull = teacherFull = true;
     saved = restored = 0;
     failFullscreen = !finalCheck; unplug = disconnect; rejectFinalCheck = finalCheck;
-    char *error = room_choose_displays(nil, nil, "Ziel", "Abbrechen", &confirmed);
+    char *error = room_choose_displays(nil, (NSWindow *)@42, "Ziel", "Abbrechen", &confirmed);
     assert(error && !saved && preferred == previous.target && restored == 1);
     free(error);
     if (disconnect) {
@@ -62,7 +62,7 @@ static void checkFailure(bool disconnect, bool finalCheck) {
         assert(roomScreen == previous.target && roomFull && teacherFull);
     }
     connected = true; failFullscreen = rejectFinalCheck = false;
-    assert(!room_choose_displays(nil, nil, "Ziel", "Abbrechen", &confirmed));
+    assert(!room_choose_displays(nil, (NSWindow *)@42, "Ziel", "Abbrechen", &confirmed));
     assert(confirmed.source == requested.source && confirmed.target == requested.target);
     assert(teacherScreen == requested.source && roomScreen == preferred && roomFull && saved == 1);
     assert(preferred == requested.target);
@@ -76,7 +76,7 @@ int main(void) {
         RoomDisplays confirmed = requested;
         unsigned before = restored;
         cancelChoice = true;
-        assert(!room_choose_displays(nil, nil, "Ziel", "Abbrechen", &confirmed));
+        assert(!room_choose_displays(nil, (NSWindow *)@42, "Ziel", "Abbrechen", &confirmed));
         assert(room_verify_displays(nil,nil,confirmed) && restored == before && saved == 1);
         puts("Bildschirmwahl: Fenster, Rücknahme, Geräteverlust, Vollbild, Gerätepräferenz und erneute Wahl geprüft.");
     }

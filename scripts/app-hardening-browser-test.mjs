@@ -160,6 +160,7 @@ try{
    const popup=page.waitForEvent('popup');
    await page.getByRole('button',{name:'Starten',exact:true}).click();
    const room=await popup;
+   await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
    await room.locator('canvas').first().waitFor();
    await page.getByRole('button',{name:'Fenster anzeigen',exact:true}).waitFor();
    await room.screenshot({path:path.join(output,name+'-public-room.png')});

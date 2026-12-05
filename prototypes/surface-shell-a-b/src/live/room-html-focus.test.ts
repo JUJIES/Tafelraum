@@ -67,7 +67,7 @@ test('Host displays only confirmed visible Room focus, clears it on removal/stop
     onChange: (fn: () => void) => { changes.add(fn); return () => changes.delete(fn); }, onScrollChange: () => () => undefined };
   const host = new RoomCanvasHost();
   try {
-    host.attach(api as any, 'lesson'); await host.start(); const channel = Channel.current;
+    host.attach(api as any, 'lesson'); await host.start();host.setCanvas(); const channel = Channel.current;
     channel.receive({ type: 'ready', width: 800, height: 600 });
     await until(() => channel.sent.some(message => message.type === 'frame'));
     const frame = channel.sent.find(message => message.type === 'frame');

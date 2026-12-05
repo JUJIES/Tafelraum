@@ -144,7 +144,9 @@ try{
   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
   const popup=context.waitForEvent('page');
   await page.getByRole('button',{name:'Starten',exact:true}).click();
-  const room=await popup;await room.waitForLoadState();await room.locator('canvas').first().waitFor();
+  const room=await popup;await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
+  await room.locator('canvas').first().waitFor();
   observe(room);
   await waitForPaint(room);
   await room.screenshot({path:path.join(output,'room.png')});

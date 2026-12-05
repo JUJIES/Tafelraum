@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-display-inventory"
+description = "Enables the room_display_inventory command without any pre-configured scope."
+commands.allow = ["room_display_inventory"]
+
+[[permission]]
+identifier = "deny-room-display-inventory"
+description = "Denies the room_display_inventory command without any pre-configured scope."
+commands.deny = ["room_display_inventory"]

@@ -20,13 +20,17 @@ struct Displays {
     changed_mirroring: bool,
     selection_cancelled: bool,
     remember_target: bool,
+    topology_identity: u64,
 }
 extern "C" {
-    fn room_prepare_displays(
+    fn room_display_inventory(teacher: *mut c_void, changed: extern "C" fn()) -> *mut c_char;
+    fn room_prepare_selected(
         teacher: *mut c_void,
         choose: bool,
         question: *const c_char,
         cancel: *const c_char,
+        expected: *const c_char,
+        selected: *const c_char,
         displays: *mut Displays,
     ) -> *mut c_char;
     fn room_choose_displays(
@@ -36,15 +40,24 @@ extern "C" {
         cancel: *const c_char,
         confirmed: *mut Displays,
     ) -> *mut c_char;
+    fn room_current_route(teacher: *mut c_void, room: *mut c_void, displays: *mut Displays) -> bool;
+    fn room_start_devices_unchanged(displays: Displays) -> bool;
+    fn room_pair_missing(pair: Displays) -> bool;
     fn room_remember_displays(displays: Displays);
     fn room_place_display(room: *mut c_void, displays: Displays) -> *mut c_char;
     fn room_finish_fullscreen(room: *mut c_void);
     fn room_verify_displays(teacher: *mut c_void, room: *mut c_void, displays: Displays) -> bool;
+    fn room_mirror_leader(displays: Displays) -> u32;
     fn room_mirror_displays(displays: Displays) -> *mut c_char;
     fn room_restore_displays(displays: Displays) -> *mut c_char;
     fn room_retain_window(window: *mut c_void) -> *mut c_void;
     fn room_release_window(window: *mut c_void);
     fn free(memory: *mut c_void);
+}
+fn mirror_ids(route: Displays) -> [String; 2] {
+    let leader = unsafe { room_mirror_leader(route) };
+    let follower = if leader == route.source { route.target } else { route.source };
+    [leader.to_string(), follower.to_string()]
 }
 fn check(error: *mut c_char) -> Result<(), String> {
     if error.is_null() {
@@ -93,6 +106,7 @@ struct Lifetime {
 struct Session {
     channel: String,
     displays: Displays,
+    last_confirmed_pair: Displays,
     window: Option<Arc<(Mutex<Lifetime>, Condvar)>>,
     confirmed: bool,
     closed_for_mirroring: bool,
@@ -238,13 +252,53 @@ fn picker_text(app: &AppHandle, text: &str) -> std::ffi::CString {
     std::ffi::CString::new(super::ui_language::translate(app, text)).expect("UI catalogue string")
 }
 
+static HOST: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+extern "C" fn screens_changed() {
+    if let Some(app) = HOST.get() {
+        let _ = app.emit_to("main", "room-displays-changed", ());
+    }
+}
+pub fn inventory(app: AppHandle) -> Result<serde_json::Value, String> {
+    let teacher = NativeWindow::get(
+        &app.get_webview_window("main")
+            .ok_or("Das Lehrerfenster fehlt.")?,
+    )?;
+    HOST.get_or_init(|| app.clone());
+    let p = unsafe { room_display_inventory(teacher.0, screens_changed) };
+    if p.is_null() {
+        return Err("Bildschirme nicht verfügbar.".into());
+    }
+    let result =
+        unsafe { serde_json::from_slice::<serde_json::Value>(CStr::from_ptr(p).to_bytes()) };
+    unsafe { free(p.cast()) };
+    let mut result = result.map_err(|e| e.to_string())?;
+    let slot = SESSION.lock().map_err(|_| "Room ist nicht verfügbar.")?;
+    if let Some(session) = slot.as_ref().filter(|s| s.confirmed && s.displays.target != 0) {
+        if let Some(window) = app.get_webview_window("room-canvas") {
+            let room = NativeWindow::get(&window)?;
+            let mut route = session.displays;
+            if unsafe { room_current_route(teacher.0, room.0, &mut route) } {
+                result["mirrorRoute"] = serde_json::json!(mirror_ids(route));
+            }
+        }
+    }
+    if let Some(session) = slot
+        .as_ref()
+        .filter(|s| s.confirmed && unsafe { room_pair_missing(s.last_confirmed_pair) })
+    {
+        result["disconnectedChannel"] = serde_json::Value::String(session.channel.clone());
+    }
+    Ok(result)
+}
+
 pub fn transition(
     app: AppHandle,
     channel: String,
     action: Action,
+    selection: Option<[String; 2]>,
 ) -> Result<RoomDisplayReply, String> {
     if action != Action::Choose {
-        return transition_state(app, channel, action).map(RoomDisplayReply::State);
+        return transition_state(app, channel, action, selection).map(RoomDisplayReply::State);
     }
     let mut slot = SESSION.lock().map_err(|_| "Room ist nicht verfügbar.")?;
     let session = slot
@@ -265,6 +319,7 @@ pub fn transition(
     let question = picker_text(&app, "Wo soll die Klasse Room sehen?");
     let cancel = picker_text(&app, "Abbrechen");
     let result = unsafe {
+        room_current_route(teacher.0, room.0, &mut pair);
         check(room_choose_displays(
             teacher.0,
             room.0,
@@ -274,13 +329,21 @@ pub fn transition(
         ))
     };
     session.displays = pair;
+    if pair.target != 0 {
+        session.last_confirmed_pair = pair;
+    }
     Ok(RoomDisplayReply::Choice {
         paired: pair.target != 0,
         error: result.err(),
     })
 }
 
-fn transition_state(app: AppHandle, channel: String, action: Action) -> Result<bool, String> {
+fn transition_state(
+    app: AppHandle,
+    channel: String,
+    action: Action,
+    selection: Option<[String; 2]>,
+) -> Result<bool, String> {
     if action == Action::Reserve {
         STARTS.reserve(&channel);
         return Ok(true);
@@ -314,11 +377,17 @@ fn transition_state(app: AppHandle, channel: String, action: Action) -> Result<b
             let cancel = picker_text(&app, "Abbrechen");
             let start = (|| {
                 unsafe {
-                    check(room_prepare_displays(
+                    let [key, id] = selection.unwrap_or_default();
+                    let key =
+                        std::ffi::CString::new(key).map_err(|_| "Ungültige Bildschirmwahl.")?;
+                    let id = std::ffi::CString::new(id).map_err(|_| "Ungültige Bildschirmwahl.")?;
+                    check(room_prepare_selected(
                         teacher.0,
                         false,
                         question.as_ptr(),
                         cancel.as_ptr(),
+                        key.as_ptr(),
+                        id.as_ptr(),
                         &mut pair,
                     ))?;
                 }
@@ -383,8 +452,9 @@ fn transition_state(app: AppHandle, channel: String, action: Action) -> Result<b
                 let main = NativeWindow::get(&main)?;
                 let room = NativeWindow::get(&room)?;
                 session.confirmed =
-                    unsafe { room_verify_displays(main.0, room.0, session.displays) };
+                    unsafe { room_start_devices_unchanged(session.displays) && room_verify_displays(main.0, room.0, session.displays) };
                 if session.confirmed {
+                    session.last_confirmed_pair = session.displays;
                     unsafe { room_remember_displays(session.displays) };
                 } else {
                     return Err(
@@ -400,6 +470,17 @@ fn transition_state(app: AppHandle, channel: String, action: Action) -> Result<b
                     return Err("Es gibt kein bestätigtes Ziel für die Spiegelung.".into());
                 }
                 if !session.closed_for_mirroring {
+                    let still_open = session.window.as_ref().is_some_and(|w| !w.0.lock().unwrap().destroyed);
+                    if still_open {
+                        let main = NativeWindow::get(&app.get_webview_window("main").ok_or("Das Lehrerfenster fehlt.")?)?;
+                        let room = NativeWindow::get(&app.get_webview_window("room-canvas").ok_or("Das Raumfenster fehlt.")?)?;
+                        let mut route = session.displays;
+                        if !unsafe { room_current_route(main.0, room.0, &mut route) } ||
+                            !selection.as_ref().is_some_and(|ids| ids == &mirror_ids(route)) {
+                            return Err("Die Bildschirmzuordnung hat sich geändert. Bitte die Spiegelrichtung erneut prüfen.".into());
+                        }
+                        session.displays = route;
+                    }
                     session.closed_for_mirroring = close(&app, session, true)?;
                 }
                 if !session.closed_for_mirroring {

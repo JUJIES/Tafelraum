@@ -162,6 +162,7 @@ try {
   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
   const popup=page.waitForEvent('popup');await page.getByRole('button',{name:'Starten',exact:true}).click();const room=await popup;
   room.on('pageerror',error=>errors.push(name+' Room: '+error.message));
+  await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
   await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   const hide=room.getByRole('button',{name:'Werkzeugleiste ausblenden',exact:true});await hide.waitFor();
   await hide.focus();assert.equal(await hide.evaluate(el=>getComputedStyle(el).outlineStyle),'none','Room shares the ring-free button focus');

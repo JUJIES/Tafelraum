@@ -32,6 +32,7 @@ try {
     window.isTauri=true;
     const qa=window.displayTest={actions:[],delay:true,fail:false};
     mockIPC(async(command,args)=>{
+      if(command==='room_display_inventory')return {mirrorRoute:[qa.triple?'3':'1','2'],disconnectedChannel:qa.disconnectedChannel,pair:qa.currentPair??'pair-a',selected:'monitor',devices:[{id:'beamer',nativeID:2,name:'LED Monitor'},{id:'monitor',nativeID:1,name:'Lehrermonitor'},...(qa.triple?[{id:'builtin',nativeID:3,name:'MacBook'}]:[])]};
       if(command!=='room_display_transition')return;
       qa.actions.push(args.action); qa.channel=args.channel;
       if(args.action==='reserve'){qa.reserved=args.channel;return true;}
@@ -46,6 +47,7 @@ try {
         qa.display=2;return {paired:true,error:null};
       }
       if(args.action==='start'){
+        qa.selection=args.selection;
         if(qa.blockEntry){qa.blockEntry=false;await new Promise(r=>qa.enter=r);}
         if(qa.reserved!==args.channel)throw new Error('Room-Start wurde beendet.');
         if(qa.fail){qa.fail=false;throw new Error('Zielbildschirm getrennt.');}
@@ -61,6 +63,7 @@ try {
       }
       if(args.action.startsWith('close')||args.action==='abort')document.querySelector('#display-test-room')?.remove();
       if(args.action==='closeAndMirror' && qa.failMirror){qa.failMirror=false;throw new Error('Spiegelung fehlgeschlagen.');}
+      if(args.action==='closeAndMirror')qa.mirrorSelection=args.selection;
       if(args.action==='closeAndMirror')qa.mirrored=(qa.mirrored??0)+1;
       return true;
     },{shouldMockEvents:true});
@@ -81,6 +84,16 @@ try {
   await page.waitForFunction(()=>window.clipFixture.room.state.ready);
   assert.deepEqual(await page.evaluate(()=>window.displayTest.actions),['reserve','start','confirm','show','close','reserve','start','confirm']);
   await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
+  const receiver=page.frameLocator('#display-test-room');
+  await receiver.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  assert.equal(await receiver.locator('.live-view-canvas,.room-tools').count(),0);
+  await page.evaluate(()=>window.clipFixture.room.showClip({id:'first',number:1,x:0,y:0,width:400,height:300}));
+  await page.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='clip');
+  await page.getByRole('button',{name:'Inhalt ausblenden',exact:true}).click();
+  await receiver.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await page.waitForFunction(()=>window.clipFixture.room.getPreviewSnapshot()?.roomWaiting===true);
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.getPreviewSnapshot().scene.elements.length),0);
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
   // Keep the receiver document and its confirmed clip across both picker outcomes.
   await page.evaluate(()=>{
     const room=window.clipFixture.room;
@@ -200,6 +213,75 @@ try {
   await page.getByRole('button',{name:'Beenden',exact:true}).click();
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);
   assert.equal(await page.evaluate(()=>window.displayTest.actions.at(-1)),'close');
+  await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
+  const select=page.getByRole('combobox',{name:'Bildschirm für die Klasse'});
+  await select.selectOption('beamer');
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.active),false);
+  await page.getByRole('button',{name:'Starten',exact:true}).click();
+  await page.waitForFunction(()=>window.clipFixture.room.state.ready);
+  assert.deepEqual(await page.evaluate(()=>window.displayTest.selection),['pair-a','beamer']);
+  // A short loss followed by the same pair must keep the original receiver alive.
+  await page.evaluate(async()=>{
+    const qa=window.displayTest;
+    qa.oldRoom=qa.channel;qa.disconnectedChannel=qa.oldRoom;qa.beforeChange=qa.actions.length;
+    qa.notifyDisplays=async()=>{const {emit}=await import('/node_modules/@tauri-apps/api/event.js');await emit('room-displays-changed');};
+    await qa.notifyDisplays();
+  });
+  await page.waitForTimeout(600);
+  await page.evaluate(async()=>{window.displayTest.disconnectedChannel=null;await window.displayTest.notifyDisplays();});
+  await page.waitForTimeout(1750);
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready),true);
+  // Even with the panel closed, replacing the pair ends the old channel without mirroring.
+  await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
+  await page.evaluate(async()=>{
+    const qa=window.displayTest;qa.currentPair='pair-b';qa.disconnectedChannel=qa.oldRoom;
+    await qa.notifyDisplays();
+  });
+  await page.waitForFunction(()=>!window.clipFixture.room.state.active);
+  assert.deepEqual(await page.evaluate(()=>window.displayTest.actions.slice(window.displayTest.beforeChange)),['close']);
+  assert.equal(await page.locator('#display-test-room').count(),0);
+  await page.evaluate(()=>{window.displayTest.disconnectedChannel=null;});
+  await page.getByRole('button',{name:/Room Canvas,|Präsentieren/}).first().click();
+  await page.getByRole('button',{name:'Starten',exact:true}).click();
+  await page.waitForFunction(()=>window.clipFixture.room.state.ready);
+  await page.evaluate(async()=>{const qa=window.displayTest;await window.clipFixture.room.stopDisconnected(qa.oldRoom);});
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready),true);
+  assert.equal(await page.evaluate(()=>window.displayTest.selection),null); // Automatic target is resolved after native discovery.
+  await page.evaluate(async()=>{window.displayTest.triple=true;await window.displayTest.notifyDisplays();});
+  await page.getByRole('button',{name:'Beenden und MacBook auf LED Monitor spiegeln',exact:true}).click();
+  await page.waitForFunction(()=>!window.clipFixture.room.state.active);
+  assert.deepEqual(await page.evaluate(()=>window.displayTest.mirrorSelection),['3','2']);
+  console.log('Drei Anzeigen: beschriftete Spiegelrichtung und IPC-Ziel geprüft.');
+
+  const windows=await browser.newPage({userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'});
+  await windows.goto(page.url());
+  await windows.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
+  await windows.evaluate(async()=>{
+    const {mockIPC}=await import('/node_modules/@tauri-apps/api/mocks.js');
+    window.isTauri=true;
+    window.roomCommands=[];
+    mockIPC((command,args)=>{
+      window.roomCommands.push(command);
+      if(command==='open_room_canvas'){
+        const receiver=document.createElement('iframe');
+        receiver.id='windows-room';
+        receiver.src='/room.html?channel='+args.channel;
+        document.body.append(receiver);
+      }
+      if(command==='close_room_canvas')document.querySelector('#windows-room')?.remove();
+    },{shouldMockEvents:true});
+  });
+  await windows.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+  await windows.frameLocator('#windows-room').getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await windows.getByRole('button',{name:/^Room Canvas,/}).click();
+  assert.equal(await windows.getByRole('button',{name:'Bildschirm wechseln',exact:true}).count(),0);
+  assert.equal(await windows.getByRole('combobox',{name:'Bildschirm für die Klasse'}).count(),0);
+  await windows.getByRole('button',{name:'Beenden',exact:true}).click();
+  await windows.locator('#windows-room').waitFor({state:'detached'});
+  assert.deepEqual(await windows.evaluate(()=>window.roomCommands.filter(command=>command.includes('room'))),
+    ['open_room_canvas','close_room_canvas']);
+  await windows.close();
+  console.log('Windows-IPC-Simulation: natives Raumfenster mit Wartebild geöffnet und über den bestehenden Pfad geschlossen.');
   console.log('Bestanden: Clip bei Auswahlabbruch und Wechsel, Spiegelsperre bei fehlgeschlagener Rücknahme, erneute Wahl, Stopp vor Workerstart, offenes Fenster nach Schließfehler, Retry und verspätete Bestätigung.');
 } finally {
   await browser?.close();

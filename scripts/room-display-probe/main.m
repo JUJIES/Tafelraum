@@ -49,7 +49,7 @@
     [self button:@"Touchziel antippen" action:@selector(touch:) x:24 y:120 in:room];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         RoomDisplays pair;
-        char *error = room_prepare_displays(self.teacher, false, "Wo soll die Klasse Room sehen?", "Abbrechen", &pair);
+        char *error = room_prepare_displays(self.teacher, nil, "Wo soll die Klasse Room sehen?", "Abbrechen", &pair);
         if (!error) {
             dispatch_sync(dispatch_get_main_queue(), ^{ [room orderFront:nil]; });
             error = room_place_display(room, pair);

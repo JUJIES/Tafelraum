@@ -1,3 +1,4 @@
+import {RoomWaitingScreen} from './RoomWaitingScreen';
 import { t, useUiLocale } from "../i18n";
 import {validRoomVideoCommand,type RoomVideoCommand,type RoomVideoStatus} from './room-video-status';
 import {previewRoomAnnotation,hideRoomAnnotations,type RoomObjectPreview} from './room-object-preview';
@@ -38,7 +39,7 @@ import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
 import './room-view.css';
 
-type FrameMessage={type:'frame';inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
 type ScrollMessage={type:'html-scroll';channel:string;localId:string;offset:{x:number;y:number}};
@@ -57,6 +58,7 @@ const channelId=new URLSearchParams(location.search).get('channel')??'';
 function RoomView() {
   useUiLocale();
   const inkTargetAngle=useRef(0);
+  const [waiting,setWaiting]=useState(false);
   const [scene,setScene]=useState<Scene|null>(null);
   const [timers,setTimers]=useState<TimerWidget[]>([]);
   const [media,setMedia]=useState<RoomMedia|null>(null);
@@ -200,6 +202,12 @@ function RoomView() {
     channelRef.current?.postMessage({type:'shown',channel:channelId,generation,revision});
     sendRoomFocus(roomFocus.current);
   },[showTeacherFocus,sendRoomFocus]);
+  useEffect(()=>{
+    if(!waiting||!scene)return;
+    const {generation,revision}=scene;
+    const id=requestAnimationFrame(()=>onReady(generation,revision));
+    return ()=>cancelAnimationFrame(id);
+  },[waiting,scene?.generation,scene?.revision,onReady]);
   const onVideoStatus=useCallback((id:string,status:RoomVideoStatus,sequence:number)=>{
     setMedia(current=>current?.id===id&&sequence>=(current.command?.sequence??current.commandSequence??0)&&current.playing!==status.playing?{...current,playing:status.playing}:current);
     const current=sceneRef.current;
@@ -366,7 +374,7 @@ function RoomView() {
         if(message.scene.assetIds.some(id=>!nextUrls[id]))return;
         if(targetChanged)inkPreviews.current.clear();
         for(const element of message.scene.elements)inkPreviews.current.delete(element.id);
-        const nextScene=message.scene;
+        const nextScene=message.scene;setWaiting(message.roomWaiting===true);
         inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
           &&!(material.cover?.width===1&&material.cover?.height===1)))sendRoomFocus(null);
@@ -633,7 +641,7 @@ function RoomView() {
         pendingNote.current={id:noteDraft.id,text:value};setSavingNote(true);
         objectCommand("text",[noteDraft],undefined,value);
       }}/>}
-    {scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} connected hostConnected publicationReady hostPointer={pointer.current}
+    {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} connected hostConnected publicationReady hostPointer={pointer.current}
       presentation={scene.presentation} previewAssets={urls} materialBaseUrl="/" room roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
       onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers}
       onTimerAction={(id:string,action:TimerAction,revision:number)=>{
@@ -655,7 +663,7 @@ function RoomView() {
               onErase={objects=>objectCommand('erase',objects)}
               onTransform={(object,geometry)=>objectCommand('transform',[object],geometry)}/>:null:null}/>
       :<div className="room-wait" role="status">{t("Wird vorbereitet …")}</div>}
-    {scene&&<div ref={toolbarRef} className={`room-tools${toolsOpen?' is-open':''}${toolbarDragging?' is-dragging':''}${toolbarPosition&&toolbarPosition.y<76?' is-near-top':''}`}
+    {scene&&!waiting&&<div ref={toolbarRef} className={`room-tools${toolsOpen?' is-open':''}${toolbarDragging?' is-dragging':''}${toolbarPosition&&toolbarPosition.y<76?' is-near-top':''}`}
       style={toolbarPosition?{left:toolbarPosition.x,top:toolbarPosition.y,bottom:'auto',transform:'none'}:undefined}>
       <div className="room-tools__items" role="toolbar" aria-label={t("Werkzeuge vorne")} aria-hidden={!toolsOpen} inert={!toolsOpen}>
         <button className="room-tools__drag" type="button" aria-label={t("Werkzeugleiste verschieben")} title={t("Werkzeugleiste verschieben")}

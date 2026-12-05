@@ -33,7 +33,11 @@ try{
  assert.equal(await host.evaluate(()=>window.clipFixture.clipControls.addSelected.current(3)),true);
  await host.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).waitFor();
  record('Existing material-clip assignment gives the timer slot 3');
- const popup=context.waitForEvent('page');await host.evaluate(()=>window.clipFixture.room.start());const room=await popup;
+ const popup=context.waitForEvent('page');await host.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });const room=await popup;
  await room.waitForLoadState();await room.locator('.timer-widget').waitFor();
  await host.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).click();
  await host.waitForFunction(()=>window.clipFixture.room.state.target.kind==='material'&&window.clipFixture.room.state.ready);

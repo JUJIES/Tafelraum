@@ -76,7 +76,7 @@ async function fixture() {
   const sync = () => runtime.reconcile(elements.flatMap(element => { const config = timerConfig(element); return config ? [config] : []; }));
   sync(); changes.add(sync);
   const host = new RoomCanvasHost(); host.attach(api as any, 'qa'); host.attachTimers(runtime);
-  await host.start();
+  await host.start();host.setCanvas();
   const channel = Channel.current;
   channel.receive({ type: 'ready', width: 800, height: 600 });
   await until(() => channel.sent.some(message => message.type === 'frame'));

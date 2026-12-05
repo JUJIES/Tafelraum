@@ -13,6 +13,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-xcrun clang -Wall -Werror -fobjc-arc -framework AppKit -framework CoreGraphics -framework ColorSync \
+xcrun clang -Wall -Werror -fobjc-arc -framework AppKit -framework CoreGraphics -framework ColorSync -framework IOKit \
   -I"$native" "$root/scripts/room-display-probe/main.m" "$native/room_displays.m" -o "$app/Contents/MacOS/probe"
 codesign --force --sign - "$app"

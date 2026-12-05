@@ -39,7 +39,7 @@ test('real Room command path preserves sheet/ink binding with active teacher era
  updateScene:({elements}:any)=>{source=elements;listeners.forEach(fn=>fn());}};
  const host=new RoomCanvasHost();
  try{
-  host.attach(api as any,'lesson');await host.start();const channel=Channel.current;channel.receive({type:'ready',width:800,height:600});
+  host.attach(api as any,'lesson');await host.start();host.setCanvas();const channel=Channel.current;channel.receive({type:'ready',width:800,height:600});
   const frame=async()=>{await wait(()=>channel.sent.some(m=>m.type==='frame'));return channel.sent.filter(m=>m.type==='frame').at(-1);};
   let shown=await frame();channel.receive({type:'shown',generation:shown.scene.generation,revision:shown.scene.revision});
   const edit=(id:string,geometry:any,patch={})=>channel.receive({type:'object-edit',generation:shown.scene.generation,revision:shown.scene.revision,target:{mode:'free',id:null},

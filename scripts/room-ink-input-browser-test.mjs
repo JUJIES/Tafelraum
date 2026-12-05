@@ -91,7 +91,11 @@ try {
     await page.evaluate(()=>window.clipFixture.port.placeInteractiveHtml({archiveMaterialPath:'material/interaktiv/scroll-test',id:'scroll-test',lessonId:'lesson-start',entry:'index.html',title:'Scrolltest',print:null,defaultViewport:{width:600,height:448}},{clientX:700,clientY:400}));
     await page.evaluate(()=>window.clipFixture.port.placeInteractiveHtml({archiveMaterialPath:'material/interaktiv/scroll-test',id:'scroll-test',lessonId:'lesson-start',entry:'index.html',title:'Scrolltest vorne',print:null,defaultViewport:{width:600,height:448}},{clientX:710,clientY:405}));
     await page.frameLocator('.interactive-html-canvas-frame iframe').last().locator('main').waitFor();
-    const popup=page.waitForEvent('popup');await page.evaluate(()=>window.clipFixture.room.start());const room=await popup;room.setDefaultTimeout(10000);
+    const popup=page.waitForEvent('popup');await page.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });const room=await popup;room.setDefaultTimeout(10000);
     await room.locator('[data-room-material-id]').nth(1).waitFor();
     const toggle=room.getByRole('button',{name:'Werkzeugleiste einblenden'});if(await toggle.isVisible())await toggle.click();
     const cdp = await room.context().newCDPSession(room);

@@ -1,3 +1,4 @@
+import {RoomWaitingScreen} from './RoomWaitingScreen';
 import { t, useUiLocale } from "../i18n";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -76,7 +77,7 @@ export function StudentPreview({preview,pointer,onClose,onFocus,room=false,scree
       setPosition({left,top:Math.max(minTop,Math.min(maxTop,d.top+event.clientY-d.y))});}}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}>
       <span>{room?t("Raumvorschau"):t("Schülervorschau")}</span>
-      <button aria-label={t("Auf Lehrerfläche zentrieren")} title={t("Auf Lehrerfläche zentrieren")} disabled={!preview} onClick={()=>{
+      <button aria-label={t("Auf Lehrerfläche zentrieren")} title={t("Auf Lehrerfläche zentrieren")} disabled={!preview||preview.roomWaiting} onClick={()=>{
         if(!preview)return;
         const presentation=preview.scene.presentation;
         onFocus(presentation?.mode==='clip'&&presentation.clip?presentation.clip:preview.scene.viewport);
@@ -85,7 +86,7 @@ export function StudentPreview({preview,pointer,onClose,onFocus,room=false,scree
       <button aria-label={room?t("Raumvorschau schließen"):t("Schülervorschau schließen")} onClick={onClose}><X/></button>
     </div>
     <div className="student-preview-screen">
-      {preview ? <div className="student-preview-render" inert><PreviewContent key={preview.scene.generation} preview={preview} pointer={pointer} room={room}/></div> : <div className="student-preview-empty" role="status">{t("Noch keine freigegebene Ansicht")}</div>}
+      {room&&preview?.roomWaiting ? <RoomWaitingScreen/> : preview ? <div className="student-preview-render" inert><PreviewContent key={preview.scene.generation} preview={preview} pointer={pointer} room={room}/></div> : <div className="student-preview-empty" role="status">{t("Noch keine freigegebene Ansicht")}</div>}
     </div>
     <div className="student-preview-caption">{room?t("Raumbildschirm"):landscape?t("Tablet · Querformat"):t("Tablet · Hochformat")}<span>{room&&screen?`${screen.width} × ${screen.height}`:t("Geteilte Ansicht")}</span></div>
   </div>;

@@ -29,7 +29,11 @@ try{
  await host.waitForFunction(()=>document.querySelector('.local-video-canvas-player video')?.readyState>=1);
  await host.locator('.local-video-canvas-player video').evaluate(v=>new Promise(resolve=>{v.addEventListener('seeked',resolve,{once:true});v.currentTime=3;}));
  await host.locator('.local-video-canvas-player').getByRole('slider',{name:'Lautstärke',exact:true}).fill('0.45');
- const popup=context.waitForEvent('page');await host.evaluate(()=>window.clipFixture.room.start());room=await popup;room.on('pageerror',e=>errors.push(e.message));
+ const popup=context.waitForEvent('page');await host.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });room=await popup;room.on('pageerror',e=>errors.push(e.message));
  const controls=host.locator('.room-video-controller');await controls.waitFor();assert.equal(await host.locator('video,iframe[src*="youtube"]').count(),0);record('Room mode replaces teacher video with controls and unloads the teacher decoder');
  await controls.getByRole('button',{name:'Abspielen',exact:true}).tap();const video=room.locator('.room-media video');await video.waitFor();await room.waitForFunction(()=>document.querySelector('.room-media video')&&!document.querySelector('.room-media video').paused);await room.waitForTimeout(800);
  assert.equal(await video.evaluate(v=>v.muted),false);assert.ok(Math.abs(await video.evaluate(v=>v.volume)-.45)<.01,'volume survives handoff');assert.ok(await video.evaluate(v=>v.currentTime)>3);assert.equal(await controls.getByRole('button',{name:'Pausieren',exact:true}).count(),1);record('Exactly one audible Room player runs; its confirmed status drives teacher controls');

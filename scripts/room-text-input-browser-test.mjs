@@ -59,7 +59,11 @@ try {
       const note={...template,id:'answer-note',x:sheet.x+70,y:sheet.y+230,width:220,height:32.4,fontSize:24,fontFamily:6,lineHeight:1.35,text:'Notiz auf Papier',originalText:'Notiz auf Papier',strokeColor:'#171717',angle,customData:{interactiveHtmlScrollAnchor:{materialId:sheet.id,x:0,y:0}},groupIds:['tafelraum-image-annotations:'+sheet.id]};
       api.updateScene({elements:[{...sheet,angle,version:sheet.version+1},note],appState:{selectedElementIds:{},selectedGroupIds:{},editingGroupId:null}});
     },template);
-    const popup=page.waitForEvent('popup');await page.evaluate(()=>window.clipFixture.room.start());const room=await popup;room.setDefaultTimeout(15000);
+    const popup=page.waitForEvent('popup');await page.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });const room=await popup;room.setDefaultTimeout(15000);
     room.on('pageerror',e=>errors.push(e.message));
     const teacher=await (await page.locator('.interactive-html-canvas-frame iframe').elementHandle()).contentFrame();
     const sheet=room.locator('[data-room-material-id]');await sheet.waitFor();

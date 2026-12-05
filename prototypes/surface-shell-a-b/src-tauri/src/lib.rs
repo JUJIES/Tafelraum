@@ -388,17 +388,27 @@ enum RoomDisplayReply {
 }
 
 #[tauri::command]
-async fn room_display_transition(window: tauri::WebviewWindow, app: AppHandle, channel: String, action: String) -> Result<RoomDisplayReply, String> {
+async fn room_display_inventory(window: tauri::WebviewWindow, app: AppHandle) -> Result<serde_json::Value, String> {
+    if window.label() != "main" { return Err("Nur die Lehreransicht steuert die Displays.".into()); }
+    #[cfg(target_os = "macos")]
+    return tauri::async_runtime::spawn_blocking(move || room_display::inventory(app))
+        .await.map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    { let _ = app; Err("Displaysteuerung ist nur auf dem Mac verfügbar.".into()) }
+}
+
+#[tauri::command]
+async fn room_display_transition(window: tauri::WebviewWindow, app: AppHandle, channel: String, action: String, selection: Option<[String; 2]>) -> Result<RoomDisplayReply, String> {
     if window.label() != "main" { return Err("Nur die Lehreransicht steuert die Displays.".into()); }
     #[cfg(target_os = "macos")]
     {
         room_url(&app, &channel)?;
         let action = serde_json::from_value(serde_json::Value::String(action)).map_err(|_| "Ungültige Displayaktion.")?;
-        tauri::async_runtime::spawn_blocking(move || room_display::transition(app, channel, action))
+        tauri::async_runtime::spawn_blocking(move || room_display::transition(app, channel, action, selection))
             .await.map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "macos"))]
-    { let _ = (app, channel, action); Err("Displaysteuerung ist nur auf dem Mac verfügbar.".into()) }
+    { let _ = (app, channel, action, selection); Err("Displaysteuerung ist nur auf dem Mac verfügbar.".into()) }
 }
 
 fn room_url(app: &AppHandle, channel: &str) -> Result<Url, String> {
@@ -654,6 +664,7 @@ pub fn run() {
             request_desktop_update_check,
             desktop_print::print_desktop_webview,
             open_external_web_url,
+            room_display_inventory,
             room_display_transition,
             open_room_canvas,
             close_room_canvas,

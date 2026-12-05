@@ -45,7 +45,7 @@ test('Room changes the display target independently of its single video output',
     getAppState:()=>({viewBackgroundColor:'#fff',width:1000,height:800,zoom:{value:1},scrollX:0,scrollY:0}),
     updateScene:()=>{},onChange:()=>()=>{},onScrollChange:()=>()=>{}};
   try {
-    host.attach(api as any,'lesson-1');await host.start();
+    host.attach(api as any,'lesson-1');await host.start();host.setCanvas();
     const channel=Channel.current,channelId=(host as any).channelId;
     channel.receive({type:'ready',channel:channelId,width:1920,height:1080});
     const flush=async()=>{mock.timers.tick(100);await new Promise<void>(resolve=>setImmediate(resolve));};
@@ -128,7 +128,20 @@ test('Room changes the display target independently of its single video output',
     sendRoomVideoCommand(secondVideo.id,{type:'play'});await flush();
     assert.equal(channel.sent.filter(message=>message.type==='frame').at(-1)?.media.id,secondVideo.id);
     assert.equal(getRoomVideoStatus(video.id)?.playing,false);
-    host.attach(api as any,'lesson-2');assert.equal(host.state.mediaFullscreenId,null);assert.equal(host.state.mediaId,null);
+    host.attach(null,'lesson-2');
+    assert.equal(host.state.mediaFullscreenId,null);
+    assert.equal(host.state.mediaId,null);
+    const neutral=channel.sent.filter(message=>message.type==='frame').at(-1);
+    channel.receive({type:'shown',channel:channelId,generation:neutral.scene.generation,revision:neutral.scene.revision});
+    assert.equal(host.state.ready,false,'an ephemeral neutral frame does not confirm the next lesson');
+    host.attach(api as any,'lesson-2');await flush();
+    const waiting=channel.sent.filter(message=>message.type==='frame').at(-1);
+    assert.equal(waiting.roomWaiting,true);
+    assert.ok(waiting.scene.revision>neutral.scene.revision);
+    assert.deepEqual(waiting.scene.elements,[]);
+    channel.receive({type:'shown',channel:channelId,generation:waiting.scene.generation,revision:waiting.scene.revision});
+    assert.equal(host.state.ready,true);
+    assert.equal(host.getPreviewSnapshot()?.roomWaiting,true);
   } finally {
     host.stop();mock.timers.reset();globalThis.BroadcastChannel=beforeChannel;
     if(beforeWindow)Object.defineProperty(globalThis,'window',beforeWindow);else Reflect.deleteProperty(globalThis,'window');
@@ -144,7 +157,7 @@ test('Room retains a queued full projection until teacher ink finishes or cancel
   const api={getSceneElements:()=>[video],getSceneElementsIncludingDeleted:()=>[video],getFiles:()=>({}),getAppState:()=>({viewBackgroundColor:'#fff',width:1000,height:800}),onChange:()=>()=>{},onScrollChange:()=>()=>{}};
   const flush=async()=>{mock.timers.tick(100);await new Promise<void>(resolve=>setImmediate(resolve));};
   try {
-    host.attach(api as any,'lesson');await host.start();
+    host.attach(api as any,'lesson');await host.start();host.setCanvas();
     const channel=Channel.current,channelId=(host as any).channelId;
     channel.receive({type:'ready',channel:channelId,width:1440,height:1000});await flush();
     const first=channel.sent.filter(message=>message.type==='frame').at(-1);
@@ -189,7 +202,7 @@ for (const timing of ['retry', 'queued', 'in flight'] as const) {
         await new Promise<void>(resolve => setImmediate(resolve));
       };
       host.attach(api as any, 'lesson');
-      await host.start();
+      await host.start();host.setCanvas();
       changed!();
       await tick();
       const channel = Channel.current, channelId = (host as any).channelId;

@@ -43,7 +43,11 @@ try{
  await host.evaluate(()=>window.clipFixture.port.placeInteractiveHtml({id:'generic-html',lessonId:'lesson-start',entry:'index.html',title:'Generische HTML-Animation',archiveMaterialPath:'faecher/subject-start/reihen/series-start/stunden/lesson-start/material/interaktiv/generic-html',defaultViewport:{width:900,height:600}}));
  const getFrame=async(page,selector)=>{const el=page.locator(selector);await el.waitFor();return(await el.elementHandle()).contentFrame()};
  let teacher=await getFrame(host,'.interactive-html-canvas-frame iframe[src*="playback=local"]');await teacher.waitForFunction(()=>window.tafelraumPlayback);
- const popup=context.waitForEvent('page');await host.evaluate(()=>window.clipFixture.room.start());room=await popup;room.on('pageerror',e=>errors.push(e.message));
+ const popup=context.waitForEvent('page');await host.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });room=await popup;room.on('pageerror',e=>errors.push(e.message));
  teacher=await getFrame(host,'.interactive-html-canvas-frame iframe:not([src*="playback=local"])');const front=await getFrame(room,'[data-room-material-id] iframe');await front.waitForFunction(()=>window.tafelraumPlayback);
  assert.equal(await teacher.locator('h1').textContent(),'HTML-Inhalt');assert.doesNotMatch(await teacher.locator('body').textContent(),/Veraltete Fernsteuerung/);record('Legacy controller metadata cannot replace the original HTML');
  await teacher.getByRole('button',{name:'Abspielen',exact:true}).click();await front.waitForFunction(()=>window.tafelraumPlayback.getStatus().playing);await host.waitForTimeout(900);

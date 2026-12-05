@@ -91,7 +91,11 @@ try {
   await touch('touchEnd',gapStart);assert.equal(await getDuration(),10);
   record('Keyboard selection and touch across the open gap work without wrapping');
 
-  const popup=context.waitForEvent('page');await page.evaluate(()=>window.clipFixture.room.start());const room=await popup;
+  const popup=context.waitForEvent('page');await page.evaluate(()=>{
+      const {room}=window.clipFixture;
+      room.setCanvas();
+      return room.start();
+    });const room=await popup;
   room.on('pageerror',e=>errors.push(e.message));await room.waitForLoadState();await room.locator('.timer-widget').waitFor();
   await room.getByRole('button',{name:'3 Minuten',exact:true}).tap();await waitDuration(180);
   await page.waitForFunction(()=>document.querySelector('.timer-widget__time span')?.textContent==='3:00');

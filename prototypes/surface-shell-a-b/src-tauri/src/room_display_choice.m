@@ -8,7 +8,7 @@ char *room_choose_displays(NSWindow *teacher, NSWindow *room, const char *questi
     bool canRestore = previous.target && room_verify_displays(teacher, room, previous);
     bool teacherFullscreen = canRestore && room_is_fullscreen(teacher);
 
-    char *error = room_prepare_displays(teacher, true, question, cancel, &next);
+    char *error = room_prepare_displays(teacher, room, question, cancel, &next);
     if (!error && !next.target) error = strdup("Der Zielbildschirm ist nicht mehr verfügbar.");
     if (!error) error = room_place_display(room, next);
     if (!error && !room_verify_displays(teacher, room, next))
