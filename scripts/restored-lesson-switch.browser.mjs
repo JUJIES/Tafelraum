@@ -13,9 +13,18 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
   const notReady = page.getByRole('alert').filter({hasText:'Die Tafel ist noch nicht bereit'});
   const hold = Promise.withResolvers();
   const requests = [];
+  const initialRead = 'initial source board GET';
+  const sourceSave = 'successful outgoing board PUT';
+  const targetRead = 'restored lesson board GET';
+  const pendingBoardResponses = new Set([initialRead]);
+  const matchBoardResponse = (label, matches) => {
+    if (matches) pendingBoardResponses.delete(label);
+    return matches;
+  };
   try {
     await Promise.all([
-      page.waitForResponse(r => r.url() === sourceBoard && r.request().method() === 'GET'),
+      page.waitForResponse(r => matchBoardResponse(initialRead,
+        r.url() === sourceBoard && r.request().method() === 'GET')),
       page.goto(origin),
     ]);
     await row.waitFor();
@@ -78,9 +87,13 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
       await row.click();
       await waiting.waitFor();
     }
+    pendingBoardResponses.add(sourceSave);
+    pendingBoardResponses.add(targetRead);
     await Promise.all([
-      page.waitForResponse(r => r.url() === sourceBoard && r.request().method() === 'PUT' && r.ok()),
-      page.waitForResponse(r => r.url() === targetBoard && r.request().method() === 'GET'),
+      page.waitForResponse(r => matchBoardResponse(sourceSave,
+        r.url() === sourceBoard && r.request().method() === 'PUT' && r.ok())),
+      page.waitForResponse(r => matchBoardResponse(targetRead,
+        r.url() === targetBoard && r.request().method() === 'GET')),
       Promise.resolve().then(() => hold.resolve()),
     ]);
     await page.getByRole('heading', {name:target.title,exact:true}).waitFor();
@@ -89,6 +102,11 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
     const savedSource = requests.findIndex(([url, method]) => url === sourceBoard && method === 'PUT');
     assert.ok(savedSource >= 0 && savedSource < requests.findIndex(([url]) => url === targetBoard));
     assert.equal(await saveError.count(), 0);
+  } catch (error) {
+    if (error?.name === 'TimeoutError' && error.message.startsWith('page.waitForResponse:') && pendingBoardResponses.size) {
+      throw new Error(`Missing board responses: ${[...pendingBoardResponses].join(', ')}. ${error.message}`, {cause:error});
+    }
+    throw error;
   } finally {
     hold.resolve();
     await context.close();
