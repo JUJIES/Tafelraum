@@ -3,6 +3,13 @@
 29.10.2026, D-330. Lokale Vorbereitung; kein Commit, Upload, Desktopaustausch oder
 Update veröffentlicht. Die installierte App und ihre Daten werden nicht geändert.
 
+> **Stand 05.12.2026:** Die gemeinsame Produktquelle für Public und Kollegen
+> wird direkt im öffentlichen Repository gepflegt. Desktop-Pakete behalten ihre
+> getrennten Auslieferungskanäle. Der frühere Export aus der persönlichen Quelle
+> und seine Adapter sind historisch. Die folgenden Abschnitte halten die
+> damaligen Entscheidungen fest. Aktuelle Quellprüfungen stehen unter
+> [Prüfen](#prüfen).
+
 ## Produktgrenze
 
 | Bestandteil | Persönliche Entwicklung / Kollegenpaket | Öffentlicher Quellstand |
@@ -104,22 +111,22 @@ Der bisherige Updatekanal ist öffentlich erreichbar, kein zugangsgeschützter
 Kollegenbereich. Private Schlüssel, Unterricht und persönliche Konfigurationen
 werden weiterhin nie exportiert.
 
-## Prüfen und Exportieren
+## Prüfen
 
-Vom Repository-Root mit Node24:
+Vom Repository-Root mit Node 24:
 
 ```sh
-node scripts/check-distribution.mjs
-node --test scripts/prepare-public-source.test.mjs
-node scripts/prepare-public-source.mjs output/<neuer-auftrag>/source
-node output/<neuer-auftrag>/source/scripts/check-distribution.mjs
+node scripts/check-distribution.mjs public
+node --test scripts/check-distribution.test.mjs scripts/license-evidence.test.mjs
+node scripts/check-source-distribution.mjs
 ```
 
-Der Export verweigert bestehende Ziele und führt ein Manifest über Adapter,
-Ausschlüsse und Dateihashes. `check-distribution.mjs` prüft vor Tests/Builds und
-in CI, dass Profil, Quellumfang und native Konfiguration übereinstimmen. Die
-Lizenz-/Herkunftswächter bleiben aktiv; nur der Nachweis des tatsächlich nicht
-mitkopierten Lerndeck-Icons entfällt im Export.
+Der Profilcheck läuft vor Builds, Tests und in CI. Er prüft das gemeinsame
+Profil, die native Kanalzuordnung und den Ausschluss privater Komponenten.
+Im Git-Checkout meldet er zusätzlich private oder generierte Indexpfade,
+Dateiverknüpfungen und personenbezogene lokale Pfade in Quelldateien.
+Quellarchive ohne Git-Index durchlaufen die Profil- und Komponentenprüfung.
+Die Lizenz- und Herkunftsprüfungen laufen weiterhin über den normalen Build.
 
 Im öffentlichen Appverzeichnis normal `npm ci`, `npm test`, `npm run test:live`,
 beide Typprüfungen, `npm run build` und `npm run test:browser` ausführen. CI prüft

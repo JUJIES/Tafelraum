@@ -11,7 +11,7 @@ Run these scripts from the repository root unless a command specifies the app di
 | --- | --- |
 | Images and speech | [Media guide](../docs/agent-examples/MEDIEN.md) and [optional speech CLI](lesson-speech.mjs). Local preview by default. |
 | HTML explanations | [create-explanation.mjs](create-explanation.mjs) creates a new local package from a scene script and optional local speech. [Guide](../docs/agent-video/README.md). Run `npm run test:browser:explanation` in the app directory for Chromium and WebKit. |
-| Verify the public edition | `node scripts/check-distribution.mjs public` checks the profile, native updater configuration and public adapters. |
+| Verify the public edition | `node scripts/check-distribution.mjs public` checks the shared profile, native updater configuration and private file exclusions. In a Git checkout it also checks indexed paths and source content. |
 | Test the app | From the app directory, run the [unit and browser checks](BROWSER_TESTS.md). |
 | Check third-party evidence | [Source hashes](check-source-distribution.mjs), [PDF notices](check-pdf-license-notices.mjs), [web fonts and notices](check-web-license-notices.mjs), [project licence](check-project-license.mjs). The [inventory tool](audit-dependency-licenses.mjs) writes a report from installed dependencies and lockfiles. |
 | Check a local agent workflow | Run `npm run test:agent-onboarding` from the app directory. The test supplies its own archive and uses real local commands and browser windows. |

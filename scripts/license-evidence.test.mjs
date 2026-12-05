@@ -72,7 +72,7 @@ test('notice guard fails on dependency upgrade or incomplete manifest before dis
  await assert.rejects(checkPdfLicenseNotices(f.root),/Incomplete/);
 });
 
-for (const script of ['audit-dependency-licenses.mjs','check-pdf-license-notices.mjs','prepare-public-source.mjs','check-web-license-notices.mjs','prepare-runtime-notices.mjs','check-project-license.mjs','check-source-distribution.mjs']) {
+for (const script of ['audit-dependency-licenses.mjs','check-pdf-license-notices.mjs','check-web-license-notices.mjs','prepare-runtime-notices.mjs','check-project-license.mjs','check-source-distribution.mjs']) {
  test(`${script} explains CLI usage without performing work`,async t=>{
   const f=await fixture(t);
   const output=execFileSync(process.execPath,[fileURLToPath(new URL(script,import.meta.url)),'--help'],{cwd:f.root,encoding:'utf8'});
