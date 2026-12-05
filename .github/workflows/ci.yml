@@ -67,6 +67,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      macos-scripts: ${{ steps.plan.outputs.macos-scripts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,20 +88,26 @@ jobs:
             assert.ok(script && Object.hasOwn(scripts, script), `Unrecognised browser suite command: ${command}`);
             return script;
           });
+          // Retain the established macOS rendering environment for pixel and input checks.
+          const macosScripts = ['test:canvas-formatting-browser', 'test:room-input-browser'];
+          for (const script of macosScripts) {
+            assert.ok(suite.includes(script), `Missing macOS browser check: ${script}`);
+          }
+          const macos = suite.filter(script => macosScripts.includes(script));
+          const linux = suite.filter(script => !macosScripts.includes(script));
           const groups = [
             { name: 'archive', start: 0 },
-            { name: 'canvas-formatting', start: suite.indexOf('test:canvas-formatting-browser') },
-            { name: 'room-and-html', start: suite.indexOf('test:html-state-browser') },
-            { name: 'hardening-and-startup', start: suite.indexOf('test:hardening-browser') },
-            { name: 'agent-and-ui', start: suite.indexOf('test:agent-onboarding') },
+            { name: 'html-and-hardening', start: linux.indexOf('test:html-state-browser') },
+            { name: 'startup', start: linux.indexOf('test:developer-start') },
+            { name: 'agent-and-ui', start: linux.indexOf('test:agent-onboarding') },
           ];
           const include = groups.map(({ name, start }, index) => {
-            const end = groups[index + 1]?.start ?? suite.length;
+            const end = groups[index + 1]?.start ?? linux.length;
             assert.ok(start >= 0 && end > start, `Missing or out-of-order browser suite boundary for ${name}`);
-            return { name, scripts: suite.slice(start, end).join(' ') };
+            return { name, scripts: linux.slice(start, end).join(' ') };
           });
-          console.log(include);
-          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          console.log({ linux: include, macos });
+          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\nmacos-scripts=${macos.join(' ')}\n`);
           JS
 
   browser:
@@ -131,7 +138,7 @@ jobs:
       - name: Run browser checks with synthetic data
         env:
           BROWSER_SCRIPTS: ${{ matrix.scripts }}
-        run: |
+        run: &run-browser-tests |
           mkdir -p ../../output/ci
           read -r -a scripts <<< "$BROWSER_SCRIPTS"
           for script in "${scripts[@]}"; do
@@ -144,7 +151,7 @@ jobs:
           name: ci-browser-${{ matrix.name }}-${{ github.run_attempt }}
           retention-days: 7
           if-no-files-found: ignore
-          path: |
+          path: &browser-diagnostics |
             output/*/*.json
             output/*/*.png
             output/*/*.log
@@ -153,7 +160,7 @@ jobs:
 
   platform:
     name: ${{ matrix.name }} source and Room checks
-    if: *full-ci
+    needs: browser-plan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -194,6 +201,7 @@ jobs:
         working-directory: prototypes/surface-shell-a-b
         run: npm exec -- playwright install chromium
       - name: Install and verify Chromium and WebKit on macOS
+        id: macos-browsers
         if: runner.os == 'macOS'
         working-directory: prototypes/surface-shell-a-b
         run: |
@@ -201,14 +209,18 @@ jobs:
           npm run test:browser:check
       - name: Test source startup, saving and restart
         run: npm --prefix prototypes/surface-shell-a-b run test:source-browser
-      - name: Upload startup diagnostics on failure
+      - name: Test Canvas formatting and Room input on macOS
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.macos-browsers.outcome == 'success' }}
+        working-directory: prototypes/surface-shell-a-b
+        shell: bash
+        env:
+          BROWSER_SCRIPTS: ${{ needs.browser-plan.outputs.macos-scripts }}
+        run: *run-browser-tests
+      - name: Upload platform diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-source-browser-${{ matrix.name }}-${{ github.run_attempt }}
+          name: ci-platform-${{ matrix.name }}-${{ github.run_attempt }}
           retention-days: 7
           if-no-files-found: ignore
-          path: |
-            output/source-browser-start/*.json
-            output/source-browser-start/*.png
-            output/source-browser-start/*.log
+          path: *browser-diagnostics
