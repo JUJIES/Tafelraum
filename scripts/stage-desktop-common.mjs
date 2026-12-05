@@ -1,11 +1,11 @@
 // Both desktop packagers stage the same web build, local server and agent kit.
-import assert from 'node:assert/strict';
-import {copyFile, cp, lstat, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {digest} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {writeDesktopRelease} from './desktop-release-config.mjs';
 import {prepareAgentKit} from './prepare-agent-kit.mjs';
+import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const app = path.join(repository, 'prototypes/surface-shell-a-b');
@@ -16,15 +16,12 @@ const server = path.join(resources, 'server');
 await mkdir(server);
 await mkdir(path.join(resources, 'runtime'));
 const delivery = await writeDesktopRelease(repository, path.join(server, 'desktop-release.json'));
-if (delivery.profile === 'public') {
-  // Both official channels copy the entire web build, including any stale public assets.
-  await assert.rejects(lstat(path.join(app, 'dist/apps/lerndeck.svg')), {code:'ENOENT'},
-    'Private Lerndeck asset in shared desktop build');
-}
+const web = path.join(resources, 'web');
+await cp(path.join(app, 'dist'), web, {recursive:true});
+if (delivery.profile === 'public') await verifyDesktopWebDirectory(web);
 await prepareAgentKit(repository, path.join(resources, 'agent-kit'));
 const manifestSha256 = digest(await readFile(path.join(resources, 'agent-kit/agent-kit.json')));
 await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {flag:'wx'});
-await cp(path.join(app, 'dist'), path.join(resources, 'web'), {recursive:true});
 
 const files = [
   'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',

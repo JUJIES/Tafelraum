@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';import{readFile,stat}from'node:fs/promises';import{createReadStream}from'node:fs';import{createHash}from'node:crypto';import path from'node:path';import{fileURLToPath}from'node:url';
 import{downloadIdentity}from'./package-desktop-download.mjs';
+import {verifyDesktopWebZip} from './verify-desktop-web-assets.mjs';
 export async function verifyDownload(directory,channel,version){
  const d=JSON.parse(await readFile(path.join(directory,'download.json'),'utf8'));
  const identity=downloadIdentity(channel,d.profile,version,d.sourceCommit);
@@ -20,6 +21,7 @@ export async function verifyDownload(directory,channel,version){
  const file=path.join(directory,d.filename);assert.equal((await stat(file)).size,d.bytes);
  const hash=createHash('sha256');for await(const chunk of createReadStream(file))hash.update(chunk);assert.equal(hash.digest('hex'),d.sha256,'ZIP bytes differ');
  assert.equal(createHash('sha256').update(await readFile(path.join(directory,d.instructions))).digest('hex'),d.instructionsSha256,'Guide differs');
+ await verifyDesktopWebZip(file,{bundleName:d.bundleName,profile:d.profile});
  if(d.updater){
   assert.equal(channel,'public');assert.equal(d.updateChannel,'public');
   assert.equal(d.url,'https://github.com/JUJIES/Tafelraum/releases/download/v'+version+'/'+d.filename);

@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readDesktopRelease} from './desktop-release-config.mjs';
+import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
 
 const macDelivery = Object.freeze({
  mdm: {updateChannel:'colleagues', bundleName:'Tafelraum.app', config:'tauri.colleagues-release.conf.json'},
@@ -78,7 +79,9 @@ export async function packageDownload(root,{bundle,output,version,sourceCommit,i
   await rm(path.join(stage,bundleName),{recursive:true});
   const verified=path.join(stage,'verify');await mkdir(verified);
   execFileSync('ditto',['-x','-k',zip,verified]);
-  execFileSync('codesign',['--verify','--deep','--strict',path.join(verified,bundleName)]);
+  const verifiedBundle=path.join(verified,bundleName);
+  execFileSync('codesign',['--verify','--deep','--strict',verifiedBundle]);
+  await verifyDesktopWebDirectory(path.join(verifiedBundle,'Contents/Resources/desktop-resources/web'));
   const hash=createHash('sha256');let bytes=0;
   for await(const chunk of createReadStream(zip)){hash.update(chunk);bytes+=chunk.length;}
   const manifest={...identity,bundleName,updateChannel,sha256:hash.digest('hex'),bytes,instructionsSha256:createHash('sha256').update(guide).digest('hex')};

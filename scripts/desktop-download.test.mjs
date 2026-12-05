@@ -9,10 +9,11 @@ import {downloadIdentity, packageDownload} from './package-desktop-download.mjs'
 import {readDesktopRelease} from './desktop-release-config.mjs';
 import {verifyDownload} from './verify-desktop-download.mjs';
 import {verifyPublishedDownload} from './verify-published-download.mjs';
+import {archiveTar} from './archive-tar.mjs';
 
 const version='0.1.92';
 const sourceCommit='a'.repeat(40);
-const zip=Buffer.from('synthetic app bytes');
+const privateChunk='window.appRegistry=[{sourceUrl:"https://lerndeck.jujies.app/teacher?embed=tafelraum"}];';
 const guide='KOLLEGEN / MDM';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const appPath='prototypes/surface-shell-a-b';
@@ -24,9 +25,26 @@ async function fixture(t,prefix){
  return root;
 }
 
-async function downloadFixture(root,identity,fields={}){
+async function downloadFixture(root,identity,fields={},asset='window.appRegistry=[];'){
+ const filename=path.join(root,identity.filename);
+ const bundle=identity.channel==='mdm'?'Tafelraum.app':'Tafelraum Public.app';
+ const resources=path.join(root,bundle,'Contents/Resources/desktop-resources');
+ const web=path.join(resources,'web');
+ await mkdir(path.join(resources,'server'),{recursive:true});
+ await writeFile(path.join(resources,'server/distribution.json'),JSON.stringify({
+  profile:identity.profile,embeddedApps:[],
+ }));
+ await mkdir(path.join(web,'assets'),{recursive:true});
+ await writeFile(path.join(web,'index.html'),'<script src="assets/index-a1b2.js"></script>');
+ await writeFile(path.join(web,'assets/index-a1b2.js'),asset);
+ await rm(filename,{force:true});
+ if(process.platform==='win32'){
+  execFileSync(archiveTar,['-a','-cf',filename,bundle],{cwd:root});
+ }else{
+  execFileSync('zip',['-qr',filename,bundle],{cwd:root});
+ }
+ const zip=await readFile(filename);
  const d={...identity,bytes:zip.length,sha256:hash(zip),instructionsSha256:hash(guide),...fields};
- await writeFile(path.join(root,d.filename),zip);
  await writeFile(path.join(root,d.instructions),guide);
  await writeFile(path.join(root,'download.json'),JSON.stringify(d));
  return d;
@@ -75,7 +93,7 @@ test('shared-source MDM verification binds channel, version, ZIP bytes and guide
  await writeFile(path.join(root,identity.instructions),'different guide');
  await assert.rejects(verifyDownload(root,'mdm',version),/Guide differs/);
  await writeFile(path.join(root,identity.instructions),guide);
- await writeFile(path.join(root,identity.filename),Buffer.alloc(zip.length));
+ await writeFile(path.join(root,identity.filename),Buffer.alloc(manifest.bytes));
  await assert.rejects(verifyDownload(root,'mdm',version),/ZIP bytes differ/);
 });
 
@@ -83,6 +101,7 @@ test('published shared MDM ZIP follows the colleagues feed and Beelink download'
  const root=await fixture(t,'tafelraum-download-published-');
  const manifest=await downloadFixture(root,downloadIdentity('mdm','public',version,sourceCommit),
   {updateChannel:'colleagues',bundleName:'Tafelraum.app'});
+ const zip=await readFile(path.join(root,manifest.filename));
  const base='https://updates.jujies.app/tafelraum/';
  const published=base+'releases/'+version+'/';
  let updaterUrl=published+'Tafelraum.app.tar.gz?v='+version;
@@ -109,12 +128,27 @@ test('published shared MDM ZIP follows the colleagues feed and Beelink download'
  await assert.rejects(verifyPublishedDownload('mdm',root),/Wrong colleagues updater destination/);
 });
 
-test('public installation guide is an explicit export adapter, not the MDM recipe',async()=>{
- const {publicAdapters}=await import('./public-distribution.mjs');
- assert.equal(publicAdapters['distribution/INSTALLATIONSANLEITUNG.txt'],'INSTALLATIONSANLEITUNG.txt');
- const base=new URL('../prototypes/surface-shell-a-b/distribution/',import.meta.url);
- const publicGuide=await readFile(new URL('public/INSTALLATIONSANLEITUNG.txt',base),'utf8');
- assert.match(publicGuide,/PUBLIC EDITION/);assert.doesNotMatch(publicGuide,/xattr -dr/);
+test('Public download guide uses the public edition and scoped install instructions',async()=>{
+ const publicGuide=await readFile(new URL('distribution/INSTALLATIONSANLEITUNG.txt',appSource),'utf8');
+ assert.match(publicGuide,/PUBLIC EDITION/);
+ assert.doesNotMatch(publicGuide,/xattr -dr/);
+});
+
+test('both download channels reject built private registrations without the private icon',async t=>{
+ const root=await fixture(t,'tafelraum-private-web-zip-');
+ for(const channel of ['mdm','public']){
+  const identity=downloadIdentity(channel,'public',version,sourceCommit);
+  const fields=channel==='mdm'?{updateChannel:'colleagues',bundleName:'Tafelraum.app'}:
+   {updateChannel:'public',bundleName:'Tafelraum Public.app'};
+  for(const asset of [privateChunk,'window.appRegistry=[{id:"lerndeck",sourceUrl:"https://example.test/teacher"}];']){
+   await downloadFixture(root,identity,fields,asset);
+   await assert.rejects(verifyDownload(root,channel,version),/Private registration, service or asset reference/);
+  }
+  if(channel==='mdm'){
+   await downloadFixture(root,identity,{...fields,profile:'personal'},privateChunk);
+   await assert.rejects(verifyDownload(root,channel,version),/Packaged distribution profile differs/);
+  }
+ }
 });
 
 test('signed Mac packaging checks the selected delivery and rejects private resources',
@@ -143,9 +177,13 @@ test('signed Mac packaging checks the selected delivery and rejects private reso
  const bundle=path.join(root,'Tafelraum.app');
  const contents=path.join(bundle,'Contents');
  const resources=path.join(contents,'Resources/desktop-resources/server');
+ const web=path.join(path.dirname(resources),'web');
  const executable=path.join(contents,'MacOS/tafelraum');
  await mkdir(path.dirname(executable),{recursive:true});
  await mkdir(resources,{recursive:true});
+ await mkdir(path.join(web,'assets'),{recursive:true});
+ await writeFile(path.join(web,'index.html'),'<script src="assets/index-a1b2.js"></script>');
+ await writeFile(path.join(web,'assets/index-a1b2.js'),'window.appRegistry=[];');
  await copyFile(path.join(app,'distribution.json'),path.join(resources,'distribution.json'));
  execFileSync('clang',['-arch','arm64','-x','c','-','-o',executable],{input:'int main(void) { return 0; }'});
 
@@ -180,6 +218,23 @@ test('signed Mac packaging checks the selected delivery and rejects private reso
  const publicDownload=await packageDownload(source,{...args,output:publicOutput,channel:'public',instructions:publicGuide});
  assert.deepEqual(await verifyDownload(publicOutput,'public',v),publicDownload);
  await assert.rejects(packageDownload(source,{...args,output:path.join(root,'public-as-mdm')}),/Embedded delivery/);
+
+ // The source and embedded server profile stay public and empty in both cases.
+ await writeFile(path.join(web,'assets/index-a1b2.js'),privateChunk);
+ for(const [lane,channel,instructions] of [
+  ['colleagues','mdm',mdmGuide],['public','public',publicGuide],
+ ]){
+  await configureBundle(lane);
+  await assert.rejects(packageDownload(source,{
+   ...args,channel,instructions,output:path.join(root,'private-chunk-'+channel),
+  }),/Private registration, service or asset reference/);
+ }
+ await writeFile(path.join(web,'assets/index-a1b2.js'),'window.appRegistry=[];');
+ await mkdir(path.join(web,'licenses/lerndeck'),{recursive:true});
+ await writeFile(path.join(web,'licenses/lerndeck/provenance.json'),'{}');
+ await configureBundle('colleagues');
+ await assert.rejects(packageDownload(source,{...args,output:path.join(root,'private-provenance')}),/Private asset/);
+ await rm(path.join(web,'licenses'),{recursive:true});
 
  await writeFile(path.join(resources,'mobile-capture.json'),'synthetic private runtime config');
  await configureBundle('colleagues');
