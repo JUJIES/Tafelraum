@@ -105,7 +105,7 @@ export function LiveClipTool({ live, iconOnly = false, header = false }: {live: 
 
 function RoomPreview({room,screen,onFocus,onClose}:{room:RoomCanvasHost;screen:{width:number;height:number}|null;onFocus:(bounds:Viewport)=>void;onClose:()=>void}){
   const preview=useSyncExternalStore(room.subscribePreview,room.getPreviewSnapshot);
-  return <StudentPreview room screen={screen} preview={preview} pointer={room.previewPointer} onFocus={onFocus} onClose={onClose}/>;
+  return <StudentPreview screen={screen} preview={preview} pointer={room.previewPointer} onFocus={onFocus} onClose={onClose}/>;
 }
 
 export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCanvas> }) {

@@ -641,8 +641,8 @@ function RoomView() {
         pendingNote.current={id:noteDraft.id,text:value};setSavingNote(true);
         objectCommand("text",[noteDraft],undefined,value);
       }}/>}
-    {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} connected hostConnected publicationReady hostPointer={pointer.current}
-      presentation={scene.presentation} previewAssets={urls} materialBaseUrl="/" room roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
+    {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} hostPointer={pointer.current}
+      previewAssets={urls} roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
       onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers}
       onTimerAction={(id:string,action:TimerAction,revision:number)=>{
         const current=sceneRef.current;

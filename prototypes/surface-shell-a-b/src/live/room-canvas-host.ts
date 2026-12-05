@@ -33,7 +33,7 @@ import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playbac
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
 export type RoomPreview = {
-  roomWaiting?: boolean; scene: Scene; assets: {id:string;blob:Blob}[]; materialBaseUrl:string;
+  roomWaiting?: boolean; scene: Scene; assets: {id:string;blob:Blob}[];
   renderVersion:number; roomTimers?: TimerWidget[]; roomMedia?: RoomMedia | null;
 };
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
@@ -977,7 +977,7 @@ export class RoomCanvasHost {
     const scene:Scene={generation:this.generation,revision,elements:[],assetIds:[],materials:[],
     viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
-    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],materialBaseUrl:'/',renderVersion:revision}};
+    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
     this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
   }
   private async publish() {
@@ -1035,7 +1035,7 @@ export class RoomCanvasHost {
       this.roomObjects=projection.roomObjects??[];this.roomObjectsRevision=revision;
       this.roomTimerGeometry=projection.roomTimers??[];
       const timers=this.timerFrames();
-      this.pendingPreview={revision,value:{scene,assets:projection.assets,materialBaseUrl:'/',renderVersion:revision,roomMedia:media,roomTimers:timers}};
+      this.pendingPreview={revision,value:{scene,assets:projection.assets,renderVersion:revision,roomMedia:media,roomTimers:timers}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
         inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));
