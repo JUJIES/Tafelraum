@@ -128,6 +128,11 @@ Dateiverknüpfungen und personenbezogene lokale Pfade in Quelldateien.
 Quellarchive ohne Git-Index durchlaufen die Profil- und Komponentenprüfung.
 Die Lizenz- und Herkunftsprüfungen laufen weiterhin über den normalen Build.
 
+Desktop-Server und Vite enthalten keine Remote-Provisionierung. Frühere
+`/api/live/`-Aufrufe liefern 404. Eine alte lokale Remote-Konfigurationsdatei
+löst keinen Verbindungsversuch aus. Room Canvas bleibt ein lokaler Einstieg.
+Lizenzprüfungen am Web-Build verwenden `--built app`.
+
 Im öffentlichen Appverzeichnis normal `npm ci`, `npm test`, `npm run test:live`,
 beide Typprüfungen, `npm run build` und `npm run test:browser` ausführen. CI prüft
 den enthaltenen Umfang; der entfernte Remote-Dienst und dessen eigene Tests sind

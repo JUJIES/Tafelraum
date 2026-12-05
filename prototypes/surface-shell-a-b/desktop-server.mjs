@@ -1,7 +1,5 @@
 import {createAgentKitMiddleware} from './agent-kit-server.mjs';
-import distribution from "./distribution.json" with {type:"json"};
 import {createCanvasAgentBroker,createTeachingAgentBroker} from './canvas-agent-server.mjs';
-import { createLiveCanvasMiddleware } from "./live-canvas-provisioning.mjs";
 import {createDesktopAiServices, nativeAiSession} from './ai-settings-extension.mjs';
 import { createHmac, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -142,7 +140,7 @@ async function serveStatic(webRoot, request, response) {
   else createReadStream(filePath).pipe(response);
 }
 
-export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, aiKeyStore, sentenceRequest = fetch, liveRequest = fetch, liveConfigPath = path.join(path.dirname(archiveRoot), "live-canvas.json"), captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
+export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nativeSession, aiKeyStore, sentenceRequest = fetch, captureConfigPath = path.join(path.dirname(archiveRoot), 'mobile-capture.json'), documentImageConfigPath = path.join(path.dirname(archiveRoot), 'document-image.json'), documentImageSpawnWorker }) {
   const resolvedWebRoot = path.resolve(webRoot);
   const agentKit = createAgentKitMiddleware({kitRoot:path.join(resolvedWebRoot,"..","agent-kit")});
   await access(path.join(resolvedWebRoot, "index.html"));
@@ -153,7 +151,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   const archive = createArchiveMiddleware(path.resolve(archiveRoot),{directSentenceGateway:gateway,sentenceGateway:companion});
   const canvasAgent = createCanvasAgentBroker();
   const teachingAgent = createTeachingAgentBroker();
-  const live = distribution.remoteCanvas ? createLiveCanvasMiddleware({configPath:liveConfigPath,request:liveRequest}) : null;
   // Sandboxed HTML has an opaque origin. WebKit labels its relative asset
   // requests cross-site; grant only a scoped, unguessable read-only package URL.
   const materialSecret = randomBytes(32);
@@ -184,11 +181,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     if (!localRequestOnly(request, response)) return;
     if (pathname.startsWith('/api/teaching-agent/')) { void teachingAgent.middleware(request,response,()=>json(response,404,{error:'Unbekannter Organisationspfad.'})); return; }
     if (pathname.startsWith('/api/canvas-agent/')) { void canvasAgent.middleware(request,response,()=>json(response,404,{error:'Unbekannter Agentpfad.'})); return; }
-    if (pathname === "/api/live/config" || pathname === "/api/live/rooms") {
-      if (!live) { json(response,404,{error:"Unbekannter API-Pfad."}); return; }
-      void live(request,response,() => json(response,404,{error:"Unbekannter Live-Pfad."}));
-      return;
-    }
     if (pathname.startsWith('/api/document-image/')) {
       void documentImage.middleware(request, response, () => json(response,404,{error:'Unbekannter Bildpfad.'}));
       return;

@@ -1,6 +1,6 @@
-import distribution from './distribution.json' with {type:'json'};
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -48,9 +48,6 @@ test("serves the packaged app and local APIs from one loopback origin", async ()
     const archive = await fetch(`${baseUrl}/api/archive`);
     assert.equal(archive.status, 200);
     assert.equal((await archive.json()).format, "tafelraum-unterrichtsarchiv");
-    const live = await fetch(`${baseUrl}/api/live/config`);
-    if(distribution.remoteCanvas) assert.deepEqual(await live.json(), { configured: false, baseUrl: null });
-    else assert.equal(live.status,404);
     for (const method of ["GET", "POST", "PUT", "DELETE"]) {
       const retired = await fetch(`${baseUrl}/api/personal-notes`, { method });
       assert.equal(retired.status, 404);
@@ -135,36 +132,38 @@ test("rejects an invalid parent process id", () => {
   assert.throws(() => stopWhenParentExits({ once() {} }, 1), /Elternprozess-ID/);
 });
 
-test("desktop remote provisioning uses the private sibling configuration and keeps the key server-side", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "tafelraum-desktop-live-"));
-  const webRoot = path.join(root,"web");
+test("retired Remote routes return 404 and ignore a former service configuration", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "tafelraum-desktop-remote-"));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  let calls = 0;
+  const formerService = createServer((_request, response) => {
+    calls++;
+    response.writeHead(500).end();
+  });
+  await new Promise(resolve => formerService.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => formerService.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${formerService.address().port}`;
+  const configPath = path.join(root, "live-canvas.json");
+  const fixture = JSON.stringify({baseUrl, adminKey:"synthetic-retired-token"});
+  await writeFile(configPath, fixture);
+  const webRoot = path.join(root, "web");
   await mkdir(webRoot);
-  await writeFile(path.join(webRoot,"index.html"),"<title>Test</title>");
-  await writeFile(path.join(root,"live-canvas.json"),JSON.stringify({baseUrl:"https://remote.invalid",adminKey:"private-test-key"}));
-  let calls=0;
-  const server=await createDesktopServer({archiveRoot:path.join(root,"archive"),notesRoot:path.join(root,"notes"),webRoot,
-    liveRequest:async(url,options) => {
-      assert.equal(url,"https://remote.invalid/api/live/meeting");
-      assert.equal(options.headers.Authorization,"Bearer private-test-key");
-      calls++;
-      return Response.json({roomId:"test-room",hostToken:"test-host",inviteId:"test-invite"});
-    }});
-  const origin=`http://127.0.0.1:${server.address().port}`;
-  try {
-    const config=await fetch(`${origin}/api/live/config`);
-    if(!distribution.remoteCanvas){assert.equal(config.status,404);assert.equal(calls,0);return;}
-    assert.deepEqual(await config.json(),{configured:true,baseUrl:"https://remote.invalid"});
-    assert.equal((await fetch(`${origin}/api/live/rooms`,{method:"POST"})).status,403);
-    assert.equal((await fetch(`${origin}/api/live/rooms`,{method:"POST",headers:{Origin:"https://foreign.invalid","X-Live-Canvas":"create"}})).status,403);
-    assert.equal(calls,0);
-    const result=await fetch(`${origin}/api/live/rooms`,{method:"POST",headers:{Origin:origin,"X-Live-Canvas":"create"}});
-    assert.equal(result.status,200);
-    const text=await result.text();
-    assert.ok(!text.includes("private-test-key"));
-    assert.equal(JSON.parse(text).hostToken,"test-host");
-    assert.equal(calls,1);
-  } finally {
-    await new Promise(resolve => server.close(resolve));
-    await rm(root,{recursive:true,force:true});
+  await writeFile(path.join(webRoot, "index.html"), "<title>Test</title>");
+  const server = await createDesktopServer({archiveRoot:path.join(root, "archive"), webRoot});
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  for (const [pathname, method] of [
+    ["/api/live/config", "GET"],
+    ["/api/live/rooms", "GET"],
+    ["/api/live/rooms", "POST"],
+    ["/api/live/meeting", "GET"],
+  ]) {
+    const response = await fetch(origin + pathname, {
+      method, headers:{Origin:origin, "X-Live-Canvas":"create"},
+    });
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), {error:"Unbekannter API-Pfad."});
   }
+  assert.equal(calls, 0);
+  assert.equal(await readFile(configPath, "utf8"), fixture);
 });

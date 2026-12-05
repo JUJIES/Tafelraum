@@ -6,7 +6,6 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 import { createArchivePlugin } from "./archive-server.mjs";
-import { liveCanvasPlugin } from "./live-canvas-plugin.ts";
 import { mobileCapturePlugin } from "./mobile-capture-plugin.mjs";
 import { documentImagePlugin } from "./document-image-server.mjs";
 import { fileURLToPath } from "node:url";
@@ -73,6 +72,8 @@ export default defineConfig(({ mode }) => {
     ? new URL(env.TAFELRAUM_ARCHIVE_ROOT_URL)
     : new URL("../../data/unterrichtsarchiv/", import.meta.url);
   return {
+    // Teacher and Room each have an HTML entry. Unknown API paths must return 404.
+    appType: "mpa",
     // Surface Lab deliberately supersamples Excalidraw at a minimum of 2x while
     build: { rolldownOptions: { input: { main: fileURLToPath(new URL('./index.html',import.meta.url)), room: fileURLToPath(new URL('./room.html',import.meta.url)) } } },
     // image/text quality is being evaluated on desktop and the Legamaster.
@@ -91,7 +92,6 @@ export default defineConfig(({ mode }) => {
       documentImagePlugin({configPath: env.TAFELRAUM_DOCUMENT_IMAGE_CONFIG_PATH || fileURLToPath(new URL('../../local-data/document-image.json',import.meta.url))}),
       createArchivePlugin({ archiveRootUrl }),
       mobileCapturePlugin({configPath: env.TAFELRAUM_CAPTURE_CONFIG_PATH || fileURLToPath(new URL('../../local-data/mobile-capture.json',import.meta.url))}),
-      liveCanvasPlugin(env),
     ],
   };
 });

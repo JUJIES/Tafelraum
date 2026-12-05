@@ -19,7 +19,7 @@ async function fixture(t) {
 
 test('inventory retains missing license expressions and version mismatches without leaking cache paths',async t=>{
  const f=await fixture(t);
- for(const project of ['prototypes/surface-shell-a-b','services/live-canvas']) await f.file(project+'/package-lock.json',{packages:{'':{},'node_modules/example':{version:'1.0',license:'MIT'},'node_modules/unknown':{version:'2.0',optional:true}}});
+ await f.file('prototypes/surface-shell-a-b/package-lock.json',{packages:{'':{},'node_modules/example':{version:'1.0',license:'MIT'},'node_modules/unknown':{version:'2.0',optional:true}}});
  await f.file('prototypes/surface-shell-a-b/node_modules/example/package.json',{version:'1.0'});
  await f.file('prototypes/surface-shell-a-b/node_modules/example/LICENSE','Synthetic license evidence');
  await f.file('prototypes/surface-shell-a-b/node_modules/unknown/package.json',{version:'3.0',license:'DO-NOT-USE'});
@@ -27,8 +27,8 @@ test('inventory retains missing license expressions and version mismatches witho
  await f.file('cache/crate/LICENSE','Synthetic crate license');
  const metadata={packages:[{name:'example-crate',id:'registry-example',version:'1.0',source:'registry+https://example.invalid',license:'MPL-2.0',manifest_path:path.join(f.root,'cache/crate/Cargo.toml')},{name:'own',source:null}]};
  const report=await auditDependencyLicenses(f.root,metadata);
- assert.equal(report.summary.npm,4);assert.equal(report.summary.cargo,1);
- assert.equal(report.summary.missingLicenseExpressions,2);
+ assert.equal(report.summary.npm,2);assert.equal(report.summary.cargo,1);
+ assert.equal(report.summary.missingLicenseExpressions,1);
  assert.equal(report.npm.find(row=>row.name==='example').documents.length,1);
  assert.equal(report.npm.find(row=>row.name==='unknown').installedVersionMatches,false);
  assert.equal(report.cargo[0].documents.length,1);
