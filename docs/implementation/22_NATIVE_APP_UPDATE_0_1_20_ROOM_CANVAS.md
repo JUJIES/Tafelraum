@@ -197,3 +197,49 @@ MacBook schließen, USB-C-Monitor und HDMI-Beamer oder Touchdisplay am Arbeitshu
 5. HDMI beim Start verzögert einstecken und während eines weiteren Starts abziehen. Erneut verbinden und starten. Die Klasse darf eine bestätigte Room-Ausgabe nur auf dem gewählten Ziel erhalten.
 
 Die Geräteabnahme mit geschlossenem MacBook, Schulhub, Ton und Touch ist offen.
+
+## Öffentlicher Room-Entwicklungsstand am 05.12.2026
+
+Der öffentliche Arbeitszweig `codex/app-room-public` übernimmt die gemeinsame
+Room-Regie aus dem eingefrorenen persönlichen Quellstand 0.1.122. Die öffentliche
+Appversion bleibt 0.1.98. Die Profilprüfung bestätigt `public` mit lokaler
+Room-Ausgabe, ohne Remote-Dienstanbindung, eingebetteten App-Anbieter oder
+persönliche Auslieferungsdaten. Der öffentliche Windows-Adapter öffnet und
+schließt das Raumfenster über seine bestehenden Befehle. In Browser und Windows
+steht der gemeinsame Direktstart zur Verfügung. Geräteinventar und Spiegelung
+gehören zum nativen Mac-Adapter.
+
+**Gemeinsame Ausgabe.** Ein vorgewählter Clip startet direkt. Sonst bestätigt
+das Raumfenster das Wartebild. Die Vorschau folgt der Bestätigung. Das Wartebild
+enthält keine Tafelobjekte, Assets oder Materialinstanzen. `Inhalt ausblenden`
+führt innerhalb derselben Sitzung dorthin. `Tafelfläche live zeigen` gibt die
+Lehrerkamera ausdrücklich frei. Bei einem Stundenwechsel räumt ein neutrales
+Bild die alte Ausgabe ab. Sobald die neue Tafel angebunden ist, wird der
+Wartezustand der neuen Stunde regulär bestätigt.
+
+**Mac-Gerätewahl.** Das Menü zeigt eine Vorauswahl. Nur eine ausdrücklich
+geänderte Wahl bindet den Start vorab an die angezeigte Gerätekombination. Die
+native Freigabe wartet auf einen stabilen Gerätesatz und bestätigt die
+Platzierung beim ersten Bild. Drei Anzeigen verwenden bevorzugt ihre eigene
+Zuordnung oder eine eindeutige gespeicherte Paarwahl. Die aktuell gewählte
+Raumanzeige bleibt Standard im Wechseldialog. Fehlt das bestätigte Paar auch
+in einer zweiten Abfrage, schließt Room über den normalen Schließpfad.
+Bei der ausdrücklichen Spiegelaktion bestimmt am eingebauten Lehrerdisplay
+die bestätigte Klassenanzeige das Format. Auf einem externen Lehrermonitor
+bleibt dieser die Quelle. Die native Prüfung bindet die angezeigte Richtung
+an den Schließauftrag. Eine unbeteiligte Anzeige bleibt eigenständig.
+
+**Lokale Prüfung.** Beide Typprüfungen, 104 Live-Tests, der Web-Produktionsbuild,
+10 macOS-Rust-Bibliothekstests ohne Paketressourcen und die synthetischen
+macOS-Displayregressionen bestanden. Der Room-Hosttest prüft die
+Windows-Fensterbefehle mit simuliertem IPC. Der Windows-Crosscheck stoppte
+am Mac beim Kompilieren von `ring`, weil die Header der MSVC-Laufzeit fehlen.
+Chromium und WebKit bestätigen Wartebild, Raumvorschau, Clipvorwahl, Wechsel,
+Eingaben sowie Sprach-, Einstellungs- und Härtungsabläufe in isolierten
+Archiven. Der öffentliche Quellstart über `npm start` ist in Chromium geprüft.
+Die zusätzlichen MP4-, YouTube-Protokoll- und HTML-Wiedergabetests bestanden
+mit synthetischen Daten. Die registrierten Dauervorschauen waren gestoppt.
+Eine native Geräteabnahme mit dieser öffentlichen Quelle und ein Lauf
+unter Windows stehen aus. Für die gehostete Demo ist die gemeinsame
+Room-Regie relevant. Die Demo bleibt auf ihrem separat bereitgestellten Stand.
+Dieser Abgleich liefert keine Installation oder Veröffentlichung aus.

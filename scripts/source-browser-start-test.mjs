@@ -141,16 +141,19 @@ try{
   report.checks.push('Full npm server stop/restart and reload preserves board JSON and image files');
   await page.screenshot({path:path.join(output,'reloaded.png')});
   stage='Room';
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
   const popup=context.waitForEvent('page');
-  await page.getByRole('button',{name:'Starten',exact:true}).click();
-  const room=await popup;await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
+  await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+  const room=await popup;observe(room);
+  await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  assert.equal(await room.locator('canvas').count(),0);
+  await room.screenshot({path:path.join(output,'room-waiting.png')});
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  await page.getByRole('region',{name:'Präsentieren',exact:true})
+    .getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
   await room.locator('canvas').first().waitFor();
-  observe(room);
   await waitForPaint(room);
   await room.screenshot({path:path.join(output,'room.png')});
-  report.checks.push('Room Canvas opens in a second browser window and renders a canvas');
+  report.checks.push('Start room view opens a second browser window at the waiting screen, then shows the canvas on request');
   assert.deepEqual(report.errors,[]);
   report.status='passed';console.log(JSON.stringify(report,null,2));
 }catch(error){

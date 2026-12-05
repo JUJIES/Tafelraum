@@ -286,3 +286,7 @@ Ein Klick auf eine andere sichtbare Stunde darf die laufende Wiederherstellung d
 ## 02.12.2026 · Mac-Displaywechsel bei Room Canvas
 
 Beide Mac-Entwicklungsfassungen koppeln den expliziten Start an das Displaypaar und die bestätigte Platzierung des Raumfensters. Nur die Aktion `Beenden und Monitor spiegeln` fordert nach Fensterschluss die Lehrerspiegelung an. Rollenwahl und Wechsel bleiben lokal. Entwicklungs- und Geräteprüfung stehen im [Room-Prüfstand](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#room-am-mac-hub). Keine Installation oder Veröffentlichung.
+
+## 05.12.2026 · Gemeinsame Room-Regie in der öffentlichen Arbeitsquelle
+
+Room startet ohne Clip mit bestätigtem Wartebild. Clipwahl, Inhalt ausblenden und Live-Tafel nutzen dieselbe laufende Sitzung. Der Mac-Adapter prüft die Bildschirmtopologie vor dem Start und die angezeigte Spiegelrichtung vor dem Schließen. Die explizite Spiegelaktion erhält bei einem externen Lehrermonitor dessen Format. Liegt die Lehrertafel auf der eingebauten Anzeige, bestimmt die Klassenanzeige das Format. Versions- und Profilgrenzen sowie Prüfstand siehe [Room-Prüfstand](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#öffentlicher-room-entwicklungsstand-am-05122026).

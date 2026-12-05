@@ -159,10 +159,14 @@ try {
    await settings.click();await page.screenshot({path:path.join(output,`${name}-${theme}-${width}x${height}-settings.png`),animations:'disabled'});await page.keyboard.press('Escape');
   }
   await page.setViewportSize({width:1440,height:1000});
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  const popup=page.waitForEvent('popup');await page.getByRole('button',{name:'Starten',exact:true}).click();const room=await popup;
+  const popup=page.waitForEvent('popup');
+  await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+  const room=await popup;
   room.on('pageerror',error=>errors.push(name+' Room: '+error.message));
-  await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
+  await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  await page.getByRole('region',{name:'Präsentieren',exact:true})
+    .getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
   await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   const hide=room.getByRole('button',{name:'Werkzeugleiste ausblenden',exact:true});await hide.waitFor();
   await hide.focus();assert.equal(await hide.evaluate(el=>getComputedStyle(el).outlineStyle),'none','Room shares the ring-free button focus');

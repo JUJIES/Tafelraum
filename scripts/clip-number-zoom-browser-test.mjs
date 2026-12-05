@@ -160,7 +160,15 @@ try {
         }
       }
       await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
+      const receiverFrame=page.locator('#clip-fixture-room');
       const receiver=page.frameLocator('#clip-fixture-room');
+      // Keep the synthetic receiver clear of the teacher preview while both are visible.
+      const inlineRoomStyle=await receiverFrame.evaluate(frame=>{
+        const original=frame.style.cssText;
+        frame.style.left='8px';
+        frame.style.right='auto';
+        return original;
+      });
       const waitingText='Gleich geht’s weiter';
       await receiver.getByText(waitingText,{exact:true}).waitFor();
       assert.equal(await receiver.locator('.live-view-canvas,.room-tools').count(),0);
@@ -168,10 +176,11 @@ try {
       await page.getByRole('button',{name:'Raumvorschau',exact:true}).click();
       await page.locator('.student-preview-screen').getByText(waitingText,{exact:true}).waitFor();
       assert.equal(await page.getByRole('button',{name:'Auf Lehrerfläche zentrieren'}).isDisabled(),true);
-      await page.screenshot({path:out + engine + '-room-waiting-preview.png'});
+      await page.screenshot({path:out + engine + '-room-waiting-preview.png',animations:'disabled'});
       await page.getByRole('button',{name:'Raumvorschau schließen',exact:true}).click();
       await page.getByRole('button',{name:/^Room Canvas,/}).click();
       await page.getByRole('button',{name:'Tafelfläche live zeigen',exact:true}).click();
+      await receiverFrame.evaluate((frame,style)=>{frame.style.cssText=style;},inlineRoomStyle);
       await checkRoomCameraReturn(page);
       await page.evaluate(() => window.clipFixture.api.updateScene({appState:{zoom:{value:.5},scrollX:0,scrollY:0}}));
       // A real touch tap in the badge selects; a tap in its invisible extension

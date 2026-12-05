@@ -87,7 +87,7 @@ The **agent you choose** supplies the AI. Tafelraum gives it tools to work with 
 ## A lesson in three moves
 
 1. **Prepare.** Open a lesson and put a picture or PDF page on the canvas. Add a question beside it, or cover the answer until you need it.
-2. **Choose what the class sees.** Make a numbered *clip* around a part of the board or assign one to a single item. Open **Present → Room Canvas** and move that window to the classroom display.
+2. **Choose what the class sees.** Make a numbered *clip* around a part of the board or assign one to a single item. Select **Start room view** and show a clip when the class is ready. The **Present** menu opens the room controls.
 3. **Teach on the same board.** Switch clips as the lesson unfolds. You can annotate a diagram or let someone write on the room display. Their strokes become part of the same lesson.
 
 <details>
