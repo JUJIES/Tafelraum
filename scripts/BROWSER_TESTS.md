@@ -21,7 +21,7 @@ The suite uses its own temporary archives, browser profiles and loopback servers
 | `test:hardening-browser` | Public settings, Room presentation, draft recovery and the native save handshake through a simulated bridge. |
 | `test:developer-start` | A clean source checkout, explicit development start, Vite dev/preview, lesson/class navigation, material rendering, saving and reload. The [restored lesson check](restored-lesson-switch.browser.mjs) holds the outgoing board GET in Chromium and WebKit in dev and production preview. Dev also covers timeout, a rejected read and a target moved to the trash. |
 | `test:source-browser` | Real `npm start`, including the production build and normal local archive server, UI objects/image import, full server restart, restoration in a fresh profile and Room Canvas. Rejects a development-client entry page. Optional argument `msedge` or `chrome` selects an installed browser channel; port 5173 must be free. |
-| `test:agent-onboarding` | The local agent kit, real command-line tools, material validation, canvas changes and Room input using synthetic lessons. Live marker previews must not repeat canonical readiness ACKs; cancellation and later scene/HTML readiness are exercised. |
+| `test:agent-onboarding` | The local agent kit, real command-line tools, material validation, canvas changes and Room input using synthetic lessons. Checks two pages rendered with the PDF worker, uninterrupted MP4 playback during an agent edit, recovery from a failed board save without replay, and rejection of expired work. |
 | `test:ui-language`, `test:ui-settings`, `test:button-states` | Language switching, settings, keyboard and pointer behaviour, and teacher/Room controls. |
 | `test:room-input-browser` | Room pen and touch input in Chromium, plus note editing and worksheet input in Chromium and WebKit. Checks painted list text, scroll and rotation, reopening a note and drawing next to it. Included in the core browser suite. |
 | `test:browser:clips` | Additional clip-number zoom, touch-target and keyboard checks. Run separately when changing clip behaviour. |
@@ -39,8 +39,9 @@ port 5173 to be free; the core browser suite retains its existing port requireme
 Set `TAFELRAUM_AGENT_BROWSER_PRODUCTION=1` when running `test:agent-onboarding` to
 exercise the same reference flow against a fresh production build and the normal
 desktop HTTP/archive server, instead of Vite. It writes a separate report under
-`output/source-agent-onboarding/`. Invoke it through npm; browser/channel arguments
-remain unchanged. The default mode continues to cover development startup.
+`output/source-agent-onboarding/`. Invoke it through npm. Pass `-- chromium` or
+`-- webkit` to run a single engine, or `-- chromium msedge` to use installed Edge.
+The default mode covers development startup in both pinned browsers.
 
 Specialised media, performance and hardware tests have additional requirements described in their script headers. Results from a browser fixture do not establish physical pen, projector, audio, print or native installer behaviour. Use synthetic data for testing.
 

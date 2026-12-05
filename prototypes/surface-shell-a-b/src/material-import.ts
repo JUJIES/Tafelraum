@@ -41,7 +41,9 @@ async function loadPdfJs() {
   if (!pdfJsPromise) {
     pdfJsPromise = import("pdfjs-dist").then((pdfJs) => {
       // Version the URL as well: 0.1.9 cached the worker with an invalid MIME type.
-      pdfJs.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${encodeURIComponent(__TAFELRAUM_VERSION__)}`;
+      const worker = new URL(import.meta.env.DEV ? "/pdfjs-worker/pdf.worker.min.mjs" : pdfWorkerUrl, window.location.href);
+      worker.searchParams.set("v", __TAFELRAUM_VERSION__);
+      pdfJs.GlobalWorkerOptions.workerSrc = worker.href;
       return pdfJs;
     }).catch((error: unknown) => {
       pdfJsPromise = null;

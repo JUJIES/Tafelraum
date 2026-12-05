@@ -10,18 +10,23 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {snapshotBuildSource} from './snapshot-build-source.mjs';
 
+const production=process.env.TAFELRAUM_AGENT_BROWSER_PRODUCTION==='1';
 const run=promisify(execFile),repository=fileURLToPath(new URL('../',import.meta.url));
-const output=path.join(repository,'output/agent-onboarding'),source=path.join(output,`source-${process.pid}`);
+const output=path.join(repository,production?'output/source-agent-onboarding':'output/agent-onboarding');
+const source=path.join(output,`source-${process.pid}`);
 const app=path.join(source,'prototypes/surface-shell-a-b'),originalCwd=process.cwd();
 const require=createRequire(path.join(repository,'prototypes/surface-shell-a-b/package.json'));
-const {createServer}=await import(require.resolve('vite'));
+const {createServer}=await import(pathToFileURL(require.resolve('vite')).href);
 const {chromium,webkit}=require('playwright');
 const environment={...process.env};
 for(const key of Object.keys(process.env))if(key.startsWith('TAFELRAUM_'))delete process.env[key];
 const selectedEngine=process.argv[2];if(selectedEngine&&!['chromium','webkit'].includes(selectedEngine))throw Error('Engine: chromium oder webkit');
-const report={status:'running',profile:null,engines:[],errors:[],outbound:[],limits:'Local CLI/browser reference run; no claim of automatic setup or acceptance for every agent/model, native hardware or worksheet printing.'};
+const channel=process.argv[3];
+if(channel&&(selectedEngine!=='chromium'||!['msedge','chrome'].includes(channel)))throw Error('Browser channel requires chromium and msedge or chrome');
+if(production&&!process.env.npm_execpath)throw Error('Run production onboarding through npm run test:agent-onboarding');
+const report={status:'running',runtime:production?'production':'development',profile:null,engines:[],errors:[],outbound:[],limits:'Local CLI/browser reference run; no claim of automatic setup or acceptance for every agent/model, native hardware or worksheet printing.'};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-let browser,server;
+let browser,server,diagnosticPage;
 try{
  await mkdir(output,{recursive:true});
  await snapshotBuildSource(repository,source,{includeLocalFixtures:false});
@@ -30,7 +35,11 @@ try{
  await rm(path.join(source,'docs/unterricht/beispiele'),{recursive:true,force:true});
  for(const absent of ['data','test-materials','local-data','.git'])await assert.rejects(access(path.join(source,absent)),{code:'ENOENT'});
  report.profile=JSON.parse(await readFile(path.join(app,'distribution.json'),'utf8')).profile;
- const {initializeEmptyArchive}=await import(pathToFileURL(path.join(app,'desktop-server.mjs')).href);
+ const {initializeEmptyArchive,createDesktopServer}=await import(pathToFileURL(path.join(app,'desktop-server.mjs')).href);
+ if(production){
+  const build=await run(process.execPath,[process.env.npm_execpath,'run','build'],{cwd:app,timeout:120000,maxBuffer:4*1024*1024});
+  await writeFile(path.join(output,'build.log'),build.stdout+build.stderr);
+ }
  for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
   if(selectedEngine&&engineName!==selectedEngine)continue;
   const checks=[],commands=[],result={engine:engineName,checks,commands};report.engines.push(result);
@@ -41,10 +50,16 @@ try{
   const archiveBefore=JSON.parse(await readFile(path.join(archiveRoot,'archive.json'),'utf8'));
   const seriesId=archiveBefore.catalog.series[0].id;
   process.chdir(app);
-  server=await createServer({root:app,configFile:path.join(app,'vite.config.ts'),logLevel:'warn',cacheDir:path.join(source,`.vite-agent-${engineName}`),
-   server:{host:'127.0.0.1',port:0,fs:{allow:[source,path.join(repository,'prototypes/surface-shell-a-b/node_modules')]},watch:{ignored:['**/src-tauri/**','**/desktop-resources/**','**/local-data/**','**/output/**']}},
-   optimizeDeps:{include:['@excalidraw/excalidraw']}});
-  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
+  if(production){
+   const httpServer=await createDesktopServer({archiveRoot,webRoot:path.join(app,'dist'),port:0});
+   server={httpServer,close:()=>new Promise((resolve,reject)=>httpServer.close(error=>error?reject(error):resolve()))};
+  }else{
+   server=await createServer({root:app,configFile:path.join(app,'vite.config.ts'),logLevel:'warn',cacheDir:path.join(source,`.vite-agent-${engineName}`),
+    server:{host:'127.0.0.1',port:0,fs:{allow:[source,path.join(repository,'prototypes/surface-shell-a-b/node_modules')]},watch:{ignored:['**/src-tauri/**','**/desktop-resources/**','**/local-data/**','**/output/**']}},
+    optimizeDeps:{include:['@excalidraw/excalidraw']}});
+   await server.listen();
+  }
+  const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
   const kitResponse=await fetch(origin+'/api/agent-kit',{headers:{'X-Tafelraum-Agent':'1'}});
   assert.equal(kitResponse.status,200);const kit=await kitResponse.json();
   assert.equal(kit.protocol,'tafelraum-agent-kit-v1');
@@ -76,7 +91,7 @@ try{
   assert.match(await cli('tafelraum-canvas-agent.mjs',['--help']),/validate --file/);
   const status=await teaching('status');assert.equal(status.archiveRoot,archiveRoot);
   checks.push('Documented bootstrap and CLI help work without private rules, examples or global skills');
-  browser=await engine.launch({headless:true});
+  browser=await engine.launch({headless:true,...(channel?{channel}:{})});
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   // Hold only host-to-Room readiness ACKs to exercise real input before confirmation.
   await context.addInitScript(()=>{
@@ -95,7 +110,8 @@ try{
    const url=route.request().url();if(url.startsWith(origin+'/')||/^(data|blob):/.test(url))return route.continue();
    report.outbound.push({engine:engineName,url});return route.abort();
   });
-  const page=await context.newPage();page.setDefaultTimeout(25000);page.on('pageerror',error=>report.errors.push({engine:engineName,error:error.message}));
+  const page=await context.newPage();diagnosticPage=page;
+  page.setDefaultTimeout(25000);page.on('pageerror',error=>report.errors.push({engine:engineName,error:error.message}));
   page.on('response',response=>{if(response.url().endsWith('.woff2')&&response.status()>=400)report.errors.push({engine:engineName,font:response.url(),status:response.status()});});
   await page.goto(origin);
   await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
@@ -125,11 +141,12 @@ try{
   const original=path.join(app,'src/assets/demo/transport-set.png'),materialFile=path.join(work,'agent-demo.png');
   await copyFile(original,materialFile);const bytes=await readFile(materialFile);
   assert.deepEqual(bytes.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));assert.equal(bytes.readUInt32BE(16),1536);assert.equal(bytes.readUInt32BE(20),1024);
+  const workCall=(action,workId,...options)=>teaching('work-'+action,'--lesson',lessonId,'--work-id',workId,...options);
   const archiveWorkId='44444444-4444-4444-8444-444444444444';
-  await teaching('work-start','--lesson',lessonId,'--work-id',archiveWorkId,'--work-scope','archive');
+  await workCall('start',archiveWorkId,'--work-scope','archive');
   await page.locator('.agent-activity-dock [data-state="working"]').getByText('Bereitet Materialien vor',{exact:true}).waitFor();
   const imported=await teaching('import','--lesson',lessonId,'--file',materialFile,'--work-id',archiveWorkId);
-  const archiveFinished=await teaching('work-finish','--lesson',lessonId,'--work-id',archiveWorkId);
+  const archiveFinished=await workCall('finish',archiveWorkId);
   assert.equal(archiveFinished.persisted,true);
   assert.equal(archiveFinished.work.outcome,'finished');
   assert.equal(imported.persisted,true);assert.equal(imported.result.created,true);const materialPath=imported.result.material.path;
@@ -214,7 +231,7 @@ try{
   await teacherFrame.getByRole('button',{name:'A',exact:true}).waitFor();
   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
   await page.getByRole('button',{name:'Room Canvas',exact:true}).click();
-  const popup=context.waitForEvent('page');await page.getByRole('button',{name:'Starten',exact:true}).click();
+  const popup=context.waitForEvent('page');await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const room=await popup;room.on('pageerror',error=>report.errors.push({engine:engineName,room:error.message}));
   await page.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).click();
   const roomFrame=room.frameLocator('[data-room-material-id] iframe');
@@ -272,7 +289,7 @@ try{
   await page.evaluate(()=>{window.__holdRoomInputReady=true;});
   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
   await page.getByRole('button',{name:'Room Canvas',exact:true}).click();
-  const waitingRoom=context.waitForEvent('page');await page.getByRole('button',{name:'Starten',exact:true}).click();
+  const waitingRoom=context.waitForEvent('page');await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const pendingRoom=await waitingRoom;
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Materialclip 4 zeigen',exact:true}).click();
@@ -321,6 +338,67 @@ try{
   }
   if(!await page.getByRole('button',{name:'Beenden',exact:true}).isVisible())await page.getByRole('button',{name:/^Room Canvas,/}).click();
   await page.getByRole('button',{name:'Beenden',exact:true}).click();if(!pendingRoom.isClosed())await pendingRoom.close();
+
+  // Use the normal teacher entry (including StrictMode), the real PDF worker and archive streaming.
+  const operations=[];
+  for(const [key,file,x] of [['movie','blue.mp4',80],['pages','two-pages.pdf',680]]){
+    const imported=await teaching('import','--lesson',lessonId,'--file',path.join(source,'scripts/fixtures/agent-media',file));
+    assert.equal(imported.persisted,true);
+    operations.push({type:'material',key,path:imported.result.material.path,x,y:80});
+  }
+  inspected=await canvas('inspect',session);
+  await writeFile(commandFile,JSON.stringify({type:'apply',expectedRevision:inspected.state.revision,operations}));
+  const pdfWorker=page.waitForEvent('worker',{predicate:worker=>{
+    const url=new URL(worker.url());
+    const workerPath=production?/^\/assets\/pdf\.worker\.min-[^/]+\.mjs$/:/^\/pdfjs-worker\/pdf\.worker\.min\.mjs$/;
+    return url.origin===origin&&workerPath.test(url.pathname)&&url.searchParams.has('v');
+  }});
+  const [placed]=await Promise.all([canvas('apply',session,['--file',commandFile,'--request-id','media-with-worksheet']),pdfWorker]);
+  assert.equal(placed.persisted,true);
+  assert.equal(placed.created.pages.length,2);
+  const player=page.locator('.local-video-canvas-player video');
+  await page.waitForFunction(()=>document.querySelector('.local-video-canvas-player video')?.readyState>=1);
+  await player.evaluate(v=>{v.muted=true;return v.play()});
+  await page.waitForFunction(()=>document.querySelector('.local-video-canvas-player video').currentTime>0.1);
+  const originalPlayer=await player.elementHandle();
+  inspected=await canvas('inspect',session);
+  await writeFile(commandFile,JSON.stringify({type:'apply',expectedRevision:inspected.state.revision,operations:[
+    {type:'text',key:'exit',text:'Exit ticket',fontSize:24,x:50,y:80}
+  ]}));
+  assert.equal((await canvas('apply',session,['--file',commandFile,'--request-id','during-playback'])).persisted,true);
+  assert.equal(await player.evaluate((v,original)=>v===original&&!v.paused,originalPlayer),true);
+  await originalPlayer.dispose();
+  checks.push('Two PDF pages and MP4 placed beside a completed worksheet; video keeps playing across another agent action');
+  // Fail only the new snapshot: the preflight save remains a real successful archive write.
+  const saveWork='55555555-5555-4555-8555-555555555555';
+  await workCall('start',saveWork);
+  const saveProbe='Pending save probe';
+  const failProbeSave=async route=>{
+    if(route.request().method()==='PUT'&&route.request().postData()?.includes(saveProbe)){
+      await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Synthetic archive write failure'})});
+    }else await route.continue();
+  };
+  await page.route('**/api/archive/lessons/*/board',failProbeSave);
+  inspected=await canvas('inspect',session);
+  await writeFile(commandFile,JSON.stringify({type:'apply',expectedRevision:inspected.state.revision,operations:[
+    {type:'text',key:'saveprobe',text:saveProbe,fontSize:24,x:50,y:120}
+  ]}));
+  const unsaved=await canvas('apply',session,['--file',commandFile,'--request-id','save-failure'],{failure:true});
+  assert.equal(unsaved.applied,true);assert.equal(unsaved.persisted,false);
+  await page.locator('.agent-activity-dock [data-state="error"]').filter({hasText:'Übernommen · noch nicht gespeichert'}).waitFor();
+  assert.equal(JSON.stringify(await (await fetch(boardUrl)).json()).includes(saveProbe),false);
+  await assert.rejects(workCall('finish',saveWork));
+  await page.unroute('**/api/archive/lessons/*/board',failProbeSave);
+  // A subsequent ordinary command flushes the existing scene; never replay the mutation with a new ID.
+  inspected=await canvas('inspect',session);
+  await writeFile(commandFile,JSON.stringify({type:'apply',expectedRevision:inspected.state.revision,operations:[
+    {type:'text',key:'recovered',text:'Save recovered',fontSize:24,x:50,y:160}
+  ]}));
+  assert.equal((await canvas('apply',session,['--file',commandFile,'--request-id','save-recovery'])).persisted,true);
+  assert.equal(JSON.stringify(await (await fetch(boardUrl)).json()).includes(saveProbe),true);
+  await assert.rejects(workCall('finish',saveWork));
+  await workCall('cancel',saveWork);
+  checks.push('Applied-but-unsaved changes show a persistent error; an ordinary later flush saves the existing scene without replay');
   await page.reload();
   const restoredSheet=page.frameLocator('iframe[title="Arbeitsblatt – technische Vorlage"]').locator('textarea').first();
   await restoredSheet.waitFor();
@@ -329,6 +407,16 @@ try{
   checks.push('Worksheet pointer/keyboard input stays inert until exact host readiness ACK; both directions and saved reload then succeed');
   result.worksheetReadiness={earlyInputBlocked:true,keyboardBlocked:true,roomToTeacher:true,teacherToRoom:true,savedReload:true};
 
+  await waitForTeacher();
+  const timeoutWork='66666666-6666-4666-8666-666666666666';
+  await page.clock.install();
+  await workCall('start',timeoutWork);
+  await page.locator('.agent-activity-dock [data-state="working"]').waitFor();
+  await page.clock.fastForward(120001);
+  await page.locator('.agent-activity-dock [data-state="error"]').filter({hasText:'Ergebnis unbestätigt'}).waitFor();
+  await assert.rejects(workCall('heartbeat',timeoutWork));
+  await assert.rejects(workCall('finish',timeoutWork));
+  checks.push('Expired work shows an unconfirmed result and rejects heartbeat and completion');
   await assert.rejects(access(path.join(archiveRoot,'_rules')),{code:'ENOENT'});
   await context.close();await browser.close();browser=null;await server.close();server=null;
   await rm(path.join(source,'local-data'),{recursive:true,force:true});
@@ -336,7 +424,12 @@ try{
  }
  assert.deepEqual(report.errors,[]);assert.deepEqual(report.outbound,[]);report.status='passed';
  console.log(report.engines.map(result=>`${result.engine}: ${result.checks.join('\n')}`).join('\n'));
-}catch(error){report.status='failed';report.failure=error.message;throw error;}finally{
+}catch(error){
+ report.status='failed';report.failure=error.message;
+ if(error.stdout||error.stderr)await writeFile(path.join(output,'command-failure.log'),(error.stdout??'')+(error.stderr??'')).catch(()=>{});
+ await diagnosticPage?.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});
+ throw error;
+}finally{
  await browser?.close();await server?.close();process.chdir(originalCwd);
  for(const key of Object.keys(process.env))if(key.startsWith('TAFELRAUM_'))delete process.env[key];
  for(const [key,value] of Object.entries(environment))if(key.startsWith('TAFELRAUM_'))process.env[key]=value;
