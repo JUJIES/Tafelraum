@@ -21,9 +21,10 @@ and Room input. A separate step on that job runs the native display selection
 tests and the simulated Room host transitions in Chromium. Physical display
 and adapter acceptance is separate. Archive navigation, HTML state, hardening,
 developer startup, agent onboarding and UI checks run in the Ubuntu groups.
-The HTML and hardening group also checks Room video handoff and playback in
-Chromium with a committed media fixture. Its sentence approval check uses
-Chromium and WebKit with a simulated native bridge and provider. The Node suite
+The HTML and hardening group also checks Room presentation and video playback in
+Chromium. It exercises sentence approval, native settings invocation and sandbox
+document changes in Chromium and WebKit. It uses a simulated native bridge, a
+synthetic credential on the private pipe and a stub provider. The Node suite
 continues to cover the provider and approval contracts.
 For local commands, see [Browser tests](../scripts/BROWSER_TESTS.md).
 

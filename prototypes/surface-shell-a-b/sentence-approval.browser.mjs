@@ -22,20 +22,27 @@ const channel=randomUUID();
 const input=new PassThrough(),output=new PassThrough();
 const approval=createTeacherApprovalPipe(input,output);
 const nativeRelease={schemaVersion:1,channel:'public',identifier:'app.jujies.tafelraum.public',port:49318};
-let teacher,room,browser,server,reads=0,checks=0,configured=false,alter=false,repeat=false,late=false;
+const syntheticKey='sk-synthetic_native_browser_test_key';
+let teacher,room,browser,server,credentialReplies=0,checks=0,alter=false,repeat=false,late=false;
 const errors=[];
 output.on('data',async bytes=>{
-  const [,challenge,id,digest]=bytes.toString().trim().split(' ');
+  const [command,challenge,id,digest,protocol,...rest]=bytes.toString().trim().split(' ');
+  if(command!=='TAFELRAUM_AI_CHECK'||protocol!=='tafelraum-v1'||rest.length){
+    errors.push('Unexpected native approval challenge');
+    return;
+  }
   if(late)await new Promise(resolve=>setTimeout(resolve,3200));
-  const result=await teacher.evaluate(({id,digest})=>{
+  const result=await teacher.evaluate(({id,digest,protocol})=>{
     if(!document.hasFocus()||!navigator.userActivation.isActive)return false;
     const consume=window.tafelraumConsumeTeacherAiAction;
-    const accepted=consume?.(id,digest)===true;
-    if(consume?.(id,digest)===true)throw Error('Replayed challenge');
+    const accepted=consume?.(id,digest,protocol)===true;
+    if(consume?.(id,digest,protocol)===true)throw Error('Replayed challenge');
     return accepted;
-  },{id,digest:alter?'0'.repeat(64):digest}).catch(error=>{errors.push(String(error));return false;});
-  input.write('TAFELRAUM_AI_REPLY '+challenge+(result?' yes':' no')+'\n');
-  if(repeat)input.write('TAFELRAUM_AI_REPLY '+challenge+' yes\n');
+  },{id,digest:alter?'0'.repeat(64):digest,protocol}).catch(error=>{errors.push(String(error));return false;});
+  if(result)credentialReplies++;
+  const reply=`TAFELRAUM_AI_REPLY ${challenge} ${result?'key '+syntheticKey:'no'}\n`;
+  input.write(reply);
+  if(repeat)input.write(reply);
 });
 
 async function start(){
@@ -63,10 +70,10 @@ async function start(){
         <iframe id="preview" sandbox="allow-scripts" src="${url}"></iframe>
       </div></div><script type="module" src="/test.js"></script></body></html>`);
   }
-  const status=()=>({configured,supported:true});
-  const aiKeyStore={status,read:()=>{reads++;return 'synthetic';},save:()=>{configured=true;return status();},remove:()=>{configured=false;return status();}};
-  server=await createDesktopServer({archiveRoot,webRoot,aiKeyStore,nativeSession:{nativeRelease,approval},sentenceRequest:async(url,options)=>{
+  server=await createDesktopServer({archiveRoot,webRoot,nativeSession:{nativeRelease,approval},sentenceRequest:async(url,options)=>{
     assert.equal(url,'https://api.openai.com/v1/responses');
+    assert.equal(options.headers.Authorization,'Bearer '+syntheticKey);
+    assert.ok(!options.body.includes(syntheticKey),'The stub provider should receive the credential only in Authorization');
     assert.equal(JSON.parse(JSON.parse(options.body).input).learner_sentence,'We assess the risks.');
     checks++;
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',
@@ -90,9 +97,18 @@ async function start(){
 async function exercise(engine,origin){
   browser=await engine.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1200,height:760}});
-  await context.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  const requests=[],responses=[];
+  await context.route('**/*',async route=>{
+    const request=route.request(),url=request.url();
+    requests.push({url,headers:await request.allHeaders(),body:request.postData()});
+    return url.startsWith(origin+'/')?route.continue():route.abort();
+  });
+  context.on('response',response=>{
+    if(!response.url().startsWith(origin+'/api/'))return;
+    responses.push(Promise.all([response.allHeaders(),response.text().catch(()=>null)]));
+  });
   teacher=await context.newPage();room=await context.newPage();
-  const initial=checks;
+  const initial=checks,initialCredentials=credentialReplies;
   for(const [page,label] of [[teacher,'main'],[room,'room-canvas']]){
     page.setDefaultTimeout(4000);
     page.on('pageerror',e=>errors.push(String(e)));
@@ -104,12 +120,18 @@ async function exercise(engine,origin){
       if(top!==window)return;
       const callbacks=new Map(),listeners=new Map();
       window.isTauri=true;
+      window.aiManagementCalls=[];
       window.deliver=(event,payload)=>{for(const [key,id] of listeners)if(key===event)callbacks.get(id)?.({payload});};
       window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:event=>listeners.delete(event)};
       window.__TAURI_INTERNALS__={metadata:{currentWindow:{label}},
         transformCallback(cb){callbacks.set(callbacks.size+1,cb);return callbacks.size;},
         async invoke(cmd,args){
           if(cmd==='desktop_update_overview')return {updateChannel:'public'};
+          if(cmd==='manage_ai_connection'){
+            window.aiManagementCalls.push({args,label,path:location.pathname,
+              focused:document.hasFocus(),activated:navigator.userActivation.isActive});
+            return;
+          }
           if(cmd==='room_display_transition')return !window.rejectedChannel&&args.channel===channel&&args.action==='isOpen';
           if(cmd==='plugin:event|listen'){listeners.set(args.event,args.handler);return args.handler;}
           if(cmd==='plugin:event|unlisten')return;
@@ -122,17 +144,14 @@ async function exercise(engine,origin){
   }
   await teacher.bringToFront();
   if(engine===webkit)await teacher.evaluate(()=>document.documentElement.dataset.theme='dark');
-  await teacher.getByRole('button',{name:'KI-Anschluss',exact:true}).click();
-  const dialog=teacher.getByRole('dialog');
-  await dialog.getByText('Nicht hinterlegt',{exact:true}).waitFor();
-  if(process.env.TAFELRAUM_AI_SCREENSHOT)await dialog.screenshot({path:process.env.TAFELRAUM_AI_SCREENSHOT+'.settings.png'});
-  await dialog.locator('input').fill('sk-synthetic_not_a_real_credential');
-  await dialog.getByText('Speichern',{exact:true}).click();
-  await dialog.getByText('Hinterlegt',{exact:true}).waitFor();
-  assert.equal(await dialog.locator('input').inputValue(),'');
-  await dialog.getByText('Entfernen',{exact:true}).click();
-  await dialog.getByText('Nicht hinterlegt',{exact:true}).waitFor();
-  await dialog.getByLabel('KI-Anschluss schließen').click();
+  const manage=teacher.getByRole('button',{name:'KI-Anschluss',exact:true});
+  await manage.evaluate(button=>button.click());
+  assert.equal(await teacher.evaluate(()=>window.aiManagementCalls.length),0);
+  assert.equal(await room.getByRole('button',{name:'KI-Anschluss',exact:true}).count(),0);
+  await manage.click();
+  const calls=await teacher.evaluate(()=>window.aiManagementCalls);
+  assert.deepEqual(calls,[{args:{},label:'main',path:'/',focused:true,activated:true}]);
+  assert.equal(await teacher.locator('#settings input, #settings [role="dialog"]').count(),0);
   const panel=teacher.locator('.sentence-approval');
   const send=panel.getByText('Einmal senden',{exact:true});
   const frame=page=>page.frameLocator('#material');
@@ -152,7 +171,7 @@ async function exercise(engine,origin){
   await ask(teacher);
   await send.waitFor();
   assert.equal(await panel.locator('blockquote').innerText(),'We assess the risks.');
-  assert.equal(reads,initial);
+  assert.equal(credentialReplies,initialCredentials);
   if(process.env.TAFELRAUM_AI_SCREENSHOT)await panel.screenshot({path:process.env.TAFELRAUM_AI_SCREENSHOT});
   await frame(teacher).locator('button').evaluate(button=>{
     for(let i=0;i<8;i++)button.click();
@@ -216,13 +235,24 @@ async function exercise(engine,origin){
     await frame(teacher).getByText('Unavailable',{exact:true}).waitFor();
   }
   assert.equal(checks,initial+2);
-  assert.equal(reads,initial+2);
+  assert.equal(credentialReplies,initialCredentials+2);
+  assert.ok(requests.some(({url})=>url.endsWith('/sentence-check')));
+  assert.ok(requests.every(({url})=>!new URL(url).pathname.startsWith('/api/settings/')),
+    'Native management must not call local HTTP settings');
+  for(const traffic of [requests,await Promise.all(responses)]){
+    assert.ok(!JSON.stringify(traffic).includes(syntheticKey),'Credential leaked into browser HTTP traffic');
+  }
   assert.deepEqual(errors,[]);
   await browser.close();browser=null;
   console.log(engine.name(),'OK');
 }
 try{
   const origin=await start();
+  for(const method of ['GET','PUT','DELETE']){
+    const response=await fetch(origin+'/api/settings/sentence-check',{method,headers:{Origin:origin}});
+    assert.equal(response.status,404);
+    assert.ok(!(await response.text()).includes(syntheticKey));
+  }
   for(const engine of [chromium,webkit])await exercise(engine,origin);
 }finally{
   await browser?.close();
