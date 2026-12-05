@@ -307,8 +307,6 @@ try{
   assert.equal((await canvas('apply',session,['--file',commandFile,'--request-id','onboarding-html-clip'])).persisted,true);
   const teacherFrame=page.frameLocator('.interactive-html-canvas-frame iframe');
   await teacherFrame.getByRole('button',{name:'A',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  await page.getByRole('button',{name:'Room Canvas',exact:true}).click();
   const popup=context.waitForEvent('page');await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const room=await popup;room.on('pageerror',error=>report.errors.push({engine:engineName,room:error.message}));
   await page.getByRole('button',{name:'Materialclip 3 zeigen',exact:true}).click();
@@ -365,8 +363,6 @@ try{
   const sheetTeacher=page.frameLocator('iframe[title="Arbeitsblatt – technische Vorlage"]').locator('textarea').first();
   await page.bringToFront();await sheetTeacher.fill('Bestätigter Lehrertext');
   await page.evaluate(()=>{window.__holdRoomInputReady=true;});
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  await page.getByRole('button',{name:'Room Canvas',exact:true}).click();
   const waitingRoom=context.waitForEvent('page');await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
   const pendingRoom=await waitingRoom;
   await page.keyboard.press('Escape');

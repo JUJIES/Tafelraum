@@ -124,6 +124,7 @@ try {
     for (const id of [first, second]) {
       await select(id);
       await remember.and(page.locator(':enabled')).waitFor();
+      assert.equal(await page.getByRole('button',{name:/Für Schüler (freigeben|sperren)/}).count(),0);
     }
   } finally {
     checkingInitialMount = false;

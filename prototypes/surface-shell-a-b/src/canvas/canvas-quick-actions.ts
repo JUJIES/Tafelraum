@@ -35,7 +35,6 @@ export type VideoQuickActions = {
 };
 
 export type InteractiveHtmlQuickActions = {
-  access?: { x: number; y: number };
   center: { x: number; y: number };
   cover: { x: number; y: number };
   focus: { x: number; y: number };
@@ -224,7 +223,6 @@ export function getVideoQuickActions(
 function getInteractiveHtmlQuickActions(
   element: ExcalidrawElement,
   hasCover: boolean,
-  showLiveAccess: boolean,
   showPrint: boolean,
   elements: readonly ExcalidrawElement[],
   appState: AppState,
@@ -236,7 +234,7 @@ function getInteractiveHtmlQuickActions(
   const rootBounds = root.getBoundingClientRect();
   const coarsePointer = root.ownerDocument.defaultView?.matchMedia("(pointer: coarse)").matches ?? false;
   const layout = getImageQuickActionLayout({
-    actionCount: 5 + Number(showLiveAccess) + Number(showPrint),
+    actionCount: 5 + Number(showPrint),
     angle: element.angle,
     buttonSize: coarsePointer ? coarseMaterialQuickActionSize : desktopMaterialQuickActionSize,
     centerX: centerViewport.x - rootBounds.left,
@@ -258,13 +256,11 @@ function getInteractiveHtmlQuickActions(
   const persist = layout.points[0]!;
   const reset = layout.points[1]!;
   const print = showPrint ? layout.points[2]! : undefined;
-  const access = showLiveAccess ? layout.points[2 + Number(showPrint)]! : undefined;
-  const actionOffset = Number(showPrint) + Number(showLiveAccess);
+  const actionOffset = Number(showPrint);
   const cover = layout.points[2 + actionOffset]!;
   const centerAction = layout.points[3 + actionOffset]!;
   const focus = layout.points[4 + actionOffset]!;
   return {
-    ...(access ? { access } : {}),
     ...(print ? { print } : {}),
     center: centerAction,
     cover,
@@ -280,7 +276,6 @@ export function getSelectedInteractiveHtmlQuickActions(
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,
-  showLiveAccess: boolean,
 ) {
   const selectedIds = Object.keys(appState.selectedElementIds).filter((id) => appState.selectedElementIds[id]);
   const selectedElements = selectedIds.flatMap((id) => {
@@ -302,7 +297,6 @@ export function getSelectedInteractiveHtmlQuickActions(
   return getInteractiveHtmlQuickActions(
     selected,
     Boolean(getImageCover(elements, selected.id)),
-    showLiveAccess,
     Boolean(getInteractiveHtmlPrintCapability(selected.id)),
     elements,
     appState,
@@ -358,7 +352,6 @@ export function sameInteractiveHtmlQuickActions(previous: InteractiveHtmlQuickAc
     first === second || Boolean(first && second && Math.abs(first.x-second.x)<0.1 && Math.abs(first.y-second.y)<0.1)
   );
   return previous.hasCover === next.hasCover
-    && sameOptionalPoint(previous.access,next.access)
     && sameOptionalPoint(previous.print,next.print)
     && Math.abs(previous.persist.x - next.persist.x) < 0.1
     && Math.abs(previous.persist.y - next.persist.y) < 0.1

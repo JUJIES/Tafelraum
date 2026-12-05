@@ -20,7 +20,6 @@ import type { HostPointerChannel } from './host-pointer-channel.ts';
 import type { InkPreviewPatch, PublicElement, Scene, Viewport } from '../../../../shared/live-canvas/protocol.ts';
 import { boundedCamera } from './viewer-camera.ts';
 import { createHostPointerChannel } from './host-pointer-channel.ts';
-import type { PublicPreview } from './live-host.ts';
 import { roomTargetContainsMedia, roomTargetMedia } from './room-media-presentation.ts';
 import { isRoomMediaElement, roomMediaFromElement, type RoomMedia, type RoomMediaPlayback } from './room-media.ts';
 import { attachNewAnnotationsToCanvasTargets } from '../canvas/image-annotation-groups.ts';
@@ -33,6 +32,10 @@ import { readRoomHtmlFocusMessage, type RoomHtmlFocusMessage } from './room-html
 import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playback.ts';
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
+export type RoomPreview = {
+  roomWaiting?: boolean; scene: Scene; assets: {id:string;blob:Blob}[]; materialBaseUrl:string;
+  renderVersion:number; roomTimers?: TimerWidget[]; roomMedia?: RoomMedia | null;
+};
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
 type CloseAction = 'close'|'closeAndMirror'|'abort';
@@ -72,7 +75,7 @@ export class RoomCanvasHost {
   state:RoomState = {active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,error:null,screen:null};
   private listeners = new Set<() => void>();
   private previewListeners=new Set<() => void>();
-  private preview:PublicPreview|null=null;
+  private preview:RoomPreview|null=null;
   private api:ExcalidrawImperativeAPI|null = null;
   private lessonId = '';
   private unsubscribes:(() => void)[] = [];
@@ -110,7 +113,7 @@ export class RoomCanvasHost {
   private sentAssets = new Set<string>();
   private missingTarget = false;
   private neutralRevision = 0;
-  private pendingPreview:{revision:number;value:PublicPreview}|null=null;
+  private pendingPreview:{revision:number;value:RoomPreview}|null=null;
   private timer:ReturnType<typeof setTimeout>|undefined;
   private projecting = false;
   private dirty = false;
@@ -181,7 +184,7 @@ export class RoomCanvasHost {
     });
     this.listeners.forEach(listener=>listener());
   }
-  private setPreview(preview:PublicPreview|null){
+  private setPreview(preview:RoomPreview|null){
     this.preview=preview;
     if(this.roomFocus&&!this.focusMaterial(this.roomFocus.instanceId))this.clearRoomFocus();
     this.previewListeners.forEach(listener=>listener());

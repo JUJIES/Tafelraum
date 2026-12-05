@@ -77,7 +77,7 @@ import {
   sceneCoordsToViewportCoords,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import { ALargeSmall, ChevronDown, ChevronUp, Crop, Eye, EyeOff, LoaderCircle, LocateFixed, Lock, LockOpen, MonitorUp, Printer, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
+import { ALargeSmall, ChevronDown, ChevronUp, Crop, Eye, EyeOff, LoaderCircle, LocateFixed, MonitorUp, Printer, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
 import type {
   AppState,
   BinaryFileData,
@@ -211,9 +211,7 @@ import { coverRectForTarget } from "./canvas-cover-geometry";
 type CanvasSurfaceProps = {
   canvasBackgroundColor?: string;
   clipControls?: ClipControls;
-  interactiveLiveControls?: { accessFor(elementId:string):'locked'|'all'; setAccess(elementId:string,mode:'locked'|'all'):void };
   materialControls?: CanvasMediaControls & {
-    timerActive?: boolean;
     showTimer?(id: string): void;
     active: boolean;
     show(elementId: string): void;
@@ -306,7 +304,7 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
-export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, laserControls, clipControls, interactiveLiveControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
+export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
@@ -586,12 +584,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       api.getSceneElements(),
       api.getAppState(),
       rootRef.current,
-      Boolean(interactiveLiveControls),
     );
     setInteractiveHtmlQuickActions((previous) => (
       sameInteractiveHtmlQuickActions(previous, next) ? previous : next
     ));
-  }, [api, interactiveHtmlPrintCapabilityRevision, interactiveLiveControls]);
+  }, [api, interactiveHtmlPrintCapabilityRevision]);
 
   useEffect(() => {
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -1007,7 +1004,6 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       elements,
       appState,
       rootRef.current,
-      Boolean(interactiveLiveControls),
     );
     setInteractiveHtmlQuickActions((previous) => (
       sameInteractiveHtmlQuickActions(previous, nextInteractiveHtmlQuickActions)
@@ -1114,7 +1110,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         onToolChangeRef.current("selection");
       });
     }
-  }, [activeTool, api, getCropImageId, getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, syncCropFrame, syncFocusedElements, syncImageActions, getStoredStates, replaceStoredStates, interactiveLiveControls, materialShadows, onMaterialUsageChange, onToolChange, onZoomChange, persistLatestSnapshot]);
+  }, [activeTool, api, getCropImageId, getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, syncCropFrame, syncFocusedElements, syncImageActions, getStoredStates, replaceStoredStates, materialShadows, onMaterialUsageChange, onToolChange, onZoomChange, persistLatestSnapshot]);
 
   const updateMarkerEraserHit = useCallback((event: ReactPointerEvent<HTMLDivElement>, phase: "down" | "move" | "up") => {
     if (!api || api.getAppState().activeTool.type !== "eraser") {
@@ -2318,7 +2314,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       />}
       {panCursorDragging && <div className="pan-cursor-guard" aria-hidden="true" />}
       {api && <TimerWidgetLayer api={api} runtime={timerRuntime} onMoveStart={startProjectedMediaMove}
-        onShow={materialControls?.timerActive?materialControls.showTimer:undefined}
+        onShow={materialControls?.active?materialControls.showTimer:undefined}
         onContextMenu={handleProjectedMediaContextMenu} onAction={(id, action, revision) => {
           if ((action.type === 'duration' || action.type === 'sound') && timerRuntime.isConfigurationBusy()) {
             setCanvasActionError("Bearbeitung der Fläche zuerst beenden."); return;
@@ -2556,16 +2552,6 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
                 : <Printer aria-hidden="true" strokeWidth={1.9}/>} 
             </button>
           )}
-          {interactiveLiveControls && interactiveHtmlQuickActions.access && (() => {
-            const unlocked = interactiveLiveControls.accessFor(interactiveHtmlQuickActions.elementId) === 'all';
-            const label = unlocked ? t("Für Schüler sperren") : t("Für Schüler freigeben");
-            return <button className="image-quick-action interactive-live-lock-button" type="button" aria-label={t(label)}
-              aria-pressed={unlocked} title={t(label)} style={{left:interactiveHtmlQuickActions.access.x,top:interactiveHtmlQuickActions.access.y}}
-              onPointerDown={event => {event.preventDefault();event.stopPropagation();}}
-              onClick={() => interactiveLiveControls.setAccess(interactiveHtmlQuickActions.elementId,unlocked?'locked':'all')}>
-              {unlocked ? <LockOpen aria-hidden="true" strokeWidth={1.9}/> : <Lock aria-hidden="true" strokeWidth={1.9}/>}
-            </button>;
-          })()}
           <button
             className="image-quick-action image-center-button"
             onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}

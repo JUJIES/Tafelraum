@@ -3,15 +3,15 @@ import { t, useUiLocale } from "../i18n";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Focus, Tablet, TabletSmartphone, X } from 'lucide-react';
-import type { PublicPreview } from './live-host';
+import type { RoomPreview } from './room-canvas-host';
 import type { HostPointerChannel } from './host-pointer-channel';
 import type { Viewport } from '../../../../shared/live-canvas/protocol';
 import './student-preview.css';
 import './live-viewer.css';
 const CanvasViewer=lazy(()=>import('./LiveViewerCanvas'));
 
-function PreviewContent({preview,pointer,room=false}:{preview:PublicPreview;pointer:HostPointerChannel;room?:boolean}) {
-  const [prepared,setPrepared]=useState<{scene:PublicPreview['scene'];assets:Record<string,string>}|null>(null);
+function PreviewContent({preview,pointer,room=false}:{preview:RoomPreview;pointer:HostPointerChannel;room?:boolean}) {
+  const [prepared,setPrepared]=useState<{scene:RoomPreview['scene'];assets:Record<string,string>}|null>(null);
   useEffect(()=>{
     const urls=Object.fromEntries(preview.assets.map(asset=>[asset.id,URL.createObjectURL(asset.blob)]));
     setPrepared({scene:preview.scene,assets:urls});return()=>{Object.values(urls).forEach(URL.revokeObjectURL);};
@@ -22,7 +22,7 @@ function PreviewContent({preview,pointer,room=false}:{preview:PublicPreview;poin
   const scene=preview.scene.assetIds.every(id=>prepared.assets[id])?preview.scene:prepared.scene;
   return <Suspense fallback={null}><CanvasViewer key={room?scene.presentation?.mode:undefined} scene={scene} renderVersion={preview.renderVersion} connected hostConnected publicationReady hostPointer={pointer} presentation={scene.presentation} previewAssets={prepared.assets} materialBaseUrl={preview.materialBaseUrl} room={room} roomMedia={room?preview.roomMedia:null} roomTimers={room?preview.roomTimers:undefined}/></Suspense>;
 }
-export function StudentPreview({preview,pointer,onClose,onFocus,room=false,screen}:{preview:PublicPreview|null;pointer:HostPointerChannel;onClose():void;onFocus(bounds:Viewport):void;room?:boolean;screen?:{width:number;height:number}|null}) {
+export function StudentPreview({preview,pointer,onClose,onFocus,room=false,screen}:{preview:RoomPreview|null;pointer:HostPointerChannel;onClose():void;onFocus(bounds:Viewport):void;room?:boolean;screen?:{width:number;height:number}|null}) {
   useUiLocale();
   const [landscape,setLandscape]=useState(false), [position,setPosition]=useState<{left:number;top:number}|null>(null);
   const [roomWidth,setRoomWidth]=useState<number|null>(null);

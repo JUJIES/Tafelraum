@@ -21,7 +21,6 @@ const temporary=await mkdtemp(path.join(tmpdir(),'tafelraum-hardening-'));
 const output=path.join(repository,'output/app-hardening-regression');
 await mkdir(output,{recursive:true});
 await initializeEmptyArchive(path.join(temporary,'archive'));
-let remoteConfigured=false,remoteFails=false;
 const guardHtml=`<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {DesktopPersistenceGuard} from '/src/DesktopPersistenceGuard.tsx';import '/src/styles.css';
@@ -40,7 +39,6 @@ const server=await createServer({configFile:false,root:app,cacheDir:path.join(te
  plugins:[react(),localExcalidrawFonts(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
   vite.middlewares.use((req,res,next)=>{
    if(req.url==='/guard.html'){void vite.transformIndexHtml(req.url,guardHtml).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
-   if(req.url==='/api/live/config'){res.setHeader('Content-Type','application/json');res.statusCode=remoteFails?503:200;res.end(JSON.stringify({configured:remoteConfigured,baseUrl:remoteConfigured?'https://fixture.invalid':null}));return;}
    if(req.url?.startsWith('/api/')&&!req.url.startsWith('/api/archive')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({configured:false,supported:false}));return;}
    next();
   });
@@ -59,8 +57,27 @@ try{
    if(url.startsWith('https://lerndeck.jujies.app/teacher'))return route.fulfill({contentType:'text/html',body:`<body style="font:20px system-ui;background:#fff;color:#222"><h1>Synthetic Lerndeck</h1><script>parent.postMessage({type:'tafelraum:app-ready',appId:'lerndeck'},'*')</script></body>`});
    return route.abort();
   });
-  const page=await context.newPage();const personalApiRequests=[];page.on('request',request=>{if(/\/api\/(?:live\/|settings\/sentence-check)/.test(request.url()))personalApiRequests.push(request.url());});page.setDefaultTimeout(20000);page.on('pageerror',error=>errors.push({engine:name,error:error.message}));
-  remoteConfigured=false;remoteFails=false;
+  const personalApiRequests=[];
+  context.on('page',page=>page.on('websocket',socket=>{
+   if(socket.url().includes('/api/live/'))personalApiRequests.push(socket.url());
+  }));
+  context.on('request',request=>{
+   if(/\/api\/(?:live\/|settings\/sentence-check)/.test(request.url()))personalApiRequests.push(request.url());
+  });
+  const page=await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('pageerror',error=>errors.push({engine:name,error:error.message}));
+  // A previous version may have left a host session. Room must not read or erase it.
+  await page.addInitScript(()=>{
+   const key='tafelraum.live-canvas.host.v1';
+   for (const method of ['getItem','setItem','removeItem']) {
+    const original=Storage.prototype[method];
+    Storage.prototype[method]=function(name,...args) {
+     if(name===key) window.observedLiveStorage=true;
+     return original.call(this,name,...args);
+    };
+   }
+  });
   await page.goto(origin+'/?dev=1');
   await page.getByRole('button',{name:'Widgets',exact:true}).waitFor();
   const materialButton=page.getByRole('button',{name:'Material hinzufügen',exact:true});
@@ -93,29 +110,12 @@ try{
    await materialButton.click();
   }
   await switchTheme(true);
-  if(distribution.remoteCanvas){
   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  const remote=page.getByRole('button',{name:'Remote Canvas',exact:true});
-  await page.getByText('Remote Canvas ist auf diesem Gerät noch nicht eingerichtet.',{exact:true}).waitFor();
-  assert.equal(await remote.isDisabled(),true);
-  assert.equal(await page.getByRole('button',{name:'Starten',exact:true}).isEnabled(),true);
-  await page.screenshot({path:path.join(output,name+'-remote-unconfigured.png')});
-  await page.getByRole('region',{name:'Präsentieren',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
-  remoteFails=true;await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  await page.getByRole('button',{name:'Erneut prüfen',exact:true}).waitFor();
-  remoteFails=false;remoteConfigured=true;
-  await page.getByRole('button',{name:'Erneut prüfen',exact:true}).click();
-  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent==='Remote Canvas'&&!button.disabled));
-  await page.getByRole('region',{name:'Präsentieren',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
-  checks.push(name+': Remote setup, error and retry respect the local capability; Room remains available');
-
-  }else{
-   await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-   assert.equal(await page.getByRole('button',{name:'Remote Canvas',exact:true}).count(),0);
-   await page.getByRole('button',{name:'Room Canvas',exact:true}).waitFor();
-   await page.getByRole('region',{name:'Präsentieren',exact:true}).getByRole('button',{name:'Schließen',exact:true}).click();
-   checks.push(name+': public presentation offers Room without Remote setup or requests');
-  }
+  const presentation=page.getByRole('region',{name:'Präsentieren',exact:true});
+  assert.equal(await presentation.getByRole('button',{name:/Remote Canvas|Room Canvas|Link kopieren|QR-Code/}).count(),0);
+  assert.ok(await presentation.getByRole('button',{name:'Starten',exact:true}).isEnabled());
+  await presentation.getByRole('button',{name:'Schließen',exact:true}).click();
+  checks.push(name+': presentation starts Room directly without an output selector or invitations');
   assert.deepEqual(outbound.filter(entry=>entry.engine===name),[],'empty canvas must not contact providers');
   if(distribution.embeddedApps.length){
   const appSaved=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200).then(()=>true,error=>error.message);
@@ -170,6 +170,7 @@ try{
    const closed=room.waitForEvent('close');
    await page.getByRole('button',{name:'Beenden',exact:true}).click();
    await closed;
+   assert.equal(await page.evaluate(()=>Boolean(window.observedLiveStorage)),false);
    assert.deepEqual(personalApiRequests,[],'Public UI and Room must never ask for personal services');
    checks.push(name+': public settings in light/dark, version without updater, confirmed save and actual Room window');
   }

@@ -7,7 +7,6 @@ import {AgentConnectionSettings} from './AgentConnectionSettings';
 import { DistributionSettings } from "./DistributionSettings";
 import { ArchiveNavigation, type ArchiveCreateTarget, type ArchiveDuplicatePlacement } from "./ArchiveNavigation";
 import { formatLessonDate, nextPlanningDate, lessonTitleStorageKey, storedLessonTitle } from "./lesson-labels";
-import { requiresLiveSourceChangeConfirmation } from "./live/live-host";
 import { useTeachingAgent } from "./teaching-agent-client";
 import { teachingCatalog } from "../teaching-agent-protocol.mjs";
 import {AgentActivityDock,useAgentActivity} from './agent-activity';
@@ -577,11 +576,7 @@ export function App() {
   useCanvasAgent(canvasPort, activeLesson.id, activeLesson.title,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
-  const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => { liveCanvas.room.attachTimers(runtime); liveCanvas.host.attachTimers(runtime); }, [liveCanvas.room, liveCanvas.host]);
-  const onPresentationInkPreviewChange=useCallback((elementId:string|null)=>{
-    liveCanvas.host.setInkPreview(elementId);
-    liveCanvas.room.setInkPreview(elementId);
-  },[liveCanvas.host,liveCanvas.room]);
+  const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [isConvertingWord, setIsConvertingWord] = useState(false);
@@ -652,7 +647,7 @@ export function App() {
   const shapeColor = shapeColorOptions.find((color) => color.id === shapeColorId) ?? shapeColorOptions[0];
   const laser = useLaserTool(liveApi, liveCanvas.creatingClip, temporaryHandActive);
   useEffect(()=>liveCanvas.room.attachPointer(laser.channel),[liveCanvas.room,laser.channel]);
-  useHostPointer(liveCanvas.host, liveApi, laser.active, "laser", "#08a9da", laser.style, laser.channel);
+  useHostPointer(laser.channel, liveApi, laser.active, "laser", "#08a9da", laser.style);
   const toolContext = useMemo<CanvasToolContext>(() => ({
     markerColor: markerColor.value,
     markerStrokeWidth: toolStrokeWidth("marker", markerStrokeSizeId),
@@ -1513,7 +1508,6 @@ export function App() {
     // The agent validates its fetched archive profile; teacher targets come from the current navigation.
     if (guard) guard();
     else if (!findVisibleLesson(lesson.id, currentClasses(pendingTrash))) return false;
-    liveCanvas.host.prepareSource(lesson.id);
     setLiveApi(null);
     setCanvasPort(null);
     setCanvasMaterialUsage(emptyCanvasMaterialUsage);
@@ -1561,8 +1555,8 @@ export function App() {
   };
 
   // Read current app state after every asynchronous step; another user action wins.
-  const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting || requiresLiveSourceChangeConfirmation(liveCanvas.host.state),importing:isImportingMaterial});
-  teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting || requiresLiveSourceChangeConfirmation(liveCanvas.host.state),importing:isImportingMaterial};
+  const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
+  teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial};
   useTeachingAgent(archiveClassDefinitions !== null, async (command, expiresAt) => {
     const context = () => {
       const state = teachingStateRef.current;
@@ -2212,9 +2206,8 @@ export function App() {
           onPortReady={setCanvasPort}
           onLiveApiReady={setLiveApi}
           onTimerRuntimeReady={onTimerRuntimeReady}
-          onLiveInkPreviewChange={onPresentationInkPreviewChange}
+          onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
           clipControls={liveCanvas.clipControls}
-          interactiveLiveControls={liveCanvas.interactiveControls}
           materialControls={liveCanvas.materialControls}
           laserControls={laser}
           onShapeColorChange={(color) => {
