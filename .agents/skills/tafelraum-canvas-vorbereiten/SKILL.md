@@ -40,6 +40,10 @@ Texten/Formen. Antwortkästen sind beschreibbare Flächen, keine Formularfelder.
 Für ein Arbeitsblatt oder eine komplexe Interaktion die vorhandenen Materialskills
 verwenden; Materialinstallation und Canvasplatzierung bleiben getrennte Schritte.
 
+Beim Einfügen oder Austauschen eines Arbeitsblatts die vorhandene ausfüllbare
+HTML-Fassung als Embed platzieren. Die [verbindliche Canvas-Abnahme](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-canvas-abnahme-für-ausfüllbare-arbeitsblätter)
+umfasst die Eingabeprobe im platzierten Embed und die bestätigte Speicherung.
+
 Eine Ergänzung im betroffenen Bereich einpassen; vorhandene Antworten, Ink und
 Materialpositionen berücksichtigen. Eine beauftragte Neuordnung darf mehr Fläche
 umfassen. Material über seinen gelieferten Archivpfad platzieren, vorhandene

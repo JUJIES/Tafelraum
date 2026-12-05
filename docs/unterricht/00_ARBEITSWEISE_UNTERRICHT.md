@@ -158,47 +158,23 @@ Für neue oder wesentlich neu gestaltete Arbeitsblätter sind die
 [gemeinsamen Layoutreferenzen](../agent-references/README.md) der erste
 Orientierungsweg. Auswahl und Sichtvergleich stehen zentral in
 [LAYOUT.md](../agent-references/LAYOUT.md); sie gelten in Checkout und Agentenpaket.
-Die folgenden persönlichen Fallkarten ergänzen Unterrichtskontext und Feedback.
 Bei kleinen Revisionen keine neue Referenzrunde erzwingen.
 
-Unter [`beispiele/README.md`](beispiele/README.md) entsteht ein Fallarchiv
-konkreter Unterrichtsmaterialien. Es enthält sowohl geprüfte Beispiele als
-auch ausdrücklich gekennzeichnete Kandidaten, damit Entstehung und Feedback
-früh gesichert werden können. Es ergänzt Regeln und Reihendokumente, ohne
-selbst verbindliche Vorgaben zu erzeugen.
+Der aktuelle Auftrag und die einschlägigen Regeln der Reihe bestimmen die
+Gestaltung. Persönliche Fallkarten, Feedbackverläufe und Präferenzen sind
+optional. Nur heranziehen, wenn sie für die Aufgabe vorliegen und zur
+Lernhandlung oder Nutzungssituation passen. Ohne diese Unterlagen direkt
+mit dem Auftrag und den gemeinsamen Referenzen weiterarbeiten.
 
-Bei einem neuen Materialauftrag in einem laufenden Reihenchat wird zuerst der
-aktuelle Auftrag mit dem vorhandenen einschlägigen Reihenkontext verbunden.
-Ohne Spiegel oder private Beispiele aus dem Auftrag weiterarbeiten. Ein vorhandener
-Beispielindex wird nur bei Bedarf gelesen: Nur bei
-vergleichbarer Lernhandlung oder Gestaltungsfrage werden Fallkarte und bei
-Bedarf Feedbackverlauf gelesen. Das gilt formatübergreifend für Bilder, PDFs,
-Audio, interaktive Materialien und Arbeitsblätter. Es ist kein Auftrag, die
-Beispiele nachzubauen oder jedes neue Material ins Beispielarchiv aufzunehmen.
-Der Skill [`tafelraum-unterrichtsmaterial`](../../.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md)
-beschreibt diesen Einstieg; Format-Skills übernehmen die jeweilige technische
-Erstellung und Prüfung.
+Aus den Beispielen lassen sich Prüffragen ableiten. Ist der Auftrag klar
+erkennbar? Passt die Antwortfläche zur erwarteten Antwort? Werden Lesetext
+und Aufgaben getrennt verteilt, kann eine eigene Seitenzählung je Teil
+sinnvoll sein. Den vorgesehenen Ausgabeweg im Brief festhalten.
 
-Ein Agent zieht die Sammlung nur heran, wenn ein Beispiel zur aktuellen
-Materialfunktion, Lerngruppe oder Nutzungssituation passt. Er übernimmt daraus
-zuerst Begründungen und Prüffragen. Farben, Raster, Seitenzahl, Aufgabenfolge
-und Formulierungen werden nicht automatisch kopiert. Widersprechen sich mehrere
-gute Beispiele, entscheidet der konkrete Unterrichtsauftrag.
-
-Ein realer Materialstand kann schon vor der Unterrichtserprobung als Kandidat
-aufgenommen werden. Fehlendes Feedback oder ausstehende Prüfungen werden
-kenntlich gemacht, nicht ergänzt oder als Erfolg ausgegeben. Der ausführliche
-Entstehungs- und Feedbackverlauf liegt im Beispielarchiv neben der kurzen
-Fallkarte; kanonisches Material und vorhandene Materialnotizen werden verlinkt,
-für eine reine Fallaufnahme aber nicht verändert. Der Aufnahmeablauf (lokaler Beleg, nicht im öffentlichen Quellstand)
-beschreibt, wie verfügbarer Chatkontext, typische Nachsteuerungen, Grenzen und
-Originalartefakte dafür festgehalten werden.
-
-## Aktuelles positives Referenzset: variabel weiterentwickeln
-
-Nutzerpräferenz vom 5. Oktober 2026: Das [positive Referenzset](beispiele/README.md#positives-referenzset-für-ruhige-hybridblätter) soll bei vergleichbaren Arbeitsblattaufträgen als Gestaltungsorientierung dienen. Neue Blätter entwickeln diese Sammlung weiter; sie folgen keinem festen Template. Übertragbar sind vor allem die begründeten Eigenschaften: erkennbare Überschrift, Trennlinie, ruhiger Abstand zum deutlich hervorgehobenen Auftrag und zur Antwort passende Flächen. Farbwelt, Typografie, Dichte und Umfang bleiben Entscheidungen des konkreten Auftrags.
-
-Wenn Lesetext/Material und Aufgaben getrennt ausgegeben werden, bevorzugt die Lehrkraft **eigenständige Teile mit eigener Seitenzählung**: zum Beispiel Lesetext 1/2–2/2 und Aufgaben 1/2–2/2. Jeder Teil beginnt mit einem eigenständigen Auftaktkopf; seine Fortsetzungsseiten dürfen kompakter sein. Bei vergleichbaren mehrteiligen Bögen den vorgesehenen Ausgabeweg im Brief festhalten und diese Präferenz berücksichtigen. Das verlangt weder getrennte HTML-Pakete noch zusätzliche PDF-Dateien, ändert keine App-Datenmodelle und ist keine Pflicht für Spiele, einseitige Übungen oder bewusst anders entworfene Materialien. Headergestaltung selbst bleibt eine sich entwickelnde Referenz, kein Standard.
+Die Verwendung eines Beispiels beauftragt keine Aufnahme in eine Sammlung.
+Bei ausdrücklich gewünschter Fallaufnahme geprüfte Stände und Kandidaten
+unterscheiden, offenes Feedback kenntlich machen und vorhandenes Material
+sowie Materialnotizen unverändert verlinken.
 
 ## Neue Verbindung zur Anwendung
 
