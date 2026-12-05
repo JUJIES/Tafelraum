@@ -28,6 +28,8 @@
             "allow-request-desktop-update-check",
             "allow-print-desktop-webview",
             "allow-open-external-web-url",
+            "allow-room-display-inventory",
+            "allow-room-display-transition",
             "allow-open-room-canvas",
             "allow-close-room-canvas",
             "allow-confirm-desktop-persistence",

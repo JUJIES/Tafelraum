@@ -1,3 +1,4 @@
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 const {chromium} = await import(process.argv[2]);
@@ -10,6 +11,7 @@ const errors=[]; for (const page of [host,tablet]) page.on('pageerror',error=>er
 host.on('console',message=>{ if(message.type()==='error' && /Browserbestand|Unterrichtsarchiv|gespeichert/.test(message.text())) errors.push(message.text()); });
 const out = 'output/live-canvas-clips'; await mkdir(out,{recursive:true});
 try {
+  await bindBrowserTestArchive(host.context(), hostOrigin);
   await host.goto(`${hostOrigin}/src/live/clip.browser.html`);
   await host.waitForFunction(()=>window.clipFixture?.api && !window.clipFixture.api.getAppState().isLoading);
   await host.evaluate(async()=>{

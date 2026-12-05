@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Run live-canvas-browser-check.mjs first. Actual projector/host/service/viewer,
 // deterministic synthetic native input. Never publishes into the real meeting.
+import { blockBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -13,6 +14,7 @@ const selectedMode=process.argv.find(arg=>arg.startsWith('--mode='))?.slice(7);
 try {
   for(const mode of (selectedMode ? [selectedMode] : process.argv.includes('--clips') ? ['clip-image','clip-cover','clip-edge'] : ['rectangle','image','cover'])) {
     const context=await browser.newContext();
+    await blockBrowserTestArchive(context);
     // A delayed ACK models a 90ms return trip. It must not set the motion rate.
     await context.addInitScript(() => {
       const NativeWebSocket=WebSocket;

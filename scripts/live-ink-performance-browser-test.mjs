@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 const { chromium } = await import(process.argv[2]);
@@ -13,6 +14,7 @@ tablet.on('websocket',socket=>socket.on('framereceived',event=>{try{received.pus
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const output='output/live-ink-performance';await mkdir(output,{recursive:true});
 try{
+  await bindBrowserTestArchive(host.context(), hostOrigin);
   await host.goto(`${hostOrigin}/src/live/clip.browser.html`);
   await host.waitForFunction(()=>window.clipFixture?.api&&!window.clipFixture.api.getAppState().isLoading);
   // The production fixture persists like the real editor. Reset only its

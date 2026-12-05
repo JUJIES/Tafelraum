@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Isolated browser-check runner. Synthetic high-resolution worksheet and growing
 // native stroke; source-load counts are asserted, machine-dependent timings recorded.
+import { blockBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -8,7 +9,9 @@ const {chromium}=await import(pathToFileURL(process.argv[2]).href);
 const browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 let result;
 try {
-const page=await browser.newPage();await page.goto('http://127.0.0.1:5174/src/live/quality.browser.html');await page.waitForFunction(()=>window.qualityFixture);
+const page=await browser.newPage();
+await blockBrowserTestArchive(page.context());
+await page.goto('http://127.0.0.1:5174/src/live/quality.browser.html');await page.waitForFunction(()=>window.qualityFixture);
 result=await page.evaluate(async()=>{
 const {createPublicProjector}=await import('/src/live/public-projection.ts');const convertToExcalidrawElements=values=>values.map(window.qualityFixture.native);
 const c=document.createElement('canvas');c.width=1600;c.height=2240;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';ctx.font='32px sans-serif';for(let y=40;y<c.height;y+=45)ctx.fillText('Worksheet: explain the details 123456789',20,y);

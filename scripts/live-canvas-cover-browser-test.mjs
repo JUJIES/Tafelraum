@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Run isolated live-canvas-browser-check.mjs first. Synthetic pixels only.
+import { blockBrowserTestArchive } from './browser-test-archive.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -30,6 +31,7 @@ viewer.on('websocket', socket => socket.on('framereceived', frame => {
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 const results = [];
 try {
+  await Promise.all([host, viewer].map(page => blockBrowserTestArchive(page.context())));
   await host.goto(`${hostOrigin}/src/live/cover.browser.html`);
   await host.getByRole('button', { name:'Live Canvas', exact:true }).click();
   await viewer.goto(await host.getByRole('link', { name:'Teilnehmer öffnen' }).getAttribute('href'));
@@ -106,6 +108,7 @@ try {
     await viewer.unroute('**/api/live/rooms/*/assets/*');
     results.push({check:'cover toggle stays vector-only after initial image load',ok:true});
     const projector = await browser.newPage();
+    await blockBrowserTestArchive(projector.context());
     await projector.goto(`${hostOrigin}/src/live/public-projection.browser.html`);
     const checks = await projector.evaluate(() => window.projectionChecks);
     assert.equal(checks.ok,true,checks.error);

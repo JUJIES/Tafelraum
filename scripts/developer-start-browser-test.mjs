@@ -1,3 +1,4 @@
+import {ownLessonMaterialBasis} from '../prototypes/surface-shell-a-b/archive-material-paths.mjs';
 // Source-only checkout smoke: real Vite configuration, empty archive, dev + preview.
 // From the app directory: npm run test:developer-start
 import assert from 'node:assert/strict';
@@ -47,6 +48,7 @@ try {
   const archiveFile = path.join(archive, 'archive.json');
   const catalog = JSON.parse(await readFile(archiveFile, 'utf8'));
   const demo = {...catalog.catalog.lessons[0], id:'lesson-demo', title:'Transport-Demo', seed:{prompt:'',showTransportImage:true}};
+  demo.materialBasis = ownLessonMaterialBasis(demo);
   catalog.catalog.lessons.push(demo);
   catalog.catalog.lessonOrderBySeriesId['series-start'].push(demo.id);
   await writeFile(archiveFile, JSON.stringify(catalog));

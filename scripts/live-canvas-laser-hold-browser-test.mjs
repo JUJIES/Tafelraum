@@ -1,3 +1,5 @@
+import { bindBrowserTestArchive } from './browser-test-archive.mjs';
+const testOrigin = `http://127.0.0.1:${Number(process.env.LIVE_CANVAS_HOST_PORT ?? 5174)}`;
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 const {chromium}=await import(process.argv[2]);
@@ -6,7 +8,8 @@ const page=await browser.newPage({viewport:{width:1440,height:1000}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const out='output/live-canvas-refine';await mkdir(out,{recursive:true});
 try {
- await page.goto('http://127.0.0.1:5174/src/live/clip.browser.html');await page.waitForFunction(()=>window.clipFixture?.api&&!window.clipFixture.api.getAppState().isLoading);
+ await bindBrowserTestArchive(page.context(), testOrigin);
+ await page.goto(testOrigin + '/src/live/clip.browser.html');await page.waitForFunction(()=>window.clipFixture?.api&&!window.clipFixture.api.getAppState().isLoading);
  await page.getByRole('button',{name:'Testinhalt',exact:true}).click();
  const cdp=await page.context().newCDPSession(page);
  const pen=async(type,x,y,pressed=false)=>cdp.send('Input.dispatchMouseEvent',{type,x,y,pointerType:'pen',button:type==='mouseMoved'?'none':'left',buttons:pressed?1:0,clickCount:type==='mouseMoved'?0:1,force:pressed?.5:0});

@@ -15,3 +15,9 @@ test('Mac QA uses its own origin and cannot inherit public delivery',async()=>{
   }
   assert.throws(()=>desktopReleaseIdentity('personal',qa,{}));
 });
+
+test('Mac QA exposes the same display operations as the classroom build',async()=>{
+  const regular=JSON.parse(await readFile(new URL('../prototypes/surface-shell-a-b/src-tauri/capabilities/default.json',import.meta.url),'utf8'));
+  const display=cap=>cap.permissions.filter(p=>typeof p==='string' && p.startsWith('allow-room-display-')).sort();
+  assert.deepEqual(display(qa.app.security.capabilities[0]),display(regular));
+});
