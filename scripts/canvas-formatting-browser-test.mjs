@@ -618,11 +618,17 @@ async function checkTextToolbarResize(page) {
   await page.mouse.move(1550, 400, {steps:10});
   await page.mouse.up();
   const palette = page.getByRole('toolbar', {name:'Textgestaltung'});
-  const detached = await palette.boundingBox();
+  // Resizing can move the canvas in the viewport. Its palette remains positioned within it.
+  const placement = () => palette.evaluate(toolbar => {
+    const box = toolbar.getBoundingClientRect();
+    const canvas = toolbar.offsetParent.getBoundingClientRect();
+    return {x: box.x - canvas.x, y: box.y - canvas.y, width: box.width, height: box.height};
+  });
+  const detached = await placement();
   assert.ok(detached.x > 850);
   await page.setViewportSize({width:1700, height:950});
   await settle();
-  assert.deepEqual(await palette.boundingBox(), detached, 'Keep a manually placed palette when it still fits');
+  assert.deepEqual(await placement(), detached, 'Keep a manually placed palette when it still fits');
   await page.setViewportSize({width:850, height:800});
   await settle();
   const color = button('Textfarbe');

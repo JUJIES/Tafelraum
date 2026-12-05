@@ -7,8 +7,9 @@ JUJIES maintains Tafelraum. Contact: mail@jujies.app.
 | Native app icon | The maintainer confirmed ImageGen as the source of `prototypes/surface-shell-a-b/src-tauri/app-icon.png`. Tauri generates the platform icon sizes under `src-tauri/icons/`. |
 | Web icons | The maintainer confirmed the project icon group, including `prototypes/surface-shell-a-b/public/tafelraum-icon.svg` and the PNGs under `public/icons/`. Earlier vectorisation steps were not reconstructed. |
 | Transport illustration | Created with ImageGen without a reference picture. The [asset note](prototypes/surface-shell-a-b/src/assets/demo/README.md) records the prompt and purpose. |
-| Worksheet references | Thirteen HTML references include local illustrations, icons and accompanying licence texts. Their [provenance record](docs/agent-references/PROVENANCE.md) distinguishes project originals from third-party material. |
+| Worksheet references | The HTML references include local illustrations, icons and accompanying licence texts. Their [provenance record](docs/agent-references/PROVENANCE.md) distinguishes project originals from third-party material. |
 | Preview lessons | The eclipse diagram, survey map and harbour illustration are original inline SVGs from [illustrations.mjs](preview/lessons/illustrations.mjs). The starter pictures are original vector scenes from [pictures.mjs](preview/lessons/pictures.mjs). The routes, reports and teaching prompts were invented for the demo. |
+| Agent onboarding fixtures | The [test fixtures](scripts/fixtures/agent-media/) are an original two-page PDF with simple vector shapes and a generated silent blue clip encoded with FFmpeg/x264. They contain synthetic content and ship as source tests. |
 
 The [public asset manifest](prototypes/surface-shell-a-b/public/licenses/tafelraum/provenance.json) records hashes for the core project assets. The build checks the files against that manifest. The maintainer’s ImageGen statement records provenance and does not establish exclusive rights to generated output. Original generation sessions for the project icons are unavailable.
 
