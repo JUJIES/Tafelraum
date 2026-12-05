@@ -47,5 +47,24 @@ export function createVideoLabSentenceGateway({configPath,request=fetch,consumeA
   };
 }
 
-// The opaque frame client is enabled separately with the teacher UI.
-export function sentenceCheckBridgeScript(){return '';}
+// Injected only for explicitly declared packages. Sandboxed code never fetches.
+export function installSentenceCheckBridge(){
+  const pending=new Map();
+  window.tafelraumSentenceCheck={check(data,{signal}={}){
+    return new Promise((resolve,reject)=>{
+      const id=crypto.randomUUID();
+      const finish=(error,result)=>{const item=pending.get(id);if(!item)return;pending.delete(id);clearTimeout(item.timer);signal?.removeEventListener('abort',cancel);error?reject(error):resolve(result);};
+      const cancel=()=>{parent.postMessage({type:'tafelraum:sentence-cancel',id},'*');finish(new Error('Sentence check cancelled.'));};
+      if(signal?.aborted){reject(new Error('Sentence check cancelled.'));return;}
+      pending.set(id,{finish,timer:setTimeout(()=>{parent.postMessage({type:'tafelraum:sentence-cancel',id},'*');finish(new Error('AI check is unavailable. Please try again.'));},50000)});
+      signal?.addEventListener('abort',cancel,{once:true});
+      parent.postMessage({type:'tafelraum:sentence-check',id,request:data},'*');
+    });
+  }};
+  window.addEventListener('message',event=>{
+    if(event.source!==parent||event.data?.type!=='tafelraum:sentence-result')return;
+    const item=pending.get(event.data.id);if(!item)return;
+    item.finish(event.data.error?new Error('AI check is unavailable. Please ask your teacher to check the connection.'):null,event.data.result);
+  });
+}
+export function sentenceCheckBridgeScript(){return `<script>(${installSentenceCheckBridge.toString()})()</script>`;}
