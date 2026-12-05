@@ -262,11 +262,60 @@ Die beigefügte `shared-pages.css` ist ein technisches Muster mit 12-mm-Rand fü
 **Präzisierung D-259:** Druckgleiche Proportionen gelten für die Ausgangsdarstellung. Digitale Eingabeflächen dürfen weiterhin manuell vertikal wachsen und scrollen. Der innere Bildschirmabschnitt kann dadurch länger werden; der äußere A4-Träger bleibt proportional. Drucken lädt weiterhin eine frische Vorlage, ohne DOM-Größen, Feldscrollbalken oder Canvas-Instanzzustand.
 
 
-## Lokale Satzprüfung für Video Lab – D-288 (Entwicklungsstand 27.10.2026)
+## Satz- und Übersetzungsprüfung · Entwicklungsstand 05.12.2026
+
+- **Direkte Prüfung.** Deklarierte Pakete mit `sentenceCheck: {protocol:
+  "tafelraum-v1", projectId: "words-in-context-01"}` nutzen die appseitig
+  freigegebenen Satz- und Übersetzungsaufgaben. Aufgabe, Regeln, Modell und
+  Providerziel bestimmt der Host. Das Paket übergibt die Antwort zur bekannten
+  Aufgabe über `window.tafelraumSentenceCheck.check(payload, {signal})` und
+  erhält ein begrenztes fachliches Ergebnis. Sandbox und `connect-src 'none'`
+  bleiben aktiv.
+- **Explizite Altbrücke.** `video-lab-v1` bleibt ein eigener Manifestweg.
+  Er setzt einen laufenden lokalen Video-Lab-Dienst sowie eine eigene
+  `sentence-check.json` neben der Archivbasis voraus. Diese erlaubt eine
+  feste Loopback-Adresse und bestimmte Projekte. Die Lehrkraft gibt auch
+  diese Anfrage einzeln frei. Video Lab verwendet seine eigene Konfiguration
+  und erhält keinen Tafelraum-Schlüssel. Die direkte Prüfung wechselt bei
+  Fehlern nicht auf die Altbrücke.
+- **Freigabe und Rückmeldung.** Die sichtbare Lehreransicht bestätigt jede
+  Anfrage einzeln. Aus der aktiven Room-Ausgabe geht die Anfrage zur selben
+  Lehrerfreigabe. Die Hostbrücke bindet Anfrage, Abbruch und Rückmeldung an
+  das auslösende Sandbox-Dokument. Navigation, Verbergen und Abbruch beenden
+  die zugehörige Freigabe und unterbinden verspätete Rückmeldungen. Eine
+  passive Vorschau kann keine Prüfung starten.
+- **Schlüsselverwaltung.** Auf unterstützten offiziellen Mac-Builds öffnet
+  **KI-Anschluss** einen nativen Dialog der Lehreransicht. Die App verwaltet
+  den Schlüssel im macOS-Schlüsselbund unter ihrer Kanalidentität. Nach
+  Freigabe übergibt der native Host den Schlüssel über die private
+  Prozesspipe ausschließlich für die bestätigte direkte Anfrage an seinen
+  laufenden Desktop-Dienst. Die frühere HTTP-Schlüsselroute ist entfernt.
+  Schlüsselwerte fehlen in HTTP-Paketanfragen und -antworten, Agentenports,
+  HTML-Material, Archiv und Browserdaten. Der Desktop-Dienst verwendet den
+  Schlüssel für die freigegebene Anfrage an OpenAI. Unter Windows, in
+  Browser-/Vite-Vorschauen und ohne unterstützte native Sitzung sind der
+  Prüfanschluss und die Schlüsselverwaltung deaktiviert.
+
+Browser- und Quelltests verwenden synthetische Zugangsdaten, simulierte native
+Freigaben und einen Testprovider. Sie belegen weder einen echten Schlüsselbund
+noch echte OpenAI-Anfragen aus signierten Public- und Kollegenpaketen.
+Auch ein echter Lauf der Altbrücke ist gesondert abzunehmen. Installation und
+Veröffentlichung brauchen eigene Belege.
+Die älteren Aktivierungsnachweise betreffen die damaligen Pakete.
+Siehe [Prüfgrenzen](../CI.md) und
+[Datenschutzhinweise](../DATA_AND_PRIVACY.md#when-does-the-app-contact-other-services).
+
+## Historisch: D-288 und D-289
+
+Die folgenden Abschnitte halten den früheren Pilotstand fest. Der damalige
+HTTP-Einstellungsweg, die frühere Schlüsselverwaltung und die Versionsangaben
+beschreiben den Stand vor dem obigen Sicherheitsumbau.
+
+### Lokale Satzprüfung für Video Lab – D-288 (Entwicklungsstand 27.10.2026)
 
 Explizite optionale Manifestfähigkeit `sentenceCheck: {protocol: "video-lab-v1", projectId: "..."}`. Ausschließlich ein Satz mit kanonischen Aufgabenreferenzen, keine freie Modell-/Prompt-/URL-API. `window.tafelraumSentenceCheck.check(payload,{signal})` wird in deklarierte HTML-Pakete injiziert; der konkrete Lehrer-/Room-Ausgabeframe vermittelt an die lokale Archivroute. Sandbox und `connect-src 'none'` bleiben bestehen. Schlüssel/Prüflogik verbleiben im vorhandenen lokalen Video-Lab-Dienst. Private `sentence-check.json` neben der Archivbasis erlaubt feste Loopback-Origin und Projekte. Kein Anschluss für Remote oder passive Raumvorschau; Remote-Publikation wird abgewiesen. Antworten/Rückmeldungen über denselben semantischen Zustand, Requests nicht persistieren. Noch nicht in der installierten0.1.70 aktiviert. [Betrieb, Tests und Grenzen](44_LANGUAGE_BITES_SENTENCE_CHECK_TEST.md).
 
-## Persönlicher direkter Satzprüfer – D-289
+### Persönlicher direkter Satzprüfer – D-289
 
 `sentenceCheck: {protocol: "tafelraum-v1", projectId: "words-in-context-01"}`
 verwendet dieselbe isolierte Framebrücke und lokale Satzroute. Ausschließlich die
@@ -280,7 +329,7 @@ Internet wird nur für explizite Satzchecks benötigt. Der alte `video-lab-v1`-W
 bleibt separat kompatibel, wird nicht automatisch gewählt. Prüfstand44 enthält
 Betrieb, Entwicklungs-/Aktivierungsgrenzen und Tests.
 
-### Gemeinsamer persönlicher KI-Anschluss
+#### Gemeinsamer persönlicher KI-Anschluss
 
 Der persönliche OpenAI-Key gehört zu Tafelraum, nicht zu einer Aufgabe, einem
 HTML-Paket oder Widget. Einstellungen → **KI-Anschluss** verwaltet diesen einen

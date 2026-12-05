@@ -53,11 +53,22 @@ Choose its working directory and permissions deliberately, use invented names
 for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
-The built-in checks in development are separate from agent access. Supported
-official Mac builds can send the approved sentence or translation input to
-OpenAI after the teacher explicitly approves the request. The key stays in
-the macOS Keychain for that app identity. Agents and embedded materials have
-no access to it.
+The current development source includes separate built-in checks for approved
+sentence and translation tasks. On supported official Mac builds, the teacher
+confirms each request in the teacher view. The direct check sends the approved
+answer and the host's task context to OpenAI. The older Video Lab integration
+requires an explicit material declaration and a configured local companion.
+It uses the companion's own provider setup.
+
+**AI connection** opens a native Mac dialog. The app keeps the key in the
+macOS Keychain for its app identity. The native process passes it through a
+private pipe to its own local server for one approved direct check. Local HTTP
+offers no key management or key retrieval. Agents and embedded materials have
+no access to the key. Windows, browser previews and unsupported desktop
+sessions have this feature disabled. The development checks simulate the
+native approval and provider. Native Keychain and provider acceptance for
+signed builds requires separate evidence.
+[Current HTML material contract (German)](implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md#satz--und-übersetzungsprüfung--entwicklungsstand-05122026).
 
 ## When does the app contact other services?
 
