@@ -14,6 +14,22 @@ impl DesktopRelease {
     }
 
     fn validate(profile: &str, config: &Value) -> Result<Self, String> {
+        let release = Self::select_delivery(profile, config)?;
+        let capabilities = &config["app"]["security"]["capabilities"];
+        let requires_override = release.channel.starts_with("qa")
+            || (profile == "public" && release.channel == "colleagues");
+        if requires_override || (!capabilities.is_null() && capabilities != &serde_json::json!([])) {
+            let origin = format!("http://127.0.0.1:{}/*", release.port);
+            if capabilities.as_array().map(Vec::len) != Some(1)
+                || capabilities[0]["remote"]["urls"] != serde_json::json!([origin])
+            {
+                return Err("Desktop capability does not match its channel origin".into());
+            }
+        }
+        Ok(release)
+    }
+
+    fn select_delivery(profile: &str, config: &Value) -> Result<Self, String> {
         if config["identifier"] == "app.jujies.tafelraum.public.qa.windows.update" {
             let updater = &config["plugins"]["updater"];
             let catalog: Value = serde_json::from_str(include_str!("../../distribution/desktop-channels.json")).unwrap();
@@ -63,7 +79,14 @@ impl DesktopRelease {
         }
         if !config["plugins"]["tafelraum-qa"].is_null() { return Err("QA metadata requires QA identity".into()); }
         let catalog: Value = serde_json::from_str(include_str!("../../distribution/desktop-channels.json")).unwrap();
-        let lane = &catalog[profile];
+        // The shared Mac build retains the existing personal/colleagues archive and updater.
+        let colleagues = profile == "public" && config["identifier"] == catalog["personal"]["identifier"];
+        if colleagues && (!cfg!(target_os = "macos") || config["productName"] != "Tafelraum"
+            || config["bundle"]["active"] != true || config["plugins"]["updater"].is_null())
+        {
+            return Err("Invalid colleagues desktop configuration".into());
+        }
+        let lane = if colleagues { &catalog["personal"] } else { &catalog[profile] };
         if lane.is_null() || config["identifier"] != lane["identifier"] {
             return Err("App identity does not match its source edition".into());
         }
@@ -74,7 +97,11 @@ impl DesktopRelease {
             if updater["endpoints"] != serde_json::json!([lane["endpoint"]]) || updater["pubkey"] != lane["publicKey"] {
                 return Err("Updater address or signing key belongs to another channel".into());
             }
-            if profile == "public" { "public" } else { "colleagues" }
+            match lane["channel"].as_str() {
+                Some("public") => "public",
+                Some("colleagues") => "colleagues",
+                _ => return Err("Unknown desktop update channel".into()),
+            }
         };
         Ok(Self { channel, port: lane["port"].as_u64().ok_or("Missing desktop port")? as u16 })
     }
@@ -99,6 +126,38 @@ mod tests {
         let mut bad=runtime.clone();bad["plugins"]["tafelraum-qa"]["port"]=serde_json::json!(49318);
         assert!(DesktopRelease::validate("public",&bad).is_err());
     }
+    #[test]
+    fn colleagues_override_preserves_the_existing_mac_lane_only() {
+        let config: tauri::Config = serde_json::from_str(include_str!("../tauri.colleagues-release.conf.json")).unwrap();
+        let runtime = serde_json::to_value(config).unwrap();
+        let result = DesktopRelease::validate("public", &runtime);
+        if !cfg!(target_os = "macos") {
+            assert!(result.is_err());
+            return;
+        }
+        let release = result.unwrap();
+        assert_eq!((release.channel, release.port), ("colleagues", 49317));
+        assert!(release.updates_enabled());
+        let lanes: Value = serde_json::from_str(include_str!("../../distribution/desktop-channels.json")).unwrap();
+        for (field, value) in [
+            ("/identifier", lanes["public"]["identifier"].clone()),
+            ("/productName", serde_json::json!("Tafelraum Public")),
+            ("/plugins/updater", Value::Null),
+            ("/plugins/updater/pubkey", lanes["public"]["publicKey"].clone()),
+            ("/plugins/updater/endpoints", serde_json::json!([lanes["public"]["endpoint"]])),
+            ("/app/security/capabilities", serde_json::json!([])),
+            ("/app/security/capabilities/0/remote/urls", serde_json::json!(["http://127.0.0.1:49318/*"])),
+            ("/app/security/capabilities/0/remote/urls", serde_json::json!(["http://127.0.0.1:49321/*"])),
+        ] {
+            let mut bad = runtime.clone();
+            *bad.pointer_mut(field).unwrap() = value;
+            assert!(DesktopRelease::validate("public", &bad).is_err(), "{field}");
+        }
+        let mut bad = runtime.clone();
+        bad["plugins"]["tafelraum-qa"] = serde_json::json!({"platform":"macos","port":49321});
+        assert!(DesktopRelease::validate("public", &bad).is_err());
+    }
+
     #[cfg(windows)]
     #[test]
     fn generated_windows_context_keeps_its_delivery_identity() {
@@ -163,9 +222,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_qa_refuses_updates_and_official_identity() {
-        let qa=serde_json::json!({"identifier":"app.jujies.tafelraum.public.qa.windows",
-            "plugins":{"tafelraum-qa":{"platform":"windows","port":49319}},
-            "bundle":{"active":false,"createUpdaterArtifacts":false}});
+        let qa: Value = serde_json::from_str(include_str!("../tauri.windows-qa.conf.json")).unwrap();
         let release=DesktopRelease::validate("public", &qa).unwrap();
         assert_eq!(release.port,49319);
         assert!(!release.updates_enabled());

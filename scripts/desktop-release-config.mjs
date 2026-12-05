@@ -6,6 +6,20 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export function desktopReleaseIdentity(profile, config, catalog) {
+  const release = selectDelivery(profile, config, catalog);
+  const capabilities = config.app?.security?.capabilities;
+  // Public Mac and legacy personal builds use their checked-in default capability.
+  // An inline override replaces that default and must grant only its own origin.
+  if (capabilities?.length || release.channel.startsWith('qa') ||
+      (profile === 'public' && release.channel === 'colleagues')) {
+    assert.equal(capabilities?.length, 1, 'Expected one isolated desktop capability');
+    assert.deepEqual(capabilities[0].remote?.urls, [`http://127.0.0.1:${release.port}/*`],
+      'Desktop capability belongs to another origin');
+  }
+  return release;
+}
+
+function selectDelivery(profile, config, catalog) {
   if (config.identifier === 'app.jujies.tafelraum.public.qa.windows.update') {
     assert.equal(profile, 'public');
     assert.deepEqual(config.plugins?.['tafelraum-qa'], {platform:'windows',port:49321,package:'nsis',update:'loopback'});
@@ -53,8 +67,17 @@ export function desktopReleaseIdentity(profile, config, catalog) {
     return {schemaVersion:1, profile, channel:'qa', identifier:config.identifier, port:49319, version:config.version};
   }
   assert.ok(!config.plugins?.['tafelraum-qa'], 'QA metadata requires QA identity');
-  const lane = catalog[profile];
-  assert.ok(lane, 'Unknown source profile');
+  assert.ok(profile === 'personal' || profile === 'public', 'Unknown source profile');
+  // The existing colleagues identity is also used by the private personal build.
+  // Only the fixed Mac override may select it from the shared public source.
+  const colleagues = profile === 'public' && config.identifier === catalog.personal.identifier;
+  const lane = colleagues ? catalog.personal : catalog[profile];
+  if (colleagues) {
+    assert.equal(config.productName, 'Tafelraum');
+    assert.equal(config.bundle.active, true);
+    assert.deepEqual(config.bundle.targets, ['app']);
+    assert.ok(config.plugins?.updater, 'Colleagues builds require their signed updater');
+  }
   assert.equal(config.identifier, lane.identifier, 'App identity belongs to another edition');
   const updater = config.plugins?.updater;
   if (updater) {
@@ -84,10 +107,17 @@ export async function readDesktopRelease(root, override = process.env.TAURI_CONF
     if (patch.identifier) config.identifier = patch.identifier;
     if (patch.productName) config.productName = patch.productName;
     if (patch.mainBinaryName) config.mainBinaryName = patch.mainBinaryName;
+    if (patch.app?.security?.capabilities !== undefined) {
+      config.app.security.capabilities = patch.app.security.capabilities;
+    }
     config.bundle = {...config.bundle,...patch.bundle};
     config.plugins = {...config.plugins,...patch.plugins};
   }
-  return desktopReleaseIdentity(profile, config, catalog);
+  const release = desktopReleaseIdentity(profile, config, catalog);
+  if (profile === 'public' && release.channel === 'colleagues') {
+    assert.equal(process.platform, 'darwin', 'Colleagues delivery requires macOS');
+  }
+  return release;
 }
 
 export async function writeDesktopRelease(root, output) {
