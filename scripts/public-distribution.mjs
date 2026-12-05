@@ -6,17 +6,9 @@ const app='prototypes/surface-shell-a-b';
 export const publicAdapters=Object.freeze({
  'distribution.json':'distribution.json',
  'distribution/INSTALLATIONSANLEITUNG.txt':'INSTALLATIONSANLEITUNG.txt',
- 'src/DistributionSettings.tsx':'DistributionSettings.tsx',
- 'ai-settings-extension.mjs':'ai-settings-extension.mjs',
  'live-canvas-provisioning.mjs':'live-canvas-provisioning.mjs',
- 'interactive-html-sentence-check.mjs':'interactive-html-sentence-check.mjs',
- 'src/canvas/interactive-html-sentence-check.ts':'interactive-html-sentence-check.ts',
 });
 export const personalOnlyFiles=Object.freeze([
- 'src/AiConnectionSettings.tsx','personal-ai-key.mjs','personal-ai-settings.mjs',
- 'sentence-assessment-core.mjs','sentence-check-tasks.mjs',
- 'personal-ai-key.test.mjs','personal-ai-settings-plugin.test.mjs','sentence-assessment-direct.test.mjs',
- 'interactive-html-sentence-check.test.mjs','interactive-html-sentence-route.test.mjs','src/canvas/interactive-html-sentence-check.test.ts',
  'scripts/publish-update.sh','scripts/build-mac-release.sh','scripts/write-update-manifest.mjs','src/live/live-host.test.ts','live-canvas-plugin.test.ts',
 ]);
 export async function selectPublicDistribution(destination){
@@ -43,16 +35,17 @@ export async function selectPublicDistribution(destination){
  await editJson('src-tauri/capabilities/default.json',config=>{
   config.remote.urls=config.remote.urls.map(url=>url.replace(':49317/',':49318/'));
  });
- // Every removed personal test has a public absence test in distribution.test.mjs.
+ // Preserve shared AI tests when converting an older explicit test list.
  await editJson('package.json',pkg=>{
   for(const name of ['test','test:live']) pkg.scripts[name]=pkg.scripts[name].split(' ').filter(token=>!personalOnlyFiles.includes(token)).join(' ');
   for(const name of ['build:live','prebuild:live','postbuild:live','release:mac']) delete pkg.scripts[name];
  });
- for(const file of ['services/live-canvas',app+'/viewer',app+'/vite.live.config.ts',app+'/public/apps/lerndeck.svg']){
+ for(const file of ['services/live-canvas',app+'/viewer',app+'/vite.live.config.ts',
+  'scripts/lerndeck-private',app+'/lerndeck-private',app+'/public/apps/lerndeck.svg']){
   await rm(path.join(destination,file),{recursive:true,force:true});omitted.push(file);
  }
  await editJson('public/licenses/tafelraum/provenance.json',manifest=>{
-  manifest.assets=manifest.assets.filter(asset=>asset.source!==app+'/public/apps/lerndeck.svg');
+  manifest.assets=manifest.assets.filter(asset=>asset.source!==app+'/public/apps/lerndeck.svg' && !asset.source.startsWith(app+'/lerndeck-private/'));
  });
  await copyFile(path.join(base,'distribution/public/RELEASE.md'),path.join(base,'RELEASE.md'));
  replaced.push(app+'/RELEASE.md');

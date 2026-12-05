@@ -101,7 +101,7 @@ test('public documentation selection never rewrites original license and notice 
  assert.match(await readFile(path.join(f.destination,'docs/guide.md'),'utf8'),/lokaler Beleg/);
 });
 
-test('public distribution removes personal implementations and Remote service; local source stays byte-identical',async t=>{
+test('public export preserves shared AI code and tests while excluding private tools, Lerndeck and Remote',async t=>{
  const f=await fixture(t),app='prototypes/surface-shell-a-b';
  const {publicAdapters,personalOnlyFiles}=await import('./public-distribution.mjs');
  for(const [target,source] of Object.entries(publicAdapters)){
@@ -109,13 +109,26 @@ test('public distribution removes personal implementations and Remote service; l
   await f.file(app+'/distribution/public/'+source,await readFile(new URL('../'+app+'/distribution/public/'+source,import.meta.url),'utf8'));
  }
  for(const file of personalOnlyFiles)await f.file(app+'/'+file,'personal implementation');
+ const sharedAI=[
+  'src/DistributionSettings.tsx','src/AiConnectionSettings.tsx','ai-settings-extension.mjs',
+  'interactive-html-sentence-check.mjs','src/canvas/interactive-html-sentence-check.ts',
+  'personal-ai-key.mjs','personal-ai-settings.mjs','sentence-assessment-core.mjs',
+  'sentence-assessment-direct.mjs','sentence-check-tasks.mjs','personal-ai-key.test.mjs',
+  'personal-ai-settings-plugin.test.mjs','sentence-assessment-direct.test.mjs',
+  'interactive-html-sentence-check.test.mjs','interactive-html-sentence-route.test.mjs',
+  'src/canvas/interactive-html-sentence-check.test.ts',
+ ];
+ for(const file of sharedAI)await f.file(app+'/'+file,'shared implementation: '+file);
  await f.file(app+'/distribution/public/RELEASE.md','public build guide');
  await f.file('services/live-canvas/package.json','private service fixture');
  await f.file(app+'/viewer/index.html','private participant fixture');
  await f.file(app+'/public/apps/lerndeck.svg','synthetic icon');
- await f.file(app+'/src-tauri/tauri.conf.json',JSON.stringify({plugins:{updater:{endpoints:['https://private-fixture.invalid/latest.json'],pubkey:'synthetic-public-key'}},bundle:{createUpdaterArtifacts:true}}));
+ await f.file('scripts/lerndeck-private/prepare.mjs','external build tool');
+ await f.file(app+'/lerndeck-private/vite.config.mjs','external build configuration');
+ await f.file(app+'/lerndeck-private/lerndeck.svg','external icon');
+ await f.file(app+'/src-tauri/tauri.conf.json',JSON.stringify({app:{security:{}},plugins:{updater:{endpoints:['https://private-fixture.invalid/latest.json'],pubkey:'synthetic-public-key'}},bundle:{createUpdaterArtifacts:true}}));
  await f.file(app+'/src-tauri/capabilities/default.json',JSON.stringify({remote:{urls:['http://127.0.0.1:49317/*','http://127.0.0.1:5173/*']}}));
- await f.file(app+'/public/licenses/tafelraum/provenance.json',JSON.stringify({assets:[{source:app+'/public/apps/lerndeck.svg'},{source:'core.svg'}]}));
+ await f.file(app+'/public/licenses/tafelraum/provenance.json',JSON.stringify({assets:[{source:app+'/public/apps/lerndeck.svg'},{source:app+'/lerndeck-private/lerndeck.svg'},{source:'core.svg'}]}));
  await f.file(app+'/package.json',JSON.stringify({scripts:{test:'node --test distribution.test.mjs personal-ai-key.test.mjs', 'test:live':'node --test src/live/live-host.test.ts core.test.ts','build:live':'private-viewer-build'}}));
  for(const file of ['distribution/desktop-channels.json','src-tauri/tauri.public-release.conf.json','src-tauri/tauri.windows.conf.json'])await f.file(app+'/'+file,await readFile(new URL('../'+app+'/'+file,import.meta.url),'utf8'));
  const report=await preparePublicSource(f.repository,f.destination);
@@ -123,17 +136,30 @@ test('public distribution removes personal implementations and Remote service; l
  assert.deepEqual(await read('distribution.json'),{schemaVersion:1,profile:'public',officialUpdates:false,embeddedApps:[],remoteCanvas:false});
  assert.equal((await read('src-tauri/tauri.conf.json')).plugins.updater,undefined);
  assert.equal((await read('src-tauri/tauri.conf.json')).bundle.createUpdaterArtifacts,false);
- assert.equal((await read('package.json')).scripts.test,'node --test distribution.test.mjs');
+ assert.equal((await read('package.json')).scripts.test,'node --test distribution.test.mjs personal-ai-key.test.mjs');
  assert.equal((await read('package.json')).scripts['test:live'],'node --test core.test.ts');
  assert.equal((await read('package.json')).scripts['build:live'],undefined);
  assert.deepEqual((await read('public/licenses/tafelraum/provenance.json')).assets,[{source:'core.svg'}]);
  for(const file of personalOnlyFiles)await assert.rejects(access(path.join(f.destination,app,file)),{code:'ENOENT'});
  await assert.rejects(access(path.join(f.destination,'services/live-canvas')),{code:'ENOENT'});
- assert.equal(await readFile(path.join(f.repository,app,'personal-ai-key.mjs'),'utf8'),'personal implementation');
+ for(const file of sharedAI){
+  assert.equal(await readFile(path.join(f.destination,app,file),'utf8'),'shared implementation: '+file);
+  assert.equal(await readFile(path.join(f.repository,app,file),'utf8'),'shared implementation: '+file);
+ }
+ await assert.rejects(access(path.join(f.destination,'scripts/lerndeck-private')),{code:'ENOENT'});
+ for(const file of ['viewer','public/apps/lerndeck.svg','lerndeck-private'])await assert.rejects(access(path.join(f.destination,app,file)),{code:'ENOENT'});
  assert.equal(await readFile(path.join(f.repository,app,'distribution.json'),'utf8'),'personal adapter');
  assert.equal(report.distributionProfile.profile,'public');
  const {checkDistribution}=await import('./check-distribution.mjs');
  assert.equal((await checkDistribution(f.destination)).profile,'public');
- await writeFile(path.join(f.destination,app,'personal-ai-key.mjs'),'accidental private implementation');
- await assert.rejects(checkDistribution(f.destination),/Personal component present/);
+ for(const file of ['scripts/publish-update.sh','public/apps/lerndeck.svg','vite.live.config.ts','lerndeck-private','../../scripts/lerndeck-private']){
+  const target=path.join(f.destination,app,file);
+  await writeFile(target,'accidental private implementation');
+  await assert.rejects(checkDistribution(f.destination),/Personal component present/);
+  await rm(target);
+ }
+ const profile=await read('distribution.json');
+ profile.embeddedApps.push({id:'lerndeck'});
+ await writeFile(path.join(f.destination,app,'distribution.json'),JSON.stringify(profile));
+ await assert.rejects(checkDistribution(f.destination),/Unsafe public distribution profile/);
 });
