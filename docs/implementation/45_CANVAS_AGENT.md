@@ -26,17 +26,17 @@ Originale/Assets und HTML-Zustände bleiben in ihren bestehenden Speichern.
 
 ## Agent bedienen
 
-Vom Repository-Root:
+Vom Repository-Root mit `APP_URL` aus dem Startauftrag:
 
 ```sh
-node scripts/tafelraum-canvas-agent.mjs sessions
-node scripts/tafelraum-canvas-agent.mjs inspect --session SESSION
+node scripts/tafelraum-canvas-agent.mjs sessions --url "$APP_URL"
+node scripts/tafelraum-canvas-agent.mjs inspect --url "$APP_URL" --session SESSION
 node scripts/tafelraum-canvas-agent.mjs validate --file work/auftrag.json
-node scripts/tafelraum-canvas-agent.mjs apply --session SESSION --request-id AUFTRAG --file work/auftrag.json
-node scripts/tafelraum-canvas-agent.mjs job --session SESSION --request-id AUFTRAG
+node scripts/tafelraum-canvas-agent.mjs apply --url "$APP_URL" --session SESSION --request-id AUFTRAG --file work/auftrag.json
+node scripts/tafelraum-canvas-agent.mjs job --url "$APP_URL" --session SESSION --request-id AUFTRAG
 ```
 
-Standardadresse: `http://127.0.0.1:49317`; Entwicklung/QA mit `--url`.
+`--url` ist für Appzugriffe erforderlich. Hilfe und `validate` funktionieren offline.
 `inspect` liefert lebende Revision, Objekte inkl. IDs/Bounds/Text/Materialpfad,
 Auswahl, Kamera, Clips, Busy-/Speicherstatus und verfügbare Archivmaterialien.
 HTML-Antworten gehören nicht in diese lesende Agentprojektion, fließen aber in

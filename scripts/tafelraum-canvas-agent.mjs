@@ -6,21 +6,31 @@ const args=process.argv.slice(2),action=args[0];
 const usage=`Tafelraum Canvas vorbereiten (geöffnete lokale Lehreransicht)
   sessions | inspect | validate --file auftrag.json
   apply --file auftrag.json --request-id ID | job --request-id ID
-Verbindung: --url http://127.0.0.1:49317 --session ID
+Verbindung: --url URL (Pflicht, Adresse aus dem Startauftrag) [--session ID]
 Hilfe und validate funktionieren ohne laufende App.
 Nur bestätigtes persisted:true ist gespeichert; nach Zeitüberschreitung dieselbe job-ID prüfen.`;
 if(!action||action==='--help'||action==='help'){process.stdout.write(usage+'\n');process.exit(0);}
 
 const option=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:args[i+1];};
-const url=option('--url','http://127.0.0.1:49317');
-if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url))throw new Error('Nur eine lokale Tafelraum-Adresse ist erlaubt.');
 const requestId=option('--request-id',randomUUID());
-async function request(path,body){const r=await fetch(url+'/api/canvas-agent'+path,{method:body===undefined?'GET':'POST',headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});const value=await r.json();if(!r.ok)throw new Error(value.error??`HTTP ${r.status}`);return value;}
 const emit=v=>process.stdout.write(JSON.stringify(v,null,2)+'\n');
 try{
  if(action==='validate'){
   const file=option('--file');if(!file)throw new Error('--file fehlt.');emit(readCanvasAgentCommand(JSON.parse(await readFile(file,'utf8'))));
  }else{
+  const url=option('--url');
+  if(!url)throw new Error('Appadresse fehlt. Die lokale Adresse aus dem Startauftrag als --url URL angeben.');
+  if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url))throw new Error('Nur eine lokale Tafelraum-Adresse ist erlaubt.');
+  async function request(path,body){
+   const response=await fetch(url+'/api/canvas-agent'+path,{
+    method:body===undefined?'GET':'POST',
+    headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},
+    body:body===undefined?undefined:JSON.stringify(body),
+   });
+   const value=await response.json();
+   if(!response.ok)throw new Error(value.error??`HTTP ${response.status}`);
+   return value;
+  }
   const {sessions}=await request('/sessions');
   if(action==='sessions'){emit(sessions);process.exit(0);}
   const selected=option('--session');if(!selected&&sessions.length!==1)throw new Error(`Genau eine Lehreransicht auswählen: --session <id>. Gefunden: ${sessions.length}.`);
@@ -38,6 +48,6 @@ try{
    if(job.status==='completed'||job.status==='expired'){emit({requestId,...job.result});if(!job.result.ok)process.exitCode=1;break;}
    await new Promise(r=>setTimeout(r,150));
   }
-  if(!process.exitCode&&Date.now()>=deadline)throw new Error(`Ergebnis unbestätigt. Nicht mit neuer requestId wiederholen. Status mit job --session ${session.id} --request-id ${requestId} prüfen.`);
+  if(!process.exitCode&&Date.now()>=deadline)throw new Error(`Ergebnis unbestätigt. Nicht mit neuer requestId wiederholen. Status mit job --url ${url} --session ${session.id} --request-id ${requestId} prüfen.`);
  }
 }catch(e){process.stderr.write(e.message+'\n');process.exitCode=1;}

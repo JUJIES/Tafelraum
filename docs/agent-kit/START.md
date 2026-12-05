@@ -12,9 +12,10 @@ read-only commands from the kit folder using the supplied values.
 ```
 
 Report the actual archive and teacher sessions. Stop here for a connection-only
-request. Use the relevant command’s `--help` as needed. For version checks,
-select just `appVersion` and `revision` from `agent-kit.json`. The file inventory
-is for automated integrity checks.
+request. Pass the same address explicitly with `--url` on each subsequent
+command that connects to the app. Use the relevant command’s `--help` as needed.
+For version checks, select just `appVersion` and `revision` from `agent-kit.json`.
+The file inventory is for automated integrity checks.
 
 ## Follow the requested task
 

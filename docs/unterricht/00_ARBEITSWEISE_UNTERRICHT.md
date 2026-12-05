@@ -13,9 +13,9 @@ Angaben klären, keine frühere Reihe oder Unterrichtspraxis erfinden.
 
 Eigene Regeln bleiben maßgeblich in ihrem benannten Geltungsbereich:
 
-- Die aktive Archivbasis über `node scripts/tafelraum-unterricht.mjs status`
-  bestimmen (für einen Testserver ausdrücklich `--url` verwenden). Darin
-  vorhandene `_rules/source/ARBEITSWEISE_UNTERRICHT.md` und
+- Die aktive Archivbasis mit `node scripts/tafelraum-unterricht.mjs status --url "$APP_URL"`
+  bestimmen. `APP_URL` ist die Adresse aus dem Startauftrag der gewünschten
+  Instanz. Darin vorhandene `_rules/source/ARBEITSWEISE_UNTERRICHT.md` und
   `_rules/source/SPIEGELMODELL_V0_1.md` vor entsprechender Unterrichtsarbeit
   vollständig lesen. Weitere ausdrücklich benannte eigene Regeln ebenso beachten.
 - Im persönlichen Entwicklungsbestand vorhandene Herkunftskopien unter
@@ -193,15 +193,15 @@ Ein vorhandener Reihenspiegel bleibt die lesbare inhaltliche Kontinuität; seine
 
 ## Verbindlicher Agentenablauf
 
-1. Die tatsächliche Archivbasis über `scripts/tafelraum-unterricht.mjs status`
-   lesen; für Entwicklung die ausdrücklich getrennte Serveradresse verwenden.
+1. Die tatsächliche Archivbasis mit `status --url "$APP_URL"` lesen.
+   Für Entwicklung die getrennte Testserveradresse verwenden.
    Zielklasse, Fach, Reihe und Stunde eindeutig auflösen. Kein stiller Wechsel
    zum persönlichen Desktoparchiv oder zur Entwicklungsreferenz unter `data/`.
 2. Den passenden Kontext über die aufgelöste Hierarchie und `materialBasis`
    bestimmen. Einschlägige vorhandene eigene Regeln und Reihendokumente gemäß
    dem Einstieg oben lesen. Fehlende optionale Altdateien blockieren kein neues Archiv.
-3. Eine ausdrücklich beauftragte neue Stunde mit `tafelraum-unterricht.mjs create`
-   und der bestätigten Reihen-ID anlegen. Titel aus dem Auftrag; Datum nur bei
+3. Eine ausdrücklich beauftragte neue Stunde mit `create --url "$APP_URL"`
+   und der bestätigten Archivwurzel und Reihen-ID anlegen. Titel aus dem Auftrag; Datum nur bei
    bekanntem Termin, kein erfundener Termin. Beispiele/Befehle stehen in
    [Unterrichtsorganisation47](../implementation/47_TEACHING_AGENT.md).
 4. Material im Ausgabebereich erstellen und prüfen. Bei beauftragter Übernahme

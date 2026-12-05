@@ -60,6 +60,36 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   }
   const archive=path.join(temp,'archive');await initializeEmptyArchive(archive);
   const document=JSON.parse(await readFile(path.join(archive,'archive.json'),'utf8'));
+  const start=await readFile(path.join(root,'README.md'),'utf8');
+  // Exercise the shipped commands by replacing fetch in each child before the CLI loads.
+  const preload=(responses)=>'data:text/javascript,'+encodeURIComponent(`
+    import assert from 'node:assert/strict';
+    const responses = new Map(${JSON.stringify(responses)});
+    globalThis.fetch = async url => {
+      assert.ok(responses.has(url), 'Unexpected network request to '+url);
+      return Response.json(responses.get(url));
+    };
+  `);
+  const examples=[
+   ['tafelraum-unterricht.mjs','status',(url)=>[
+     [url+'/api/archive/status',{available:true,archiveRoot:archive}],
+     [url+'/api/archive',document],
+   ],result=>assert.equal(result.archiveRoot,archive)],
+   ['tafelraum-canvas-agent.mjs','sessions',(url)=>[
+     [url+'/api/canvas-agent/sessions',{sessions:[{id:'teacher-session'}]}],
+   ],result=>assert.deepEqual(result,[{id:'teacher-session'}])],
+  ];
+  for(const [cli,action,responses,check] of examples){
+   const script='scripts/'+cli;
+   assert.ok(start.split('\n').includes(`"$NODE" ${script} ${action} --url "$APP_URL"`));
+   const args=[path.join(root,script),action];
+   await assert.rejects(run(process.execPath,['--import',preload([]),...args],{cwd:temp}),
+     error=>error.code===1 && /--url URL/.test(error.stderr));
+   for(const url of ['http://127.0.0.1:49318','http://localhost:49317']){
+    const result=await run(process.execPath,['--import',preload(responses(url)),...args,'--url',url],{cwd:temp});
+    check(JSON.parse(result.stdout));
+   }
+  }
   const lesson=(await createArchiveLesson(archive,{classSelector:document.classes[0].id,subjectSelector:document.catalog.subjects[0].id,seriesSelector:document.catalog.series[0].id,title:'Kit-Probe'})).lesson;
   const args=[path.join(root,'scripts/install-interactive-material.mjs'),'--source-dir',path.join(root,'docs/agent-references/ottomotor-bauteile-funktionen'),'--require-print','--lesson-id',lesson.id,'--archive-root',archive];
   const installed=JSON.parse((await run(process.execPath,args,{cwd:temp})).stdout);
@@ -344,6 +374,7 @@ test('discovery is read-only, loopback/same-origin and contains no archive crede
   assert.deepEqual(Object.keys(data).sort(),['protocol','appVersion','revision','appUrl','root','entry','nodeBinary','prompt','promptTemplate','promptValues'].sort());
   assert.equal(data.promptTemplate.replace(/\{(\d+)\}/g,(_,index)=>data.promptValues[Number(index)]),data.prompt);
   assert.deepEqual(data.promptValues,[origin,data.entry,data.nodeBinary,origin]);
+  assert.ok(data.prompt.includes('status und sessions mit --url '+origin));
   assert.equal((await fetch(origin+'/api/agent-kit',{method:'POST',headers})).status,405);
   const marker=path.join(kitRoot,'agent-kit.json'),original=await readFile(marker);
   const manifest=JSON.parse(original);

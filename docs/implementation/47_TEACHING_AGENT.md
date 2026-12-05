@@ -20,22 +20,23 @@ Chatzuordnungsdatenbank und keine neue Materialkategorie.
 
 ## CLI
 
-Von der Wurzel des geöffneten Tafelraum-Checkouts:
+Von der Wurzel des geöffneten Tafelraum-Checkouts mit `APP_URL` aus dem Startauftrag.
+Für Schreibbefehle `ARCHIVE_ROOT` aus dem geprüften `status` übernehmen.
 
 ```sh
-node scripts/tafelraum-unterricht.mjs status
-node scripts/tafelraum-unterricht.mjs find --query "Agenten-Probe"
-node scripts/tafelraum-unterricht.mjs resolve --lesson "Agenten-Probe" --class "Meine Klasse"
-node scripts/tafelraum-unterricht.mjs materials --lesson LESSON_ID
-node scripts/tafelraum-unterricht.mjs create --series SERIES_ID --title "Neue Stunde"
-node scripts/tafelraum-unterricht.mjs import --lesson LESSON_ID --file /absolut/material.pdf
-node scripts/tafelraum-unterricht.mjs link --lesson LESSON_ID --link https://example.org/video
-node scripts/tafelraum-unterricht.mjs install-html --lesson LESSON_ID --source-dir /absolut/paket --mode worksheet
-node scripts/tafelraum-unterricht.mjs rename --lesson LESSON_ID --path material.pdf --name "Listening" --previous-name material.pdf
-node scripts/tafelraum-unterricht.mjs order --lesson LESSON_ID --file /absolut/reihenfolge.json
-node scripts/tafelraum-unterricht.mjs open --lesson LESSON_ID
-node scripts/tafelraum-unterricht.mjs context
-node scripts/tafelraum-unterricht.mjs refresh
+node scripts/tafelraum-unterricht.mjs status --url "$APP_URL"
+node scripts/tafelraum-unterricht.mjs find --url "$APP_URL" --query "Agenten-Probe"
+node scripts/tafelraum-unterricht.mjs resolve --url "$APP_URL" --lesson "Agenten-Probe" --class "Meine Klasse"
+node scripts/tafelraum-unterricht.mjs materials --url "$APP_URL" --lesson LESSON_ID
+node scripts/tafelraum-unterricht.mjs create --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --series SERIES_ID --title "Neue Stunde"
+node scripts/tafelraum-unterricht.mjs import --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --lesson LESSON_ID --file /absolut/material.pdf
+node scripts/tafelraum-unterricht.mjs link --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --lesson LESSON_ID --link https://example.org/video
+node scripts/tafelraum-unterricht.mjs install-html --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --lesson LESSON_ID --source-dir /absolut/paket --mode worksheet
+node scripts/tafelraum-unterricht.mjs rename --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --lesson LESSON_ID --path material.pdf --name "Listening" --previous-name material.pdf
+node scripts/tafelraum-unterricht.mjs order --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --lesson LESSON_ID --file /absolut/reihenfolge.json
+node scripts/tafelraum-unterricht.mjs open --url "$APP_URL" --archive-root "$ARCHIVE_ROOT" --lesson LESSON_ID
+node scripts/tafelraum-unterricht.mjs context --url "$APP_URL"
+node scripts/tafelraum-unterricht.mjs refresh --url "$APP_URL" --archive-root "$ARCHIVE_ROOT"
 ```
 
 `order` liest `{paths:[...],previousPaths:[...]}`. Namen/IDs lassen sich bei
@@ -44,8 +45,8 @@ Teiltexte finden; Schreibbefehle verlangen einen exakten Titel oder eine ID und
 einen einzigen aktiven Treffer. Verborgene Stunden, Papierkorb und gelöschte
 Eltern werden ausgeschlossen. Ein Titel wird niemals automatisch angelegt.
 
-Standardserver ist `http://127.0.0.1:49317`; Tests über `--url`. Nur Loopback-HTTP,
-keine Weiterleitungen. `/api/archive/status` liefert die tatsächliche Basis;
+`--url` ist für Appzugriffe erforderlich. Der Client akzeptiert Loopback-HTTP
+ohne Weiterleitungen. `/api/archive/status` liefert die tatsächliche Basis;
 `--archive-root` ist optional eine zusätzliche Gleichheitsprüfung. Kein stiller
 Offline-/Dateifallback. Das historische `create-archive-lesson.mjs` bleibt für
 explizite Migration/Offlinearbeit erhalten, ist aber nicht der neue Agentstandard.

@@ -20,7 +20,7 @@ const usage = `Tafelraum Unterricht organisieren (nur laufender lokaler Archivse
   work-heartbeat | work-finish | work-cancel --lesson ... --work-id UUID
   open --lesson ... | refresh | context | job --session ID --request-id ID
 Ziel einschränken: --class ... --subject ... --series ...
-Verbindung: --url http://127.0.0.1:49317 [--archive-root erwarteter-Pfad] [--session ID]
+Verbindung: --url URL (Pflicht, Adresse aus dem Startauftrag) [--archive-root erwarteter-Pfad] [--session ID]
 HTML-Arbeitsblätter nutzen immer require-print; die tatsächliche Druckabnahme bleibt erforderlich.
 Keine automatische Zielwahl, Canvasplatzierung, Löschung oder Datei-Fallbacks.`;
 
@@ -35,7 +35,8 @@ export function parseTeachingArguments(argv) {
   return {action,options};
 }
 
-export function createTeachingClient(origin='http://127.0.0.1:49317') {
+export function createTeachingClient(origin) {
+  if(!origin)throw new Error('Appadresse fehlt. Die lokale Adresse aus dem Startauftrag als --url URL angeben.');
   if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))throw new Error('Nur ein lokaler Tafelraum-Server ist erlaubt.');
   async function request(route,{method='GET',body,stream,timeoutMs}={}){
     const response=await fetch(origin+route,{method,headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},
@@ -65,7 +66,7 @@ export function createTeachingClient(origin='http://127.0.0.1:49317') {
       }
       await new Promise(resolve=>setTimeout(resolve,150));
     }
-    throw new Error(`Ergebnis unbestätigt. Nicht blind wiederholen: job --session ${target.id} --request-id ${requestId}`);
+    throw new Error(`Ergebnis unbestätigt. Nicht blind wiederholen: job --url ${origin} --session ${target.id} --request-id ${requestId}`);
   }
   return {request,command,session};
 }
