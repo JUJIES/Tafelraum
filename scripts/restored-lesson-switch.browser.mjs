@@ -14,7 +14,7 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
   const hold = Promise.withResolvers();
   const requests = [];
   const initialRead = 'initial source board GET';
-  const sourceSave = 'successful outgoing board PUT';
+  const sourceSave = 'outgoing board PUT';
   const targetRead = 'restored lesson board GET';
   const pendingBoardResponses = new Set([initialRead]);
   const matchBoardResponse = (label, matches) => {
@@ -91,7 +91,9 @@ export async function checkRestoredLessonSwitch(browser, storageState, origin, t
     pendingBoardResponses.add(targetRead);
     await Promise.all([
       page.waitForResponse(r => matchBoardResponse(sourceSave,
-        r.url() === sourceBoard && r.request().method() === 'PUT' && r.ok())),
+        r.url() === sourceBoard && r.request().method() === 'PUT')).then(response => {
+        assert.ok(response.ok(), `Outgoing board PUT returned HTTP ${response.status()}`);
+      }),
       page.waitForResponse(r => matchBoardResponse(targetRead,
         r.url() === targetBoard && r.request().method() === 'GET')),
       Promise.resolve().then(() => hold.resolve()),
