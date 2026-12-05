@@ -2,6 +2,7 @@ import distribution from '../prototypes/surface-shell-a-b/distribution.json' wit
 // Isolated archive and provider. No private configuration, service, login or live data.
 import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts';
 import assert from 'node:assert/strict';
+import {createTeachingClient} from './tafelraum-unterricht.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -283,30 +284,64 @@ try{
     Storage.prototype.setItem=()=>{throw new DOMException('Synthetic quota','QuotaExceededError');};
     if(denyReads) Storage.prototype.getItem=()=>{throw new DOMException('Synthetic policy','SecurityError');};
   },name==='webkit');
+  const host = limitedPage.waitForResponse(response => response.url() === origin + '/api/teaching-agent/hosts');
   await limitedPage.goto(origin);
-  const addSubject=limitedPage.getByRole('button',{name:/^Fach in .+ anlegen$/});
-  const createSubject=async label=>{
-    await addSubject.click();
-    const input=limitedPage.getByRole('textbox',{name:'Name des Fachs',exact:true});
+  const {id: sessionId} = await (await host).json();
+  const teacher = createTeachingClient(origin);
+  const refresh = () => teacher.command({type: 'refresh'}, {sessionId});
+  const createSubject = async label => {
+    await limitedPage.getByRole('button', {name: /^Fach in .+ anlegen$/}).click();
+    const input = limitedPage.getByRole('textbox', {name: 'Name des Fachs', exact: true});
     await input.fill(label);
-    const commit=limitedPage.waitForResponse(response=>response.url()===origin+'/api/archive'
-      && response.request().method()==='PUT' && response.request().postData()?.includes(label));
     await input.press('Enter');
-    return await commit;
   };
-  await limitedPage.route('**/api/archive',route=>route.request().method()==='PUT'
-    ?route.fulfill({status:503,contentType:'application/json',body:'{"error":"Synthetic archive failure"}'}):route.continue());
-  const first='Cache test '+name;
-  assert.equal((await createSubject(first)).status(),503);
-  await limitedPage.getByText('Änderungen nicht gespeichert',{exact:true}).first().waitFor();
+  const catalogPut = (request, label) => request.url() === origin + '/api/archive' &&
+    request.method() === 'PUT' && request.postData().includes(label);
+  const first = 'Cache test ' + name;
+  await limitedPage.route('**/api/archive', route => route.request().method() === 'PUT'
+    ? route.fulfill({status: 503, contentType: 'application/json', body: '{"error":"Synthetic archive failure"}'})
+    : route.continue());
+  const catalogRejected = limitedPage.waitForResponse(response => catalogPut(response.request(), first));
+  await createSubject(first);
+  assert.equal((await catalogRejected).status(), 503);
+  await limitedPage.getByText('Änderungen nicht gespeichert', {exact: true}).first().waitFor();
   await limitedPage.unroute('**/api/archive');
-  assert.equal((await createSubject(first+' retry')).status(),200);
-  const committed=await (await limitedPage.request.get(origin+'/api/archive')).json();
-  assert.ok([first,first+' retry'].every(label=>committed.catalog.subjects.some(subject=>subject.label===label)));
+
+  const retry = first + ' retry', newest = first + ' final';
+  const retryAck = Promise.withResolvers(), newestAck = Promise.withResolvers();
+  await limitedPage.route('**/api/archive', async route => {
+    if (!catalogPut(route.request(), retry)) return route.continue();
+    const response = await route.fetch();
+    await (catalogPut(route.request(), newest) ? newestAck : retryAck).promise;
+    await route.fulfill({response});
+  });
+  const retrySent = limitedPage.waitForRequest(request => catalogPut(request, retry));
+  await createSubject(retry);
+  await retrySent;
+  const newestSent = limitedPage.waitForRequest(request => catalogPut(request, newest));
+  await createSubject(newest);
+  retryAck.resolve();
+  await newestSent; // The write queue can advance only after the older acknowledgement.
+  await assert.rejects(refresh(), /Archivnavigation wird gerade geändert/);
+  const newestConfirmed = limitedPage.waitForResponse(response => catalogPut(response.request(), newest));
+  newestAck.resolve();
+  assert.equal((await newestConfirmed).status(), 200);
+  const committed = await (await limitedPage.request.get(origin + '/api/archive')).json();
+  assert.ok([first, retry, newest].every(label => committed.catalog.subjects.some(subject => subject.label === label)));
+
+  const refreshWrites = [];
+  limitedPage.on('request', request => {
+    if (catalogPut(request, '')) refreshWrites.push(request.url());
+  });
+  assert.equal((await refresh()).refreshed, true);
+  assert.equal((await refresh()).refreshed, true);
+  assert.deepEqual(refreshWrites, [], 'reading a confirmed catalog must not enqueue another write');
   await limitedPage.reload();
-  await limitedPage.getByRole('button',{name:`Neue Reihe in ${first} retry`,exact:true}).waitFor();
+  for (const label of [first, retry, newest]) {
+    await limitedPage.getByRole('button', {name: 'Neue Reihe in ' + label, exact: true}).waitFor();
+  }
   await limited.close();
-  checks.push(name+': unavailable localStorage keeps teacher usable, failed archive commit visible and retry durable');
+  checks.push(name+': unavailable localStorage keeps teacher usable, late ACK preserves the pending catalog, read-only agent refresh and durable retry');
   await context.close();await browser.close();browser=null;
  }
  await writeFile(path.join(output,'verification.json'),JSON.stringify({checks,errors,outbound},null,2)+'\n');

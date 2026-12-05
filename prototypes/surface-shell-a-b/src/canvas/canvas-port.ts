@@ -97,7 +97,7 @@ export interface CanvasPort {
   executeAgentCommand(command: unknown, materials?: Map<string, AgentMaterial>, expiresAt?: number, onSaving?: () => void): Promise<AgentCanvasResult>;
   selectTool(tool: CanvasTool, context: CanvasToolContext): void;
   rotateSelection(direction: CanvasRotationDirection): void;
-  placeImages(assets: readonly CanvasImageAsset[], point?: CanvasViewportPoint): Promise<void>;
+  placeImages(assets: readonly CanvasImageAsset[], point?: CanvasViewportPoint, signal?: AbortSignal): Promise<void>;
   placeAudio(asset: CanvasAudioAsset, point?: CanvasViewportPoint): void;
   placeVideo(asset: CanvasVideoAsset, point?: CanvasViewportPoint): void;
   placeInteractiveHtml(asset: CanvasInteractiveHtmlAsset, point?: CanvasViewportPoint): void;
@@ -115,6 +115,8 @@ export interface CanvasPort {
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   getUnsavedInteractiveHtmlChangeCount(): number;
+  /** Stable for the mounted engine even as other port commands are refreshed. */
+  initialScene: { readonly ready: boolean; waitUntilReady(timeoutMs: number): Promise<boolean> };
   flushPersistence(): Promise<void>;
   cacheRecoveryDraft(): Promise<void>;
 }

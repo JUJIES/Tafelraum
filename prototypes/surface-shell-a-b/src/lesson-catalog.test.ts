@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  archiveTrashDecision,
   buildLessonClasses,
   copyArchiveItem,
   mergeLocalLessonCatalog,
@@ -369,16 +370,33 @@ test("class trash hides a whole hierarchy without mutating children; restore pre
   assert.deepEqual(initial[0], group);
 });
 
-test("class removal protects the last class and active lesson while allowing unused empty classes", async () => {
-  const {classTrashUnavailableReason} = await import("./lesson-catalog.ts");
-  const classes = buildLessonClasses(emptyCatalog());
-  const activeId = classes[0].subjects[0].series[0].lessons[0].id;
-  const empty = {id:"empty", label:"Empty", subjects:[]};
-  assert.ok(classTrashUnavailableReason([classes[0]], classes[0].id, activeId));
-  assert.ok(classTrashUnavailableReason([classes[0], empty], classes[0].id, activeId));
-  assert.equal(classTrashUnavailableReason([classes[0], empty], empty.id, activeId), undefined);
-  const alternative = {...classes[0], id:"alternative"};
-  assert.equal(classTrashUnavailableReason([classes[0], alternative], classes[0].id, activeId), undefined);
+test("trash uses visible lessons outside the selected subtree and preserves the last class", () => {
+  const [group, empty] = buildLessonClasses(emptyCatalog());
+  const subject = group.subjects[0], series = subject.series[0];
+  const [a, b] = series.lessons;
+  const classTarget = {kind: "class" as const, lessonClass: group};
+  const subjectTarget = {kind: "subject" as const, lessonClass: group, subject};
+  const seriesTarget = {kind: "series" as const, lessonClass: group, subject, series};
+  const classes = [group, empty];
+  assert.ok(archiveTrashDecision([group], classTarget, a.id).unavailableReason);
+  assert.ok(archiveTrashDecision(classes, classTarget, a.id).unavailableReason);
+  assert.equal(archiveTrashDecision(classes, {kind:"class", lessonClass:empty}, a.id).unavailableReason, undefined);
+  assert.ok(archiveTrashDecision(classes, subjectTarget, a.id).unavailableReason);
+  assert.ok(archiveTrashDecision(classes, seriesTarget, a.id).unavailableReason);
+  assert.equal(archiveTrashDecision(classes, {kind:"lesson", lesson:a}, a.id).fallback?.id, b.id);
+
+  const other = {...b, id:"outside", classId:empty.id, subjectId:"other-subject", seriesId:"other-series"};
+  const alternative = {...empty, subjects:[{id:other.subjectId, label:"Other", series:[
+    {id:other.seriesId, label:"Other", lessons:[other]},
+  ]}]};
+  for (const target of [classTarget, subjectTarget, seriesTarget]) {
+    const decision = archiveTrashDecision([group, alternative], target, a.id);
+    assert.equal(decision.unavailableReason, undefined);
+    assert.equal(decision.fallback?.id, other.id);
+    assert.equal(archiveTrashDecision([group, alternative], target, other.id).fallback, undefined);
+  }
+  const hidden = {...emptyCatalog(), lessons:[other], trash:[{kind:"lesson" as const, ...other, label:other.title, deletedAt:"2026-12-02"}]};
+  assert.ok(archiveTrashDecision(buildLessonClasses(hidden, [group, alternative]), seriesTarget, a.id).unavailableReason);
 });
 
 test("class tombstones survive the browser catalog reader; mismatched class identities are rejected", async () => {

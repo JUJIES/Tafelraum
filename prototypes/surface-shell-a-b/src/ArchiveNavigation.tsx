@@ -2,7 +2,7 @@ import { t, useUiLocale } from "./i18n";
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Check, ClipboardPaste, Copy, CopyPlus, Folder, FolderOpen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { ClassPicker } from "./ClassPicker";
-import { canPasteArchiveItem, classTrashUnavailableReason, reorderSiblingGroupIds, reorderSiblingIds, type ArchiveClipboardItem, type ArchivePasteTarget, type ArchiveTrashItem, type CatalogDropPosition, type CatalogOrderLevel, type LessonClass, type LessonSeries, type LessonSubject, type TestLesson } from "./lesson-catalog";
+import { canPasteArchiveItem, archiveTrashDecision, type ArchiveMutableTarget, reorderSiblingGroupIds, reorderSiblingIds, type ArchiveClipboardItem, type ArchivePasteTarget, type ArchiveTrashItem, type CatalogDropPosition, type CatalogOrderLevel, type LessonClass, type LessonSeries, type LessonSubject, type TestLesson } from "./lesson-catalog";
 import { formatLessonDate, nextPlanningDate, storedLessonTitle } from "./lesson-labels";
 
 // Navigation owns transient interaction state. Catalog writes and lesson changes
@@ -19,13 +19,7 @@ type ArchiveDragItem = {
   ids?: string[];
 };
 
-type ArchiveContextTarget = { kind: "class"; lessonClass: LessonClass }
-  | { kind: "subject"; lessonClass: LessonClass; subject: LessonSubject }
-  | { kind: "series"; lessonClass: LessonClass; subject: LessonSubject; series: LessonSeries }
-  | { kind: "lesson"; lesson: TestLesson };
-
-type ArchiveContextMenu = ArchiveContextTarget & { x: number; y: number };
-export type ArchiveMutableTarget = ArchiveContextTarget;
+type ArchiveContextMenu = ArchiveMutableTarget & { x: number; y: number };
 type ArchiveFolderRename = { kind: "subject" | "series"; id: string };
 export type ArchiveDuplicatePlacement = {
   target: ArchivePasteTarget;
@@ -344,7 +338,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     setCreateTarget(target);
   };
 
-  const openArchiveMenu = (target: ArchiveContextTarget, x: number, y: number) => {
+  const openArchiveMenu = (target: ArchiveMutableTarget, x: number, y: number) => {
     setSelectedSubjectIds([]);
     subjectSelectionAnchorRef.current = null;
     setCreateTarget(null);
@@ -371,14 +365,14 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     series: subject.series.map(seriesForClipboard),
   });
 
-  const clipboardItemForContext = (context: ArchiveContextTarget): ArchiveClipboardItem | null => {
+  const clipboardItemForContext = (context: ArchiveMutableTarget): ArchiveClipboardItem | null => {
     if (context.kind === "subject") return { kind: "subject", subject: subjectForClipboard(context.subject) };
     if (context.kind === "series") return { kind: "series", series: seriesForClipboard(context.series) };
     if (context.kind === "lesson") return { kind: "lesson", lesson: lessonForClipboard(context.lesson) };
     return null;
   };
 
-  const pasteTargetForContext = (context: ArchiveContextTarget): ArchivePasteTarget | null => {
+  const pasteTargetForContext = (context: ArchiveMutableTarget): ArchivePasteTarget | null => {
     if (context.kind === "class") return { kind: "class", classId: context.lessonClass.id };
     if (context.kind === "subject") {
       return { kind: "subject", classId: context.lessonClass.id, subjectId: context.subject.id };
@@ -394,7 +388,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     return null;
   };
 
-  const duplicatePlacementForContext = (context: ArchiveContextTarget): ArchiveDuplicatePlacement | null => {
+  const duplicatePlacementForContext = (context: ArchiveMutableTarget): ArchiveDuplicatePlacement | null => {
     if (context.kind === "subject") {
       return {
         target: { kind: "class", classId: context.lessonClass.id },
@@ -434,7 +428,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     return null;
   };
 
-  const copyContextItem = (context: ArchiveContextTarget) => {
+  const copyContextItem = (context: ArchiveMutableTarget) => {
     const item = clipboardItemForContext(context);
     if (!item) return;
     setClipboardItem(item);
@@ -442,7 +436,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     setContextMenu(null);
   };
 
-  const pasteContextItem = async (context: ArchiveContextTarget) => {
+  const pasteContextItem = async (context: ArchiveMutableTarget) => {
     const target = pasteTargetForContext(context);
     if (!clipboardItem || !target || !canPasteArchiveItem(clipboardItem, target) || isPasting) return;
     setContextMenu(null);
@@ -458,7 +452,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     }
   };
 
-  const duplicateContextItem = async (context: ArchiveContextTarget) => {
+  const duplicateContextItem = async (context: ArchiveMutableTarget) => {
     const item = clipboardItemForContext(context);
     const placement = duplicatePlacementForContext(context);
     if (!item || !placement || isPasting) return;
@@ -475,20 +469,20 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     }
   };
 
-  const contextLabel = (context: ArchiveContextTarget) => {
+  const contextLabel = (context: ArchiveMutableTarget) => {
     if (context.kind === "class") return context.lessonClass.label;
     if (context.kind === "subject") return context.subject.label;
     if (context.kind === "series") return context.series.label;
     return displayLessonTitle(context.lesson);
   };
 
-  const openContextMenuFromPointer = (event: ReactMouseEvent<HTMLElement>, target: ArchiveContextTarget) => {
+  const openContextMenuFromPointer = (event: ReactMouseEvent<HTMLElement>, target: ArchiveMutableTarget) => {
     event.preventDefault();
     event.stopPropagation();
     openArchiveMenu(target, event.clientX, event.clientY);
   };
 
-  const openContextMenuFromKeyboard = (event: KeyboardEvent<HTMLElement>, target: ArchiveContextTarget) => {
+  const openContextMenuFromKeyboard = (event: KeyboardEvent<HTMLElement>, target: ArchiveMutableTarget) => {
     if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -588,6 +582,9 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
       ? dropTarget.position
       : undefined,
   });
+  const trashReason = contextMenu
+    ? archiveTrashDecision(lessonClasses, contextMenu, activeLessonId).unavailableReason
+    : undefined;
   const contextCopyItem = contextMenu ? clipboardItemForContext(contextMenu) : null;
   const contextDuplicatePlacement = contextMenu ? duplicatePlacementForContext(contextMenu) : null;
   const contextPasteTarget = contextMenu ? pasteTargetForContext(contextMenu) : null;
@@ -611,7 +608,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!isOpen} inert={!isOpen}>
       <div className="archive-panel-header">
         <ClassPicker onEditStudents={onEditStudents} classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
-          trashUnavailableReason={classTrashUnavailableReason(lessonClasses, activeClass.id, activeLessonId)}
+          trashUnavailableReason={archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason}
           onTrash={() => onArchiveItemTrash({ kind: "class", lessonClass: activeClass })}
           onSelect={(id) => {
             setCreateTarget(null);
@@ -943,6 +940,8 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
             </button>
             <button
               className="is-destructive"
+              disabled={Boolean(trashReason)}
+              title={trashReason ? t(trashReason) : undefined}
               type="button"
               role="menuitem"
               onClick={() => {

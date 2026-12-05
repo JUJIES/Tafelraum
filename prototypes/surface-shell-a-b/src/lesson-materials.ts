@@ -168,12 +168,12 @@ export async function lessonMaterialToFile(lessonId: string, material: LessonMat
   });
 }
 
-export async function uploadLessonMaterial(lessonId: string, file: File) {
+export async function uploadLessonMaterial(lessonId: string, file: File, signal?: AbortSignal) {
   const query = new URLSearchParams({ name: file.name });
   const response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/file?${query}`, {
     method: "PUT",
     headers: file.type ? { "Content-Type": file.type } : undefined,
-    body: file,
+    body: file, signal,
   });
   if (!response.ok) throw new Error(await materialError(response));
   return await response.json() as { archiveMaterialPath: string; created: boolean; material: LessonMaterial };
@@ -212,8 +212,8 @@ export function parseLessonMaterialDragPayload(value: string): LessonMaterialDra
   }
 }
 
-export async function loadMaterialRemovals(): Promise<MaterialRemoval[]> {
-  const response = await fetch("/api/archive/material-removals", {cache: "no-store"});
+export async function loadMaterialRemovals(signal?: AbortSignal): Promise<MaterialRemoval[]> {
+  const response = await fetch("/api/archive/material-removals", {cache: "no-store", signal});
   if (!response.ok) throw new Error(await materialError(response));
   return (await response.json()).removals;
 }

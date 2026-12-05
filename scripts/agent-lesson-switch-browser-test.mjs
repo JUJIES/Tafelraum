@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {createArchiveMiddleware} from "../prototypes/surface-shell-a-b/archive-server.mjs";
+import {canvasAgentPlugin, teachingAgentPlugin} from "../prototypes/surface-shell-a-b/canvas-agent-server.mjs";
+import {initializeEmptyArchive} from "../prototypes/surface-shell-a-b/desktop-server.mjs";
+import {localExcalidrawFonts} from "../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts";
+import {createTeachingClient, runTeachingCommand} from "./tafelraum-unterricht.mjs";
+
+const app = fileURLToPath(new URL("../prototypes/surface-shell-a-b/", import.meta.url));
+const require = createRequire(path.join(app, "package.json"));
+const {createServer} = await import(require.resolve("vite"));
+const {default: react} = await import(require.resolve("@vitejs/plugin-react"));
+const {chromium, webkit} = require("playwright");
+const engine = process.argv[2] ?? "chromium";
+assert.ok(["chromium", "webkit"].includes(engine));
+
+const fixture = await mkdtemp(path.join(tmpdir(), "tafelraum-agent-switch-"));
+const archive = path.join(fixture, "archive");
+const lessons = [
+  {id: "lesson-start", title: "Probe A", color: "#36ba75"},
+  {id: "lesson-b", title: "Probe B", color: "#6156ce"},
+  {id: "lesson-c", title: "Probe C", color: "#e82296"},
+];
+const [a, b, c] = lessons;
+let browser, server, releaseAck;
+try {
+  await initializeEmptyArchive(archive);
+  const catalogFile = path.join(archive, "archive.json");
+  const document = JSON.parse(await readFile(catalogFile, "utf8"));
+  const [seed] = document.catalog.lessons;
+  document.catalog.lessons = lessons.map(({id, title}) => ({...seed, id, title}));
+  document.catalog.lessonOrderBySeriesId[seed.seriesId] = lessons.map(lesson => lesson.id);
+  await writeFile(catalogFile, JSON.stringify(document));
+
+  server = await createServer({
+    root: app, configFile: false, cacheDir: path.join(fixture, "vite"),
+    define: {__TAFELRAUM_VERSION__: JSON.stringify("agent-switch-test")},
+    server: {host: "127.0.0.1", port: 0, watch: null, hmr: false},
+    plugins: [react(), localExcalidrawFonts(), canvasAgentPlugin(), teachingAgentPlugin(), {
+      name: "synthetic-archive", configureServer(vite) {
+        vite.middlewares.use(createArchiveMiddleware(archive));
+      },
+    }],
+  });
+  await server.listen();
+  const origin = server.resolvedUrls.local[0].replace(/\/$/, "");
+  const board = lesson => origin + "/api/archive/lessons/" + lesson.id + "/board";
+  for (const {id, color} of lessons) {
+    const marker = {
+      id: "marker-" + id, type: "rectangle", x: 420, y: 240, width: 100, height: 90, angle: 0,
+      strokeColor: color, backgroundColor: color, fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid",
+      roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 3, version: 1,
+      versionNonce: 7, isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,
+    };
+    const response = await fetch(board({id}), {method: "PUT",
+      headers: {"Content-Type": "application/json", "If-None-Match": "*"},
+      body: JSON.stringify({schemaVersion: 1, elements: [marker], viewport: {scrollX: 0, scrollY: 0, zoom: {value: 1}}}),
+    });
+    assert.equal(response.status, 200);
+  }
+  async function storedMarkers() {
+    return Promise.all(lessons.map(async lesson => {
+      const response = await fetch(board(lesson));
+      assert.ok(response.ok);
+      return (await response.json()).elements.map(({id, type, x, y, width, height, backgroundColor, isDeleted}) =>
+        ({id, type, x, y, width, height, backgroundColor, isDeleted}));
+    }));
+  }
+  const catalog = async () => (await (await fetch(origin + "/api/archive")).json()).catalog;
+  browser = await ({chromium, webkit})[engine].launch();
+  const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  page.setDefaultTimeout(15000);
+  await page.route(url => !url.href.startsWith(origin + "/"), route => route.abort());
+  const client = createTeachingClient(origin);
+  const button = name => page.getByRole("button", {name, exact: true});
+  async function expectLesson(lesson) {
+    await page.locator('.lesson-link[aria-current="page"]').filter({hasText: lesson.title}).waitFor();
+    await page.waitForFunction(rgb => [...document.querySelectorAll(".excalidraw canvas")].some(canvas => {
+      if (!canvas.width || !canvas.height) return false;
+      const {data} = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      for (let y = 0; y < canvas.height; y += 8) for (let x = 0; x < canvas.width; x += 8) {
+        const i = 4 * (y * canvas.width + x);
+        if (((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) === rgb) return true;
+      }
+      return false;
+    }), parseInt(lesson.color.slice(1), 16));
+  }
+  const listening = page.waitForRequest(request => request.url().includes("/api/teaching-agent/sessions/") && request.url().endsWith("/poll"));
+  await page.goto(origin);
+  const sessionId = new URL((await listening).url()).pathname.split("/").at(-2);
+  await expectLesson(a);
+  const originalCatalog = await catalog(), originalMarkers = await storedMarkers();
+
+  async function openWhileSaving(requestId, clickLesson) {
+    const held = Promise.withResolvers(), release = Promise.withResolvers();
+    releaseAck = release.resolve;
+    // Install the hold only after the open command reaches the teacher and reads its catalog.
+    const profileRead = page.waitForResponse(response => response.url() === origin + "/api/archive" && response.request().method() === "GET");
+    const holdBoard = async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      await profileRead;
+      const response = await route.fetch();
+      held.resolve(response.status());
+      await release.promise;
+      await route.fulfill({response});
+    };
+    await page.route(board(a), holdBoard, {times: 1});
+    const result = runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId, "request-id": requestId})
+      .then(value => ({value}), error => ({error: error.message}));
+    try {
+      const timeout = AbortSignal.timeout(12000);
+      assert.equal(await Promise.race([held.promise, new Promise((_, reject) =>
+        timeout.addEventListener("abort", () => reject(new Error("No archive acknowledgement for A")), {once: true}))]), 200);
+      await button(clickLesson.title).click();
+    } finally {
+      release.resolve();
+    }
+    const cli = await result;
+    const job = await client.request("/api/teaching-agent/sessions/" + sessionId + "/jobs/" + requestId);
+    return {cli, job};
+  }
+
+  // Clicking the already active row does not accept a teacher switch.
+  const ordinary = await openWhileSaving("unchanged-current-row", a);
+  assert.equal(ordinary.job.result.opened, true);
+  assert.equal(ordinary.cli.value.context.lessonId, c.id);
+  await expectLesson(c);
+  await button(a.title).click();
+  await expectLesson(a);
+
+  await page.evaluate(() => {
+    window.activeLessons = [];
+    const record = () => {
+      const title = document.querySelector('.lesson-link[aria-current="page"]')?.textContent.trim();
+      if (title && title !== window.activeLessons.at(-1)) window.activeLessons.push(title);
+    };
+    record();
+    new MutationObserver(record).observe(document.body, {subtree: true, attributes: true, childList: true});
+  });
+  const readsOfC = [];
+  page.on("request", request => { if (request.method() === "GET" && request.url() === board(c)) readsOfC.push(request.url()); });
+  const {cli, job} = await openWhileSaving("teacher-selected-b", b);
+  await expectLesson(b);
+  const active = await page.evaluate(() => window.activeLessons);
+  console.log(engine, {active, readsOfC, opened: job.result.opened, cliError: cli.error});
+  assert.equal(job.status, "completed");
+  assert.equal(job.result.ok, false);
+  assert.match(job.result.error, /Lehreransicht wurde verändert oder wird gerade bedient/);
+  assert.equal(cli.error, job.result.error, "the CLI must report the host rejection directly");
+  assert.deepEqual(active, [a.title, b.title]);
+  assert.deepEqual(readsOfC, []);
+  assert.equal((await client.command({type: "context"}, {sessionId})).context.lessonId, b.id);
+  assert.deepEqual(await catalog(), originalCatalog);
+  assert.deepEqual(await storedMarkers(), originalMarkers);
+  // An active Room still requires a decision on the teacher surface.
+  await button("Präsentieren").click();
+  await button("Room Canvas").click();
+  const roomOpened = page.waitForEvent("popup");
+  await button("Starten").click();
+  const room = await roomOpened;
+  await assert.rejects(runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId}),
+    /laufende Präsentation oder ungespeicherte HTML-Eingaben/);
+  await button(c.title).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Abbrechen"}).click();
+  await expectLesson(b);
+  assert.deepEqual(readsOfC, []);
+  await room.close();
+  await page.reload();
+  await expectLesson(b);
+  console.log(engine, "– Manueller Wechsel, Agentenantwort, Archiv und Reload bestätigt.");
+} finally {
+  releaseAck?.();
+  await browser?.close();
+  await server?.close();
+  await rm(fixture, {recursive: true, force: true});
+}

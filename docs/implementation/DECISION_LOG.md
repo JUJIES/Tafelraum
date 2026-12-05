@@ -234,3 +234,31 @@ Die folgenden Themen sind als getrennte Änderungen integriert:
 - Für lokale Mac-Builds und Quellstarttests sind die Aufbewahrung fertiger Testpakete und die Bereinigung reproduzierbarer Abhängigkeitskopien begrenzt. Die Tests verwenden künstliche Pakete und temporäre Verzeichnisse. [Lokaler Buildcache](09_DESKTOP_APP_UND_UPDATES.md)
 
 Die öffentlichen Arbeitsblatt-Kit- und Windows-CLI-Änderungen stammen bereits aus der Main-Historie. Für den älteren Entwicklungscheckout offene Anpassungen an Remote-Teilnehmerprüfern liegen außerhalb des lokalen Room-Profils. Der kursgebundene native QA-Wrapper setzt separates Unterrichtsmaterial voraus und ist ebenfalls ausgenommen. Der Branch ist ein Quellstand. Die Geräteabnahme mit realem Stift, Handballen und zweitem Kontakt sowie die native Windows-Druckabnahme sind separate Prüfschritte.
+
+## 02.12.2026 · Room-Clips bis zur verfügbaren Fensterkante einpassen
+
+Room Canvas und die Raumvorschau verwenden beim Einpassen eines Clips die Größe der verfügbaren Zeichenfläche und eine schwarze Außenfläche. Ein Größenwechsel passt den Clip erneut ein. Zoom und Handgesten arbeiten innerhalb seiner Grenzen weiter. Der [Browsertest](../../scripts/room-ink-input-browser-test.mjs) prüft in beiden Entwicklungsvarianten die Pixel an allen vier Kanten eines Ausschnitts über einem größeren HTML-Blatt in drei Fensterformaten sowie den gespeicherten Strichendpunkt. Entwicklungsstand ohne Desktopauslieferung.
+
+## 02.12.2026 · Stundenwechsel nach einem Geräteimport
+
+Der erste Wechselwunsch während eines Geräteimports wird nach der Platzierung und dem Speicherabschluss der Quellstunde ausgeführt. Bei Fehler oder Ablauf der Wartefrist bleibt die Quellstunde mit Rückmeldung geöffnet. [Vertrag und Browserprüfung](56_APP_STABILITY_AND_PERFORMANCE.md#geräteimport-beim-manuellen-stundenwechsel-2-dezember-2026).
+
+## 02.12.2026 · Vorrang beim konkurrierenden Stundenwechsel
+
+Ein angenommener Lehrerwechsel überholt einen laufenden Öffnungsauftrag des Organisationsagenten bereits während des Speicherabschlusses. Der Host weist den veralteten Auftrag zurück, bevor er dessen Zielstunde lädt. [Vertrag und Prüfstand](56_APP_STABILITY_AND_PERFORMANCE.md#organisationsagent-und-manueller-stundenwechsel-2-dezember-2026)
+
+## 02.12.2026 · Letzte geöffnete Stunde im Papierkorbmenü schützen
+
+Die Lehreransicht braucht eine sichtbare aktive Stunde. Beim Löschen der geöffneten Stunde muss deshalb ein erfolgreicher Wechsel zu einer weiterhin sichtbaren Ersatzstunde vorausgehen. [Prüfstand und Browserfall](56_APP_STABILITY_AND_PERFORMANCE.md#geöffnete-stunde-im-archiv-kontextmenü-2-dezember-2026)
+
+## 02.12.2026 · Werkzeugwahl während der HTML-Resetbestätigung
+
+Die Lehreransicht behält ihr Werkzeug bis zum Schließen der Rückfrage. Die App prüft die gerenderte Reset-Ebene vor der Werkzeugwahl per Tastatur. Damit funktionieren Werkzeugkürzel auf der Fläche auch bei intern vorhandenen Farbwählern der Engine. [Browserprüfung](../../scripts/html-state-browser-test.mjs)
+
+## 02.12.2026 · Ersatzstunde außerhalb der gelöschten Reihe
+
+Menü und Handler bestimmen das Wechselziel anhand des gesamten Teilbaums, der in den Papierkorb soll. Enthält er die geöffnete Stunde, muss das Wechselziel bis zum Speicherabschluss außerhalb des Teilbaums sichtbar bleiben. [Prüfstand](56_APP_STABILITY_AND_PERFORMANCE.md#geöffnete-stunde-im-archiv-kontextmenü-2-dezember-2026)
+
+## 02.12.2026 · Stundenwahl während des Tafelstarts
+
+Ein Klick auf eine andere sichtbare Stunde darf die laufende Wiederherstellung der Ausgangstafel abwarten. Die Lehreransicht bindet den Wunsch an diese Szene, begrenzt die Wartezeit und prüft das Ziel vor dem Speicherabschluss erneut. [Prüfstand 56](56_APP_STABILITY_AND_PERFORMANCE.md#app-audit-68--paket-3--stundenwahl-während-der-tafelwiederherstellung-2-dezember-2026)

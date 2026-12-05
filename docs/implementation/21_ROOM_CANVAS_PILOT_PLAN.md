@@ -37,7 +37,7 @@ Beide Ausgaben verwenden dieselben Cliprahmen, Nummern und dieselbe Start-/Endak
 | Anderes Material oder andere Clipnummer | Aktuelles Anzeigeziel direkt ersetzen; kein Zwischenwechsel zur Canvasansicht. |
 | × am aktuellen Anzeigeziel | Zur normalen Canvasansicht zurückkehren; die Präsentation läuft weiter. Der Button am bereits gezeigten Material zeigt nur dessen aktiven Zustand. |
 | Aktiven Rahmen bewegen/vergrößern | Öffentliche Kamera bewegt sich wie bisher mit. Escape und Rückgängig korrigieren beide Ansichten. |
-| Abweichendes Bildschirmformat | Clip vollständig und unverzerrt einpassen; freie Ränder zeigen neutralen Hintergrund ohne Nachbarinhalt. |
+| Abweichendes Bildschirmformat | Room und Raumvorschau passen den vollständigen Clip proportional ohne Zusatzabstand ein. Freie Streifen erscheinen schwarz. Bei gleichem Seitenverhältnis füllt der Clip die verfügbare Fläche. |
 | Normale Canvasansicht in Room | Saubere öffentliche Ansicht folgt dem aktuellen Lehrerausschnitt auch bei offener Raumwerkzeugleiste. Handgesten lösen keine eigene Raumkamerabewegung aus. |
 | Rückkehr zur Canvasansicht in Room | „Zur Canvasansicht“ stellt auf der Lehrerfläche den zuletzt gemeinsam gezeigten Ausschnitt auch oberhalb von 300 % wieder her. Das Raumfenster folgt diesem Ausschnitt. Private Vorbereitung wird dadurch nicht unbeabsichtigt zum Rückkehrziel. |
 | Normale Canvasansicht in Remote | Bestehende freie Teilnehmernavigation beibehalten. Alle zu mir bleibt ein einmaliger Rückruf; die entfernte Moduswahl führt nicht still einen Remote-Kameralock ein. |
