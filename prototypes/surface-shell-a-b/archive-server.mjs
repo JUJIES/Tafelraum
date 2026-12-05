@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   copyFile,
   link,
+  lstat,
   mkdir,
   readFile,
   readdir,
@@ -17,6 +18,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import {
+  isSafeSegment, safeSegment, lessonMaterialArchivePath, ownLessonMaterialBasis, resolveLessonMaterialBasis, archiveDirectoryAvailable,
+} from "./archive-material-paths.mjs";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -96,17 +100,6 @@ async function streamMaterialFile(request, response, filePath) {
   response.once("close", () => stream.destroy());
   stream.once("error", () => response.destroy());
   stream.pipe(response);
-}
-
-function isSafeSegment(value) {
-  return typeof value === "string" && value !== "." && value !== ".." && /^[a-zA-Z0-9._-]+$/.test(value);
-}
-
-function safeSegment(value) {
-  if (!isSafeSegment(value)) {
-    throw new Error("Ungültige Archiv-ID.");
-  }
-  return value;
 }
 
 function extensionForMimeType(mimeType) {
@@ -278,27 +271,7 @@ function lessonRoot(archiveRoot, catalog, lessonId) {
   );
 }
 
-function lessonMaterialArchivePath(lesson) {
-  return path.posix.join(
-    "faecher",
-    safeSegment(lesson.subjectId),
-    "reihen",
-    safeSegment(lesson.seriesId),
-    "stunden",
-    safeSegment(lesson.id),
-    "material",
-  );
-}
-
-function ownLessonMaterialBasis(lesson) {
-  return {
-    archiveSeriesId: lesson.seriesId,
-    archivePath: lessonMaterialArchivePath(lesson),
-    scope: "lesson",
-  };
-}
-
-function ensureLessonMaterialBases(catalog, currentCatalog = null) {
+export function ensureLessonMaterialBases(catalog, currentCatalog = null) {
   const currentLessons = new Map((currentCatalog?.lessons ?? []).map((lesson) => [lesson.id, lesson]));
   return {
     ...catalog,
@@ -358,7 +331,7 @@ function lessonMaterialBasis(archiveRoot, catalog, lessonId) {
   const lesson = catalog.lessons.find((candidate) => candidate.id === lessonId);
   if (!lesson) return null;
   const series = catalog.series.find((candidate) => candidate.id === lesson.seriesId);
-  const materialBasis = lesson.materialBasis ?? ownLessonMaterialBasis(lesson);
+  const materialBasis = resolveLessonMaterialBasis(lesson);
   const archivePath = materialBasis.archivePath;
   const scope = materialBasis.scope
     ?? (archivePath === lessonMaterialArchivePath(lesson) ? "lesson" : "series");
@@ -403,8 +376,16 @@ async function readMaterialNames(materialRoot) {
   return document;
 }
 
-async function listLessonMaterials(materialRoot) {
-  if (!(await exists(materialRoot))) return [];
+async function interactivePackageRoot(archiveRoot, basis, materialId) {
+  const directory = path.join(basis.root, interactiveMaterialFolderName, materialId);
+  if (!(await archiveDirectoryAvailable(archiveRoot, directory))) {
+    throw new ArchiveHttpError(404, "not_found", "Material nicht gefunden.");
+  }
+  return directory;
+}
+
+async function listLessonMaterials(archiveRoot, materialRoot) {
+  if (!(await archiveDirectoryAvailable(archiveRoot, materialRoot))) return [];
   const materials = [];
 
   async function visit(currentRoot, relativeRoot = "") {
@@ -1640,7 +1621,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
           if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
           const removals = await reactivateRestoredSources(archiveRoot);
-          const materials = (await listLessonMaterials(basis.root)).filter(material => !removals.some(record =>
+          const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
             record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path)));
           const current = materials.map(material => material.path);
           if (JSON.stringify(current) !== JSON.stringify(body.previousPaths)) {
@@ -1679,7 +1660,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
             label: basis.label,
             scope: basis.scope,
           },
-          materials: (await listLessonMaterials(basis.root)).filter(material => !removals.some(record =>
+          materials: (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
             record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))),
         });
         return;
@@ -1695,7 +1676,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           const archive = await readArchive(archiveRoot);
           const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
           if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const material = (await listLessonMaterials(basis.root)).find(item => item.path === body.path);
+          const material = (await listLessonMaterials(archiveRoot, basis.root)).find(item => item.path === body.path);
           const removals = await readMaterialRemovals(archiveRoot);
           if (!material || removals.some(item => item.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))) {
             throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
@@ -1726,7 +1707,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           const archive = await readArchive(archiveRoot);
           const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
           if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const materials = await listLessonMaterials(basis.root);
+          const materials = await listLessonMaterials(archiveRoot, basis.root);
           const material = materials.find(item => item.path === body.path);
           if (!material) throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
           const archiveMaterialPath = path.posix.join(basis.archivePath, material.path);
@@ -1825,7 +1806,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           if (isDocxName(requestedName)) throw new ArchiveHttpError(422, "word_conversion_failed", error instanceof Error ? error.message : "Word-Datei konnte nicht umgewandelt werden.");
           throw error;
         } finally { response.off("close", cancel); }
-        const materials = await listLessonMaterials(basis.root);
+        const materials = await listLessonMaterials(archiveRoot, basis.root);
         const material = materials.find((candidate) => candidate.path === saved.fileName);
         if (!material) throw new Error("Gespeichertes Material konnte nicht gelesen werden.");
         jsonResponse(response, saved.created ? 201 : 200, {
@@ -1846,7 +1827,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
         const lessonId=decodeURIComponent(sentenceMatch[1]),materialId=decodeURIComponent(sentenceMatch[2]);
         const archive=await readArchive(archiveRoot),basis=lessonMaterialBasis(archiveRoot,archive.catalog,lessonId);
         if(!basis||!/^[a-z0-9][a-z0-9._-]*$/i.test(materialId)){jsonResponse(response,404,{error:'Activity unavailable.'});return;}
-        const interactive=await readInteractiveMaterialPackage(path.join(basis.root,interactiveMaterialFolderName,materialId),path.posix.join(interactiveMaterialFolderName,materialId));
+        const interactive=await readInteractiveMaterialPackage(await interactivePackageRoot(archiveRoot, basis, materialId),path.posix.join(interactiveMaterialFolderName,materialId));
         if(!interactive.sentenceCheck){jsonResponse(response,403,{error:'This activity does not support sentence checks.'});return;}
         const chunks=[];let bytes=0;
         for await(const chunk of request){bytes+=chunk.length;if(bytes>4096){jsonResponse(response,413,{error:'Sentence request is too large.'});return;}chunks.push(chunk);}
@@ -1865,7 +1846,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
         const archive = await readArchive(archiveRoot);
         const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
         if (!basis || !/^[a-z0-9][a-z0-9._-]*$/i.test(materialId)) throw new ArchiveHttpError(404, "not_found", "Material nicht gefunden.");
-        const packageRoot = path.join(basis.root, interactiveMaterialFolderName, materialId);
+        const packageRoot = await interactivePackageRoot(archiveRoot, basis, materialId);
         const interactive = await readInteractiveMaterialPackage(packageRoot, path.posix.join(interactiveMaterialFolderName, materialId));
         const files = await listInteractiveMaterialFiles(packageRoot);
         const base = `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/interactive/${encodeURIComponent(materialId)}`;
@@ -1886,7 +1867,7 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           return;
         }
         try {
-          const packageRoot = path.join(basis.root, interactiveMaterialFolderName, materialId);
+          const packageRoot = await interactivePackageRoot(archiveRoot, basis, materialId);
           const interactive = await readInteractiveMaterialPackage(
             packageRoot,
             path.posix.join(interactiveMaterialFolderName, materialId),
@@ -1966,7 +1947,9 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
         const requestedFilePath = basis ? resolveMaterialFile(basis.root, relativePath) : null;
         const mimeType = requestedFilePath ? materialMimeType(requestedFilePath) : null;
         let filePath = null;
-        if (basis && requestedFilePath && mimeType && await exists(requestedFilePath) && (await stat(requestedFilePath)).isFile()) {
+        if (basis && requestedFilePath && mimeType
+            && await archiveDirectoryAvailable(archiveRoot, path.dirname(requestedFilePath))
+            && await exists(requestedFilePath) && (await lstat(requestedFilePath)).isFile()) {
           const realMaterialRoot = await realpath(basis.root);
           const realFilePath = await realpath(requestedFilePath);
           if (realFilePath.startsWith(`${realMaterialRoot}${path.sep}`)) filePath = realFilePath;

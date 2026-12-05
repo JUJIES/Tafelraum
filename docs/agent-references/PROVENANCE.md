@@ -47,3 +47,5 @@ Schülermaterial oder eine Präsentation eingefügt.
 Am 01.12.2026 kam das Synapsen-Kreuzworträtsel auf Wunsch der Lehrkraft hinzu. Die leere Schülerfassung verwendet das ursprüngliche Manifest und Skript. Für die portable Referenz steht das ursprüngliche CSS direkt im HTML. Das Raster ist im HTML gezeichnet. Die technische Notiz erläutert die Tastaturbedienung.
 
 01.12.2026: Die 16 lokalen Orientierungspakete verwenden den gemeinsamen A4-Satzspiegel. Der vollständige Umfang wurde beim PDF-Vergleich vor und nach der Anpassung geprüft.
+
+05.12.2026 · Physik. Zwei leere Schülerfassungen aus eigener Unterrichtsentwicklung mit zwei eigenen SVG-Skizzen. Für die Referenz wurden Kurskennung und ungenutzte QR-Ressourcen weggelassen, Paket-IDs neutralisiert und die Druckränder von der Seiteninnenfläche nach `@page` verlegt. Die Aufgaben und Zahlenwerte blieben erhalten.

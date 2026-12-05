@@ -1,50 +1,64 @@
 // A closed selection of the existing local pipeline; never copy archive/global skills.
-import {readFile,readdir,writeFile,mkdir,rm,rename,mkdtemp,lstat,realpath} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rm,rmdir,rename,mkdtemp,lstat,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createHash} from 'node:crypto';
+import {agentKitFilesFor, agentKitFormat, contentRevision, digest, runtimePackage, validateAgentKitManifest, verifyAgentKit} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
 import referenceFiles from '../docs/agent-references/files.json' with {type:'json'};
 
-export const agentKitFormat='tafelraum-agent-kit-v1';
-export const agentKitFiles=[
- ...['README.md','LAYOUT.md','PROVENANCE.md','overview.png','files.json',...referenceFiles].map(name=>'docs/agent-references/'+name),
- 'LICENSE',
- 'scripts/tafelraum-unterricht.mjs','scripts/tafelraum-canvas-agent.mjs',
- 'scripts/check-interactive-material.mjs','scripts/install-interactive-material.mjs',
- 'scripts/create-archive-backup.mjs','scripts/verify-archive-backup.mjs','scripts/prune-archive-backups.mjs',
- 'scripts/archive-tar.mjs',
- ...['teaching-agent-protocol.mjs','canvas-agent-protocol.mjs','interactive-material.mjs','sentence-check-contract.mjs','interactive-html-playback.mjs'].map(name=>'prototypes/surface-shell-a-b/'+name),
- ...['tafelraum-unterricht-organisieren','tafelraum-canvas-vorbereiten','tafelraum-unterrichtsmaterial','tafelraum-interactive-html'].map(name=>'.agents/skills/'+name+'/SKILL.md'),
- '.agents/skills/tafelraum-canvas-vorbereiten/references/layout.md',
- '.agents/skills/tafelraum-interactive-html/shared-pages.css',
- 'docs/design/00_UI_UX_STYLEGUIDE.md','docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md',
- 'docs/implementation/02_VERTRAG_INTERAKTIVE_MATERIALPROJEKTION.md',
- 'docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md',
- 'docs/implementation/03_BACKUP_UND_WIEDERHERSTELLUNG_LOKAL.md',
- 'docs/implementation/45_CANVAS_AGENT.md','docs/implementation/47_TEACHING_AGENT.md',
- 'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md',
- 'docs/agent-examples/README.md',
- ...['starter-worksheet','starter-interactive'].flatMap(name=>['manifest.json','index.html'].map(file=>'docs/agent-examples/'+name+'/'+file)),
-];
-const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+export {agentKitFormat};
+export const agentKitFiles = agentKitFilesFor(referenceFiles);
 // A reviewed fingerprint shared across editions, independent of app and platform versions.
 const worksheetPath = name => name.startsWith('docs/agent-references/') ||
  name.startsWith('docs/agent-examples/starter-worksheet/') ||
  name.startsWith('.agents/skills/tafelraum-interactive-html/') ||
  name === '.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md' ||
- name === 'scripts/check-interactive-material.mjs';
+ ['scripts/check-interactive-material.mjs','scripts/install-interactive-material.mjs',
+  'prototypes/surface-shell-a-b/archive-material-paths.mjs',
+  'prototypes/surface-shell-a-b/interactive-material.mjs',
+  'prototypes/surface-shell-a-b/sentence-check-contract.mjs',
+  'prototypes/surface-shell-a-b/interactive-html-playback.mjs'].includes(name);
+const materialPath = name => worksheetPath(name) || name.startsWith('docs/agent-video/') ||
+ name.startsWith('docs/agent-examples/starter-interactive/') || name === 'docs/agent-examples/MEDIEN.md' ||
+ ['scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs'].includes(name);
+
+function fingerprint(files, select) {
+ return digest(JSON.stringify([...files.keys()].filter(select).sort().map(name=>[name,digest(files.get(name))])));
+}
+
+export async function verifyMaterialPeer(files, peer, expected) {
+ const approved=(await readFile(path.join(peer,'docs/agent-kit/material.sha256'),'utf8')).trim();
+ if (approved!==expected) throw Error('Abweichende Freigabe der zweiten Materialquelle.');
+ const sources = new Map();
+ for (const name of files.keys()) if (materialPath(name)) sources.set(name,await readFile(path.join(peer,name)));
+ if (fingerprint(sources,materialPath)!==expected) throw Error('Abweichende Materialquelle trotz identischem Freigabestand.');
+}
+
+// Compare verified output bytes after Markdown rewriting. Neither kit supplies code.
+export async function compareBuiltMaterials(left, right) {
+ const a = await verifyAgentKit(left, undefined, {peer:true});
+ const b = await verifyAgentKit(right, undefined, {peer:true});
+ if (a.root === b.root) throw Error('Zwei getrennte Agentenpakete erforderlich.');
+ const materials = manifest => new Map(manifest.files.filter(file => materialPath(file.path))
+  .map(file => [file.path, file.sha256]));
+ const first = materials(a.manifest), second = materials(b.manifest);
+ for (const name of new Set([...first.keys(), ...second.keys()])) {
+  if (first.get(name) !== second.get(name)) throw Error('Abweichende gebaute Materialdatei: '+name);
+ }
+}
 
 export async function verifyBuiltAgentKit(repository, directory){
  const {files} = await collectAgentKit(repository);
- const entries = await readdir(directory, {recursive:true, withFileTypes:true});
- for(const entry of entries){
-  if(entry.isDirectory()) continue;
-  const name=path.relative(directory,path.join(entry.parentPath,entry.name)).split(path.sep).join('/');
-  if(!entry.isFile() || !files.has(name)) throw Error('Unerwartete Agentenpaket-Datei: '+name);
- }
- for(const [name, expected] of files){
-  const actual = await readFile(path.join(directory, name));
-  if(!expected.equals(actual)) throw Error('Veraltete Agentenpaket-Datei: '+name);
+ return verifyAgentKit(directory, files);
+}
+
+export async function verifyDesktopAgentKit(repository, resources) {
+ const {manifestSha256} = await verifyBuiltAgentKit(repository,path.join(resources,'agent-kit'));
+ const server = path.join(resources,'server');
+ const pin = (await readFile(path.join(server,'agent-kit.sha256'),'utf8')).trim();
+ if (pin !== manifestSha256) throw Error('Desktop-Server und Agentenpaket haben unterschiedliche Freigaben.');
+ for (const name of ['agent-kit-contract.mjs','agent-kit-server.mjs']) {
+  const source=await readFile(path.join(repository,'prototypes/surface-shell-a-b',name));
+  if (!source.equals(await readFile(path.join(server,name)))) throw Error('Abweichende Desktop-Ressource: '+name);
  }
 }
 export async function collectAgentKit(repository){
@@ -55,12 +69,12 @@ export async function collectAgentKit(repository){
   if(!(await lstat(filename)).isFile()||!resolved.startsWith(root+path.sep))throw Error('Agentenpaket: unsichere Quelldatei '+source);
   files.set(target,await readFile(filename));
  }
- const worksheetFiles=[...files.keys()].filter(worksheetPath).sort();
- const worksheetRevision=digest(JSON.stringify(worksheetFiles.map(name=>[name,digest(files.get(name))])));
- const approved=(await readFile(path.join(root,'docs/agent-kit/worksheet.sha256'),'utf8')).trim();
- if(worksheetRevision!==approved)throw Error('Arbeitsblatt-Pipeline weicht vom freigegebenen Stand ab: '+worksheetRevision);
- const metadata=JSON.parse(await readFile(path.join(root,'prototypes/surface-shell-a-b/package.json'),'utf8'));
- files.set('prototypes/surface-shell-a-b/package.json',Buffer.from(JSON.stringify({name:'@tafelraum/agent-kit-runtime',version:metadata.version,type:'module'})+'\n'));
+ const worksheetRevision=fingerprint(files,worksheetPath);
+ const materialRevision=fingerprint(files,materialPath);
+ const approved=(await readFile(path.join(root,'docs/agent-kit/material.sha256'),'utf8')).trim();
+ if(materialRevision!==approved)throw Error('Material-Pipeline weicht vom freigegebenen Stand ab: '+materialRevision);
+ const metadata=JSON.parse(await readFile(path.join(root,runtimePackage),'utf8'));
+ files.set(runtimePackage,Buffer.from(JSON.stringify({name:'@tafelraum/agent-kit-runtime',version:metadata.version,type:'module'})+'\n'));
  // Keep the complete canonical text. Mark optional developer references absent
  // from this bounded user kit instead of pulling in private/history documents.
  for(const [name,bytes] of files)if(name.endsWith('.md')&&name!=='LICENSE'){
@@ -73,33 +87,68 @@ export async function collectAgentKit(repository){
   files.set(name,Buffer.from(parts.join('')));
  }
  const entries=[...files].map(([name,bytes])=>({path:name,bytes:bytes.length,sha256:digest(bytes)}));
- const manifest={format:agentKitFormat,appVersion:metadata.version,worksheetRevision,revision:digest(JSON.stringify(entries)),entry:'README.md',files:entries};
+ const manifest={format:agentKitFormat,appVersion:metadata.version,worksheetRevision,materialRevision,revision:contentRevision(entries),entry:'README.md',files:entries};
+ validateAgentKitManifest(manifest,referenceFiles);
  files.set('agent-kit.json',Buffer.from(JSON.stringify(manifest,null,2)+'\n'));
  return {files,manifest};
 }
 export async function prepareAgentKit(repository,destination){
  const {files,manifest}=await collectAgentKit(repository);
  const target=path.resolve(destination);await mkdir(path.dirname(target),{recursive:true});
- try{const stat=await lstat(target);if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Agentenpaketziel ist kein erzeugter Ordner.');
-  const old=JSON.parse(await readFile(path.join(target,'agent-kit.json'),'utf8'));
-  if(old.format!==agentKitFormat)throw Error('Agentenpaketziel ist kein erzeugter Ordner.');
- }catch(error){if(error.code!=='ENOENT')throw error;
-  // An existing folder without our marker must never be erased.
-  try{await lstat(target);throw Error('Vorhandenen Ordner ohne Agentenpaket-Marker erhalten.');}catch(check){if(check.code!=='ENOENT')throw check;}
- }
  const staging=await mkdtemp(path.join(path.dirname(target),'.agent-kit-'));
  try{
   for(const [relative,bytes] of files){const output=path.join(staging,relative);await mkdir(path.dirname(output),{recursive:true});await writeFile(output,bytes,{flag:'wx'});}
   await verifyBuiltAgentKit(repository,staging);
-  await rm(target,{recursive:true,force:true});await rename(staging,target);
+  const stat=await lstat(target).catch(error=>{if(error.code!=='ENOENT')throw error;});
+  if (stat) {
+   if (!stat.isDirectory()) throw Error('Agentenpaketziel ist kein erzeugter Ordner.');
+   const marker=await lstat(path.join(target,'agent-kit.json')).catch(error=>{
+    if(error.code!=='ENOENT')throw error;
+   });
+   if (!marker?.isFile()) throw Error('Vorhandenen Ordner ohne Agentenpaket-Marker erhalten.');
+   const before=await verifyAgentKit(target, undefined, {replacement:true});
+   // Never recursively remove the destination itself. Keep the previous kit
+   // available for rollback until the staged directory has taken its place.
+   const backup=await mkdtemp(path.join(path.dirname(target),'.agent-kit-old-'));
+   const previous=path.join(backup,'previous');
+   try {
+    await rename(target,previous);
+   } catch(error) {
+    await rmdir(backup);
+    throw error;
+   }
+   try {
+    const moved=await verifyAgentKit(previous, undefined, {replacement:true});
+    if (moved.manifestSha256!==before.manifestSha256) throw Error('Agentenpaket während des Austauschs geändert.');
+    await rename(staging,target);
+   } catch(error) {
+    await rename(previous,target);
+    await rmdir(backup);
+    throw error;
+   }
+   await rm(backup,{recursive:true,force:true});
+  } else await rename(staging,target);
  }finally{await rm(staging,{recursive:true,force:true});}
  return {root:target,...manifest};
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- if(process.argv[2]==='--verify' && process.argv.length===4){
+if(import.meta.main ?? (process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))){
+ if(process.argv[2]==='--compare' && process.argv.length===4){
+  // Compare reviewed working sources before freezing them. Never execute the peer's code.
+  const own=fileURLToPath(new URL('../',import.meta.url));
+  const current=await collectAgentKit(own);
+  const peer=await realpath(process.argv[3]);
+  if (peer===await realpath(own)) throw Error('Zwei getrennte Quellen erforderlich.');
+  await verifyMaterialPeer(current.files, peer, current.manifest.materialRevision);
+  console.log(current.manifest.materialRevision);
+ }else if(process.argv[2]==='--compare-built' && process.argv.length===5){
+  await compareBuiltMaterials(process.argv[3],process.argv[4]);
+  console.log('Gebaute Materialdateien stimmen überein.');
+ }else if(process.argv[2]==='--verify-desktop' && process.argv.length===4){
+  await verifyDesktopAgentKit(fileURLToPath(new URL('../',import.meta.url)),process.argv[3]);
+ }else if(process.argv[2]==='--verify' && process.argv.length===4){
   await verifyBuiltAgentKit(fileURLToPath(new URL('../',import.meta.url)),process.argv[3]);
  }else{
-  if(process.argv.length!==3)throw Error('node scripts/prepare-agent-kit.mjs [--verify] AUSGABEORDNER');
+  if(process.argv.length!==3 || !process.argv[2]?.trim() || process.argv[2].startsWith('-'))throw Error('node scripts/prepare-agent-kit.mjs AUSGABEORDNER | --verify PAKET | --verify-desktop RESSOURCEN | --compare ZWEITQUELLE | --compare-built KIT_A KIT_B');
   const result=await prepareAgentKit(fileURLToPath(new URL('../',import.meta.url)),process.argv[2]);
   console.log(result.root);
  }

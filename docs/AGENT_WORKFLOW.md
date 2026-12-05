@@ -20,9 +20,10 @@ The app saves the result in the same archive you use when working by hand. You d
 | Find or create a lesson | The [lesson organisation skill](../.agents/skills/tafelraum-unterricht-organisieren/SKILL.md) resolves the class, subject, unit and lesson against the current archive. |
 | Create materials | The [teaching material skill](../.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md) helps turn the learning goal into a draft in a separate working folder. |
 | Prepare an interactive activity | The [HTML package skill](../.agents/skills/tafelraum-interactive-html/SKILL.md) documents validation, input state, Room Canvas and optional A4 output. Inspect the rendered page as well as the package checks. |
+| Create an explanation or tutorial | Use the [local HTML guide](agent-video/README.md) with editable scenes, captions and optional recorded speech. Playback uses local Room Canvas. No account or package installation is required for the captioned version. |
 | Arrange the board | The [canvas skill](../.agents/skills/tafelraum-canvas-vorbereiten/SKILL.md) uses the open teacher window to place materials, text and shapes, create clips and confirm that the app saved the lesson. |
 
-Drafting a worksheet, adding it to the archive and placing it on the board are separate actions. You can request all three together. For printable worksheets, review the blank print output as well as the digital version. The kit includes [two integration examples](agent-examples/README.md) and [thirteen worksheet layout references](agent-references/README.md).
+Drafting a worksheet, adding it to the archive and placing it on the board are separate actions. You can request all three together. For printable worksheets, review the blank print output as well as the digital version. The kit includes [two integration examples](agent-examples/README.md) and [worksheet layout references](agent-references/README.md).
 
 ## Check the connection from a checkout
 

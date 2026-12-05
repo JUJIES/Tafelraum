@@ -63,6 +63,8 @@ Der sichtbare Materialtitel kommt unverändert aus `manifest.json` und ist Unter
 - eine Teilabdeckung schneidet ausschließlich ihr normalisiertes Rechteck aus Griffleiste und HTML-Inhalt aus; der übrige Frame bleibt sichtbar und direkt bedienbar, während Zeigereingaben im ausgeschnittenen Bereich wieder der nativen Canvasabdeckung gehören;
 - nur die geometrisch vollständige Abdeckung verbirgt und sperrt den gesamten Frame einschließlich seiner Zugänglichkeitsebene.
 
+Lehrer und Room geben bei Vollabdeckung den Tastaturfokus an die Canvasfläche zurück. Das Iframe bleibt geladen. Aufdecken respektiert eine noch ausstehende Eingabefreigabe. Bei Teilmasken prüft die lokale HTML-Brücke das fokussierte Element bei Fokus-, Masken-, Scroll- und Größenänderungen im Iframe-Koordinatensystem. Nur ein vollständig eingeschlossenes Begrenzungsrechteck verliert den Fokus. Das gilt für lokale HTML-Dokumente mit Brücke, nicht für fremde App-Iframes. Browserprobe mit synthetischem Canvas-Trefferziel: `node scripts/html-cover-input-browser-test.mjs` (Chromium und WebKit).
+
 ## Abnahme
 
 - Das Paket erscheint als einzelne normale Materialzeile, bleibt nach dem Einfügen sichtbar und erhält den aus der Canvasprovenienz abgeleiteten Verwendungsakzent.

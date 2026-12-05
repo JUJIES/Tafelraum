@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { readInteractiveMaterialPackage, validateRoomStateContract } from "../prototypes/surface-shell-a-b/interactive-material.mjs";
+import { readInteractiveMaterialPackage } from "../prototypes/surface-shell-a-b/interactive-material.mjs";
 
 function usage() {
   return `Interaktives Tafelraum-HTML-Paket prüfen
@@ -14,7 +14,7 @@ Pflicht:
 
 Optional:
   --require-print      Für Arbeitsblätter: gemeinsame A4-Seiten für neue Arbeitsblätter verlangen
-  --print-pdf <PDF> --pages <Anzahl>   Finale A4-Druck-PDF mit Poppler auf Umfang und Ränder prüfen
+  --print-pdf <PDF> --pages <Anzahl>   Finale A4-Druck-PDF mit Poppler auf Umfang, Ausrichtung und Ränder prüfen
   --help
 
 Die Prüfung verwendet denselben Paketvertrag wie Tafelraum und verändert
@@ -42,12 +42,10 @@ function parseArguments(argv) {
 export async function checkInteractiveMaterial({ sourceDirectory, requirePrint = false }) {
   if (!sourceDirectory) throw new Error("--source-dir fehlt.");
   const packageRoot = path.resolve(sourceDirectory);
-  const material = await readInteractiveMaterialPackage(packageRoot, path.basename(packageRoot), { requirePrint });
-  await validateRoomStateContract(packageRoot);
-  return material;
+  return readInteractiveMaterialPackage(packageRoot, path.basename(packageRoot), { requirePrint, checkRoom: true });
 }
 
-async function checkPrintedPdf(filename, expectedPages) {
+async function checkPrintedPdf(filename, expectedPages, orientation) {
   if (!Number.isSafeInteger(expectedPages) || expectedPages < 1) {
     throw new Error("--pages benötigt die geplante Seitenzahl.");
   }
@@ -66,6 +64,9 @@ async function checkPrintedPdf(filename, expectedPages) {
       const mm = pixels => pixels * 25.4 / dpi;
       if (Math.abs(mm(Math.min(width, height)) - 210) > 1 || Math.abs(mm(Math.max(width, height)) - 297) > 1) {
         throw new Error(`${page}: Papierformat weicht von A4 ab.`);
+      }
+      if ((width > height ? "landscape" : "portrait") !== orientation) {
+        throw new Error(`${page}: A4-Ausrichtung entspricht nicht der Druckvorlage (${orientation}).`);
       }
       let left = width, right = -1, top = height, bottom = -1;
       for (let y = 0; y < height; y++) {
@@ -98,7 +99,7 @@ async function main() {
   }
   if (options.pages !== undefined && !options.pdf) throw new Error("--pages benötigt --print-pdf.");
   const material = await checkInteractiveMaterial({ ...options, requirePrint: options.requirePrint || Boolean(options.pdf) });
-  const printedMarginsMm = options.pdf ? await checkPrintedPdf(options.pdf, options.pages) : undefined;
+  const printedMarginsMm = options.pdf ? await checkPrintedPdf(options.pdf, options.pages, material.print.orientation) : undefined;
   process.stdout.write(`${JSON.stringify({
     ok: true,
     id: material.id,
@@ -113,6 +114,6 @@ async function main() {
   }, null, 2)}\n`);
 }
 
-if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url)) {
   await main();
 }

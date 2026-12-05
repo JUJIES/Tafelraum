@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {installInteractiveMaterial} from './install-interactive-material.mjs';
 import {createArchiveMiddleware} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 import {initializeEmptyArchive} from '../prototypes/surface-shell-a-b/desktop-server.mjs';
 
@@ -17,6 +18,7 @@ await initializeEmptyArchive(archive);
 const catalogPath=path.join(archive,'archive.json');
 const catalog=JSON.parse(await readFile(catalogPath,'utf8'));
 catalog.catalog.lessons.push({...catalog.catalog.lessons[0],id:'lesson-next',title:'Zweite Stunde'});
+catalog.catalog.lessons.at(-1).materialBasis={scope:'lesson',archivePath:'next-material',archiveSeriesId:'series-start'};
 catalog.catalog.lessonOrderBySeriesId['series-start'].push('lesson-next');
 catalog.catalog.lessons[0].materialBasis={scope:'lesson',archivePath:'material',archiveSeriesId:'series-start'};
 await writeFile(catalogPath,JSON.stringify(catalog));
@@ -26,10 +28,27 @@ await mkdir(pkg,{recursive:true});
 await writeFile(path.join(pkg,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,...asset}));
 await writeFile(path.join(pkg,'index.html'),`<!doctype html><button>0</button><script>
   const button=document.querySelector('button'); let points=0, notify=()=>{};
-  window.tafelraumLive={getState:()=>points,applyState:value=>{points=value;button.textContent=value},
+  window.tafelraumLive={getState:()=>points,applyState:value=>{points=value;button.textContent=JSON.stringify(value)},
     subscribe:fn=>{notify=fn;return ()=>{}}};
   button.onclick=()=>{points++;button.textContent=points;notify()};
 </script>`);
+// Two identically named fields exercise the form bridge's occurrence keys.
+const worksheetSource=path.join(temporary,'two-pages');
+await mkdir(worksheetSource);
+await writeFile(path.join(worksheetSource,'manifest.json'),JSON.stringify({
+  format:'tafelraum-interactive-html',schemaVersion:1,id:'two-pages',title:'Zwei Seiten',entry:'index.html',
+  print:{entry:'index.html',page:'A4',orientation:'portrait',mode:'template',layout:'shared-pages'},
+}));
+await writeFile(path.join(worksheetSource,'index.html'),`<!doctype html><meta charset="utf-8">
+  <style>body{margin:0}section{min-height:297mm;break-after:page}@page{size:A4;margin:10mm 13mm}
+  @media print{section{min-height:0}section:last-child{break-after:auto}}</style>
+  <section data-tafelraum-page><label>Seite 1<textarea name="answer"></textarea></label>
+    <input name="a"><input name="a"><input name="a:2"><input name="a">
+    <input data-tafelraum-state-key="b:2"><input name="b"><input name="b"></section>
+  <section data-tafelraum-page><label>Seite 2<textarea name="answer"></textarea></label></section>`);
+const {material:worksheet}=await installInteractiveMaterial({
+  archiveRoot:archive,lessonId:'lesson-next',sourceDirectory:worksheetSource,requirePrint:true,
+});
 const server=await createServer({configFile:false,root,cacheDir:path.join(temporary,'vite'),
   define:{__TAFELRAUM_VERSION__:JSON.stringify('state-test')},server:{host:'127.0.0.1',port:0,hmr:false},
   plugins:[react(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
@@ -40,8 +59,19 @@ try {
   browser=await require('playwright')[process.argv[2]??'chromium'].launch();
   const page=await browser.newPage({viewport:{width:1800,height:1000}});
   page.setDefaultTimeout(10000);
-  await page.goto(origin+'/src/live/clip.browser.html?lesson=lesson-start');
-  await page.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
+  const openFixture=async lessonId=>{
+    await page.goto(origin+'/src/live/clip.browser.html?lesson='+lessonId);
+    await page.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
+  };
+  await openFixture('lesson-next');
+  const worksheetId=await page.evaluate(async material=>{
+    const {api,port}=window.clipFixture;
+    await port.placeInteractiveHtml({...material,lessonId:'lesson-next',archiveMaterialPath:'next-material/interaktiv/two-pages'},
+      {clientX:900,clientY:490});
+    await port.flushPersistence();
+    return api.getSceneElements().find(e=>e.customData?.interactiveHtmlId===material.id).id;
+  },worksheet);
+  await openFixture('lesson-start');
   const place=x=>page.evaluate(async ({asset,x})=>{
     const {api,port}=window.clipFixture;
     await port.placeInteractiveHtml({...asset,lessonId:'lesson-start',archiveMaterialPath:'material/interaktiv/points'},
@@ -198,13 +228,33 @@ try {
   assert.ok(Math.abs(dx) < 1 && dy > 10, 'Der gespeicherte Strich stammt vom vertikalen Stiftzug.');
   assert.equal(board.interactiveHtmlStates[first].state,1);
   assert.equal(board.interactiveHtmlStates[second],undefined);
+  const answers=sheet(worksheetId).frameLocator('iframe').locator('[data-tafelraum-page] textarea');
+  const inputs=sheet(worksheetId).frameLocator('iframe').locator('input');
+  const values=['A','B','C','D','E','F','G'];
+  for (const [index,value] of values.entries()) await inputs.nth(index).fill(value);
+  await answers.nth(0).fill('Erste Antwort');
+  await answers.nth(1).fill('Zweite Antwort');
+  // Switch with the last field still focused, before a periodic autosave is needed.
   await current.click();
+  await sheet(worksheetId).waitFor({state:'detached'});
+  const saved=await (await page.request.get(origin+'/api/archive/lessons/lesson-next/board')).json();
+  const fields=saved.interactiveHtmlStates[worksheetId].state.fields;
+  assert.equal(fields['textarea:textarea:answer'].value,'Erste Antwort');
+  assert.equal(fields['textarea:textarea:answer:2'].value,'Zweite Antwort');
+  const keys=['a','a:4','a:2','a:3','b:2','b','b:3'];
+  assert.deepEqual(keys.map(key=>fields['input:text:'+key].value),values);
   await counter(first).filter({hasText:/^1$/}).waitFor();
   await counter(second).filter({hasText:/^0$/}).waitFor();
   assert.equal(boardReads, 2, 'Rückkehr zur Stunde liest das gespeicherte Board neu');
   await next.click();
   await sheet(first).waitFor({state:'detached'});
   assert.equal(prompts.length,2,'A clean revisit must not warn');
+  const restored=await (await answers.first().elementHandle()).ownerFrame();
+  await restored.waitForFunction(()=>document.querySelectorAll('textarea')[1]?.value==='Zweite Antwort');
+  assert.equal(await answers.first().inputValue(),'Erste Antwort');
+  assert.equal(await answers.nth(1).inputValue(),'Zweite Antwort');
+  assert.deepEqual(await inputs.evaluateAll(nodes=>nodes.map(node=>node.value)),values);
+  console.log('Zwei Formularseiten mit gleichnamigen Feldern nach direktem Stundenwechsel wiederhergestellt.');
   console.log('Zwei Instanzen, Merken, Abbruch, bestätigter Stundenwechsel, Archiv und Wiederöffnen bestanden.');
   await current.click();
   await counter(first).filter({hasText:/^1$/}).waitFor();
@@ -223,6 +273,28 @@ try {
   await sheet(first).waitFor({state:'detached'});
   assert.equal(await counter(second).innerText(), '0');
   console.log('Tastatur im Reset-Dialog und normales Löschen nach Schließen bestanden.');
+
+  // Deliver a Room edit based on the state before the teacher created the same branch.
+  const teacher={answers:{page:{teacher:'A'}}}, room={answers:{page:{room:'B'}}};
+  const merged={answers:{page:{teacher:'A',room:'B'}}};
+  const apply = message => sheet(second).locator('iframe').evaluate((frame,edit)=>{
+    frame.contentWindow.postMessage({type:'tafelraum:interactive-apply',...edit},'*');
+  },message);
+  await apply({state:teacher});
+  await counter(second).filter({hasText:JSON.stringify(teacher)}).waitFor();
+  await apply({state:room,editBase:{},applyId:'room-edit',maxBytes:65536});
+  await counter(second).filter({hasText:JSON.stringify(merged)}).waitFor();
+  const deadline=Date.now()+10000;
+  let persisted;
+  do {
+    persisted=(await (await page.request.get(boardUrl)).json()).interactiveHtmlStates?.[second]?.state;
+    if (persisted?.answers?.page?.room==='B') break;
+    await new Promise(resolve=>setTimeout(resolve,100));
+  } while (Date.now()<deadline);
+  assert.deepEqual(persisted,merged);
+  await page.reload();
+  await counter(second).filter({hasText:JSON.stringify(merged)}).waitFor();
+  console.log('Gleichzeitig angelegte verschachtelte Antworten nach Archivspeicherung und Reload erhalten.');
 } finally {
   await browser?.close();
   await server.close();

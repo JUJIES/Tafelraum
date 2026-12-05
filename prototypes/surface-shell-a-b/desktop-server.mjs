@@ -9,7 +9,7 @@ import { access, mkdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createArchiveMiddleware } from "./archive-server.mjs";
+import { createArchiveMiddleware, ensureLessonMaterialBases } from "./archive-server.mjs";
 import { createMobileCaptureReceiver } from "./mobile-capture-receiver.mjs";
 import { createDocumentImageProcessor } from "./document-image-server.mjs";
 
@@ -60,7 +60,7 @@ export async function initializeEmptyArchive(archiveRoot, now = new Date()) {
     createdAt: timestamp,
     updatedAt: timestamp,
     classes: [{ id: "class-start", label: "Meine Klasse" }],
-    catalog: {
+    catalog: ensureLessonMaterialBases({
       version: 1,
       subjects: [{ id: "subject-start", classId: "class-start", label: "Mein Fach" }],
       series: [{ id: "series-start", classId: "class-start", subjectId: "subject-start", label: "Meine Reihe", archiveRole: "navigation" }],
@@ -78,7 +78,7 @@ export async function initializeEmptyArchive(archiveRoot, now = new Date()) {
       subjectOrderByClassId: { "class-start": ["subject-start"] },
       seriesOrderBySubjectId: { "subject-start": ["series-start"] },
       lessonOrderBySeriesId: { "series-start": ["lesson-start"] },
-    },
+    }),
     pendingClassAssignment: [],
     migrationState: { source: "fresh-desktop-installation", completedAt: timestamp },
   };

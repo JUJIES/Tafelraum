@@ -2,6 +2,26 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-05 · Material pipeline review
+
+Compare the built material files as well as the approved sources. Share inventory, archive path checks and covered-frame input handling. Keep playback authority separate from the player timeline. [Checks and limitations](63_BUNDLED_AGENT_KIT.md#modulreview-05122026).
+
+## 2026-12-05 · Shared media tools and import checks
+
+The agent kit now pins digital starters, selected illustration support and optional speech generation. The authoring CLI defaults to local preview. Installation validates the staged package and rejects linked archive subdirectories. Browser acceptance remains necessary.
+
+## 2026-12-05 · Animation techniques
+
+The shared video kit includes five optional [SVG examples with review notes](../agent-video/animationstechniken/README.md). Each runs through the existing player and generator without additional runtime dependencies.
+
+## 2026-12-05 · Embedded material acceptance
+
+Examples are optional. Verify the actual capabilities inside Canvas and Room, including saved state. Fresh lessons and the installer share the archive path resolver. Explicit legacy series assignments remain protected.
+
+## 2026-12-05 · Material production stays inside the local agent kit
+
+Worksheets and narrated HTML explanations share the package validator and existing Room bridge. One reviewed material fingerprint spans both workflows. Desktop discovery checks the staged manifest against a separate server digest. [Contract 63](63_BUNDLED_AGENT_KIT.md) describes scope and checks. No provider, credentials, installation or release implied.
+
 ## Public documentation language
 
 English is the working language for public guides. The [documentation index](../README.md) directs teachers and contributors to the English entry points. Detailed German implementation records keep stable paths, and teaching examples retain their classroom language.

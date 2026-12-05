@@ -208,6 +208,34 @@ function prepareTopLevelDocument(sourceHtml: string, sourceUrl: string, orientat
   return parsed;
 }
 
+// Root selectors govern page breaks too. Keep host attributes authoritative and
+// undo only our additions, including when the host changes during a print sheet.
+function mountPrintRoot(source: Element, host: Element, undo: Array<() => void>) {
+  const classes = [...source.classList].filter(name =>
+    /^[a-z_][a-z0-9_-]{0,63}$/i.test(name) && !/^tafelraum-/i.test(name) && !host.classList.contains(name));
+  if (classes.length) {
+    const previous = host.getAttribute("class");
+    host.classList.add(...classes);
+    const mounted = host.getAttribute("class");
+    undo.push(() => {
+      if (host.getAttribute("class") !== mounted) host.classList.remove(...classes);
+      else if (previous === null) host.removeAttribute("class");
+      else host.setAttribute("class", previous);
+    });
+  }
+  for (const {name, value} of source.attributes) {
+    if (host.hasAttribute(name)) continue;
+    const allowed = (name === "dir" && /^(ltr|rtl|auto)$/i.test(value))
+      || (name === "lang" && /^[a-z]{2,8}(-[a-z0-9]{1,8})*$/i.test(value))
+      || (/^data-print-[a-z][a-z0-9-]{0,47}$/.test(name) && /^[a-z0-9_-]{0,64}$/i.test(value));
+    if (!allowed) continue;
+    host.setAttribute(name, value);
+    undo.push(() => {
+      if (host.getAttribute(name) === value) host.removeAttribute(name);
+    });
+  }
+}
+
 async function openTopLevelInteractiveHtmlPrintDialog(
   sourceUrl: string,
   title: string,
@@ -218,6 +246,9 @@ async function openTopLevelInteractiveHtmlPrintDialog(
   const parsed = prepareTopLevelDocument(await response.text(), sourceUrl, orientation);
 
   const originalTitle = document.title;
+  const undoRoot: Array<() => void> = [];
+  const printMedia = window.matchMedia("print");
+  const onMediaChange = (event: MediaQueryListEvent) => { if (!event.matches) cleanup(); };
   const temporaryHeadNodes: Node[] = [];
   const temporaryBodyNodes: Node[] = [];
   let cleanupTimer: number | null = null;
@@ -227,10 +258,13 @@ async function openTopLevelInteractiveHtmlPrintDialog(
     if (cleanedUp) return;
     cleanedUp = true;
     window.removeEventListener("afterprint", cleanup);
+    window.removeEventListener("pagehide", cleanup);
+    printMedia.removeEventListener("change", onMediaChange);
+    undoRoot.forEach(undo => undo());
     if (cleanupTimer !== null) window.clearTimeout(cleanupTimer);
     temporaryHeadNodes.forEach((node) => node.parentNode?.removeChild(node));
     temporaryBodyNodes.forEach((node) => node.parentNode?.removeChild(node));
-    document.title = originalTitle;
+    if (document.title === title) document.title = originalTitle;
   };
 
   try {
@@ -304,6 +338,10 @@ async function openTopLevelInteractiveHtmlPrintDialog(
     ]);
 
     window.addEventListener("afterprint", cleanup, { once: true });
+    window.addEventListener("pagehide", cleanup, { once: true });
+    printMedia.addEventListener("change", onMediaChange);
+    mountPrintRoot(parsed.documentElement, document.documentElement, undoRoot);
+    mountPrintRoot(parsed.body, document.body, undoRoot);
     // WKWebView opens a non-blocking native sheet. Keep its source mounted
     // until afterprint even if choosing a printer takes longer than two minutes.
     if (!("__TAURI_INTERNALS__" in window)) {

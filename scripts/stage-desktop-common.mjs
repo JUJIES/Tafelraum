@@ -1,5 +1,6 @@
 // Both desktop packagers stage the same web build, local server and agent kit.
-import {copyFile, cp, mkdir, readFile} from 'node:fs/promises';
+import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {digest} from '../prototypes/surface-shell-a-b/agent-kit-contract.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {writeDesktopRelease} from './desktop-release-config.mjs';
@@ -15,12 +16,14 @@ await mkdir(server);
 await mkdir(path.join(resources, 'runtime'));
 await writeDesktopRelease(repository, path.join(server, 'desktop-release.json'));
 await prepareAgentKit(repository, path.join(resources, 'agent-kit'));
+const manifestSha256 = digest(await readFile(path.join(resources, 'agent-kit/agent-kit.json')));
+await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {flag:'wx'});
 await cp(path.join(app, 'dist'), path.join(resources, 'web'), {recursive:true});
 
 const files = [
-  'distribution.json', 'desktop-server.mjs', 'agent-kit-server.mjs',
+  'distribution.json', 'desktop-server.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
-  'live-canvas-provisioning.mjs', 'archive-server.mjs', 'student-notes-server.mjs',
+  'live-canvas-provisioning.mjs', 'archive-server.mjs', 'archive-material-paths.mjs', 'student-notes-server.mjs',
   'student-notes-store.mjs', 'office-import.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',
   'interactive-html-state-bridge.mjs', 'interactive-html-playback.mjs',
   'interactive-material.mjs', 'interactive-html-sentence-check.mjs',

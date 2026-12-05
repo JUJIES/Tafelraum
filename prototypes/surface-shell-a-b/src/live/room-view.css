@@ -19,7 +19,10 @@ html,body,#root{margin:0;width:100%;height:100%;overflow:hidden}
 .room-object-selection__size{right:-24px;bottom:-24px;cursor:nwse-resize}
 .room-view .live-view-frame{display:none}
 .room-view .live-view-canvas.is-clip.is-ready{animation:none}
-.room-view .live-interactive-material{animation:room-material-arrive 180ms ease-out both;pointer-events:auto}
+/* The native canvas owns the masked area. Only the clipped HTML surface receives hits. */
+.room-view .live-interactive-material{animation:room-material-arrive 180ms ease-out both;pointer-events:none}
+.room-view .live-interactive-material:not(.is-fully-covered) .live-interactive-material__visibility{pointer-events:auto}
+.room-view .live-interactive-material.is-fully-covered{visibility:hidden}
 .room-view .live-interactive-material iframe{pointer-events:auto}
 .room-view .live-interactive-material__annotations{overflow:hidden}
 @keyframes room-material-arrive{from{opacity:0}to{opacity:1}}

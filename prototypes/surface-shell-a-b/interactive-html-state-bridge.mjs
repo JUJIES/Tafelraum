@@ -10,6 +10,9 @@ export function mergeMaterialEdit(base, next, current) {
     else if (Object.hasOwn(base, key)) {
       if (JSON.stringify(base[key]) !== JSON.stringify(next[key]))
         merged.set(key, mergeMaterialEdit(base[key], next[key], Object.hasOwn(current,key) ? current[key] : undefined));
+    } else if (Object.hasOwn(current, key) && record(current[key]) && record(next[key])) {
+      // Both peers created this branch from an absent key.
+      merged.set(key, mergeMaterialEdit({}, next[key], current[key]));
     } else merged.set(key, next[key]);
   }
   return Object.fromEntries(merged);
@@ -35,10 +38,23 @@ export function installInteractiveHtmlStateBridge(mergeEdit) {
   let focusReportFrame = null;
   let lastFocusReport = null;
   let reportedFieldKey = null;
+  let inputCover = null;
+  let blockedByHost = false;
+  const releaseCoveredFocus = () => {
+    if (!inputCover) return;
+    const field = document.activeElement;
+    if (!(field instanceof HTMLElement) || field === document.body || field === document.documentElement) return;
+    const box = field.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0 && box.left >= inputCover.left && box.right <= inputCover.right
+        && box.top >= inputCover.top && box.bottom <= inputCover.bottom) {
+      field.blur();
+      reportFocus(null);
+    }
+  };
 
   const stateFields = () => {
     const occurrences = new Map();
-    return [...document.querySelectorAll(fieldSelector)].map((element, index) => {
+    const fields = [...document.querySelectorAll(fieldSelector)].map((element, index) => {
       const tag = element.tagName.toLowerCase();
       const type = tag === "input" ? (element.getAttribute("type") || "text").toLowerCase() : tag;
       const preferred = element.getAttribute("data-tafelraum-state-key")
@@ -49,8 +65,19 @@ export function installInteractiveHtmlStateBridge(mergeEdit) {
       const base = `${tag}:${type}:${preferred}`;
       const occurrence = (occurrences.get(base) || 0) + 1;
       occurrences.set(base, occurrence);
-      return { element, key: occurrence === 1 ? base : `${base}:${occurrence}` };
+      return { element, base, key: occurrence === 1 ? base : `${base}:${occurrence}` };
     });
+    // Reserve every legacy key first. A literal "answer:2" keeps its identity
+    // in either DOM order. Only the colliding generated key needs a new slot.
+    const reserved = new Set(fields.map(field => field.key));
+    for (const field of fields) {
+      if (field.key === field.base || !occurrences.has(field.key)) continue;
+      let suffix = occurrences.get(field.base);
+      do { field.key = `${field.base}:${++suffix}`; } while (reserved.has(field.key));
+      occurrences.set(field.base, suffix);
+      reserved.add(field.key);
+    }
+    return fields;
   };
 
   const createFormApi = () => {
@@ -217,7 +244,7 @@ export function installInteractiveHtmlStateBridge(mergeEdit) {
     if (focusReportFrame !== null) return;
     focusReportFrame = requestAnimationFrame(() => { focusReportFrame = null; reportFocus(); });
   };
-  document.addEventListener("focusin", () => { reportFocus(); scheduleFocusReport(); renderPeerText(); }, true);
+  document.addEventListener("focusin", () => { releaseCoveredFocus(); reportFocus(); scheduleFocusReport(); renderPeerText(); }, true);
   document.addEventListener("selectionchange", scheduleFocusReport);
   document.addEventListener("select", scheduleFocusReport, true);
   document.addEventListener("input", () => { scheduleFocusReport(); renderPeerText(); }, true);
@@ -313,7 +340,7 @@ export function installInteractiveHtmlStateBridge(mergeEdit) {
     peerBadge.style.top = `${rect.top >= 28 ? rect.top - 27 : Math.min(innerHeight - 25, rect.bottom + 4)}px`;
     renderPeerText();
   };
-  const refreshFocusGeometry = () => { scheduleFocusReport(); if (peerKey) showPeerFocus(peerKey); };
+  const refreshFocusGeometry = () => { releaseCoveredFocus(); scheduleFocusReport(); if (peerKey) showPeerFocus(peerKey); };
   window.addEventListener("resize", refreshFocusGeometry);
   document.addEventListener("scroll", (event) => { if (event.target !== textMirror) refreshFocusGeometry(); }, true);
   document.fonts?.addEventListener("loadingdone", refreshFocusGeometry);
@@ -365,8 +392,22 @@ export function installInteractiveHtmlStateBridge(mergeEdit) {
     if (event.source !== window.parent) return;
     const message = event.data;
     if(message?.type === "tafelraum:interactive-input-enabled" && typeof message.enabled === "boolean") {
-      document.body.inert = !message.enabled;
-      if(!message.enabled && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const cover = message.cover;
+      inputCover = message.enabled && cover && [cover.left,cover.top,cover.right,cover.bottom].every(Number.isFinite)
+        ? cover : null;
+      if (!message.enabled) {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        if (reportedFieldKey !== null) reportFocus(null);
+      }
+      // An author-owned inert body must stay inert after a reveal.
+      if (!message.enabled && !document.body.inert) {
+        document.body.inert = true;
+        blockedByHost = true;
+      } else if (message.enabled && blockedByHost) {
+        document.body.inert = false;
+        blockedByHost = false;
+      }
+      releaseCoveredFocus();
       return;
     }
     if (message?.type === "tafelraum:interactive-teacher-focus") { showPeerFocus(message.key, message.presence, message.active, "teacher"); return; }

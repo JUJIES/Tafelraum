@@ -1,11 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, readdir, rename, rm } from "node:fs/promises";
+import { cp, lstat, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { archiveDirectoryAvailable, resolveLessonMaterialBasis } from "../prototypes/surface-shell-a-b/archive-material-paths.mjs";
 import { fileURLToPath,pathToFileURL } from "node:url";
 import {
   interactiveMaterialFolderName,
   readInteractiveMaterialPackage,
-  validateRoomStateContract,
 } from "../prototypes/surface-shell-a-b/interactive-material.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,6 +57,31 @@ function safeArchivePath(archiveRoot, relativePath) {
   return resolvedPath;
 }
 
+async function existingEntry(file) {
+  try {
+    return await lstat(file);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  }
+}
+
+async function lessonTarget(archiveRoot, lessonId) {
+  const {catalog} = JSON.parse(await readFile(path.join(archiveRoot, "archive.json"), "utf8"));
+  const lesson = catalog?.lessons?.find(candidate => candidate.id === lessonId);
+  if (!lesson) throw new Error(`Unterricht ${lessonId} wurde nicht gefunden.`);
+  const hierarchy = {class: lesson.classId, subject: lesson.subjectId, series: lesson.seriesId, lesson: lesson.id};
+  if (catalog.hiddenLessonIds?.includes(lessonId) || catalog.trash?.some(item => hierarchy[item.kind] === item.id)) {
+    throw new Error("Die Zielstunde ist nicht mehr verfügbar.");
+  }
+  const basis = resolveLessonMaterialBasis(lesson);
+  if (basis.scope !== "lesson" || typeof basis.archivePath !== "string") {
+    throw new Error("Interaktive Materialien benötigen eine stundenspezifische Materialbasis.");
+  }
+  const directory = path.join(safeArchivePath(archiveRoot, basis.archivePath), interactiveMaterialFolderName);
+  return {directory, ...hierarchy, archiveSeriesId: basis.archiveSeriesId ?? lesson.seriesId};
+}
+
 async function fileDigest(filePath) {
   return createHash("sha256").update(await readFile(filePath)).digest("hex");
 }
@@ -82,21 +108,28 @@ export async function installInteractiveMaterial({ archiveRoot, lessonId, source
   if (!sourceDirectory) throw new Error("--source-dir fehlt.");
 
   const resolvedArchiveRoot = path.resolve(archiveRoot);
-  const archiveDocument = JSON.parse(await readFile(path.join(resolvedArchiveRoot, "archive.json"), "utf8"));
-  const lesson = archiveDocument.catalog?.lessons?.find((candidate) => candidate.id === lessonId);
-  if (!lesson) throw new Error(`Unterricht ${lessonId} wurde nicht gefunden.`);
-  if (lesson.materialBasis?.scope !== "lesson" || typeof lesson.materialBasis.archivePath !== "string") {
-    throw new Error("Interaktive Materialien benötigen eine stundenspezifische Materialbasis.");
+  const initial = await lessonTarget(resolvedArchiveRoot, lessonId);
+  const interactiveRoot = initial.directory;
+  async function confirmTarget(directory) {
+    if (!(await archiveDirectoryAvailable(resolvedArchiveRoot, directory))
+        || !isDeepStrictEqual(initial, await lessonTarget(resolvedArchiveRoot, lessonId))) {
+      throw new Error("Die Materialzuordnung der Zielstunde hat sich geändert.");
+    }
   }
 
-  const sourcePackage = await readInteractiveMaterialPackage(sourceDirectory, path.basename(sourceDirectory), { requirePrint });
-  await validateRoomStateContract(sourceDirectory);
-  const materialRoot = safeArchivePath(resolvedArchiveRoot, lesson.materialBasis.archivePath);
-  const interactiveRoot = path.join(materialRoot, interactiveMaterialFolderName);
+  // cp preserves a source symlink, which would otherwise become the live package.
+  if (!(await lstat(sourceDirectory)).isDirectory()) throw new Error("Paketquelle ist kein regulärer Paketordner.");
+  const sourcePackage = await readInteractiveMaterialPackage(sourceDirectory, path.basename(sourceDirectory), { requirePrint, checkRoom: true });
   const targetDirectory = path.join(interactiveRoot, sourcePackage.id);
-  await mkdir(interactiveRoot, { recursive: true });
+  if (!(await archiveDirectoryAvailable(resolvedArchiveRoot, interactiveRoot, {create:true}))) {
+    throw new Error("Materialpfad enthält einen Link oder ist kein Verzeichnis.");
+  }
 
-  try {
+  // Only a missing target permits creation. A missing file inside an existing
+  // package is a validation failure, never permission to replace the directory.
+  const target = await existingEntry(targetDirectory);
+  if (target) {
+    if (!target.isDirectory()) throw new Error("Materialziel ist kein regulärer Paketordner.");
     const targetPackage = await readInteractiveMaterialPackage(targetDirectory, sourcePackage.id);
     const [sourceDigest, targetDigest] = await Promise.all([
       directoryDigest(sourceDirectory),
@@ -105,24 +138,27 @@ export async function installInteractiveMaterial({ archiveRoot, lessonId, source
     if (sourceDigest !== targetDigest) {
       throw new Error(`Material ${sourcePackage.id} existiert bereits mit anderem Inhalt; es wurde nichts überschrieben.`);
     }
+    await confirmTarget(targetDirectory);
     return { created: false, lessonId, material: targetPackage, targetDirectory };
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
   }
 
-  const temporaryRoot = path.join(interactiveRoot, `.install-${process.pid}-${Date.now()}`);
+  const temporaryRoot = await mkdtemp(path.join(interactiveRoot, ".install-"));
   const temporaryDirectory = path.join(temporaryRoot, sourcePackage.id);
   try {
     await cp(sourceDirectory, temporaryDirectory, { recursive: true, errorOnExist: true });
-    await readInteractiveMaterialPackage(temporaryDirectory, sourcePackage.id);
+    if (!(await lstat(temporaryDirectory)).isDirectory()) throw new Error("Paketkopie ist kein regulärer Paketordner.");
+    await readInteractiveMaterialPackage(temporaryDirectory, sourcePackage.id, { requirePrint, checkRoom: true });
+    await confirmTarget(temporaryDirectory);
     await rename(temporaryDirectory, targetDirectory);
-    await rm(temporaryRoot, { recursive: true, force: true });
   } catch (error) {
-    await rm(temporaryRoot, { recursive: true, force: true });
     if (error?.code === "EEXIST" || error?.code === "ENOTEMPTY") {
       throw new Error(`Material ${sourcePackage.id} wurde gleichzeitig angelegt; es wurde nichts überschrieben.`);
     }
     throw error;
+  } finally {
+    if (await archiveDirectoryAvailable(resolvedArchiveRoot, temporaryRoot)) {
+      await rm(temporaryRoot, { recursive: true, force: true });
+    }
   }
 
   return {
@@ -143,6 +179,6 @@ async function main() {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
-if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url)) {
   await main();
 }

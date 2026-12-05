@@ -1,3 +1,4 @@
+import { useInteractiveHtmlInputGate } from "../canvas/useInteractiveHtmlInputGate";
 import { MaterialAnnotationText } from "../canvas/MaterialAnnotationText";
 import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
@@ -42,11 +43,9 @@ function MaterialFrame({material,baseUrl,api,participant,onEdit,onAction,inputRe
     };
     window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);
   },[room]);
-  const surfaceRef=useRef<HTMLDivElement>(null);
-  useLayoutEffect(()=>{
-    if(surfaceRef.current)surfaceRef.current.inert=room&&!inputReady;
-    if(room)iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-input-enabled',enabled:inputReady},'*');
-  },[room,inputReady]);
+  const state = api.getAppState(), zoom = state.zoom.value;
+  const cover = getInteractiveHtmlCoverProjection(material.width*zoom,material.height*zoom,material.cover ?? null);
+  const roomEnabled = inputReady && !cover.fullyCovered;
   const remote=useRef(new RemoteMaterialInput());
   const [inputError,setInputError]=useState<"size"|"unavailable"|null>(null);
   const oversized=useRef(false);
@@ -109,14 +108,14 @@ function MaterialFrame({material,baseUrl,api,participant,onEdit,onAction,inputRe
       }
       const baseline=room?acknowledgedState.current:material.state;
       if(text===JSON.stringify(baseline)){lastRoomSubmission.current=null;return;}
-      if(unlocked && (!room||inputReady)&& (!room||text!==lastRoomSubmission.current)){
+      if(unlocked && (!room||roomEnabled)&& (!room||text!==lastRoomSubmission.current)){
         if(room){lastRoomSubmission.current=text;roomSubmissions.current.push(text);
           if(roomSubmissions.current.length>16)roomSubmissions.current.shift();}
         onAction?.(material,JSON.parse(text) as JsonValue,baseline);
       }
     };
     window.addEventListener('message',receive); return () => window.removeEventListener('message',receive);
-  },[material,unlocked,onAction,onEdit,inputReady]);
+  },[material,unlocked,onAction,onEdit,roomEnabled]);
   const sync = () => {if(material.state!==null){
     if(unlocked && oversized.current) return;
     if(onEdit && synchronized.current){
@@ -146,7 +145,6 @@ function MaterialFrame({material,baseUrl,api,participant,onEdit,onAction,inputRe
   // a new object identity. Reapplying it can pause/restart an HTML player.
   const stateContent=JSON.stringify(material.state);
   useEffect(() => {if(!room&&!onEdit)synchronized.current=false;sync();},[material.stateRevision,stateContent,receiptVersion,unlocked,supportsEdits]);
-  const state = api.getAppState(), zoom = state.zoom.value;
   const style = {left:(material.x+state.scrollX)*zoom,top:(material.y+state.scrollY)*zoom,width:material.width*zoom,height:material.height*zoom,
     "--room-html-titlebar-height": `${getInteractiveHtmlTitlebarProjection(material.height*zoom,zoom,material.roomContentOnly?0:interactiveHtmlTitlebarHeight).viewportHeight}px`,
     "--room-html-radius": `${interactiveHtmlCornerRadius*zoom}px`,
@@ -160,21 +158,23 @@ function MaterialFrame({material,baseUrl,api,participant,onEdit,onAction,inputRe
   const source = room && material.roomSourceUrl ? material.roomSourceUrl
     : `${baseUrl}/${material.bundleId}/${material.entry.split('/').map(encodeURIComponent).join('/')}`;
   const src=room&&playbackOutput&&material.roomPlayback?`${source}?tafelraum-playback=output`:room&&!material.roomPlayback?`${source}?tafelraum-playback=passive`:source;
-  const cover = getInteractiveHtmlCoverProjection(material.width*zoom,material.height*zoom,material.cover ?? null);
+  const syncInput = useInteractiveHtmlInputGate(iframe, !room || roomEnabled, room,
+    room ? material.cover ?? null : null, material.width*zoom, material.height*zoom, titlebar?.viewportHeight ?? 0, surface.scale);
   useEffect(()=>{
     if(!room||!playbackOutput||cover.fullyCovered||!iframe.current)return;
     return bindSentenceCheckFrame(iframe.current,src);
   },[room,playbackOutput,src,cover.fullyCovered]);
-  return <div className={`live-interactive-material${room?' is-borderless-room':''}${unlocked?' is-unlocked':' is-locked'}${cover.fullyCovered?' is-fully-covered':''}`} style={style} data-room-material-id={room?material.roomLocalId:undefined}>
+  return <div inert={room && cover.fullyCovered} aria-hidden={room && cover.fullyCovered || undefined}
+    className={`live-interactive-material${room?' is-borderless-room':''}${unlocked?' is-unlocked':' is-locked'}${cover.fullyCovered?' is-fully-covered':''}`} style={style} data-room-material-id={room?material.roomLocalId:undefined}>
     <div className="live-interactive-material__visibility" style={{clipPath:cover.clipPath}}>
-      <div ref={surfaceRef} className="live-interactive-material__surface" style={surfaceStyle} aria-busy={room&&!inputReady||undefined}>
+      <div inert={room && !roomEnabled} className="live-interactive-material__surface" style={surfaceStyle} aria-busy={room&&!inputReady||undefined}>
         {room&&material.roomAppChannel?<Suspense fallback={null}><AppMirrorSurface channel={material.roomAppChannel} onReady={()=>onReady?.(material.instanceId)}/></Suspense>:<iframe ref={iframe} src={src} title={material.title} sandbox="allow-scripts"
           allow={room&&playbackOutput&&material.roomPlayback?'fullscreen *':undefined}
           allowFullScreen={Boolean(room&&playbackOutput&&material.roomPlayback)} referrerPolicy="no-referrer" onLoad={()=>{
           synchronized.current=false;
           remote.current.discardQueued();remote.current=new RemoteMaterialInput();remoteApply.current=null;oversized.current=false;setInputError(null);
           if(room){
-            iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-input-enabled',enabled:inputReady},'*');
+            syncInput();
             iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-room-input'},'*');
           }
           sync();requestAnimationFrame(()=>onReady?.(material.instanceId));

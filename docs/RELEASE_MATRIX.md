@@ -4,6 +4,10 @@ This public Mac/Windows checklist complements the [release workflow](RELEASE_WOR
 Until installer and real-update acceptance pass, Windows remains a candidate.
 Never move the stable feed to a partial or unaccepted release.
 
+## Shared authoring resources
+
+For coordinated changes, check each selected source with `node scripts/prepare-agent-kit.mjs --verify KIT_DIRECTORY` against its own staged kit. Before freezing both editions, run `node scripts/prepare-agent-kit.mjs --compare OTHER_SOURCE_ROOT` from each. Record the common material revision. A public checkout builds independently without private sources. Confirm that each packaged server accepts its own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
+
 ## One source release, two platform builds
 
 Each app-changing public release has one version and one exact clean Git commit
