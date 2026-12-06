@@ -275,7 +275,12 @@ try {
   await button("Neuer Unterricht in Meine Reihe").click();
   await title.fill("Dritte Stunde");
   await Promise.all([confirmedCatalog(c => c.lessons.some(l => l.title === "Dritte Stunde")), title.press("Enter")]);
-  assert.deepEqual((await catalog()).trash.map(item => item.id), [aId]);
+  const afterCreate = await catalog();
+  assert.deepEqual(afterCreate.trash.map(item => item.id), [aId]);
+  // Catalog persistence and the outgoing board flush finish independently.
+  await current("Dritte Stunde");
+  const thirdId = afterCreate.lessons.find(l => l.title === "Dritte Stunde").id;
+  await page.waitForFunction(id => localStorage.getItem("surface-lab-active-lesson") === id, thirdId);
   await page.reload();
   await current("Dritte Stunde");
   await row(a).waitFor({state: "detached"});

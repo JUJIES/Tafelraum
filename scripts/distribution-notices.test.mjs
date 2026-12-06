@@ -10,7 +10,8 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 async function fixture(t) {
  const root=await mkdtemp(path.join(tmpdir(),'tafelraum-notices-'));
- t.after(()=>rm(root,{recursive:true,force:true}));
+ // Windows can briefly retain the executed fixture's node.exe after exit.
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const file=async(relative,body)=>{
   const target=path.join(root,relative);await mkdir(path.dirname(target),{recursive:true});
   await writeFile(target,typeof body==='string'?body:JSON.stringify(body));
