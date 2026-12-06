@@ -341,3 +341,16 @@ Find owners, risks and focused checks for a saved shape stroke in Room, a
 cross-lesson PDF search and a settings label. Count each opened file once,
 including excerpts and excluding search lists. Baseline `a61f092` used 35 files
 (8 shared, then 10, 10 and 7). This single run measures navigation, not tokens.
+
+At `b7d3c2a` the same tasks used 30 files (7 shared, then 8, 9 and 6).
+The independent reader found the Room protocol, material listing's possible
+write and both UI languages. Elapsed time was 108 s before and 79 s after.
+One pair of runs cannot establish typical savings. The [change map](../ARCHITECTURE.md#change-map)
+is the shared entry point. Only teaching skills ship in the local kit.
+
+## 2026-12-06 · Confirmed titles and rapid worksheet edits
+
+Resolve legacy browser titles before reconciling with the archive. Keep pending
+renames on the catalog retry path. Order Room edits per worksheet and identify
+echoes so a quick reversal survives delayed replies. Both changes use the
+existing storage format. See [browser coverage](../../scripts/BROWSER_TESTS.md).

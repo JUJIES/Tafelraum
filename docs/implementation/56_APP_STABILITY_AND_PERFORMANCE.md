@@ -95,14 +95,11 @@ oder native Touchlatenz. Beleg: `output/app-hardening-2026-10-29/performance.jso
   Canvas lädt den Anbieter weiterhin nicht. Registrierung/Allowlist bleibt die
   Distributionsgrenze; öffentlich ist sie leer. Träger, Annotationen und
   Anbieteranmeldung bleiben unverändert.
-- Remote liest die bestehende `/api/live/config`-Auskunft beim Öffnen der Regie.
-  Fehlende Einrichtung deaktiviert Remote; Fehler lassen sich erneut prüfen.
-  Ein vorhandener berechtigter Sitzungsstand und Room bleiben unabhängig bedienbar.
-- Capture, Remote, lokale Modelle, direkte KI und offizieller Updatekanal sind in
-  der [README-Matrix](../../README.md#lokaler-kern-und-optionale-dienste) getrennt.
-  Keine Ersatzserver-URLs, private Konfigurationskopien oder neue Credentialablage.
-  Der separate Lerndeck-Anbieter und ein externer Codex-/MCP-Pluginserver werden
-  durch dieses Repository nicht mitimplementiert.
+- Die gemeinsame Quelle verwendet das lokale Room Canvas. Remote Canvas
+  und die frühere Konfigurationsabfrage sind historisch.
+- Für den optionalen nativen KI-Anschluss gelten [Vertrag 61](61_DISTRIBUTION_BOUNDARY.md)
+  und die [Datenschutzgrenzen (Englisch)](../DATA_AND_PRIVACY.md#can-an-ai-assistant-read-my-data).
+  Private Konfigurationen und Schlüssel bleiben außerhalb des Repositorys.
 
 Die bestehenden Export-/Prune-Werkzeuge bleiben maßgeblich. Kein pauschales Löschen
 von Builds, Daten, Historie oder parallel bearbeiteten Dateien. Öffentlicher
