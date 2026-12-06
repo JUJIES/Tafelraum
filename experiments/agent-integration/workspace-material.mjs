@@ -27,7 +27,7 @@ function isWithin(parent, path) {
   return !isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep);
 }
 
-async function copyMaterialSource({sourceRoot, sourcePath, destinationRoot, outer = '', packageFolder, signal}) {
+export async function copyMaterialSource({sourceRoot, sourcePath, destinationRoot, outer = '', packageFolder, signal, timeout}) {
   signal?.throwIfAborted();
   const maxFiles = packageFolder ? interactiveMaterialMaxFiles : 1;
   const maxBytes = packageFolder ? interactiveMaterialMaxBytes + interactiveMaterialMaxMediaBytes : maxSingleFileBytes;
@@ -35,7 +35,7 @@ async function copyMaterialSource({sourceRoot, sourcePath, destinationRoot, oute
     await exec('/usr/bin/python3', [
       '-I', '-S', copyScript, sourceRoot, sourcePath, destinationRoot, outer,
       packageFolder ? 'package' : 'file', String(maxFiles), String(maxBytes),
-    ], {signal});
+    ], {signal, timeout});
   } catch (error) {
     if (error.stderr?.trim() && !signal?.aborted) throw Error(error.stderr.trim());
     throw error;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -172,6 +172,28 @@ test('supports material drag gestures and local media', darwin, async t => {
   ]});
   assert.equal(results[1].text, 'Zugeordnet');
   assert.equal(results[2].text, 'Audio 0.1');
+});
+
+test('a replaced workspace cannot redirect screenshot bytes', darwin, async t => {
+  const {workspace, parent} = await fixture(t);
+  const outside = join(parent, 'outside');
+  await mkdir(outside);
+  const browser = await chromium.launch({chromiumSandbox: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<iframe sandbox="allow-scripts" srcdoc="<button onclick='this.textContent=&quot;Gestartet&quot;'>Start</button><p id='gate'>Warten</p>"></iframe>`);
+  const frame = page.frames().find(candidate => candidate.parentFrame());
+  const result = runActions({page, frame, workspace, actions: [
+    {type: 'click', target: {role: 'button', name: 'Start'}},
+    {type: 'read', target: {text: 'Weiter'}}, {type: 'screenshot'},
+  ]});
+  const rejected = assert.rejects(result, /symbolisch|Not a directory/i);
+  await frame.getByRole('button', {name: 'Gestartet'}).waitFor();
+  await rename(workspace, join(parent, 'original'));
+  await symlink(outside, workspace);
+  await frame.locator('#gate').evaluate(element => { element.textContent = 'Weiter'; });
+  await rejected;
+  assert.deepEqual(await readdir(outside), []);
 });
 
 test('honors an already aborted inspection and does not create screenshots', async t => {

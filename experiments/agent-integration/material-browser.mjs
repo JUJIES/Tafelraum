@@ -5,7 +5,7 @@ import {basename, dirname, join} from 'node:path';
 import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {listInteractiveMaterialFiles} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
 import {checkInteractiveMaterial} from '../../scripts/check-interactive-material.mjs';
-import {snapshotPackage} from './workspace-material.mjs';
+import {copyMaterialSource, snapshotPackage} from './workspace-material.mjs';
 
 const origin = 'http://material.tafelraum.invalid';
 const prefix = '/package/';
@@ -83,8 +83,17 @@ async function screenshot(frame, workspace, signal) {
     const png = await iframe.screenshot({timeout: stepTimeout, scale: 'css'});
     signal?.throwIfAborted();
     const path = 'material-preview-' + randomUUID() + '.png';
-    await writeFile(join(workspace, path), png, {flag: 'wx', mode: 0o600});
-    return {type: 'screenshot', path};
+    const staging = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-screenshot-'));
+    try {
+      await writeFile(join(staging, path), png, {flag: 'wx', mode: 0o600, signal});
+      // Reuse the descriptor-based transfer so a replaced workspace path
+      // cannot redirect screenshot bytes through a symlink.
+      await copyMaterialSource({sourceRoot: staging, sourcePath: path, destinationRoot: workspace,
+        packageFolder: false, signal, timeout: 5_000});
+      return {type: 'screenshot', path};
+    } finally {
+      await rm(staging, {recursive: true, force: true});
+    }
   } finally {
     await iframe.dispose();
   }
@@ -96,6 +105,7 @@ export async function runActions({page, frame, actions, workspace, signal}) {
   if (!frame?.parentFrame() || frame.page() !== page || frame.isDetached()) {
     throw Error('Die Aktion benötigt einen eingebetteten Materialframe.');
   }
+  const destination = actions.some(({type}) => type === 'screenshot') ? await realpath(workspace) : undefined;
   let navigated = false;
   const onNavigation = candidate => { if (candidate === frame) navigated = true; };
   const checkFrame = () => {
@@ -118,7 +128,7 @@ export async function runActions({page, frame, actions, workspace, signal}) {
       checkFrame();
       const {type, target, value, checked, key, to} = action;
       if (type === 'screenshot') {
-        results.push(await screenshot(frame, await realpath(workspace), signal));
+        results.push(await screenshot(frame, destination, signal));
         checkFrame();
         continue;
       }
@@ -183,8 +193,8 @@ async function launchIsolated(work, workspace, viewport) {
   return chromium.launchPersistentContext(join(runtime, 'profile'), {
     executablePath: launcher, timeout: 8_000, viewport, chromiumSandbox: false,
     offline: true, serviceWorkers: 'block', acceptDownloads: false,
-    env: {PATH: '/usr/bin:/bin', TMPDIR: runtime, TAFELRAUM_RUNTIME: runtime, TAFELRAUM_STAGING: work, TAFELRAUM_WORKSPACE: workspace,
-      TAFELRAUM_CHROMIUM: executable, TAFELRAUM_CHROMIUM_BUNDLE: bundle},
+    env: {PATH: '/usr/bin:/bin', TMPDIR: runtime, TAFELRAUM_RUNTIME: runtime, TAFELRAUM_STAGING: work,
+      TAFELRAUM_WORKSPACE: workspace, TAFELRAUM_CHROMIUM: executable, TAFELRAUM_CHROMIUM_BUNDLE: bundle},
   });
 }
 
