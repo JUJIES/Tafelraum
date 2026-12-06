@@ -238,7 +238,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return await teaching('import', '--lesson', lesson.id, '--file', location);
   }
 
-  async function readMaterial(lesson, path, signal) {
+  async function readMaterial(lesson, path, signal, page = 1) {
     const {source, material, location} = await locateMaterial(lesson, path, signal);
     if (material.kind === 'link') return {source, text: material.url};
     const file = material.kind === 'interactive' ? resolve(location, material.entry) : location;
@@ -248,12 +248,17 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     if (material.kind === 'interactive') {
       if (metadata.size > 200_000) throw Error('Die HTML-Einstiegsseite überschreitet das Leselimit.');
       const text = (await readFile(file, 'utf8')).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-      return {source, text: text.slice(0, 30_000), truncated: text.length > 30_000};
+      return {source, view: "HTML preview only. Scripts and styles omitted. Use export_material for all files.", text: text.slice(0, 30_000), truncated: text.length > 30_000};
     }
     if (material.mimeType === 'application/pdf') {
       if (metadata.size > 20 * 1024 * 1024) throw Error('Die PDF überschreitet das Leselimit.');
       const {stdout} = await exec('pdftotext', ['-f', '1', '-l', '8', '-layout', file, '-'], {signal, timeout: 10_000});
-      return {source, text: stdout.slice(0, 30_000), pageLimit: 8, truncated: stdout.length > 30_000};
+      if (!Number.isSafeInteger(page) || page < 1 || page > 500) throw Error('Ungültige PDF-Seite.');
+      const {stdout: png} = await exec('pdftoppm', ['-f', String(page), '-l', String(page), '-scale-to', '1400', '-singlefile', '-png', file],
+        {signal, timeout: 12_000, encoding: 'buffer', maxBuffer: 8 * 1024 * 1024});
+      if (!png.length) throw Error('Diese PDF-Seite konnte nicht gerendert werden.');
+      return {source, text: stdout.slice(0, 30_000), textPageLimit: 8, page, truncated: stdout.length > 30_000,
+        imageUrl: 'data:image/png;base64,' + png.toString('base64')};
     }
     if (/^image\/(?:png|jpeg|webp)$/.test(material.mimeType) && metadata.size <= 2 * 1024 * 1024) {
       return {source, imageUrl: 'data:' + material.mimeType + ';base64,' + (await readFile(file)).toString('base64')};
@@ -300,7 +305,12 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   }
 
   return {kit, context, previousMaterial, authoringContext, beginWork, place,
-    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas};
+    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial,
+    async installDigitalPackage({lesson, directory, signal}) {
+      signal.throwIfAborted();
+      if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');
+      return teaching('install-html', '--lesson', lesson, '--source-dir', directory, '--mode', 'digital');
+    }};
 }
 
 async function prepareWorksheet(kitRoot, workspace, reference, revision) {

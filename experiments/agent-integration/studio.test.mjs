@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {rename, readFile, writeFile, mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
@@ -27,7 +27,9 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
     return (await response.json()).sessions.length === 1;
   });
   const bound = bindLesson(lessons, 'lesson-start');
-  const adapter = withStudioTools({}, bound);
+  const scratch = join(folder, 'scratch');
+  await mkdir(scratch);
+  const adapter = withStudioTools({}, bound, undefined, scratch, page);
   const call = async (name, args) => {
     const [item] = await adapter.call(name, args, AbortSignal.timeout(30000), () => {});
     return JSON.parse(item.text);
@@ -69,6 +71,16 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal(board.clips.length, 1);
   assert.equal(board.elements.filter(item => !item.isDeleted).length, 2);
 
+  const exported = await call('export_material', {lesson, path: card.path});
+  const digital = join(scratch, 'testkarte');
+  await rename(join(scratch, exported.directory), digital);
+  const manifest = JSON.parse(await readFile(join(digital, 'manifest.json')));
+  await writeFile(join(digital, 'manifest.json'), JSON.stringify({...manifest, id: 'testkarte', title: 'Zweite Karte'}));
+  await assert.rejects(call('import_package', {lesson: source, directory: 'testkarte'}));
+  const installed = await call('import_package', {lesson, directory: 'testkarte'});
+  assert.ok(installed.persisted && installed.verified);
+  assert.ok(installed.materials.some(m => m.id === 'testkarte'));
+  assert.ok(installed.materials.some(m => m.id === card.id));
   // A fresh chat can discover the series without a preselected destination.
   const fresh = withStudioTools({}, bindLesson(lessons, (await lessons.context()).id));
   async function request(action, options) {
