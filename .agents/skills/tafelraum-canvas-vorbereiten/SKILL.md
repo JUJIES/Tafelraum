@@ -92,9 +92,13 @@ Code-/Testarbeit in getrennten Archiven benötigt kein Produktivvollbackup.
 
 ## Ergebnis prüfen
 
-Den beauftragten Ausschnitt in der realen App ansehen: vollständige Texte,
-Kontrast, freie Antwortflächen, Materialproportionen und Clipgrenzen. Eine
-Sichtprüfung durch echtes UI ergänzen, wenn die Änderung Interaktion betrifft.
+Prüfe den beauftragten Ausschnitt in der App auf vollständige Texte, Kontrast,
+freie Antwortflächen und Materialproportionen. Bei Projektion die geplanten
+Übergänge in der Schüleransicht durchgehen. Stimmen Clipziele nach Änderungen?
+Bleiben Lehrerhinweise und noch verdeckte Lösungen auch an den Rändern privat?
+Sind Eingaben und geöffnete Menüs aus der vorgesehenen Entfernung lesbar?
+Betroffene Interaktionen im echten UI ausprobieren. Geräte- und Raumtests
+als offen kennzeichnen, wenn nur ein Bildschirm zur Verfügung stand.
 Erneutes `inspect` muss Objekte und plausiblen Speicherstatus zeigen. Erst dann
 als eingerichtet melden. Tests/Replays nur in einer isolierten Teststunde.
 Vorhandene vereinbarte Unterrichtsdokumentation bei einer Ablaufänderung knapp aktualisieren; keine zusätzlichen
