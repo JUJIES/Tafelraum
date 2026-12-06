@@ -1482,8 +1482,8 @@ async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId)
     throw new ArchiveHttpError(409, "copy-material-basis", "Die Materialbasis liegt außerhalb der Quellstunde.");
   }
   if (!await archiveDirectoryAvailable(archiveRoot, basis.root)) {
-    // A lesson may have been created before its material directory was needed.
-    if (!await exists(basis.root)) return { sourceArchivePath: null, paths: [] };
+    // Even an empty basis can receive material before the board is read.
+    if (!await exists(basis.root)) return { sourceArchivePath: basis.archivePath, paths: [] };
     throw new ArchiveHttpError(409, "copy-material-basis", "Die Materialbasis ist kein regulärer Archivordner.");
   }
   for (const name of [lessonMaterialLinksFileName, materialOrderFileName, materialNamesFileName]) {
@@ -1504,7 +1504,7 @@ async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId)
       if (manifest && !manifest.isFile()) throw new Error("Paketmanifest ist keine reguläre Archivdatei.");
     }
   }
-  const removed = new Set((await readMaterialRemovals(archiveRoot)).map(record => record.archiveMaterialPath));
+  const removed = new Set((await reactivateRestoredSources(archiveRoot)).map(record => record.archiveMaterialPath));
   const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material =>
     !removed.has(path.posix.join(basis.archivePath, material.path)));
   if (!materials.length) return { sourceArchivePath: basis.archivePath, paths: [] };

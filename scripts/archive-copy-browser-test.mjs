@@ -32,8 +32,8 @@ try {
   const origin = server.resolvedUrls.local[0];
   const apiUrl = origin + "api/archive/lessons/";
   browser = await ({ chromium, webkit })[engine].launch();
-  const first = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await first.newPage();
+  let first = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let page = await first.newPage();
   const files = await page.evaluate(() => ["#ea1897", "#16c596"].map((color, i) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 64;
@@ -58,8 +58,18 @@ try {
     backgroundColor: "#2448cc", seed: 3, versionNonce: 3,
   };
   const source = apiUrl + "lesson-start/";
+  const stageUrl = source + "materials/copy";
+  const emptyStage = await fetch(stageUrl, {
+    method: "POST",
+    body: JSON.stringify({ id: "empty-copy-check", subjectId: "subject-start", seriesId: "series-start" }),
+  });
+  assert.equal(emptyStage.status, 200);
+  const emptyStageResult = await emptyStage.json();
+  assert.equal(emptyStageResult.sourceArchivePath, "faecher/subject-start/reihen/series-start/stunden/lesson-start/material");
+  assert.deepEqual(emptyStageResult.paths, []);
+  const pngBytes = Buffer.from(files[0].dataURL.split(",")[1], "base64");
   const uploaded = await fetch(source + "materials/file?name=source.png", {
-    method: "PUT", body: Buffer.from(files[0].dataURL.split(",")[1], "base64"),
+    method: "PUT", body: pngBytes,
   });
   assert.equal(uploaded.status, 201);
   const { archiveMaterialPath: sourceMaterialPath } = await uploaded.json();
@@ -68,6 +78,11 @@ try {
     method: "POST", body: JSON.stringify({ url: "https://example.invalid/synthetic" }),
   })).status, 201);
   const sourceBasis = sourceMaterialPath.slice(0, -"/source.png".length);
+  const restoredName = "restored.png";
+  const restoredSource = path.join(archive, sourceBasis, restoredName);
+  await writeFile(restoredSource, pngBytes);
+  const removedFixture = await fetch(source + "materials", { method: "DELETE", body: JSON.stringify({ path: restoredName }) });
+  assert.equal(removedFixture.status, 200, await removedFixture.text());
   const interactive = path.join(archive, sourceBasis, "interaktiv", "example");
   await mkdir(interactive, { recursive: true });
   await writeFile(path.join(interactive, "manifest.json"), JSON.stringify({
@@ -109,10 +124,52 @@ try {
   }
   await openNavigation(page);
   await expectCanvasColors(page, [0xea1897, 0x16c596]);
-  await page.locator(".lesson-link").filter({ hasText: "Erster Unterricht" }).click({ button: "right" });
+  async function duplicateSource() {
+    await page.locator(".lesson-link").filter({ hasText: /^Erster Unterricht$/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+  }
+  // Simulate another archive writer placing a new link after the material snapshot.
+  let racedPath;
+  await page.route(stageUrl, async route => {
+    const staged = await route.fetch();
+    assert.equal(staged.status(), 200);
+    const added = await fetch(source + "materials/links", {
+      method: "POST", body: JSON.stringify({ url: "https://example.invalid/late-link" }),
+    });
+    assert.equal(added.status, 201);
+    const { material, archiveMaterialPath } = await added.json();
+    racedPath = material.path;
+    const board = await fetch(source + "board");
+    const snapshot = await board.json();
+    snapshot.elements.push({
+      ...sourceMarker,
+      id: "late-link",
+      customData: { materialKind: "link", archiveMaterialPath },
+    });
+    await put(source + "board", snapshot, { "If-Match": board.headers.get("ETag") });
+    await route.fulfill({ response: staged });
+  }, { times: 1 });
+  await duplicateSource();
+  await page.locator(".archive-copy-error").filter({ hasText: "Duplizieren fehlgeschlagen" }).waitFor();
+  assert.ok(racedPath);
+  assert.equal((await (await fetch(origin + "api/archive")).json()).catalog.lessons.length, 1);
+  const removeLateLink = await fetch(source + "materials", { method: "DELETE", body: JSON.stringify({ path: racedPath }) });
+  assert.equal(removeLateLink.status, 200, await removeLateLink.text());
+  // Reload after the external write so the next copy begins at the new board revision.
+  await first.close();
+  first = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  page = await first.newPage();
+  await openNavigation(page);
+  await expectCanvasColors(page, [0xea1897, 0x16c596]);
+
+  // Restore a previously removed file immediately before staging, without listing the source first.
+  await page.route(stageUrl, async route => {
+    await writeFile(restoredSource, pngBytes);
+    await route.continue();
+  }, { times: 1 });
   const saved = page.waitForResponse(r => r.url() === origin + "api/archive" && r.request().method() === "PUT" &&
     r.request().postDataJSON().catalog.lessons.length === 2);
-  await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+  await duplicateSource();
   assert.ok((await saved).ok());
   const { catalog } = await (await fetch(origin + "api/archive")).json();
   const copy = catalog.lessons.find(lesson => lesson.id !== "lesson-start");
@@ -121,9 +178,12 @@ try {
   const copyMaterialResponse = await fetch(copyUrl + "materials");
   assert.equal(copyMaterialResponse.status, 200);
   const { materials } = await copyMaterialResponse.json();
-  assert.deepEqual(materials.map(material => material.kind).sort(), ["image", "interactive", "link"]);
+  assert.deepEqual(materials.map(material => material.kind).sort(), ["image", "image", "interactive", "link"]);
   const copiedSource = await fetch(copyUrl + "materials/file?path=source.png");
-  assert.deepEqual(Buffer.from(await copiedSource.arrayBuffer()), Buffer.from(files[0].dataURL.split(",")[1], "base64"));
+  assert.deepEqual(Buffer.from(await copiedSource.arrayBuffer()), pngBytes);
+  const copiedRestoredSource = await fetch(copyUrl + "materials/file?path=restored.png");
+  assert.equal(copiedRestoredSource.status, 200);
+  assert.deepEqual(Buffer.from(await copiedRestoredSource.arrayBuffer()), pngBytes);
   const copiedPackage = await fetch(copyUrl + "materials/interactive/example/index.html");
   assert.equal(copiedPackage.status, 200);
   assert.match(await copiedPackage.text(), /<title>Synthetic<\/title>/);

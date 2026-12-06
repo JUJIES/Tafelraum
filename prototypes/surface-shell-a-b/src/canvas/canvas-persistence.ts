@@ -369,10 +369,14 @@ export async function stageLessonMaterialCopy(sourceLessonId: string, target: Te
   });
   const result = await response.json() as { sourceArchivePath: string | null; targetArchivePath: string; paths: string[]; error?: string };
   if (!response.ok) throw new Error(result.error ?? "Material konnte nicht kopiert werden.");
-  if (!result.sourceArchivePath) return new Map<string, CopiedMaterialReference>();
-  return new Map(result.paths.map(path => [
-    `${result.sourceArchivePath}/${path}`, { archiveMaterialPath: `${result.targetArchivePath}/${path}`, lessonId: target.id },
-  ]));
+  const { sourceArchivePath, targetArchivePath, paths } = result;
+  const copiedPaths = new Map<string, CopiedMaterialReference>();
+  if (sourceArchivePath) {
+    for (const path of paths) {
+      copiedPaths.set(`${sourceArchivePath}/${path}`, { archiveMaterialPath: `${targetArchivePath}/${path}`, lessonId: target.id });
+    }
+  }
+  return { sourceArchivePath, copiedPaths };
 }
 
 export async function discardStagedLessonMaterialCopy(lessonId: string) {
@@ -382,22 +386,29 @@ export async function discardStagedLessonMaterialCopy(lessonId: string) {
 
 export async function copyCanvasLessonState(
   sourceLessonId: string, targetLessonId: string, copiedPaths: ReadonlyMap<string, CopiedMaterialReference> = new Map(),
+  copiedMaterialRoots: readonly string[] = [],
 ) {
   const snapshot = await loadCanvasSnapshot(sourceLessonId);
   if (!snapshot) return;
-  const fileIds = [...new Set(snapshot.elements.flatMap(referencedImageFileIds))];
-  const files = await loadCanvasFiles(sourceLessonId, fileIds);
-  if (fileIds.some(id => !files[id])) throw new Error("Die Stunde konnte nicht vollständig kopiert werden. Bilddaten fehlen.");
-  const elements = copiedPaths.size ? snapshot.elements.map(element => {
+  const elements = copiedPaths.size || copiedMaterialRoots.length ? snapshot.elements.map(element => {
     const data = element.customData;
     if (typeof data?.archiveMaterialPath !== "string") return element;
-    const copied = copiedPaths.get(data.archiveMaterialPath);
-    if (!copied) return element;
+    const sourcePath = data.archiveMaterialPath;
+    const copied = copiedPaths.get(sourcePath);
+    if (!copied) {
+      if (copiedMaterialRoots.some(root => sourcePath.startsWith(`${root}/`))) {
+        throw new Error("Die Stunde konnte nicht vollständig kopiert werden. Die Materialquelle war beim Kopieren nicht verfügbar.");
+      }
+      return element;
+    }
     return { ...element, customData: {
       ...data, archiveMaterialPath: copied.archiveMaterialPath,
       ...(typeof data.sourceLessonId === "string" ? { sourceLessonId: copied.lessonId } : {}),
     } };
   }) : snapshot.elements;
+  const fileIds = [...new Set(elements.flatMap(referencedImageFileIds))];
+  const files = await loadCanvasFiles(sourceLessonId, fileIds);
+  if (fileIds.some(id => !files[id])) throw new Error("Die Stunde konnte nicht vollständig kopiert werden. Bilddaten fehlen.");
   await saveCanvasFiles(targetLessonId, Object.values(files));
   await saveCanvasSnapshot(targetLessonId, { ...snapshot, elements });
   await flushFileCanvasSnapshot(targetLessonId);
