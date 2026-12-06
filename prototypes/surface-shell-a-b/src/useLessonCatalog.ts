@@ -16,6 +16,18 @@ function hasPendingCatalogWrite() {
   return Boolean(readBrowserCache(archiveDirtyStorageKey));
 }
 
+// Keep unconfirmed delete/restore intent across queued edits and a browser restart.
+// Older dirty markers are plain UUIDs and retain their full-list recovery semantics.
+function pendingTrashChanges(marker: string | null): string[] | undefined {
+  if (!marker) return [];
+  if (!marker.startsWith("{")) return undefined;
+  try {
+    const keys = JSON.parse(marker).trashChanges;
+    if (Array.isArray(keys) && keys.every(key => typeof key === "string")) return keys;
+  } catch { /* A damaged marker cannot identify intentional removals. */ }
+  return [];
+}
+
 function withLegacyTitle(lesson: TestLesson) {
   const title = storedLessonTitle(lesson);
   return title === lesson.title ? lesson : { ...lesson, title };
@@ -35,6 +47,7 @@ export function useLessonCatalog() {
   const [localLessonCatalog, setLocalLessonCatalog] = useState(loadLocalLessonCatalog);
   const [browserStartClasses] = useState(loadBrowserStartClasses);
   const currentCatalog = useRef(localLessonCatalog);
+  const pendingRevision = useRef<string | null>(null);
   const [archiveClassDefinitions, setArchiveClassDefinitions] = useState<ArchiveClassDefinition[] | null>(null);
   const [catalogSaveFailed, setCatalogSaveFailed] = useState(false);
 
@@ -59,17 +72,28 @@ export function useLessonCatalog() {
   }
 
   function confirmWrite(revision: string) {
+    if (pendingRevision.current === revision) pendingRevision.current = null;
     if (readBrowserCache(archiveDirtyStorageKey) !== revision) return;
     writeBrowserCache(archiveDirtyStorageKey, null);
     setCatalogSaveFailed(false);
   }
 
   async function persistLessonCatalog(catalog: LocalLessonCatalog) {
-    const revision = crypto.randomUUID();
+    const pending = pendingTrashChanges(pendingRevision.current);
+    const keys = (value: LocalLessonCatalog) => new Set(value.trash.map(item => `${item.kind}:${item.id}`));
+    const before = keys(currentCatalog.current);
+    const after = keys(catalog);
+    const changes = new Set(pending);
+    for (const key of before) if (!after.has(key)) changes.add(key);
+    for (const key of after) if (!before.has(key)) changes.add(key);
+    const trashChanges = pending && [...changes];
+    const id = crypto.randomUUID();
+    const revision = trashChanges ? JSON.stringify({ id, trashChanges }) : id;
+    pendingRevision.current = revision;
     const cached = applyCatalog(catalog);
     const recoverable = writeBrowserCache(archiveDirtyStorageKey, revision, cached);
     try {
-      const saved = await saveFileArchiveCatalog(catalog);
+      const saved = await saveFileArchiveCatalog(catalog, trashChanges);
       if (saved) confirmWrite(revision);
       else if (readBrowserCache(archiveDirtyStorageKey) === revision) setCatalogSaveFailed(!recoverable);
       return Boolean(saved);
@@ -82,6 +106,7 @@ export function useLessonCatalog() {
 
   function restoreInitialProfile(profile: ArchiveProfile) {
     const revision = readBrowserCache(archiveDirtyStorageKey);
+    pendingRevision.current = revision;
     const browserCatalog = currentCatalog.current;
     // Import standalone legacy titles on the clean browser side so that the
     // file still wins on shared IDs. A pending catalog already has the intended titles.
@@ -89,7 +114,7 @@ export function useLessonCatalog() {
     const catalog = reconcileFileAndBrowserCatalog(profile.catalog, browser, Boolean(revision));
     adoptArchiveProfile({ catalog, classes: profile.classes });
     // Startup writes the reconciled browser draft back through the normal archive queue.
-    void saveFileArchiveCatalog(catalog).then(saved => {
+    void saveFileArchiveCatalog(catalog, pendingTrashChanges(revision)).then(saved => {
       if (saved && revision) confirmWrite(revision);
     }).catch(error => {
       console.error(t("Browserbestand konnte nicht mit dem Unterrichtsarchiv zusammengeführt werden."), error);

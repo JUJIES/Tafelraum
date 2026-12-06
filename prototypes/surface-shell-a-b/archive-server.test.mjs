@@ -1340,3 +1340,22 @@ test("full catalog sync preserves equivalent JSON and repairs damaged projection
   assert.equal(entries.length, 1);
   assert.equal(await readFile(path.join(history, entries[0]), "utf8"), "{damaged");
 });
+
+test("stale catalog edits keep unrelated trash and hidden IDs across delete and restore", async t => {
+  const { api } = await openCanvasArchive(t);
+  const initial = (await (await api("")).json()).catalog;
+  const lesson = { kind: "lesson", id: "lesson-start", deletedAt: "2026-01-01" };
+  const series = { kind: "series", id: "series-start", deletedAt: "2026-01-02" };
+  async function put(catalog, trashChanges) {
+    const response = await api("", "PUT", { catalog, trashChanges });
+    assert.equal(response.status, 200);
+    return (await response.json()).catalog;
+  }
+  const deleted = await put({ ...initial, trash: [lesson], hiddenLessonIds: ["legacy"] });
+  const stale = await put(initial, []);
+  assert.deepEqual(stale.trash, [lesson]);
+  assert.deepEqual(stale.hiddenLessonIds, ["legacy"]);
+  assert.deepEqual((await put({ ...initial, trash: [series] }, ["series:series-start"])).trash, [lesson, series]);
+  assert.deepEqual((await put(initial, ["lesson:lesson-start"])).trash, [series]);
+  assert.deepEqual((await put(deleted, [])).trash, [series]);
+});

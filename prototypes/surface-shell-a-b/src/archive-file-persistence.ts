@@ -174,11 +174,11 @@ export async function loadFileArchiveProfile() {
   }
 }
 
-export function saveFileArchiveCatalog(catalog: LocalLessonCatalog) {
+export function saveFileArchiveCatalog(catalog: LocalLessonCatalog, trashChanges?: string[]) {
   const save = async () => {
     const archive = await writeArchiveRequest<ArchiveDocument>("/api/archive", {
       method: "PUT",
-      body: JSON.stringify({ catalog }),
+      body: JSON.stringify({ catalog, trashChanges }),
     });
     return archive?.catalog ?? null;
   };

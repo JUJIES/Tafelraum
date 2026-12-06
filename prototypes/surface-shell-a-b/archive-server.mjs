@@ -126,14 +126,24 @@ function mergeOrderMap(existing, incoming) {
   return result;
 }
 
-function mergeCatalog(existing, incoming) {
+function mergeCatalog(existing, incoming, trashChanges) {
+  // Legacy clients send complete lists. The app identifies only deliberate trash edits.
+  let trash = incoming.trash;
+  if (trashChanges !== undefined) {
+    if (!Array.isArray(trashChanges) || !trashChanges.every(key => typeof key === "string")) {
+      throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Papierkorbänderungen.");
+    }
+    const changed = new Set(trashChanges);
+    const touched = item => changed.has(`${item.kind}:${item.id}`);
+    trash = [...existing.trash.filter(item => !touched(item)), ...incoming.trash.filter(touched)];
+  }
   return {
     version: 1,
     subjects: mergeById(existing.subjects, incoming.subjects),
     series: mergeById(existing.series, incoming.series),
     lessons: mergeById(existing.lessons, incoming.lessons),
-    hiddenLessonIds: [...new Set(incoming.hiddenLessonIds)],
-    trash: [...incoming.trash],
+    hiddenLessonIds: trashChanges === undefined ? [...new Set(incoming.hiddenLessonIds)] : existing.hiddenLessonIds,
+    trash,
     subjectOrderByClassId: mergeOrderMap(existing.subjectOrderByClassId, incoming.subjectOrderByClassId),
     seriesOrderBySubjectId: mergeOrderMap(existing.seriesOrderBySubjectId, incoming.seriesOrderBySubjectId),
     lessonOrderBySeriesId: mergeOrderMap(existing.lessonOrderBySeriesId, incoming.lessonOrderBySeriesId),
@@ -1125,7 +1135,7 @@ function checkCatalogHierarchy(current, catalog) {
   }
 }
 
-async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
+async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   if (!validCatalogShape(incomingCatalog)) {
@@ -1146,7 +1156,7 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
       throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogsortierung.");
     }
   }
-  const merged = mergeCatalog(current.catalog, incomingCatalog);
+  const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges);
   checkCatalogHierarchy(current, merged);
   const catalog = ensureLessonMaterialBases(merged, current.catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
@@ -1595,7 +1605,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases);
+        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges);
         const result = catalogWriteQueue.then(save, save);
         catalogWriteQueue = result.then(() => undefined, () => undefined);
         jsonResponse(response, 200, await result);

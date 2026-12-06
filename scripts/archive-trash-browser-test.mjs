@@ -266,6 +266,21 @@ try {
   await row(b).click();
   await current(b);
   assert.deepEqual(await strokes(bId), editedB);
+  // A second writer trashes A while this page still has the pre-delete catalog.
+  const other = await catalog();
+  other.trash.push({kind: "lesson", id: aId, classId: "class-start", subjectId: "subject-start",
+    seriesId: "series-start", label: a, deletedAt: new Date().toISOString()});
+  assert.ok((await fetch(catalogUrl, {method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({catalog: other})})).ok);
+  await button("Neuer Unterricht in Meine Reihe").click();
+  await title.fill("Dritte Stunde");
+  await Promise.all([confirmedCatalog(c => c.lessons.some(l => l.title === "Dritte Stunde")), title.press("Enter")]);
+  assert.deepEqual((await catalog()).trash.map(item => item.id), [aId]);
+  await page.reload();
+  await current("Dritte Stunde");
+  await row(a).waitFor({state: "detached"});
+  await restore(a);
+  assert.deepEqual((await catalog()).trash, []);
   console.log(engine, "– Manueller Wechsel mit ausgeblendetem Ziel, Strich in A, Reload und sichtbares Ziel bestanden.");
   console.log(engine, "– Papierkorbschutz, Speicherfehler, Wechselziel, Reload und Wiederherstellung bestanden.");
 } finally {
