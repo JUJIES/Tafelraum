@@ -297,6 +297,12 @@ test("keeps the file version unless the browser has an unsaved outbox change", (
   assert.equal(cleanBrowserMerge.trash.length, 1);
   assert.equal(dirtyBrowserMerge.lessons[0].title, "Stale browser title");
   assert.equal(dirtyBrowserMerge.trash.length, 0);
+  const rename = reconcileFileAndBrowserCatalog(fileCatalog, browserCatalog, true, []);
+  assert.equal(rename.lessons[0].title, "Stale browser title");
+  assert.deepEqual(rename.trash, fileCatalog.trash);
+  const deleted = fileCatalog.trash[0];
+  const restore = reconcileFileAndBrowserCatalog(fileCatalog, browserCatalog, true, [`${deleted.kind}:${deleted.id}`]);
+  assert.deepEqual(restore.trash, []);
 });
 
 test("trashes and restores a complete subject without deleting its hierarchy", () => {

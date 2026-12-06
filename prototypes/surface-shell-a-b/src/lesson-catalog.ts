@@ -1,3 +1,4 @@
+import { mergeTrashChanges } from "../catalog-hierarchy.mjs";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { t } from "./i18n/translate.ts";
 export type LessonSeed = {
@@ -148,6 +149,7 @@ export function reconcileFileAndBrowserCatalog(
   fileCatalog: LocalLessonCatalog,
   browserCatalog: LocalLessonCatalog,
   browserHasUnsavedChanges: boolean,
+  trashChanges?: string[],
 ) {
   const merged = browserHasUnsavedChanges
     ? mergeLocalLessonCatalog(fileCatalog, browserCatalog)
@@ -155,8 +157,8 @@ export function reconcileFileAndBrowserCatalog(
   const authoritativeCatalog = browserHasUnsavedChanges ? browserCatalog : fileCatalog;
   return {
     ...merged,
-    hiddenLessonIds: [...authoritativeCatalog.hiddenLessonIds],
-    trash: [...authoritativeCatalog.trash],
+    hiddenLessonIds: [...(trashChanges ? fileCatalog : authoritativeCatalog).hiddenLessonIds],
+    trash: trashChanges ? mergeTrashChanges(fileCatalog.trash, browserCatalog.trash, trashChanges) : [...authoritativeCatalog.trash],
   };
 }
 

@@ -1351,6 +1351,8 @@ test("full catalog sync preserves equivalent JSON and repairs damaged projection
 test("stale catalog edits keep unrelated trash and hidden IDs across delete and restore", async t => {
   const { api } = await openCanvasArchive(t);
   const initial = (await (await api("")).json()).catalog;
+  initial.series.push({ ...initial.series[0], id: "other-series" });
+  initial.lessons.push({ ...initial.lessons[0], id: "other", seriesId: "other-series", materialBasis: undefined });
   const lesson = { kind: "lesson", id: "lesson-start", deletedAt: "2026-01-01" };
   const series = { kind: "series", id: "series-start", deletedAt: "2026-01-02" };
   async function put(catalog, trashChanges) {
@@ -1423,4 +1425,15 @@ test("staged material copies reject occupied targets and survive a failed adopti
   assert.equal((await save()).status, 200);
   assert.equal((await api("/lessons/copy/materials/copy", "DELETE")).status, 409);
   assert.equal(await readFile(path.join(folder, "source.png"), "utf8"), JSON.stringify("copy me"));
+});
+
+test("concurrent trash operations cannot remove each other's last fallback lesson", async t => {
+  const { api } = await openCanvasArchive(t);
+  await api("/lessons", "POST", { ...createInput, lessonId: "second" });
+  const { catalog } = await (await api("")).json();
+  const results = await Promise.all(["lesson-start", "second"].map(id => api("", "PUT", {
+    catalog: { ...catalog, trash: [{ kind: "lesson", id }] }, trashChanges: [`lesson:${id}`],
+  })));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await (await api("")).json()).catalog.trash.length, 1);
 });

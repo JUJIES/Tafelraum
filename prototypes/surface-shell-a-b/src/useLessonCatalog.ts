@@ -1,3 +1,4 @@
+import { teachingCatalog } from "../teaching-agent-protocol.mjs";
 import { useEffect, useRef, useState } from "react";
 import { saveFileArchiveCatalog } from "./archive-file-persistence";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache";
@@ -83,17 +84,24 @@ export function useLessonCatalog() {
     const keys = (value: LocalLessonCatalog) => new Set(value.trash.map(item => `${item.kind}:${item.id}`));
     const before = keys(currentCatalog.current);
     const after = keys(catalog);
-    const changes = new Set(pending);
+    const changes = new Set<string>();
     for (const key of before) if (!after.has(key)) changes.add(key);
     for (const key of after) if (!before.has(key)) changes.add(key);
-    const trashChanges = pending && [...changes];
+    const trashChanges = pending && [...new Set([...pending, ...changes])];
     const id = crypto.randomUUID();
-    const revision = trashChanges ? JSON.stringify({ id, trashChanges }) : id;
+    let revision = trashChanges ? JSON.stringify({ id, trashChanges }) : id;
     pendingRevision.current = revision;
     const cached = applyCatalog(catalog);
-    const recoverable = writeBrowserCache(archiveDirtyStorageKey, revision, cached);
+    let recoverable = writeBrowserCache(archiveDirtyStorageKey, revision, cached);
     try {
-      const saved = await saveFileArchiveCatalog(catalog, trashChanges);
+      const saved = await saveFileArchiveCatalog(catalog, pending && [...changes], keys => {
+        // Earlier queued saves may have confirmed part of this draft while it waited.
+        if (pendingRevision.current !== revision || readBrowserCache(archiveDirtyStorageKey) !== revision) return;
+        const marker = JSON.stringify({ id, trashChanges: keys });
+        if (marker === revision) return;
+        pendingRevision.current = revision = marker;
+        recoverable = writeBrowserCache(archiveDirtyStorageKey, marker, cached);
+      });
       if (saved) confirmWrite(revision);
       else if (readBrowserCache(archiveDirtyStorageKey) === revision) setCatalogSaveFailed(!recoverable);
       return Boolean(saved);
@@ -111,10 +119,17 @@ export function useLessonCatalog() {
     // Import standalone legacy titles on the clean browser side so that the
     // file still wins on shared IDs. A pending catalog already has the intended titles.
     const browser = revision ? browserCatalog : { ...browserCatalog, lessons: browserCatalog.lessons.map(withLegacyTitle) };
-    const catalog = reconcileFileAndBrowserCatalog(profile.catalog, browser, Boolean(revision));
+    let trashChanges = pendingTrashChanges(revision);
+    const catalog = reconcileFileAndBrowserCatalog(profile.catalog, browser, Boolean(revision), trashChanges);
+    if (trashChanges?.length && !teachingCatalog({ ...profile, catalog }).lessons.length
+        && teachingCatalog(profile).lessons.length) {
+      // A concurrent deletion invalidated the fallback. Keep other pending edits.
+      catalog.trash = profile.catalog.trash;
+      trashChanges = [];
+    }
     adoptArchiveProfile({ catalog, classes: profile.classes });
     // Startup writes the reconciled browser draft back through the normal archive queue.
-    void saveFileArchiveCatalog(catalog, pendingTrashChanges(revision)).then(saved => {
+    void saveFileArchiveCatalog(catalog, trashChanges).then(saved => {
       if (saved && revision) confirmWrite(revision);
     }).catch(error => {
       console.error(t("Browserbestand konnte nicht mit dem Unterrichtsarchiv zusammengeführt werden."), error);

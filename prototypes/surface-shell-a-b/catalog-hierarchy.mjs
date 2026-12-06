@@ -55,3 +55,10 @@ export function validCatalogShape(catalog) {
     && catalog.seriesOrderBySubjectId && typeof catalog.seriesOrderBySubjectId === "object"
     && catalog.lessonOrderBySeriesId && typeof catalog.lessonOrderBySeriesId === "object";
 }
+
+// A browser draft owns only its explicit trash edits, including on restart.
+export function mergeTrashChanges(existing, incoming, keys) {
+  const changed = new Set(keys);
+  const touched = item => changed.has(`${item.kind}:${item.id}`);
+  return [...existing.filter(item => !touched(item)), ...incoming.filter(touched)];
+}

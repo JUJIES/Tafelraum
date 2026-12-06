@@ -281,6 +281,33 @@ try {
   await row(a).waitFor({state: "detached"});
   await restore(a);
   assert.deepEqual((await catalog()).trash, []);
+  // Commit a delete, delay only its acknowledgement, then restore in another tab.
+  const deleted = Promise.withResolvers();
+  const deleteAck = Promise.withResolvers();
+  releaseSave = deleteAck.resolve;
+  await page.route(catalogUrl, async route => {
+    const response = await route.fetch();
+    deleted.resolve(response.status());
+    await deleteAck.promise;
+    await route.fulfill({response});
+  }, {times: 1});
+  await trash(a);
+  assert.equal(await deleted.promise, 200);
+  const restored = await catalog();
+  assert.deepEqual(restored.trash.map(item => item.id), [aId]);
+  restored.trash = [];
+  assert.ok((await fetch(catalogUrl, {method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({catalog: restored})})).ok);
+  await row(b).click({button: "right"});
+  await page.getByRole("menuitem", {name: "Umbenennen", exact: true}).click();
+  const rename = page.getByRole("textbox", {name: "Unterricht umbenennen"});
+  await rename.fill("Umbenannt");
+  const renamed = confirmedCatalog(c => c.lessons.some(l => l.title === "Umbenannt"));
+  await rename.press("Enter");
+  await row("Umbenannt").waitFor();
+  deleteAck.resolve();
+  await renamed;
+  assert.deepEqual((await catalog()).trash, [], "the queued rename must not replay the acknowledged delete");
   console.log(engine, "– Manueller Wechsel mit ausgeblendetem Ziel, Strich in A, Reload und sichtbares Ziel bestanden.");
   console.log(engine, "– Papierkorbschutz, Speicherfehler, Wechselziel, Reload und Wiederherstellung bestanden.");
 } finally {

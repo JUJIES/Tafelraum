@@ -38,7 +38,7 @@ import {
 } from "./interactive-material.mjs";
 
 import { teachingCatalog } from "./teaching-agent-protocol.mjs";
-import { catalogHierarchyIssues, validCatalogShape } from "./catalog-hierarchy.mjs";
+import { catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
 
@@ -135,9 +135,7 @@ function mergeCatalog(existing, incoming, trashChanges) {
     if (!Array.isArray(trashChanges) || !trashChanges.every(key => typeof key === "string")) {
       throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Papierkorbänderungen.");
     }
-    const changed = new Set(trashChanges);
-    const touched = item => changed.has(`${item.kind}:${item.id}`);
-    trash = [...existing.trash.filter(item => !touched(item)), ...incoming.trash.filter(touched)];
+    trash = mergeTrashChanges(existing.trash, incoming.trash, trashChanges);
   }
   return {
     version: 1,
@@ -1161,6 +1159,11 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
   }
   const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges);
   checkCatalogHierarchy(current, merged);
+  if (trashChanges?.length && !teachingCatalog({ ...current, catalog: merged }).lessons.length
+      && teachingCatalog(current).lessons.length) {
+    throw new ArchiveHttpError(409, "last_visible_lesson",
+      "Die letzte sichtbare Stunde kann nicht gelöscht werden. Bitte den Archivstand neu laden.");
+  }
   const catalog = ensureLessonMaterialBases(merged, current.catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
   await adoptCatalogCanvases(catalog);
