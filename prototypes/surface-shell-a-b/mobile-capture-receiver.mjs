@@ -89,7 +89,7 @@ export function createMobileCaptureReceiver({configPath,getArchiveUrl,fetchImpl 
           if(!latest.ok)throw new Error('archive_unavailable');
           if(!captureLesson(await latest.json(),current.lessonId)){await stop();return;}
           const stamp = new Date(file.capturedAt).toISOString().slice(0,19).replace('T',' ').replaceAll(':','.');
-          const name = file.name && CAPTURE_TYPES[file.mime]==='.docx' ? `${file.name.replace(/\.docx$/i,'')}-${id.slice(0,12)}.docx` : `Aufnahme ${stamp}Z-${id.slice(0,12)}${CAPTURE_TYPES[file.mime]}`;
+          const name = `Aufnahme ${stamp}Z-${id.slice(0,12)}${CAPTURE_TYPES[file.mime]}`;
           // Exact existing archive command: one writer queue, additive file write,
           // source reactivation and bytewise deduplication. No direct archive writes.
           const saved = await fetchImpl(`${getArchiveUrl()}/api/archive/lessons/${encodeURIComponent(current.lessonId)}/materials/file?${new URLSearchParams({name})}`,{
@@ -133,7 +133,7 @@ export function createMobileCaptureReceiver({configPath,getArchiveUrl,fetchImpl 
     const lesson = captureLesson(archive,lessonId);
     if (!lesson || materials.basis?.scope !== 'lesson') throw new Error('Diese Stunde benötigt eine verfügbare eigene Materialablage.');
     const secret = newSecret();
-    const target = toBase64(await encryptCapture(secret,'target',jsonBytes({title:lesson.title,acceptsDocx:true})));
+    const target = toBase64(await encryptCapture(secret,'target',jsonBytes({title:lesson.title})));
     const response = await fetchImpl(`${settings.baseUrl}/api/capture/sessions`,{
       method:'POST',headers:{Authorization:`Bearer ${settings.adminKey}`,'Content-Type':'application/json'},
       body:JSON.stringify({target}),signal:AbortSignal.timeout(10_000),

@@ -49,13 +49,16 @@ export async function snapshotBuildSource(repository, destination) {
     if (['output', 'data', 'local-data', 'test-materials'].includes(parts[0]) || parts.some(part => ['.git', 'node_modules', 'target', 'desktop-resources', 'release-output', 'dist', 'dist-live'].includes(part))) continue;
     await copySource(relative);
   }
-  // Reuse dependencies and only the pinned office build cache, never copy them.
-  for (const relative of ['prototypes/surface-shell-a-b/node_modules', 'local-data/office-runtime']) {
-    const source = path.join(repository, relative);
-    try { await lstat(source); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    const target = path.join(destination, relative);
+  // Reuse installed npm dependencies without copying them into the snapshot.
+  const relative = 'prototypes/surface-shell-a-b/node_modules';
+  const dependencies = path.join(repository, relative);
+  const target = path.join(destination, relative);
+  const installed = await lstat(dependencies).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (installed) {
     await mkdir(path.dirname(target), { recursive: true });
-    await symlink(source, target, process.platform === 'win32' ? 'junction' : 'dir');
+    await symlink(dependencies, target, process.platform === 'win32' ? 'junction' : 'dir');
   }
   return { destination, files };
 }

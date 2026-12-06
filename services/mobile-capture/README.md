@@ -65,15 +65,12 @@ focus on close. No upload or selection change. Status is short; an explicit retr
 action sends only that failed item, preserving transfer ID/ciphertext. PDF entries
 remain placeholders; no third-party viewer is loaded.
 
-## DOCX capability (D-272)
+## Compatibility with older Mac receivers
 
-A new receiver encrypts `acceptsDocx: true` in the target. Only those sessions offer
-DOCX selection. The encrypted envelope optionally keeps a bounded DOCX filename;
-the relay still sees only opaque bytes. Mac uses the existing material import,
-converts locally, and ACKs only after source/PDF publication. Word remains a file
-placeholder; it is never a mobile image preview. Rejected input directs the user
-to file/Mac error details; detailed archive messages stay local. Existing image/PDF
-sessions and receivers remain compatible. No converter or office files on Beelink.
+Current receivers offer images and PDFs. Older receivers that still advertise
+`target.acceptsDocx: true` can offer DOCX through the same encrypted relay
+protocol. The relay treats file and receipt content as opaque ciphertext.
+The current receiver rejects a DOCX transfer with the archive's PDF guidance.
 
 ## Integrated camera (D-273)
 

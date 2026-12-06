@@ -55,8 +55,7 @@ export async function prepareWindowsDesktop({channel,identifier,resourceDirector
   await copyFile(node,path.join(staging,'runtime/node.exe'));
   await mkdir(path.join(staging,'runtime/licenses'),{recursive:true});
   await copyFile(license,path.join(staging,'runtime/licenses/NODE-LICENSE'));
-  await writeFile(path.join(staging,'runtime/windows-runtime.json'),JSON.stringify({...pinnedNode,
-    office:false,reason:'Bundled DOCX conversion requires macOS; existing platform guard remains enforced.'},null,2)+'\n');
+  await writeFile(path.join(staging,'runtime/windows-runtime.json'),JSON.stringify(pinnedNode,null,2)+'\n');
   const resources=path.join(app,resourceDirectory);
   try {
     const existing=await realpath(resources);
@@ -68,5 +67,5 @@ export async function prepareWindowsDesktop({channel,identifier,resourceDirector
     await rm(existing,{recursive:true});
   } catch(error) { if(error.code!=='ENOENT')throw error; }
   await rename(staging,resources);
-  console.log(`Windows resources staged: ${release.channel} ${release.version}; verified ${pinnedNode.version}; DOCX unavailable.`);
+  console.log(`Windows resources staged: ${release.channel} ${release.version}; verified ${pinnedNode.version}.`);
 }

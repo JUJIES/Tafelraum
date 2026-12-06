@@ -11,8 +11,6 @@ npm run build
 
 rm -rf "$resources_dir"
 node "$project_dir/../../scripts/stage-desktop-common.mjs" "$resources_dir"
-office_app="$(node "$project_dir/../../scripts/prepare-office-runtime.mjs")"
-node "$project_dir/../../scripts/prepare-headless-office.mjs" "$office_app" "$resources_dir"
 if ! lipo "$node_binary" -verify_arch arm64 >/dev/null 2>&1; then
   print -u2 "Die lokale Node-Laufzeit enthält keine ARM64-Version: $node_binary"
   exit 1

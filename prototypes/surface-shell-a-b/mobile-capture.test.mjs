@@ -26,12 +26,18 @@ test('mobile capture reaches the canonical lesson import, survives reload and de
     assert.equal(local.session.lessonId,'lesson-start');assert.equal(invite.search,'');
     const [token,secret]=invite.hash.slice(1).split('.'),sessionId=invite.pathname.split('/').at(-1);
     const remote=`${relay.publicUrl}/api/capture/sessions/${sessionId}`,headers={Authorization:`Bearer ${token}`};
+    let target;
     for(let tries=0;tries<100;tries++){
       const status=await(await fetch(remote,{headers})).json();
       assert.equal(JSON.stringify(status).includes('lesson-start'),false);
-      if(status.receiverConnected)break;
+      if (status.receiverConnected) {
+        target = parseBytes(await decryptCapture(secret, 'target', fromBase64(status.target)));
+        break;
+      }
       await new Promise(resolve=>setTimeout(resolve,10));
     }
+    assert.equal(target.title, local.session.title);
+    assert.equal(Object.hasOwn(target, 'acceptsDocx'), false);
     const id=newSecret(),bytes=await encryptCapture(secret,`file:${sessionId}:${id}`,packCapture({mime:'image/png'},png));
     const send=()=>fetch(`${remote}/transfers/${id}`,{method:'PUT',headers,body:bytes});
     const stored=await send();assert.equal(stored.status,200);
@@ -47,6 +53,22 @@ test('mobile capture reaches the canonical lesson import, survives reload and de
     const wrongId=newSecret(),wrong=await encryptCapture(newSecret(),`file:${sessionId}:${wrongId}`,packCapture({mime:'image/png'},png));
     assert.equal((await fetch(`${remote}/transfers/${wrongId}`,{method:'PUT',headers,body:wrong})).status,422);
     assert.equal((await(await fetch(`${base}/api/archive/lessons/lesson-start/materials`)).json()).materials.length,1);
+    const legacyId = newSecret();
+    const legacy = await encryptCapture(secret, `file:${sessionId}:${legacyId}`, packCapture({
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', name: 'Old.docx',
+    }, Uint8Array.of(0x50, 0x4b, 0x03, 0x04)));
+    assert.equal((await fetch(`${remote}/transfers/${legacyId}`, {method: 'PUT', headers, body: legacy})).status, 422);
+    assert.equal((await (await fetch(`${base}/api/mobile-capture/status`)).json()).session.savedCount, 1);
+
+    const pdf = await readFile(new URL('../../scripts/fixtures/agent-media/two-pages.pdf', import.meta.url));
+    const pdfId = newSecret();
+    const pdfBytes = await encryptCapture(secret, `file:${sessionId}:${pdfId}`, packCapture({mime: 'application/pdf'}, pdf));
+    const pdfResult = await fetch(`${remote}/transfers/${pdfId}`, {method: 'PUT', headers, body: pdfBytes});
+    assert.equal(pdfResult.status, 200);
+    const pdfReceipt = parseBytes(await decryptCapture(secret, `receipt:${sessionId}:${pdfId}`,
+      fromBase64((await pdfResult.json()).receipt)));
+    assert.deepEqual(await readFile(path.join(path.dirname(path.join(archiveRoot, materialPath)), pdfReceipt.name)), pdf);
+    assert.equal((await (await fetch(`${base}/api/archive/lessons/lesson-start/materials`)).json()).materials.length, 2);
     assert.equal((await fetch(`${base}/api/mobile-capture/session`,{method:'DELETE'})).status,200);
     assert.equal((await send()).status,410);
     assert.deepEqual(relay.diagnostics(),{sessions:0,bytes:0});
@@ -54,7 +76,7 @@ test('mobile capture reaches the canonical lesson import, survives reload and de
     desktop=await createDesktopServer({webRoot,archiveRoot,notesRoot});
     base=`http://127.0.0.1:${desktop.address().port}`;
     const reloaded=await(await fetch(`${base}/api/archive/lessons/lesson-start/materials`)).json();
-    assert.equal(reloaded.materials[0].name,receipt.name);
+    assert.ok(reloaded.materials.some(material => material.name === receipt.name));
     assert.deepEqual(await readFile(path.join(archiveRoot,materialPath)),png);
     assert.equal((await(await fetch(`${base}/api/mobile-capture/status`)).json()).session,null);
   }finally{
@@ -73,7 +95,7 @@ test('failed archive storage is rejected and can be retried; trashed destination
   const base=`http://127.0.0.1:${desktop.address().port}`;
   let failStorage=true;
   const receiver=createMobileCaptureReceiver({configPath,getArchiveUrl:()=>base,fetchImpl:(url,options)=>{
-    if(failStorage&&String(url).includes('/materials/file?'))return Promise.resolve(new Response(JSON.stringify({error:'Word-Konvertierung fehlgeschlagen.'}),{status:500}));
+    if(failStorage&&String(url).includes('/materials/file?'))return Promise.resolve(new Response(JSON.stringify({error:'Material konnte nicht gespeichert werden.'}),{status:500}));
     return fetch(url,options);
   }});
   try{
@@ -84,7 +106,7 @@ test('failed archive storage is rejected and can be retried; trashed destination
     const send=()=>fetch(`${remote}/transfers/${id}`,{method:'PUT',headers,body:bytes});
     assert.equal((await send()).status,422);
     assert.equal((await receiver.status()).revision,0);
-    assert.equal((await receiver.status()).session.error,'Word-Konvertierung fehlgeschlagen.');
+    assert.equal((await receiver.status()).session.error,'Material konnte nicht gespeichert werden.');
     assert.equal((await(await fetch(`${base}/api/archive/lessons/lesson-start/materials`)).json()).materials.length,0);
     failStorage=false;assert.equal((await send()).status,200);
     assert.equal((await receiver.status()).revision,1);

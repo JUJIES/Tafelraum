@@ -20,13 +20,12 @@ Run these scripts from the repository root unless a command specifies the app di
 | Diagnose or back up an archive | [Archive doctor](archive-doctor.mjs), [create backup](create-archive-backup.mjs), [verify backup](verify-archive-backup.mjs), [prune backups](prune-archive-backups.mjs). Specify the intended data target. Backup creation writes files and can trigger retention at the configured destination. |
 | Freeze or prune build outputs | [Source snapshot](snapshot-build-source.mjs) writes under `output/`. [Build retention](prune-build-artifacts.mjs) previews the selection by default; `--apply` removes eligible artifacts. Do not reinstall dependencies into a snapshot that links them. |
 | Prepare runtime notices | [Runtime notices](prepare-runtime-notices.mjs) checks generated desktop resources and writes the complete Node licence into the build destination. |
-| Check optional components | [Office runtime](prepare-office-runtime.mjs), [document image QA](document-image-qa.mjs) and [mobile capture QA](mobile-capture-qa.mjs) need their documented runtimes or configuration. They are outside the basic browser setup. |
+| Check optional components | [document image QA](document-image-qa.mjs) and [mobile capture QA](mobile-capture-qa.mjs) need their documented runtimes or configuration. They are outside the basic browser setup. |
 | Inspect a font source | [Liberation source check](verify-liberation-source.py) uses Python and fontTools; the normal app startup does not need it. |
 
 The public [preview build](../preview/README.md) has its own read-only hosting procedure. Interface language, settings and neutral button states have dedicated npm checks (`test:ui-language`, `test:ui-settings`, `test:button-states`). See the [source distribution guide](../SOURCE_DISTRIBUTION.md) for the distinction between source and packaged runtime evidence.
 
 
-Headless Office selection: `prepare-headless-office.mjs`; pixel/text parity: `headless-office-qa.mjs`. Build-time only, vendor cache untouched. See DOCX contract39.
 
 ### Test local Room clips and ink
 

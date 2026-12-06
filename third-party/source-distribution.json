@@ -136,10 +136,6 @@
       "description": "Original Node license and runtime provenance; runtime binaries are not in the source repository",
       "files": [
         {
-          "file": "prototypes/surface-shell-a-b/runtime-licenses/libreoffice/provenance.json",
-          "sha256": "6afe6d5f6917ba9f2c145d034196a2e85e16011225f9cd2de074c3d853e2f36f"
-        },
-        {
           "file": "prototypes/surface-shell-a-b/runtime-licenses/node/LICENSE",
           "sha256": "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4"
         },

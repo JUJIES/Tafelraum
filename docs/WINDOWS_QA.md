@@ -13,7 +13,7 @@ Prerequisites are Node/npm for the build, Rust stable with the `x86_64-pc-window
 
 ## Reproducible Windows resources
 
-`scripts/stage-windows-desktop.mjs` runs the full `npm run build`, including type and license checks, before staging. It obtains Node v24.22.2 x64 from the exact official URL in `scripts/desktop-node-runtime.json`, entry `win32-x64`. The archive checksum is pinned from the official SHASUMS256 file. Archive, node.exe and the original complete LICENSE are checked before use; a corrupted cache is rejected. Only node.exe and LICENSE are bundled. `runtime/windows-runtime.json` records provenance and Windows Office limitations.
+`scripts/stage-windows-desktop.mjs` runs the full `npm run build`, including type and license checks, before staging. It obtains Node v24.22.2 x64 from the exact official URL in `scripts/desktop-node-runtime.json`, entry `win32-x64`. The archive checksum is pinned from the official SHASUMS256 file. Archive, node.exe and the original complete LICENSE are checked before use; a corrupted cache is rejected. Only node.exe and LICENSE are bundled. `runtime/windows-runtime.json` records Node runtime provenance.
 
 Set `TAFELRAUM_WINDOWS_NODE_CACHE` to choose a local download cache. No system Node installation is needed by the packaged app. Existing generated resources are replaced only after a new stage succeeds, only at the selected known app resource directory, and only with a matching delivery-identity marker. Mac or another identity's resources are preserved. Tauri JSON merge-patch null entries explicitly remove inherited resource mappings so a QA bundle cannot accidentally include another channel's resource tree.
 
@@ -56,7 +56,7 @@ Source evidence: [Tauri CLI2.11.4 bundle/signing implementation](https://github.
 
 Launch native QA from Explorer for archive persistence checks. On this host, Codex-child launches can see a virtualized Windows package AppData catalog under the same logical path; document the start route and active lesson. The installed Agent Kit must be tested from the path reported by `/api/agent-kit` with its embedded Node, including status, sessions and one explicitly chosen synthetic lesson. Namespace-path CLI regression tests cover silent entry-point skips.
 
-Bundled Office/DOCX conversion is unavailable on Windows and retains its explicit platform message. Optional image enhancement depends on a separately available Python runtime. A physical pen, printer, multiple displays/DPI and a clean Windows machine require later hardware/praxis acceptance. A local candidate is not a published or fully accepted Windows release.
+Save Word documents as PDFs before importing them. Optional image enhancement depends on a separately available Python runtime. A physical pen, printer, multiple displays/DPI and a clean Windows machine require later hardware/praxis acceptance. A local candidate is not a published or fully accepted Windows release.
 
 
 ## Local acceptance on 4 November 2026
@@ -109,4 +109,4 @@ claim as an official production upgrade. The tested Public app remains installed
 and was closed normally. The HTML file-based installer in a packaged assistant's
 virtualized AppData context was not separately accepted; the final HTML fixture
 was validated then added through Explorer. [Agent context notes](AGENT_WORKFLOW.md#windows-agent-execution-context)
-explain that boundary. Hardware, clean-machine and DOCX limits above remain.
+explain that boundary. Hardware and clean-machine limits above remain.

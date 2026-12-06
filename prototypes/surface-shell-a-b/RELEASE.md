@@ -24,8 +24,8 @@ cd ..
 npm exec -- tauri build --target aarch64-apple-darwin --bundles app
 ```
 
-`prepare:desktop` builds the web app and prepares Node and LibreOffice with their
-original licenses. It does not need personal credentials. Test native builds with
+`prepare:desktop` builds the web app and prepares the pinned Node runtime with
+its original license. It does not need personal credentials. Test native builds with
 a separate app identifier, port and temporary archive; never use a live teaching
 archive as the test target. A custom build is not an official JUJIES release.
 

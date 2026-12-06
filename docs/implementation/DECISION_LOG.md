@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-06 · Word materials use the PDF import
+
+The shared build drops the bundled Office converter and its build dependency.
+Export new Word documents to PDF before adding them to a lesson. Previously
+converted PDFs use the same material paths and remain usable with saved boards.
+Existing source files stay in the archive. Mobile capture receives photos and
+PDFs. The relay's legacy capability negotiation still supports older Mac
+receivers that advertise Word conversion. [Historical DOCX contract (German)](39_DOCX_IMPORT_TEST.md)
+
 ## 2026-12-05 · Shared source for Public and Colleagues
 
 Both channels build the same product features from the public repository.

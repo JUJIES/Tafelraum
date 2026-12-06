@@ -99,30 +99,26 @@ async function runtimeFixture(t) {
  const f=await fixture(t),resources=path.join(f.root,'generated-resources');
  await f.file('runtime-licenses/node/LICENSE','complete original Node license');
  await f.file('runtime-licenses/node/provenance.json',{version:process.version,sha256:hash('complete original Node license')});
- await f.file('office-import/runtime.json',{version:'1.0.0'});
- const files=['Resources/LICENSE','Resources/LICENSE.html','Resources/NOTICE'].map(file=>({path:file,sha256:hash('Original '+file)}));
- await f.file('runtime-licenses/libreoffice/provenance.json',{version:'1.0.0',files});
- for(const row of files) await f.file('generated-resources/runtime/libreoffice/LibreOffice.app/Contents/'+row.path,'Original '+row.path);
+ await mkdir(path.join(resources,'runtime'),{recursive:true});
  await copyFile(process.execPath,path.join(resources,'runtime',process.platform==='win32'?'node.exe':'node'));
  return {...f,resources};
 }
 
-test('runtime preparation copies the complete Node license and retains original Office notices',async t=>{
+test('runtime preparation copies the complete Node license',async t=>{
  const f=await runtimeFixture(t);
  const result=await prepareRuntimeNotices(f.root,f.resources);
  assert.equal(result.node,process.version);
  assert.equal(await readFile(path.join(f.resources,'runtime/licenses/NODE-LICENSE'),'utf8'),'complete original Node license');
- assert.equal(result.officeNotices,3);
 });
 
-test('runtime version mismatch or missing Office notice stops before preparing license output',async t=>{
+test('runtime version mismatch or changed Node notice stops before preparing license output',async t=>{
  const f=await runtimeFixture(t);
  await f.file('runtime-licenses/node/provenance.json',{version:'v0.0.0',sha256:hash('complete original Node license')});
  await assert.rejects(prepareRuntimeNotices(f.root,f.resources),/Node changed/);
  await assert.rejects(access(path.join(f.resources,'runtime/licenses')),{code:'ENOENT'});
  await f.file('runtime-licenses/node/provenance.json',{version:process.version,sha256:hash('complete original Node license')});
- await rm(path.join(f.resources,'runtime/libreoffice/LibreOffice.app/Contents/Resources/NOTICE'));
- await assert.rejects(prepareRuntimeNotices(f.root,f.resources),{code:'ENOENT'});
+ await f.file('runtime-licenses/node/LICENSE','changed Node license');
+ await assert.rejects(prepareRuntimeNotices(f.root,f.resources),/Node LICENSE evidence changed/);
  await assert.rejects(access(path.join(f.resources,'runtime/licenses')),{code:'ENOENT'});
 });
 

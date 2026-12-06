@@ -28,6 +28,11 @@ Releases remain available for manual replacement. Your lesson archive is stored
 separately from the app and is retained during ordinary Public app updates.
 An update cannot bypass macOS ownership or management restrictions.
 
+MATERIALS
+
+Save Word documents as PDFs before importing them. Existing archived PDFs
+created by earlier Word imports remain available in their lessons.
+
 SOURCE OR SELF-BUILT VERSIONS
 
 A GitHub source ZIP is source code, not an installer. Use the README to run it

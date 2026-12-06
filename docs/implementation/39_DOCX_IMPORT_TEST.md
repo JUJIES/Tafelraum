@@ -1,4 +1,7 @@
-# Lokaler DOCX-Import als PDF
+# Historischer lokaler DOCX-Import als PDF
+
+Stand ab 06.12.2026 siehe [Decision Log](DECISION_LOG.md#2026-12-06--word-materials-use-the-pdf-import).
+Die folgenden Schritte dokumentieren den früheren Konverter und seine Abnahme.
 
 18. Oktober 2026 · D-272 · 0.1.66, persönlicher Mac-Pilot.
 

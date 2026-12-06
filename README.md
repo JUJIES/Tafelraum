@@ -58,7 +58,7 @@ Changes stay in the current tab. Reload to restore the example. Agent connection
 <details>
 <summary>Tools that need extra setup</summary>
 
-The Mac desktop package includes a local Word-to-PDF converter and keeps the original document. DOCX conversion is currently unavailable on Windows; source builds need the documented Mac runtime setup. With your own capture relay, you can scan a QR code on a phone and send a photo straight to the current lesson.
+Save new Word documents as PDFs before importing them. Lessons with previously imported Word materials can still use their archived PDFs. With your own capture relay, you can scan a QR code on a phone and send images or PDFs straight to the current lesson.
 
 </details>
 

@@ -35,8 +35,7 @@ try {
   await assert.rejects(access(path.join(source, 'test-materials')));
   await assert.rejects(access(path.join(source, 'data')));
   await assert.rejects(access(path.join(app, '.env.local')));
-  // Remove the snapshot's optional office-runtime link; no local runtime/config needed.
-  await rm(path.join(source, 'local-data'), {recursive:true, force:true});
+  await assert.rejects(access(path.join(source, 'local-data')));
   const {startDevelopmentLocal} = await import(pathToFileURL(path.join(app,'start-local.mjs')).href);
   server = await startDevelopmentLocal(0);
   const archive = path.join(source, 'local-data/public-lessons');

@@ -10,7 +10,7 @@ The numbered documents in this directory include detailed engineering contracts 
 | Local archive, revisions and recovery | [Backup and restore](03_BACKUP_UND_WIEDERHERSTELLUNG_LOKAL.md) · [Stability and persistence](56_APP_STABILITY_AND_PERFORMANCE.md) |
 | Interactive HTML and printing | [HTML material contract](04_INTERAKTIVE_HTML_MATERIALIEN.md) · [Shared A4 pages](30_SHARED_A4_PAGES_TEST.md) |
 | Classroom presentation | [Room Canvas](21_ROOM_CANVAS_PILOT_PLAN.md) · [Room input](23_ROOM_CANVAS_INPUT_TEST.md) · [Media integration](43_HTML_MEDIA_INTEGRATION_TEST.md) |
-| Material and teacher data | [DOCX conversion](39_DOCX_IMPORT_TEST.md) · [Material ordering](40_MATERIAL_ORDER_TEST.md) · [Private lesson notes](46_STUDENT_NOTES.md) |
+| Material and teacher data | [Historical DOCX conversion](39_DOCX_IMPORT_TEST.md) · [Material ordering](40_MATERIAL_ORDER_TEST.md) · [Private lesson notes](46_STUDENT_NOTES.md) |
 | Agent tools | [Canvas commands](45_CANVAS_AGENT.md) · [Lesson organisation](47_TEACHING_AGENT.md) · [Agent kit](63_BUNDLED_AGENT_KIT.md) |
 | Distribution and evidence | [Public distribution boundary](61_DISTRIBUTION_BOUNDARY.md) · [Third-party inventory](../../THIRD_PARTY_NOTICES.md) · [Source evidence](../../SOURCE_DISTRIBUTION.md) |
 | UI localisation | [Interface language](64_UI_LANGUAGE.md) |

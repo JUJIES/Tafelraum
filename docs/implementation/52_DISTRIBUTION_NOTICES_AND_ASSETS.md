@@ -90,25 +90,17 @@ gezielt fortschreiben; der Build generiert seine eigenen Belege nicht neu.
   Mac bleibt wegen seiner bestehenden Mindestversion auf Node22 LTS; Node24
   benötigt dort macOS13.5. Persönliche bereits ausgelieferte Pakete werden durch
   diese öffentliche Buildvorbereitung nicht verändert.
-- **LibreOffice26.8.1 ARM64:** Im vorhandenen Apppaket liegen `Resources/LICENSE`,
-  `Resources/LICENSE.html` und `Resources/NOTICE` bereits vollständig. Die App
-  enthält außerdem62 lizenzbenannte Dateien und128 TTF-/OTF-Dateien. Diese Zählung
-  ist kein vollständiger Rechteabgleich. Die bestehenden verschachtelten Texte
-  bleiben durch die unveränderte vollständige Appkopie erhalten.
 
-`runtime-licenses/*/provenance.json` hält Quellen, Versionen und die geprüften
-Roottexthashes fest. `prepare-desktop-resources.sh` ruft nach dem bestehenden
-Laufzeitkopieren `prepare-runtime-notices.mjs` auf. Dieser prüft die tatsächliche
-Nodeversion und den Node-Lizenztext, Office-Spezifikation und die drei kopierten
-Office-Roottexte; danach ergänzt er `runtime/licenses/NODE-LICENSE` und die
-Nachweise. Versionswechsel oder fehlende/veränderte Texte brechen ab.
+`runtime-licenses/node/provenance.json` hält Quelle, Version und den
+geprüften Node-Lizenzhash fest. `prepare-runtime-notices.mjs` prüft die
+tatsächliche Node-Version und den vollständigen Lizenztext. Anschließend
+kopiert es `NODE-LICENSE` und die Provenienz nach `runtime/licenses/`.
+Versionswechsel oder fehlende/veränderte Texte brechen ab.
 
-Historischer Beleg des ursprünglichen Roottext-Auftrags: Die drei Office-Texte
-wurden aus dem damaligen Originalpaket separat geprüft; damals wurde keine neue
-native App gebaut und Node blieb22.18.0. Die aktuelle öffentliche Laufzeitwahl
-steht oben und in der Plattformpin-Datei. Weitere Binär-/Quellpflichten von
-LibreOffice, Rust und Modelllaufzeiten sind keine durch diese Rootprüfung
-erteilte Freigabe.
+**Historischer LibreOffice-Beleg.** Ältere ARM64-Pakete mit LibreOffice 26.8.1
+enthielten `Resources/LICENSE`, `Resources/LICENSE.html` und `Resources/NOTICE`.
+Die damalige Rootprüfung bezog sich auf diese Originaltexte. Der aktuelle
+gemeinsame Build enthält den Konverter gemäß [Decision Log](DECISION_LOG.md#2026-12-06--word-materials-use-the-pdf-import) nicht mehr.
 
 ## Eigene Bilder und Markenassets
 

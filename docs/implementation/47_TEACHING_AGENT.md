@@ -51,7 +51,7 @@ ohne Weiterleitungen. `/api/archive/status` liefert die tatsächliche Basis;
 Offline-/Dateifallback. Das historische `create-archive-lesson.mjs` bleibt für
 explizite Migration/Offlinearbeit erhalten, ist aber nicht der neue Agentstandard.
 
-Stundenanlage, Datei-/DOCX-Import, Links, Benennung und Reihenfolge nutzen die
+Stundenanlage, Dateiimport, Links, Benennung und Reihenfolge nutzen die
 vorhandenen Archiv-APIs und Schreibqueues. HTML nutzt exakt den vorhandenen
 additiven Installer, gebunden an die Basis des laufenden Servers. `worksheet`
 setzt zwingend `requirePrint`; fehlende Moduswahl wird abgelehnt. Druckfähigkeit

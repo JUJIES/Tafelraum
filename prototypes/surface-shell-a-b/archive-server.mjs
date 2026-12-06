@@ -1,6 +1,5 @@
 import { createStudentNotesMiddleware } from './student-notes-server.mjs';
 import {createVideoLabSentenceGateway,createDirectSentenceGateway,sentenceCheckBridgeScript} from './interactive-html-sentence-check.mjs';
-import {importOfficeDocument,isDocxName} from "./office-import.mjs";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -959,7 +958,10 @@ function safeMaterialFileName(value) {
   if (fileName !== path.basename(fileName) || fileName.startsWith(".") || fileName.includes("\0")) {
     throw new Error("Ungültiger Materialname.");
   }
-  if (!materialMimeType(fileName) && !isDocxName(fileName)) throw new Error("Materialformat wird nicht unterstützt.");
+  if (path.extname(fileName).toLowerCase() === ".docx") {
+    throw new ArchiveHttpError(415, "unsupported_material_format", "Word-Dateien bitte als PDF speichern und importieren.");
+  }
+  if (!materialMimeType(fileName)) throw new Error("Materialformat wird nicht unterstützt.");
   return fileName;
 }
 
@@ -1516,7 +1518,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
 }
 
-export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway} = {}) {
+export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway} = {}) {
   const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
   const direct=directSentenceGateway??createDirectSentenceGateway();
@@ -1786,30 +1788,11 @@ export function createArchiveMiddleware(archiveRoot, {convertOffice,sentenceConf
           return;
         }
         const requestedName = safeMaterialFileName(requestUrl.searchParams.get("name"));
-        const controller = new AbortController();
-        const cancel = () => { if (!response.writableEnded) controller.abort(); };
-        response.once("close", cancel);
-        let saved;
-        try {
-          saved = await queueMaterialWrite(async () => {
-            const result = isDocxName(requestedName)
-              ? await importOfficeDocument(basis.root, requestedName, request, {convert:convertOffice,signal:controller.signal,beforeCommit:async()=>{
-                  const latest = await readArchive(archiveRoot);
-                  const lesson = latest.catalog.lessons.find(item=>item.id===lessonId);
-                  const latestBasis = lessonMaterialBasis(archiveRoot,latest.catalog,lessonId);
-                  if(!lesson || latestBasis?.root!==basis.root || latest.catalog.hiddenLessonIds.includes(lessonId)
-                    || latest.catalog.trash.some(item=>item.kind==="lesson"?item.id===lessonId:item.kind==="series"?item.id===lesson.seriesId:item.kind==="subject"?item.id===lesson.subjectId:item.kind==="class"&&item.id===lesson.classId)) {
-                    throw new Error("Die Zielstunde ist nicht mehr verfügbar. Die Word-Datei wurde nicht übernommen.");
-                  }
-                }})
-              : await saveLessonMaterialStream(basis.root, requestedName, request);
-            await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.fileName));
-            return result;
-          });
-        } catch (error) {
-          if (isDocxName(requestedName)) throw new ArchiveHttpError(422, "word_conversion_failed", error instanceof Error ? error.message : "Word-Datei konnte nicht umgewandelt werden.");
-          throw error;
-        } finally { response.off("close", cancel); }
+        const saved = await queueMaterialWrite(async () => {
+          const result = await saveLessonMaterialStream(basis.root, requestedName, request);
+          await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.fileName));
+          return result;
+        });
         const materials = await listLessonMaterials(archiveRoot, basis.root);
         const material = materials.find((candidate) => candidate.path === saved.fileName);
         if (!material) throw new Error("Gespeichertes Material konnte nicht gelesen werden.");

@@ -23,9 +23,8 @@ the same checkout-local archive. Bare Vite preview is not the browser-use entry
 point. These commands do not build a Windows installer.
 
 This is the browser source edition. It does not install a native Windows app.
-Native packaging and the macOS DOCX conversion runtime are separate work; this
-browser check does not establish their Windows compatibility. Image, PDF and HTML
-material can be used without that DOCX runtime.
+Images, PDFs and HTML materials are supported. Save Word documents as PDFs
+before importing them.
 
 ## Development checks
 
@@ -64,7 +63,7 @@ Git for Windows tar's interpretation of `C:` as a remote host. The same bounded
 helper ships in the local agent kit. Checksums and restore verification still run.
 
 Synthetic browser checks do not establish physical pen/touch input, an actual
-second display, printing, native installer behaviour or a Windows DOCX converter.
+second display, printing or native installer behaviour.
 
 The later integrated public working-source check on 2026-11-02 passed 472/472
 main tests and 85/85 Room tests, source restart and the expanded Edge agent/HTML

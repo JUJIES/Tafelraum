@@ -33,7 +33,6 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | Project icons and demo illustrations | [Asset provenance](ASSET_PROVENANCE.md) | Includes the public preview illustrations and the original transport demo. |
 | Web fonts | [Web licence inventory](prototypes/surface-shell-a-b/public/licenses/) | Retain font-specific terms. Liberation Sans 1.05 includes GPL v2 and an exception. Its original source and patch are identified in the source evidence. |
 | PDF.js and WASM | [Notice manifest](prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json) | Seven original licence texts are checked as part of the build. |
-| LibreOffice | [Pinned runtime and hashes](prototypes/surface-shell-a-b/office-import/runtime.json) | The runtime is distributed separately from this source tree and has its own component licences. |
 | Worksheet references | [Reference provenance](docs/agent-references/PROVENANCE.md) | Some engine illustrations are CC BY-SA; the Lucide icons retain their ISC notices. |
 
 ## Verify an inventory

@@ -43,8 +43,8 @@ installer refuses to forcibly terminate the running target app.
 
 Windows limits
 --------------
-Word/DOCX conversion is currently unavailable on Windows and displays a
-platform message. PNG/PDF, WAV and AVC media were checked in local QA; the
+Save Word documents as PDFs before importing them. PNG/PDF, WAV and AVC
+media were checked in local QA. The
 tested HEVC file did not play on the QA PC. Optional image enhancement needs
 its separately configured Python runtime.
 

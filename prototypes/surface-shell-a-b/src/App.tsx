@@ -579,7 +579,6 @@ export function App() {
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
-  const [isConvertingWord, setIsConvertingWord] = useState(false);
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
   const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
@@ -1659,8 +1658,6 @@ export function App() {
       let mediaIndex = 0;
       for (const file of files) {
         signal?.throwIfAborted();
-        const word = /\.docx$/i.test(file.name);
-        setIsConvertingWord(word);
         const uploaded = await uploadLessonMaterial(activeLesson.id, file, signal);
         const removals = await loadMaterialRemovals(signal);
         signal?.throwIfAborted();
@@ -1691,8 +1688,7 @@ export function App() {
         if (uploaded.material.kind !== "image" && uploaded.material.kind !== "pdf") {
           throw new Error(t("Die Datei wurde nicht als unterstütztes Material erkannt."));
         }
-        // A Word upload returns a PDF rendition; never relabel DOCX bytes as PDF.
-        const archivedFile = word ? await lessonMaterialToFile(activeLesson.id, uploaded.material, signal) : new File([file], uploaded.material.name, {
+        const archivedFile = new File([file], uploaded.material.name, {
           type: uploaded.material.mimeType,
           lastModified: file.lastModified,
         });
@@ -1734,7 +1730,6 @@ export function App() {
     } finally {
       if (rejectOnAbort) signal?.removeEventListener("abort", rejectOnAbort);
       setIsImportingMaterial(false);
-      setIsConvertingWord(false);
     }
   };
 
@@ -2460,7 +2455,7 @@ export function App() {
             <ActionButton
               icon="material"
               fluentIcon="material"
-              label={isConvertingWord ? t("Word wird umgewandelt …") : isImportingMaterial ? t("Wird importiert") : t("Material hinzufügen")}
+              label={isImportingMaterial ? t("Wird importiert") : t("Material hinzufügen")}
               shortLabel={isImportingMaterial ? t("Importiert …") : t("Material")}
               iconOnly={isVerticalToolbar}
               disabled={!canvasPort || isImportingMaterial}
@@ -2570,7 +2565,7 @@ export function App() {
         className="material-file-input"
         type="file"
         aria-label={t("Material auswählen")}
-        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,application/pdf,image/png,image/jpeg,image/webp,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm,.flac,audio/*,.mp4,video/mp4"
+        accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm,.flac,audio/*,.mp4,video/mp4"
         multiple
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);

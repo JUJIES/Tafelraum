@@ -5,7 +5,7 @@
 **Stand:** 7. September 2026  
 **Status:** verbindlich für neue Materialrenderer, Audio-/Videoplayer, HTML-Artefakte und Website-Einbettungen
 
-**D-272:** DOCX ist ein Importformat, kein neuer Projektions-/Canvasmaterialtyp. Die lokale Material-API erzeugt ein PDF und erhält Quelle/PDF gemeinsam im normalen Stundenmaterialbaum. Darstellung, Provenienz und Annotationen folgen danach dem unveränderten PDF-Rasterpfad. [Betrieb/Prüfung](39_DOCX_IMPORT_TEST.md).
+Als PDF archivierte ältere Word-Importe bleiben reguläres PDF-Material. Darstellung, Provenienz und Annotationen folgen dem bestehenden PDF-Pfad. Neue Word-Dokumente vor dem Import als PDF speichern.
 
 ## Zweck
 

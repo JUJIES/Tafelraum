@@ -16,8 +16,8 @@ The Mac package is ad-hoc signed and **not Apple-notarized**. Read its included
 guide before first opening it. A managed computer may require administrator help.
 The Windows installer has no Authenticode publisher certificate and may trigger
 an unknown-publisher/SmartScreen warning. Read the [Windows installation guide](../prototypes/surface-shell-a-b/distribution/public/WINDOWS-INSTALLATION.txt)
-and [tested scope and limits](WINDOWS_QA.md). DOCX conversion is available only in
-the Mac package; images, PDFs and HTML materials work on both platforms.
+and [tested scope and limits](WINDOWS_QA.md). Images, PDFs and HTML materials
+work on both platforms. Save Word documents as PDFs before importing them.
 
 If controls appear in German, select **Einstellungen → Sprache → English**.
 Lesson and material titles keep their original language.

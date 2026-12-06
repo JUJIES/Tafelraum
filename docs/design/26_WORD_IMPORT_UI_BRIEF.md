@@ -1,6 +1,6 @@
 # Word-Dateien als PDF importieren
 
-18. Oktober 2026 · beauftragter lokaler DOCX-Import.
+18. Oktober 2026 · historischer lokaler DOCX-Import. Aktueller Stand im [Decision Log](../implementation/DECISION_LOG.md#2026-12-06--word-materials-use-the-pdf-import).
 
 - **Handlung:** Zugeschicktes DOCX ohne Officeinstallation genauso wie PDF nutzen.
 - **Eingänge:** `Vom Gerät`, externe Datei-Drag-and-drop und persönliche QR-Abgabe.
