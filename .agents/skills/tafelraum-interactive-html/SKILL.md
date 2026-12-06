@@ -65,11 +65,10 @@ contract first. Keep layout, language and interaction specific to the task.
   HTML on both views, `window.tafelraumPlayback.getStatus()`, `execute(command)`
   and the shared Mirror contract. Persist semantic paused position through
   `tafelraumLive`. Running playback is transient. Only Room is audible when
-  connected, otherwise the teacher. No Remote playback.
-- **Remote.** Only where supported and explicitly required, consult D-124 in 04
-  before declaring `live.state = v1`. Room sync alone never needs this flag.
-  Participants can inspect package bytes. Exclude private data and secret answers.
-  A parsed manifest does not confer host capabilities.
+  connected, otherwise the teacher.
+- **Compatibility.** D-124 in 04 describes historical Remote Canvas. Local Room
+  sync does not require `live.state = v1`. Keep private data and secret answers
+  out of package bytes. A manifest cannot grant host capabilities.
 
 ## Choose the output before composing
 

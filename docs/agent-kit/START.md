@@ -31,7 +31,9 @@ the work phase with the organisation skill before preparing materials.
 | Illustrations, ImageGen, audio or speech | `docs/agent-examples/MEDIEN.md` (German). External providers are optional. |
 | Prepare a canvas or clips | After resolving the lesson, use `.agents/skills/tafelraum-canvas-vorbereiten/SKILL.md` (German) |
 
-This public edition supports local Room Canvas. Remote Canvas and the personal
-AI bridge are unavailable. Do not assume speech synthesis. Connecting sets up
-no provider account or extension. The teacher controls file permissions and
-what may be shared with an external model provider.
+Use local Room Canvas for presentation. Remote Canvas is historical.
+The optional native AI connection on supported official Mac builds handles
+approved sentence and translation checks. The teacher confirms each request.
+Agents and materials never receive the key. Connecting an agent sets up no
+provider account, speech service or extension. The teacher controls file
+permissions and what may be shared with external providers.

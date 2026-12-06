@@ -189,7 +189,7 @@ Der Frame läuft mit `sandbox="allow-scripts"` ohne `allow-same-origin`, `no-ref
 
 Nach Auswahl eines HTML-Materials schaltet das Speicher-Icon die lokale Inhaltspersistenz dieser Instanz ein oder aus. Sie ist beim Bereitwerden einer Instanz standardmäßig aktiv. Der Zustand wird nach Element-ID als höchstens 64 KiB großes JSON im normalen Stunden-Snapshot geführt; Eingaben lösen keinen Excalidraw-Verlaufsschritt aus. Ausschalten entfernt den gespeicherten Stand, ohne die laufende Instanz zu leeren. Solange der sichtbare Zustand danach vom beim Laden erfassten Startzustand abweicht, blockiert eine bestätigbare Warnung den Stundenwechsel; Reload und Schließen verwenden die native Browserwarnung. Unveränderte Instanzen warnen nicht. Das Zurücksetzen-Icon verlangt eine Bestätigung und wendet anschließend den Startzustand an. Dasselbe Paket kann deshalb mehrfach mit voneinander unabhängigen Ständen auf der Fläche liegen.
 
-In Room Canvas kann dieselbe Materialinstanz zusätzlich im zweiten Fenster bearbeitet werden. Beide Eingaben laufen über die vorhandene fachliche Zustandsbrücke und denselben Stunden-Snapshot. Für Standardfelder verbindet der Host Änderungen je Feld; bei eigener Paket-API ist der JSON-Pfad die kleinste generische Konflikteinheit. Paket-`applyState` soll bei unveränderten Feldern den aktiven Textcursor nicht versetzen. Room-Scrollstand und Eingabefokus sind fensterlokal. Remote Canvas behält seine separate Freigabelogik.
+In Room Canvas kann dieselbe Materialinstanz zusätzlich im zweiten Fenster bearbeitet werden. Beide Eingaben laufen über die vorhandene fachliche Zustandsbrücke und denselben Stunden-Snapshot. Für Standardfelder verbindet der Host Änderungen je Feld; bei eigener Paket-API ist der JSON-Pfad die kleinste generische Konflikteinheit. Paket-`applyState` soll bei unveränderten Feldern den aktiven Textcursor nicht versetzen. Room-Scrollstand und Eingabefokus sind fensterlokal.
 
 Ein HTML-gebundener Ausschnittclip speichert die Instanz, ihre Position und
 den Root-Scrollstand bei der Aufnahme. Ältere Clips mit eindeutigem
@@ -231,6 +231,8 @@ Nur bei App-Entwicklung im Checkout zusätzlich im App-Ordner `npm test` und `np
 ## Referenzmaterialien und Mehrpakettest
 
 ### Gemeinsamer Live-Zustand (D-124; ersetzt D-109/D-122 für HTML)
+
+Historischer Remote-Vertrag. Für die lokale Raumansicht gilt [Lokaler Inhaltszustand](#lokaler-inhaltszustand).
 
 - Nur Pakete mit `"live": { "state": "v1" }` dürfen als ausführbares HTML in Live Canvas erscheinen. Sie stellen `window.tafelraumLive.getState()` und `applyState(value)` bereit und melden fachliche Änderungen mit `tafelraum:statechange` oder einer gleichwertigen Subscription.
 - Der Zustand ist JSON, höchstens 64 KiB und wird zusätzlich vom Paket fachlich validiert. Zufallsreihenfolgen gehören in den Zustand, damit Host und Teilnehmer tatsächlich dieselbe Aufgabe sehen. Verborgene Lösungen dürfen nicht allein durch den öffentlichen Zustand offengelegt werden.
