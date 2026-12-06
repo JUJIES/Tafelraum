@@ -1,0 +1,251 @@
+# Tafelraum mit eingebetteter Agentenlaufzeit
+
+Stand 6. Dezember 2026. Untersucht wurde die gemeinsame Produktquelle
+`0.1.126` am Commit `050ed6368778929c49ae056ab2762501f5116ae2`. Der
+Versuch verwendet den Branch `codex/agent-integration-experiment`, ein
+eigenes App-Profil, einen synthetischen Archivbaum und Loopback-Ports. Vier
+lesende Codex-Chats untersuchten OpenAI und Lizenz, Agent Kit und Material,
+Anbieter und Kontext sowie Desktop und Oberfläche. Eine weitere Codex-Sitzung
+erstellte das externe Vergleichsmaterial.
+
+## Entscheidung
+
+Der Codex App Server ist die passende Laufzeit für einen schlanken
+Unterrichtschat. Er bietet lokale Threads, strukturierte Nachrichten, Ereignisse,
+Unterbrechung und die Anbindung lokaler Werkzeuge. Das Experiment nutzt
+stdio mit der separat bezogenen Codex-CLI 0.174.0. Die ChatGPT-Desktop-App ist
+dafür keine technische Abhängigkeit. Tafelraum bleibt Eigentümer der
+Unterrichtsoperationen und der bestätigten Speicherung. Der erste Versuch
+verwendet feste, lokal erzeugte Modellantworten und echte App-Server-
+Werkzeugaufrufe. Die freie Materialentwicklung mit einem authentifizierten
+Modell ist ein eigener Abnahmeschritt.
+[Codex App Server](https://learn.chatgpt.com/docs/app-server)
+
+| Ebene | Dokumentierter Weg | Befund für Tafelraum |
+| --- | --- | --- |
+| Reguläre Codex-Anmeldung | Codex verwaltet seinen Browser- oder Gerätecode-Login im CLI oder über `account/login/start`. | Für den selbst bedienten externen Codex ist die Anmeldung dokumentiert. Die App-Server-Doku spricht bei der eingebetteten Variante von Weiternutzung vorhandener lokaler oder Open-Source-Integrationen. Für eine neue Einbettung bietet diese Stelle keine eindeutige Zusage. |
+| Sign in with ChatGPT | OAuth/OIDC für die Anwendungsidentität. Freiwillige Zustimmung zum ChatGPT-Plan ist ein zusätzlicher Scope. | Ein berechtigtes Abo kann freigegebene Responses-Aufrufe ohne API-Key zahlen. Die Benutzerin behält Konto- und Nutzungskontrolle. ChatGPT-Verlauf, Erinnerungen und ein Plattform-Key werden nicht freigegeben. |
+| SIWC und App Server | Dokumentiert ist ein separater Responses-Provider mit einem für diese Anwendung autorisierten OAuth-Token, HTTP/SSE zur Inferenz und stdio zum App Server. | Benutzerbezogene lokale Speicherung, eigener Client und Erneuerung durch die Anwendung. Bei neuer Token-Generation App Server mit aktualisiertem Child-Environment starten und den Thread über seine ID fortsetzen. |
+| OpenAI-Plattform | App Server mit regulärer API-Authentifizierung und eigener projektbezogener Abrechnung. | Ein Live-Test kann unabhängig vom Abo-Freigabeweg stattfinden, wenn die Lehrkraft bewusst ein dafür vorgesehenes Projektkonto verwendet. Separat aktivierbares API-Guthaben für berechtigte ChatGPT-Konten ändert den Authentifizierungsvertrag nicht. |
+| Codex SDK, MCP, ACP | SDK für lokale programmatische Abläufe. MCP für Werkzeuge. ACP für Agentenclients mit eigener Oberfläche. | App Server direkt für den Chat. Ein späterer MCP-Server darf die bestehenden Tafelraum-Operationen aufrufen. Der entfernte Befehl `codex mcp-server` ist dafür keine Basis. ACP ist ein separater möglicher Adapter. |
+
+[Codex-Authentifizierung](https://learn.chatgpt.com/docs/auth) ·
+[SIWC Quickstart](https://developers.openai.com/siwc/quickstart) ·
+[SIWC App-Server-Konfiguration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) ·
+[SIWC-Bedingungen](https://openai.com/policies/sign-in-with-chatgpt-terms/) ·
+[API-Guthaben](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) ·
+[Codex SDK](https://learn.chatgpt.com/docs/codex-sdk) ·
+[MCP](https://learn.chatgpt.com/docs/extend/mcp) ·
+[ACP-Adapter](https://github.com/agentclientprotocol/codex-acp)
+
+Für einen Live-Adapter werden Modelle und Reasoning-Optionen über
+`model/list` oder die Modellliste des Anbieters ermittelt. Ein Katalogeintrag
+ist noch kein Nachweis eines Workspace-Entitlements. Erst ein erfolgreicher
+Turn belegt die Freigabe. Die SIWC-Produktvorschau dokumentiert lokale
+Shell-Werkzeuge, MCP und Child-Agenten über unterstützte Aufrufe. Gehostete
+Bildgenerierung, Code Interpreter, native Computersteuerung, File Search,
+hosted MCP und Audio-/Transkriptionsfunktionen gehören nicht zu diesem
+Zugang. Regulärer Codex bietet auf unterstützten Clients mehr Funktionen.
+Für Tafelraum bleiben lokales Bildmaterial und Erklärpakete mit Text oder
+Untertiteln verfügbar. Bild, Sprachsynthese und Transkription können später
+über getrennt genehmigte Dienste hinzukommen, mit eigener Kostenkontrolle.
+[Codex-Modelle](https://learn.chatgpt.com/docs/models) ·
+[SIWC-Preview-Funktionsumfang](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) ·
+[Codex-Bildgenerierung](https://learn.chatgpt.com/docs/image-generation) ·
+[Audio-API](https://developers.openai.com/api/docs/guides/audio) ·
+[Lokale Medienwege](../../docs/agent-examples/MEDIEN.md)
+
+### Lizenz und Freigabe
+
+Tafelraum steht unter MIT **mit** Commons Clause. Der Verkaufsvorbehalt und
+die ausdrückliche Kennzeichnung in der Lizenz schließen die Einordnung als
+OSI-anerkannte Open-Source-Lizenz aus. Das Cookbook nennt auch persönliche
+lokale Projekte. Der SIWC-Quickstart spricht bei privaten Clients von
+ausgewählter Teilnahme. Für einen rein persönlichen Versuch ist der lokale
+Weg damit dokumentiert, die Anwendbarkeit auf Tafelraum als bestehendes,
+auch an Dritte ausgeliefertes Projekt bleibt ohne Anbieterbestätigung offen.
+Die Vorschau startet deshalb keinen solchen Login. Die Lizenz der separat
+bezogenen Codex-CLI ist Apache-2.0. Der SIWC-DevKit-Code steht unter einer
+eigenen nichtkommerziellen Lizenz und ist in diesem Versuch nicht enthalten.
+[Projektlizenz](../../LICENSE) ·
+[Open Source Definition](https://opensource.org/osd) ·
+[SIWC Cookbook](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) ·
+[DevKit-Lizenz](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE)
+
+Falls der Vorbehalt entfallen darf, ist **unverändertes MIT** die kleinste
+Lizenzumstellung für Tafelraum. **Apache-2.0** ist eine Alternative, falls
+explizite Patentregelungen erwünscht sind. Vor einer Umstellung sind
+Rechteketten, Mitwirkende, Drittkomponenten, separat lizenzierte Assets,
+Lizenzprüfungen und alle Distributionshinweise zu klären. Der Code der CLI,
+die SIWC-Servicenutzung und die DevKit-Lizenz bleiben eigene Fragen. Eine
+OSI-Lizenz verbessert die Grundlage für den veröffentlichten Integrationsweg.
+Konto- oder Workspace-Freigaben werden weiterhin vom Anbieter bestimmt.
+[MIT](https://opensource.org/license/mit) ·
+[Apache-2.0](https://opensource.org/license/apache-2-0) ·
+[Drittanbieterhinweise](../../THIRD_PARTY_NOTICES.md) ·
+[Herkunft der Assets](../../ASSET_PROVENANCE.md)
+
+## Wiederverwendung und Anbietergrenze
+
+Die Anwendung liefert ihr Kit zusammen mit der Node-Laufzeit. `/api/agent-kit`
+bindet URL, Pfad, Version und Revision an die laufende App. Das Paket
+bündelt die vier kanonischen Unterrichtsskills, Arbeitsblattvorlagen,
+Material- und Medienreferenzen, Validatoren und das Unterrichts- sowie
+Canvas-CLI. Der Desktop prüft beim Staging den Sollhash. Der lokale
+Entwicklungsversuch prüft gegen die kanonische Quelle. Die vorhandenen
+Materialchecks und die App verarbeiten die Befehle in beiden Zugangswegen.
+Globale Skills, persönliche Symlinks, Plugins, private API-Konfiguration,
+Python und spezielle Codex-Browsertools sind für diesen Arbeitsblattablauf
+entbehrlich. Node ist erforderlich. Playwright und Poppler sind Prüfwerkzeuge.
+[Agentenworkflow](../../docs/AGENT_WORKFLOW.md) ·
+[Kit-Vertrag](../../prototypes/surface-shell-a-b/agent-kit-contract.mjs) ·
+[Material-Fingerprint](../../docs/agent-kit/material.sha256)
+
+Der Prototyp bindet seine Werkzeugoperation an eine eindeutige synthetische
+Lehreransicht und fragt die Live-Revision vor der Canvasanwendung ab. Der
+Checker validiert beim Entwurf und der normale Installer prüft beim Archivieren.
+Das Canvas-CLI verwendet den vorhandenen Broker. Der echte Lehrer-Canvas
+bestätigt die Revision und das Archiv bestätigt das Schreiben. Die sichtbare
+Arbeitsphase läuft über dieselben Start-, Heartbeat- und Abschlussbefehle.
+Eine überarbeitete HTML-Fassung erhält eine neue Paket-ID, denn der Installer
+schützt die archivierten Bytes einer bestehenden ID. Das Experiment platziert
+die neue Fassung additiv und kennzeichnet die vorhandene Erstfassung. Lösungen
+liegen separat im Materialarchiv.
+[Architektur](../../docs/ARCHITECTURE.md) ·
+[Unterrichtsoperationen](../../docs/implementation/47_TEACHING_AGENT.md) ·
+[HTML-Vertrag](../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md)
+
+Für einen zweiten Anbieter reichen ein lesender Kontextvertrag und ein
+geringer Satz validierter Anwendungsoperationen. Zunächst kann der Host die
+Zielstunde und freigegebene Quellen an den Agenten geben, Fortschrittsmeldungen
+darstellen und bestätigte Operationen ausführen. Für Anbieterereignisse
+genügen Beginn, Hinweis, Rückfrage, Werkzeugbedarf, Ergebnis, Fehler und
+Abbruch. Abbruch stoppt ausstehende Aktionen, bereits bestätigte Writes
+werden als solche gezeigt. Eine Zeitüberschreitung verlangt eine Statusabfrage
+mit derselben Auftrags-ID. Kein erneuter Schreibversuch auf Verdacht. Die
+Agentenauswahl kann später die angebotenen Fähigkeiten je Runtime abfragen,
+während Quellen, Materialvertrag und Speicherbestätigung gleich bleiben.
+
+Claude Code kann im externen, selbst bedienten Ablauf dieselben Werkzeuge
+nutzen. Claude Code im headless Betrieb und das Claude Agent SDK sind
+Adapterkandidaten, wobei Anthropic für Drittprodukte ohne gesonderte
+Erlaubnis API-Zugang statt Claude.ai-Login vorsieht. Ein lokal laufender
+Ollama- oder llama.cpp-Adapter kann strukturierte Ergebnisse liefern. Qualität,
+Werkzeugtreue und Hardwarebedarf für deutsche Unterrichtsaufträge müssten
+praktisch verglichen werden. Diese Laufzeiten wurden hier nur untersucht.
+[Claude Code](https://code.claude.com/docs/en/cli-reference) ·
+[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) ·
+[Ollama](https://docs.ollama.com/capabilities/structured-outputs) ·
+[llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
+
+### Unterrichtskontext und Reflexion
+
+Bereits vorhanden sind aktive Lesson-ID, Bereitschaft, Revision,
+Klasse, Fach, Reihe, Termin, Materialbasis und bestätigte Canvasstände.
+Navigationsreihenfolge und Plantermin sind Hinweise auf mögliche frühere
+Stunden. Sie belegen für sich keine Durchführung. Das Archiv kennt
+`sourceReferences`, die heute nicht in der Agentenprojektion auftauchen.
+Das Experiment findet eine fest vorgegebene frühere synthetische Stunde,
+liest das ausgewählte archivierte Material und gibt dessen Satzmuster
+zusammen mit der Zielstunde an den Agenten. Damit ist der Transferweg
+geprüft, keine automatische Relevanzsuche. Die Listenoperation kann
+wiedergefundene Dateien reaktivieren. Ein später garantierter Lesezugriff
+braucht einen entsprechend schreibfreien Pfad über dieselbe Materialbasis.
+
+Persönliche Vorlagen und Reflexionen können zunächst als ausdrücklich
+ausgewählte lokale Quellen mit Datum, Lehrkraftbezug und Herkunft dienen.
+Bewährte Entscheidungen sollten mit dem ursprünglichen Unterrichtsziel
+verknüpft sein. Die Lehrkraft sollte entscheiden, welcher Ausschnitt an
+welchen Anbieter geht. Private Schülernotizen sind kein Teil dieses
+Vertrags. Ein Lesezugriff auf Rohdateien ist eine separate Berechtigung.
+[Unterrichtsarbeitsweise](../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md) ·
+[Datengrenzen](../../docs/DATA_AND_PRIVACY.md) ·
+[Katalog und Projektion](../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs)
+
+## Ergebnis der Gegenprobe
+
+| Prüffrage | Externer Codex-Chat | Eingebetteter App Server |
+| --- | --- | --- |
+| Materialentwurf | Der getrennte Chat entwarf zwei Pakete anhand des ausgelieferten Kits und der synthetischen Vorgaben. Die frühere Entscheidung wurde im Auftrag mitgegeben. | Der App Server erhielt die aktuelle Lesson-ID, das Satzmuster aus dem tatsächlich abgefragten früheren Archivmaterial und die vier kanonischen Skilltexte. Der lokale Testanbieter verlangt diese Texte im Request. Ein echter Werkzeugaufruf löste den fest vorgegebenen Materialentwurf aus. |
+| Material und Didaktik | Zwei Aufgaben vergleichen Länge und Querungen und verlangen einen Begründungssatz. Die Lösung spiegelt die Aufgaben und belegt die Entscheidung mit Zahlen. Der externe Entwurf nutzt mehr Raum und erklärt den Vergleich ausführlicher. | Dieselben Daten und dieselbe Abfolge aus Beobachtung und Begründung. Die zweite Fassung ergänzt nur die Hilfe für Aufgabe 2. Die fachliche Qualität des eingebetteten Entwurfs ist die Qualität des Testmaterials, keine Messung der Leistung eines KI-Modells. |
+| Prüfpfad und Speicherung | Kit-Vorlage, Checker und normaler HTML-Installer. Erst der Orchestrator ließ den Entwurf über die Vorschau archivieren und das Arbeitsblatt platzieren. Wiederholung ergab dasselbe Canvas-Objekt. | Dieselbe Kit-Revision, Vorlage, Checker, derselbe Installer und Canvas-Broker. Beide Fassungen und Lösungen wurden archiviert. Canvas und Eingabe aus der Erstfassung blieben nach Wiederöffnung erhalten. |
+| Eingriffe | Eigener externer Chat und Übergabe der geprüften Dateien. Keine globale Arbeitsblatt-Erweiterung erforderlich. | Der Chat startet im synthetischen Archiv. Die Lehrkraft sendet den Beispielauftrag und die konkrete Revision. Die Vorschau verwendet ein festes Testmodell und keine Anbieteranmeldung. |
+
+Die Quellprüfung für die öffentliche Distribution, der Webbuild, 27 gezielte
+Node-Vertragstests sowie die bestehenden Agent-Onboarding- und Stundenwechsel-
+Tests in Chromium und WebKit waren erfolgreich. Die Browserabnahme des
+Experiments bestand in beiden Engines, jeweils mit eigenem Archiv. Sie
+prüfte auch eine fremde Origin und wiederholte externe Canvasplatzierung.
+Sechs A4-Hochformatseiten liefen durch den Druckpfad der Anwendung mit
+Chromium als PDF-Ausgabe, Poppler und dem Kit-Checker. Alle sechs Seiten
+wurden visuell gesichtet. Die native Dialog- und Geräteabnahme bleibt offen.
+
+Der unabhängige Review führte zu engerer Turn-Zuordnung, Abbruchgrenzen
+zwischen Produktoperationen, Schutz vor doppelter Platzierung, einem
+origin-geprüften Start der Versuchsstunde und gepinnten Testdateien pro
+Profil. Bei der Browserprobe wurde außerdem eine unzulässige Schachtelung
+über verschiedene Origins sichtbar. Die Vorschau leitet deshalb über
+denselben lokalen Origin weiter. Die Material-CSP bleibt unverändert.
+
+Der Produktworkflow, dessen Dokumente und die Projektlizenz liegen weiter
+auf der geprüften Basis. Die experimentellen Dateien liegen vollständig
+unter `experiments/agent-integration/`. Die einzige Auslieferung war die
+lokale Browser-Vorschau. Es gab keinen Push, keine Installation, keine
+Archiv-Migration und keine Verwendung produktiver Unterrichtsdaten.
+
+## Desktop, Datenschutz und MDM
+
+Tauri beaufsichtigt bereits den lokalen Node-Server mit eigener Lebensdauer
+und speichert vor dem Beenden. Ein zweites plattformspezifisches Binary ist
+technisch als Sidecar möglich. Rust sollte Start, privates stdio, Zeitgrenzen
+und Prozessbereinigung verwalten. Webview und Materialiframe erhalten weder
+Zugangsdaten noch eine allgemeine Prozessschnittstelle. Host- und Origin-
+Prüfungen sind die Browsergrenze. Prozessrechte, Dateizugriff und Netzwerk
+sind gesondert einzuschränken. Für dieses Experiment wurden macOS ARM64,
+das eigenständige CLI-Binary und die Browserroute verwendet. Das Binary
+misst 279.061.520 Bytes unkomprimiert. Die Paketdifferenz, RAM-Last, Windows,
+native Tauri-Einbettung, Signing und Updater wurden hier nicht gemessen.
+
+Für einen Schulversuch müssen IT und Datenschutzstelle die ausgehenden
+Ziele, erlaubte Modelldienste, organisatorische Konten, Vertrag,
+Aufbewahrung und autorisierten Datenumfang klären. Die SIWC-Bedingungen
+schränken den Umgang mit personenbezogenen Daten von Kindern besonders
+ein. Die persönliche Schülerdatenablage darf keine Agentenquelle werden.
+Ein späterer Cloudturn zeigt vorab den Kontextumfang. Kostenbegrenzung
+gehört ins freigegebene Anbieterprojekt bzw. in Planlimits, zusätzlich
+zu lokalen Größen- und Zeitgrenzen. Abgelaufene Authentifizierung oder
+Limits sollen sichtbar enden und keine Hintergrundabfragen auslösen.
+
+Auf einem echten schulischen Mac bzw. Windows-Gerät mit Standardkonto
+prüfen: Verteilung des signierten Pakets und des mitgeprüften Sidecars,
+Gatekeeper/Notarisierung bzw. Windows-App-Control, Start durch die
+Tauri-App ohne zweite GUI, Browser-SSO und Loopback-Callback,
+Proxy/TLS und erlaubte Endpunkte, Nutzertrennung und Speicherung,
+Offline- und Abbruchverhalten, Restprozesse nach Update oder Crash,
+Rückfall, Installation ohne Administratorinteraktion sowie Last im
+Lehrer- und Room-Betrieb. Erforderliche Richtlinienänderungen sind mit
+der IT abzustimmen. Unterrichtsdaten bleiben für diese Geräteprobe
+synthetisch.
+[Tauri-Sidecars](https://v2.tauri.app/develop/sidecar/) ·
+[Tauri-Host](../../prototypes/surface-shell-a-b/src-tauri/src/lib.rs) ·
+[Desktop-Kanäle](../../docs/implementation/65_DESKTOP_RELEASE_CHANNELS.md) ·
+[Windows-App-Control](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/appcontrol-and-applocker-overview)
+
+## Nächste Pakete
+
+1. **Berechtigter Live-Turn** mit separatem API-Projekt oder für Tafelraum
+   bestätigtem SIWC-Weg. Anmeldung, Modellliste, eine kurze Antwort,
+   Fortsetzung, Ablehnung, Limits und Abbruch in einem frischen Profil.
+   Aufwand bei bestätigtem Zugang grob ein bis drei Entwicklungstage für
+   eine kleine API-Probe. Ein vollständiger SIWC-Pilot mit Erneuerung und
+   Sign-out braucht eine eigene Schätzung und den bestätigten Zugang.
+2. **Freie Materialgegenprobe** mit derselben synthetischen Übung und einem
+   echten Modell. Agentenwerkzeuge auf einen Schreibbereich und ausdrücklich
+   gewählte Archiv- und Canvasoperationen begrenzen. Fehler, Revisionskonflikte,
+   Unterrichtswechsel, Wiederöffnung und echte Druckabnahme prüfen.
+3. **Native Pilotintegration**, danach erst zweiter Adapter. Binaries und
+   Versionen je Zielplattform prüfen, Tauri-Lebensdauer anbinden, Geräteprobe
+   mit IT durchführen, Paketdifferenz messen und einen Anbieterwechsel mit
+   demselben Kontextvertrag zeigen. Erst dann über Standardoberfläche und
+   Auslieferung entscheiden. Reflexionsdaten erst mit nachgewiesenem
+   Unterrichtsbedarf als eigene verwaltete Struktur einführen.
