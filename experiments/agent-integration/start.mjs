@@ -1,6 +1,8 @@
+import {checkSandbox} from './sandbox-check.mjs';
 import {createServer, request} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, realpath, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
@@ -61,6 +63,7 @@ const teacher = await createDesktopServer({
 });
 const teacherOrigin = 'http://127.0.0.1:' + teacher.address().port;
 const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation});
+if (navigation) await checkSandbox({binary, kit: lessons.kit});
 const assets = new Map(await Promise.all([
   ['', 'preview.html', 'text/html'],
   ['preview.css', 'preview.css', 'text/css'],
@@ -74,7 +77,12 @@ let agent;
 let busy = false;
 let closing = false;
 let run = 0;
-const agentOptions = {binary, home, workspace, kit: lessons.kit, authoring, navigation};
+// Keep generated code outside the checkout and away from host-owned
+// proof, staging, session and archive paths. Rotate it on reconnect.
+async function agentOptions() {
+  const scratch = navigation ? await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-lab-'))) : workspace;
+  return {binary, home, workspace: scratch, kit: lessons.kit, authoring, navigation};
+}
 let session;
 if (live) {
   const {createRemoteJWKSet, jwtVerify} = await import(new URL(
@@ -94,7 +102,7 @@ if (live) {
     onProbe: proof => writeFile(join(record, 'plan-proof.json'), JSON.stringify(proof, null, 2), {mode: 0o600}),
     connect: async grant => {
       if (closing) throw Error('Die Vorschau wird beendet.');
-      const connection = await connectAppServer({...agentOptions, chatgpt: {...grant, clientName}});
+      const connection = await connectAppServer({...await agentOptions(), chatgpt: {...grant, clientName}});
       if (closing) {
         await connection.close();
         throw Error('Die Vorschau wird beendet.');
@@ -195,7 +203,7 @@ const server = createServer(async (req, res) => {
       const reportProgress = text => progress.push(text);
       const target = navigation ? bindLesson(lessons, active.id) : lessons;
       const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace, lessons: target, worksheetHistory, navigation}) : undefined;
-      const author = navigation ? withStudioTools(provider, target, chats) : provider;
+      const author = navigation ? withStudioTools(provider, target, chats, agent?.workspace) : provider;
       const earlier = navigation ? undefined : await lessons.previousMaterial();
       const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
         test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
@@ -219,7 +227,7 @@ const server = createServer(async (req, res) => {
       chats.append(destination, text, [result.text, result.applied?.statusNote].filter(Boolean).join('\n'), sources);
       chatVersion++;
       try {
-        await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination, sources, toolCalls: author?.toolCalls}, null, 2));
+        await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination, sources, toolCalls: author?.toolCalls.map(call => ['browser', 'import_package'].includes(call.name) ? {...call, args: {}} : call)}, null, 2));
       } catch {
         messages.push('Prüfprotokoll konnte nicht geschrieben werden.');
       }
@@ -240,7 +248,7 @@ await new Promise((resolve, reject) => {
   server.listen(port, '127.0.0.1', resolve);
 });
 try {
-  if (!live) agent = await connectAppServer({...agentOptions, modelEndpoint: previewOrigin + fixturePath});
+  if (!live) agent = await connectAppServer({...await agentOptions(), modelEndpoint: previewOrigin + fixturePath});
 } catch (error) {
   server.close();
   teacher.close();

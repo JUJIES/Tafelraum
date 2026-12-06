@@ -14,8 +14,13 @@ export function tokenDelta(previous, total) {
 
 export function startLog(record, {model, test, lessonId}) {
   const start = performance.now();
-  const entry = {version: 1, startedAt: new Date().toISOString(), test, model, lessonId, tokens: null};
+  const entry = {version: 2, nativeItems: [], startedAt: new Date().toISOString(), test, model, lessonId, tokens: null};
   return {
+    native({type, durationMs, status, exitCode}) {
+      if (['commandExecution', 'fileChange', 'imageView', 'codeMode', 'codeModeExecution'].includes(type)) {
+        entry.nativeItems.push({type, durationMs, status, exitCode});
+      }
+    },
     usage(value) { entry.tokens = model === 'fixture' ? null : value; },
     async finish(author, result, destination) {
       const calls = author?.toolCalls ?? [];
