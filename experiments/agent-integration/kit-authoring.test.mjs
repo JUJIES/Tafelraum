@@ -18,6 +18,8 @@ test('reads only indexed Kit documents and checks their bytes before giving them
     }));
     const provider = await createKitAuthoring({kit: {root, revision: 'synthetic'}});
     await assert.rejects(() => provider.call('read_kit', {paths: ['../other.md']}), /freigegebenen Auswahl/);
+    await assert.rejects(() => provider.call('read_kit', {paths: ['README.md', 'missing.md']}));
+    assert.deepEqual(provider.evidence().filesRead, []);
     const [{text}] = await provider.call('read_kit', {paths: ['README.md']});
     assert.match(text, /Canonical synthetic kit instructions/);
     assert.deepEqual(provider.evidence().filesRead, ['README.md']);
@@ -105,6 +107,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
     references: [{path: reference, adaptation: 'Beschriftete Eingabefelder.'}],
   };
   const initialProof = await first.call('stage_worksheet', initialDraft);
+  assert.deepEqual(await first.call('view_proof', {page: 'solution-print'}), [initialProof[4]]);
   const repeated = await first.call('stage_worksheet', initialDraft);
   assert.match(repeated[0].text, /bereits geprüft/);
   assert.equal(repeated.length, 1);
@@ -113,6 +116,8 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   await first.call('place_worksheet', {});
 
   const next = await createKitAuthoring(options);
+  assert.deepEqual(await next.call('view_proof', {page: 'worksheet-screen'}), [initialProof[1]]);
+  await assert.rejects(next.call('view_proof', {page: '../other'}));
   const readSource = async () => JSON.parse((await next.call('read_worksheet_source', {}))[0].text);
   const source = await readSource();
   assert.equal(source.sourceId, placements[0].installed[0].path);

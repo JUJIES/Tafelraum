@@ -3,7 +3,6 @@ import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {basename, isAbsolute, join, resolve, sep} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {archiveDirectoryAvailable} from '../../prototypes/surface-shell-a-b/archive-material-paths.mjs';
 import {interactiveMaterialFolderName} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
@@ -24,6 +23,9 @@ export const authoringTools = [
     paths: {type: 'array', minItems: 1, maxItems: 6, items: textValue},
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
+  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. No rebuild.', {
+    page: {type: 'string', enum: ['worksheet-screen', 'worksheet-print', 'solution-screen', 'solution-print']},
+  }),
   tool('begin_worksheet', 'Start the normal Tafelraum work phase before preparing a requested worksheet for archive and canvas.'),
   tool('stage_worksheet', 'Save the full original authored HTML and CSS of the worksheet and matching solution. Run the existing Tafelraum checker and A4 printing. Returns the rendered pages for review, without changing the archive.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
@@ -172,9 +174,10 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
       size += file.bytes;
       if (size > 70_000) throw Error('Wähle kleinere Dateigruppen.');
       const text = await index.read(path);
-      loaded.add(path);
+
       sections.push('--- ' + path + ' ---\n' + text);
     }
+    for (const path of paths) loaded.add(path);
     return [{type: 'inputText', text: sections.join('\n\n')}];
   }
 
@@ -241,7 +244,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     const assets = join(workspace, stem + '-proof');
     const sources = [];
     const images = [];
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({chromiumSandbox: true});
     try {
       if (checks) await verifyEditableText(browser, checks);
       await mkdir(assets);
@@ -267,8 +270,13 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         const print = join(assets, id + '-print');
         await exec('pdftoppm', ['-r', '90', '-singlefile', '-png', pdf, print], {env, timeout: 12_000});
         const screen = await browser.newPage({viewport: {width: 794, height: 1123}, javaScriptEnabled: false});
-        await screen.route(/^https?:/, route => route.abort());
-        await screen.goto(pathToFileURL(join(path, 'index.html')).href);
+        await screen.route('**/*', route => {
+          const url = route.request().url();
+          if (url === 'https://worksheet.invalid/') return route.fulfill({contentType: 'text/html', body: html});
+          if (url === 'https://worksheet.invalid/style.css') return route.fulfill({contentType: 'text/css', body: args.css});
+          return route.abort();
+        });
+        await screen.goto('https://worksheet.invalid/');
         if (sources.length === 0 && await screen.locator('textarea,input:not([type=hidden])').count() < 2) {
           throw Error('Das Arbeitsblatt braucht die zwei vorgesehenen, digital ausfüllbaren Antwortbereiche.');
         }
@@ -300,9 +308,21 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           current = undefined;
           await begin(signal, progress);
           return [{type: 'inputText', text: 'Die Tafelraum-Arbeitsphase ist offen.'}];
+        case 'view_proof': {
+          const active = await lessons.context();
+          const lesson = active.id;
+          if (!active.ready || (lessons.targetId && lessons.targetId !== lesson)) throw Error('Stunde gewechselt.');
+          const proof = current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
+          const match = /^(worksheet|solution)-(screen|print)$/.exec(args.page);
+          if (!proof?.assets || !match) throw Error('Kein passendes Prüfbild dieser Stunde vorhanden.');
+          const stem = basename(proof.assets).replace(/-proof$/, '');
+          const file = stem + (match[1] === 'solution' ? '-loesung' : '') + '-' + match[2] + '.png';
+          const bytes = await readFile(join(proof.assets, file), {signal});
+          return [{type: 'inputImage', imageUrl: 'data:image/png;base64,' + bytes.toString('base64')}];
+        }
         case 'stage_worksheet':
           if (current && !current.placed && !current.source && isDeepStrictEqual(current.draft, args)) {
-            return [{type: 'inputText', text: 'Dieser identische Entwurf wurde bereits geprüft. Die Prüfbilder stehen in der vorigen Antwort. Bei bestandenem Sichtcheck direkt place_worksheet verwenden.'}];
+            return [{type: 'inputText', text: 'Dieser identische Entwurf wurde bereits geprüft. Einzelne Prüfbilder sind über view_proof erneut verfügbar. Bei bestandenem Sichtcheck direkt place_worksheet verwenden.'}];
           }
           if (!phase) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
           current = undefined;
@@ -361,7 +381,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           }
           current.placed = true;
           selected = undefined;
-          if (navigation) worksheetHistory.set(work.lesson, {references: current.references, installed: result.installed});
+          if (navigation) worksheetHistory.set(work.lesson, {assets: current.assets, references: current.references, installed: result.installed});
           return [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Arbeitsblatt: ' + result.installed[0].path}];
         }
         default:
