@@ -213,7 +213,10 @@ Bei ruhendem Bild fragt Room den lokalen Puffer vor Ablauf des
 Verbindungstimeouts ab. Ein vollständiger Cache-Snapshot mit identischer Epoche
 und Sequenz bestätigt das bereits aufgebaute Bild. Nach einer Sequenzlücke muss
 die neue Replay-Basis mindestens bis zur beobachteten Sequenz reichen. Ein
-expliziter Widerruf entfernt das Replay sofort.
+expliziter Widerruf entfernt das Replay sofort. Beim Neuladen oder bei einem
+erneuten Bereitschaftssignal des Anbieterframes verwirft der Publisher den
+bisherigen Puffer und widerruft das Replay vor der neuen Basis. Der Room-Kanal
+bleibt dabei bestehen. Epoche und Sequenz dürfen mit der neuen Basis neu beginnen.
 
 **D-293:** Ausdrücklich deklarierte `playback.teacherView: "shared"` zeigt interaktive HTML-Inhalte auf Lehrerfläche und Room. Eine hörbare Room-Ausgabe, stumme statusgeführte Lehreransicht und derselbe semantische Zustandsweg. Bestehende reduzierte HTML-Filmsteuerung bleibt Standard. Vollständiger Vertrag in Dokument04.
 
