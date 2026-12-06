@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-06 · Room HTML scroll follows the projected frame
+
+Teacher scroll updates carry the generation and revision of the latest sent
+frame and only address its materials. Room accepts them as soon as it accepts
+that frame, including before the rendering acknowledgement. Clip anchors and
+independent scrolling in Room keep their existing behaviour.
+
 ## 2026-12-06 · Room reconnects when its window reloads
 
 Reloading the Room document keeps its session and selected target. A fresh

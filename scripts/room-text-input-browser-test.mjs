@@ -77,6 +77,28 @@ try {
     await teacher.evaluate(()=>scrollTo(0,115));
     await teacher.waitForFunction(()=>scrollY===115);
     await front.waitForFunction(()=>scrollY===115);
+    await front.evaluate(() => {
+      window.scrollProbe = [];
+      window.addEventListener('message', event => {
+        if (event.source === parent && event.data?.type === 'tafelraum:interactive-room-scroll')
+          window.scrollProbe.push(event.data.scrollY);
+      });
+    });
+    const channel = new URL(room.url()).searchParams.get('channel');
+    await page.evaluate(channel => {
+      const { scene } = window.clipFixture.room.getPreviewSnapshot();
+      const localId = scene.materials[0].roomLocalId;
+      const wire = new BroadcastChannel('tafelraum-room-' + channel);
+      const send = (y, frame = {}) => wire.postMessage({ type: 'html-scroll', channel, localId, offset: { x: 0, y }, ...frame });
+      send(201);
+      send(202, { generation: scene.generation - 1, revision: scene.revision });
+      send(203, { generation: scene.generation, revision: scene.revision - 1 });
+      send(116, { generation: scene.generation, revision: scene.revision });
+      send(115, { generation: scene.generation, revision: scene.revision });
+      wire.close();
+    }, channel);
+    await front.waitForFunction(() => window.scrollProbe.includes(116) && scrollY === 115);
+    assert.deepEqual(await front.evaluate(() => window.scrollProbe.filter(y => y >= 201)), []);
     // The iframe scroll event and the SVG annotation update cross a window boundary.
     await room.waitForFunction(()=>Number(document.querySelector('[data-room-text-note]')?.parentElement
       ?.getAttribute('transform')?.match(/translate\([^ ]+ ([-.0-9]+)/)?.[1])===-115);
@@ -310,6 +332,22 @@ try {
     await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.type === 'freedraw'));
     await checkPaint(145);
     console.log('Aufzählung sichtbar, Scrollanker, neue Zeile und Stiftstrich neben der Notiz bestätigt');
+    await tool('Hand');
+    await front.evaluate(() => document.querySelector('main').dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, clientX: 60, clientY: 60, deltaY: 45,
+    })));
+    await front.waitForFunction(() => scrollY === 190);
+    await teacher.evaluate(() => scrollTo(0, 170));
+    await teacher.waitForFunction(() => scrollY === 170);
+    // Wait for that host scroll and the next frame before reading Room's local offset.
+    const hostRevision = await page.evaluate(() => window.clipFixture.room.getPreviewSnapshot().scene.revision);
+    await page.evaluate(() => {
+      const { api } = window.clipFixture;
+      const note = api.getSceneElements().find(e => e.id === 'answer-note');
+      api.updateScene({ elements: api.getSceneElements().map(e => e === note ? { ...e, version: e.version + 1 } : e) });
+    });
+    await page.waitForFunction(revision => window.clipFixture.room.getPreviewSnapshot().scene.revision > revision, hostRevision);
+    assert.equal(await front.evaluate(() => scrollY), 190, 'Room keeps its own scroll after a teacher update and frame ACK');
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 }finally{await server.close();await rm(archiveRoot,{recursive:true,force:true});}

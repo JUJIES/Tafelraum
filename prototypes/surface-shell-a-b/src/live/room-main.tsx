@@ -23,6 +23,7 @@ import { RoomInkInput } from './RoomInkInput';
 import { RoomObjectInput } from './RoomObjectInput';
 import { clampRoomToolbarPosition, type RoomToolbarPosition, type RoomToolbarSize } from './room-toolbar-position';
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
+import { acceptsRoomHtmlScroll, type RoomHtmlScrollMessage } from './room-html-scroll';
 import type { RoomHtmlFocusMessage } from './room-html-focus';
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from '../canvas/interactive-html-focus';
 import { materialContainsPoint } from "../canvas/material-annotation-targets";
@@ -43,7 +44,6 @@ import './room-view.css';
 type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
-type ScrollMessage={type:'html-scroll';channel:string;localId:string;offset:{x:number;y:number}};
 type TeacherFocusMessage={type:'teacher-html-focus';channel:string;generation:number;localId:string|null;key:string|null;active:boolean;presence:InteractiveHtmlTextPresence|null};
 type PointerMessage={type:'pointer';channel:string;generation:number;pointer:HostPointer|null};
 type InkMessage={type:'ink';channel:string;patch:InkPreviewPatch};
@@ -175,21 +175,20 @@ function RoomView() {
     }
   },[]);
   const onReady=useCallback((generation:number,revision:number)=>{
-    if(sceneRef.current?.generation===generation&&sceneRef.current.revision===revision){
-      setRoomReady(true);
-      const motion=targetMotion.current;
-      if(motion?.generation===generation&&revision>=motion.revision){
-        targetMotion.current=null;
-        const canvas=document.querySelector<HTMLElement>('.room-view .live-view-canvas');
-        if(canvas&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-          runningTargetMotion.current?.cancel();
-          const animation=canvas.animate([
-            {opacity:0.42,transform:`translate(${motion.dx}px, ${motion.dy}px) scale(1.025)`},
-            {opacity:1,transform:'translate(0, 0) scale(1)'}
-          ],{duration:360,easing:'cubic-bezier(.18,.72,.22,1)',fill:'none'});
-          runningTargetMotion.current=animation;
-          animation.onfinish=()=>{if(runningTargetMotion.current===animation)runningTargetMotion.current=null;};
-        }
+    if(sceneRef.current?.generation!==generation||sceneRef.current.revision!==revision)return;
+    setRoomReady(true);
+    const motion=targetMotion.current;
+    if(motion?.generation===generation&&revision>=motion.revision){
+      targetMotion.current=null;
+      const canvas=document.querySelector<HTMLElement>('.room-view .live-view-canvas');
+      if(canvas&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        runningTargetMotion.current?.cancel();
+        const animation=canvas.animate([
+          {opacity:0.42,transform:`translate(${motion.dx}px, ${motion.dy}px) scale(1.025)`},
+          {opacity:1,transform:'translate(0, 0) scale(1)'}
+        ],{duration:360,easing:'cubic-bezier(.18,.72,.22,1)',fill:'none'});
+        runningTargetMotion.current=animation;
+        animation.onfinish=()=>{if(runningTargetMotion.current===animation)runningTargetMotion.current=null;};
       }
     }
     for(const [id,offset] of scroll.current){
@@ -302,7 +301,7 @@ function RoomView() {
       const frame=[...document.querySelectorAll<HTMLIFrameElement>('[data-room-material-id] iframe')]
         .find(candidate=>candidate.contentWindow===event.source);
       const id=frame?.closest<HTMLElement>('[data-room-material-id]')?.dataset.roomMaterialId;
-      if(!id)return;
+      if(!id||!(sceneRef.current?.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.roomLocalId===id))return;
       if(event.data.type==='tafelraum:interactive-room-user-scroll'){
         locallyScrolled.current.add(id);return;
       }
@@ -325,7 +324,7 @@ function RoomView() {
     const channel=new BroadcastChannel(`tafelraum-room-${channelId}`);channelRef.current=channel;
     const playback=installRoomHtmlPlaybackReceiver(channel,channelId,()=>sceneRef.current);
     let received=false;
-    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|ScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
+    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
       const message=event.data;if(!message||message.channel!==channelId)return;
       if(message.type==='media-lease'){if(message.generation===sceneRef.current?.generation&&message.id===mediaRef.current?.id)mediaLease.current=Date.now();return;}
       if(message.type==='html-playback-host'){playback.receive(message);return;}
@@ -376,6 +375,9 @@ function RoomView() {
         if(targetChanged)inkPreviews.current.clear();
         discardCommittedInkPreviews(inkPreviews.current,message.scene.elements);
         const nextScene=message.scene;setWaiting(message.roomWaiting===true);
+        const materialIds=new Set((nextScene.materials as RoomInteractiveMaterial[]|undefined)?.map(material=>material.roomLocalId));
+        for(const cache of [scroll.current,roomScroll.current,innerScroll.current,locallyScrolled.current])
+          for(const id of cache.keys())if(!materialIds.has(id))cache.delete(id);
         inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
           &&!(material.cover?.width===1&&material.cover?.height===1)))sendRoomFocus(null);
@@ -453,6 +455,7 @@ function RoomView() {
       }else if(message.type==='ink-clear'&&sceneRef.current?.generation===message.generation){
         inkPreviews.current.clear();setScene(sceneRef.current);setRenderVersion(value=>value+1);
       }else if(message.type==='html-scroll'){
+        if(!acceptsRoomHtmlScroll(sceneRef.current,message))return;
         scroll.current.set(message.localId,message.offset);
         if(locallyScrolled.current.has(message.localId))return;
         roomScroll.current.set(message.localId,message.offset);

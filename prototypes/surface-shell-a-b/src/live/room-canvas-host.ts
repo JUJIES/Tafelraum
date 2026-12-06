@@ -28,6 +28,7 @@ import { RoomActionHistory, validRoomHistoryCommand, type RoomHistoryCommand } f
 import { mergeRoomMaterialState, validRoomMaterialStateCommand, type RoomMaterialStateCommand } from './room-material-state.ts';
 import { transformRoomAnnotation, validRoomObjectCommand, type RoomObject, type RoomObjectCommand, type RoomVisibleObject } from './room-object-edit.ts';
 
+import type { RoomHtmlScrollMessage } from './room-html-scroll.ts';
 import { readRoomHtmlFocusMessage, type RoomHtmlFocusMessage } from './room-html-focus.ts';
 import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playback.ts';
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
@@ -425,7 +426,12 @@ export class RoomCanvasHost {
     this.update({active:true,ready:false,startup:'waiting',target:waitingTarget,error:null});
     if(initialTarget.kind!=='waiting')this.setTarget(initialTarget);
     this.stopScroll=subscribeInteractiveHtmlScroll((localId,offset)=>{
-      if(this.state.target.kind!=='clip')this.sendScroll(localId,offset);
+      if(this.state.target.kind==='clip'||this.state.target.kind==='waiting'||this.missingTarget||this.state.mediaFullscreenId)return;
+      // The receiver accepts a frame before it acknowledges rendering it.
+      const scene=this.pendingPreview?.value.scene;
+      if(scene?.generation===this.generation&&scene.revision===this.revision
+        &&(scene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.roomLocalId===localId))
+        this.sendScroll(scene,localId,offset);
     });
     this.stopFocus=subscribeInteractiveHtmlFocus(()=>this.sendTeacherFocus());
     try {
@@ -1003,9 +1009,10 @@ export class RoomCanvasHost {
       this.pendingPreview={...this.pendingPreview,value:{...this.pendingPreview.value,
         scene:{...this.pendingPreview.value.scene,viewport}}};
   }
-  private sendScroll(localId:string,offset:{x:number;y:number}) {
+  private sendScroll(scene:Scene,localId:string,offset:{x:number;y:number}) {
     if(!this.state.active||!this.receiverReady)return;
-    this.channel?.postMessage({type:'html-scroll',channel:this.channelId,localId,offset});
+    this.channel?.postMessage({type:'html-scroll',channel:this.channelId,
+      generation:scene.generation,revision:scene.revision,localId,offset} satisfies RoomHtmlScrollMessage);
   }
   private sendTeacherFocus() {
     if(!this.state.active||!this.receiverReady||!this.state.ready)return;
@@ -1099,7 +1106,7 @@ export class RoomCanvasHost {
           offset=this.clipHtmlScroll.get(roomLocalId)??offset;
           this.clipHtmlScroll.set(roomLocalId,offset);
         }
-        this.sendScroll(roomLocalId,offset);
+        this.sendScroll(scene,roomLocalId,offset);
       }
     } catch(error) {
       if(!isCurrentProjection())return;
