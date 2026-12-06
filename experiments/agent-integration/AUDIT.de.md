@@ -57,33 +57,48 @@ Untertiteln verfügbar. Bild, Sprachsynthese und Transkription können später
 
 ### Lizenz und Freigabe
 
-Tafelraum steht unter MIT **mit** Commons Clause. Der Verkaufsvorbehalt und
-die ausdrückliche Kennzeichnung in der Lizenz schließen die Einordnung als
-OSI-anerkannte Open-Source-Lizenz aus. Das Cookbook nennt auch persönliche
-lokale Projekte. Der SIWC-Quickstart spricht bei privaten Clients von
-ausgewählter Teilnahme. Für einen rein persönlichen Versuch ist der lokale
-Weg damit dokumentiert, die Anwendbarkeit auf Tafelraum als bestehendes,
-auch an Dritte ausgeliefertes Projekt bleibt ohne Anbieterbestätigung offen.
-Die Vorschau startet deshalb keinen solchen Login. Die Lizenz der separat
-bezogenen Codex-CLI ist Apache-2.0. Der SIWC-DevKit-Code steht unter einer
-eigenen nichtkommerziellen Lizenz und ist in diesem Versuch nicht enthalten.
+Tafelraum steht unter MIT **mit** Commons Clause. Der Verkaufsvorbehalt
+schließt die Einordnung als OSI-anerkannte Open-Source-Lizenz aus.
+[Unverändertes MIT](https://opensource.org/license/mit) ist OSI-anerkannt.
+Eine lokal laufende, frei verfügbare Tafelraum-Version unter unverändertem
+MIT fällt damit in die dokumentierte Open-Source-Spur für ChatGPT-Plan-Nutzung.
+Die Registrierung dieser Spur erfolgt beim ersten Zustimmen im Browser
+dynamisch pro Benutzer und Workspace. Die Anleitung setzt keine vorgängige
+Partnerbewerbung, OpenAI-Platform-Organisation oder Partner-API-Schlüssel für
+diese Spur voraus. Der erfolgreiche Turn mit dem konkreten Konto bleibt der
+Nachweis für dessen Zugang. OpenAI nennt Plus und Pro im Open-Source-Quickstart.
+Eine Identitätsanmeldung allein erteilt keine Erlaubnis zur Abonutzung.
 [Projektlizenz](../../LICENSE) ·
-[Open Source Definition](https://opensource.org/osd) ·
-[SIWC Cookbook](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) ·
-[DevKit-Lizenz](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE)
+[SIWC Quickstart](https://developers.openai.com/siwc/quickstart) ·
+[Dynamische Registrierung](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 
-Falls der Vorbehalt entfallen darf, ist **unverändertes MIT** die kleinste
-Lizenzumstellung für Tafelraum. **Apache-2.0** ist eine Alternative, falls
-explizite Patentregelungen erwünscht sind. Vor einer Umstellung sind
-Rechteketten, Mitwirkende, Drittkomponenten, separat lizenzierte Assets,
-Lizenzprüfungen und alle Distributionshinweise zu klären. Der Code der CLI,
-die SIWC-Servicenutzung und die DevKit-Lizenz bleiben eigene Fragen. Eine
-OSI-Lizenz verbessert die Grundlage für den veröffentlichten Integrationsweg.
-Konto- oder Workspace-Freigaben werden weiterhin vom Anbieter bestimmt.
-[MIT](https://opensource.org/license/mit) ·
-[Apache-2.0](https://opensource.org/license/apache-2-0) ·
+Das Cookbook nennt zusätzlich persönliche Projekte, die lokal laufen.
+OpenAI-Support hat am 3. Dezember 2026 für diesen persönlichen Weg eine
+private Quelle und Selbstregistrierung ausdrücklich bestätigt. Der persönliche
+Weg kann für einen ausschließlich selbst genutzten Versuch auf dem eigenen
+Rechner in Betracht kommen. Die Bestätigung betraf eine andere App und ist
+keine Tafelraum-spezifische Zusage für Public, Kollegen oder Schul-MDM. Für
+kostenpflichtige oder gehostete Verteilung verweist OpenAI auf die
+[Interessenliste](https://openai.com/form/sign-in-with-chatgpt-interest/).
+Die Abonutzung in der verbundenen Anwendung darf keine Zahlung an ihren
+Anbieter erfordern. Jede Lehrkraft verwendet den eigenen freigegebenen Plan.
+[SIWC Cookbook](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) ·
+[OpenAI-Support zum persönlichen Weg](https://community.openai.com/t/subject-eligibility-for-sign-in-with-chatgpt-plan-usage-in-a-personal-android-app/1422874/2) ·
+[SIWC-Bedingungen, insbesondere § 3.1](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+
+Die Produktlizenz ist eine Entscheidung über die Rechte am eigenen Code.
+Vor einer ausdrücklich beauftragten Umstellung sind Rechteketten und
+separat lizenzierte Bestandteile zu prüfen. Neben dem Root-Text gehören
+README, App-Lizenzkopie, deren Provenienz-Pin und
+`scripts/check-project-license.mjs` zu derselben Änderung. Die eingebettete
+Codex-CLI steht gesondert unter Apache-2.0. Das SIWC-DevKit hat eine eigene
+nichtkommerzielle Lizenz. Für Tafelraum eignet sich ein eigener kleiner
+OAuth-Adapter nach der veröffentlichten Protokolldokumentation mit einer
+etablierten OIDC-Bibliothek. Dadurch bleibt die Lizenzentscheidung für
+Tafelraum unabhängig von der Übernahme von DevKit-Code.
+[Lizenzprüfung](../../scripts/check-project-license.mjs) ·
 [Drittanbieterhinweise](../../THIRD_PARTY_NOTICES.md) ·
-[Herkunft der Assets](../../ASSET_PROVENANCE.md)
+[DevKit-Lizenz](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE)
 
 ## Wiederverwendung und Anbietergrenze
 
@@ -231,18 +246,99 @@ synthetisch.
 [Desktop-Kanäle](../../docs/implementation/65_DESKTOP_RELEASE_CHANNELS.md) ·
 [Windows-App-Control](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/appcontrol-and-applocker-overview)
 
+## Live-Test im isolierten Worktree
+
+Ausgangspunkt ist der geprüfte Prototyp auf
+`codex/agent-integration-experiment` bei
+`7e98ac2bc55a190b47b72593402ae32eb50ed0c4`.
+Für den Open-Source-Weg den öffentlich unter MIT verfügbaren Stand als
+Lizenzbeleg festhalten. Der Live-Harness selbst bleibt im Experiment.
+Ein eigener Loopback-Port, ein frisches App-Profil, ein isoliertes
+`CODEX_HOME` und ein neues synthetisches Archiv trennen den Lauf von
+installierter App und Offline-Vorschau. Erster Testrechner ist der
+persönliche, unverwaltete Mac. Die Vorgabe für dauerhaft gespeicherte Tokens
+in verwalteten Umgebungen ist vor einem MDM-Pilot gesondert zu klären.
+[SIWC-Bedingungen § 1](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+
+1. **Browseranmeldung.** Im lokalen Host einen einmaligen Callback auf
+   `127.0.0.1` vor dem Öffnen des Systembrowsers starten. Eine stabile
+   `ext_agent_host_id` für das Versuchsprofil und eine konsistente
+   Tafelraum-App-Identität verwenden. `agent_name_hint` und der
+   dazugehörige App-Server-`clientInfo.name` müssen zusammenpassen.
+   Vor der Anmeldung über Kontodaten und Planverbrauch informieren.
+   Die Erstregistrierung läuft über
+   `dynamic_agent_client`. Die Lehrkraft wählt ihr Plus- oder Pro-Konto
+   im OpenAI-Dialog und stimmt der Plannutzung ausdrücklich zu. Der Host
+   validiert State, PKCE-Codeaustausch, ID-Token mit OpenAIs JWKS und den
+   erteilten Scope `chatgpt.tokens.use.direct`. Die ausgestellte Client-ID
+   bleibt dem gewählten Konto und Workspace zugeordnet. Für den ersten
+   Lauf genügen Tokens im Arbeitsspeicher des lokalen Hosts und ein
+   ausdrückliches Trennen am Ende.
+   [Registrierung und Sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+2. **Abonutzung belegen.** Mit dem erteilten Token den echten
+   `GET https://api.openai.com/v1/models` für dieses Konto abfragen und
+   einen gelisteten Textmodell-Slug verwenden. Einen kurzen Request mit
+   einer zufälligen Prüfkennung an `POST /v1/responses` senden. Mit
+   `stream: true`, `store: false`, auf `response.completed` und die
+   erwartete Antwort prüfen. In den ChatGPT-Nutzungseinstellungen die
+   Verbindung und verfügbare Nutzungsanzeige gegenprüfen. Falls die
+   Oberfläche eine separate Credit-Freigabe anbietet, bleibt sie für
+   diesen Nachweis deaktiviert. Der Versuch hat keinen Plattform-Key und
+   keinen automatischen Fallback auf API-Abrechnung.
+   [Modellliste und Inferenz](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) ·
+   [ChatGPT-Nutzung](https://chatgpt.com/settings/usage)
+3. **Live-Turn im bestehenden Chat.** Im experimentellen
+   [App-Server-Adapter](app-server.mjs) einen ausdrücklich gewählten
+   SIWC-Modus ergänzen. Der lokale Host gibt ausschließlich den kurzlebigen
+   Access-Token als `ACCESS_TOKEN` an den Child-Prozess weiter. Den
+   dokumentierten Responses-Provider auf `https://api.openai.com/v1` mit
+   `env_key`, `wire_api="responses"`, `requires_openai_auth=false` und
+   `supports_websockets=false` konfigurieren. Die stdio-Verbindung und das
+   eingeschränkte Profil bleiben. Mit demselben ausgewählten Modell eine
+   Frage zur aktiven und zur früheren synthetischen Stunde beantworten lassen
+   und `turn/completed` mit Status `completed` prüfen. Vor dem Live-Lauf
+   die App-Server-Payload am lokalen Prüfserver auf die zulässigen
+   Responses-Felder prüfen, insbesondere die Preview-Grenze für
+   `tool_search`. Die lokale
+   `model/list`-Antwort allein kann aus einem eingebauten Katalog stammen.
+   Validierung, Limits und Antworten protokollieren, Credentials aus
+   Prozessargumenten, Browserdaten und Logs heraushalten.
+   [SIWC mit Codex App Server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) ·
+   [Preview-Grenzen](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+4. **Freie Materialerstellung belegen.** Das vorhandene
+   `prepare_worksheet({revision})` erzeugt fest vorgegebenen Inhalt.
+   Für den zweiten Live-Turn liefert das Modell stattdessen einen
+   strukturierten Entwurf mit Aufgaben und Lösung. Der Host setzt ihn in
+   die bestehende A4-Vorlage ein, führt den Kit-Checker mit
+   `--require-print` aus und zeigt die Vorschau. Auf den
+   Archivierungsauftrag folgen bestehender Installer, Canvas-Broker,
+   bestätigtes Speichern und Wiederöffnung. Geänderte Wegdaten im Auftrag
+   und eine Rückfrage zur früheren Satzhilfe prüfen, ob der Inhalt
+   tatsächlich aus dem Live-Turn stammt. Eine gezielte Revision erhält
+   eine neue Material-ID. [Bestehender Materialablauf](lesson.mjs) ·
+   [Agentenworkflow](../../docs/AGENT_WORKFLOW.md)
+5. **Sitzung abschließen.** Abgelehnte Zustimmung, fehlende Modellfreigabe,
+   Limit und Unterbrechung als eigene Ergebnisse ausweisen. Beim Trennen
+   neue Turns sperren, den Child-Prozess beenden, den erneuerbaren Zugang
+   widerrufen und die lokalen Tokens verwerfen. Ein späterer längerer Pilot
+   kann bei Erneuerung den App Server mit dem neuen Access-Token neu starten
+   und einen nicht-ephemeren Thread fortsetzen. Für diese Folgeprüfung
+   braucht das Versuchsprofil ausdrücklich geschützten lokalen Sitzungsstand.
+   [Sitzungen und Widerruf](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) ·
+   [Fehler und Wiederherstellung](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)
+
+Erfolgskriterien sind ein abgeschlossener Responses-Request mit der
+Tafelraum-Planberechtigung, ein erfolgreicher App-Server-Turn mit demselben
+Zugang und ein separat bestätigter Materialauftrag. Am 6. Dezember 2026
+wurden Dokumentation, Quell- und gebaute Lizenzkopie sowie die Erreichbarkeit
+der Offline-Vorschau geprüft. Die Lizenzentscheidung und der Live-Lauf
+stehen aus.
+
 ## Nächste Pakete
 
-1. **Berechtigter Live-Turn** mit separatem API-Projekt oder für Tafelraum
-   bestätigtem SIWC-Weg. Anmeldung, Modellliste, eine kurze Antwort,
-   Fortsetzung, Ablehnung, Limits und Abbruch in einem frischen Profil.
-   Aufwand bei bestätigtem Zugang grob ein bis drei Entwicklungstage für
-   eine kleine API-Probe. Ein vollständiger SIWC-Pilot mit Erneuerung und
-   Sign-out braucht eine eigene Schätzung und den bestätigten Zugang.
-2. **Freie Materialgegenprobe** mit derselben synthetischen Übung und einem
-   echten Modell. Agentenwerkzeuge auf einen Schreibbereich und ausdrücklich
-   gewählte Archiv- und Canvasoperationen begrenzen. Fehler, Revisionskonflikte,
-   Unterrichtswechsel, Wiederöffnung und echte Druckabnahme prüfen.
+1. **Anmeldung und erste Inferenz** nach dem beschriebenen Live-Test.
+2. **Freie Materialgegenprobe** mit Modellantwort, A4-Prüfung, gezielter
+   Revision und bestätigter Wiederöffnung.
 3. **Native Pilotintegration**, danach erst zweiter Adapter. Binaries und
    Versionen je Zielplattform prüfen, Tauri-Lebensdauer anbinden, Geräteprobe
    mit IT durchführen, Paketdifferenz messen und einen Anbieterwechsel mit
