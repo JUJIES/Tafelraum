@@ -1271,10 +1271,11 @@ test("lesson creation cannot extend a broken hierarchy or acknowledge hidden les
   assert.equal((await create(createInput)).status, 409);
   assert.equal(await readFile(file, "utf8"), JSON.stringify(doc));
   doc.catalog.series[0].classId = "class-start";
-  doc.catalog.hiddenLessonIds = ["lesson-start"];
+  doc.catalog.hiddenLessonIds = ["lesson-start", "hidden-without-record"];
   doc.catalog.lessons[0].title = createInput.title;
   await writeFile(file, JSON.stringify(doc));
   assert.equal((await create({ ...createInput, lessonId: "lesson-start" })).status, 409);
+  assert.equal((await create({ ...createInput, lessonId: "hidden-without-record" })).status, 409);
   const created = await create(createInput);
   assert.equal(created.status, 201);
   assert.notEqual((await created.json()).lesson.id, "lesson-start");

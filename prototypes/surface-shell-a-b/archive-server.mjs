@@ -1279,7 +1279,12 @@ export async function createArchiveLesson(archiveRoot, input) {
       && lesson.title.trim().toLocaleLowerCase("de-DE") === title.toLocaleLowerCase("de-DE")
       && lesson.scheduledFor === scheduledFor);
   const existingLesson = match && catalog.lessons.find(lesson => lesson.id === match.id);
-  if (requestedLessonId && !existingLesson && catalog.lessons.some(lesson => lesson.id === requestedLessonId)) {
+  // Old archives can hide a built-in lesson without storing a separate lesson record.
+  if (requestedLessonId && !existingLesson && (
+    catalog.lessons.some(lesson => lesson.id === requestedLessonId)
+    || catalog.hiddenLessonIds?.includes(requestedLessonId)
+    || catalog.trash?.some(item => item.kind === "lesson" && item.id === requestedLessonId)
+  )) {
     throw new ArchiveHttpError(409, "lesson_not_visible", "Die angegebene Stunde ist nicht sichtbar.");
   }
   if (existingLesson) {
