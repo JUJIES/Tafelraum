@@ -116,6 +116,11 @@ export function fileCanvasSaveStatus(lessonId: string) {
 }
 
 export const fileCanvasRevision = (lessonId: string) => boardRevisions.get(lessonId);
+export type BoardRevisionChange = { previous: string; revision: string };
+export function acceptMaterialCleanupRevision(lessonId: string, change: BoardRevisionChange) {
+  if (boardRevisions.get(lessonId) === change.previous) boardRevisions.set(lessonId, change.revision);
+}
+
 export function restoreFileCanvasRevision(lessonId: string, revision: string | null) {
   if (!boardRevisions.has(lessonId)) boardRevisions.set(lessonId, revision);
 }

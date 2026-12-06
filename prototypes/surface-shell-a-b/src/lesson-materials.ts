@@ -217,10 +217,13 @@ export async function loadMaterialRemovals(signal?: AbortSignal): Promise<Materi
   if (!response.ok) throw new Error(await materialError(response));
   return (await response.json()).removals;
 }
-export async function removeLessonMaterial(lessonId: string, materialPath: string): Promise<MaterialRemoval[]> {
+export async function removeLessonMaterial(lessonId: string, materialPath: string): Promise<{
+  removals: MaterialRemoval[];
+  boardChange?: import("./archive-file-persistence").BoardRevisionChange;
+}> {
   const response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/materials`, {
     method: "DELETE", headers: {"Content-Type": "application/json"}, body: JSON.stringify({path: materialPath}),
   });
   if (!response.ok) throw new Error(await materialError(response));
-  return (await response.json()).removals;
+  return response.json();
 }

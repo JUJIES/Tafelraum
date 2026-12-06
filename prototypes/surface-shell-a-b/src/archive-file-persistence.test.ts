@@ -315,3 +315,18 @@ test("an offline upload that later conflicts cannot block the next image or shut
   assert.deepEqual(batches, [[rejected.id], [rejected.id], [next.id]]);
   assert.equal(archive.fileCanvasSaveStatus("source").state, "saved");
 });
+
+test("a removal can advance only its own base revision even with pending viewport edits", async t => {
+  const archive = await freshArchive();
+  const sent: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sent.push(new Headers(init.headers).get("If-Match"));
+    return ok();
+  });
+  for (const base of ['"original"', '"concurrent"']) {
+    archive.restoreFileCanvasRevision(base, base);
+    archive.acceptMaterialCleanupRevision(base, { previous: '"original"', revision: '"cleaned"' });
+    await archive.saveFileCanvasSnapshot(base, { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 42 } });
+  }
+  assert.deepEqual(sent, ['"cleaned"', '"concurrent"']);
+});

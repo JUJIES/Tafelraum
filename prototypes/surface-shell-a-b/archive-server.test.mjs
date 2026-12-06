@@ -829,7 +829,13 @@ test("archive material removal cleans all referencing boards and blocks stale re
       assert.equal(response.status, 200);
     }
     assert.equal((await remove("../archive.json")).status, 404);
-    assert.equal((await remove("Audio.mp3")).status, 200);
+    const boardUrl = origin + "/lessons/lesson-test/board";
+    const previous = (await fetch(boardUrl)).headers.get("etag");
+    const removal = await remove("Audio.mp3");
+    assert.equal(removal.status, 200);
+    const revision = (await fetch(boardUrl)).headers.get("etag");
+    assert.notEqual(previous, revision);
+    assert.deepEqual((await removal.json()).boardChange, { previous, revision });
     assert.deepEqual((await (await fetch(`${origin}/lessons/lesson-test/materials`)).json()).materials.map(item => item.path), ["Keep.png"]);
     assert.equal((await fetch(`${origin}/lessons/lesson-test/materials/file?path=Audio.mp3`)).status, 404);
     for (const id of ["lesson-test", "lesson-copy"]) {
@@ -1358,4 +1364,34 @@ test("stale catalog edits keep unrelated trash and hidden IDs across delete and 
   assert.deepEqual((await put({ ...initial, trash: [series] }, ["series:series-start"])).trash, [lesson, series]);
   assert.deepEqual((await put(initial, ["lesson:lesson-start"])).trash, [series]);
   assert.deepEqual((await put(deleted, [])).trash, [series]);
+});
+
+test("explicit recovery protects the current version even when the first save is identical", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const save = async (value, headers) => {
+    const response = await api(url, "PUT", { elements: [], value }, headers);
+    assert.equal(response.status, 200);
+    return (await response.json()).revision;
+  };
+  const first = await save(1, { "If-None-Match": "*" });
+  const second = await save(2, { "If-Match": first });
+  assert.equal(await save(2, { "If-Match": second, "X-Tafelraum-Recovery": "1" }), second);
+  await save(3, { "If-Match": second });
+  const history = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/.history/board");
+  const versions = await Promise.all((await readdir(history)).map(async file => JSON.parse(await readFile(path.join(history, file), "utf8")).value));
+  assert.ok(versions.includes(2));
+});
+
+test("an implicit lesson directory cannot be redirected to a series by a stale client", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  delete doc.catalog.lessons[0].materialBasis;
+  await writeFile(file, JSON.stringify(doc));
+  const materials = "/lessons/lesson-start/materials";
+  assert.equal((await api(materials + "/file?name=original.png", "PUT", "bytes")).status, 201);
+  doc.catalog.lessons[0].materialBasis = { scope: "series", archivePath: "legacy/shared", archiveSeriesId: "series-start" };
+  assert.equal((await api("", "PUT", { catalog: doc.catalog })).status, 200);
+  assert.deepEqual((await (await api(materials)).json()).materials.map(item => item.path), ["original.png"]);
 });

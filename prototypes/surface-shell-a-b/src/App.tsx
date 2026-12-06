@@ -2290,8 +2290,8 @@ export function App() {
             onRemove={async material => {
               if (!canvasPort) throw new Error(t("Die Fläche ist noch nicht bereit."));
               await canvasPort.flushPersistence();
-              const removals = await removeLessonMaterial(activeLesson.id, material.path);
-              await canvasPort.applyArchiveMaterialRemovals(removals);
+              const { removals, boardChange } = await removeLessonMaterial(activeLesson.id, material.path);
+              await canvasPort.applyArchiveMaterialRemovals(removals, boardChange);
               setMaterialRefreshRevision(revision => revision + 1);
             }}
             onLocate={(path, legacyFileName) => { canvasPort?.focusArchiveMaterial(path, legacyFileName); }}

@@ -105,7 +105,7 @@ export interface CanvasPort {
   placeEmbeddedApp(appId: string, point?: CanvasViewportPoint): void;
   placeLink(link: CanvasLink, point?: CanvasViewportPoint): void;
   placeYouTube(asset: CanvasYouTubeAsset, point?: CanvasViewportPoint): void;
-  applyArchiveMaterialRemovals(removals: readonly MaterialRemoval[]): Promise<void>;
+  applyArchiveMaterialRemovals(removals: readonly MaterialRemoval[], change?: import("../archive-file-persistence").BoardRevisionChange): Promise<void>;
   undo(): void;
   redo(): void;
   zoomIn(): void;

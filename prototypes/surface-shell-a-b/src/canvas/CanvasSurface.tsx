@@ -124,7 +124,7 @@ import {
   cacheCanvasRecoveryDraft,
   type StoredCanvasSnapshot,
 } from "./canvas-persistence";
-import { fileCanvasSaveStatus, flushFileCanvasSnapshot, loadFileCanvasSnapshot } from "../archive-file-persistence";
+import { acceptMaterialCleanupRevision, fileCanvasSaveStatus, flushFileCanvasSnapshot, loadFileCanvasSnapshot } from "../archive-file-persistence";
 import { withoutTemporaryEraserState } from "./eraser-policy";
 import { CanvasRecoveryDialog } from "./CanvasRecoveryDialog";
 import type { CanvasRecoveryChoice, ResolveCanvasRecovery } from "./canvas-persistence";
@@ -2013,11 +2013,12 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         onSelectionTool: () => onToolChangeRef.current("selection"),
         onError: setCanvasActionError,
       }),
-      applyArchiveMaterialRemovals: async (removals) => {
+      applyArchiveMaterialRemovals: async (removals, change) => {
+        if (change) acceptMaterialCleanupRevision(lessonId, change);
         if (JSON.stringify(removedArchiveMaterials.current) === JSON.stringify(removals)) return;
         removedArchiveMaterials.current = removals;
         const beforeCleanup = latestSnapshot.current;
-        if (beforeCleanup) {
+        if (!change && beforeCleanup) {
           // A different archive board must still conflict with the live scene's next write.
           const expected = pruneRemovedMaterials({
             ...beforeCleanup, elements: withoutTemporaryEraserState(beforeCleanup.elements),

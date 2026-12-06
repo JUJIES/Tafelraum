@@ -227,7 +227,7 @@ async function writeAtomicJson(filePath, value, options = {}) {
   const nextContents = `${JSON.stringify(value, null, 2)}\n`;
   if (await exists(filePath)) {
     const currentContents = await readFile(filePath, "utf8");
-    if (currentContents === nextContents) return false;
+    if (currentContents === nextContents && !options.preserveIdentical) return false;
     if (options.historyRoot) {
       await preserveCurrent(
         filePath,
@@ -236,6 +236,7 @@ async function writeAtomicJson(filePath, value, options = {}) {
         options.minimumHistoryIntervalMs ?? 0,
       );
     }
+    if (currentContents === nextContents) return false;
   }
   await mkdir(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
@@ -297,7 +298,7 @@ export function ensureLessonMaterialBases(catalog, currentCatalog = null) {
           "Der Speicherort einer bestehenden Stunde kann nicht über den Katalog geändert werden. Bitte die Stunde kopieren.");
       }
       // A catalog edit is not a material migration, including for older bases without scope.
-      if (previous?.materialBasis?.archivePath) return { ...lesson, materialBasis: previous.materialBasis };
+      if (previous) return { ...lesson, materialBasis: resolveLessonMaterialBasis(previous) };
       const basis = lesson.materialBasis;
       const isExplicitLegacySeriesBasis = basis?.scope === "series"
         || Boolean(basis?.sourceMirrorPath && !basis.archivePath.includes(`/stunden/${lesson.id}/material`));
@@ -1511,10 +1512,12 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     if (await exists(boardPath)) requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
     else requireNewBoardRevision(request);
     const snapshot = pruneRemovedMaterials(body, await readMaterialRemovals(archiveRoot), lessonId);
+    const recovery = request.headers["x-tafelraum-recovery"] === "1";
     await writeAtomicJson(boardPath, snapshot, {
       historyRoot: path.join(root, ".history", "board"),
       historyPrefix: "scene",
-      minimumHistoryIntervalMs: request.headers["x-tafelraum-recovery"] === "1" ? 0 : boardHistoryIntervalMs,
+      minimumHistoryIntervalMs: recovery ? 0 : boardHistoryIntervalMs,
+      preserveIdentical: recovery,
     });
     const { revision } = await readBoard(boardPath);
     response.setHeader("ETag", revision);
@@ -1766,7 +1769,9 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
             await writeMaterialRemovals(archiveRoot, previous);
             throw error;
           }
-          // Copies in other lessons share source provenance; clean their persisted boards too.
+          // Report only the revision transition caused by this removal in the active lesson.
+          let boardChange;
+          // Other lessons can share source provenance. Clean their persisted boards too.
           for (const lesson of archive.catalog.lessons) {
             const root = lessonRoot(archiveRoot, archive.catalog, lesson.id);
             const boardPath = path.join(root, "board", "scene.json");
@@ -1774,12 +1779,14 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
               if (!(await exists(boardPath))) return;
               const board = await readBoard(boardPath);
               const next = pruneRemovedMaterials(board.snapshot, removals, lesson.id);
-              if (next !== board.snapshot) await writeAtomicJson(boardPath, next, {
+              if (next === board.snapshot) return;
+              await writeAtomicJson(boardPath, next, {
                 historyRoot: path.join(root, ".history", "board"), historyPrefix: "material-removal",
               });
+              if (lesson.id === lessonId) boardChange = { previous: board.revision, revision: (await readBoard(boardPath)).revision };
             });
           }
-          return {removed: true, removals};
+          return {removed: true, removals, boardChange};
         });
         jsonResponse(response, 200, result);
         return;
