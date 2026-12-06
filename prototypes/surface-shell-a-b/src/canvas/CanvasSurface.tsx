@@ -125,6 +125,7 @@ import {
   type StoredCanvasSnapshot,
 } from "./canvas-persistence";
 import { fileCanvasSaveStatus, flushFileCanvasSnapshot, loadFileCanvasSnapshot } from "../archive-file-persistence";
+import { withoutTemporaryEraserState } from "./eraser-policy";
 import { CanvasRecoveryDialog } from "./CanvasRecoveryDialog";
 import type { CanvasRecoveryChoice, ResolveCanvasRecovery } from "./canvas-persistence";
 import {
@@ -2015,8 +2016,14 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       applyArchiveMaterialRemovals: async (removals) => {
         if (JSON.stringify(removedArchiveMaterials.current) === JSON.stringify(removals)) return;
         removedArchiveMaterials.current = removals;
-        // Refresh the archive revision after the server's board cleanup before the next save.
-        await loadFileCanvasSnapshot(lessonId);
+        const beforeCleanup = latestSnapshot.current;
+        if (beforeCleanup) {
+          // A different archive board must still conflict with the live scene's next write.
+          const expected = pruneRemovedMaterials({
+            ...beforeCleanup, elements: withoutTemporaryEraserState(beforeCleanup.elements),
+          }, removals, lessonId);
+          await loadFileCanvasSnapshot(lessonId, expected);
+        }
         const cleaned = pruneRemovedMaterials({elements: api.getSceneElementsIncludingDeleted(), clips: clipsRef.current,
           interactiveHtmlStates: getStoredStates()}, removals, lessonId);
         for (const clip of clipsRef.current) if (!cleaned.clips.some(next => next.id === clip.id)) archiveRemovalClipControls.current?.removed(clip);

@@ -176,6 +176,109 @@ test('flush waits for an already-running board write and rejects its failure', a
   await Promise.all([rejection,secondRejection]);
 });
 
+for (const { firstFails, successorFails } of [
+  { firstFails: true, successorFails: false },
+  { firstFails: true, successorFails: true },
+  { firstFails: false, successorFails: false },
+]) {
+  test(`overlapping board writes keep the newest snapshot (first fails: ${firstFails}, successor fails: ${successorFails})`, async t => {
+    const previousWindow = globalThis.window;
+    Object.assign(globalThis, { window: { setTimeout, clearTimeout } });
+    t.after(() => { Object.assign(globalThis, { window: previousWindow }); });
+    const archive = await freshArchive();
+    const firstStarted = Promise.withResolvers<void>();
+    const firstResponse = Promise.withResolvers<Response>();
+    const secondStarted = Promise.withResolvers<void>();
+    const secondResponse = Promise.withResolvers<Response>();
+    const sent: { value: number; revision: string | null; recovery: string | null }[] = [];
+    const sentSnapshot = (value: number) => ({ ...snapshot, viewport: { ...snapshot.viewport, scrollX: value } });
+    const failure = () => Response.json({ error: "Disk full" }, { status: 500 });
+    const confirmed: number[] = [];
+    const enqueue = (value: number, preservePrevious = false) => archive.queueFileCanvasSnapshot("overlap", sentSnapshot(value), {
+      preservePrevious,
+      confirmed: async () => { confirmed.push(value); },
+    });
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+      sent.push({ value: JSON.parse(String(init.body)).viewport.scrollX, revision: headers.get("If-Match"), recovery: headers.get("X-Tafelraum-Recovery") });
+      if (sent.length === 1) {
+        firstStarted.resolve();
+        return firstResponse.promise;
+      }
+      if (sent.length === 2) {
+        secondStarted.resolve();
+        return secondResponse.promise;
+      }
+      return ok({ saved: true, revision: `"r${sent.length}"` });
+    });
+
+    archive.restoreFileCanvasRevision("overlap", '"base"');
+    enqueue(1, true);
+    const firstWrite = archive.flushFileCanvasSnapshot("overlap");
+    const first = firstFails ? assert.rejects(firstWrite, /Disk full/) : firstWrite;
+    await firstStarted.promise;
+    enqueue(2);
+    const second = archive.flushFileCanvasSnapshot("overlap");
+    const successor = successorFails ? assert.rejects(second, /Disk full/) : second;
+    firstResponse.resolve(firstFails ? failure() : ok({ saved: true, revision: '"r1"' }));
+    await secondStarted.promise;
+    secondResponse.resolve(successorFails ? failure() : ok());
+    await Promise.all([first, successor]);
+    await archive.flushArchiveWrites();
+    const settled = {
+      sent: [...sent],
+      confirmed: [...confirmed],
+      status: archive.fileCanvasSaveStatus("overlap"),
+    };
+
+    enqueue(3);
+    await archive.flushArchiveWrites();
+    assert.deepEqual(settled, {
+      sent: [
+        { value: 1, revision: '"base"', recovery: "1" },
+        { value: 2, revision: firstFails ? '"base"' : '"r1"', recovery: firstFails ? "1" : null },
+        ...(successorFails ? [{ value: 2, revision: '"base"', recovery: "1" }] : []),
+      ],
+      confirmed: firstFails ? [2] : [1, 2],
+      status: { archiveRevision: successorFails ? '"r3"' : '"r2"', state: "saved", pending: false },
+    });
+    assert.deepEqual(sent.at(-1), { value: 3, revision: settled.status.archiveRevision, recovery: null });
+    assert.deepEqual(confirmed, [...settled.confirmed, 3]);
+  });
+}
+
+test("a material cleanup only adopts a matching board and never adopts an archive reset", async t => {
+  const archive = await freshArchive();
+  const cleanedSnapshot = { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 1 } };
+  const differentSnapshot = { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 2 } };
+  const responses = [
+    Response.json(differentSnapshot, { headers: { ETag: '"unrelated"' } }),
+    Response.json({}, { status: 404 }),
+    Response.json(cleanedSnapshot, { headers: { ETag: '"pruned"' } }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  archive.restoreFileCanvasRevision("material", '"base"');
+  await archive.loadFileCanvasSnapshot("material", cleanedSnapshot);
+  const afterUnrelatedWrite = archive.fileCanvasRevision("material");
+  await archive.loadFileCanvasSnapshot("material", cleanedSnapshot);
+  const afterReset = archive.fileCanvasRevision("material");
+  await archive.loadFileCanvasSnapshot("material", cleanedSnapshot);
+  assert.deepEqual([afterUnrelatedWrite, afterReset, archive.fileCanvasRevision("material")], ['"base"', '"base"', '"pruned"']);
+});
+
+test("a delayed matching material cleanup cannot replace a newer acknowledged revision", async t => {
+  const archive = await freshArchive();
+  const cleanup = Promise.withResolvers<Response>();
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) =>
+    init.method === "PUT" ? ok({ saved: true, revision: '"newer"' }) : cleanup.promise);
+  archive.restoreFileCanvasRevision("material", '"base"');
+  const refresh = archive.loadFileCanvasSnapshot("material", snapshot);
+  await archive.saveFileCanvasSnapshot("material", snapshot);
+  cleanup.resolve(Response.json(snapshot, { headers: { ETag: '"pruned"' } }));
+  await refresh;
+  assert.equal(archive.fileCanvasRevision("material"), '"newer"');
+});
+
 test("only a coded board revision conflict offers recovery and remains typed through flush", async t => {
   const archive = await freshArchive();
   let conflict = true;

@@ -14,7 +14,13 @@ type ArchiveDocument = {
 };
 
 const listeners = new Set<(state: ArchiveFileState) => void>();
-type PendingSnapshot = { snapshot: StoredCanvasSnapshot; confirmed?: (revision: string, previous: string | null) => Promise<void>; preservePrevious?: boolean };
+type SnapshotWriteOptions = { confirmed?: (revision: string, previous: string | null) => Promise<void>; preservePrevious?: boolean };
+type PendingSnapshot = {
+  snapshot: StoredCanvasSnapshot;
+  confirmed?: SnapshotWriteOptions["confirmed"];
+  recovery?: { confirmed: boolean };
+  write?: Promise<void>;
+};
 const pendingSnapshots = new Map<string, PendingSnapshot>();
 const canvasFailures = new Map<string, Error>();
 export class CanvasRevisionConflict extends Error {}
@@ -181,7 +187,9 @@ export function saveFileArchiveCatalog(catalog: LocalLessonCatalog) {
   return result;
 }
 
-export async function loadFileCanvasSnapshot(lessonId: string) {
+export async function loadFileCanvasSnapshot(lessonId: string, expectedSnapshotForRevision?: StoredCanvasSnapshot) {
+  const baseRevision = boardRevisions.get(lessonId);
+  const expectedJson = expectedSnapshotForRevision && JSON.stringify(expectedSnapshotForRevision);
   let response: Response;
   try {
     response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, { signal: AbortSignal.timeout(15000) });
@@ -190,7 +198,7 @@ export async function loadFileCanvasSnapshot(lessonId: string) {
     return null;
   }
   if (response.status === 404) {
-    boardRevisions.set(lessonId, null);
+    if (expectedJson === undefined) boardRevisions.set(lessonId, null);
     return null;
   }
   if (!response.ok) {
@@ -199,32 +207,37 @@ export async function loadFileCanvasSnapshot(lessonId: string) {
   }
   const revision = response.headers.get("ETag");
   if (!revision) throw new Error("Archivzugriff fehlgeschlagen: Canvasrevision fehlt.");
-  boardRevisions.set(lessonId, revision);
-  return await response.json() as StoredCanvasSnapshot;
+  const snapshot = await response.json() as StoredCanvasSnapshot;
+  // A refresh that leaves the live scene open may only adopt the expected board.
+  if (expectedJson === undefined
+      || (boardRevisions.get(lessonId) === baseRevision && JSON.stringify(snapshot) === expectedJson)) {
+    boardRevisions.set(lessonId, revision);
+  }
+  return snapshot;
 }
 
-export async function saveFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: Omit<PendingSnapshot, "snapshot"> = {}) {
-  const save = async () => {
-    await flushFileCanvasFiles(lessonId);
-    const revision = boardRevisions.get(lessonId);
-    const result = await writeArchiveRequest<{ saved: true; revision: string }>(
-      `/api/archive/lessons/${encodeURIComponent(lessonId)}/board`,
-      {
-        method: "PUT",
-        headers: { ...(revision ? { "If-Match": revision } : { "If-None-Match": "*" }), ...(options.preservePrevious ? { "X-Tafelraum-Recovery": "1" } : {}) },
-        body: JSON.stringify(snapshot),
-      },
-    );
-    if (!result) throw new Error("Canvas konnte nicht im lokalen Archiv gespeichert werden.");
-    boardRevisions.set(lessonId, result.revision);
-    // The archive commit is canonical even when its cache acknowledgement fails.
-    await options.confirmed?.(result.revision, revision ?? null).catch(error => console.warn("Canvascache konnte nicht bestätigt werden.", error));
-    canvasFailures.delete(lessonId);
-    setArchiveFileState("saved");
-  };
+async function writeFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: SnapshotWriteOptions) {
+  await flushFileCanvasFiles(lessonId);
+  const revision = boardRevisions.get(lessonId);
+  const result = await writeArchiveRequest<{ saved: true; revision: string }>(
+    `/api/archive/lessons/${encodeURIComponent(lessonId)}/board`,
+    {
+      method: "PUT",
+      headers: { ...(revision ? { "If-Match": revision } : { "If-None-Match": "*" }), ...(options.preservePrevious ? { "X-Tafelraum-Recovery": "1" } : {}) },
+      body: JSON.stringify(snapshot),
+    },
+  );
+  if (!result) throw new Error("Canvas konnte nicht im lokalen Archiv gespeichert werden.");
+  boardRevisions.set(lessonId, result.revision);
+  // The archive commit is canonical even when its cache acknowledgement fails.
+  await options.confirmed?.(result.revision, revision ?? null).catch(error => console.warn("Canvascache konnte nicht bestätigt werden.", error));
+  canvasFailures.delete(lessonId);
+}
+
+function enqueueFileCanvasWrite(lessonId: string, save: () => Promise<void>) {
   const previous = canvasSaveQueues.get(lessonId) ?? Promise.resolve();
-  const result = previous.then(save, save);
-  const settled = result.then(() => undefined, error => { reportCanvasSaveFailure(lessonId, error); });
+  const result = previous.then(save);
+  const settled = result.then(() => setArchiveFileState("saved"), error => reportCanvasSaveFailure(lessonId, error));
   canvasSaveQueues.set(lessonId, settled);
   void settled.finally(() => {
     if (canvasSaveQueues.get(lessonId) === settled) canvasSaveQueues.delete(lessonId);
@@ -232,8 +245,16 @@ export async function saveFileCanvasSnapshot(lessonId: string, snapshot: StoredC
   return result;
 }
 
-export function queueFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: Omit<PendingSnapshot, "snapshot"> = {}) {
-  pendingSnapshots.set(lessonId, { snapshot, ...options, preservePrevious: options.preservePrevious || pendingSnapshots.get(lessonId)?.preservePrevious });
+export function saveFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: SnapshotWriteOptions = {}) {
+  return enqueueFileCanvasWrite(lessonId, () => writeFileCanvasSnapshot(lessonId, snapshot, options));
+}
+
+export function queueFileCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, options: SnapshotWriteOptions = {}) {
+  // Successors must protect the same archive version until a write confirms it.
+  let recovery = pendingSnapshots.get(lessonId)?.recovery;
+  if (recovery?.confirmed) recovery = undefined;
+  if (options.preservePrevious) recovery ??= { confirmed: false };
+  pendingSnapshots.set(lessonId, { snapshot, confirmed: options.confirmed, recovery });
   setArchiveFileState("saving");
   const currentTimer = snapshotTimers.get(lessonId);
   if (currentTimer !== undefined) window.clearTimeout(currentTimer);
@@ -255,13 +276,21 @@ export async function flushFileCanvasSnapshot(lessonId: string) {
     if (canvasFailures.has(lessonId)) throw canvasFailures.get(lessonId);
     return;
   }
-  pendingSnapshots.delete(lessonId);
-  try { await saveFileCanvasSnapshot(lessonId, pending.snapshot, pending); }
-  catch (error) {
-    if (!pendingSnapshots.has(lessonId)) pendingSnapshots.set(lessonId, pending);
-    else if (pending.preservePrevious) pendingSnapshots.get(lessonId)!.preservePrevious = true;
-    reportCanvasSaveFailure(lessonId, error); throw error;
-  }
+  // Keep the latest accepted snapshot visible even after its write has started.
+  pending.write ??= enqueueFileCanvasWrite(lessonId, async () => {
+    try {
+      await writeFileCanvasSnapshot(lessonId, pending.snapshot, {
+        confirmed: pending.confirmed,
+        preservePrevious: pending.recovery?.confirmed === false,
+      });
+      if (pending.recovery) pending.recovery.confirmed = true;
+      if (pendingSnapshots.get(lessonId) === pending) pendingSnapshots.delete(lessonId);
+    } finally {
+      // On failure the latest entry remains available for a later retry.
+      pending.write = undefined;
+    }
+  });
+  await pending.write;
 }
 
 export async function archiveFileCanvasSnapshot(lessonId: string) {
