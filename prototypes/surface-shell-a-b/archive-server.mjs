@@ -1136,7 +1136,7 @@ function checkCatalogHierarchy(current, catalog) {
   }
 }
 
-async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges) {
+async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges, restoredDeletes) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   if (!validCatalogShape(incomingCatalog)) {
@@ -1156,6 +1156,14 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
     if (Array.isArray(order) || !Object.values(order).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string"))) {
       throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogsortierung.");
     }
+  }
+  // A timed-out PUT can have committed before another tab restored the item.
+  // Ignore a replay of that exact deletion, while still applying unrelated edits.
+  if (Array.isArray(trashChanges) && trashChanges.length && restoredDeletes.size) {
+    const replayed = new Set(incomingCatalog.trash
+      .filter(item => item.deletedAt && restoredDeletes.get(`${item.kind}:${item.id}`) === item.deletedAt)
+      .map(item => `${item.kind}:${item.id}`));
+    trashChanges = trashChanges.filter(key => !replayed.has(key));
   }
   const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges);
   checkCatalogHierarchy(current, merged);
@@ -1180,6 +1188,13 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
     historyRoot: path.join(archiveRoot, "_history", "archive"),
     historyPrefix: "archive",
   });
+  if (!isDeepStrictEqual(current.catalog.trash, catalog.trash)) {
+    const remaining = new Set(catalog.trash.map(item => `${item.kind}:${item.id}`));
+    for (const item of current.catalog.trash) {
+      const key = `${item.kind}:${item.id}`;
+      if (item.deletedAt && !remaining.has(key)) restoredDeletes.set(key, item.deletedAt);
+    }
+  }
   await materializeCatalog(archiveRoot, updated);
   return updated;
 }
@@ -1661,6 +1676,8 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     if(capability.protocol==='video-lab-v1')return companion(capability,data,signal,context);
     throw Object.assign(new Error('Unsupported sentence protocol.'),{status:403});
   };
+  // Session-local retry protection, one last restored deletion per archive item.
+  const restoredDeletes = new Map();
   let catalogWriteQueue = Promise.resolve();
   function queueCatalogWrite(write) {
     const result = catalogWriteQueue.then(write);
@@ -1731,7 +1748,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges);
+        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges, restoredDeletes);
         jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }

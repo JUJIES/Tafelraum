@@ -354,3 +354,14 @@ Resolve legacy browser titles before reconciling with the archive. Keep pending
 renames on the catalog retry path. Order Room edits per worksheet and identify
 echoes so a quick reversal survives delayed replies. Both changes use the
 existing storage format. See [browser coverage](../../scripts/BROWSER_TESTS.md).
+
+## 2026-12-06 · Local archive write boundaries
+
+A lesson retry repairs its catalogue branch before acknowledging the original
+ID. A full catalogue sync still repairs all projections. Existing lesson paths
+and implicit or shared material bases stay fixed. Copies stage local materials
+with their boards and assets before publication. Browser drafts carry the IDs
+of intentional trash changes, while legacy drafts keep full-list recovery.
+Within a running server, the last restored deletion timestamp per item guards
+against replay after a lost acknowledgement. An explicit board recovery preserves the preceding version even if its first
+write is identical. These changes keep archive schema 1 and require no migration.

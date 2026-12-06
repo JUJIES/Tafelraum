@@ -1437,3 +1437,25 @@ test("concurrent trash operations cannot remove each other's last fallback lesso
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   assert.equal((await (await api("")).json()).catalog.trash.length, 1);
 });
+
+test("a lost delete acknowledgement cannot undo another tab's subsequent restore on retry", async t => {
+  const { api } = await openCanvasArchive(t);
+  await api("/lessons", "POST", { ...createInput, lessonId: "second" });
+  const { catalog } = await (await api("")).json();
+  const deletion = { kind: "lesson", id: "second", deletedAt: "2026-12-06T09:00:00.000Z" };
+  const save = async (trash, title) => {
+    const draft = structuredClone(catalog);
+    draft.trash = trash;
+    draft.lessons[0].title = title;
+    const response = await api("", "PUT", { catalog: draft, trashChanges: ["lesson:second"] });
+    assert.equal(response.status, 200);
+    return (await response.json()).catalog;
+  };
+  await save([deletion], "A"); // Response lost after commit.
+  await save([], "A");
+  const retried = await save([deletion], "B");
+  assert.deepEqual(retried.trash, []);
+  assert.equal(retried.lessons[0].title, "B");
+  const fresh = { ...deletion, deletedAt: "2026-12-06T09:05:00.000Z" };
+  assert.deepEqual((await save([fresh], "B")).trash, [fresh]);
+});
