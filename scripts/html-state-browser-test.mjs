@@ -343,6 +343,9 @@ try {
     const frame=await node.ownerFrame();
     await frame.waitForFunction(({node,value})=>node.value===value,{node,value});
   };
+  // Initial values can render before the host acknowledges Room input.
+  // Wait for this worksheet to accept edits before withholding teacher frames.
+  await worksheetRoom.locator(`[data-room-material-id="${worksheetId}"] .live-interactive-material__surface:not([inert])`).waitFor();
   await waitForValue(roomAnswers.nth(1),'Zweite Antwort');
   assert.equal(await roomAnswer.inputValue(),'');
   const holdRoomFrames=()=>page.evaluate(()=>{
