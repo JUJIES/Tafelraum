@@ -22,3 +22,9 @@ button:disabled { background: #59677f; cursor: default; }
   body { grid-template-columns: 1fr; grid-template-rows: 45vh minmax(25rem, 1fr); }
   aside { border-inline-start: 0; border-top: 1px solid #dfe3e8; }
 }
+
+#chatgpt { margin-top: .75rem; }
+#chatgpt p { margin-bottom: .5rem; }
+#chatgpt button { padding: .5rem .85rem; }
+#connection { font-weight: 650; }
+#consent { color: #505965; }

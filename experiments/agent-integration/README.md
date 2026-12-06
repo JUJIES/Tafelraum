@@ -56,3 +56,35 @@ Repeat with `webkit` and a fresh preview. The browser check tests the tool
 handoff, reload, revision, archive paths and repeat placement. The existing
 `test:agent-onboarding` and `test:agent-switch-browser` app checks remain the
 baseline for the canonical product workflow. [Audit and limits (German)](AUDIT.de.md)
+
+## Personal ChatGPT plan preview
+
+Use this on a personal, unmanaged Mac with a synthetic archive. The
+experimental launcher uses the separate loopback port 18764 and a fresh
+profile. The usual launcher still starts the offline fixture.
+
+```sh
+npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/codex@0.174.0 jose@6.3.0
+node experiments/agent-integration/start.mjs --chatgpt
+```
+
+Open [the live preview](http://127.0.0.1:18764/_agent-experiment/), choose
+**Continue with ChatGPT**, and grant plan usage in the system browser. The
+local host checks the signed identity and the plan scope, discovers a model,
+and runs a short streamed check before enabling the composer. It keeps both
+OAuth tokens in process memory and passes the access token to the standalone
+App Server. **ChatGPT trennen** ends the child process and attempts revocation.
+The test session does not persist accounts or refresh tokens across restarts.
+
+While the signed-in teacher view is open, run the focused live check with the
+record directory printed by the launcher:
+
+```sh
+node experiments/agent-integration/check-live.mjs RECORD_DIRECTORY
+```
+
+This submits an explicitly read-only context question, creates a worksheet
+with different synthetic data, then tests an additive revision and confirms
+both persisted packages and canvas objects. The record contains the model
+slug and completion evidence and omits credentials. The program can consume
+ChatGPT plan usage. [Plan usage](https://chatgpt.com/settings/usage)

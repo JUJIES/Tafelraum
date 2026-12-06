@@ -5,12 +5,15 @@ import {join} from 'node:path';
 import {readFile, writeFile} from 'node:fs/promises';
 
 const toolName = 'prepare_worksheet';
+const contentFields = ['title', 'sourceText', 'firstPrompt', 'secondPrompt', 'firstAnswer', 'secondAnswer'];
+const contentSchema = Object.fromEntries(contentFields.map(name => [name, {type: 'string'}]));
+
 const skills = [
   'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
   'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
 ];
 
-export async function connectAppServer({binary, home, workspace, kit, modelEndpoint}) {
+export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt}) {
   const instructions = (await Promise.all([
     join(kit.root, 'README.md'), ...skills.map(name => join(kit.root, '.agents/skills', name, 'SKILL.md')),
   ].map(file => readFile(file, 'utf8')))).join('\n\n');
@@ -22,20 +25,30 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     '[permissions.tafelraum_fixture.network]',
     'enabled = false',
   ].join('\n') + '\n', {mode: 0o600});
+  const provider = chatgpt ? 'openai_chatgpt_plan' : 'tafelraum_fixture';
+  const config = (key, value) => ['-c', 'model_providers.' + provider + '.' + key + '=' + JSON.stringify(value)];
   const child = spawn(binary, [
     'app-server', '--listen', 'stdio://',
-    '-c', 'model_provider="tafelraum_fixture"',
-    '-c', 'model_providers.tafelraum_fixture.name="Tafelraum Fixture"',
-    '-c', 'model_providers.tafelraum_fixture.base_url=' + JSON.stringify(modelEndpoint),
-    '-c', 'model_providers.tafelraum_fixture.wire_api="responses"',
-    '-c', 'model_providers.tafelraum_fixture.request_max_retries=0',
-    '-c', 'model_providers.tafelraum_fixture.stream_max_retries=0',
+    '-c', 'model_provider=' + JSON.stringify(provider),
+    ...config('name', chatgpt ? 'ChatGPT plan' : 'Tafelraum Fixture'),
+    ...config('base_url', chatgpt ? 'https://api.openai.com/v1' : modelEndpoint),
+    ...config('wire_api', 'responses'),
+    ...config('request_max_retries', 0),
+    ...config('stream_max_retries', 0),
+    ...(chatgpt ? [
+      ...config('env_key', 'ACCESS_TOKEN'),
+      ...config('requires_openai_auth', false),
+      ...config('supports_websockets', false),
+    ] : []),
     '-c', 'features.shell_tool=false',
     '-c', 'features.multi_agent=false',
     '-c', 'web_search="disabled"',
   ], {
     cwd: workspace,
-    env: {HOME: home, CODEX_HOME: home, PATH: '/usr/bin:/bin', TMPDIR: workspace},
+    env: {
+      HOME: home, CODEX_HOME: home, PATH: '/usr/bin:/bin', TMPDIR: workspace,
+      ...(chatgpt ? {ACCESS_TOKEN: chatgpt.accessToken} : {}),
+    },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   const pending = new Map();
@@ -97,16 +110,23 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
 
   try {
     await request('initialize', {
-      clientInfo: {name: 'tafelraum_experiment', title: 'Tafelraum Experiment', version: '0.1.126'},
+      clientInfo: {name: chatgpt?.clientName ?? 'tafelraum_experiment', title: 'Tafelraum Experiment', version: '0.1.126'},
       capabilities: {experimentalApi: true},
     });
     send({method: 'initialized'});
     const {thread} = await request('thread/start', {
-      cwd: workspace, model: 'gpt-6.1-sol', ephemeral: true, permissions: 'tafelraum_fixture', approvalPolicy: 'never',
+      cwd: workspace, model: chatgpt?.model ?? 'gpt-6.1-sol', ephemeral: true, permissions: 'tafelraum_fixture', approvalPolicy: 'never',
       dynamicTools: [{
         name: toolName,
-        description: 'Validate, archive and place the synthetic library worksheet, or create its additive revision.',
-        inputSchema: {type: 'object', properties: {revision: {type: 'boolean'}}, required: ['revision'], additionalProperties: false},
+        description: chatgpt
+          ? 'Create, validate, archive and place a synthetic worksheet and solution from the content you write. Call only when the user asks to place it. Set revision for an additive revision.'
+          : 'Validate, archive and place the synthetic library worksheet, or create its additive revision.',
+        inputSchema: {
+          type: 'object',
+          properties: {revision: {type: 'boolean'}, ...(chatgpt ? contentSchema : {})},
+          required: ['revision', ...(chatgpt ? contentFields : [])],
+          additionalProperties: false,
+        },
       }],
     });
     return {turn, async close() {
@@ -153,7 +173,12 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         }
         toolWork = (async () => {
           try {
-            applied = await place(params.arguments.revision, cancellation.signal);
+            const args = params.arguments;
+            if (chatgpt && contentFields.some(key => typeof args[key] !== 'string' || !args[key].trim() || args[key].length > (key === 'title' ? 100 : 600))) {
+              throw Error('Der Arbeitsblattentwurf ist unvollständig oder zu lang.');
+            }
+            const draft = chatgpt ? Object.fromEntries(contentFields.map(key => [key, args[key].trim()])) : undefined;
+            applied = await place(args.revision, cancellation.signal, draft);
             if (!stopped) send({id, result: {success: true, contentItems: [
               {type: 'inputText', text: 'Archiv und Canvas bestätigt. Frühere Stunde: ' + applied.earlier.lesson},
             ]}});
@@ -186,8 +211,13 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           return {text: 'Canvas gespeichert. Der Agentenlauf endete vor der Antwort.', applied};
         }
         if (failure) throw failure;
-        if (completed.status !== 'completed') throw Error('Agentenauftrag ' + completed.status + '.');
-        return {text: reply || 'Codex hat den Testauftrag beendet.', applied};
+        if (completed.status !== 'completed') {
+          const info = completed.error?.codexErrorInfo;
+          const label = typeof info === 'string' && /^[a-zA-Z0-9_]{1,60}$/.test(info) ? ' (' + info + ')' : '';
+          throw Error('Agentenauftrag ' + completed.status + label + '.');
+        }
+        if (chatgpt && !reply && !applied) throw Error('Der Live-Turn hat keine lesbare Antwort geliefert.');
+        return {text: reply || 'Codex hat den Auftrag beendet.', applied, ...(chatgpt ? {model: chatgpt.model, turnId} : {})};
       } catch (error) {
         cancellation.abort();
         if (!turnId) child.kill();

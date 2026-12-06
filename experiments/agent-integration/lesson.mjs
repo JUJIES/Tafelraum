@@ -65,7 +65,7 @@ export async function connectLessons({origin, archive, workspace}) {
     return {lesson: lessons[0].title, material: material.path, reference};
   }
 
-  async function place({revision, external, signal, progress = () => {}}) {
+  async function place({revision, external, draft, signal, progress = () => {}}) {
     signal?.throwIfAborted();
     const active = await context();
     if (!active.ready) throw Error('Öffne die Versuchsstunde und sende den Auftrag erneut.');
@@ -82,7 +82,7 @@ export async function connectLessons({origin, archive, workspace}) {
     try {
       const earlier = await previousMaterial();
       progress('Frühere Stunde gelesen: ' + earlier.lesson);
-      const sources = external ?? await prepareWorksheet(kit.root, workspace, earlier.reference, revision);
+      const sources = external ?? await prepareWorksheet(kit.root, workspace, earlier.reference, revision, draft);
       const installed = [];
       for (const source of sources) {
         const validation = await run('check-interactive-material.mjs', '--source-dir', source, '--require-print');
@@ -150,42 +150,46 @@ export async function connectLessons({origin, archive, workspace}) {
   return {kit, context, previousMaterial, place};
 }
 
-async function prepareWorksheet(kitRoot, workspace, reference, revision) {
+async function prepareWorksheet(kitRoot, workspace, reference, revision, draft) {
   const template = join(kitRoot, 'docs/agent-examples/starter-worksheet');
   const baseManifest = JSON.parse(await readFile(join(template, 'manifest.json'), 'utf8'));
   const baseHtml = await readFile(join(template, 'index.html'), 'utf8');
   const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const prompt = revision
+  const heading = draft?.title ?? 'Zwei Wege zur Bücherei';
+  const suffix = !draft && revision ? ' · Satzhilfe' : '';
+  const secondPrompt = escape(draft?.secondPrompt ?? (revision
     ? 'Entscheide dich für den Weg mit weniger Querungen. Begründe mit „weil“ und nenne beide Zahlen. Satzanfang: Ich wähle Weg …, weil …'
-    : 'Welcher Weg hat weniger Querungen? Empfiehl diesen Weg. Verwende „weil“ und nenne beide Zahlen.';
-  const firstPrompt = 'Vergleiche die Länge der Wege und die Anzahl der Querungen.';
-  const introduction = '<p>Weg A: 600 m, 2 Straßenquerungen. Weg B: 800 m, 1 Straßenquerung.</p>'
-    + '<p>' + escape(reference) + '</p>';
-  const worksheet = '<h1>Zwei Wege zur Bücherei</h1>' + introduction
+    : 'Welcher Weg hat weniger Querungen? Empfiehl diesen Weg. Verwende „weil“ und nenne beide Zahlen.'));
+  const firstPrompt = escape(draft?.firstPrompt ?? 'Vergleiche die Länge der Wege und die Anzahl der Querungen.');
+  const sourceText = draft?.sourceText ?? 'Weg A: 600 m, 2 Straßenquerungen. Weg B: 800 m, 1 Straßenquerung.';
+  const firstAnswer = escape(draft?.firstAnswer ?? 'Weg A ist mit 600 m kürzer als Weg B mit 800 m. Weg A hat zwei Querungen, Weg B eine.');
+  const secondAnswer = escape(draft?.secondAnswer ?? 'Ich wähle Weg B, weil er nur eine Straßenquerung hat und Weg A zwei hat.');
+  const introduction = '<p>' + escape(sourceText) + '</p><p>' + escape(reference) + '</p>';
+  const worksheet = '<h1>' + escape(draft?.title ?? 'Zwei Wege zur Bücherei') + '</h1>' + introduction
     + '<label for="observation"><b>1.</b> ' + firstPrompt + '</label><textarea id="observation" name="observation"></textarea>'
-    + '<label for="reason"><b>2.</b> ' + prompt + '</label><textarea id="reason" name="reason"></textarea>';
-  const solution = '<h1>Zwei Wege zur Bücherei · Lösung</h1>' + introduction
+    + '<label for="reason"><b>2.</b> ' + secondPrompt + '</label><textarea id="reason" name="reason"></textarea>';
+  const solution = '<h1>' + escape(draft?.title ?? 'Zwei Wege zur Bücherei') + ' · Lösung</h1>' + introduction
     + '<p class="task"><b>1.</b> ' + firstPrompt + '</p>'
-    + '<p class="answer">Weg A ist mit 600 m kürzer als Weg B mit 800 m. Weg A hat zwei Querungen, Weg B eine.</p>'
-    + '<p class="task"><b>2.</b> ' + prompt + '</p>'
-    + '<p class="answer">Ich wähle Weg B, weil er nur eine Straßenquerung hat und Weg A zwei hat.</p>';
-  const stem = revision ? 'integriert-wege-v2' : 'integriert-wege-v1';
+    + '<p class="answer">' + firstAnswer + '</p>'
+    + '<p class="task"><b>2.</b> ' + secondPrompt + '</p>'
+    + '<p class="answer">' + secondAnswer + '</p>';
+  const stem = draft ? 'live-wege-' + randomUUID() : revision ? 'integriert-wege-v2' : 'integriert-wege-v1';
   const packages = [];
   for (const [id, title, content] of [
-    [stem, 'Zwei Wege zur Bücherei' + (revision ? ' · Satzhilfe' : ''), worksheet],
-    [stem + '-loesung', 'Zwei Wege zur Bücherei · Lösung' + (revision ? ' · Satzhilfe' : ''), solution],
+    [stem, heading + suffix, worksheet],
+    [stem + '-loesung', heading + ' · Lösung' + suffix, solution],
   ]) {
     const dir = join(workspace, id);
     await mkdir(dir, {recursive: true});
     await writeFile(join(dir, 'manifest.json'), JSON.stringify({...baseManifest, id, title}));
     await writeFile(join(dir, 'index.html'), baseHtml
-      .replace('<title>Arbeitsblatt – technische Vorlage</title>', '<title>' + title + '</title>')
+      .replace('<title>Arbeitsblatt – technische Vorlage</title>', () => '<title>' + escape(title) + '</title>')
       .replace('</style>', `label,.task{margin:5mm 0 0}
 textarea,.answer{min-height:40mm;height:40mm}
 .answer{margin:0;padding:1rem;border:1px solid #65747b}
 @media print{textarea{height:40mm!important;min-height:40mm!important;max-height:40mm!important}}
 </style>`)
-      .replace(/<main[^>]*>.*<\/main>/s, '<main class="page" data-tafelraum-page>' + content + '</main>'));
+      .replace(/<main[^>]*>.*<\/main>/s, () => '<main class="page" data-tafelraum-page>' + content + '</main>'));
     packages.push(dir);
   }
   return packages;

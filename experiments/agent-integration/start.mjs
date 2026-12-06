@@ -8,13 +8,16 @@ import {verifyBuiltAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {connectLessons} from './lesson.mjs';
 import {connectAppServer} from './app-server.mjs';
 import {readJson, replyAsFixture} from './model-fixture.mjs';
+import {createChatgptSession} from './chatgpt-session.mjs';
 
 const root = await realpath(fileURLToPath(new URL('../..', import.meta.url)));
 const runtimeRoot = join(root, 'local-data/agent-experiment');
 const app = join(root, 'prototypes/surface-shell-a-b');
 const output = join(root, 'output/agent-experiment');
 const binary = join(runtimeRoot, 'runtime/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
-const port = Number(process.env.TAFELRAUM_EXPERIMENT_PORT ?? 18746);
+const live = process.argv.includes('--chatgpt');
+const clientName = 'Tafelraum';
+const port = Number(process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Ungültiger Vorschauport.');
 const previewOrigin = 'http://127.0.0.1:' + port;
 const prefix = '/_agent-experiment/';
@@ -49,11 +52,42 @@ const assets = new Map(await Promise.all([
   ['preview.css', 'preview.css', 'text/css'],
   ['preview.js', 'preview.js', 'text/javascript'],
 ].map(async ([route, name, mime]) => [
-  prefix + route, {text: await readFile(new URL(name, import.meta.url), 'utf8'), mime},
+  prefix + route, {text: (await readFile(new URL(name, import.meta.url), 'utf8'))
+    .replace('data-mode="fixture"', 'data-mode="' + (live ? 'live' : 'fixture') + '"')
+    .replace('Synthetisches Archiv · Testmodell', live ? 'Synthetisches Archiv · ChatGPT-Abo' : 'Synthetisches Archiv · Testmodell'), mime},
 ])));
 let agent;
 let busy = false;
+let closing = false;
 let run = 0;
+const agentOptions = {binary, home, workspace, kit: lessons.kit};
+let session;
+if (live) {
+  const {createRemoteJWKSet, jwtVerify} = await import(new URL(
+    '../../local-data/agent-experiment/runtime/node_modules/jose/dist/webapi/index.js', import.meta.url,
+  ));
+  const jwks = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'));
+  const hostId = 'urn:uuid:' + randomUUID();
+  await writeFile(join(profile, 'oauth-host.json'), JSON.stringify({hostId}), {mode: 0o600});
+  session = createChatgptSession({
+    origin: previewOrigin,
+    hostId,
+    clientName,
+    verifyIdToken: async (token, audience) => (await jwtVerify(token, jwks, {
+      issuer: 'https://auth.openai.com', audience, algorithms: ['RS256'], requiredClaims: ['exp', 'sub', 'nonce'],
+    })).payload,
+    onProbe: proof => writeFile(join(record, 'plan-proof.json'), JSON.stringify(proof, null, 2), {mode: 0o600}),
+    connect: async grant => {
+      if (closing) throw Error('Die Vorschau wird beendet.');
+      const connection = await connectAppServer({...agentOptions, chatgpt: {...grant, clientName}});
+      if (closing) {
+        await connection.close();
+        throw Error('Die Vorschau wird beendet.');
+      }
+      agent = connection;
+    },
+  });
+}
 const server = createServer(async (req, res) => {
   const json = (status, data) => {
     res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -62,6 +96,12 @@ const server = createServer(async (req, res) => {
   if (req.headers.host !== new URL(previewOrigin).host) return json(403, {error: 'Ungültiger lokaler Host.'});
   try {
     if (!req.url.startsWith('/') || req.url.startsWith('//')) return json(400, {error: 'Ungültige Adresse.'});
+    const url = new URL(req.url, previewOrigin);
+    if (session && url.pathname === '/auth/callback' && req.method === 'GET') {
+      if (!session.accept(url.searchParams)) return json(400, {error: 'Die Anmeldeanfrage ist abgelaufen oder ungültig.'});
+      res.writeHead(303, {Location: previewUrl, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
+      return res.end();
+    }
     if (!req.url.startsWith(prefix)) {
       // Keep Tafelraum and nested materials same-origin, including their CSP.
       const upstream = request(teacherOrigin + req.url, {
@@ -75,7 +115,7 @@ const server = createServer(async (req, res) => {
       req.pipe(upstream);
       return;
     }
-    if (req.method === 'POST' && req.url === fixturePath + '/responses' && !req.headers.origin) {
+    if (!live && req.method === 'POST' && req.url === fixturePath + '/responses' && !req.headers.origin) {
       return await replyAsFixture(req, res);
     }
     const asset = assets.get(req.url);
@@ -88,9 +128,26 @@ const server = createServer(async (req, res) => {
       return res.end(asset.text);
     }
     const action = req.url.slice(prefix.length);
-    if (req.method !== 'POST' || !['lesson', 'turn', 'external-check'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+    if (session && req.method === 'GET' && action === 'session') return json(200, session.status());
+    if (req.method !== 'POST' || !['lesson', 'turn', 'external-check', 'login', 'logout'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
     if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
       return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
+    }
+    if (action === 'login' || action === 'logout') {
+      if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
+      if (busy) return json(409, {error: 'Ein Auftrag läuft bereits.'});
+      try {
+        if (action === 'login') return json(200, {authorizationUrl: session.begin()});
+        if (session.status().phase === 'verifying') return json(409, {error: 'Die Anmeldung wird geprüft.'});
+        busy = true;
+        await agent?.close();
+        agent = undefined;
+        return json(200, await session.disconnect());
+      } catch (error) {
+        return json(409, {error: error.message});
+      } finally {
+        busy = false;
+      }
     }
     if (action === 'lesson') {
       if (busy) return json(409, {error: 'Ein Auftrag läuft bereits.'});
@@ -100,6 +157,7 @@ const server = createServer(async (req, res) => {
         return json(200, {ready: false});
       }
     }
+    if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
     if (busy || !agent) return json(409, {error: 'Ein Auftrag läuft bereits oder der Agent startet.'});
     busy = true;
     try {
@@ -114,8 +172,8 @@ const server = createServer(async (req, res) => {
           external,
           progress: text => progress.push(text),
         })}
-        : await agent.turn({text, context: {active, earlier}, place: (revision, signal) => lessons.place({
-          revision, signal, progress: text => progress.push(text),
+        : await agent.turn({text, context: {active, earlier}, place: (revision, signal, draft) => lessons.place({
+          revision, signal, draft, progress: text => progress.push(text),
         })});
       const messages = [...progress, result.text, result.applied?.statusNote];
       try {
@@ -129,7 +187,9 @@ const server = createServer(async (req, res) => {
     }
   } catch (error) {
     console.error(error.message.slice(0, 1000));
-    if (!res.headersSent) json(500, {error: 'Der Auftrag konnte nicht bestätigt werden. Prüfe den Canvas vor einem erneuten Versuch.'});
+    if (!res.headersSent) json(500, {error: live
+      ? 'Der Live-Auftrag konnte nicht bestätigt werden. ' + error.message.slice(0, 200)
+      : 'Der Auftrag konnte nicht bestätigt werden. Prüfe den Canvas vor einem erneuten Versuch.'});
     else res.end();
   }
 });
@@ -138,24 +198,24 @@ await new Promise((resolve, reject) => {
   server.listen(port, '127.0.0.1', resolve);
 });
 try {
-  agent = await connectAppServer({binary, home, workspace, kit: lessons.kit, modelEndpoint: previewOrigin + fixturePath});
+  if (!live) agent = await connectAppServer({...agentOptions, modelEndpoint: previewOrigin + fixturePath});
 } catch (error) {
   server.close();
   teacher.close();
   throw error;
 }
 await writeFile(join(record, 'preview.json'), JSON.stringify({
-  previewUrl, teacherOrigin, archive, appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
+  previewUrl, teacherOrigin, archive, mode: live ? 'chatgpt-plan' : 'fixture', appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
 }, null, 2));
 console.log(JSON.stringify({previewUrl, teacherOrigin, record, pid: process.pid}));
-let closing = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     if (closing) return;
     closing = true;
     server.close();
     teacher.close();
-    await agent.close();
+    await agent?.close();
+    await session?.close();
     server.closeAllConnections();
     teacher.closeAllConnections();
   });

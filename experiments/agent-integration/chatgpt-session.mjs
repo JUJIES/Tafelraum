@@ -1,0 +1,220 @@
+import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
+
+const issuer = 'https://auth.openai.com';
+const resource = 'https://api.openai.com/v1';
+const consentScope = 'chatgpt.tokens.use.direct';
+const initialClient = 'dynamic_agent_client';
+const requestTimeout = 20_000;
+
+const secret = () => randomBytes(32).toString('base64url');
+
+function sameSecret(left, right) {
+  return typeof left === 'string' && typeof right === 'string' && left.length === right.length
+    && Buffer.byteLength(left) === Buffer.byteLength(right)
+    && timingSafeEqual(Buffer.from(left), Buffer.from(right));
+}
+
+function serviceError(label, status, value) {
+  const code = value?.error?.code ?? value?.error;
+  const hint = typeof code === 'string' && /^[a-z0-9_]{1,80}$/i.test(code) ? ' (' + code + ')' : '';
+  return Error(label + ' · HTTP ' + status + hint);
+}
+
+export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe}) {
+  const redirectUri = origin + '/auth/callback';
+  let attempt;
+  let registration;
+  let credentials;
+  let activating;
+  let phase = 'disconnected';
+  let detail = '';
+  let model;
+
+  function status() {
+    if (attempt && attempt.expires <= Date.now()) {
+      attempt = undefined;
+      phase = 'disconnected';
+      detail = 'Die Anmeldung ist abgelaufen. Starte sie erneut.';
+    }
+    return {phase, detail, model};
+  }
+
+  function begin() {
+    if (['verifying', 'connected', 'disconnecting'].includes(phase)) throw Error('Eine ChatGPT-Sitzung ist bereits aktiv.');
+    attempt = {state: secret(), nonce: secret(), verifier: secret(), expires: Date.now() + 10 * 60_000};
+    phase = 'authorizing';
+    detail = '';
+    const url = new URL(issuer + '/api/accounts/authorize');
+    url.search = new URLSearchParams({
+      client_id: registration?.clientId ?? initialClient,
+      ...(!registration ? {agent_name_hint: clientName} : {}),
+      ext_agent_host_id: hostId,
+      response_type: 'code',
+      redirect_uri: redirectUri,
+      scope: 'openid profile email offline_access resource.invoke ' + consentScope,
+      resource,
+      state: attempt.state,
+      nonce: attempt.nonce,
+      code_challenge_method: 'S256',
+      code_challenge: createHash('sha256').update(attempt.verifier).digest('base64url'),
+    }).toString();
+    return url.href;
+  }
+
+  function accept(params) {
+    if (!attempt || attempt.expires <= Date.now() || !sameSecret(params.get('state'), attempt.state)) return false;
+    const pending = attempt;
+    attempt = undefined;
+    if (params.get('error')) {
+      phase = 'disconnected';
+      detail = 'Die ChatGPT-Freigabe wurde nicht erteilt.';
+      return true;
+    }
+    const code = params.get('code');
+    const callbackClient = params.get('client_id');
+    const clientId = registration?.clientId ?? callbackClient;
+    if (!code || !clientId || !/^[a-zA-Z0-9._-]{1,200}$/.test(clientId) || clientId === initialClient
+      || (callbackClient && callbackClient !== clientId)) {
+      phase = 'error';
+      detail = 'OpenAI hat keine gültige Client-Registrierung zurückgegeben.';
+      return true;
+    }
+    phase = 'verifying';
+    activating = activate({code, clientId, pending});
+    return true;
+  }
+
+  async function activate({code, clientId, pending}) {
+    let candidate;
+    try {
+      const result = await fetchRequest(issuer + '/api/accounts/oauth/token', {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'authorization_code', client_id: clientId, code,
+          code_verifier: pending.verifier, redirect_uri: redirectUri, resource,
+        }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(requestTimeout),
+      });
+      const token = await result.json().catch(() => undefined);
+      if (!result.ok) throw serviceError('OpenAI-Codeaustausch fehlgeschlagen', result.status, token);
+      if (typeof token?.access_token !== 'string' || typeof token?.id_token !== 'string'
+        || typeof token?.refresh_token !== 'string' || token.token_type?.toLowerCase() !== 'bearer') {
+        throw Error('OpenAI hat keine vollständige OAuth-Sitzung erteilt.');
+      }
+      candidate = {accessToken: token.access_token, refreshToken: token.refresh_token, clientId};
+      let identity;
+      try {
+        identity = await verifyIdToken(token.id_token, clientId);
+      } catch {
+        throw Error('OpenAI-ID-Token konnte nicht bestätigt werden.');
+      }
+      if (!sameSecret(identity.nonce, pending.nonce) || (identity.azp && identity.azp !== clientId)
+        || (registration && registration.subject !== identity.sub)) {
+        throw Error('Die OpenAI-Identität passt nicht zur Anmeldung.');
+      }
+      registration = {clientId, subject: identity.sub};
+      const granted = typeof token.scope === 'string' ? token.scope.split(/\s+/) : [];
+      if (!granted.includes(consentScope) || !granted.includes('resource.invoke')) {
+        throw Error('Der ChatGPT-Plan wurde für diese Anwendung nicht freigegeben.');
+      }
+      const proof = await verifyPlan(candidate.accessToken, fetchRequest);
+      await onProbe(proof);
+      await connect({accessToken: candidate.accessToken, model: proof.model});
+      credentials = candidate;
+      model = proof.model;
+      phase = 'connected';
+    } catch (error) {
+      if (candidate) await revoke(candidate).catch(() => {});
+      phase = 'error';
+      detail = error instanceof Error ? error.message : 'Die ChatGPT-Anmeldung konnte nicht bestätigt werden.';
+    }
+  }
+
+  async function revoke(session) {
+    const response = await fetchRequest(issuer + '/api/accounts/oauth/revoke', {
+      method: 'POST',
+      body: new URLSearchParams({
+        token: session.refreshToken, token_type_hint: 'refresh_token', client_id: session.clientId,
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!response.ok) throw Error('OpenAI hat den Widerruf nicht bestätigt.');
+  }
+
+  async function disconnect() {
+    if (phase === 'verifying') throw Error('Die Anmeldung wird noch geprüft.');
+    const current = credentials;
+    attempt = undefined;
+    credentials = undefined;
+    model = undefined;
+    phase = 'disconnecting';
+    detail = '';
+    try {
+      if (current) await revoke(current);
+    } catch {
+      detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
+    } finally {
+      phase = 'disconnected';
+    }
+    return status();
+  }
+
+  return {status, begin, accept, disconnect, async close() {
+    await activating;
+    await disconnect();
+  }};
+}
+
+async function verifyPlan(accessToken, fetchRequest) {
+  const headers = {Authorization: 'Bearer ' + accessToken};
+  const get = await fetchRequest(resource + '/models', {
+    headers, redirect: 'error', signal: AbortSignal.timeout(requestTimeout),
+  });
+  const catalog = await get.json().catch(() => undefined);
+  if (!get.ok) throw serviceError('ChatGPT-Modellliste fehlgeschlagen', get.status, catalog);
+  const listed = (Array.isArray(catalog?.models) ? catalog.models : []).filter(entry =>
+    entry?.visibility === 'list' && typeof entry.slug === 'string' && /^gpt-[a-zA-Z0-9._-]{1,80}$/.test(entry.slug));
+  const selected = listed.find(entry => entry.slug === 'gpt-6.1-sol') ?? listed.find(entry => /-sol(?:$|-)/.test(entry.slug)) ?? listed[0];
+  if (!selected) throw Error('Dieses Konto liefert kein gelistetes GPT-Modell für die Abonutzung.');
+  const marker = 'TAFELRAUM-' + randomUUID();
+  const response = await fetchRequest(resource + '/responses', {
+    method: 'POST',
+    headers: {...headers, 'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      model: selected.slug,
+      input: [{role: 'user', content: 'Antworte ausschließlich mit dieser Prüfkennung: ' + marker}],
+      store: false, stream: true,
+    }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!response.ok) throw serviceError('ChatGPT-Abo-Aufruf fehlgeschlagen', response.status, await response.json().catch(() => undefined));
+  if (!response.body) throw Error('OpenAI hat keinen Antwortstream geliefert.');
+  let buffer = '';
+  let answer = '';
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    buffer += chunk;
+    if (buffer.length > 200_000 || answer.length > 10_000) throw Error('Die Prüfantwort ist länger als erwartet.');
+    const events = buffer.split(/\r?\n\r?\n/);
+    buffer = events.pop();
+    for (const lines of events) {
+      const data = lines.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('\n').trim();
+      if (!data || data === '[DONE]') continue;
+      const event = JSON.parse(data);
+      if (event.type === 'response.output_text.delta') answer += event.delta;
+      if (event.type === 'response.failed' || event.type === 'error') {
+        const code = event.response?.error?.code ?? event.code;
+        const safe = typeof code === 'string' && /^[a-z0-9_]{1,80}$/i.test(code) ? ' (' + code + ')' : '';
+        throw Error('Der ChatGPT-Abo-Aufruf wurde abgelehnt' + safe + '.');
+      }
+      if (event.type === 'response.incomplete') throw Error('OpenAI hat die Prüfantwort nicht abgeschlossen.');
+      if (event.type === 'response.completed') {
+        if (!answer.includes(marker)) throw Error('Die Live-Antwort enthält die Prüfkennung nicht.');
+        return {model: selected.slug, markerMatched: true, terminalEvent: event.type};
+      }
+    }
+  }
+  throw Error('Der ChatGPT-Stream endete ohne Abschlussbestätigung.');
+}
