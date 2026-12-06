@@ -48,19 +48,18 @@ Der sichtbare Materialtitel kommt unverändert aus `manifest.json` und ist Unter
 ## Daten- und Darstellungsinvarianten
 
 - Originalpaket und Manifest liegen ausschließlich in der stundenbezogenen `materialBasis`;
-- das Canvasobjekt hält Geometrie, Typ, Archivprovenienz und den ausdrücklich beschlossenen materialbezogenen Inhaltszoom;
+- das Canvasobjekt hält Geometrie, Typ und Archivprovenienz. Vorhandene Inhaltszoomwerte bleiben zur Darstellung älterer Instanzen lesbar (D-298).
 - Frameposition, Größe und Drehung werden aus dem Canvasobjekt abgeleitet;
 - Nutzung im Materialbereich wird wie bei Bild, Audio und YouTube aus lebenden Canvasobjekten abgeleitet;
 - HTML wird nicht als `srcdoc`, Base64 oder Engine-Embed gespeichert;
 - Hell/Dunkel verändert den Materialinhalt nicht;
-- der Frame besitzt eine stabile innere Layoutfläche: Canvaszoom skaliert Griffleiste, Schrift, Buttons, Bilder, Abstände und Inhalt stets als eine geschlossene Einheit und löst keinen eigenen responsiven Umbruch aus;
-- der Inhaltszoom verändert unabhängig davon ausschließlich die innere Layoutfläche in Zehn-Prozent-Schritten zwischen `50 %` und `200 %`; ein Klick auf den Prozentwert stellt `100 %` wieder her;
-- der Inhaltszoom liegt am nativen Canvasträger, folgt normalem Undo/Redo und Reload und erzeugt weder zweite Canvasgeometrie noch einen eigenen Inhaltsverlauf;
+- der Frame besitzt eine stabile innere Layoutfläche: Canvaszoom skaliert Schrift, Buttons, Bilder, Abstände und Inhalt stets als eine geschlossene Einheit und löst keinen eigenen responsiven Umbruch aus;
+- neue Platzierungen starten mit Inhaltsskala 1. Eine eigene Vergrößerung innerhalb des Materials kann das Embed selbst anbieten (D-298).
 - der standardmäßig gespeicherte semantische Inhaltszustand liegt gemäß D-134/D-142 pro Instanz im bestehenden Stunden-Snapshot und erzeugt keinen Canvas-Undo-Schritt; bei bewusst ausgeschalteter Speicherung warnt nur eine echte Abweichung vom Startzustand vor dem Verlassen;
 - eine deklarierte A4-Druckfähigkeit bestimmt gemäß D-143 zusätzlich die vollständige Papierproportion des äußeren Lehrer-Canvasframes; ohne diese Fähigkeit bleibt der allgemeine responsive Manifestviewport maßgeblich;
 - die äußeren Materialaktionen verwenden dieselbe Größen-, Icon- und Abstandsklasse wie die entsprechenden Bild- und Videoaktionen; eine abweichende Sondergröße für interaktives HTML ist ausgeschlossen. Speicher- und Zurücksetzen-Aktion sind in `10_INTERACTIVE_HTML_LOCAL_STATE_UI_BRIEF.md` präzisiert;
-- neu über dem HTML-Material erzeugte Stift-, Marker- und freie Textannotation trägt denselben bestehenden Materialverbund wie eine Annotation auf Bild oder PDF; die Annotation bleibt ein eigenständig auswählbares Canvasobjekt, während Bewegung über die Griffleiste den gesamten Verbund versetzt; beim inneren Dokumentscroll folgt ihre sichtbare Projektion der HTML-Stelle, an der sie erzeugt wurde;
-- eine Teilabdeckung schneidet ausschließlich ihr normalisiertes Rechteck aus Griffleiste und HTML-Inhalt aus; der übrige Frame bleibt sichtbar und direkt bedienbar, während Zeigereingaben im ausgeschnittenen Bereich wieder der nativen Canvasabdeckung gehören;
+- neu über dem HTML-Material erzeugte Stift-, Marker- und freie Textannotation trägt denselben bestehenden Materialverbund wie eine Annotation auf Bild oder PDF; die Annotation bleibt ein eigenständig auswählbares Canvasobjekt, während Bewegung des Trägers den gesamten Verbund versetzt; beim inneren Dokumentscroll folgt ihre sichtbare Projektion der HTML-Stelle, an der sie erzeugt wurde;
+- eine Teilabdeckung schneidet ausschließlich ihr normalisiertes Rechteck aus dem HTML-Inhalt aus; der übrige Frame bleibt sichtbar und direkt bedienbar, während Zeigereingaben im ausgeschnittenen Bereich wieder der nativen Canvasabdeckung gehören;
 - nur die geometrisch vollständige Abdeckung verbirgt und sperrt den gesamten Frame einschließlich seiner Zugänglichkeitsebene.
 
 Lehrer und Room geben bei Vollabdeckung den Tastaturfokus an die Canvasfläche zurück. Das Iframe bleibt geladen. Aufdecken respektiert eine noch ausstehende Eingabefreigabe. Bei Teilmasken prüft die lokale HTML-Brücke das fokussierte Element bei Fokus-, Masken-, Scroll- und Größenänderungen im Iframe-Koordinatensystem. Nur ein vollständig eingeschlossenes Begrenzungsrechteck verliert den Fokus. Das gilt für lokale HTML-Dokumente mit Brücke, nicht für fremde App-Iframes. Browserprobe mit synthetischem Canvas-Trefferziel: `node scripts/html-cover-input-browser-test.mjs` (Chromium und WebKit).
@@ -69,18 +68,18 @@ Lehrer und Room geben bei Vollabdeckung den Tastaturfokus an die Canvasfläche z
 
 - Das Paket erscheint als einzelne normale Materialzeile, bleibt nach dem Einfügen sichtbar und erhält den aus der Canvasprovenienz abgeleiteten Verwendungsakzent.
 - Ein erster Klick oder Drag auf einem Control beziehungsweise Drag-and-drop-Ziel bedient das Spiel, nicht den Canvas.
-- Im Handmodus verschiebt ein Drag auf neutraler Überschrift, Text- oder Layoutfläche die Canvas-Kamera, ohne das Materialobjekt innerhalb der Fläche zu versetzen; im Auswahlmodus bleibt derselbe Bereich beim HTML.
-- Ein Drag auf der Griffleiste bewegt den vollständigen Materialverbund aus HTML-Träger, Abdeckung und zugehörigen Annotationen und löst keine Spielaktion aus.
+- Im Handmodus bewegt ein Drag auf neutralem Hintergrund die Canvas-Kamera. Im Auswahlmodus lässt sich dort ein entsperrtes Material direkt ziehen (D-297).
+- Auch das Ziehen am geraden Außenrahmen des ausgewählten Materials bewegt Träger, Abdeckung und Annotationen gemeinsam. Kein gesonderter Griff und keine Spielaktion.
 - Stift und Marker zeichnen über dem sichtbaren HTML-Inhalt auf dem Canvas statt im Spiel; Auswahl macht denselben Inhalt vollständig direkt bedienbar, Hand erhält die direkte Spielinteraktion auf Controls und Drag-and-drop-Zielen.
-- Eine auf dem HTML-Material erzeugte Annotation folgt dessen Griffleistenbewegung und der beim Erzeugen sichtbaren Dokumentstelle beim Vor- und Zurückscrollen. Sie bleibt danach einzeln auswählbar, lässt sich unabhängig auf der Fläche verschieben und kann nach dem direkten Klick mit Rücktaste beziehungsweise Entf über den vorhandenen Canvaspfad gelöscht werden; Enter löscht nicht.
+- Eine auf dem HTML-Material erzeugte Annotation folgt der Bewegung des Trägers und der beim Erzeugen sichtbaren Dokumentstelle beim Vor- und Zurückscrollen. Sie bleibt danach einzeln auswählbar, lässt sich unabhängig auf der Fläche verschieben und kann nach dem direkten Klick mit Rücktaste beziehungsweise Entf über den vorhandenen Canvaspfad gelöscht werden; Enter löscht nicht.
 - Scrollen bleibt im Frame, solange der getroffene innere Bereich in Gestenrichtung noch Inhalt besitzt. An seinem Rand oder bei nicht scrollbarem HTML geht dieselbe Rad-/Trackpadbewegung ohne Moduswechsel in den Canvas-Pan über; `Ctrl` beziehungsweise `⌘` plus Rad/Trackpad zoomt den Canvas immer.
 - Derselbe Materialinhalt behält bei Canvaszoom `50 %`, `100 %` und `160 %` dieselbe innere Layoutbreite; allein die gemeinsame sichtbare Skalierung ändert sich.
-- Minus und Plus verändern die innere Darstellung, ohne den äußeren Canvasrahmen zu verändern; Undo, Redo und Reload stellen den Prozentwert wieder her.
+- Am Träger erscheinen keine Minus-, Prozent- oder Plus-Controls. Reload bewahrt die Darstellung vorhandener Altinstanzen (D-298).
 - Eine auf die untere Hälfte verkleinerte Abdeckung lässt die obere Hälfte sichtbar und bedienbar; der abgedeckte Bereich trifft den Canvas statt des Iframes. Vollabdeckung verbirgt den Frame vollständig. Reload erhält beide Zustände aus derselben nativen Abdeckungsgeometrie.
 - Löschen, Undo/Redo, Größenänderung und Reload verwenden den bestehenden Canvas- und Provenienzpfad.
 - Fehlendes oder ungültiges Material zeigt keinen scheinbar funktionierenden leeren Frame.
 - Ein A4-Hochformatpaket zeigt auch bei wenig Inhalt die vollständige hochformatige Blattfläche; ein Paket ohne Druckfähigkeit behält seine freie responsive Geometrie.
-- Touchziel, Stiftverhalten, Mehrpersonenbedienung und endgültige Griffleistenhöhe bleiben bis zum Legamaster-Test unbestätigt.
+- Touchziele, Stiftverhalten und Mehrpersonenbedienung benötigen eine eigene Prüfung am Gerät.
 
 ## Review 1. September 2026
 
