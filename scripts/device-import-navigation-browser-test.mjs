@@ -96,6 +96,17 @@ try {
     await button("Vom Gerät").click();
     await (await chooser).setFiles({name, mimeType: "image/png", buffer});
   }
+  async function dropFiles(files) {
+    await page.locator(".canvas-engine").evaluate((canvas, entries) => {
+      const transfer = new DataTransfer();
+      for (const {name, bytes, type} of entries) {
+        transfer.items.add(new File([Uint8Array.from(bytes)], name, {type}));
+      }
+      const box = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new DragEvent("drop", {bubbles: true, cancelable: true, dataTransfer: transfer,
+        clientX: box.left + box.width / 2 - 200, clientY: box.top + box.height / 2}));
+    }, files.map(file => ({...file, bytes: [...file.bytes]})));
+  }
   function responseGate(fail = false) {
     return {ready: Promise.withResolvers(), release: Promise.withResolvers(), fail};
   }
@@ -193,13 +204,7 @@ try {
     holdUpload();
     try {
       if (drop) {
-        await page.locator(".canvas-engine").evaluate((canvas, {name, bytes}) => {
-          const transfer = new DataTransfer();
-          transfer.items.add(new File([Uint8Array.from(bytes)], name, {type: "image/png"}));
-          const box = canvas.getBoundingClientRect();
-          canvas.dispatchEvent(new DragEvent("drop", {bubbles: true, cancelable: true, dataTransfer: transfer,
-            clientX: box.left + box.width / 2 - 200, clientY: box.top + box.height / 2}));
-        }, {name, bytes: [...bytes]});
+        await dropFiles([{name, bytes, type: "image/png"}]);
       } else {
         boardGate = responseGate();
         await button("Import B").click();
@@ -277,6 +282,19 @@ try {
   assert.equal((await storedImages("lesson-B")).length, 1);
   assert.equal((await storedImages(a.id)).length, expectedFiles.size);
   assert.equal(uploads.length, 3 + cases.length);
+
+  const priorMaterials = await materials(a.id);
+  const pdf = await readFile(new URL("./fixtures/agent-media/two-pages.pdf", import.meta.url));
+  await dropFiles([
+    {name: "PDF-Probe.pdf", bytes: pdf, type: "application/pdf"},
+    {name: "Word-Probe.DOCX ", bytes: [0x50, 0x4b, 0x03, 0x04], type: ""},
+  ]);
+  await page.getByRole("alert").filter({hasText: "Word-Dateien bitte als PDF speichern und importieren."}).waitFor();
+  assert.equal(uploads.length, 3 + cases.length, "mixed Word/PDF drops must not start any upload");
+  assert.deepEqual(await materials(a.id), priorMaterials);
+  assert.deepEqual(new Map((await storedImages(a.id)).map(image => [image.customData.sourceFileName, image.fileId])), expectedFiles);
+  console.log(engine, "– Gemischter PDF-/DOCX-Drop vor dem ersten Upload mit PDF-Hinweis abgewiesen.");
+
   // The timeout is for the requested switch. A slow import without a switch has no such deadline.
   await page.clock.install();
   holdUpload();

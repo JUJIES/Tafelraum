@@ -4,12 +4,24 @@ The public repository starts with an independently reviewed source snapshot. The
 
 ## 2026-12-06 · Word materials use the PDF import
 
-The shared build drops the bundled Office converter and its build dependency.
-Export new Word documents to PDF before adding them to a lesson. Previously
-converted PDFs use the same material paths and remain usable with saved boards.
-Existing source files stay in the archive. Mobile capture receives photos and
-PDFs. The relay's legacy capability negotiation still supports older Mac
-receivers that advertise Word conversion. [Historical DOCX contract (German)](39_DOCX_IMPORT_TEST.md)
+The shared macOS build stages the web app, local archive server, Agent Kit and
+pinned Node runtime with its licence. The Office converter and its build
+dependency have been removed. The archive upload validates device selection,
+file drop, agent imports and phone transfers. New DOCX uploads return HTTP 415
+with PDF export guidance. The teacher client checks the whole selection before
+uploading so a mixed PDF/DOCX selection leaves the archive untouched.
+Earlier Word PDFs keep their paths and saved canvas
+references. The archived DOCX companions require no migration. New mobile
+receivers offer photos and PDFs. The encrypted capability and envelope still
+support older Mac receivers that advertise Word conversion.
+
+A local Public macOS ARM64 comparison at version `0.1.124` measured the app
+bundle at 884,791,515 → 164,998,670 bytes and the manual ZIP at
+319,884,347 → 69,316,672 bytes (78.33% smaller). The reference builds used
+baseline `ccf373a` and trial `f83891b`, Ad-hoc signing and warm dependency
+caches. Bundled-server, import and material checks used synthetic data. Native
+UI startup, installation, updater artifacts, Windows and network downloads were
+outside the measurement. [Historical DOCX contract (German)](39_DOCX_IMPORT_TEST.md)
 
 ## 2026-12-05 · Shared source for Public and Colleagues
 

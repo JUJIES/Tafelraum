@@ -25,7 +25,7 @@ const receipt={schemaVersion:1,profile:delivery.profile,channel:delivery.channel
   port:delivery.port,platform:'windows-x86_64',version,sourceCommit,
   installerSha256:hash(binary),installerBytes:binary.length,nodeVersion:run(node,['--version']),nodeSha256:hash(await readFile(node)),
   signing:'Unsigned Windows installer; Tauri updater signature is applied on the signing host.',
-  limitations:['No Authenticode certificate','DOCX conversion unavailable','Native acceptance and real update tests recorded separately']};
+  limitations:['No Authenticode certificate','Native acceptance and real update tests recorded separately']};
 assert.equal(delivery.version,version);assert.equal(delivery.sourceCommit,sourceCommit);
 const pins=JSON.parse(await readFile(path.join(root,'scripts/desktop-node-runtime.json'),'utf8'));
 validateWindowsBuildReceipt(receipt,{version,sourceCommit},pins.platforms['win32-x64']);

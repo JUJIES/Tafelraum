@@ -26,7 +26,7 @@ await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {f
 const files = [
   'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
-  'archive-server.mjs', 'archive-material-paths.mjs', 'student-notes-server.mjs',
+  'archive-server.mjs', 'archive-material-paths.mjs', 'material-upload.mjs', 'student-notes-server.mjs',
   'student-notes-store.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',
   'interactive-html-state-bridge.mjs', 'interactive-html-playback.mjs',
   'interactive-material.mjs', 'interactive-html-sentence-check.mjs',

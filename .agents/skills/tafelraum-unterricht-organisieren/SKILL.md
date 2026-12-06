@@ -61,6 +61,8 @@ Gestaltungsregeln.
   gleichen Titel/Termin; kein ungefragtes Duplikat.
 - **Datei/Link hinzufügen:** `import` bzw. `link` mit Ziel-ID. Upload ist additiv
   und nutzt den normalen Materialimport. Er verändert keinen Canvas.
+  Word-Dateien zuerst als PDF exportieren und dieses PDF importieren.
+  Bereits archivierte Word-PDFs über `materials` als PDF weiterverwenden.
 - **HTML hinzufügen:** `install-html --mode worksheet` für ABs/Hybridmaterial;
   nutzt unverändert den vorhandenen Installer mit `require-print`. `digital`
   nur für digitale Tools oder eine ausdrückliche rein digitale Fassung. Keine

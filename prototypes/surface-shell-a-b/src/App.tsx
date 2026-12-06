@@ -119,6 +119,7 @@ import {
   type LessonMaterial,
 } from "./lesson-materials";
 import { materialFilesToCanvasImages } from "./material-import";
+import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
 import { nearestDock, type ToolbarPosition } from "./toolbar-docking";
 import { toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
 import { desktopClipShortcutDecision, desktopFullscreenShortcutDecision, desktopSelectionRotationShortcutDecision, desktopToolbarShortcutDecision, desktopToolShortcutDecision, desktopToolShortcuts } from "./tool-shortcuts";
@@ -1651,6 +1652,10 @@ export function App() {
 
   const importMaterialFiles = async (files: readonly File[], point?: { clientX: number; clientY: number }, signal?: AbortSignal) => {
     if (!canvasPort || isImportingMaterial || files.length === 0) return false;
+    if (files.some(file => isDocxFileName(file.name))) {
+      setMaterialImportError(wordDocumentImportHint);
+      return false;
+    }
     setIsImportingMaterial(true);
     setMaterialImportError(null);
     const placeFiles = async () => {

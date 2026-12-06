@@ -37,6 +37,7 @@ import {
 
 import { catalogHierarchyIssues, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
+import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
 
 const archiveFormat = "tafelraum-unterrichtsarchiv";
 const maxRequestBytes = 128 * 1024 * 1024;
@@ -958,8 +959,8 @@ function safeMaterialFileName(value) {
   if (fileName !== path.basename(fileName) || fileName.startsWith(".") || fileName.includes("\0")) {
     throw new Error("Ungültiger Materialname.");
   }
-  if (path.extname(fileName).toLowerCase() === ".docx") {
-    throw new ArchiveHttpError(415, "unsupported_material_format", "Word-Dateien bitte als PDF speichern und importieren.");
+  if (isDocxFileName(fileName)) {
+    throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
   }
   if (!materialMimeType(fileName)) throw new Error("Materialformat wird nicht unterstützt.");
   return fileName;
