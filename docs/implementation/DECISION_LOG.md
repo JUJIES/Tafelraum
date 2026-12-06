@@ -333,3 +333,11 @@ Beide Mac-Entwicklungsfassungen koppeln den expliziten Start an das Displaypaar 
 ## 05.12.2026 · Gemeinsame Room-Regie in der öffentlichen Arbeitsquelle
 
 Room startet ohne Clip mit bestätigtem Wartebild. Clipwahl, Inhalt ausblenden und Live-Tafel nutzen dieselbe laufende Sitzung. Der Mac-Adapter prüft die Bildschirmtopologie vor dem Start und die angezeigte Spiegelrichtung vor dem Schließen. Die explizite Spiegelaktion erhält bei einem externen Lehrermonitor dessen Format. Liegt die Lehrertafel auf der eingebauten Anzeige, bestimmt die Klassenanzeige das Format. Versions- und Profilgrenzen sowie Prüfstand siehe [Room-Prüfstand](22_NATIVE_APP_UPDATE_0_1_20_ROOM_CANVAS.md#öffentlicher-room-entwicklungsstand-am-05122026).
+
+## 2026-12-06 · Developer orientation check
+
+Compare three read-only tasks in fresh sessions using tracked files only.
+Find owners, risks and focused checks for a saved shape stroke in Room, a
+cross-lesson PDF search and a settings label. Count each opened file once,
+including excerpts and excluding search lists. Baseline `a61f092` used 35 files
+(8 shared, then 10, 10 and 7). This single run measures navigation, not tokens.
