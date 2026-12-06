@@ -261,6 +261,10 @@ function lessonRoot(archiveRoot, catalog, lessonId) {
   const safeLessonId = safeSegment(lessonId);
   const lesson = catalog.lessons.find((candidate) => candidate.id === lessonId);
   if (!lesson) return path.join(archiveRoot, "_unassigned", "stunden", safeLessonId);
+  return catalogLessonRoot(archiveRoot, lesson);
+}
+
+function catalogLessonRoot(archiveRoot, lesson) {
   return path.join(
     archiveRoot,
     "faecher",
@@ -268,7 +272,7 @@ function lessonRoot(archiveRoot, catalog, lessonId) {
     "reihen",
     safeSegment(lesson.seriesId),
     "stunden",
-    safeLessonId,
+    safeSegment(lesson.id),
   );
 }
 
@@ -277,8 +281,13 @@ export function ensureLessonMaterialBases(catalog, currentCatalog = null) {
   return {
     ...catalog,
     lessons: catalog.lessons.map((lesson) => {
-      const currentBasis = currentLessons.get(lesson.id)?.materialBasis;
-      if (currentBasis?.scope === "lesson") return { ...lesson, materialBasis: currentBasis };
+      const previous = currentLessons.get(lesson.id);
+      if (previous && (previous.subjectId !== lesson.subjectId || previous.seriesId !== lesson.seriesId)) {
+        throw new ArchiveHttpError(409, "lesson_path_conflict",
+          "Der Speicherort einer bestehenden Stunde kann nicht über den Katalog geändert werden. Bitte die Stunde kopieren.");
+      }
+      // A catalog edit is not a material migration, including for older bases without scope.
+      if (previous?.materialBasis?.archivePath) return { ...lesson, materialBasis: previous.materialBasis };
       const basis = lesson.materialBasis;
       const isExplicitLegacySeriesBasis = basis?.scope === "series"
         || Boolean(basis?.sourceMirrorPath && !basis.archivePath.includes(`/stunden/${lesson.id}/material`));
@@ -1044,28 +1053,16 @@ function withoutUpdatedAt(value) {
   return rest;
 }
 
-async function materializedEntityDocument(filePath, nextDocument, changedAt) {
-  if (!(await exists(filePath))) return { ...nextDocument, updatedAt: changedAt };
-  try {
-    const currentDocument = await readJson(filePath);
-    if (isDeepStrictEqual(withoutUpdatedAt(currentDocument), withoutUpdatedAt(nextDocument))) {
-      return {
-        ...nextDocument,
-        updatedAt: typeof currentDocument.updatedAt === "string" ? currentDocument.updatedAt : changedAt,
-      };
-    }
-  } catch {
-    // A malformed materialized document is replaced from the canonical catalog below.
-  }
-  return { ...nextDocument, updatedAt: changedAt };
-}
-
 async function writeMaterializedEntity(filePath, nextDocument, changedAt, historyOptions) {
-  return writeAtomicJson(
-    filePath,
-    await materializedEntityDocument(filePath, nextDocument, changedAt),
-    historyOptions,
-  );
+  try {
+    const current = await readJson(filePath);
+    if (typeof current?.updatedAt === "string"
+      && isDeepStrictEqual(withoutUpdatedAt(current), withoutUpdatedAt(nextDocument))) return false;
+  } catch (error) {
+    // Repair missing or malformed projections, but propagate filesystem failures.
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+  }
+  return writeAtomicJson(filePath, { ...nextDocument, updatedAt: changedAt }, historyOptions);
 }
 
 async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiveDocument.catalog) {
@@ -1097,7 +1094,7 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
     });
   }
   for (const lesson of catalog.lessons) {
-    const root = lessonRoot(archiveRoot, catalog, lesson.id);
+    const root = catalogLessonRoot(archiveRoot, lesson);
     await mkdir(path.join(root, "material"), { recursive: true });
     const lessonPath = path.join(root, "lesson.json");
     await writeMaterializedEntity(lessonPath, {
@@ -1149,8 +1146,9 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
       throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogsortierung.");
     }
   }
-  const catalog = ensureLessonMaterialBases(mergeCatalog(current.catalog, incomingCatalog), current.catalog);
-  checkCatalogHierarchy(current, catalog);
+  const merged = mergeCatalog(current.catalog, incomingCatalog);
+  checkCatalogHierarchy(current, merged);
+  const catalog = ensureLessonMaterialBases(merged, current.catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
   await adoptCatalogCanvases(catalog);
   if (isDeepStrictEqual(current.catalog, catalog)) {

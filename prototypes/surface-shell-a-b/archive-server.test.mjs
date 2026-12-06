@@ -1285,3 +1285,58 @@ test("competing first board saves report a revision conflict, not missing precon
   assert.equal((await (await api(url)).json()).value, 1);
   assert.equal((await api(url, "PUT", {})).status, 428);
 });
+
+test("catalog saves preserve previously assigned legacy material even for an older client", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  const basis = { archiveSeriesId: "series-start", archivePath: "legacy/shared" };
+  doc.catalog.lessons[0].materialBasis = basis;
+  await mkdir(path.join(root, basis.archivePath), { recursive: true });
+  await writeFile(path.join(root, basis.archivePath, "sample.pdf"), "sample");
+  await writeFile(file, JSON.stringify(doc));
+  const list = async () => (await (await api("/lessons/lesson-start/materials")).json()).materials.map(m => m.path);
+  assert.deepEqual(await list(), ["sample.pdf"]);
+  for (const omit of [false, true]) {
+    if (omit) delete doc.catalog.lessons[0].materialBasis;
+    const saved = await api("", "PUT", { catalog: doc.catalog });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((await saved.json()).catalog.lessons[0].materialBasis, basis);
+    assert.deepEqual(await list(), ["sample.pdf"]);
+  }
+});
+
+test("a catalog edit cannot detach an existing board by changing its storage path", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  assert.equal((await api(url, "PUT", { elements: [], value: 1 }, { "If-None-Match": "*" })).status, 200);
+  const canonical = await readFile(path.join(root, "archive.json"), "utf8");
+  const { catalog } = JSON.parse(canonical);
+  catalog.series.push({ ...catalog.series[0], id: "other" });
+  catalog.lessons[0].seriesId = "other";
+  const moved = await api("", "PUT", { catalog });
+  assert.equal(moved.status, 409);
+  assert.equal((await moved.json()).code, "lesson_path_conflict");
+  assert.equal(await readFile(path.join(root, "archive.json"), "utf8"), canonical);
+  assert.equal((await (await api(url)).json()).value, 1);
+});
+
+test("full catalog sync preserves equivalent JSON and repairs damaged projections with history", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const { catalog } = await (await api("")).json();
+  const save = () => api("", "PUT", { catalog });
+  assert.equal((await save()).status, 200);
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start");
+  const file = path.join(folder, "lesson.json");
+  const compact = JSON.stringify(JSON.parse(await readFile(file, "utf8")));
+  await writeFile(file, compact);
+  assert.equal((await save()).status, 200);
+  assert.equal(await readFile(file, "utf8"), compact);
+  await writeFile(file, "{damaged");
+  assert.equal((await save()).status, 200);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).id, "lesson-start");
+  const history = path.join(folder, ".history");
+  const entries = await readdir(history);
+  assert.equal(entries.length, 1);
+  assert.equal(await readFile(path.join(history, entries[0]), "utf8"), "{damaged");
+});
