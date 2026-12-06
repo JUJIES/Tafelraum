@@ -1,22 +1,30 @@
 ---
 name: tafelraum-ui-review
-description: Review or refine Tafelraum UI briefs, mockups, screenshots, UI copy, and frontend changes against the project's binding styleguide and current prototype scope. Use for Tafelraum GUI/UX design, ImageGen mock evaluation, and visual browser review; do not use for non-UI code work.
+description: Review or refine Tafelraum UI briefs, mockups, screenshots, UI copy, and frontend changes against the project's style guide and current application scope. Use for Tafelraum GUI/UX design, ImageGen mock evaluation, and visual browser review; do not use for non-UI code work.
 ---
 
 # Tafelraum UI Review
 
 Review Tafelraum interfaces without duplicating the product's design rules.
 
-## Required context
+## Choose context by change
 
-Before reviewing or changing UI:
+Use the [style guide](../../../docs/design/00_UI_UX_STYLEGUIDE.md) and the
+[change map](../../../docs/ARCHITECTURE.md#change-map) for the affected action.
+Select the matching [brief](../../../docs/design/) (mostly German).
 
-1. Read `AGENTS.md`.
-2. Read `docs/design/00_UI_UX_STYLEGUIDE.md` completely.
-3. Read the applicable UI brief in `docs/design/`; for Surface Lab use `docs/design/01_SURFACE_LAB_UI_BRIEF.md`.
-4. Read the active implementation scope and Decision Log referenced by `AGENTS.md`.
+- **Copy or a single control** — Check interface text, accessible names, the
+  relevant brief section and both languages. Follow the existing control.
+- **Layout or interaction** — Check the affected states, focus, touch targets
+  and gesture rules. For the main shell read only the relevant section of
+  [Surface Lab (German)](../../../docs/design/01_SURFACE_LAB_UI_BRIEF.md).
+- **New surface or major state** — Cover the full guide and write a short
+  [brief](../../../docs/design/UI_BRIEF_TEMPLATE.md) before implementation.
+  For review alone report missing scope without creating files.
 
-If a new surface has no UI brief, create a short brief from `docs/design/UI_BRIEF_TEMPLATE.md` before generating a mockup or implementing the surface. Do not invent missing product scope to fill the brief.
+Use [current distribution rules (German)](../../../docs/implementation/61_DISTRIBUTION_BOUNDARY.md)
+for feature availability. Consult historical decisions only to resolve a specific
+question. A dated pilot does not establish today's supported platforms.
 
 ## Review workflow
 
@@ -46,5 +54,5 @@ Return:
 - verdict: `ready`, `revise` or `hardware validation required`;
 - the few highest-impact findings with concrete evidence;
 - the next single design change, if one is justified;
-- any assumption that still requires the Legamaster or later target hardware.
+- any assumption that still requires validation on target hardware.
 

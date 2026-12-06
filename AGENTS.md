@@ -6,6 +6,7 @@ Keep private integrations, operating tools, credentials and real lessons outside
 this repository. Use synthetic archives only, including for reports and screenshots.
 
 - **Develop or debug** — Start at the [change map](docs/ARCHITECTURE.md#change-map).
+  For ownership questions use the [development skill](.agents/skills/tafelraum-entwicklung/SKILL.md).
   Use [Contributing](CONTRIBUTING.md) for checks and [README](README.md) for setup.
   The app lives in `prototypes/surface-shell-a-b/`.
 - **Change UI** — Use the [style guide](docs/design/00_UI_UX_STYLEGUIDE.md)

@@ -304,7 +304,7 @@ Room Canvas und die Raumvorschau verwenden beim Einpassen eines Clips die Größ
 
 ## 02.12.2026 · Stundenwechsel nach einem Geräteimport
 
-Der erste Wechselwunsch während eines Geräteimports wird nach der Platzierung und dem Speicherabschluss der Quellstunde ausgeführt. Bei Fehler oder Ablauf der Wartefrist bleibt die Quellstunde mit Rückmeldung geöffnet. [Vertrag und Browserprüfung](56_APP_STABILITY_AND_PERFORMANCE.md#geräteimport-beim-manuellen-stundenwechsel-2-dezember-2026).
+Der erste Wechselwunsch während eines Geräteimports wird nach der Platzierung und dem Speicherabschluss der Quellstunde ausgeführt. Bei Fehler oder Ablauf der Wartefrist bleibt die Quellstunde mit Rückmeldung geöffnet. [Vertrag und Browserprüfung](56_APP_STABILITY_AND_PERFORMANCE.md#app-audit-68--paket-2--dateiplatzierung-beim-manuellen-stundenwechsel-2-dezember-2026).
 
 ## 02.12.2026 · Vorrang beim konkurrierenden Stundenwechsel
 
