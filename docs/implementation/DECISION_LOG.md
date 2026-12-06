@@ -17,10 +17,10 @@ encrypted capability and envelope still support older Mac receivers that
 advertise Word conversion.
 
 The local Public macOS ARM64 build at version `0.1.124` measured
-884,791,515 → 164,999,499 bytes for the app bundle (81.35% smaller) and
-319,884,347 → 69,317,307 bytes for the manual ZIP (78.33% smaller). The tested
+884,791,515 → 164,999,794 bytes for the app bundle (81.35% smaller) and
+319,884,347 → 69,317,393 bytes for the manual ZIP (78.33% smaller). The tested
 commits were baseline `ccf373a7bc8a7b03d43c65e887810b75f9009e1c` and
-candidate `cf164da3045edbb7525ae04673429fd1380a107e`. Both used Ad-hoc
+candidate `a61f092e88c8d58301582a5c1ce2c44e5a4219d2`. Both used Ad-hoc
 signing and warm dependency caches. Bundled-server, import and material checks
 used synthetic data. Native UI startup, installation, updater artifacts,
 Windows and network downloads were outside the measurement.
