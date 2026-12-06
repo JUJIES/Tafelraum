@@ -189,7 +189,7 @@ löste keinen zweiten Schreibauftrag aus.
 
 Neue Canvasbilder werden in der Stundenqueue vollständig in eine temporäre Datei geschrieben und anschließend exklusiv am Ziel verlinkt. Ein bytegleiches Ziel kann erneut angemeldet werden. Ein unregistriertes, kürzeres Präfix aus älteren Schreibvorgängen wird vor der Reparatur in der Stundenhistorie gesichert. Für registrierte Bilder bleibt die Konfliktprüfung verbindlich.
 
-Die Lehreransicht verwendet die bisherigen Schlüssel für Präferenzen, Titel und Katalog. Bei abgewiesenem Cachezugriff bleiben Änderungen im Fenster verfügbar. Der Archivschreibauftrag läuft weiter. Ein nur im RAM verfügbarer Katalog markiert die Sitzung bis zum Archiv-ACK als ausstehend. Ein älterer ACK darf eine neuere Revision nicht bestätigen. Fallen Cache und Archiv aus, zeigt die Lehreransicht den Speicherfehler. Ein hartes Prozessende kann den flüchtigen Entwurf verlieren.
+Die Lehreransicht speichert Umbenennungen im Katalog. Alte Titelschlüssel liest sie nur beim Start. Bei abgewiesenem Cachezugriff bleiben Änderungen im Fenster verfügbar. Der Archivschreibauftrag läuft weiter. Ein nur im RAM verfügbarer Katalog markiert die Sitzung bis zum Archiv-ACK als ausstehend. Ein älterer ACK darf eine neuere Revision nicht bestätigen. Fallen Cache und Archiv aus, zeigt die Lehreransicht den Speicherfehler. Ein hartes Prozessende kann den flüchtigen Entwurf verlieren.
 
 Die Archivtests prüfen die Wiederaufnahme einschließlich Historie und Konflikt. Die Browser-Härtung prüft volle oder gesperrte lokale Ablage, fehlgeschlagenen Archivcommit und erfolgreichen Folgeschreibvorgang mit Reload in Chromium und WebKit.
 
@@ -325,7 +325,7 @@ Die [App](../../prototypes/surface-shell-a-b/src/App.tsx) verbindet Archivnaviga
 
 Der [Hook für den Unterrichtskatalog](../../prototypes/surface-shell-a-b/src/useLessonCatalog.ts) hält den angezeigten Katalog, den sofort lesbaren Stand für laufende Befehle und die geladenen Klassendefinitionen. Der Einstieg richtet sich nach der Herkunft des Stands.
 
-- Beim Start führt `restoreInitialProfile` Dateibestand, ausstehenden Browserentwurf und ältere Titelüberschreibungen zusammen. Die App wählt daraus die aktive Stunde und Klasse.
+- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie nur einen sauberen Browserkatalog vor dem Abgleich. Bei gleicher Stunden-ID gewinnt der Dateititel, bei ausstehendem Entwurf der Katalogentwurf. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
 - Nach einer lokalen Organisationsänderung stellt `persistLessonCatalog` den neuen Stand sofort bereit, sichert ihn im verfügbaren Cache und übergibt ihn der bestehenden Archiv-Schreibqueue. Nur die Antwort zur aktuellen Änderungskennung darf die ausstehende Bestätigung aufheben.
 - Nach einem bestätigten Agentenabruf übernimmt `adoptArchiveProfile` Katalog und Klassen in die Ansicht. Das Archiv ist bereits aktuell. Agentenprüfung, Beenden und Konfliktreload fragen über `hasPendingCatalogWrite` ab, ob eine Bestätigung aussteht.
 
