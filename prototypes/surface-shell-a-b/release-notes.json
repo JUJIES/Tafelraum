@@ -1,4 +1,9 @@
 {
+  "0.1.125": [
+    "Room Canvas preserves rapid worksheet edits. Restoring a lesson respects the confirmed archive title.",
+    "Export Word files to PDF before import. Existing Word-derived PDFs remain available. LibreOffice is no longer bundled.",
+    "The agent kit includes revised guidance for lesson planning, materials and classroom projection."
+  ],
   "0.1.124": [
     "Shared source baseline for personal commissioning, with local Room Canvas presentation.",
     "Supported Mac builds require teacher approval for each built-in sentence or translation check and manage the key through a native macOS dialog."
