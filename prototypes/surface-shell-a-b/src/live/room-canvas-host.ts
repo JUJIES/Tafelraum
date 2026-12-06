@@ -48,7 +48,7 @@ function displayTransition(channel:string, action:DisplayAction,selection?:[stri
 }
 
 export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; error:string|null; screen:{width:number;height:number}|null };
-type RoomMessage = {type:'ready'; channel:string;width:number;height:number}|{type:'closed';channel:string}
+type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'media-status';channel:string;generation:number;revision:number;id:string;sequence:number;status:unknown}
   | {type:'size';channel:string;width:number;height:number}
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
@@ -322,8 +322,23 @@ export class RoomCanvasHost {
         return;
       }
       if (message.type==='ready') {
-        if(this.receiverReady&&this.state.ready)for(const [id,previous] of this.mediaPlayback){this.mediaPlayback.set(id,{...previous,playing:false,updatedAt:Date.now()});pauseRoomVideoStatus(id);}
-        this.receiverReady=true;this.sentAssets.clear();this.update({screen:{width:message.width,height:message.height}});this.sendRoomHistoryState(true);this.schedule(0);}
+        if(this.receiverReady){
+          if(this.state.ready)for(const [id,previous] of this.mediaPlayback){
+            this.mediaPlayback.set(id,{...previous,playing:false,updatedAt:Date.now()});
+            pauseRoomVideoStatus(id);
+          }
+          // A fresh hello needs a new frame and ACK, even on the same window and channel.
+          pendingShown=null;
+          this.pendingPreview=null;
+          this.clearRoomFocus();
+        }
+        this.receiverReady=true;
+        this.sentAssets.clear();
+        this.update({ready:false,screen:{width:message.width,height:message.height}});
+        this.sendRoomHistoryState(true);
+        this.schedule(0);
+        return;
+      }
       if (message.type==='size') this.update({screen:{width:message.width,height:message.height}});
       if (message.type==='shown' && message.generation===this.generation && message.revision===this.revision && message.revision!==this.neutralRevision && this.pendingPreview?.revision===message.revision && !this.missingTarget){
         if (!nativeConfirmed) {
@@ -358,7 +373,6 @@ export class RoomCanvasHost {
         this.mediaPlayback.set(message.id,{playing:message.status.playing,position:message.status.position,volume:message.status.volume,commandSequence:message.sequence,updatedAt:Date.now()});
         reportRoomVideoStatus(message.id,message.status);
       }
-      if (message.type==='closed' && !nativeMacRoom()) this.stop(false);
       if(message.type==='media-fullscreen-exit'&&message.generation===this.generation
         &&message.id===this.state.mediaFullscreenId)this.setMediaFullscreen(message.id,false);
       if (message.type==='media-error' && message.generation===this.generation

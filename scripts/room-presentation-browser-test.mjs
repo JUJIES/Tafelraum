@@ -14,6 +14,7 @@ const require = createRequire(root+'package.json');
 const {createServer} = await import(require.resolve('vite'));
 const {default:react} = await import(require.resolve('@vitejs/plugin-react'));
 const playwright = require('playwright');
+const {expect} = require('playwright/test');
 const temp = await mkdtemp(join(tmpdir(),'room-presentation-'));
 let server, browser;
 try {
@@ -31,7 +32,7 @@ try {
   const origin = 'http://127.0.0.1:'+server.httpServer.address().port;
   const engine = playwright[process.argv[2] ?? 'chromium'];
   browser = await engine.launch();
-  const context = await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true,reducedMotion:'reduce'});
+  const context = await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true});
   context.setDefaultTimeout(15000);
   const errors = [];
   context.on('page',page => page.on('pageerror',error => errors.push(error.message)));
@@ -123,16 +124,16 @@ try {
       return [...context.getImageData(0,0,1,1).data].slice(0,3);
     },png.toString('base64'));
   };
-  assert.deepEqual(await centrePixel(), [255,0,255]);
+  await expect.poll(centrePixel).toEqual([255,0,255]);
 
   const actions = host.locator('.interactive-material-quick-actions');
   await button(actions, 'Abdeckung hinzufügen').click();
   await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
   assert.equal(await iframe.isVisible(), false);
-  assert.deepEqual(await centrePixel(), [62,72,84]);
+  await expect.poll(centrePixel).toEqual([62,72,84]);
   await button(actions, 'Abdeckung entfernen').click();
   await iframe.contentFrame().locator('main').waitFor();
-  assert.deepEqual(await centrePixel(), [255,0,255]);
+  await expect.poll(centrePixel).toEqual([255,0,255]);
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');
 
   // Exercise old archived bounds before scene normalization can convert them to a line.
@@ -149,8 +150,66 @@ try {
     }
   });
   assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
-  assert.deepEqual(errors,[]);
   console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
+
+  // A new document must confirm its own frame, including a binary asset that
+  // the preceding document already received on the same popup channel.
+  await button(host, 'Testbild').click();
+  await host.waitForFunction(() => window.clipFixture.api.getSceneElements().some(element => element.type === 'image'));
+  await host.evaluate(() => {
+    const {api, room} = window.clipFixture;
+    const {x,y,width,height} = api.getSceneElements().find(element => element.type === 'image');
+    room.showClip({id:'reload-image',number:9,x,y,width,height});
+  });
+  await host.waitForFunction(() => {
+    const {room} = window.clipFixture;
+    const scene = room.getPreviewSnapshot()?.scene;
+    return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
+      scene?.assetIds.length === 1 && room.pendingPreview?.revision === scene.revision;
+  });
+  const popupUrl = room.url();
+  const previous = await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    const {generation,revision,assetIds} = room.getPreviewSnapshot().scene;
+    const channel = room.channel;
+    const receive = channel.onmessage;
+    // Replay the preceding ACK immediately after the new document's hello,
+    // before the host's queued projection can publish a replacement revision.
+    channel.onmessage = event => {
+      receive.call(channel,event);
+      if (event.data.type !== 'ready') return;
+      const beforeAck = room.state.ready;
+      receive.call(channel,new MessageEvent('message',{
+        data:{type:'shown',channel:event.data.channel,generation,revision},
+      }));
+      window.reloadHandshake = {beforeAck,afterAck:room.state.ready};
+      channel.onmessage = receive;
+    };
+    return {generation,revision,assetIds};
+  });
+
+  await room.reload();
+  assert.equal(room.isClosed(),false);
+  assert.equal(room.url(),popupUrl);
+  assert.equal(await host.evaluate(() => window.clipFixture.room.state.active),true,
+    'Reloading the open popup must preserve the Room session');
+  await host.waitForFunction(() => window.reloadHandshake);
+  assert.deepEqual(await host.evaluate(() => window.reloadHandshake),{beforeAck:false,afterAck:false});
+  await host.waitForFunction(({generation,revision,assetIds}) => {
+    const {room} = window.clipFixture;
+    const scene = room.getPreviewSnapshot()?.scene;
+    return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
+      scene?.generation === generation && scene.revision > revision && scene.assetIds[0] === assetIds[0];
+  },previous);
+
+  await room.close();
+  await host.waitForFunction(() => !window.clipFixture.room.state.active);
+  assert.deepEqual(await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    return {ready:room.state.ready,preview:room.getPreviewSnapshot()};
+  }),{ready:false,preview:null});
+  assert.deepEqual(errors,[]);
+  console.log(engine.name()+': popup reload confirms a new frame and restores its asset; closing ends Room.');
 } finally {
   await browser?.close();
   await server?.close();

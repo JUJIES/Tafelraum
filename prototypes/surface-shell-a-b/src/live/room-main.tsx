@@ -479,9 +479,7 @@ function RoomView() {
     const hello=()=>{if(!received)channel.postMessage({type:'ready',channel:channelId,width:innerWidth,height:innerHeight});};
     hello();const timer=setInterval(()=>{hello();if(mediaRef.current?.playing&&Date.now()-mediaLease.current>2500){setMedia(current=>current?{...current,playing:false,suspended:true}:null);}},600);
     window.addEventListener('resize',size);
-    const closing=()=>channel.postMessage({type:'closed',channel:channelId});
-    window.addEventListener('beforeunload',closing);
-    return()=>{closing();playback.dispose();clearInterval(timer);window.removeEventListener('beforeunload',closing);window.removeEventListener('resize',size);channel.close();channelRef.current=null;
+    return()=>{playback.dispose();clearInterval(timer);window.removeEventListener('resize',size);channel.close();channelRef.current=null;
       runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
       for(const url of assets.current.values())URL.revokeObjectURL(url);assets.current.clear();inkPreviews.current.clear();
       clearErase();

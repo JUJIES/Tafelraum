@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-06 · Room reconnects when its window reloads
+
+Reloading the Room document keeps its session and selected target. A fresh
+receiver handshake resends assets and keeps Room pending until the receiver
+confirms a new frame. The teacher detects popup closure with `Window.closed`
+and uses native window lifecycle events on desktop.
+
 ## 2026-12-06 · Word materials use the PDF import
 
 The shared desktop staging script supplies the web app, local archive server and
