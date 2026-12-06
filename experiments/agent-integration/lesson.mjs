@@ -309,7 +309,19 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     async installDigitalPackage({lesson, directory, signal}) {
       signal.throwIfAborted();
       if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');
-      return teaching('install-html', '--lesson', lesson, '--source-dir', directory, '--mode', 'digital');
+      const phase = await beginWork(signal, 'archive', lesson);
+      try {
+        signal.throwIfAborted();
+        const result = await teaching('install-html', '--lesson', lesson, '--source-dir', directory, '--mode', 'digital', '--work-id', phase.workId);
+        const done = await phase.work('finish');
+        if (!done.persisted) throw Error('Material verarbeitet, Abschluss der Arbeitsphase nicht bestätigt. Prüfe den Bestand.');
+        return result;
+      } catch (error) {
+        await phase.close(true);
+        throw error;
+      } finally {
+        await phase.close();
+      }
     }};
 }
 

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import {link, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {link, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, truncate, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {exportMaterial, importPackage} from './workspace-material.mjs';
+import {promisify} from 'node:util';
+import {interactiveMaterialMaxBytes, interactiveMaterialMaxMediaBytes} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
+import {exportMaterial, importPackage, snapshotPackage} from './workspace-material.mjs';
 
 const lesson = 'synthetic-lesson';
 const kit = {root: fileURLToPath(new URL('../..', import.meta.url)), nodeBinary: process.execPath};
@@ -192,4 +195,79 @@ test('requires a verified archive acknowledgement for the target and removes sta
   };
   await assert.rejects(importPackage({lessons, lesson, directory: 'digital', workspace}), /Materialbestand nicht bestätigt/);
   await assert.rejects(stat(staged), {code: 'ENOENT'});
+});
+
+test('snapshots into trusted staging, rejects a linked destination and enforces the copy budget', async t => {
+  const {workspace, archive} = await fixture(t);
+  const source = await makePackage(workspace, 'draft/digital');
+  const staging = join(archive, 'staging');
+  await mkdir(staging);
+  const request = {workspace, directory: 'draft/digital', staging};
+  const snapshot = await snapshotPackage(request);
+  assert.equal(snapshot, join(staging, 'digital'));
+  assert.equal(await readFile(join(snapshot, 'assets/page.css'), 'utf8'), css);
+
+  const destinationAlias = join(archive, 'linked-stage');
+  await symlink(staging, destinationAlias);
+  await assert.rejects(snapshotPackage({...request, staging: destinationAlias}), /Symbolische Links/);
+  await assert.rejects(snapshotPackage({...request, staging: workspace}), /geschützten Zielordner/);
+  await rm(snapshot, {recursive: true});
+  await truncate(join(source, 'index.html'), interactiveMaterialMaxBytes + interactiveMaterialMaxMediaBytes + 1);
+  await assert.rejects(snapshotPackage(request), /Kopierbudget/);
+  assert.deepEqual(await readdir(staging), []);
+});
+
+const execute = promisify(execFile);
+const copyHelper = fileURLToPath(new URL('./workspace-copy.py', import.meta.url));
+// Inject the rename just after the selected directory descriptor has been opened.
+const swapParent = `
+import os
+import runpy
+import sys
+
+helper, source, source_path, destination, outer, trigger, parent, redirect = sys.argv[1:]
+copy = runpy.run_path(helper)
+open_directory = os.open
+swapped = False
+
+def swap(name, flags, mode=0o777, *, dir_fd=None):
+    global swapped
+    fd = open_directory(name, flags, mode, dir_fd=dir_fd)
+    if name == trigger and flags & os.O_DIRECTORY and not swapped:
+        swapped = True
+        os.rename(parent, parent + '-moved')
+        os.symlink(redirect, parent)
+    return fd
+
+os.open = swap
+copy['copy'](source, source_path, destination, outer, 'package', copy['Budget'](16, 1048576))
+assert swapped
+`;
+
+test('keeps the original source directory pinned during an intervening parent swap', async t => {
+  const {workspace, archive} = await fixture(t);
+  await makePackage(workspace, 'draft/digital');
+  const redirected = await makePackage(archive, 'outside/digital');
+  await writeFile(join(redirected, 'index.html'), 'Externe Datei');
+  const staging = join(archive, 'staging');
+  await mkdir(staging);
+  await execute('/usr/bin/python3', [
+    '-I', '-S', '-c', swapParent, copyHelper, workspace, 'draft/digital', staging, '',
+    'digital', join(workspace, 'draft'), join(archive, 'outside'),
+  ]);
+  assert.equal(await readFile(join(staging, 'digital', 'index.html'), 'utf8'), html);
+});
+
+test('rejects a replaced export parent and avoids writing to its redirect target', async t => {
+  const {workspace, archive} = await fixture(t);
+  await makePackage(archive, 'digital');
+  const redirected = join(archive, 'outside');
+  await mkdir(redirected);
+  await writeFile(join(redirected, 'sentinel.txt'), 'Externe Datei');
+  await assert.rejects(execute('/usr/bin/python3', [
+    '-I', '-S', '-c', swapParent, copyHelper, archive, 'digital', workspace, 'material-export-race',
+    'workspace', workspace, redirected,
+  ]));
+  assert.deepEqual(await readdir(redirected), ['sentinel.txt']);
+  assert.deepEqual(await readdir(workspace + '-moved'), []);
 });
