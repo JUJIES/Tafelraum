@@ -1,12 +1,85 @@
 import { shapedCoverGeometry } from "../canvas/canvas-cover-geometry.ts";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { posix } from "node:path";
 import test from "node:test";
+import { parseSync, Visitor, type ESTree } from "vite";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { parseCoverTransition } from "../../../../shared/live-canvas/protocol.ts";
 import {
   createPublicIds, placeholderKind, planPublicProjection, publicCoverFrame, publicCoverTransition, publicCoverChanges, publicRasterDimensions, publicRasterMaxDimension,
   publicRasterMaxPixels, publicImageRasterScale, publicLinearPointBudget, publicLinearPointIndexes, sanitizePublicElements, viewportFromState,
 } from "./public-projection-plan.ts";
+
+const protocolPath = "shared/live-canvas/protocol.ts";
+
+function assertRoomProtocolImports(source: string) {
+  const { program, errors } = parseSync(protocolPath, source);
+  assert.equal(errors.length, 0, `Could not parse ${protocolPath}: ${JSON.stringify(errors)}`);
+  function checkSpecifier(node: ESTree.Node | null) {
+    const specifier = node?.type === "Literal" ? node.value
+      : node?.type === "TemplateLiteral" && node.expressions.length === 0 ? node.quasis[0].value.cooked
+      : undefined;
+    if (typeof specifier !== "string") return;
+    const [target] = specifier.split(/[?#]/, 1);
+    const appPath = target.startsWith("/") ? posix.normalize(target)
+      : /^\.{1,2}\//.test(target) ? posix.join("/", posix.dirname(protocolPath), target)
+      : undefined;
+    const appRoot = "/prototypes/surface-shell-a-b";
+    const appPackage = "@tafelraum/surface-shell-a-b";
+    const engineImport = target.startsWith("@excalidraw/");
+    const appImport = target === appPackage || target.startsWith(appPackage + "/")
+      || appPath === appRoot || appPath?.startsWith(appRoot + "/")
+      || (target.startsWith("/") && appPath?.startsWith("/src/"));
+    assert.ok(
+      !engineImport && !appImport,
+      `${protocolPath} depends on ${JSON.stringify(specifier)}. Keep Room protocol types engine-independent and adapt them in the host or projection layer under src/live/.`,
+    );
+  }
+  new Visitor({
+    ImportDeclaration: node => checkSpecifier(node.source),
+    ExportNamedDeclaration: node => checkSpecifier(node.source),
+    ExportAllDeclaration: node => checkSpecifier(node.source),
+    ImportExpression: node => checkSpecifier(node.source),
+    TSImportType: node => checkSpecifier(node.source),
+    TSImportEqualsDeclaration: node => {
+      if (node.moduleReference.type === "TSExternalModuleReference") checkSpecifier(node.moduleReference.expression);
+    },
+  }).visit(program);
+}
+
+test("the Room protocol is independent of the drawing engine and app", async () => {
+  const protocol = new URL("../../../../" + protocolPath, import.meta.url);
+  assertRoomProtocolImports(await readFile(protocol, "utf8"));
+  assert.doesNotThrow(() => assertRoomProtocolImports(`
+    // import "@excalidraw/excalidraw";
+    const example = "export * from '@excalidraw/excalidraw';";
+    import type { SharedPoint } from "../geometry/point.ts";
+    export { LIMITS } from "./limits.ts";
+    const loadHelper = () => import("./helper.ts");
+  `));
+});
+
+test("the Room protocol rejects engine and app dependencies in imports and re-exports", () => {
+  for (const [source, specifier] of [
+    ['import "@excalidraw/excalidraw";', "@excalidraw/excalidraw"],
+    ['import type { Element } from "@excalidraw/excalidraw/element/types";', "@excalidraw/excalidraw/element/types"],
+    ['export type { AppState } from "../../prototypes/surface-shell-a-b/src/canvas/canvas-port.ts";', "../../prototypes/surface-shell-a-b/src/canvas/canvas-port.ts"],
+    ['export * from "/prototypes/surface-shell-a-b/src/live/room-canvas-host.ts";', "/prototypes/surface-shell-a-b/src/live/room-canvas-host.ts"],
+    ['export * from "/src/canvas/canvas-port.ts";', "/src/canvas/canvas-port.ts"],
+    ['export * from "@tafelraum/surface-shell-a-b";', "@tafelraum/surface-shell-a-b"],
+    ['const load = () => import("@excalidraw/excalidraw");', "@excalidraw/excalidraw"],
+    ['const load = () => import(`../../prototypes/surface-shell-a-b/src/App.tsx`);', "../../prototypes/surface-shell-a-b/src/App.tsx"],
+    ['type Element = import("@excalidraw/excalidraw").Element;', "@excalidraw/excalidraw"],
+    ['import engine = require("@excalidraw/excalidraw");', "@excalidraw/excalidraw"],
+  ]) {
+    assert.throws(() => assertRoomProtocolImports(source), error => {
+      assert.match((error as Error).message, /shared\/live-canvas\/protocol\.ts.*host or projection layer/);
+      assert.ok((error as Error).message.includes(JSON.stringify(specifier)));
+      return true;
+    });
+  }
+});
 
 test('built-in timers use the explicit public timer path while native metadata stays private', () => {
   const timer = element('private-timer', { customData: { surfaceKind: 'timer-widget', timerDurationSeconds: 300, timerSoundEnabled: true } });

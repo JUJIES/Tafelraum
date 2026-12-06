@@ -6,7 +6,8 @@
 | Pull request, push to `main`, tag push, or manual CI run | The source checks plus the mobile capture relay tests, npm and Cargo dependency audits, four Ubuntu browser groups and the macOS and Windows source checks. |
 
 The browser groups take their commands from the app's `test:browser` npm
-script. Add core browser checks to that script to include them in CI. If a
+script. Add each core check there once. Run `node scripts/check-browser-plan.mjs`
+at the root to preview the same plan and detect duplicates. If a
 named group boundary or macOS check is removed, update the planner in the
 same change. Groups run in parallel, with their checks sequential on each runner and
 locked dependencies, Playwright Chromium and WebKit, and synthetic archives.

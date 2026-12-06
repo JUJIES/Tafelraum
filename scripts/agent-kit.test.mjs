@@ -38,6 +38,17 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
  try{
   const root=path.join(temp,'kit'),kit=await prepareAgentKit(repository,root);
   assert.ok(kit.files.length>20);
+  const skills = new Set(kit.files.map(({path}) => path).filter(name => name.startsWith('.agents/skills/')));
+  const teachingSkills = [
+   'tafelraum-canvas-vorbereiten', 'tafelraum-interactive-html',
+   'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
+  ];
+  assert.deepEqual([...new Set([...skills].map(name => name.split('/')[2]))].sort(), teachingSkills,
+   'Ship only the four teaching skill folders. Keep development skills in the source checkout.');
+  for (const name of teachingSkills) {
+   const entry = '.agents/skills/' + name + '/SKILL.md';
+   assert.ok(skills.has(entry), 'Missing teaching skill in the kit: ' + entry);
+  }
   for(const entry of kit.files){
    assert.doesNotMatch(entry.path,/(?:^|\/)(?:data|local-data|test-materials|beispiele|node_modules|_private|plugins)(?:\/|$)|openai\.yaml/);
    const bytes=await readFile(path.join(root,entry.path));assert.equal(createHash('sha256').update(bytes).digest('hex'),entry.sha256);
@@ -133,10 +144,12 @@ test('built kit verification rejects stale and extra resources', async () => {
   const target=path.join(temp,'kit');
   await prepareAgentKit(repository,target);
   await verifyBuiltAgentKit(repository,target);
-  const extra=path.join(target,'stale.txt');
+  const extraSkill='.agents/skills/tafelraum-ui-review/SKILL.md';
+  const extra=path.join(target,extraSkill);
+  await mkdir(path.dirname(extra),{recursive:true});
   await writeFile(extra,'obsolete');
-  await assert.rejects(verifyBuiltAgentKit(repository,target),/Unerwartete/);
-  await rm(extra);
+  await assert.rejects(verifyBuiltAgentKit(repository,target),/Unerwartete.*\.agents\/skills\/tafelraum-ui-review\/SKILL\.md/);
+  await rm(path.dirname(extra),{recursive:true});
   await writeFile(path.join(target,'scripts/check-interactive-material.mjs'),'old checker');
   await assert.rejects(verifyBuiltAgentKit(repository,target),/Veraltete/);
  } finally {await rm(temp,{recursive:true,force:true});}

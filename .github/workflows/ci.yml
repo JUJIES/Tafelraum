@@ -77,38 +77,7 @@ jobs:
           node-version: '24.x'
       - name: Split the npm browser suite at named boundaries
         id: plan
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { appendFileSync, readFileSync } from 'node:fs';
-          const { scripts } = JSON.parse(readFileSync('prototypes/surface-shell-a-b/package.json', 'utf8'));
-          // Keep the npm suite authoritative. Every entry belongs to exactly one runner.
-          const suite = scripts['test:browser'].split('&&').map(command => {
-            const script = command.trim().match(/^npm run (test:[a-z0-9:-]+)$/)?.[1];
-            assert.ok(script && Object.hasOwn(scripts, script), `Unrecognised browser suite command: ${command}`);
-            return script;
-          });
-          // Retain the established macOS rendering environment for pixel and input checks.
-          const macosScripts = ['test:canvas-formatting-browser', 'test:room-input-browser'];
-          for (const script of macosScripts) {
-            assert.ok(suite.includes(script), `Missing macOS browser check: ${script}`);
-          }
-          const macos = suite.filter(script => macosScripts.includes(script));
-          const linux = suite.filter(script => !macosScripts.includes(script));
-          const groups = [
-            { name: 'archive', start: 0 },
-            { name: 'html-and-hardening', start: linux.indexOf('test:html-state-browser') },
-            { name: 'startup', start: linux.indexOf('test:developer-start') },
-            { name: 'agent-and-ui', start: linux.indexOf('test:agent-onboarding') },
-          ];
-          const include = groups.map(({ name, start }, index) => {
-            const end = groups[index + 1]?.start ?? linux.length;
-            assert.ok(start >= 0 && end > start, `Missing or out-of-order browser suite boundary for ${name}`);
-            return { name, scripts: linux.slice(start, end).join(' ') };
-          });
-          console.log({ linux: include, macos });
-          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\nmacos-scripts=${macos.join(' ')}\n`);
-          JS
+        run: node scripts/check-browser-plan.mjs
 
   browser:
     name: Browser checks (${{ matrix.name }})
