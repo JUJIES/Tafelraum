@@ -4,24 +4,26 @@ The public repository starts with an independently reviewed source snapshot. The
 
 ## 2026-12-06 · Word materials use the PDF import
 
-The shared macOS build stages the web app, local archive server, Agent Kit and
-pinned Node runtime with its licence. The Office converter and its build
-dependency have been removed. The archive upload validates device selection,
-file drop, agent imports and phone transfers. New DOCX uploads return HTTP 415
-with PDF export guidance. The teacher client checks the whole selection before
-uploading so a mixed PDF/DOCX selection leaves the archive untouched.
-Earlier Word PDFs keep their paths and saved canvas
-references. The archived DOCX companions require no migration. New mobile
-receivers offer photos and PDFs. The encrypted capability and envelope still
-support older Mac receivers that advertise Word conversion.
+The shared desktop staging script supplies the web app, local archive server and
+Agent Kit. The macOS adapter adds pinned Node and its licence. The Office converter
+and its build dependency have been removed. The teacher client checks the whole
+file selection before uploading. A mixed PDF/DOCX drop shows PDF export guidance
+without writing any files. The archive server shares that rule and returns HTTP
+415 for direct DOCX uploads from clients, agents and the phone receiver. Earlier
+Word PDFs keep their paths and saved canvas references. Their archived DOCX
+companions require no migration. New mobile receivers offer photos and PDFs. The
+encrypted capability and envelope still support older Mac receivers that
+advertise Word conversion.
 
-A local Public macOS ARM64 comparison at version `0.1.124` measured the app
-bundle at 884,791,515 → 164,998,670 bytes and the manual ZIP at
-319,884,347 → 69,316,672 bytes (78.33% smaller). The reference builds used
-baseline `ccf373a` and trial `f83891b`, Ad-hoc signing and warm dependency
-caches. Bundled-server, import and material checks used synthetic data. Native
-UI startup, installation, updater artifacts, Windows and network downloads were
-outside the measurement. [Historical DOCX contract (German)](39_DOCX_IMPORT_TEST.md)
+The local Public macOS ARM64 build at version `0.1.124` measured
+884,791,515 → 164,999,499 bytes for the app bundle (81.35% smaller) and
+319,884,347 → 69,317,307 bytes for the manual ZIP (78.33% smaller). The tested
+commits were baseline `ccf373a7bc8a7b03d43c65e887810b75f9009e1c` and
+candidate `cf164da3045edbb7525ae04673429fd1380a107e`. Both used Ad-hoc
+signing and warm dependency caches. Bundled-server, import and material checks
+used synthetic data. Native UI startup, installation, updater artifacts,
+Windows and network downloads were outside the measurement.
+[Historical DOCX contract (German)](39_DOCX_IMPORT_TEST.md)
 
 ## 2026-12-05 · Shared source for Public and Colleagues
 
