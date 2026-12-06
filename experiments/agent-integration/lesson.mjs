@@ -164,7 +164,8 @@ async function prepareWorksheet(kitRoot, workspace, reference, revision, draft) 
   const sourceText = draft?.sourceText ?? 'Weg A: 600 m, 2 Straßenquerungen. Weg B: 800 m, 1 Straßenquerung.';
   const firstAnswer = escape(draft?.firstAnswer ?? 'Weg A ist mit 600 m kürzer als Weg B mit 800 m. Weg A hat zwei Querungen, Weg B eine.');
   const secondAnswer = escape(draft?.secondAnswer ?? 'Ich wähle Weg B, weil er nur eine Straßenquerung hat und Weg A zwei hat.');
-  const introduction = '<p>' + escape(sourceText) + '</p><p>' + escape(reference) + '</p>';
+  const source = '<p>' + escape(sourceText) + '</p>';
+  const introduction = source + (sourceText.includes(reference) ? '' : '<p>' + escape(reference) + '</p>');
   const worksheet = '<h1>' + escape(draft?.title ?? 'Zwei Wege zur Bücherei') + '</h1>' + introduction
     + '<label for="observation"><b>1.</b> ' + firstPrompt + '</label><textarea id="observation" name="observation"></textarea>'
     + '<label for="reason"><b>2.</b> ' + secondPrompt + '</label><textarea id="reason" name="reason"></textarea>';

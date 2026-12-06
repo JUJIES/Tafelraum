@@ -327,12 +327,37 @@ in verwalteten Umgebungen ist vor einem MDM-Pilot gesondert zu klären.
    [Sitzungen und Widerruf](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) ·
    [Fehler und Wiederherstellung](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)
 
-Erfolgskriterien sind ein abgeschlossener Responses-Request mit der
-Tafelraum-Planberechtigung, ein erfolgreicher App-Server-Turn mit demselben
-Zugang und ein separat bestätigter Materialauftrag. Am 6. Dezember 2026
-wurden Dokumentation, Quell- und gebaute Lizenzkopie sowie die Erreichbarkeit
-der Offline-Vorschau geprüft. Die Lizenzentscheidung und der Live-Lauf
-stehen aus.
+### Ergebnis des persönlichen Live-Tests
+
+Am 6. Dezember 2026 war die offizielle Browseranmeldung im isolierten
+Versuchsprofil erfolgreich. Die OAuth-berechtigte Responses-Anfrage
+lieferte die erwartete Prüfkennung und das Ereignis `response.completed`.
+Danach antwortete der separate App Server mit `gpt-6.1-sol` und nannte
+die frühere synthetische Stunde und das dort gespeicherte Satzmuster
+korrekt. Der Versuch verwendete den persönlichen ChatGPT-Plan ohne
+Plattform-Key oder API-Fallback.
+
+Zwei weitere Live-Turns lieferten das Arbeitsblatt zu 790 und 1010 Metern,
+die Musterlösung und eine gezielte Revision von Aufgabe 2. Die bestehende
+A4-Vorlage und der Kit-Checker prüften und importierten vier Pakete mit
+zwei Arbeitsblättern und den zugehörigen Lösungen. Beide Arbeitsblätter
+wurden im Canvas bestätigt. Nach dem Wiederöffnen blieb die eingetragene
+synthetische Antwort im ersten Blatt erhalten.
+
+Der noch laufende Prozess war vor der Korrektur des Vorlagenrenderers
+gestartet worden. Damit die Anmeldung weiterverwendet werden konnte,
+lieferten die Live-Turns strukturierte Entwürfe. Der Orchestrator übergab
+sie lokal an dieselben Material- und Canvas-Operationen. Der korrigierte
+Renderer wurde mit einem strukturierten synthetischen Entwurf bis zum
+Reload in WebKit geprüft. Der automatische Live-Werkzeugaufruf wurde im
+neu gestarteten Adapter noch nicht wiederholt. Beim Live-Entwurf war das
+Satzmuster zweimal sichtbar. Der Renderer lässt jetzt seinen Zusatz weg,
+wenn der Modelltext das vollständige Satzmuster bereits enthält.
+
+Die erfolgreiche Abmeldung widerrief den erneuerbaren Zugang. Der
+Ergebnisordner `output/agent-experiment/profile-lWhb0b/` enthält
+`plan-proof.json` und `result.json` ohne Zugangsdaten. Die Quell- und
+die gebaute App-Lizenz blieben MIT mit Commons Clause.
 
 ## Nächste Pakete
 
