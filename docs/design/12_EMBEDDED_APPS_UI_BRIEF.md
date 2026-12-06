@@ -153,13 +153,8 @@ Abnahme: leeres Profil ohne Anbieterrequest, direktes Laden bei Platzierung,
 Reload auch mit alter deaktivierter Präferenz und Einstellungen ohne Schalter.
 
 
-## Distributionsumfang D-330 (29.10.2026)
+## Aktueller Funktionsumfang
 
-Die persönlichen Funktionen dieses Briefs bleiben im persönlichen Build erhalten.
-Der öffentliche Export bietet keine Appauswahl/Lerndeck-Verbindung, keinen
-KI-Anschluss und keine Remote-Auswahl/-Einrichtung. Präsentieren bietet weiterhin
-Room Canvas mit denselben Clip-, Material- und Eingabepfaden. Die Versionsanzeige
-heißt dort `Version` und bietet keine Updateprüfung. Keine leeren/deaktivierten
-Vorschauen dieser entfernten Anschlüsse; kein neuer Erklärtext auf der Arbeitsfläche.
-Browserabnahme in Hell/Dunkel; Hardwareabnahmen bleiben separat. Umfang und
-Prüfweg in [Vertrag61](../implementation/61_DISTRIBUTION_BOUNDARY.md).
+[Vertrag 61](../implementation/61_DISTRIBUTION_BOUNDARY.md) bestimmt die
+Verfügbarkeit. Remote Canvas ist historisch. Der optionale native
+[KI-Anschluss](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist vom Agentenzugang getrennt.

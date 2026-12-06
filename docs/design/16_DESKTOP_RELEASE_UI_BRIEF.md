@@ -20,7 +20,7 @@
 - ein ruhiger Menüstatus `Update <Version> verfügbar …`, wenn der stille Check eine neue Version findet;
 - ein verfügbares Update ersetzt am Kopfzeileneinstieg das Info-Symbol durch ein Download-Symbol und benennt die verfügbare Version im geöffneten Fenster;
 - beim ersten Fund einer neuen Version lenken drei kurze, lokale Lichtimpulse die Aufmerksamkeit auf dieses Download-Symbol. Solange die Version noch nicht geöffnet wurde, wiederholt sich dieselbe kurze Sequenz nach zwei Minuten Pause. Öffnen beendet die Bewegung und weitere Erinnerungen für diese Version bis zum nächsten Appstart. Bei reduzierter Systembewegung ersetzt ein kurz eingeblendeter ruhiger Ring die Impulse;
-- ab 0.1.45 ein automatisch geöffnetes bestehendes Versionsfenster bei einem Updatefund, mit `Später` und `Jetzt aktualisieren …`; während Room oder Remote Canvas läuft, erst nach Präsentationsende;
+- ab 0.1.45 ein automatisch geöffnetes bestehendes Versionsfenster bei einem Updatefund, mit `Später` und `Jetzt aktualisieren …`; während Room Canvas läuft, erst nach Präsentationsende;
 - ein nativer Ja/Nein-Dialog erst nach der bewussten Updateaktion oder bei einem dadurch festgestellten konkreten Fehler;
 - bewusste Bestätigung vor Download, Installation und Neustart;
 - eine knappe Ladeansicht, bis der lokale Dienst bereit ist.
@@ -57,7 +57,7 @@ Fehlermeldungen benennen Updateprüfung, Installation oder lokalen Start sowie d
 - Das Versionsfenster zeigt die tatsächlich laufende Bundle-Version und startet denselben nativen Updateablauf wie das App-Menü; es gibt keinen zweiten Updater.
 - Das App-Menü öffnet den lokalen Datenordner und startet eine manuelle Updateprüfung.
 - Die stille Startprüfung installiert nichts und öffnet keinen nativen Aktionsdialog. Ein Fund öffnet höchstens einmal pro laufender Oberfläche das vorhandene Versionsfenster; `Später` schließt es, der Menüweg bleibt erhalten. Installation beginnt erst nach Updateaktion und `Ja`.
-- Während Room oder Remote Canvas läuft, erscheint das automatische Versionsfenster nicht; nach Präsentationsende wird ein ausstehender Fund angeboten.
+- Während Room Canvas läuft, erscheint das automatische Versionsfenster nicht; nach Präsentationsende wird ein ausstehender Fund angeboten.
 - Während Prüfung, Entscheidung und Installation kann kein zweiter Updatevorgang gestartet werden. Nach `Nein` bleibt der verfügbare Menüeintrag sichtbar.
 - Der Updatehinweis bewegt ausschließlich den Versionseinstieg für ungefähr drei Sekunden. Ohne Reaktion darf dieselbe Sequenz frühestens nach zwei Minuten erneut erscheinen. Nach Öffnen startet sie für dieselbe Version in der laufenden App nicht erneut; Symbol, zugänglicher Name und statische Akzentfläche tragen den Zustand unabhängig von Farbe und Bewegung.
 - Ein nicht erreichbarer Update-Server blockiert weder Start noch Unterricht.

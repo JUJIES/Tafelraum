@@ -1,9 +1,6 @@
 # Current public application architecture
 
-This is the navigation map for the current implementation, not a future platform
-design. Read [working states](WORKING_STATES.md) before changes and use a synthetic
-archive. Historical concepts describe wider ambitions, including remote storage;
-they do not make Beelink the public app's lesson store.
+Use a synthetic archive. See [working states](WORKING_STATES.md) for build and delivery scope.
 
 ## Runtime and ownership
 
@@ -24,16 +21,23 @@ The browser source route runs the web UI and local server without the Tauri host
 The hosted demo is a separate constrained build with resettable examples, not an
 online instance of the local archive service.
 
-| Responsibility | Main entry points, relative to the repository |
-| --- | --- |
-| Navigation, settings and presentation controls | `prototypes/surface-shell-a-b/src/App.tsx` |
-| Canvas adapter, gestures, material geometry and persistence integration | `prototypes/surface-shell-a-b/src/canvas/CanvasSurface.tsx`, `canvas-port.ts`, other modules in `src/canvas/` |
-| Room projection, input commands, clips and media presentation | `prototypes/surface-shell-a-b/src/live/`, especially `room-canvas-host.ts` and `LiveViewerCanvas.tsx` |
-| Static web runtime and local services | `prototypes/surface-shell-a-b/desktop-server.mjs`, `archive-server.mjs` |
-| Native windows, menus, lifecycle and update installation | `prototypes/surface-shell-a-b/src-tauri/src/` |
-| Agent command validation and broker | App `teaching-agent-protocol.mjs`, `canvas-agent-protocol.mjs`, `canvas-agent-server.mjs`; CLI tools in `scripts/` |
-| Agent instructions and portable kit | `.agents/skills/`, `docs/AGENT_WORKFLOW.md`, `scripts/prepare-agent-kit.mjs` |
-| Feature boundary and desktop delivery identity | App `distribution.json`, `distribution/desktop-channels.json`, `scripts/desktop-release-config.mjs` |
+## Change map
+
+Paths below start at `prototypes/surface-shell-a-b/` unless marked **root**.
+Use the matching row, then follow the imports. Run named scripts with
+`npm run` in the app. For a test file use `node --experimental-test-module-mocks --test PATH`.
+These are starting points. Add a case for the changed behaviour.
+
+| Change | Follow the existing path | First checks |
+| --- | --- | --- |
+| Settings or button copy | `src/App.tsx` → `SettingsMenu` or its child. Keep German source, accessible name and `src/i18n/en.json` aligned. Check the [settings brief (German)](design/01_SURFACE_LAB_UI_BRIEF.md#geordnetes-einstellungsmenü-30102026). | `test:ui-settings`, `test:ui-language` |
+| Shape formatting | `src/canvas/ShapeFormattingToolbar.tsx` changes the scene. `CanvasSurface.tsx` saves snapshots. Check projection and allowed values before adding a property. | `src/live/public-projection.test.ts`, `test:canvas-formatting-browser`, undo and reload |
+| Room output and input | `src/live/public-projection-plan.ts` → **root** `shared/live-canvas/protocol.ts` → `LiveViewerCanvas.tsx`. Commands return via `room-canvas-host.ts`. Keep engine conversion outside the protocol. | `test:live`, `test:room-input-browser`, `test:browser:clips` for clip changes |
+| Archive navigation and titles | `src/ArchiveNavigation.tsx` → `useLessonCatalog.ts` → `lesson-catalog.ts` and `archive-file-persistence.ts` → `archive-server.mjs`. Distinguish startup recovery from confirmed refresh. | `src/lesson-catalog.test.ts`, `test:hardening-browser` |
+| Material lookup or import | `src/LessonMaterialPanel.tsx` → `src/lesson-materials.ts` → `archive-server.mjs` (`lessonMaterialBasis`). The catalog has no material list. Respect shared bases, visible lessons and removals. Listing can reactivate restored sources, so avoid polling every lesson for a search. | `src/lesson-materials.test.ts`, `archive-server.test.mjs`, `test:storage-material-browser` |
+| Interactive HTML input | `interactive-html-state-bridge.mjs` ↔ `src/live/LiveInteractiveMaterialLayer.tsx` → `room-material-state.ts`. Check delayed echoes, retention and reload. | `src/live/room-material-state.test.ts`, `test:html-state-browser`, `test:browser:explanation` for tutorials |
+| Agent commands and kit | `teaching-agent-protocol.mjs`, `canvas-agent-protocol.mjs`, `canvas-agent-server.mjs`. The teaching kit selects files via `agent-kit-contract.mjs` and **root** `scripts/prepare-agent-kit.mjs`. | **root** `scripts/agent-kit.test.mjs`, `test:agent-switch-browser` for lesson changes |
+| Native host and distribution | `desktop-server.mjs`, `src-tauri/src/`, `distribution.json` and `distribution/desktop-channels.json`. Check [platform scope](RELEASE_MATRIX.md). | `distribution.test.mjs`, `test:update-channels` for updates |
 
 ## Data and command flow
 

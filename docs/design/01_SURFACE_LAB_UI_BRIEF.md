@@ -552,16 +552,11 @@ Abnahme: Wiederherstellung, beide Konfliktentscheidungen, Cacheausfall, Speicher
 mit laufender Notizanforderung; Dialoge in Hell/Dunkel mit Tastatur prüfen.
 
 
-## Distributionsumfang D-330 (29.10.2026)
+## Aktueller Funktionsumfang
 
-Die persönlichen Funktionen dieses Briefs bleiben im persönlichen Build erhalten.
-Der öffentliche Export bietet keine Appauswahl/Lerndeck-Verbindung, keinen
-KI-Anschluss und keine Remote-Auswahl/-Einrichtung. Präsentieren bietet weiterhin
-Room Canvas mit denselben Clip-, Material- und Eingabepfaden. Die Versionsanzeige
-heißt dort `Version` und bietet keine Updateprüfung. Keine leeren/deaktivierten
-Vorschauen dieser entfernten Anschlüsse; kein neuer Erklärtext auf der Arbeitsfläche.
-Browserabnahme in Hell/Dunkel; Hardwareabnahmen bleiben separat. Umfang und
-Prüfweg in [Vertrag61](../implementation/61_DISTRIBUTION_BOUNDARY.md).
+[Vertrag 61](../implementation/61_DISTRIBUTION_BOUNDARY.md) bestimmt die
+Verfügbarkeit. Remote Canvas ist historisch. Der optionale native
+[KI-Anschluss](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist vom Agentenzugang getrennt.
 
 ## Sprache der Oberfläche (30.10.2026)
 
@@ -577,8 +572,8 @@ ohne Veränderung von Stunde, Kamera oder Werkzeug. Inhalte bleiben unverändert
 Beauftragte Handlung: Version/Updates gezielt öffnen und Werkzeuge ausblenden.
 Die Kopfzeile enthält neben Präsentationsaktionen nur Einstellungen und Vollbild
 als Utilities. `Einstellungen → Version und Updates` öffnet den bestehenden
-Versionshinweis; öffentlich heißt der Eintrag ausschließlich `Version`. Kein
-separater Infobutton. Ein verfügbarer persönlicher Updatefund markiert den
+Versionshinweis. Bei manuellen Updates heißt der Eintrag `Version`. Kein
+separater Infobutton. Ein verfügbarer Updatefund markiert den
 Einstellungsbutton mit einem ruhigen Akzentpunkt sowie Tooltip/zugänglicher
 Beschreibung. Keine wiederkehrende Pulsanimation. Native Statusverwaltung bleibt
 dauerhaft eingebunden, unabhängig vom geöffneten Einstellungsmenü. Automatischer
@@ -591,7 +586,7 @@ angedockte Lehrerleiste; Wiederöffner, Position und Werkzeuge bleiben erhalten.
 Keine neue Einstellung, Persistenz oder Änderung der Materialaktionen.
 Abnahme: Chromium/WebKit, Hell/Dunkel, schmale Fenster, Tastatur, Room
 aus-/einblenden, Updatefund/Fehler/Präsentationsschutz mit simulierter nativer
-Schnittstelle und öffentliche Abwesenheit der Updatebefehle. Quelle ist kein
+Schnittstelle und Abwesenheit der Updatebefehle bei manuellen Builds. Quelle ist kein
 Appupdate; echter nativer Updateversuch und Touchboard bleiben separate Abnahmen.
 
 
@@ -599,13 +594,13 @@ Appupdate; echter nativer Updateversuch und Touchboard bleiben separate Abnahmen
 
 Nutzerauftrag: Sprachwahl eleganter und gesamte Einstellungen übersichtlicher.
 Die aktuelle Sprachpräzisierung verwendet einen eigenen Eintrag `Sprache`
-mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` oben im Darstellungsblock.
+mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Design` im Darstellungsblock.
 Gleiche48-px-Geometrie und Chevron wie Design; kein neues Sprachmodell oder
 Speichern/Übernehmen-Schritt.
-Darunter gruppiert `Darstellung` die Zeilen `Hell / Dunkel`, `Design` und
-`Sprache`; `Verbindungen` enthält Agentenzugang und je Profil vorhandene
-persönliche Anschlüsse. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
-und `Version und Updates` beziehungsweise öffentlich `Version`. Keine leeren
+Das Menü gruppiert `Darstellung` die Zeilen `Hell / Dunkel`, `Design` und
+`Sprache`; `Verbindungen` enthält Agentenzugang und den optionalen
+nativen KI-Anschluss auf unterstützten Macs. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
+und `Version und Updates` beziehungsweise bei manuellen Updates `Version`. Keine leeren
 privaten Einträge, Karten oder zusätzlichen Untermenüs.
 
 Gemeinsame Einzüge und Kontrollbreiten, ruhige Gruppentitel,48-px-Ziele und

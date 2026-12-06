@@ -19,6 +19,6 @@
   keine fertige universelle Agenten-/MCP-Verbindung.
 - Bekannte Tafelraum-Dialogflächen, Schrift und Tokens, 48-Pixel-Aktionen,
   begrenzte Breite und scrollbar auf kleinen Fenstern. Kein weiterer Hauptbutton
-  auf dem Canvas. Persönlicher KI-Anschluss bleibt eigener unveränderter Pilot.
+  auf dem Canvas. Der optionale [KI-Anschluss](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist separat.
 - Prüfen: echter Paketpfad und URL im Browserdialog, Schließen, Fehler ohne Paket,
   beide Distributionsprofile; Tastatur/lesbarer Text. Reale Touchhardware separat.

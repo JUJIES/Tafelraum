@@ -123,7 +123,11 @@ Official public channel rules and native identity: [contract65](implementation/6
 The maintainer uses scripts/build-public-release.mjs SOURCE NEW_RELEASE_DIRECTORY
 for a clean signed build, then scripts/publish-public-desktop.mjs for publication.
 Public download counts come from GitHub asset statistics; Beelink logs cover only
-origin traffic and cannot count all cache hits.
+origin traffic and cannot count all cache hits. In the maintainer checkout,
+`node scripts/download-stats.mjs 14` combines GitHub counts and private aggregates.
+Counts include retries, tests and updates. They do not measure unique users or
+installations. Origin logs omit client IPs and headers and rotate daily or by size.
+Daily summaries persist for up to a year. GitHub increments are sampled every six hours.
 
 
 ### Redirect-aware colleagues verification (2026-11-03)

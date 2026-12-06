@@ -27,8 +27,7 @@ Eine Person schreibt oder markiert am vorderen Bildschirm auf dem gerade gezeigt
 - Die Lehrkraft behält Auswahl, Werkzeug, Kamera und ihren eigenen Rückgängig-Verlauf. Room speichert keine eigene Stunde. Bestätigte Raumstriche, Radier- und Objektänderungen sowie ihr Zurücknehmen/Wiederholen ändern denselben Stunden-Snapshot, aber nicht den Lehrer-Verlauf. Der flüchtige Room-Verlauf wird beim Ende der Raumpräsentation oder Stundenwechsel verworfen. Ändert die Lehrkraft ein betroffenes Objekt danach selbst, überspringt Room dessen veralteten Verlaufsschritt.
 - Ein Wechsel von Stunde oder Anzeigeziel bricht eine laufende Raumgeste ab. Zwischenstände gelten nicht als gespeichert.
 - Hand und Auswahl öffnen unabhängige Textnotizen per Doppeltipp in einem fokussierten Textdialog. Übernehmen verwendet die beim Öffnen gesehene Objektversion und den vorhandenen Room-Verlauf. Mehrfachauswahl gehört nicht zu diesem Eingabeslice. HTML-Formularzustand und deklarierter Paketzustand sind gemeinsam; Eingabefokus, Auswahl und Scrollstand bleiben je Fenster getrennt. Der lokale Scrollstand wird bei einer neuen Room-Projektion desselben Ziels wiederhergestellt und beim Zielwechsel verworfen. Gleichzeitige Änderungen an verschiedenen JSON-Feldern werden zusammengeführt; für dasselbe Feld entscheidet die zuletzt angenommene Änderung. Objektänderungen werden nur gegen die zuletzt gezeigte Revision und unveränderte native Version angenommen.
-- Remote Canvas bleibt im bestehenden Berechtigungs- und Teilnehmermodell.
-- Der Lehrerfokus einschließlich der sichtbaren Textauswahl ist ausschließlich flüchtige lokale Room-Präsenz. Er gehört weder in den Stunden-Snapshot noch in die öffentliche Remote-Projektion oder die kleine Raumvorschau. Fehlt der gemeldete Feldschlüssel in der Room-Instanz, erscheint kein Marker. Die tatsächliche DOM-Auswahl und der Keyboard-Fokus bleiben je Fenster getrennt.
+- Der Lehrerfokus einschließlich der sichtbaren Textauswahl ist ausschließlich flüchtige lokale Room-Präsenz. Er gehört weder in den Stunden-Snapshot noch in die kleine Raumvorschau. Fehlt der gemeldete Feldschlüssel in der Room-Instanz, erscheint kein Marker. Die tatsächliche DOM-Auswahl und der Keyboard-Fokus bleiben je Fenster getrennt.
 
 ## Abnahme
 
@@ -58,7 +57,7 @@ Room-Befehle und sein Undo arbeiten auf kanonischen Gruppen und echten Sperren, 
 
 ### Textgrößenänderung D-265 (0.1.58)
 
-Einzelner Standalone-Text verwendet [dieselben sechs Textgriffe](22_TEXTBOX_HANDLES_UI_BRIEF.md) wie die Lehrerfläche. Der bestehende lokale Objektbefehl trägt zusätzlich die Textgriffabsicht; keine neue Bearbeitungsfreigabe für Remote. Der Host berechnet Breite/Umbruch beziehungsweise proportionale Schrift aus seiner kanonischen Quelle. Flüchtige Vorschau und Rahmen bleiben bis zur bestätigten Mutation zusammen; bei Rich Text wird die alte abgeleitete Grafik ersetzt, nicht doppelt gezeigt. Materialbindung ändert sich durch Größenänderung/Drehen nicht.
+Einzelner Standalone-Text verwendet [dieselben sechs Textgriffe](22_TEXTBOX_HANDLES_UI_BRIEF.md) wie die Lehrerfläche. Der bestehende lokale Objektbefehl trägt zusätzlich die Textgriffabsicht. Der Host berechnet Breite/Umbruch beziehungsweise proportionale Schrift aus seiner kanonischen Quelle. Flüchtige Vorschau und Rahmen bleiben bis zur bestätigten Mutation zusammen; bei Rich Text wird die alte abgeleitete Grafik ersetzt, nicht doppelt gezeigt. Materialbindung ändert sich durch Größenänderung/Drehen nicht.
 
 ## Bestätigte HTML-Eingabebereitschaft (30.10.2026)
 
@@ -69,7 +68,6 @@ aktuellen Generation/Revision führt zur Eingabefreigabe. Kein zusätzlicher
 Schalter oder neuer Bedienhinweis. Ein bereits fokussiertes Feld verliert beim
 Sperren den Eingabefokus; nach Freigabe wird kein Fokus automatisch gesetzt.
 Normale fachliche Antwortänderungen sperren die Fläche nicht erneut.
-Lehreransicht und Remote-Berechtigungen bleiben getrennt.
 
 ## Strichende, Entwürfe und Rückmeldung bei der Eingabe
 
