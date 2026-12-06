@@ -2257,7 +2257,18 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       onClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasClickCapture(event); }}
       onContextMenuCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasContextMenu(event); }}
       onDoubleClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .rich-text-selection-overlay, .timer-widget"))) handleCanvasDoubleClickCapture(event); }}
-      onPointerDownCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) { updateMarkerEraserHit(event, "down"); handleCanvasPointerDownCapture(event); } }}
+      onPointerDownCapture={event => {
+        // Keep a second contact out of both the native canvas and projected hit targets
+        // before they can change selection or capture the pointer.
+        if (getMovingAnnotationId() || isTextMoving()) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget")) return;
+        updateMarkerEraserHit(event, "down");
+        handleCanvasPointerDownCapture(event);
+      }}
       data-page-selection={selectedPageId ? "true" : undefined}
       onPointerMoveCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) { updateMarkerEraserHit(event, "move"); handleCanvasPointerMoveCapture(event); } }}
       onPointerUpCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog"))) updateMarkerEraserHit(event, "up"); }}

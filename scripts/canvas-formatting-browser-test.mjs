@@ -1688,6 +1688,34 @@ try {
       sheet: findAnnotationBinding(note, elements)?.material.id};
   }, htmlIds[3]);
   const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const selection = () => page.evaluate(() => window.clipFixture.api.getAppState().selectedElementIds);
+  const secondNote = visibleObjects[1];
+  const secondPointerId = 42;
+  // A synthetic second contact has no browser capture to acquire. Record the attempt
+  // so the test can still require that the guard runs before setPointerCapture.
+  await secondNote.evaluate((note, pointerId) => {
+    const svg = note.ownerSVGElement;
+    const capture = svg.setPointerCapture.bind(svg);
+    svg.setPointerCapture = id => {
+      if (id === pointerId) note.dataset.testCaptured = 'true';
+      else capture(id);
+    };
+  }, secondPointerId);
+  const secondContact = async end => {
+    const {x, y} = await secondNote.boundingBox();
+    const before = await selection();
+    const positions = await visiblePositions();
+    for (const [type, dx, buttons] of [['pointerdown', 12, 1], ['pointermove', 30, 1], [end, 30, 0]]) {
+      await secondNote.dispatchEvent(type, {
+        pointerId: secondPointerId, pointerType: 'touch', isPrimary: false,
+        clientX: x + dx, clientY: y + 10, button: type === 'pointermove' ? -1 : 0, buttons,
+      });
+    }
+    await paint();
+    assert.deepEqual(await selection(), before, 'The second contact must preserve the first note selection');
+    assert.equal(await secondNote.getAttribute('data-test-captured'), null, 'The second contact must not capture');
+    assert.deepEqual(await visiblePositions(), positions, 'Only the first contact may change note positions');
+  };
   const measured = [];
   for (const [zoom, distance] of [[0.5, 1], [2, 3]]) {
     await page.evaluate(([id, zoom]) => {
@@ -1710,6 +1738,7 @@ try {
     await paint();
     measured.push(offsets(before, await visiblePositions()));
     if (zoom === 2) {
+      await secondContact('pointercancel');
       await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', {pointerId:window.noteTestPointerId})));
     }
     await page.mouse.up();
@@ -1727,6 +1756,8 @@ try {
   const [noteX, noteY] = startPositions[3];
   await page.mouse.move(noteX + 12, noteY + 10);
   await page.mouse.down();
+  await page.mouse.move(noteX + 32, noteY + 22, {steps: 4});
+  await secondContact('pointerup');
   await page.mouse.move(noteX + 52, noteY + 34, {steps: 8});
   const duringNoteDrag = await visiblePositions();
   await page.mouse.up();
@@ -1735,6 +1766,10 @@ try {
     assert.deepEqual(offsets(startPositions, positions), [[0, 0], [0, 0], [0, 0], [40, 24]],
       'Only the copied note follows the pointer, including after release');
   }
+  await applyHistory(page, 'undo');
+  assert.deepEqual(await visiblePositions(), startPositions, 'One Undo restores the entire first drag');
+  await applyHistory(page, 'redo');
+  assert.deepEqual(await visiblePositions(), afterNoteDrag, 'One Redo restores the complete move');
   await selectSheet();
   const edge = page.locator(`[data-canvas-element-id="${htmlIds[2]}"] .interactive-html-canvas-frame__move-edge.at-n.is-before`);
   await edge.waitFor();

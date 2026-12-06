@@ -622,8 +622,12 @@ Für das einzelne Verschieben startet `CanvasSurface.tsx` dieselbe Geste über
 die native Zeichenfläche und die dargestellte HTML-Notiz. `useAnnotationMove.ts`
 misst die Ziehschwelle in CSS-Pixeln des Zeigers und berechnet die Bewegung in
 Szenenkoordinaten. Beim Zeigerabbruch stellt es Position, Gruppe und Scrollanker
-des Ausgangselements wieder her. Der Browsertest misst den sichtbaren Weg der
-kopierten Notiz bei 50 % und 200 % Canvaszoom.
+des Ausgangselements wieder her. Solange eine Annotation oder der Griff
+**Text verschieben** gezogen wird, fängt die Canvas-Oberfläche weitere
+Pointerdowns vor Auswahl und Pointer-Capture ab. Der erste Kontakt schließt
+die Geste mit einem Undo-Schritt ab oder bricht sie ab. Der Browsertest misst
+den sichtbaren Weg der kopierten Notiz bei 50 % und 200 % Canvaszoom und prüft
+Auswahl, Abbruch und Undo/Redo mit einem zweiten Kontakt.
 Beim einzelnen Ziehen ermittelt `findAnnotationBinding` in `annotation-move.ts`
 das zugehörige Material über dieselben Gruppen. Darstellung und Bewegung lesen
 den gespeicherten Scrollanker mit `annotationScrollAnchor`. Beim Ziehen wird
