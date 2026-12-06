@@ -65,7 +65,15 @@ export async function connectLessons({origin, archive, workspace}) {
     return {lesson: lessons[0].title, material: material.path, reference};
   }
 
-  async function place({revision, external, draft, signal, progress = () => {}}) {
+  async function authoringContext() {
+    const status = await teaching('status');
+    if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
+    const active = await context();
+    const available = (await canvas('sessions')).filter(session => session.lessonId === active.id);
+    return {archive: 'synthetic-archive', active, canvasSessions: available.length, earlier: await previousMaterial()};
+  }
+
+  async function beginWork(signal) {
     signal?.throwIfAborted();
     const active = await context();
     if (!active.ready) throw Error('Öffne die Versuchsstunde und sende den Auftrag erneut.');
@@ -73,19 +81,33 @@ export async function connectLessons({origin, archive, workspace}) {
     const sessions = (await canvas('sessions')).filter(session => session.lessonId === lesson);
     if (sessions.length !== 1) throw Error('Die Versuchsstunde braucht genau eine Lehreransicht.');
     const session = sessions[0].id;
-    const before = await canvas('inspect', session);
     const workId = randomUUID();
     const work = (action) => teaching('work-' + action, '--lesson', lesson, '--work-id', workId);
     signal?.throwIfAborted();
     await work('start');
     const heartbeat = setInterval(() => { void work('heartbeat').catch(() => {}); }, 12_000);
+    let closed = false;
+    return {lesson, session, workId, work, async close(cancel = false) {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      if (cancel) await work('cancel').catch(() => {});
+    }};
+  }
+
+  async function place({revision, external, authored, phase, signal, progress = () => {}}) {
+    signal?.throwIfAborted();
+    const order = phase ?? await beginWork(signal);
+    const {lesson, session, workId, work} = order;
     try {
       const earlier = await previousMaterial();
       progress('Frühere Stunde gelesen: ' + earlier.lesson);
-      const sources = external ?? await prepareWorksheet(kit.root, workspace, earlier.reference, revision, draft);
+      const before = await canvas('inspect', session);
+      const sources = external ?? authored ?? await prepareWorksheet(kit.root, workspace, earlier.reference, revision);
+      const validations = await Promise.all(sources.map(source => run('check-interactive-material.mjs', '--source-dir', source, '--require-print')));
       const installed = [];
-      for (const source of sources) {
-        const validation = await run('check-interactive-material.mjs', '--source-dir', source, '--require-print');
+      for (const [index, source] of sources.entries()) {
+        const validation = validations[index];
         signal?.throwIfAborted();
         const result = await teaching('install-html', '--lesson', lesson, '--source-dir', source, '--mode', 'worksheet', '--work-id', workId);
         const material = result.materials.find(item => item.kind === 'interactive' && item.path.endsWith('/' + validation.id));
@@ -140,41 +162,41 @@ export async function connectLessons({origin, archive, workspace}) {
         return {...evidence, created: applied.created, statusNote: 'Canvas gespeichert. Abschlussanzeige nicht bestätigt.'};
       }
     } catch (error) {
-      await work('cancel').catch(() => {});
+      await order.close(true);
       throw error;
     } finally {
-      clearInterval(heartbeat);
+      await order.close();
     }
   }
 
-  return {kit, context, previousMaterial, place};
+  return {kit, context, previousMaterial, authoringContext, beginWork, place};
 }
 
-async function prepareWorksheet(kitRoot, workspace, reference, revision, draft) {
+async function prepareWorksheet(kitRoot, workspace, reference, revision) {
   const template = join(kitRoot, 'docs/agent-examples/starter-worksheet');
   const baseManifest = JSON.parse(await readFile(join(template, 'manifest.json'), 'utf8'));
   const baseHtml = await readFile(join(template, 'index.html'), 'utf8');
   const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const heading = draft?.title ?? 'Zwei Wege zur Bücherei';
-  const suffix = !draft && revision ? ' · Satzhilfe' : '';
-  const secondPrompt = escape(draft?.secondPrompt ?? (revision
+  const heading = 'Zwei Wege zur Bücherei';
+  const suffix = revision ? ' · Satzhilfe' : '';
+  const secondPrompt = escape(revision
     ? 'Entscheide dich für den Weg mit weniger Querungen. Begründe mit „weil“ und nenne beide Zahlen. Satzanfang: Ich wähle Weg …, weil …'
-    : 'Welcher Weg hat weniger Querungen? Empfiehl diesen Weg. Verwende „weil“ und nenne beide Zahlen.'));
-  const firstPrompt = escape(draft?.firstPrompt ?? 'Vergleiche die Länge der Wege und die Anzahl der Querungen.');
-  const sourceText = draft?.sourceText ?? 'Weg A: 600 m, 2 Straßenquerungen. Weg B: 800 m, 1 Straßenquerung.';
-  const firstAnswer = escape(draft?.firstAnswer ?? 'Weg A ist mit 600 m kürzer als Weg B mit 800 m. Weg A hat zwei Querungen, Weg B eine.');
-  const secondAnswer = escape(draft?.secondAnswer ?? 'Ich wähle Weg B, weil er nur eine Straßenquerung hat und Weg A zwei hat.');
+    : 'Welcher Weg hat weniger Querungen? Empfiehl diesen Weg. Verwende „weil“ und nenne beide Zahlen.');
+  const firstPrompt = escape('Vergleiche die Länge der Wege und die Anzahl der Querungen.');
+  const sourceText = 'Weg A: 600 m, 2 Straßenquerungen. Weg B: 800 m, 1 Straßenquerung.';
+  const firstAnswer = escape('Weg A ist mit 600 m kürzer als Weg B mit 800 m. Weg A hat zwei Querungen, Weg B eine.');
+  const secondAnswer = escape('Ich wähle Weg B, weil er nur eine Straßenquerung hat und Weg A zwei hat.');
   const source = '<p>' + escape(sourceText) + '</p>';
   const introduction = source + (sourceText.includes(reference) ? '' : '<p>' + escape(reference) + '</p>');
-  const worksheet = '<h1>' + escape(draft?.title ?? 'Zwei Wege zur Bücherei') + '</h1>' + introduction
+  const worksheet = '<h1>' + escape(heading) + '</h1>' + introduction
     + '<label for="observation"><b>1.</b> ' + firstPrompt + '</label><textarea id="observation" name="observation"></textarea>'
     + '<label for="reason"><b>2.</b> ' + secondPrompt + '</label><textarea id="reason" name="reason"></textarea>';
-  const solution = '<h1>' + escape(draft?.title ?? 'Zwei Wege zur Bücherei') + ' · Lösung</h1>' + introduction
+  const solution = '<h1>' + escape(heading) + ' · Lösung</h1>' + introduction
     + '<p class="task"><b>1.</b> ' + firstPrompt + '</p>'
     + '<p class="answer">' + firstAnswer + '</p>'
     + '<p class="task"><b>2.</b> ' + secondPrompt + '</p>'
     + '<p class="answer">' + secondAnswer + '</p>';
-  const stem = draft ? 'live-wege-' + randomUUID() : revision ? 'integriert-wege-v2' : 'integriert-wege-v1';
+  const stem = revision ? 'integriert-wege-v2' : 'integriert-wege-v1';
   const packages = [];
   for (const [id, title, content] of [
     [stem, heading + suffix, worksheet],

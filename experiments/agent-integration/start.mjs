@@ -9,6 +9,7 @@ import {connectLessons} from './lesson.mjs';
 import {connectAppServer} from './app-server.mjs';
 import {readJson, replyAsFixture} from './model-fixture.mjs';
 import {createChatgptSession} from './chatgpt-session.mjs';
+import {createKitAuthoring} from './kit-authoring.mjs';
 
 const root = await realpath(fileURLToPath(new URL('../..', import.meta.url)));
 const runtimeRoot = join(root, 'local-data/agent-experiment');
@@ -16,6 +17,7 @@ const app = join(root, 'prototypes/surface-shell-a-b');
 const output = join(root, 'output/agent-experiment');
 const binary = join(runtimeRoot, 'runtime/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
 const live = process.argv.includes('--chatgpt');
+const authoring = live || process.argv.includes('--authoring-fixture');
 const clientName = 'Tafelraum';
 const port = Number(process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Ungültiger Vorschauport.');
@@ -60,7 +62,7 @@ let agent;
 let busy = false;
 let closing = false;
 let run = 0;
-const agentOptions = {binary, home, workspace, kit: lessons.kit};
+const agentOptions = {binary, home, workspace, kit: lessons.kit, authoring};
 let session;
 if (live) {
   const {createRemoteJWKSet, jwtVerify} = await import(new URL(
@@ -116,7 +118,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (!live && req.method === 'POST' && req.url === fixturePath + '/responses' && !req.headers.origin) {
-      return await replyAsFixture(req, res);
+      return await replyAsFixture(req, res, {authoring});
     }
     const asset = assets.get(req.url);
     if (req.method === 'GET' && asset) {
@@ -166,14 +168,17 @@ const server = createServer(async (req, res) => {
       const active = await lessons.context();
       if (!active.ready) return json(409, {error: 'Öffne die Versuchsstunde erneut und sende den Auftrag noch einmal.'});
       const progress = [];
+      const reportProgress = text => progress.push(text);
+      const author = authoring ? await createKitAuthoring({kit: lessons.kit, workspace, lessons}) : undefined;
       const earlier = await lessons.previousMaterial();
       const result = action === 'external-check'
         ? {text: 'Externe Gegenprobe archiviert und platziert.', applied: await lessons.place({
           external,
           progress: text => progress.push(text),
         })}
-        : await agent.turn({text, context: {active, earlier}, place: (revision, signal, draft) => lessons.place({
-          revision, signal, draft, progress: text => progress.push(text),
+        : await agent.turn({text, context: {active, earlier}, author, progress: reportProgress,
+          place: (revision, signal) => lessons.place({
+          revision, signal, progress: reportProgress,
         })});
       const messages = [...progress, result.text, result.applied?.statusNote];
       try {
@@ -205,7 +210,7 @@ try {
   throw error;
 }
 await writeFile(join(record, 'preview.json'), JSON.stringify({
-  previewUrl, teacherOrigin, archive, mode: live ? 'chatgpt-plan' : 'fixture', appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
+  previewUrl, teacherOrigin, archive, mode: live ? 'chatgpt-plan' : authoring ? 'authoring-fixture' : 'fixture', appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
 }, null, 2));
 console.log(JSON.stringify({previewUrl, teacherOrigin, record, pid: process.pid}));
 for (const signal of ['SIGINT', 'SIGTERM']) {

@@ -8,11 +8,11 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
+import {printHost} from './worksheet-print-browser-host.mjs';
 
 const app = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.meta.url));
 const require = createRequire(path.join(app,'package.json'));
 const {chromium} = require('playwright');
-const {build} = await import(require.resolve('vite'));
 const kit = process.argv[2] ? path.resolve(process.argv[2]) : path.join(app,'agent-kit');
 const json = async file => JSON.parse(await readFile(file,'utf8'));
 const references = path.join(kit,'docs/agent-references');
@@ -24,51 +24,6 @@ const pdf = path.join(temporary,'proof.pdf');
 const check = (directory,count) => promisify(execFile)(process.execPath,[
   path.join(kit,'scripts/check-interactive-material.mjs'),'--source-dir',directory,
   '--require-print','--print-pdf',pdf,'--pages',String(count)]);
-// Bundle the real top-level path without running app plugins or a local server.
-// Only the browser dialog is replaced. Playwright prints the mounted host DOM.
-async function printHost(browser) {
-  const [{output}] = await build({root:app,configFile:false,logLevel:'error',publicDir:false,
-    build:{write:false,lib:{entry:path.join(app,'src/canvas/interactive-html-print.ts'),formats:['es']}}});
-  const module = output.find(chunk=>chunk.isEntry).code;
-  const page = await browser.newPage();
-  const origin = 'http://print.test';
-  let folder;
-  await page.route('**/*',async route=>{
-    const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
-    if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:
-      '<!doctype html><html lang="de" data-theme="light"><head><title>Host</title></head><body class="host" data-print-id="host"><div>Canvas</div></body></html>'});
-    if (url.pathname === '/print.js') return route.fulfill({contentType:'text/javascript',body:module});
-    const file = path.resolve(folder,decodeURIComponent(url.pathname.slice(1)));
-    if (!file.startsWith(folder+path.sep)) return route.abort();
-    return route.fulfill({path:file});
-  });
-  await page.goto(origin);
-  await page.evaluate(async()=>{
-    const {openInteractiveHtmlPrintDialog} = await import('/print.js');
-    window.runPrint = (entry,orientation,abort) => {
-      window.print = () => { if (abort) throw Error('Dialog cancelled'); };
-      return openInteractiveHtmlPrintDialog('/'+entry,'Proof',orientation,'Version/18.6 Safari/605.1.15');
-    };
-  });
-  const snapshot = () => page.evaluate(()=>document.documentElement.outerHTML);
-  const original = await snapshot();
-  return {
-    page,
-    async mount(directory,manifest,abort=false) {
-      folder = directory;
-      await page.evaluate(args=>window.runPrint(...args),[manifest.print.entry,manifest.print.orientation,abort]);
-    },
-    async cleaned() {
-      assert.equal(await snapshot(),original);
-    },
-    async render() {
-      await page.pdf({path:pdf,printBackground:true,preferCSSPageSize:true});
-      await page.waitForFunction(()=>!document.querySelector('[data-tafelraum-print-isolation]'));
-      assert.equal(await snapshot(),original);
-    },
-  };
-}
 
 let browser;
 try {
@@ -90,7 +45,7 @@ try {
     await page.pdf({path:pdf,printBackground:true,preferCSSPageSize:true});
     await check(directory,count);
     await host.mount(directory,manifest);
-    await host.render();
+    await host.render(pdf);
     await check(directory,count);
     pages += count;
   }
@@ -121,7 +76,7 @@ try {
       {lang:'de','data-theme':'light',class:'paper'},
       {class:'host sheet',dir:'ltr','data-print-id':'host','data-print-mode':'two'},
     ]);
-  await host.render();
+  await host.render(pdf);
   await check(fixture,2);
   await assert.rejects(host.mount(fixture,manifest,true),/Dialog cancelled/);
   await host.cleaned();

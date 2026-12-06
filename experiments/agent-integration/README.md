@@ -83,8 +83,18 @@ record directory printed by the launcher:
 node experiments/agent-integration/check-live.mjs RECORD_DIRECTORY
 ```
 
-This submits an explicitly read-only context question, creates a worksheet
-with different synthetic data, then tests an additive revision and confirms
-both persisted packages and canvas objects. The record contains the model
-slug and completion evidence and omits credentials. The program can consume
-ChatGPT plan usage. [Plan usage](https://chatgpt.com/settings/usage)
+This runs one worksheet assignment against the active synthetic lesson. The
+agent opens the actual kit entry, instructions, skill files and reference index.
+It chooses and reads a specific worksheet reference, authors the complete
+HTML and CSS for the worksheet and matching solution, and starts the ordinary
+Tafelraum work phase. Its staged package goes through the Kit checker and the
+same browser print host used for the shipped example checks. The model receives
+screen and print images before it requests archive installation and canvas
+placement. The record lists opened kit paths, reference notes and proof files.
+The test can consume ChatGPT plan usage. [Plan usage](https://chatgpt.com/settings/usage)
+
+The reference workflow can also be rehearsed with `--authoring-fixture` and
+its own preview port. That uses fixed local model responses. The standard
+offline fixture still tests the technical starter path. Both use the same
+product archive and canvas contracts. The live path is deliberately bounded
+to readable kit files and the authorized synthetic worksheet operation.
