@@ -191,6 +191,16 @@ Nach Auswahl eines HTML-Materials schaltet das Speicher-Icon die lokale Inhaltsp
 
 In Room Canvas kann dieselbe Materialinstanz zusätzlich im zweiten Fenster bearbeitet werden. Beide Eingaben laufen über die vorhandene fachliche Zustandsbrücke und denselben Stunden-Snapshot. Für Standardfelder verbindet der Host Änderungen je Feld; bei eigener Paket-API ist der JSON-Pfad die kleinste generische Konflikteinheit. Paket-`applyState` soll bei unveränderten Feldern den aktiven Textcursor nicht versetzen. Room-Scrollstand und Eingabefokus sind fensterlokal.
 
+Jede Room-Änderung bezieht sich auf den zuletzt im Raumfenster gemeldeten Stand.
+Der Host verarbeitet sie je Blattinstanz in Reihenfolge und wartet auf die Antwort
+des Lehrer-Iframes, bevor er die nächste Änderung zusammenführt. Eine Kennung
+ordnet eigene Rückmeldungen auch bei zusammengefassten Projektionen zu.
+Eine Apply-Bestätigung ist keine neue Eingabe. Kennungen und Warteschlange
+bleiben flüchtig. Ab 32 offenen Aktionen meldet der Host weitere Eingaben als
+Fehler. Bleibt die Bestätigung zwei Sekunden aus, bricht er die betroffene Folge
+mit einer Fehlermeldung ab. Bei aktiviertem Merken zählt
+weiterhin der bestätigte Blattzustand im Stunden-Snapshot.
+
 Ein HTML-gebundener Ausschnittclip speichert die Instanz, ihre Position und
 den Root-Scrollstand bei der Aufnahme. Ältere Clips mit eindeutigem
 HTML-Material unter ihrer Mitte werden beim Laden für den Dokumentanfang
