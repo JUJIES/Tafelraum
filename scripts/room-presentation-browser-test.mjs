@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.met
 const require = createRequire(root+'package.json');
 const {createServer} = await import(require.resolve('vite'));
 const {default:react} = await import(require.resolve('@vitejs/plugin-react'));
-const {chromium} = require('playwright');
+const playwright = require('playwright');
 const temp = await mkdtemp(join(tmpdir(),'room-presentation-'));
 let server, browser;
 try {
@@ -29,8 +29,9 @@ try {
   });
   await server.listen();
   const origin = 'http://127.0.0.1:'+server.httpServer.address().port;
-  browser = await chromium.launch();
-  const context = await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true});
+  const engine = playwright[process.argv[2] ?? 'chromium'];
+  browser = await engine.launch();
+  const context = await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true,reducedMotion:'reduce'});
   context.setDefaultTimeout(15000);
   const errors = [];
   context.on('page',page => page.on('pageerror',error => errors.push(error.message)));
@@ -40,6 +41,8 @@ try {
     errors.push(url.pathname);
     return route.abort();
   });
+  await context.route(origin+'/api/archive/lessons/synthetic-clips/materials/interactive/live-canvas-html/index.html*',
+    route => route.fulfill({contentType:'text/html',body:'<!doctype html><style>html{background:#ff00ff}</style><main>Room cover fixture</main>'}));
   const host = await context.newPage();
   const button = (page,name) => page.getByRole('button',{name,exact:true});
   await host.goto(origin+'/src/live/clip.browser.html?lesson=lesson-start');
@@ -94,8 +97,60 @@ try {
   await room.locator(pointer).waitFor({state:'hidden'});
   await preview.locator(pointer).waitFor({state:'hidden'});
   assert.equal(await host.evaluate(() => window.clipFixture.api.getSceneElements().length),1);
-  assert.deepEqual(errors,[]);
   console.log('Waiting, live board and preview follow Room. Only the held laser reaches both views.');
+
+  await button(host, 'Test-HTML').click();
+  await host.frameLocator('.interactive-html-canvas-frame iframe').locator('main').waitFor();
+  await button(host, 'Auswahl').click();
+  await host.evaluate(() => {
+    const {api, room} = window.clipFixture;
+    const material = api.getSceneElements().find(element => element.customData?.materialKind === 'interactive-html');
+    api.updateScene({appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{},editingGroupId:null}});
+    const {x,y,width,height} = material;
+    room.showClip({id:'html-cover',number:8,x,y,width,height});
+  });
+  const worksheet = room.locator('.live-interactive-material');
+  const iframe = worksheet.locator('iframe');
+  await iframe.contentFrame().locator('main').waitFor();
+  const centrePixel = async () => {
+    const png = await room.screenshot({scale:'css'});
+    return room.evaluate(async data => {
+      const screenshot = new Image();
+      screenshot.src = 'data:image/png;base64,' + data;
+      await screenshot.decode();
+      const context = document.createElement('canvas').getContext('2d');
+      context.drawImage(screenshot, -Math.floor(screenshot.width/2), -Math.floor(screenshot.height/2));
+      return [...context.getImageData(0,0,1,1).data].slice(0,3);
+    },png.toString('base64'));
+  };
+  assert.deepEqual(await centrePixel(), [255,0,255]);
+
+  const actions = host.locator('.interactive-material-quick-actions');
+  await button(actions, 'Abdeckung hinzufügen').click();
+  await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
+  assert.equal(await iframe.isVisible(), false);
+  assert.deepEqual(await centrePixel(), [62,72,84]);
+  await button(actions, 'Abdeckung entfernen').click();
+  await iframe.contentFrame().locator('main').waitFor();
+  assert.deepEqual(await centrePixel(), [255,0,255]);
+  assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');
+
+  // Exercise old archived bounds before scene normalization can convert them to a line.
+  const legacyCover = await host.evaluate(async () => {
+    const {createInteractiveMaterialSource} = await import('/src/canvas/interactive-html-live.ts');
+    const material = window.clipFixture.api.getSceneElements().find(element => element.customData?.materialKind === 'interactive-html');
+    const cover = {...material,id:'legacy-cover',type:'rectangle',width:material.width/2,
+      x:material.x+material.width/2,customData:{role:'image-cover',imageId:material.id}};
+    const source = createInteractiveMaterialSource(() => {});
+    try {
+      return (await source.read([material,cover])).materials[0].cover;
+    } finally {
+      source.stop();
+    }
+  });
+  assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
+  assert.deepEqual(errors,[]);
+  console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
 } finally {
   await browser?.close();
   await server?.close();

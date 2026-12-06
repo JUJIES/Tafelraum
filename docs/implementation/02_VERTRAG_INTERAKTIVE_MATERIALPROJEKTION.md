@@ -143,6 +143,8 @@ Automatisierte Geometrie- und Gestentests ersetzen die Browserprüfung nicht. Ei
 
 **D-251 ersetzt D-250s oberen Geometrierest:** Lokales HTML verwendet Inhaltsgeometrie ohne Titelzone. `interactiveHtmlFrameLayout = content` kennzeichnet den bereits umgestellten Träger. Der Adapter normalisiert Legacy-Geometrie rotationsgerecht und idempotent, einschließlich Abdeckungen und Memory; Dokumentpunkte und native Annotationen bleiben ortsfest. Lehrer und Room leiten daraus Auswahl, Inhalt, Clipprojektion und äußere Controls ab. Keine separate Auswahlbox oder Enginekorrektur.
 
+Room übernimmt den materialbezogenen Abdeckungsausschnitt aus derselben Geometrie wie die Lehreransicht. Aktuelle Polygonabdeckungen liefern den gespeicherten Ausschnitt, ältere Rechtecke ihre Objektgrenzen. Der Canvas zeichnet die Abdeckung und der Ausschnitt begrenzt die HTML-Sichtfläche. Abdecken und Aufdecken aktualisieren den laufenden Clip.
+
 ### Lokale HTML-Blattkante und Scrollleisten (D-253)
 
 Die vorhandene Sichtfläche begrenzt auch die native Scrollleistendarstellung auf die gerundete Blattgeometrie. Lokale HTML-Auslieferung ergänzt frühes, ausschließlich bildschirmwirksames Scrollbar-CSS; native Scrollposition, Mausradweitergabe und Room-Synchronisierung bleiben im bestehenden Vertrag. Ein niedrig priorisiertes helles Dokumentfarbschema verhindert die Übernahme der dunklen App-Chrome, erlaubt aber explizite Paket-Farbschemata. Keine Paketdatei-/Druckänderung und keine zusätzliche Scrollengine.

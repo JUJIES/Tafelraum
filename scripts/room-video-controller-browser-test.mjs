@@ -124,6 +124,19 @@ try {
   await controls.getByRole('slider',{name:'Lautstärke',exact:true}).fill('0.35');
   await room.waitForFunction(() => Math.abs(document.querySelector('.room-media video').volume-.35) < .01);
   record('Pause, seek and volume control the Room player');
+  await button(host, 'Auswahl').click();
+  await host.evaluate(() => {
+    const {api} = window.clipFixture;
+    const material = api.getSceneElements().find(element => element.customData?.materialKind === 'video');
+    api.updateScene({appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{},editingGroupId:null}});
+  });
+  await button(host, 'Abdeckung hinzufügen').click();
+  await room.locator('.room-media.is-fully-covered').waitFor();
+  assert.equal(await video.isVisible(), false);
+  await button(host, 'Abdeckung entfernen').click();
+  await video.waitFor();
+  await waitForTarget('material');
+  record('The native MP4 cover hides and reveals the Room player in the same material view');
   await host.screenshot({path:out+'controller-dark.png'});
   await room.screenshot({path:out+'room-video.png'});
 
