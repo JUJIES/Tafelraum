@@ -1,18 +1,43 @@
 import type {JsonValue,Scene} from '../../../../shared/live-canvas/protocol.ts';
+import {rotateAroundCenter} from '../canvas/image-rotation-handle.ts';
 import type {RoomInteractiveMaterial} from '../canvas/interactive-html-live.ts';
 import {reportHtmlPlayback,subscribeHtmlPlayback} from '../canvas/interactive-html-live.ts';
 import {validPlaybackCommand,validPlaybackStatus,type PlaybackCommand} from '../../interactive-html-playback.mjs';
 
 export type RoomPlaybackMessage={type:'html-playback';channel:string;generation:number;instanceId:string;token?:string;status?:unknown;command?:unknown};
 export type HostPlaybackMessage={type:'html-playback-host';channel:string;generation:number;instanceId:string;action:'lease'|'release'|'command';token?:string;sequence?:number;command?:PlaybackCommand;state?:JsonValue};
+
+type PlaybackBounds = Pick<Scene['viewport'], 'x' | 'y' | 'width' | 'height'>;
+
+function overlapsPlaybackBounds(material: RoomInteractiveMaterial, bounds: PlaybackBounds): boolean {
+  const {x, y, width, height, angle} = material;
+  if (width <= 0 || height <= 0 || bounds.width <= 0 || bounds.height <= 0) return false;
+  if (!angle) {
+    return x < bounds.x + bounds.width && x + width > bounds.x
+      && y < bounds.y + bounds.height && y + height > bounds.y;
+  }
+  const {x: cos, y: sin} = rotateAroundCenter({x:1, y:0}, {x:0, y:0}, angle);
+  const dx = (bounds.x - x) + (bounds.width - width) / 2;
+  const dy = (bounds.y - y) + (bounds.height - height) / 2;
+  const halfWidth = width / 2, halfHeight = height / 2;
+  const viewHalfWidth = bounds.width / 2, viewHalfHeight = bounds.height / 2;
+  const absCos = Math.abs(cos), absSin = Math.abs(sin);
+  // Ignore floating-point roundoff at contact. Positive area requires overlap
+  // along both scene axes and both axes of the rotated material.
+  const roundoff = 4 * Number.EPSILON * Math.max(width, height, bounds.width, bounds.height);
+  return Math.abs(dx) + roundoff < viewHalfWidth + halfWidth * absCos + halfHeight * absSin
+    && Math.abs(dy) + roundoff < viewHalfHeight + halfWidth * absSin + halfHeight * absCos
+    && Math.abs(dx * cos + dy * sin) + roundoff < halfWidth + viewHalfWidth * absCos + viewHalfHeight * absSin
+    && Math.abs(dy * cos - dx * sin) + roundoff < halfHeight + viewHalfWidth * absSin + viewHalfHeight * absCos;
+}
+
 export function visiblePlaybackMaterials(scene:Scene|null):RoomInteractiveMaterial[]{
   if(!scene)return [];
   const bounds=scene.presentation?.mode==='clip'?scene.presentation.clip:scene.viewport;
   if(!bounds)return [];
   return (scene.materials as RoomInteractiveMaterial[]??[]).filter(material=>material.roomPlayback&&material.roomLocalId
     &&!(material.cover?.width===1&&material.cover?.height===1)
-    &&material.x<bounds.x+bounds.width&&material.x+material.width>bounds.x
-    &&material.y<bounds.y+bounds.height&&material.y+material.height>bounds.y);
+    &&overlapsPlaybackBounds(material,bounds));
 }
 
 /** One lease per visible output; teacher/preview never load the media renderer. */
