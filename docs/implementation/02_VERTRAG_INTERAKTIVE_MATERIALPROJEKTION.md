@@ -209,6 +209,12 @@ felder vor Sendung maskiert/blockiert, keine Cookies/Tokens/Provider-API.
 Room bleibt lesend für Appbedienung; native Annotationen/Abdeckungen werden weiter
 über die vorhandene öffentliche Geometrie projiziert. Remote bleibt ausgeschlossen.
 
+Bei ruhendem Bild fragt Room den lokalen Puffer vor Ablauf des
+Verbindungstimeouts ab. Ein vollständiger Cache-Snapshot mit identischer Epoche
+und Sequenz bestätigt das bereits aufgebaute Bild. Nach einer Sequenzlücke muss
+die neue Replay-Basis mindestens bis zur beobachteten Sequenz reichen. Ein
+expliziter Widerruf entfernt das Replay sofort.
+
 **D-293:** Ausdrücklich deklarierte `playback.teacherView: "shared"` zeigt interaktive HTML-Inhalte auf Lehrerfläche und Room. Eine hörbare Room-Ausgabe, stumme statusgeführte Lehreransicht und derselbe semantische Zustandsweg. Bestehende reduzierte HTML-Filmsteuerung bleibt Standard. Vollständiger Vertrag in Dokument04.
 
 **D-295 löst die bisherigen Lehrer-/Room-Ausnahmen ab:** Lokales HTML bleibt immer vollständig bedienbar auf beiden Flächen, einschließlich programmierter Animationen. Playback verwendet automatisch die gemeinsame Brücke; alte Controllerdateien ersetzen keinen Inhalt. Nur angehängte native MP4-/YouTube-Objekte haben im Room-Modus Fernsteuerungscontrols am Lehrer und einen hörbaren Room-Player. Zustands-/Lease-/Sequenzdetails stehen aktuell in Dokument04.
