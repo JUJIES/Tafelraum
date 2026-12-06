@@ -519,7 +519,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, [api, resolvedCanvasBackgroundColor]);
   const resolvePenStartColor = useCallback((event: ReactPointerEvent<HTMLDivElement>, color: string) =>
     automaticTextColor(color, surfaceBackgroundAtPoint(event.clientX, event.clientY)), [surfaceBackgroundAtPoint]);
-  const { startInkStroke, finishInkBeforeToolChange } = useInkInput(api, !laserControls?.active && !clipControls?.creating && (activeTool === "pen" || activeTool === "marker") ? activeTool : null,
+  const { startInkStroke, finishInkBeforeToolChange, getInkInputState } = useInkInput(api, !laserControls?.active && !clipControls?.creating && (activeTool === "pen" || activeTool === "marker") ? activeTool : null,
     activeTool === "marker" ? markerColor : penColor, activeTool === "marker" ? markerStrokeWidth : penStrokeWidth, inkPreviewId, onLiveInkPreviewChange,
     interactiveHtmlScrollOffsets, undefined, undefined, resolvePenStartColor);
   onToolChangeRef.current = onToolChange;
@@ -2072,6 +2072,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         return true;
       },
       getUnsavedInteractiveHtmlChangeCount,
+      getInkInputState,
       initialScene,
       flushPersistence,
       cacheRecoveryDraft: async () => {
@@ -2080,12 +2081,12 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         const snapshot = readCurrentSnapshot();
         const signature = JSON.stringify(snapshot);
         await cacheCanvasRecoveryDraft(lessonId, snapshot);
-        if (!agentActive.current || signature !== JSON.stringify(readCurrentSnapshot())) {
+        if (!agentActive.current || agent.inspect().busy || signature !== JSON.stringify(readCurrentSnapshot())) {
           throw new Error(t("Der Canvas wurde inzwischen verändert. Bitte erneut versuchen."));
         }
       },
     };
-  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.

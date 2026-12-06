@@ -19,7 +19,8 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence'];
+const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
+  'lesson-ink-navigation', 'lesson-ink-target', 'lesson-ink-recovery'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
   catalog.catalog.lessonOrderBySeriesId['series-start'].push(id);
@@ -129,6 +130,145 @@ async function checkInkPersistence(page) {
     await reopened.close();
   }
   console.log('Ink persistence: autosave and flush while held, Escape, release, Undo/Redo and fresh-context reload passed.');
+}
+
+async function checkInkLessonSwitch(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const source = 'lesson-ink-navigation';
+  const target = 'lesson-ink-target';
+  const boardUrl = origin + '/api/archive/lessons/' + source + '/board';
+  const lesson = title => page.locator('.lesson-link').filter({hasText: title});
+  const heading = title => page.getByRole('heading', {name: title, exact: true});
+  const strokes = async () => {
+    const response = await page.request.get(boardUrl);
+    if (response.status() === 404) return [];
+    assert.ok(response.ok());
+    return (await response.json()).elements
+      .filter(element => element.type === 'freedraw' && !element.isDeleted)
+      .map(element => element.width);
+  };
+  const enterTarget = async () => {
+    await lesson(target).focus();
+    await page.keyboard.press('Enter');
+  };
+  const startStroke = async (width, y) => {
+    await page.mouse.move(650, y);
+    await page.mouse.down();
+    await page.mouse.move(650 + width, y, {steps: 8});
+  };
+  const choosePen = () => page.getByRole('button', {name: 'Stift', exact: true}).click();
+  const runningAction = 'Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.';
+  await page.goto(origin + '/?dev=1');
+  const openArchive = page.getByRole('button', {name: 'Unterricht öffnen', exact: true});
+  await page.getByRole('button', {name: 'Stift', exact: true}).waitFor();
+  if (!await lesson(source).isVisible()) await openArchive.click();
+  await lesson(source).click();
+  await heading(source).waitFor();
+  await choosePen();
+  await startStroke(85, 460);
+  await enterTarget();
+  await page.getByText(runningAction, {exact: true}).waitFor();
+  assert.ok(await heading(source).isVisible());
+  await page.mouse.up();
+  await expect.poll(strokes).toEqual([85]);
+  await lesson(target).click();
+  await heading(target).waitFor();
+
+  const storedWidths = [85];
+  for (const [outcome, width] of [['held', 105], ['released', 125], ['cancelled', 145]]) {
+    await lesson(source).click();
+    await heading(source).waitFor();
+    await choosePen();
+    const release = Promise.withResolvers();
+    let held = false;
+    const holdFirstWrite = async route => {
+      if (held || route.request().method() !== 'PUT') return route.continue();
+      held = true;
+      const response = await route.fetch();
+      await release.promise;
+      await route.fulfill({response});
+    };
+    await page.route(boardUrl, holdFirstWrite);
+    try {
+      const saveStarted = page.waitForRequest(request => request.url() === boardUrl && request.method() === 'PUT');
+      await enterTarget();
+      await saveStarted;
+      await startStroke(width, 535 + width / 2);
+      if (outcome === 'cancelled') await page.keyboard.press('Escape');
+      if (outcome !== 'held') await page.mouse.up();
+      release.resolve();
+      if (outcome !== 'cancelled') {
+        const warning = outcome === 'held' ? runningAction : 'Der Canvas wurde inzwischen verändert. Bitte erneut versuchen.';
+        await page.getByText(warning, {exact: true}).waitFor();
+        assert.ok(await heading(source).isVisible());
+        if (outcome === 'held') await page.mouse.up();
+        storedWidths.push(width);
+        await expect.poll(strokes).toEqual(storedWidths);
+        await lesson(target).click();
+      }
+      await heading(target).waitFor();
+      assert.deepEqual(await strokes(), storedWidths);
+    } finally {
+      release.resolve();
+      await page.unroute(boardUrl, holdFirstWrite);
+    }
+  }
+
+  const reopened = await page.context().browser().newPage({viewport: page.viewportSize()});
+  try {
+    await reopened.goto(origin + '/src/live/clip.browser.html?lesson=' + source);
+    await reopened.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+    assert.deepEqual(await reopened.evaluate(() => window.clipFixture.api.getSceneElements()
+      .filter(element => element.type === 'freedraw').map(element => element.width)), storedWidths);
+  } finally {
+    await reopened.close();
+  }
+  console.log('Ink during lesson switch: held and released strokes survive the delayed archive acknowledgement, and Escape allows the switch.');
+}
+
+async function checkInkRecovery(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-ink-recovery');
+  await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  await page.getByRole('button', {name: 'Stift', exact: true}).click();
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+
+  for (const cancelled of [false, true]) {
+    await page.evaluate(() => {
+      window.finishDraft = undefined;
+      const add = IDBTransaction.prototype.addEventListener;
+      IDBTransaction.prototype.addEventListener = function (type, listener, options) {
+        if (type !== 'complete' || this.mode !== 'readwrite' || !this.objectStoreNames.contains('canvas-snapshots')) {
+          return add.call(this, type, listener, options);
+        }
+        IDBTransaction.prototype.addEventListener = add;
+        return add.call(this, type, event => {
+          window.finishDraft = () => listener(event);
+        }, options);
+      };
+      window.draftResult = window.clipFixture.port.cacheRecoveryDraft().then(() => null, error => error.message);
+    });
+    await page.waitForFunction(() => typeof window.finishDraft === 'function');
+    await page.mouse.move(650, 450);
+    await page.mouse.down();
+    await page.mouse.move(750, 450, {steps: 8});
+    await page.waitForFunction(() => window.clipFixture.api.getSceneElements()
+      .some(element => element.type === 'freedraw' && element.width >= 90));
+    if (cancelled) {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+    const result = await page.evaluate(() => {
+      window.finishDraft();
+      return window.draftResult;
+    });
+    assert.equal(result, cancelled ? null : 'Der Canvas wurde inzwischen verändert. Bitte erneut versuchen.');
+    if (!cancelled) {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+  }
+  console.log('Ink during recovery draft acknowledgement: held gesture blocks reload, cancelled gesture allows it.');
 }
 
 async function checkInkToolHistory(page) {
@@ -1144,6 +1284,8 @@ try {
   browser = await playwright[process.argv[2] ?? 'chromium'].launch();
   const inkPage = await browser.newPage({viewport:{width:1800, height:1000}});
   await checkInkPersistence(inkPage);
+  await checkInkLessonSwitch(inkPage);
+  await checkInkRecovery(inkPage);
   await checkInkToolHistory(inkPage);
   await inkPage.close();
   const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});

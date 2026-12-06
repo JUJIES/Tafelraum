@@ -1485,6 +1485,11 @@ export function App() {
   ) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
+    const blockForActiveInk = () => {
+      setMaterialImportError("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.");
+      return false;
+    };
+    if (canvasPort?.getInkInputState().active) return blockForActiveInk();
     if (!await liveCanvas.confirmSourceChange(lesson.title)) return false;
     const unsavedInteractiveHtmlCount = canvasPort?.getUnsavedInteractiveHtmlChangeCount() ?? 0;
     if (unsavedInteractiveHtmlCount > 0) {
@@ -1498,15 +1503,29 @@ export function App() {
     // A teacher switch is accepted after the presentation and HTML prompts, before saving.
     if (guard) guard();
     else teacherSwitchRevision.current += 1;
+    let savingInkRevision: number | undefined;
+    const flushBoard = async () => {
+      const ink = canvasPort?.getInkInputState();
+      if (ink?.active) return blockForActiveInk();
+      savingInkRevision = ink?.commitRevision;
+      await canvasPort?.flushPersistence();
+      return true;
+    };
     try {
       await flushNotes();
-      await canvasPort?.flushPersistence();
+      if (!await flushBoard()) return false;
       // The first snapshot can predate a file accepted while A was still on screen.
       if (filesDuringSwitch?.placement) {
         if (!await waitForFilePlacement(filesDuringSwitch.placement)) return false;
-        await canvasPort?.flushPersistence();
+        if (!await flushBoard()) return false;
       }
     } catch { setMaterialImportError("Die aktuelle Stunde konnte nicht gespeichert werden. Bitte erneut versuchen."); return false; }
+    const ink = canvasPort?.getInkInputState();
+    if (ink?.active) return blockForActiveInk();
+    if (ink?.commitRevision !== savingInkRevision) {
+      setMaterialImportError("Der Canvas wurde inzwischen verändert. Bitte erneut versuchen.");
+      return false;
+    }
     // The agent validates its fetched archive profile; teacher targets come from the current navigation.
     if (guard) guard();
     else if (!findVisibleLesson(lesson.id, currentClasses(pendingTrash))) return false;

@@ -505,6 +505,15 @@ einen Undo-Schritt. Escape verwirft die Vorschau. Der Formatierungs-Browsertest
 prüft für beide Werkzeuge Autosave und Flush am synthetischen Dateiarchiv,
 Abbruch, Loslassen, Undo/Redo und das Öffnen mit leerem Browsercache.
 
+Der Stundenwechsel prüft laufende Gesten vor dem Speichern und nach der
+Archivbestätigung. Ein nach dem Snapshot übernommener Strich hält die
+Quellstunde ebenfalls offen, bis der Wechsel erneut ausgelöst wird. Eine
+abgebrochene Geste lässt den Wechsel zu, sobald die Speicherbestätigung
+vorliegt. Beim Konflikt-Reload prüft der Canvas nach dem Schreiben des
+Recovery-Entwurfs noch einmal, ob eine Aktion läuft oder sich der Stand
+geändert hat. Die Browserregression verzögert dafür die Archivantwort
+und die IndexedDB-Bestätigung.
+
 ### Kamera der Lehrerfläche
 
 `canvas-camera-commands.ts` verbindet die Zoomtasten und „Inhalt finden“ über

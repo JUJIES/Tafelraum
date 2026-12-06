@@ -47,6 +47,7 @@ export function useInkInput(
 ) {
   const enabled = tool !== null;
   const gesture = useRef<InkGesture | null>(null);
+  const commitRevision = useRef(0);
   const animation = useRef<number | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -116,7 +117,10 @@ export function useInkInput(
       elements: api.getSceneElements().filter((element) => element.id !== current.element.id),
       captureUpdate: CaptureUpdateAction.EVENTUALLY,
     });
-    if (!cancel) api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    if (!cancel) {
+      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      commitRevision.current += 1;
+    }
     onLivePreviewChange?.(null);
   }, [api, clearTimers, interactiveHtmlScrollOffsets, onExternalCommit, onLivePreviewChange, previewId, onTransientElement, render]);
 
@@ -239,5 +243,10 @@ export function useInkInput(
     if (gesture.current && gesture.current.kind !== nextTool) finish();
   }, [finish]);
 
-  return { startInkStroke, finishInkBeforeToolChange };
+  const getInkInputState = useCallback(() => ({
+    active: gesture.current !== null,
+    commitRevision: commitRevision.current,
+  }), []);
+
+  return { startInkStroke, finishInkBeforeToolChange, getInkInputState };
 }
