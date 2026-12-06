@@ -365,3 +365,9 @@ of intentional trash changes, while legacy drafts keep full-list recovery.
 Within a running server, the last restored deletion timestamp per item guards
 against replay after a lost acknowledgement. An explicit board recovery preserves the preceding version even if its first
 write is identical. These changes keep archive schema 1 and require no migration.
+
+Conflict handling is scoped to the local server. It does not merge simultaneous
+title, metadata or order edits field by field. Older clients can still send
+complete trash lists. Restarting the server clears its deletion replay guard,
+and only the latest restored deletion per item is remembered. After a conflict
+or an uncertain save, check the confirmed archive before repeating the action.

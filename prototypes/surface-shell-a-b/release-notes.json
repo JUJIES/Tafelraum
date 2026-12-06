@@ -1,4 +1,9 @@
 {
+  "0.1.126": [
+    "Retrying an interrupted lesson creation repairs missing files before confirming the lesson.",
+    "Lesson copies include local materials and keep their own references when the original is removed.",
+    "Board recovery and trash changes are safer when saves overlap or another tab edits the archive."
+  ],
   "0.1.125": [
     "Room Canvas preserves rapid worksheet edits. Restoring a lesson respects the confirmed archive title.",
     "Export Word files to PDF before import. Existing Word-derived PDFs remain available. LibreOffice is no longer bundled.",
