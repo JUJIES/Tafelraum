@@ -260,9 +260,14 @@ try {
     const {mockIPC}=await import('/node_modules/@tauri-apps/api/mocks.js');
     window.isTauri=true;
     window.roomCommands=[];
-    mockIPC((command,args)=>{
+    mockIPC(async(command,args)=>{
       window.roomCommands.push(command);
       if(command==='open_room_canvas'){
+        if(window.delayRoomOpen){
+          window.delayRoomOpen=false;
+          await new Promise(resolve=>window.releaseRoomOpen=resolve);
+        }
+        if(document.querySelector('#windows-room'))return;
         const receiver=document.createElement('iframe');
         receiver.id='windows-room';
         receiver.src='/room.html?channel='+args.channel;
@@ -280,8 +285,36 @@ try {
   await windows.locator('#windows-room').waitFor({state:'detached'});
   assert.deepEqual(await windows.evaluate(()=>window.roomCommands.filter(command=>command.includes('room'))),
     ['open_room_canvas','close_room_canvas']);
+  for(const action of ['start','showWindow']){
+    if(action==='showWindow'){
+      await windows.evaluate(()=>window.clipFixture.room.start());
+      await windows.waitForFunction(()=>window.clipFixture.room.state.ready);
+    }
+    await windows.evaluate(action=>{
+      window.roomCommands=[];
+      window.releaseRoomOpen=null;
+      window.delayRoomOpen=true;
+      window.pendingRoomOpen=window.clipFixture.room[action]();
+    },action);
+    await windows.waitForFunction(()=>Boolean(window.releaseRoomOpen));
+    const stopped=await windows.evaluate(async action=>{
+      const room=window.clipFixture.room;
+      const stopping=room.stop();
+      const lateShow=action==='showWindow'?room.showWindow():undefined;
+      window.releaseRoomOpen();
+      await Promise.all([window.pendingRoomOpen,lateShow,stopping]);
+      return {
+        active:room.state.active,
+        windowOpen:Boolean(document.querySelector('#windows-room')),
+        commands:window.roomCommands.filter(command=>command.includes('_room_canvas')),
+      };
+    },action);
+    assert.deepEqual(stopped,{
+      active:false,windowOpen:false,commands:['open_room_canvas','close_room_canvas'],
+    },`Windows stop during delayed ${action}`);
+  }
   await windows.close();
-  console.log('Windows-IPC-Simulation: natives Raumfenster mit Wartebild geöffnet und über den bestehenden Pfad geschlossen.');
+  console.log('Windows-IPC-Simulation: Wartebild und Stopp bei verzögertem Start und erneutem Anzeigen geprüft.');
   console.log('Bestanden: Clip bei Auswahlabbruch und Wechsel, Spiegelsperre bei fehlgeschlagener Rücknahme, erneute Wahl, Stopp vor Workerstart, offenes Fenster nach Schließfehler, Retry und verspätete Bestätigung.');
 } finally {
   await browser?.close();

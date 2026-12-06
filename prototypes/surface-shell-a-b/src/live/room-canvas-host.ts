@@ -83,6 +83,7 @@ export class RoomCanvasHost {
   private htmlPlayback:RoomHtmlPlaybackHost|null=null;
   private stopping:Promise<void>|null=null;
   private starting:Promise<void>|null=null;
+  private openingNativeWindow:Promise<void>|null=null;
   private startupTimer:ReturnType<typeof setTimeout>|undefined;
   private channelId = '';
   private browserWindow:Window|null = null;
@@ -442,7 +443,10 @@ export class RoomCanvasHost {
           this.canMirror=paired;
           placed=true;
           if(pendingShown)channel.dispatchEvent(pendingShown);
-        }else await invoke('open_room_canvas',{channel:channelId});
+        }else{
+          await this.openNativeWindow();
+          if(this.stopping)return;
+        }
       } else {
         this.browserWindow=window.open(`/room.html?channel=${channelId}`,'tafelraum-room-canvas');
         if (!this.browserWindow) throw new Error('Das Raumfenster wurde blockiert.');
@@ -477,8 +481,14 @@ export class RoomCanvasHost {
   async showWindow() {
     if (!this.state.active) return;
     if (nativeMacRoom()) await displayTransition(this.channelId,'show');
-    else if (isTauri()) await invoke('open_room_canvas',{channel:this.channelId});
+    else if (isTauri()) await this.openNativeWindow();
     else this.browserWindow?.focus();
+  }
+
+  private openNativeWindow() {
+    if(this.stopping)return;
+    return this.openingNativeWindow??=invoke<void>('open_room_canvas',{channel:this.channelId})
+      .finally(()=>{this.openingNativeWindow=null;});
   }
 
   stopDisconnected(channel:string){
@@ -511,6 +521,7 @@ export class RoomCanvasHost {
   }
   private async finishStop(closeWindow:boolean,action:CloseAction){
     if (!this.state.active && !this.channel) {this.epoch++;this.starting=null;return;}
+    const opening=this.openingNativeWindow;
     if(this.htmlPlayback?.hasOutputs)await this.htmlPlayback.pauseAndFlush();
     let closeError:string|null=null;
     this.failedClose=null;
@@ -531,9 +542,12 @@ export class RoomCanvasHost {
         }
         if(action==='closeAndMirror')this.mirrorRetryChannel=this.channelId;
       }
+    }else if(isTauri() && (closeWindow || opening)){
+      // The pending IPC can still create the native window after a close.
+      if(opening)await opening.catch(()=>undefined);
+      await invoke('close_room_canvas').catch(()=>undefined);
     }else if(closeWindow){
-      if(isTauri())await invoke('close_room_canvas').catch(()=>undefined);
-      else this.browserWindow?.close();
+      this.browserWindow?.close();
     }
     if(closeWindow)this.starting=null;
     this.reservation=null;
