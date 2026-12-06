@@ -1,5 +1,5 @@
 import { t, useUiLocale } from "./i18n";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Check, CirclePlay, FileAudio, FileVideo2, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
 import {
   lessonMaterialDisplayName,
@@ -16,6 +16,7 @@ import {
   type LessonMaterialUsage,
 } from "./lesson-materials";
 
+import { wordDocumentImportHint } from "../material-upload.mjs";
 import { LessonMaterialPreview, LessonMaterialThumbnail } from "./LessonMaterialPreview";
 
 type LessonMaterialPanelProps = {
@@ -43,6 +44,7 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
 
 function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
   useUiLocale();
+  const deviceImportHintId = useId();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -515,7 +517,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
           </form>
         )}
         <div className="lesson-material-source-actions">
-          <button className="lesson-material-device" type="button" onClick={onPickDevice}>
+          <button className="lesson-material-device" type="button" aria-describedby={deviceImportHintId} onClick={onPickDevice}>
             <Upload aria-hidden="true" strokeWidth={1.8}/>
             <span>{t("Vom Gerät")}</span>
           </button>
@@ -532,6 +534,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
             <span>{t("Link hinzufügen")}</span>
           </button>
         </div>
+        <p id={deviceImportHintId} className="lesson-material-device-hint">{t(wordDocumentImportHint)}</p>
         {onConnectPhone && <button className="lesson-material-device lesson-material-phone" type="button" onClick={onConnectPhone}>
           <ImageUp aria-hidden="true" strokeWidth={1.8}/><span>{t("Bild übertragen")}</span>
         </button>}

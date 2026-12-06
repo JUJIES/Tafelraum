@@ -13,7 +13,7 @@ Keine neue Bedienfläche, Änderung von Materialpfaden oder Canvas-Provenienz.
 
 Für eine über `Vom Gerät` oder per Datei-Drop angenommene Datei bleibt die geöffnete Stunde das Platzierungsziel. Der erste angeforderte Stundenwechsel wartet auf die Platzierung und das Speichern dieser Fläche. Das gilt auch, wenn die Datei angenommen wird, während die bisherige Stunde bereits gespeichert wird. Scheitert der Import, bleibt die bisherige Stunde mit der Fehlermeldung offen. Ein erneuter Klick kann den Wechsel ausführen.
 
-Word-Dokumente vor dem Geräte- oder Dropimport als PDF speichern. Enthält eine Auswahl DOCX, erscheint der PDF-Hinweis vor dem ersten Upload. Ältere Word-Importe bleiben über ihr archiviertes PDF im Materialbestand verfügbar.
+Die Fußzone unter `Vom Gerät` zeigt den Hinweis `Word-Dateien bitte als PDF speichern und importieren.` vor der Dateiauswahl. Enthält ein Drop DOCX, erscheint derselbe Hinweis vor dem ersten Upload. Ältere Word-Importe bleiben über ihr archiviertes PDF im Materialbestand verfügbar.
 
 ## Kontext
 

@@ -7,9 +7,10 @@ The public repository starts with an independently reviewed source snapshot. The
 The shared desktop staging script supplies the web app, local archive server and
 Agent Kit. The macOS adapter adds pinned Node and its licence. The Office converter
 and its build dependency have been removed. The teacher client checks the whole
-file selection before uploading. A mixed PDF/DOCX drop shows PDF export guidance
-without writing any files. The archive server shares that rule and returns HTTP
-415 for direct DOCX uploads from clients, agents and the phone receiver. Earlier
+file selection before uploading. The material drawer shows PDF export guidance
+beside device selection. A mixed PDF/DOCX drop shows the same guidance without
+writing any files. For an existing lesson, the archive server gives direct DOCX
+uploads HTTP 415, including lessons with legacy series-level storage. Earlier
 Word PDFs keep their paths and saved canvas references. Their archived DOCX
 companions require no migration. New mobile receivers offer photos and PDFs. The
 encrypted capability and envelope still support older Mac receivers that

@@ -742,15 +742,21 @@ test("Word upload is rejected and existing Word renditions remain PDF material",
   const catalog = emptyCatalog();
   catalog.subjects = [{id: "subject", classId: "class", label: "Test"}];
   catalog.series = [{id: "series", classId: "class", subjectId: "subject", label: "Test"}];
-  catalog.lessons = [{id: "lesson", classId: "class", subjectId: "subject", seriesId: "series", title: "Test",
-    metadata: {scheduledFor: null}, seed: {}}];
+  const lesson = {id: "lesson", classId: "class", subjectId: "subject", seriesId: "series", title: "Test",
+    metadata: {scheduledFor: null}, seed: {}};
+  catalog.lessons = [lesson, {...lesson, id: "shared", materialBasis: {
+    archiveSeriesId: "series", archivePath: "shared-material", scope: "series",
+  }}];
   await writeFile(path.join(root, "archive.json"), JSON.stringify({format: "tafelraum-unterrichtsarchiv",
     schemaVersion: 1, classes: [{id: "class", label: "Test"}], catalog}));
   const middleware = createArchiveMiddleware(root);
   const server = http.createServer((request, response) => void middleware(request, response, () => response.writeHead(404).end()));
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const materials = `http://127.0.0.1:${server.address().port}/api/archive/lessons/lesson/materials`;
-  const upload = (name, body) => fetch(materials + "/file?" + new URLSearchParams({name}), {method: "PUT", body});
+  const lessons = `http://127.0.0.1:${server.address().port}/api/archive/lessons`;
+  const materials = lessons + "/lesson/materials";
+  const upload = (name, body, lessonId = "lesson") => fetch(
+    `${lessons}/${lessonId}/materials/file?` + new URLSearchParams({name}), {method: "PUT", body},
+  );
   try {
     const {basis} = await (await fetch(materials)).json();
     const materialRoot = path.join(root, basis.archivePath);
@@ -761,9 +767,16 @@ test("Word upload is rejected and existing Word renditions remain PDF material",
     await writeFile(path.join(legacy, "Alt.pdf"), pdf);
     await writeFile(path.join(legacy, "Alt.docx"), source);
 
-    const rejected = await upload("Neu.DOCX", source);
-    assert.equal(rejected.status, 415);
-    assert.equal((await rejected.json()).code, "unsupported_material_format");
+    for (const lessonId of ["lesson", "shared"]) {
+      const rejected = await upload("Neu.DOCX", source, lessonId);
+      assert.equal(rejected.status, 415);
+      const {code, error} = await rejected.json();
+      assert.equal(code, "unsupported_material_format");
+      assert.equal(error, "Word-Dateien bitte als PDF speichern und importieren.");
+    }
+    assert.equal((await upload("Neu.DOCX", source, "missing")).status, 404);
+    assert.equal((await upload("Neu.pdf", pdf, "shared")).status, 409);
+    await assert.rejects(readdir(path.join(root, "shared-material")), {code: "ENOENT"});
     assert.deepEqual(await readdir(materialRoot), ["Alt – Word"]);
     const list = (await (await fetch(materials)).json()).materials;
     assert.deepEqual(list.map(({kind, path}) => [kind, path]), [["pdf", "Alt – Word/Alt.pdf"]]);

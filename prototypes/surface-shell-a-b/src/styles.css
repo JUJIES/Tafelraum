@@ -800,6 +800,14 @@ button {
   background: color-mix(in srgb, var(--surface) 97%, transparent);
 }
 
+.lesson-material-device-hint {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+}
+
 .lesson-material-device {
   display: flex;
   min-height: 44px;

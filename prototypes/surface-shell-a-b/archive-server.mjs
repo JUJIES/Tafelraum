@@ -959,9 +959,6 @@ function safeMaterialFileName(value) {
   if (fileName !== path.basename(fileName) || fileName.startsWith(".") || fileName.includes("\0")) {
     throw new Error("Ungültiger Materialname.");
   }
-  if (isDocxFileName(fileName)) {
-    throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
-  }
   if (!materialMimeType(fileName)) throw new Error("Materialformat wird nicht unterstützt.");
   return fileName;
 }
@@ -1784,11 +1781,15 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
           return;
         }
+        const name = requestUrl.searchParams.get("name");
+        if (name !== null && isDocxFileName(name)) {
+          throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
+        }
         if (basis.scope !== "lesson") {
           jsonResponse(response, 409, { error: "Neue Dateien benötigen eine stundenbezogene Materialbasis." });
           return;
         }
-        const requestedName = safeMaterialFileName(requestUrl.searchParams.get("name"));
+        const requestedName = safeMaterialFileName(name);
         const saved = await queueMaterialWrite(async () => {
           const result = await saveLessonMaterialStream(basis.root, requestedName, request);
           await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.fileName));

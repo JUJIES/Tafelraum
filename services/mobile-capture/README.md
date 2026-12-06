@@ -70,7 +70,9 @@ remain placeholders; no third-party viewer is loaded.
 Current receivers offer images and PDFs. Older receivers that still advertise
 `target.acceptsDocx: true` can offer DOCX through the same encrypted relay
 protocol. The relay treats file and receipt content as opaque ciphertext.
-The current receiver rejects a DOCX transfer with the archive's PDF guidance.
+The current receiver shows the archive's PDF guidance on the Mac when it rejects
+a DOCX transfer. The legacy sender receives the generic rejection and directs the
+user to the Mac. The existing protocol has no rejection detail for the sender.
 
 ## Integrated camera (D-273)
 

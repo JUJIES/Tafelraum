@@ -57,8 +57,12 @@ test('mobile capture reaches the canonical lesson import, survives reload and de
     const legacy = await encryptCapture(secret, `file:${sessionId}:${legacyId}`, packCapture({
       mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', name: 'Old.docx',
     }, Uint8Array.of(0x50, 0x4b, 0x03, 0x04)));
-    assert.equal((await fetch(`${remote}/transfers/${legacyId}`, {method: 'PUT', headers, body: legacy})).status, 422);
-    assert.equal((await (await fetch(`${base}/api/mobile-capture/status`)).json()).session.savedCount, 1);
+    const legacyResult = await fetch(`${remote}/transfers/${legacyId}`, {method: 'PUT', headers, body: legacy});
+    assert.equal(legacyResult.status, 422);
+    assert.deepEqual(await legacyResult.json(), {error: 'rejected'});
+    const {session: rejectedSession} = await (await fetch(`${base}/api/mobile-capture/status`)).json();
+    assert.equal(rejectedSession.savedCount, 1);
+    assert.equal(rejectedSession.error, 'Word-Dateien bitte als PDF speichern und importieren.');
 
     const pdf = await readFile(new URL('../../scripts/fixtures/agent-media/two-pages.pdf', import.meta.url));
     const pdfId = newSecret();

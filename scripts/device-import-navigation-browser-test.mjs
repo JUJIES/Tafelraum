@@ -81,6 +81,12 @@ try {
   await current("Import A").waitFor();
   await button("Material hinzufügen").click();
   await page.getByText("Noch kein Material", {exact: true}).waitFor();
+  const deviceHint = page.locator(".lesson-material-footer").getByText("Word-Dateien bitte als PDF speichern und importieren.", {exact: true});
+  await deviceHint.waitFor();
+  assert.equal(await button("Vom Gerät").getAttribute("aria-describedby"), await deviceHint.getAttribute("id"));
+  const fileTypes = await page.locator('input[aria-label="Material auswählen"]').getAttribute("accept");
+  assert.match(fileTypes, /application\/pdf/);
+  assert.doesNotMatch(fileTypes, /docx|wordprocessing/i);
   async function pictureBytes(color, width, height) {
     return Buffer.from(await page.evaluate(({color, width, height}) => {
       const canvas = document.createElement("canvas");
