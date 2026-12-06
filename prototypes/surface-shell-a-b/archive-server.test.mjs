@@ -1226,3 +1226,62 @@ test("interactive routes and listing reject linked packages and ancestors below 
   assert.equal(calls, 1);
   await check(true);
 });
+
+const createInput = { classSelector: "class-start", subjectSelector: "subject-start", seriesSelector: "series-start", title: "Retry" };
+
+test("lesson creation retries repair a partial projection before confirming the same ID", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/new");
+  await mkdir(folder, { recursive: true });
+  const blocked = path.join(folder, "material");
+  await writeFile(blocked, "keep");
+  const create = input => api("/lessons", "POST", input);
+  assert.equal((await create({ ...createInput, lessonId: "new" })).status, 500);
+  const canonical = await readFile(path.join(root, "archive.json"), "utf8");
+  assert.equal(JSON.parse(canonical).catalog.lessons.filter(l => l.id === "new").length, 1);
+  assert.equal((await create(createInput)).status, 500);
+  assert.equal(await readFile(blocked, "utf8"), "keep");
+  await unlink(blocked);
+  const answers = await Promise.all([create(createInput), create({ ...createInput, lessonId: "new" })]);
+  for (const response of answers) {
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.created, false);
+    assert.equal(result.lesson.id, "new");
+  }
+  assert.deepEqual(await readdir(blocked), []);
+  assert.equal(JSON.parse(await readFile(path.join(folder, "lesson.json"), "utf8")).id, "new");
+  assert.equal(await readFile(path.join(root, "archive.json"), "utf8"), canonical);
+  assert.deepEqual(await directoryEntries(path.join(folder, ".history")), []);
+});
+
+test("lesson creation cannot extend a broken hierarchy or acknowledge hidden lessons", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const doc = JSON.parse(await readFile(file, "utf8"));
+  const create = input => api("/lessons", "POST", input);
+  doc.catalog.series[0].classId = "other";
+  await writeFile(file, JSON.stringify(doc));
+  assert.equal((await create(createInput)).status, 409);
+  assert.equal(await readFile(file, "utf8"), JSON.stringify(doc));
+  doc.catalog.series[0].classId = "class-start";
+  doc.catalog.hiddenLessonIds = ["lesson-start"];
+  doc.catalog.lessons[0].title = createInput.title;
+  await writeFile(file, JSON.stringify(doc));
+  assert.equal((await create({ ...createInput, lessonId: "lesson-start" })).status, 409);
+  const created = await create(createInput);
+  assert.equal(created.status, 201);
+  assert.notEqual((await created.json()).lesson.id, "lesson-start");
+});
+
+test("competing first board saves report a revision conflict, not missing preconditions", async t => {
+  const { api } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const save = value => api(url, "PUT", { elements: [], value }, { "If-None-Match": "*" });
+  assert.equal((await save(1)).status, 200);
+  const stale = await save(2);
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "board_revision_conflict");
+  assert.equal((await (await api(url)).json()).value, 1);
+  assert.equal((await api(url, "PUT", {})).status, 428);
+});

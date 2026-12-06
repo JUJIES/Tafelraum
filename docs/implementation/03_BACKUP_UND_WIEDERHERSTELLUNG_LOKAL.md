@@ -8,6 +8,8 @@ Der Archivserver schützt normale App-Speicherungen zusätzlich mit einer Dateir
 
 Katalogspeicherungen sind semantisch no-op-sicher: Ein unveränderter Katalog erhält keinen neuen Zeitstempel und erzeugt keine Archivhistorie. Ändert sich nur eine Stunde, bleiben die materialisierten Dokumente unberührter Fächer, Reihen und Stunden einschließlich ihres jeweiligen `updatedAt` bytegleich. Historien bleiben damit Wiederherstellungsstände echter Änderungen und kein Protokoll bloßen Öffnens oder Abgleichens.
 
+Bei der Stundenanlage ist `archive.json` maßgeblich. Wenn danach die Verzeichnisse oder abgeleiteten JSON-Dateien nicht geschrieben werden konnten, denselben Auftrag mit derselben ID oder ohne Duplikatfreigabe wiederholen. Der Server prüft und repariert den betroffenen Zweig vor der Bestätigung. Ein vollständiger Katalogabgleich prüft weiterhin alle Zweige.
+
 ## Bestätigte Canvas-Bildspeicherung (D-303)
 
 Canvasbilder werden weiterhin zuerst im bestehenden IndexedDB-Cache und dann

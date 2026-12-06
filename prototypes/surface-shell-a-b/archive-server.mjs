@@ -35,6 +35,7 @@ import {
   resolveInteractiveMaterialFile,
 } from "./interactive-material.mjs";
 
+import { teachingCatalog } from "./teaching-agent-protocol.mjs";
 import { catalogHierarchyIssues, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
@@ -153,7 +154,7 @@ async function readBoard(filePath) {
 
 function requireCurrentBoardRevision(request, currentRevision) {
   const ifMatch = request.headers["if-match"];
-  if (typeof ifMatch !== "string") {
+  if (typeof ifMatch !== "string" && request.headers["if-none-match"] !== "*") {
     throw new ArchiveHttpError(
       428,
       "board_revision_required",
@@ -1067,8 +1068,7 @@ async function writeMaterializedEntity(filePath, nextDocument, changedAt, histor
   );
 }
 
-async function materializeCatalog(archiveRoot, archiveDocument) {
-  const catalog = archiveDocument.catalog;
+async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiveDocument.catalog) {
   for (const subject of catalog.subjects) {
     const subjectPath = path.join(archiveRoot, "faecher", safeSegment(subject.id), "subject.json");
     await writeMaterializedEntity(subjectPath, {
@@ -1119,6 +1119,15 @@ async function readArchive(archiveRoot) {
   return document;
 }
 
+function checkCatalogHierarchy(current, catalog) {
+  const issues = catalogHierarchyIssues(current.classes ?? [], catalog);
+  if (issues.length) {
+    const previous = new Set(catalogHierarchyIssues(current.classes ?? [], current.catalog).map(issue => issue.key));
+    const introduced = issues.find(issue => !previous.has(issue.key));
+    if (introduced) throw new ArchiveHttpError(409, "catalog_hierarchy_conflict", introduced.message);
+  }
+}
+
 async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
@@ -1141,12 +1150,7 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases) {
     }
   }
   const catalog = ensureLessonMaterialBases(mergeCatalog(current.catalog, incomingCatalog), current.catalog);
-  const issues = catalogHierarchyIssues(current.classes ?? [], catalog);
-  if (issues.length) {
-    const previous = new Set(catalogHierarchyIssues(current.classes ?? [], current.catalog).map(issue => issue.key));
-    const introduced = issues.find(issue => !previous.has(issue.key));
-    if (introduced) throw new ArchiveHttpError(409, "catalog_hierarchy_conflict", introduced.message);
-  }
+  checkCatalogHierarchy(current, catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
   await adoptCatalogCanvases(catalog);
   if (isDeepStrictEqual(current.catalog, catalog)) {
@@ -1238,46 +1242,46 @@ function normalizeSourceReferences(value) {
 export async function createArchiveLesson(archiveRoot, input) {
   const archiveDocument = await readArchive(archiveRoot);
   const catalog = archiveDocument.catalog;
-  const lessonClass = resolveUniqueArchiveItem(archiveDocument.classes, input.classSelector, "Klasse");
+  const visible = teachingCatalog(archiveDocument);
+  const lessonClass = resolveUniqueArchiveItem(visible.classes, input.classSelector, "Klasse");
   const subject = resolveUniqueArchiveItem(
-    catalog.subjects.filter((candidate) => candidate.classId === lessonClass.id),
-    input.subjectSelector,
-    "Fach",
+    visible.subjects.filter(candidate => candidate.classId === lessonClass.id), input.subjectSelector, "Fach",
   );
   const series = resolveUniqueArchiveItem(
-    catalog.series.filter((candidate) => candidate.subjectId === subject.id && candidate.archiveRole !== "material-basis"),
-    input.seriesSelector,
-    "Reihe",
+    visible.series.filter(candidate => candidate.subjectId === subject.id), input.seriesSelector, "Reihe",
   );
+  // POST owns just this branch. Use full records, never the agent's reduced view.
+  const materialize = (document, lesson) => materializeCatalog(archiveRoot, document, {
+    subjects: catalog.subjects.filter(item => item.id === subject.id),
+    series: catalog.series.filter(item => item.id === series.id),
+    lessons: [lesson],
+  });
   const title = typeof input.title === "string" ? input.title.trim() : "";
   if (!title) throw new Error("Unterrichtstitel fehlt.");
   if (title.length > 80) throw new Error("Unterrichtstitel darf höchstens 80 Zeichen lang sein.");
   const scheduledFor = normalizeScheduledFor(input.scheduledFor);
   const sourceReferences = normalizeSourceReferences(input.sourceReferences);
   const requestedLessonId = input.lessonId === undefined ? null : safeSegment(input.lessonId);
-  const trashedLessonIds = new Set(catalog.trash
-    .filter((item) => item.kind === "lesson")
-    .map((item) => item.id));
-
-  const existingLesson = requestedLessonId
-    ? catalog.lessons.find((lesson) => lesson.id === requestedLessonId)
-    : input.allowDuplicate
-      ? undefined
-      : catalog.lessons.find((lesson) => !trashedLessonIds.has(lesson.id)
-        && lesson.classId === lessonClass.id
-        && lesson.subjectId === subject.id
-        && lesson.seriesId === series.id
-        && lesson.title.trim().toLocaleLowerCase("de-DE") === title.toLocaleLowerCase("de-DE")
-        && lesson.metadata?.scheduledFor === scheduledFor);
+  const match = requestedLessonId
+    ? visible.lessons.find(lesson => lesson.id === requestedLessonId)
+    : !input.allowDuplicate && visible.lessons.find(lesson => lesson.seriesId === series.id
+      && lesson.title.trim().toLocaleLowerCase("de-DE") === title.toLocaleLowerCase("de-DE")
+      && lesson.scheduledFor === scheduledFor);
+  const existingLesson = match && catalog.lessons.find(lesson => lesson.id === match.id);
+  if (requestedLessonId && !existingLesson && catalog.lessons.some(lesson => lesson.id === requestedLessonId)) {
+    throw new ArchiveHttpError(409, "lesson_not_visible", "Die angegebene Stunde ist nicht sichtbar.");
+  }
   if (existingLesson) {
     const isSameLesson = existingLesson.classId === lessonClass.id
       && existingLesson.subjectId === subject.id
       && existingLesson.seriesId === series.id
       && existingLesson.title === title
-      && existingLesson.metadata?.scheduledFor === scheduledFor;
+      && (existingLesson.metadata?.scheduledFor ?? null) === scheduledFor;
     if (!isSameLesson && requestedLessonId) {
       throw new Error(`Lesson-ID ${requestedLessonId} gehört bereits zu einem anderen Unterricht.`);
     }
+    // A previous request may have committed archive.json before a projection failed.
+    await materialize(archiveDocument, existingLesson);
     return { created: false, lesson: existingLesson, archive: archiveDocument };
   }
 
@@ -1297,6 +1301,7 @@ export async function createArchiveLesson(archiveRoot, input) {
     }),
     ...(sourceReferences.length ? { sourceReferences } : {}),
   };
+  checkCatalogHierarchy(archiveDocument, { ...catalog, lessons: [...catalog.lessons, lesson] });
   catalog.lessons.push(lesson);
   const existingOrder = catalog.lessonOrderBySeriesId[series.id] ?? [];
   const siblingIds = catalog.lessons
@@ -1312,7 +1317,7 @@ export async function createArchiveLesson(archiveRoot, input) {
     historyRoot: path.join(archiveRoot, "_history", "archive"),
     historyPrefix: "archive",
   });
-  await materializeCatalog(archiveRoot, updatedArchive);
+  await materialize(updatedArchive, lesson);
   return { created: true, lesson, archive: updatedArchive };
 }
 
