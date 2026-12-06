@@ -253,6 +253,32 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.displayTest.mirrorSelection),['3','2']);
   console.log('Drei Anzeigen: beschriftete Spiegelrichtung und IPC-Ziel geprüft.');
 
+  // Compare stop requests with a macOS window open and its first frame still pending.
+  await page.evaluate(()=>window.displayTest.noContent=true);
+  for(const stop of ['button','beforeunload','destroyed']){
+    const before=await page.evaluate(()=>window.displayTest.actions.length);
+    await page.evaluate(()=>window.clipFixture.room.start());
+    await page.locator('#display-test-room').waitFor();
+    assert.equal(await page.evaluate(()=>window.clipFixture.room.state.startup),'waiting');
+    if(stop==='button'){
+      const panelToggle=page.getByRole('button',{name:/^Room Canvas,/});
+      if(await panelToggle.getAttribute('aria-expanded')==='false')await panelToggle.click();
+      await page.getByRole('button',{name:'Beenden',exact:true}).click();
+    }else if(stop==='beforeunload'){
+      await page.evaluate(()=>window.dispatchEvent(new Event('beforeunload')));
+    }else{
+      await page.evaluate(async()=>{
+        const {emit}=await import('/node_modules/@tauri-apps/api/event.js');
+        document.querySelector('#display-test-room').remove();
+        await emit('room-display-closed',window.displayTest.channel);
+      });
+    }
+    await page.waitForFunction(()=>!window.clipFixture.room.state.active);
+    const expected=stop==='button'?['abort']:stop==='beforeunload'?['close']:[];
+    assert.deepEqual(await page.evaluate(from=>window.displayTest.actions.slice(from),before),
+      ['reserve','start',...expected],stop);
+  }
+
   const windows=await browser.newPage({userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'});
   await windows.goto(page.url());
   await windows.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);

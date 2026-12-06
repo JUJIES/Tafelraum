@@ -534,6 +534,11 @@ export class RoomCanvasHost {
     }catch(error){if(this.mirrorRetryChannel===id)this.update({error:String(error)});}
   }
 
+  end(){
+    if(nativeMacRoom() && this.state.startup!==null)return this.stopWithAction(true,'abort');
+    return this.stop();
+  }
+
   stop(closeWindow=true){ return this.stopWithAction(closeWindow,'close'); }
 
   private stopWithAction(closeWindow:boolean,action:CloseAction) {

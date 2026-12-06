@@ -155,7 +155,7 @@ D-233 ist im signierten und veröffentlichten App-Paket 0.1.36 enthalten. Releas
 
 Entwicklungsstand für beide Mac-Fassungen, 02.12.2026. Die Host-Sitzung bindet Start, ersten Inhaltsnachweis und Fensterende an denselben Kanal. Im nativen Mac-Adapter laufen Displaywechsel nacheinander. Quartz stellt die Displays für die Anmeldesitzung um. AppKit prüft das tatsächliche Lehrerfenster, Raumfenster und Vollbild. Eine bekannte Zuordnung liegt gerätelokal in den App-Voreinstellungen. Stundenarchiv und Projektion enthalten keine Displaykennung. Ein fehlgeschlagener Start nimmt seine eigene Änderung bei geeignetem, identischem Gerätepaar zurück. Gewöhnlicher Fensterschluss, Reload und App-Ende geben keinen Spiegelauftrag.
 
-Beim Abbruch nach dem Lösen der Spiegelung versucht der native Startworker die Rücknahme auch dann, wenn noch kein Raumfenster gebaut wurde. Bei vorhandenem Raumfenster wartet die Rücknahme auf dessen bestätigte Zerstörung. Die native Prüfung der Geräteidentität gilt weiterhin.
+Beim Abbruch nach dem Lösen der Spiegelung versucht der native Startworker die Rücknahme auch dann, wenn noch kein Raumfenster gebaut wurde. Bei vorhandenem Raumfenster wartet die Rücknahme auf dessen bestätigte Zerstörung. Die native Prüfung der Geräteidentität gilt weiterhin. Auf dem Mac bricht ein Klick auf `Beenden` während der Startphase den noch unbestätigten Start ab und nutzt dieselbe Rücknahme.
 
 ### Isolierte Prüfung
 
