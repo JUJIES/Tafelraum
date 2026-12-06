@@ -63,6 +63,9 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal(state.objects.length, 2);
   await edit({type: 'clip', number: 1, elementId: saved.created.card[0], expectedRevision: state.revision});
   const board = await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json();
+  assert.deepEqual(adapter.references.find(reference => reference.kind === 'clip'),
+    {kind: 'clip', lessonId: lesson, clipId: board.clips[0].id, title: 'Clip 1'});
+  assert.equal((await call('reference_lesson_object', {kind: 'lesson', lesson, locator: ''})).lessonId, lesson);
   assert.equal(board.clips.length, 1);
   assert.equal(board.elements.filter(item => !item.isDeleted).length, 2);
 
@@ -119,7 +122,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
 
 test('lesson chat lookup scopes exchanges to visible lessons in the same series or subject', async () => {
   const {createLessonChats} = await import('./lesson-chats.mjs');
-  const chats = createLessonChats();
+  const chats = await createLessonChats({histories: async () => [], saveHistory: async () => {}});
   const lessons = {
     async archiveCommand(action, options) {
       if (action === 'resolve') return {lesson: {classId: 'class', subjectId: 'subject', seriesId: 'series'}};
@@ -129,16 +132,14 @@ test('lesson chat lookup scopes exchanges to visible lessons in the same series 
       return {lessons: ids.map(id => ({id, title: id, seriesName: 'Reihe'}))};
     },
   };
-  for (const id of ['prior', 'other', 'hidden']) chats.append(id, 'Beobachtung', 'Messwert', []);
+  for (const id of ['prior', 'other', 'hidden']) await chats.append(id, {question: 'Beobachtung', answer: 'Messwert', sources: []});
   assert.deepEqual(chats.messages('current'), []);
   assert.deepEqual((await chats.search(lessons, 'current', 'series', 'messwert')).map(hit => hit.id), ['prior']);
   assert.deepEqual((await chats.search(lessons, 'current', 'subject', '')).map(hit => hit.id), ['other', 'prior']);
-  chats.append('prior', 'Noch eine Frage', 'a'.repeat(1200) + ' Blauer Kompass', []);
+  await chats.append('prior', {question: 'Noch eine Frage', answer: 'a'.repeat(1200) + ' Blauer Kompass', sources: []});
   const hits = await chats.search(lessons, 'current', 'subject', 'Kompass');
   assert.match(hits[0].excerpts[0].answer, /Blauer Kompass/);
   assert.equal((await chats.search(lessons, 'current', 'subject', ''))[0].id, 'prior');
-  chats.clear();
-  assert.deepEqual(await chats.search(lessons, 'current', 'subject', ''), []);
 });
 
 test('archive mutations require the bound lesson and cannot be redirected by title', async () => {

@@ -1,5 +1,7 @@
 # Tafelraum mit eingebetteter Agentenlaufzeit
 
+Die Oberfläche des weiterentwickelten Versuchs steht im [Stundenchat-Entwurf](LESSON_CHAT.md).
+
 Stand 6. Dezember 2026. Untersucht wurde die gemeinsame Produktquelle
 `0.1.126` am Commit `050ed6368778929c49ae056ab2762501f5116ae2`. Der
 Versuch verwendet den Branch `codex/agent-integration-experiment`, ein

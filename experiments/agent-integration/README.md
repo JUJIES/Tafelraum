@@ -1,19 +1,9 @@
 # Tafelraum agent integration experiment
 
-Local source preview based on 0.1.126. Use a disposable synthetic archive. The
-teacher view and archive server are the ordinary Tafelraum build. The experiment
-adds a browser shell beside that view under a separate loopback origin. Build
-and serve from this experimental checkout only.
-
-## Interface brief
-
-A teacher can see which lesson the assistant will use, submit a preparation
-request and verify the saved result in the ordinary teacher view. Test whether
-the lesson title and concise progress messages establish which lesson changed.
-The teacher view stays dominant. The panel contains the conversation, prompt
-and send control. The experiment label identifies the synthetic archive and
-the scripted test model. The panel is absent from Room. Keyboard operation,
-status feedback and 48 px controls are required. No smartboard test is claimed.
+Local source preview based on 0.1.126. Use a disposable synthetic archive.
+The ordinary teacher view enables the lesson chat when the experimental
+loopback host marks its page. The Room entry point and standard launchers
+use their usual surfaces. [Interface brief and decisions](LESSON_CHAT.md)
 
 ## Run the preview
 
@@ -27,8 +17,9 @@ npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/co
 node experiments/agent-integration/start.mjs
 ```
 
-Open [the experiment](http://127.0.0.1:18746/_agent-experiment/). Send the
-example worksheet request, then ask for a sentence starter in task 2. The
+Open [the teacher preview](http://127.0.0.1:18746/), then use the chat
+button in the top bar. Send **Erstelle ein Arbeitsblatt und platziere es auf
+dem Canvas.** Then ask for a sentence starter in task 2. The
 first version and its saved input stay on the canvas. The new version has
 its own material ID. Both solutions are in the lesson's material archive.
 Other prompts get a short explanation of the available demonstration.
@@ -36,9 +27,11 @@ The test endpoint runs in-process, and the standalone Codex App Server runs
 as a child process with a fresh home and private stdin/stdout.
 
 Stop with Ctrl+C in the terminal that launched it. The startup line gives the
-preview address, process ID and report directory. Each launch creates its own
-archive, workspace and Codex profile under `local-data/agent-experiment/`.
-Use `TAFELRAUM_EXPERIMENT_PORT` to run a fresh preview on another loopback port.
+teacher address, profile name, process ID and report directory. The same port
+and mode reopen the last synthetic profile under `local-data/agent-experiment/`.
+Use `--fresh` for a new profile, `--resume profile-XXXXXX` for a particular
+profile created with this launcher, and `TAFELRAUM_EXPERIMENT_PORT` for a
+separate port.
 The built app uses the normal archive server. Its interactive frame policy
 also applies in the experimental preview. The room surface has no assistant
 panel. Source fixtures are synthetic and the external packages are snapshotted
@@ -50,17 +43,23 @@ With a fresh preview running, use:
 
 ```sh
 node experiments/agent-integration/check.mjs chromium --external
+node experiments/agent-integration/check-chat-lifecycle.mjs chromium
+node experiments/agent-integration/check-chat-lifecycle.mjs chromium --approval
 ```
 
-Repeat with `webkit` and a fresh preview. The browser check tests the tool
-handoff, reload, revision, archive paths and repeat placement. The existing
+The first command uses the running preview. Repeat it with `webkit` and a
+fresh preview to check worksheet placement and revision, material references,
+reload and Room isolation. The lifecycle command starts its own fixture, checks
+native streamed Markdown, switches lessons with an open turn, interrupts a
+second turn, restarts the server and checks the restored context. The approval
+variant uses the studio fixture and checks a real local App Server tool call. The existing
 `test:agent-onboarding` and `test:agent-switch-browser` app checks remain the
 baseline for the canonical product workflow. [Audit and limits (German)](AUDIT.de.md)
 
 ## Personal ChatGPT plan preview
 
 Use this on a personal, unmanaged Mac with a synthetic archive. The
-experimental launcher uses the separate loopback port 18764 and a fresh
+experimental launcher uses the separate loopback port 18764 and a synthetic
 profile. The usual launcher still starts the offline fixture.
 
 ```sh
@@ -68,8 +67,9 @@ npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/co
 node experiments/agent-integration/start.mjs --chatgpt
 ```
 
-Open [the live preview](http://127.0.0.1:18764/_agent-experiment/), choose
-**Continue with ChatGPT**, and grant plan usage in the system browser. The
+Open [the live teacher preview](http://127.0.0.1:18764/). Under **Einstellungen →
+Verbindungen → Mit KI verbinden**, use **Mit ChatGPT anmelden** and grant plan
+usage in the system browser. The
 local host checks the signed identity and the plan scope, requires the listed model `gpt-6.2-sol`,
 and runs a short streamed check before enabling the composer. It keeps both
 OAuth tokens in process memory and passes the access token to the standalone
@@ -110,37 +110,35 @@ materials, links, renaming, ordering, and validated canvas edits and clips.
 Only use synthetic data. Selected content is sent to the connected model.
 The adapter has no general shell or desktop access. A fresh connection can recover matching live-kit worksheet pairs
 from the active archive. With multiple pairs, select a source ID. Source checks
-cover the manifest, HTML and shared CSS before staging and placement. A revision receives new package IDs. Restarting the preview
-creates a new archive and requires a new sign-in. External Codex chats and
-other users' sessions are outside this context.
+cover the manifest, HTML and shared CSS before staging and placement. A revision receives new package IDs. Restarting the preview reopens its archive
+and requires a new sign-in. External Codex chats have access only when the
+teacher grants filesystem access to this synthetic archive.
 
-## Lesson chat design brief
+## Context and navigation
 
-The teacher prepares the open lesson while the board stays visible. Test
-whether a compact side panel makes the scope obvious when switching lessons.
-Compare a persistent column and a collapsible panel using the same synthetic
-measurement lesson. Keep the canvas, lesson catalogue, material operations,
-projection and sign-in contract stable.
+Use **Kontextdatei anhängen** or drop a file on the chat, then preview or remove
+it before sending. A turn accepts up to four text, PDF or image files. The host
+limits each file to 3 MB and the combined size to 8 MB. PDFs contribute text from
+up to eight pages and text inputs contribute up to 12,000 characters per file.
+Scanned PDFs need an image. The full selected file is saved only when requested.
+**Zur Stunde speichern** saves it directly. Agent requests to save or import a
+file require confirmation in the chat. The saved files can be previewed, reused
+or removed under **Gespeicherte Kontextdateien**. Import through the existing
+material workflow supports images and PDFs.
 
-Show the selected lesson, its subject and series, the current exchange and
-one composer. Use “Stundenchat”, “Nachricht zur Stunde”, “Senden”,
-“Chat ausblenden” and “Chat öffnen”. Keep connection and account actions
-secondary. Show relevant sources on demand. Keep internal logs, model commands,
-other lessons' transcripts and private notes out of the default view.
-
-The panel follows teacher navigation, restores a draft per lesson, and
-keeps a pending response bound to its task. An agent-requested lesson switch
-routes the completed task to the confirmed destination. Prefer same-series
-context before looking farther afield. Test switching back, a fresh lesson,
-a rejected stale request, narrow and wide layouts, keyboard focus, light and
-dark appearance and 48 px targets. Classroom reach needs a physical board.
-
+Completed responses can link to actual archive materials, lessons and clips.
+The teacher app focuses a placed material or selects its archive entry when
+it is unplaced. Lesson links use the regular guarded switch. Clip links focus
+the teacher canvas without starting Room.
 
 ## Evaluating the studio
 
 The panel keeps drafts per lesson in the page. Each connection owns separate
-lesson histories and model threads. After an agent opens another lesson,
-rebuild the model context from the destination's recent exchanges. Retrieval
+lesson histories and model threads. A confirmed agent-driven open can file its
+result in the destination lesson. A manual switch leaves the outstanding turn
+bound to its previous target and subsequent writes still use the standard
+archive and canvas guards. A new Codex thread rebuilds context from recent
+saved exchanges; the search tool can retrieve older exchanges. Retrieval
 uses the current archive catalogue, the same class and series or subject,
 up to five other lessons and three excerpts each. A source indicates access,
 not proof that a particular sentence affected the answer.

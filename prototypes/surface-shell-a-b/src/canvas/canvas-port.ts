@@ -113,6 +113,7 @@ export interface CanvasPort {
   resetZoom(): void;
   fitToContent(): void;
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
+  focusMaterialElement(elementId: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   getUnsavedInteractiveHtmlChangeCount(): number;
   /** Stable for the mounted engine even as other port commands are refreshed. */

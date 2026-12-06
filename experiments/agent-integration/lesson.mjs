@@ -8,37 +8,40 @@ const exec = promisify(execFile);
 const priorTitle = 'Satzmuster für begründete Entscheidungen';
 const currentTitle = 'Zwei Wege zur Bücherei';
 
-export async function connectLessons({origin, archive, workspace, navigation = false}) {
+export async function connectLessons({origin, archive, workspace, navigation = false, seed}) {
   const response = await fetch(origin + '/api/agent-kit', {headers: {'X-Tafelraum-Agent': '1'}});
   if (!response.ok) throw Error('Das Agentenpaket der Vorschau fehlt.');
   const kit = await response.json();
   const status = await teaching('status');
   if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
-  const prior = await teaching('create', '--series', 'series-start', '--title', priorTitle, '--date', '2026-11-30');
-  const current = await teaching('create', '--series', 'series-start', '--title', currentTitle, '--date', '2026-12-06');
-  const previousID = prior.lesson.id;
-  const targetID = current.lesson.id;
+  let {previousID, targetID} = seed ?? {};
+  if (!seed) {
+    const prior = await teaching('create', '--series', 'series-start', '--title', priorTitle, '--date', '2026-11-30');
+    const current = await teaching('create', '--series', 'series-start', '--title', currentTitle, '--date', '2026-12-06');
+    previousID = prior.lesson.id;
+    targetID = current.lesson.id;
 
-  const priorSource = join(workspace, 'satzmuster');
-  await mkdir(priorSource, {recursive: true});
-  await writeFile(join(priorSource, 'manifest.json'), JSON.stringify({
-    format: 'tafelraum-interactive-html', schemaVersion: 1, id: 'satzmuster', title: priorTitle, entry: 'index.html',
-  }));
-  await writeFile(join(priorSource, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Satzmuster</title><p>Zuerst eine Beobachtung nennen. Dann mit „weil“ begründen.</p></html>');
-  const priorImport = await teaching('install-html', '--lesson', previousID, '--source-dir', priorSource, '--mode', 'digital');
-  if (!priorImport.persisted) throw Error('Das frühere Material ist nicht bestätigt.');
-  if (navigation) {
-    // Real archive items in separate lessons. The chat receives no seed contents.
-    for (const sample of [
-      {lesson: 'Datenwerkstatt · Messnotizen', id: 'messprotokoll', title: 'Messprotokoll vom Schulhof', body: 'Auf dem Pausenhof wurde je eine Minute lang gemessen: Schattenplatz 18 °C, unter dem Vordach 21 °C, besonnter Asphalt 29 °C. Merksatz: Messwert, Einheit und Messort gehören zusammen.'},
-      {lesson: 'Datenwerkstatt · Aus Messwerten lernen', id: 'auswertungskarte', title: 'Karte für die gemeinsame Auswertung', body: 'Ordnet zuerst die Beobachtungen. Erklärt anschließend eine Auffälligkeit anhand von zwei Messwerten.'},
-    ]) {
-      const created = await teaching('create', '--series', 'series-start', '--title', sample.lesson);
-      const folder = join(workspace, sample.id);
-      await mkdir(folder);
-      await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html', schemaVersion: 1, id: sample.id, title: sample.title, entry: 'index.html'}));
-      await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>' + sample.title + '</title><h1>' + sample.title + '</h1><p>' + sample.body + '</p></html>');
-      await teaching('install-html', '--lesson', created.lesson.id, '--source-dir', folder, '--mode', 'digital');
+    const priorSource = join(workspace, 'satzmuster');
+    await mkdir(priorSource, {recursive: true});
+    await writeFile(join(priorSource, 'manifest.json'), JSON.stringify({
+      format: 'tafelraum-interactive-html', schemaVersion: 1, id: 'satzmuster', title: priorTitle, entry: 'index.html',
+    }));
+    await writeFile(join(priorSource, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Satzmuster</title><p>Zuerst eine Beobachtung nennen. Dann mit „weil“ begründen.</p></html>');
+    const priorImport = await teaching('install-html', '--lesson', previousID, '--source-dir', priorSource, '--mode', 'digital');
+    if (!priorImport.persisted) throw Error('Das frühere Material ist nicht bestätigt.');
+    if (navigation) {
+      // Real archive items in separate lessons. The chat receives no seed contents.
+      for (const sample of [
+        {lesson: 'Datenwerkstatt · Messnotizen', id: 'messprotokoll', title: 'Messprotokoll vom Schulhof', body: 'Auf dem Pausenhof wurde je eine Minute lang gemessen: Schattenplatz 18 °C, unter dem Vordach 21 °C, besonnter Asphalt 29 °C. Merksatz: Messwert, Einheit und Messort gehören zusammen.'},
+        {lesson: 'Datenwerkstatt · Aus Messwerten lernen', id: 'auswertungskarte', title: 'Karte für die gemeinsame Auswertung', body: 'Ordnet zuerst die Beobachtungen. Erklärt anschließend eine Auffälligkeit anhand von zwei Messwerten.'},
+      ]) {
+        const created = await teaching('create', '--series', 'series-start', '--title', sample.lesson);
+        const folder = join(workspace, sample.id);
+        await mkdir(folder);
+        await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html', schemaVersion: 1, id: sample.id, title: sample.title, entry: 'index.html'}));
+        await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>' + sample.title + '</title><h1>' + sample.title + '</h1><p>' + sample.body + '</p></html>');
+        await teaching('install-html', '--lesson', created.lesson.id, '--source-dir', folder, '--mode', 'digital');
+      }
     }
   }
 
@@ -64,7 +67,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }
     const resolved = await teaching('resolve', '--lesson', active.lessonId);
     const {title, className, subjectName, seriesName, classId, subjectId, seriesId} = resolved.lesson;
-    return {ready: active.ready && (navigation || active.lessonId === targetID), title, id: active.lessonId,
+    return {ready: active.ready, title, id: active.lessonId,
       ...(navigation ? {className, subjectName, seriesName, classId, subjectId, seriesId} : {})};
   }
 
@@ -266,6 +269,31 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     throw Error('Dieses Material kann auf dem Canvas verwendet werden. Die direkte Inhaltsansicht unterstützt HTML, PDF-Text, PNG, JPEG und WebP.');
   }
 
+  async function importContextFile(lesson, file, signal) {
+    const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp'}[file.type];
+    if (!extension) throw Error('Für die Materialübernahme wird ein Bild oder PDF benötigt.');
+    const phase = await beginWork(signal, 'archive', lesson);
+    let folder;
+    try {
+      folder = await mkdtemp(join(workspace, 'context-material-'));
+      const safeName = file.name.replace(/\.[^.]+$/, '').replace(/[^\p{Letter}\p{Number} ._-]/gu, '_').slice(0, 100).trim();
+      const path = join(folder, (safeName || 'Kontextdatei') + extension);
+      await writeFile(path, Buffer.from(file.data, 'base64'), {flag: 'wx', mode: 0o600});
+      signal.throwIfAborted();
+      if ((await context()).id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
+      const result = await teaching('import', '--lesson', lesson, '--file', path, '--work-id', phase.workId);
+      const completed = await phase.work('finish');
+      if (!result.verified || !completed.persisted) throw Error('Die Archivierung konnte nicht bestätigt werden. Prüfe den Bestand.');
+      return result;
+    } catch (error) {
+      await phase.close(true);
+      throw error;
+    } finally {
+      await phase.close();
+      if (folder) await rm(folder, {recursive: true, force: true});
+    }
+  }
+
   async function canvasSession(lesson) {
     const active = await context();
     if (!active.ready || active.id !== lesson) throw Error('Öffne zuerst die ausdrücklich gewählte Zielstunde.');
@@ -304,8 +332,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }
   }
 
-  return {kit, context, previousMaterial, authoringContext, beginWork, place,
-    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial,
+  return {kit, seed: {previousID, targetID}, context, previousMaterial, authoringContext, beginWork, place,
+    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile,
     async installDigitalPackage({lesson, directory, signal}) {
       signal.throwIfAborted();
       if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');

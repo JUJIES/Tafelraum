@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {join} from 'node:path';
+import {basename, join} from 'node:path';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {verifyBuiltAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {connectLessons} from './lesson.mjs';
@@ -16,69 +16,68 @@ import {startLog} from './run-log.mjs';
 import {createLessonChats} from './lesson-chats.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 import {createKitAuthoring} from './kit-authoring.mjs';
+import {openLessonFiles, attachment, attachmentInput} from './lesson-files.mjs';
+import {previewProfile} from './preview-profile.mjs';
+import {createLiveTurn} from './live-turn.mjs';
+import {installedReferences, resolveReference} from './lesson-references.mjs';
 
 const root = await realpath(fileURLToPath(new URL('../..', import.meta.url)));
 const runtimeRoot = join(root, 'local-data/agent-experiment');
 const app = join(root, 'prototypes/surface-shell-a-b');
 const output = join(root, 'output/agent-experiment');
-const binary = join(runtimeRoot, 'runtime/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
+const binary = await realpath(join(runtimeRoot, 'runtime/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'));
 const live = process.argv.includes('--chatgpt');
 const navigation = live || process.argv.includes('--studio-fixture');
 const worksheetHistory = new Map();
-const chats = createLessonChats();
 let chatVersion = 0;
-function resetContext() {
-  worksheetHistory.clear();
-  chats.clear();
-  chatVersion++;
-}
 const authoring = navigation || process.argv.includes('--authoring-fixture');
+const labMode = navigation && process.argv.includes('--lab');
+const profileMode = live ? 'chatgpt-plan' : navigation ? 'studio-fixture' : authoring ? 'authoring-fixture' : 'fixture';
 const clientName = 'Tafelraum';
 const port = Number(process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Ungültiger Vorschauport.');
 const previewOrigin = 'http://127.0.0.1:' + port;
 const prefix = '/_agent-experiment/';
 const fixturePath = prefix + randomUUID();
-await mkdir(runtimeRoot, {recursive: true, mode: 0o700});
-await mkdir(output, {recursive: true, mode: 0o700});
-const profile = await mkdtemp(join(runtimeRoot, 'profile-'));
-const record = join(output, profile.split('/').at(-1));
+await verifyBuiltAgentKit(root, join(app, 'agent-kit'));
+const resumeIndex = process.argv.indexOf('--resume');
+const launch = await previewProfile(runtimeRoot, resumeIndex === -1 ? undefined : process.argv[resumeIndex + 1] ?? '', profileMode, port, process.argv.includes('--fresh'));
+const {profile} = launch;
 const home = join(profile, 'codex');
 const workspace = join(profile, 'workspace');
 const archive = join(profile, 'synthetic-archive');
-await Promise.all([home, workspace, record].map(path => mkdir(path, {mode: 0o700})));
+await mkdir(output, {recursive: true, mode: 0o700});
+const record = await mkdtemp(join(output, basename(profile) + '-run-'));
+await Promise.all([home, workspace].map(path => mkdir(path, {mode: 0o700, recursive: true})));
 const external = ['extern-wege', 'extern-wege-loesung'].map(id => join(workspace, id));
-for (const directory of external) {
+if (!launch.seed) for (const directory of external) {
   await mkdir(directory, {mode: 0o700});
   for (const file of ['manifest.json', 'index.html']) {
-    const source = new URL('fixtures/' + directory.split('/').at(-1) + '/' + file, import.meta.url);
+    const source = new URL('fixtures/' + basename(directory) + '/' + file, import.meta.url);
     await writeFile(join(directory, file), await readFile(source), {flag: 'wx'});
   }
 }
 const previewUrl = previewOrigin + prefix;
-await verifyBuiltAgentKit(root, join(app, 'agent-kit'));
+const teacherUrl = previewOrigin + (labMode ? prefix : '/');
 
 const teacher = await createDesktopServer({
   archiveRoot: archive, webRoot: join(app, 'dist'),
   sentenceRequest: () => { throw Error('Externe Dienste sind für diese Vorschau deaktiviert.'); },
 });
 const teacherOrigin = 'http://127.0.0.1:' + teacher.address().port;
-const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation});
+const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation, seed: launch.seed});
+if (!launch.seed) await launch.saveSeed(lessons.seed);
+const files = await openLessonFiles(archive);
+const chats = await createLessonChats(files);
+const teacherHtml = (await readFile(join(app, 'dist/index.html'), 'utf8')).replace('</head>',
+  '<meta name="tafelraum-lesson-chat" content="' + (live ? 'chatgpt' : 'fixture') + '">\n'
+  + (labMode ? '<meta name="tafelraum-lesson-chat-lab">\n' : '') + '</head>');
 if (navigation) await checkSandbox({binary, kit: lessons.kit});
-const lab = navigation && process.argv.includes('--lab') ? await openLabTeacher(teacherOrigin) : undefined;
-const assets = new Map(await Promise.all([
-  ['', 'preview.html', 'text/html'],
-  ['preview.css', 'preview.css', 'text/css'],
-  ['preview.js', 'preview.js', 'text/javascript'],
-].map(async ([route, name, mime]) => [
-  prefix + route, {text: (await readFile(new URL(name, import.meta.url), 'utf8'))
-    .replace(/<iframe title="Tafelraum-Lehreransicht".*?<\/iframe>/, frame => lab
-      ? '<p>Isolierter Browsertest · Die Lehreransicht läuft im Testbrowser.</p>' : frame)
-    .replace('data-mode="fixture"', 'data-mode="' + (live ? 'live' : 'fixture') + '"')
-    .replace('Synthetisches Archiv · Testmodell', live ? 'Synthetisches Archiv · ChatGPT-Abo' : 'Synthetisches Archiv · Testmodell'), mime},
-])));
+const lab = labMode ? await openLabTeacher(teacherOrigin) : undefined;
 let agent;
 let busy = false;
+let needsInitialLesson = !navigation && !launch.seed;
+let liveTurn;
 let closing = false;
 let run = 0;
 // Keep generated code outside the checkout and away from host-owned
@@ -122,11 +121,22 @@ if (live) {
         await connection.close();
         throw Error('Die Vorschau wird beendet.');
       }
-      resetContext();
+      worksheetHistory.clear();
       agent = connection;
     },
   });
 }
+async function connectionStatus() {
+  if (session && !busy && agent?.stopped && session.status().phase === 'connected') {
+    const stoppedAgent = agent;
+    agent = undefined;
+    worksheetHistory.clear();
+    await stoppedAgent.close();
+    await session.disconnect();
+  }
+  return session?.status() ?? {phase: agent && !agent.stopped ? 'connected' : 'disconnected'};
+}
+
 const server = createServer(async (req, res) => {
   const json = (status, data) => {
     res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -138,8 +148,16 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, previewOrigin);
     if (session && url.pathname === '/auth/callback' && req.method === 'GET') {
       if (!session.accept(url.searchParams)) return json(400, {error: 'Die Anmeldeanfrage ist abgelaufen oder ungültig.'});
-      res.writeHead(303, {Location: previewUrl, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
+      res.writeHead(303, {Location: teacherUrl + '?agent-settings=1', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
       return res.end();
+    }
+    if (!labMode && req.method === 'GET' && url.pathname === prefix) {
+      res.writeHead(303, {Location: teacherUrl, 'Cache-Control': 'no-store'});
+      return res.end();
+    }
+    if (req.method === 'GET' && ((!labMode && ['/', '/index.html'].includes(url.pathname)) || (labMode && url.pathname === prefix))) {
+      res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
+      return res.end(teacherHtml);
     }
     if (!req.url.startsWith(prefix)) {
       // Keep Tafelraum and nested materials same-origin, including their CSP.
@@ -157,28 +175,42 @@ const server = createServer(async (req, res) => {
     if (!live && req.method === 'POST' && req.url === fixturePath + '/responses' && !req.headers.origin) {
       return await replyAsFixture(req, res, {authoring});
     }
-    const asset = assets.get(req.url);
-    if (req.method === 'GET' && asset) {
-      res.writeHead(200, {
-        'Content-Type': asset.mime + '; charset=utf-8', 'Cache-Control': 'no-store',
-        'Content-Security-Policy': "default-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'",
-        'X-Content-Type-Options': 'nosniff',
-      });
-      return res.end(asset.text);
-    }
-    const action = req.url.slice(prefix.length);
+    const action = url.pathname.slice(prefix.length);
     if (session && req.method === 'GET' && action === 'session') {
-      if (!busy && agent?.stopped && session.status().phase === 'connected') {
-        await agent.close();
-        agent = undefined;
-        resetContext();
-        await session.disconnect();
-      }
-      return json(200, {...session.status(), busy, chatVersion});
+      return json(200, {...await connectionStatus(), busy, chatVersion});
     }
-    if (req.method !== 'POST' || !['lesson', 'turn', 'external-check', 'login', 'logout'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+    if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
+      const lessonId = url.searchParams.get('lesson') ?? '';
+      if (lessonId.length > 200) return json(400, {error: 'Ungültige Stunde.'});
+      const status = await connectionStatus();
+      const fresh = url.searchParams.get('version') !== String(chatVersion);
+      return json(200, {lessonId, status, busy, chatVersion, bootstrap: needsInitialLesson, running: liveTurn?.snapshot(),
+        ...(fresh && status.phase === 'connected' && lessonId ? {messages: chats.messages(lessonId), context: await files.listContext(lessonId)} : {})});
+    }
+    if (req.method !== 'POST' || !['lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
     if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
       return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
+    }
+    if (action === 'interrupt' || action === 'answer') {
+      const value = await readJson(req, 12 * 1024);
+      if (!liveTurn || value.turnId !== liveTurn.id) return json(409, {error: 'Dieser Auftrag ist bereits beendet.'});
+      if (action === 'interrupt') liveTurn.stop();
+      else if (!liveTurn.answer(value.requestId, value.value)) return json(409, {error: 'Diese Rückfrage ist bereits beantwortet.'});
+      return json(200, {ok: true});
+    }
+    if (['reference', 'context-read', 'context-remove'].includes(action)) {
+      if (!agent || agent.stopped || (session && session.status().phase !== 'connected')) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+      const value = await readJson(req, 12 * 1024);
+      try {
+        if (action === 'reference') return json(200, await resolveReference(lessons, value));
+        const {lesson} = await lessons.archiveCommand('resolve', {lesson: value.lessonId});
+        if (action === 'context-read') return json(200, await files.readContext(lesson.id, value.id));
+        if (busy) return json(409, {error: 'Ein Auftrag läuft bereits.'});
+        await files.removeContext(lesson.id, value.id);
+        agent.forgetLesson(lesson.id);
+        chatVersion++;
+        return json(200, {ok: true});
+      } catch (error) { return json(404, {error: error.message}); }
     }
     if (action === 'login' || action === 'logout') {
       if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
@@ -189,7 +221,7 @@ const server = createServer(async (req, res) => {
         busy = true;
         await agent?.close();
         agent = undefined;
-        resetContext();
+        worksheetHistory.clear();
         return json(200, await session.disconnect());
       } catch (error) {
         return json(409, {error: error.message});
@@ -198,9 +230,9 @@ const server = createServer(async (req, res) => {
       }
     }
     if (action === 'lesson') {
-      if (busy) return json(409, {error: 'Ein Auftrag läuft bereits.'});
       try {
-        const active = await lessons.context({open: true});
+        const active = await lessons.context({open: !busy && needsInitialLesson});
+        if (active.ready && active.id !== 'lesson-start') needsInitialLesson = false;
         return json(200, {...active, messages: chats.messages(active.id), chatVersion});
       } catch {
         return json(200, {ready: false});
@@ -210,16 +242,32 @@ const server = createServer(async (req, res) => {
     if (busy || !agent) return json(409, {error: 'Ein Auftrag läuft bereits oder der Agent startet.'});
     busy = true;
     try {
-      const {text, lessonId, test} = await readJson(req, 12 * 1024);
+      const {text, lessonId, test, attachments = [], saved = [], keep = false, clientTurnId} = await readJson(req, 12 * 1024 * 1024);
       if (typeof text !== 'string' || !text.trim() || text.length > 2000) return json(400, {error: 'Gib einen Auftrag mit bis zu 2000 Zeichen ein.'});
       const active = await lessons.context();
       if (lessonId && active.id !== lessonId) return json(409, {error: 'Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.'});
       if (!active.ready) return json(409, {error: 'Öffne die Versuchsstunde erneut und sende den Auftrag noch einmal.'});
+      if (!Array.isArray(attachments) || !Array.isArray(saved) || attachments.length + saved.length > 4) {
+        return json(400, {error: 'Wähle bis zu vier Kontextdateien pro Nachricht.'});
+      }
+      let attached, inputs;
+      try {
+        const inputFiles = [...attachments.map(attachment), ...await Promise.all(saved.map(id => files.readContext(active.id, id)))];
+        attached = [...new Map(inputFiles.map(file => [file.id, file])).values()];
+        if (attached.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) throw Error('Die Anhänge dürfen zusammen höchstens 8 MB belegen.');
+        inputs = (await Promise.all(attached.map(attachmentInput))).flat();
+        if (keep === true) {
+          for (const file of attached) await files.saveContext(active.id, file);
+          chatVersion++;
+        }
+      } catch (error) { return json(400, {error: error.message}); }
+      liveTurn = createLiveTurn(active.id, text, attached.map(file => file.name),
+        typeof clientTurnId === 'string' && /^[a-f0-9-]{36}$/i.test(clientTurnId) ? clientTurnId : undefined);
       const progress = [];
-      const reportProgress = text => progress.push(text);
+      const reportProgress = text => { progress.push(text); liveTurn.report(text); };
       const target = navigation ? bindLesson(lessons, active.id) : lessons;
       const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace, lessons: target, worksheetHistory, navigation}) : undefined;
-      const author = navigation ? withStudioTools(provider, target, chats, agent?.workspace, lab?.page) : provider;
+      const author = navigation ? withStudioTools(provider, target, chats, agent?.workspace, lab?.page, {files, attached, liveTurn}) : provider;
       const earlier = navigation ? undefined : await lessons.previousMaterial();
       const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
         test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
@@ -230,7 +278,7 @@ const server = createServer(async (req, res) => {
           external,
           progress: text => progress.push(text),
         })}
-        : await agent.turn({text, log, history: chats.messages(active.id), context: {active, earlier}, author, progress: reportProgress,
+        : await agent.turn({text, log, liveTurn, attachments: inputs, history: chats.messages(active.id), context: {active, earlier}, author, progress: reportProgress,
           place: (revision, signal) => lessons.place({
           revision, signal, progress: reportProgress,
         })});
@@ -240,15 +288,24 @@ const server = createServer(async (req, res) => {
       const messages = [...progress, result.text, result.applied?.statusNote];
       const destination = result.applied?.lesson ?? target.targetId ?? active.id;
       const sources = [...(author?.sources?.values() ?? [])];
-      chats.append(destination, text, [result.text, result.applied?.statusNote].filter(Boolean).join('\n'), sources);
-      chatVersion++;
+      const references = [...(author?.references ?? []), ...await installedReferences(lessons, result.applied)];
+      const unique = [...new Map(references.map(reference => [
+        JSON.stringify([reference.kind, reference.lessonId, reference.path ?? reference.clipId]), reference,
+      ])).values()];
+      const exchange = {question: text, answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
+        attachments: attached.map(file => file.name), sources, references: unique, progress, interrupted: Boolean(result.interrupted)};
+      // A manual switch leaves targetId alone. An explicit, confirmed agent
+      // open preserves the studio workflow and files the turn at its destination.
+      await chats.append(destination, exchange);
       try {
         await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination, sources, toolCalls: author?.toolCalls.map(call => ['browser', 'import_package'].includes(call.name) ? {...call, args: {}} : call)}, null, 2));
       } catch {
         messages.push('Prüfprotokoll konnte nicht geschrieben werden.');
       }
-      return json(200, {text: messages.filter(Boolean).join('\n'), destination, chatVersion});
+      return json(200, {text: messages.filter(Boolean).join('\n'), destination, chatVersion: chatVersion + 1, interrupted: result.interrupted});
     } finally {
+      liveTurn = undefined;
+      chatVersion++;
       busy = false;
     }
   } catch (error) {
@@ -270,20 +327,23 @@ try {
   teacher.close();
   throw error;
 }
+await launch.remember();
 await writeFile(join(record, 'preview.json'), JSON.stringify({
-  previewUrl, teacherOrigin, archive, mode: live ? 'chatgpt-plan' : authoring ? 'authoring-fixture' : 'fixture', appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
+  previewUrl, teacherUrl, teacherOrigin, archive, mode: profileMode, appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
 }, null, 2));
-console.log(JSON.stringify({previewUrl, teacherOrigin, record, pid: process.pid}));
+console.log(JSON.stringify({previewUrl, teacherUrl, teacherOrigin, record, profile: basename(profile), pid: process.pid}));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     if (closing) return;
     closing = true;
     server.close();
     teacher.close();
+    liveTurn?.stop();
     await agent?.close();
     await session?.close();
     await lab?.close();
     server.closeAllConnections();
     teacher.closeAllConnections();
+    await launch.release();
   });
 }

@@ -1,0 +1,56 @@
+# Teacher lesson chat
+
+The teacher plans the open lesson while keeping its canvas visible. The top bar
+opens a narrow, resizable right column. It shows the lesson, conversation,
+current action and composer. Enter sends and Shift+Enter adds a line. The plus
+button and file drop attach context. Saved context is inspected from the same
+composer. The close button collapses the column during an ongoing turn. The
+session, affected lesson and stop control remain reachable from the teacher view.
+
+Use the Tafelraum surfaces, icons, focus states and 48 px controls. Use the Codex
+composer, compact activity and inline artifact actions as interaction references.
+Account actions belong under **Einstellungen → Verbindungen → Mit KI verbinden**.
+The existing optional media API key and external agent connection remain separate.
+Room has its own entry point and receives only its existing projection data.
+
+The synthetic acceptance flow opens the chat, runs an assignment, collapses it,
+switches lessons, reopens the original chat, and follows a confirmed material to
+its canvas or archive location. Verify the same behavior on reload, and test the
+settings placement, context lifecycle, Markdown, stop and Room isolation.
+Desktop browser evidence covers keyboard and layout. Smartboard reach and pen
+input need their own hardware check.
+
+## Decisions
+
+- The experimental loopback host marks the existing teacher entry point. The
+  React teacher shell owns layout and teacher navigation. The same settings
+  component is used for lab connection setup. The external agent kit and media
+  API connection keep their existing routes.
+- The current ChatGPT plan model and reasoning effort stay on the original
+  App Server route. The host forwards `item/agentMessage/delta`, compact plan
+  and stage updates, and supported non-secret `item/tool/requestUserInput`
+  requests. The stop button calls `turn/interrupt` and cancels pending local
+  work. The native sandbox and approval policy remain in effect. Saved context
+  mutations requested by a tool get a teacher confirmation in the chat.
+- A preview profile owns its synthetic archive. Under
+  `_private/lesson-agent/<sha256(lesson ID)>`, `chat.json` identifies the
+  lesson and records completed or interrupted exchanges. `context-<sha256(file
+  bytes)>.json` stores name, MIME type, size and Base64 data once per lesson.
+  This is archive metadata and travels with complete archive backups. An
+  authorised local agent can read this directory with filesystem access; the
+  integrated agent uses `lesson_context` and the normal visible-lesson lookup.
+  The material index does not enumerate those records. The existing material
+  operation only sees a context file when the teacher approves its import.
+- The browser stores unsent drafts for the current page. The host owns running
+  turns. Browser navigation and collapse leave an accepted turn running. A
+  server restart restores the file-backed conversation and context, with a new
+  plan sign-in. In-progress turns do not survive a stopped host. Completed
+  Codex threads remain scoped to their lesson while connected; after reconnect
+  a fresh thread receives the recent exchanges and can retrieve older ones.
+- Artifact actions carry a lesson ID and a confirmed material path or clip ID.
+  The host resolves material membership again on click. Teacher actions reuse
+  the guarded lesson switch, archive preview and canvas focus or camera.
+  The sidebar does not contribute fields to Room messages.
+
+References for the interface and transport are the [Codex desktop overview](https://openai.com/index/introducing-the-codex-app/)
+and [official App Server integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).

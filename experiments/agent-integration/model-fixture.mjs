@@ -1,13 +1,27 @@
 // Fixed local test double for the Responses wire protocol. No inference.
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 
 export async function replyAsFixture(request, response, {authoring = false} = {}) {
-  const body = await readJson(request, 2 * 1024 * 1024);
+  const body = await readJson(request, 13 * 1024 * 1024);
   const input = JSON.stringify(body.input ?? []);
   const user = body.input?.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
   const prompt = user?.content?.findLast(item => item.text?.includes('Auftrag:'))?.text.split('\nAuftrag: ').at(-1) ?? '';
   const id = randomUUID();
+  if (prompt === 'Prüfe die laufende Markdown-Antwort.') return streamExample(response, id);
+  if (authoring && prompt === 'Speichere die angehängte Kontextdatei für diese Stunde.') {
+    const received = user.content.map(item => /Kontextdatei .*? \(([a-f0-9]{64})\)/.exec(item.text ?? '')?.[1]).find(Boolean);
+    const called = body.input.slice(body.input.lastIndexOf(user) + 1).some(item => item.type === 'function_call_output');
+    const item = received && !called
+      ? {type: 'function_call', call_id: id, name: 'lesson_context', arguments: JSON.stringify({action: 'save', id: received})}
+      : {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Kontextauftrag abgeschlossen.'}]};
+    return reply(response, id, item);
+  }
   const item = authoring ? authoringTurn(body, user, id) : basicTurn(body, user, prompt, id, input);
+  reply(response, id, item);
+}
+
+function reply(response, id, item) {
   response.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'});
   for (const event of [
     {type: 'response.created', response: {id}},
@@ -16,6 +30,29 @@ export async function replyAsFixture(request, response, {authoring = false} = {}
   ]) {
     response.write('data: ' + JSON.stringify(event) + '\n\n');
   }
+  response.end();
+}
+
+async function streamExample(response, id) {
+  const itemId = 'msg_' + id;
+  const message = {type: 'message', id: itemId, role: 'assistant', content: []};
+  const coordinates = {item_id: itemId, output_index: 0, content_index: 0};
+  const chunks = ['## Laufender Vergleich\n\n', '| Blatt | Zweck |\n| --- | --- |\n| A | Üben |\n\n', '![Pixel](https://example.invalid/a.png)\n\n<script>alert(1)</script>'];
+  response.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'});
+  const event = data => response.write('data: ' + JSON.stringify(data) + '\n\n');
+  event({type: 'response.created', response: {id}});
+  event({type: 'response.output_item.added', output_index: 0, item: message});
+  event({type: 'response.content_part.added', ...coordinates, part: {type: 'output_text', text: ''}});
+  for (const delta of chunks) {
+    if (response.destroyed) return;
+    event({type: 'response.output_text.delta', ...coordinates, delta});
+    await delay(1100);
+  }
+  if (response.destroyed) return;
+  const text = chunks.join('');
+  event({type: 'response.output_text.done', ...coordinates, text});
+  event({type: 'response.output_item.done', output_index: 0, item: {...message, content: [{type: 'output_text', text}]}});
+  event({type: 'response.completed', response: {id, usage: {input_tokens: 0, output_tokens: 0, total_tokens: 0}}});
   response.end();
 }
 

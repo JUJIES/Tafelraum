@@ -25,6 +25,7 @@ type LessonMaterialPanelProps = {
   importing: boolean;
   materialUsage: LessonMaterialUsage;
   focusedMaterialUsage: LessonMaterialUsage;
+  requestedMaterial?: {path: string};
   refreshRevision: number;
   onAddLink(url: string): Promise<void>;
   onRemove(material: LessonMaterial): Promise<void>;
@@ -42,7 +43,7 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
   return <LessonMaterialPanelContent key={props.lessonId} {...props}/>;
 }
 
-function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
+function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
   useUiLocale();
   const deviceImportHintId = useId();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
@@ -138,6 +139,17 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
   const focusedPaths = useMemo(() => new Set(collection
     ? lessonMaterialsWithUsage(collection.materials, collection.basis.archivePath, focusedMaterialUsage)
       .filter(item => item.used).map(item => item.material.path) : []), [collection, focusedMaterialUsage]);
+  const lastRequested = useRef<typeof requestedMaterial>(undefined);
+  useEffect(() => {
+    if (!open || !requestedMaterial || requestedMaterial === lastRequested.current) return;
+    const row = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('[data-material-path]') ?? [])
+      .find(node => node.dataset.materialPath === requestedMaterial.path);
+    if (!row) return;
+    lastRequested.current = requestedMaterial;
+    row.focus({preventScroll: true});
+    row.scrollIntoView({block: 'nearest'});
+    showPreview(requestedMaterial.path, true);
+  }, [collection, open, requestedMaterial, showPreview]);
   const previewMaterial = materialsWithUsage.find(({ material }) => material.path === previewPath)?.material ?? null;
 
   useEffect(() => {
