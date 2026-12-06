@@ -387,10 +387,26 @@ Der unveränderte Referenzbestand bestand die Browser-Druckprüfung für
 19 Arbeitsblätter mit zusammen 26 Seiten. Die native Dialogabnahme
 gehört weiter zur Freigabe auf einem Zielgerät.
 
-Der echte Vergleichslauf wartet auf die Anmeldung in der separaten
-ChatGPT-Versuchsinstanz. Er soll die frei gewählte Referenz, die
-tatsächlich beobachtete Gestaltungsübertragung und den gerenderten
-Entwurf belegen.
+Der echte Vergleichslauf am 6. Dezember 2026 war mit `gpt-6.1-sol`
+über den freigegebenen ChatGPT-Plan erfolgreich. Das Laufprotokoll
+enthält den Kit-Einstieg, alle vier Unterrichtsskills, den
+Unterrichtsworkflow, den Layoutindex und die relevanten Paketverträge.
+Der Agent wählte selbst zwei konkrete Muster. Aus *Einheiten umrechnen*
+übertrug er den grünen Akzent, den kompakten Kopf mit Namensfeld, die
+nummerierten Schritte und den Vergleich in derselben Einheit.
+Aus *On Her Own* übertrug er die Fakten vor den Arbeitsaufträgen, die
+offenen Fragen mit großen Antwortfeldern und die zurückhaltenden
+Feldkonturen. Das Satzmuster aus der früheren synthetischen Stunde
+erschien auf dem Blatt als eigene Hilfe vor der Begründungsaufgabe.
+
+Der Agent korrigierte Entwürfe mit unbeabsichtigtem Seitenumbruch.
+Die akzeptierte Fassung und ihre Musterlösung bestanden jeweils den
+einseitigen A4-Druckcheck. Der normale Installer archivierte beide
+Pakete. Der Canvas-Broker bestätigte genau eine Platzierung des
+ausfüllbaren Arbeitsblatts. Bildschirm- und Druckbilder sowie die
+beiden PDFs liegen im lokalen Versuchsbeleg
+`output/agent-experiment/profile-i23CDq/` beziehungsweise im dort
+protokollierten Prüfverzeichnis. Die native Druckdialogabnahme bleibt offen.
 
 ## Nächste Pakete
 
