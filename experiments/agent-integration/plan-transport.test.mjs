@@ -5,7 +5,7 @@ import {planTransport} from './plan-transport.mjs';
 
 test('plan grant stays on fixed upstream and loopback requires a fresh capability', async t => {
   let count = 0;
-  const host = await planTransport('synthetic-grant', (url, options, respond) => {
+  const host = await planTransport({accessToken: 'synthetic-grant', model: 'fixture'}, (url, options, respond) => {
     count++;
     assert.equal(url, 'https://api.openai.com/v1/responses');
     assert.equal(options.headers.authorization, 'Bearer synthetic-grant');
@@ -15,11 +15,13 @@ test('plan grant stays on fixed upstream and loopback requires a fresh capabilit
     return stream;
   });
   t.after(() => host.close());
-  const post = (path, headers) => fetch(host.endpoint + path, {method: 'POST', headers, body: 'fixture'});
+  const payload = {model: 'fixture', stream: true, store: false, input: []};
+  const post = (path, headers, body = payload) => fetch(host.endpoint + path, {method: 'POST', headers, body: JSON.stringify(body)});
   const auth = {authorization: 'Bearer ' + host.key, cookie: 'sensitive'};
   assert.equal((await post('/responses', {})).status, 403);
   assert.equal((await post('/responses', {...auth, origin: 'null'})).status, 403);
   assert.equal((await post('/other', auth)).status, 403);
-  assert.equal(await (await post('/responses', auth)).text(), 'fixture');
+  assert.equal((await post('/responses', auth, {...payload, model: 'unexpected'})).status, 400);
+  assert.equal(await (await post('/responses', auth)).text(), JSON.stringify(payload));
   assert.equal(count, 1);
 });

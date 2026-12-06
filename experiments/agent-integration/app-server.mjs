@@ -40,7 +40,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
   if (navigation && (process.platform !== 'darwin' || process.arch !== 'arm64' || process.execPath !== '/usr/local/bin/node')) {
     throw Error('Diese Experimentfreigabe wurde nur für den geprüften Mac mit /usr/local/bin/node eingerichtet.');
   }
-  const transport = chatgpt ? await planTransport(chatgpt.accessToken) : undefined;
+  const transport = chatgpt ? await planTransport(chatgpt) : undefined;
   const provider = chatgpt ? 'openai_chatgpt_plan' : 'tafelraum_fixture';
   const config = (key, value) => ['-c', 'model_providers.' + provider + '.' + key + '=' + JSON.stringify(value)];
   const child = spawn(binary, [
@@ -282,7 +282,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         events.off('rpc:item/completed', onItem);
         events.off('rpc:turn/completed', onCompleted);
         activeTurn = undefined;
-        if (navigation && author?.toolCalls.some(call => call.ok && call.name === 'archive_request' && call.args.action === 'open')) {
+        if (navigation && author?.switched) {
           // A turn spanning two lessons must not carry its tool context into either chat.
           lessonThreads.delete(lessonId);
           lessonThreads.delete(author.destination);
