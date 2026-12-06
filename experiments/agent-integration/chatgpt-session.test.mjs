@@ -3,12 +3,12 @@ import {setImmediate as flush} from 'node:timers/promises';
 import {test} from 'node:test';
 import {createChatgptSession} from './chatgpt-session.mjs';
 
-function example({scopes = 'resource.invoke chatgpt.tokens.use.direct', wrongNonce = false} = {}) {
+function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.direct', wrongNonce = false} = {}) {
   const origin = 'http://127.0.0.1:18764';
   const calls = [];
   let loginUrl;
   const session = createChatgptSession({
-    origin, clientName: 'Tafelraum', hostId: 'urn:uuid:example',
+    origin, requestedModel, clientName: 'Tafelraum', hostId: 'urn:uuid:example',
     verifyIdToken: async (_, audience) => {
       assert.equal(audience, 'oaiapp_fixture');
       return {sub: 'synthetic', nonce: wrongNonce ? 'wrong' : loginUrl.searchParams.get('nonce')};
@@ -78,4 +78,13 @@ test('wrong nonce, missing plan grant and declined consent produce no model requ
   assert.equal(session.accept(callback), true);
   assert.equal(session.status().phase, 'disconnected');
   assert.deepEqual(calls, []);
+});
+
+test('explicit Sol selection rejects silent model fallback', async () => {
+  const {session, callback, calls} = example({requestedModel: 'gpt-6.2-sol'});
+  assert.equal(session.accept(callback), true);
+  await flush();
+  assert.equal(session.status().phase, 'error');
+  assert.match(session.status().detail, /gpt-6\.2-sol/);
+  assert.ok(!calls.includes('/v1/responses'));
 });

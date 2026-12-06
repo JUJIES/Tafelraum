@@ -20,7 +20,7 @@ function serviceError(label, status, value) {
   return Error(label + ' · HTTP ' + status + hint);
 }
 
-export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe}) {
+export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel}) {
   const redirectUri = origin + '/auth/callback';
   let attempt;
   let registration;
@@ -118,7 +118,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       if (!granted.includes(consentScope) || !granted.includes('resource.invoke')) {
         throw Error('Der ChatGPT-Plan wurde für diese Anwendung nicht freigegeben.');
       }
-      const proof = await verifyPlan(candidate.accessToken, fetchRequest);
+      const proof = await verifyPlan(candidate.accessToken, fetchRequest, requestedModel);
       await onProbe(proof);
       await connect({accessToken: candidate.accessToken, model: proof.model});
       credentials = candidate;
@@ -167,7 +167,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
   }};
 }
 
-async function verifyPlan(accessToken, fetchRequest) {
+async function verifyPlan(accessToken, fetchRequest, requestedModel) {
   const headers = {Authorization: 'Bearer ' + accessToken};
   const get = await fetchRequest(resource + '/models', {
     headers, redirect: 'error', signal: AbortSignal.timeout(requestTimeout),
@@ -176,7 +176,10 @@ async function verifyPlan(accessToken, fetchRequest) {
   if (!get.ok) throw serviceError('ChatGPT-Modellliste fehlgeschlagen', get.status, catalog);
   const listed = (Array.isArray(catalog?.models) ? catalog.models : []).filter(entry =>
     entry?.visibility === 'list' && typeof entry.slug === 'string' && /^gpt-[a-zA-Z0-9._-]{1,80}$/.test(entry.slug));
-  const selected = listed.find(entry => entry.slug === 'gpt-6.1-sol') ?? listed.find(entry => /-sol(?:$|-)/.test(entry.slug)) ?? listed[0];
+  const selected = requestedModel
+    ? listed.find(entry => entry.slug === requestedModel)
+    : listed.find(entry => entry.slug === 'gpt-6.1-sol') ?? listed.find(entry => /-sol(?:$|-)/.test(entry.slug)) ?? listed[0];
+  if (requestedModel && !selected) throw Error(`Das ChatGPT-Abo stellt ${requestedModel} für diese Integration nicht bereit.`);
   if (!selected) throw Error('Dieses Konto liefert kein gelistetes GPT-Modell für die Abonutzung.');
   const marker = 'TAFELRAUM-' + randomUUID();
   const response = await fetchRequest(resource + '/responses', {

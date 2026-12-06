@@ -1,17 +1,23 @@
+import {kitIndex} from './kit-index.mjs';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdir, readFile, realpath, writeFile} from 'node:fs/promises';
-import {join, sep} from 'node:path';
+import {lstat, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
+import {basename, isAbsolute, join, resolve, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {promisify} from 'node:util';
+import {isDeepStrictEqual, promisify} from 'node:util';
+import {archiveDirectoryAvailable} from '../../prototypes/surface-shell-a-b/archive-material-paths.mjs';
+import {interactiveMaterialFolderName} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
 import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {printHost} from '../../scripts/worksheet-print-browser-host.mjs';
 
 const exec = promisify(execFile);
-const tool = (name, description, properties = {}) => ({
-  name, description, inputSchema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false},
+const tool = (name, description, properties = {}, required = Object.keys(properties)) => ({
+  name, description, inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
 const textValue = {type: 'string'};
+const worksheetPath = new RegExp('^' + interactiveMaterialFolderName
+  + '/live-kit-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$');
+const draftLimits = {title: 100, solutionTitle: 100, worksheetHtml: 35_000, solutionHtml: 35_000, css: 25_000};
 
 export const authoringTools = [
   tool('read_kit', 'Read verified text files from the exact Tafelraum kit. Use its paths and follow references as you would in a Codex archive chat.', {
@@ -26,15 +32,132 @@ export const authoringTools = [
       type: 'object', properties: {path: textValue, adaptation: textValue}, required: ['path', 'adaptation'], additionalProperties: false,
     }},
   }),
+  tool('read_worksheet_source', 'Read archived worksheet and solution HTML from the active lesson. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
+  tool('revise_worksheet', 'Stage targeted text replacements in the pair selected with read_worksheet_source. Copy each exact find string from a single text node of the selected HTML page. Each find must occur once in that page. Replace with plain text. Review the same screen and A4 proofs as for a new worksheet before using place_worksheet.', {
+    sourceId: textValue,
+    edits: {type: 'array', minItems: 1, maxItems: 12, items: {
+      type: 'object', properties: {
+        target: {type: 'string', enum: ['worksheet', 'solution']},
+        find: textValue, replace: textValue,
+      }, required: ['target', 'find', 'replace'], additionalProperties: false,
+    }},
+  }),
   tool('place_worksheet', 'Install the most recently checked worksheet and solution through the existing Tafelraum archive installer, then place the worksheet only. Call after inspecting the rendered worksheet and solution and only if the user requested archive and placement.'),
 ];
 
-export async function createKitAuthoring({kit, workspace, lessons}) {
+function worksheetManifest(id, title) {
+  return {
+    format: 'tafelraum-interactive-html', schemaVersion: 1, id, title, entry: 'index.html',
+    defaultViewport: {width: 794, height: 1123},
+    print: {entry: 'index.html', page: 'A4', orientation: 'portrait', mode: 'template', layout: 'shared-pages'},
+  };
+}
+
+function validateDraftText(draft) {
+  for (const [key, limit] of Object.entries(draftLimits)) {
+    if (typeof draft[key] !== 'string' || !draft[key].trim() || draft[key].length > limit) {
+      throw Error('Fehlender oder zu langer Entwurf: ' + key);
+    }
+  }
+}
+
+async function readArchivedPackage(archiveRoot, directory, signal) {
+  if (!await archiveDirectoryAvailable(archiveRoot, directory)) throw Error('Unerwarteter Archivpfad.');
+  const files = await readdir(directory, {withFileTypes: true});
+  const limits = {'manifest.json': 4_000, 'index.html': draftLimits.worksheetHtml * 4, 'style.css': draftLimits.css * 4};
+  if (files.length !== Object.keys(limits).length || files.some(file => !file.isFile() || !Object.hasOwn(limits, file.name))) {
+    throw Error('Das archivierte live-kit-Paket enthält zusätzliche Dateien, Links oder eine unvollständige Quelle.');
+  }
+  const [manifestText, html, css] = await Promise.all(Object.entries(limits).map(async ([name, limit]) => {
+    const path = join(directory, name);
+    const file = await lstat(path);
+    if (!file.isFile() || file.size > limit) throw Error('Die archivierte Paketdatei ist ungültig oder zu groß.');
+    return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(await readFile(path, {signal}));
+  }));
+  const manifest = JSON.parse(manifestText);
+  if (!isDeepStrictEqual(manifest, worksheetManifest(basename(directory), manifest?.title))) {
+    throw Error('Das archivierte Paket entspricht nicht dem live-kit-Arbeitsblattformat.');
+  }
+  return {title: manifest.title, html, css};
+}
+
+function prepareRevision({draft}, edits) {
+  if (!Array.isArray(edits) || edits.length < 1 || edits.length > 12) throw Error('Gib ein bis zwölf gezielte Textänderungen an.');
+  const changes = {worksheet: [], solution: []};
+  for (const edit of edits) {
+    const {target, find, replace} = edit ?? {};
+    if (!Object.hasOwn(changes, target) || typeof find !== 'string' || typeof replace !== 'string'
+        || !find.trim() || find.length > 2000 || replace.length > 2000 || /[<>]/.test(find) || find === replace) {
+      throw Error('Erwartet werden eine Seite, ein kurzer HTML-Textausschnitt und ein Ersatz als Klartext.');
+    }
+    const html = draft[target + 'Html'];
+    const start = html.indexOf(find);
+    if (start === -1 || html.indexOf(find, start + 1) !== -1) {
+      throw Error('Der Textausschnitt muss in der gewählten HTML-Seite genau einmal vorkommen.');
+    }
+    changes[target].push({start, end: start + find.length, replace});
+  }
+
+  const revised = {...draft, revision: true};
+  const checks = [];
+  for (const [target, ranges] of Object.entries(changes)) {
+    if (!ranges.length) continue;
+    const key = target + 'Html';
+    const html = draft[key];
+    let updated = html;
+    let marked = html;
+    let boundary = html.length;
+    const markers = [];
+    for (const {start, end, replace} of ranges.sort((a, b) => b.start - a.start)) {
+      if (end > boundary) throw Error('Die Textänderungen dürfen sich nicht überschneiden.');
+      boundary = start;
+      const marker = 'tafelraum-text-' + randomUUID();
+      markers.push(marker);
+      marked = marked.slice(0, start) + marker + '-start-' + html.slice(start, end) + marker + '-end-' + marked.slice(end);
+      const escaped = replace.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      updated = updated.slice(0, start) + escaped + updated.slice(end);
+    }
+    if (updated === html) throw Error('Die Ersetzungen müssen den Text der gewählten Seite ändern.');
+    revised[key] = updated;
+    checks.push({html, marked, markers});
+  }
+  return {revised, checks};
+}
+
+async function verifyEditableText(browser, checks) {
+  const page = await browser.newPage();
+  try {
+    await page.route('**/*', route => route.abort());
+    const matches = await page.evaluate(checks => checks.every(({html, marked, markers}) => {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(marked, 'text/html');
+      // Inert markers identify the original text node without reserializing the HTML.
+      // Splitting an entity would change the parsed text even after stripping the markers.
+      const unmarked = markers.reduce((text, marker) => text.replace(marker + '-start-', '').replace(marker + '-end-', ''),
+        doc.body.textContent);
+      if (unmarked !== parser.parseFromString(html, 'text/html').body.textContent) return false;
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      const found = new Set();
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node.parentElement.closest('script, style, textarea, template, noscript, svg, math, [hidden]')) continue;
+        for (const marker of markers) {
+          if (node.data.includes(marker + '-start-') && node.data.includes(marker + '-end-')) found.add(marker);
+        }
+      }
+      return found.size === markers.length;
+    }), checks);
+    if (!matches) throw Error('Jede Änderung muss innerhalb eines Textknotens im Seiteninhalt liegen.');
+  } finally {
+    await page.close();
+  }
+}
+
+export async function createKitAuthoring({kit, workspace, lessons, worksheetHistory = new Map(), navigation = false}) {
   const root = await realpath(kit.root);
-  const manifest = JSON.parse(await readFile(join(root, 'agent-kit.json'), 'utf8'));
-  if (manifest.revision !== kit.revision) throw Error('Das Agent Kit passt nicht zur geöffneten Vorschau.');
-  const inventory = new Map(manifest.files.map(file => [file.path, file]));
+  const index = await kitIndex(kit);
   const loaded = new Set();
+  let selected;
   let current;
   let phase;
   let result;
@@ -44,27 +167,69 @@ export async function createKitAuthoring({kit, workspace, lessons}) {
     let size = 0;
     const sections = [];
     for (const path of paths) {
-      const file = inventory.get(path);
+      const file = index.files.get(path);
       if (!file || !/\.(?:md|html|css|json)$/i.test(path)) throw Error('Die Textdatei gehört nicht zur freigegebenen Auswahl: ' + path);
       size += file.bytes;
       if (size > 70_000) throw Error('Wähle kleinere Dateigruppen.');
-      const source = await realpath(join(root, path));
-      if (!source.startsWith(root + sep)) throw Error('Unerwarteter Kit-Pfad.');
-      const bytes = await readFile(source);
-      if (createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw Error('Die Kit-Datei wurde seit dem Start verändert.');
+      const text = await index.read(path);
       loaded.add(path);
-      sections.push('--- ' + path + ' ---\n' + bytes.toString('utf8'));
+      sections.push('--- ' + path + ' ---\n' + text);
     }
     return [{type: 'inputText', text: sections.join('\n\n')}];
   }
 
-  async function stage(args) {
-    if (typeof args.revision !== 'boolean') throw Error('Die Arbeitsblattfassung ist nicht angegeben.');
-    for (const [key, limit] of Object.entries({title: 100, solutionTitle: 100, worksheetHtml: 35_000, solutionHtml: 35_000, css: 25_000})) {
-      if (typeof args[key] !== 'string' || !args[key].trim() || args[key].length > limit) throw Error('Fehlender oder zu langer Entwurf: ' + key);
+  async function worksheetContext() {
+    if (!navigation) throw Error('Gezielte Textrevisionen gehören zur Navigationsvorschau.');
+    const active = await lessons.context();
+    if (!active.ready || (lessons.targetId && lessons.targetId !== active.id)) throw Error('Öffne zuerst die Zielstunde.');
+    const {lessonId, basis, materials} = await lessons.archiveCommand('materials', {lesson: active.id});
+    if (lessonId !== active.id || basis?.scope !== 'lesson') throw Error('Die Zielstunde hat keine bestätigte eigene Materialbasis.');
+    const packages = new Map(materials.filter(item => item.kind === 'interactive').map(item => [item.path, item]));
+    const candidates = [...packages.values()].filter(item => worksheetPath.test(item.path) && packages.has(item.path + '-loesung'));
+    return {lessonId, basis, candidates, history: worksheetHistory.get(lessonId)};
+  }
+
+  async function loadPair(context, sourceId, signal) {
+    const {lessonId, basis, candidates, history} = context;
+    if (!candidates.some(item => item.path === sourceId)) {
+      throw Error('Das gewählte Arbeitsblattpaar ist im Archiv der aktiven Stunde nicht mehr vollständig vorhanden.');
     }
+    const {archiveRoot, lesson} = await lessons.archiveCommand('resolve', {lesson: lessonId});
+    if (lesson?.id !== lessonId || typeof archiveRoot !== 'string' || !isAbsolute(archiveRoot)) {
+      throw Error('Das Archiv konnte für die Zielstunde nicht bestätigt werden.');
+    }
+    const archive = await realpath(archiveRoot);
+    const base = resolve(archive, basis.archivePath);
+    if (!base.startsWith(archive + sep)) throw Error('Unerwartete Materialbasis.');
+    const [worksheet, solution] = await Promise.all([sourceId, sourceId + '-loesung'].map(path =>
+      readArchivedPackage(archive, join(base, path), signal)));
+    if (worksheet.css !== solution.css) throw Error('Das archivierte Paar hat keine gemeinsame CSS-Quelle.');
+    const draft = {title: worksheet.title, solutionTitle: solution.title, worksheetHtml: worksheet.html,
+      solutionHtml: solution.html, css: worksheet.css};
+    validateDraftText(draft);
+    const fingerprint = createHash('sha256').update(JSON.stringify([base, draft])).digest('hex');
+    const references = history?.installed[0]?.path === sourceId ? history.references : [];
+    return {draft: {...draft, references}, fingerprint, sourceId, lessonId};
+  }
+
+  async function verifySource(source, signal) {
+    const context = await worksheetContext();
+    if (context.lessonId !== source.lessonId) throw Error('Die Zielstunde wurde gewechselt. Lies das zuletzt bestätigte Arbeitsblattpaar erneut.');
+    const archived = await loadPair(context, source.sourceId, signal);
+    if (archived.fingerprint !== source.fingerprint) throw Error('Die archivierte Quelle wurde geändert. Lies das Arbeitsblattpaar erneut.');
+    return archived;
+  }
+
+  async function begin(signal, progress) {
+    phase = await lessons.beginWork(signal);
+    progress('Arbeitsphase für die bestätigte Stunde gestartet.');
+  }
+
+  async function stage(args, {checks, source} = {}) {
+    if (typeof args.revision !== 'boolean') throw Error('Die Arbeitsblattfassung ist nicht angegeben.');
+    validateDraftText(args);
     const references = args.references;
-    if (!Array.isArray(references) || references.length === 0 || references.length > 4 || references.some(item => (
+    if (!Array.isArray(references) || (!source && references.length === 0) || references.length > 4 || references.some(item => (
       !loaded.has(item?.path) || !/^docs\/agent-references\/[^/]+\/(?:[^/]+\.(?:html|css))$/.test(item.path)
       || typeof item.adaptation !== 'string' || !item.adaptation.trim() || item.adaptation.length > 260
     ))) throw Error('Nenne mindestens eine tatsächlich geöffnete Paketdatei und beschreibe, was du für den Entwurf übernommen hast.');
@@ -74,22 +239,19 @@ export async function createKitAuthoring({kit, workspace, lessons}) {
 
     const stem = 'live-kit-' + randomUUID();
     const assets = join(workspace, stem + '-proof');
-    await mkdir(assets);
     const sources = [];
     const images = [];
     const browser = await chromium.launch();
     try {
+      if (checks) await verifyEditableText(browser, checks);
+      await mkdir(assets);
       const printer = await printHost(browser);
       for (const [id, title, html] of [
         [stem, args.title, args.worksheetHtml], [stem + '-loesung', args.solutionTitle, args.solutionHtml],
       ]) {
         const path = join(workspace, id);
         await mkdir(path);
-        const info = {
-          format: 'tafelraum-interactive-html', schemaVersion: 1, id, title, entry: 'index.html',
-          defaultViewport: {width: 794, height: 1123},
-          print: {entry: 'index.html', page: 'A4', orientation: 'portrait', mode: 'template', layout: 'shared-pages'},
-        };
+        const info = worksheetManifest(id, title);
         await Promise.all([
           writeFile(join(path, 'manifest.json'), JSON.stringify(info, null, 2)),
           writeFile(join(path, 'index.html'), html),
@@ -121,12 +283,13 @@ export async function createKitAuthoring({kit, workspace, lessons}) {
     } finally {
       await browser.close();
     }
-    current = {sources, assets, references, revision: args.revision};
-    return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und den A4-Druckcheck bestanden. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Anschließend den bestätigten Entwurf archivieren und platzieren.'}, ...images];
+    current = {sources, assets, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase.lesson};
+    return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Anschließend den bestätigten Entwurf archivieren und platzieren.'}, ...images];
   }
 
   return {
-    async call(name, args, signal, progress) {
+    async call(name, args, signal, progress = () => {}) {
+      signal?.throwIfAborted();
       switch (name) {
         case 'read_kit':
           return await readKit(args.paths);
@@ -135,18 +298,72 @@ export async function createKitAuthoring({kit, workspace, lessons}) {
         case 'begin_worksheet':
           if (phase) throw Error('Eine Arbeitsphase ist bereits geöffnet.');
           current = undefined;
-          phase = await lessons.beginWork(signal);
-          progress('Arbeitsphase für die bestätigte Stunde gestartet.');
+          await begin(signal, progress);
           return [{type: 'inputText', text: 'Die Tafelraum-Arbeitsphase ist offen.'}];
         case 'stage_worksheet':
+          if (current && !current.placed && !current.source && isDeepStrictEqual(current.draft, args)) {
+            return [{type: 'inputText', text: 'Dieser identische Entwurf wurde bereits geprüft. Die Prüfbilder stehen in der vorigen Antwort. Bei bestandenem Sichtcheck direkt place_worksheet verwenden.'}];
+          }
           if (!phase) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
           current = undefined;
+          if (navigation && args.revision === true) throw Error('Verwende revise_worksheet für Änderungen an einem archivierten Arbeitsblatt.');
           return await stage(args);
-        case 'place_worksheet':
-          if (!phase || !current) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
-          result = await lessons.place({authored: current.sources, phase, revision: current.revision, signal, progress});
-          phase = undefined;
+        case 'read_worksheet_source': {
+          selected = undefined;
+          if (args.sourceId !== undefined && (typeof args.sourceId !== 'string' || !worksheetPath.test(args.sourceId))) {
+            throw Error('Verwende die sourceId eines Arbeitsblattpaars aus der aktiven Stunde.');
+          }
+          const context = await worksheetContext();
+          const {lessonId, candidates, history} = context;
+          const sourceId = args.sourceId ?? history?.installed[0]?.path ?? (candidates.length === 1 ? candidates[0].path : undefined);
+          if (!sourceId) {
+            if (!candidates.length) throw Error('In der aktiven Stunde gibt es kein vollständiges live-kit-Arbeitsblattpaar.');
+            return [{type: 'inputText', text: JSON.stringify({lessonId, candidates: candidates.map(item => ({
+              sourceId: item.path, title: item.displayName ?? item.name, modifiedAt: item.modifiedAt,
+            }))})}];
+          }
+          const {draft, fingerprint} = await loadPair(context, sourceId, signal);
+          selected = {lessonId, sourceId, fingerprint};
+          return [{type: 'inputText', text: JSON.stringify({
+            lessonId, sourceId,
+            worksheet: {path: sourceId, title: draft.title, html: draft.worksheetHtml},
+            solution: {path: sourceId + '-loesung', title: draft.solutionTitle, html: draft.solutionHtml},
+          })}];
+        }
+        case 'revise_worksheet': {
+          current = undefined;
+          if (!selected || args.sourceId !== selected.sourceId) throw Error('Lies zuerst das zuletzt bestätigte oder ausdrücklich gewählte Arbeitsblattpaar.');
+          const entry = await verifySource(selected, signal);
+          const {revised, checks} = prepareRevision(entry, args.edits);
+          const unread = revised.references.map(({path}) => path).filter(path => !loaded.has(path));
+          if (unread.length) await readKit(unread);
+          if (!phase) await begin(signal, progress);
+          if (phase.lesson !== selected.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
+          return await stage(revised, {checks, source: selected});
+        }
+        case 'place_worksheet': {
+          if (!current || current.placed) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
+          if (current.source) await verifySource(current.source, signal);
+          if (!phase) {
+            const active = await lessons.context();
+            if (!active.ready || active.id !== current.lessonId) throw Error('Die Zielstunde wurde gewechselt.');
+            await begin(signal, progress);
+          }
+          const work = phase;
+          if (work.lesson !== current.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
+          try {
+            result = await lessons.place({authored: current.sources, phase: work, revision: current.revision, signal, progress});
+          } catch (error) {
+            await work.close(true);
+            throw error;
+          } finally {
+            phase = undefined;
+          }
+          current.placed = true;
+          selected = undefined;
+          if (navigation) worksheetHistory.set(work.lesson, {references: current.references, installed: result.installed});
           return [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Arbeitsblatt: ' + result.installed[0].path}];
+        }
         default:
           throw Error('Unbekanntes Werkzeug.');
       }

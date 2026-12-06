@@ -25,7 +25,7 @@ try {
   });
   const lesson = (await context.json()).id;
   const teacher = page.frameLocator('iframe[title="Tafelraum-Lehreransicht"]');
-  const prompt = page.getByRole('textbox', {name: 'Unterrichtsauftrag'});
+  const prompt = page.getByRole('textbox', {name: 'Nachricht zur Stunde'});
   const send = page.getByRole('button', {name: 'Senden'});
   async function submit() {
     const pending = page.waitForResponse(response => response.url() === preview + 'turn');

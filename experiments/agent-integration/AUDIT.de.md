@@ -408,6 +408,75 @@ beiden PDFs liegen im lokalen Versuchsbeleg
 `output/agent-experiment/profile-i23CDq/` beziehungsweise im dort
 protokollierten Prüfverzeichnis. Die native Druckdialogabnahme bleibt offen.
 
+#### Gegenprobe im externen Codex-Archivchat
+
+Der externe Codex-Chat wiederholte den Auftrag mit `gpt-6.2-sol` in
+einer eigenen Kopie derselben synthetischen Unterrichtssituation.
+Beide Läufe nutzten Agent Kit `78e78a5b1202f796fb433ae403feb0f6846a4d48a291ef121cfd372d853ac59c`
+und lasen die vier Unterrichtsskills für Organisation, Materialentwicklung,
+interaktives HTML und Canvas-Vorbereitung. Beide lasen das Satzmuster
+aus archiviertem Material der jeweiligen Vorgängerstunde. Der externe
+Chat öffnete *Read and explain* mit zugehöriger Lösung und *Transport
+Words in Context – Part 1*. Im externen Blatt stehen die Satzhilfe vor
+beiden Aufgaben und fünf Schreiblinien unter jeder Aufgabe. Die
+integrierte Fassung ergänzt Satzanfänge, eine Selbstkontrolle und die
+Aufträge, die Unterschiede in Metern und Querungen zu beziffern.
+
+Beide nutzten den vorhandenen Paketchecker, den gemeinsamen Tafelraum-
+Browser-Druckhost, den HTML-Installer und den Canvas-Broker. Alle vier
+PDFs bestehen den einseitigen A4-Druckcheck. Im Archiv lagen jeweils
+beide Pakete mit dem ursprünglichen HTML und CSS. Auf dem Canvas war
+jeweils nur das Arbeitsblatt gespeichert. Der externe Chat prüfte die
+Bildschirmfassung zusätzlich offline in WebKit. Er erprobte die
+Eingabe auch am eingebetteten Blatt und entfernte die Testantworten
+wieder. Beim Abschluss erkannte Tafelraum die veraltete Canvas-Revision
+der parallel geöffneten Lehreransicht. Eine frisch geladene Ansicht
+bestätigte den gespeicherten Stand und schloss die Arbeitsphase ab.
+Die externe Gegenprobe steht in
+`output/agent-experiment/profile-ZyEcWY/comparison/`. Die native
+Druckdialogabnahme auf einem Zielgerät bleibt offen.
+
+Die Übereinstimmung gilt für diesen Arbeitsblattablauf. Der eingebettete
+Adapter kann Kit-Textdateien lesen, den freigegebenen Unterrichtskontext
+abfragen sowie Arbeitsblatt und Lösung prüfen und übergeben. Im Versuch
+liefert der Kontext genau ein vorbereitetes Archivmaterial der
+Vorgängerstunde. Der Adapter bietet keine allgemeine Archivsuche,
+freie Navigation zwischen Stunden, beliebige Dateizugriffe oder
+Canvas-Bearbeitung über dieses neue Blatt hinaus. Die weitergehenden
+Befehle des externen Agent Kits sind in [Agent Workflow](../../docs/AGENT_WORKFLOW.md)
+beschrieben. Beide Läufe verwendeten ausschließlich synthetische Archive.
+
+### Erweiterter Archivchat im isolierten Worktree
+
+Die Navigationsvorschau startet in der aktiven Stunde. Der Agent sucht im
+Katalog, löst die gewählte Stunde auf, liest gelistetes Material und öffnet
+das Ziel über das Agent Kit. Der Adapter bindet die Arbeitsphase an das
+beim Auftrag bestätigte Ziel. Ein Wechsel durch die Lehrkraft kann so den
+Import nicht auf eine andere Stunde umlenken. Canvas-Aufträge durchlaufen
+den bestehenden Validator und den Speicherweg der Lehreransicht.
+
+Die Live-Vorschau verlangt `gpt-6.2-sol` im freigegebenen Modellkatalog.
+Das letzte bestätigte Blattpaar pro Stunde steht innerhalb der Verbindung
+für eindeutige Textänderungen bereit. Der Agent erhält erneut Bildschirm-
+und Druckansichten. Der Installer vergibt für die Revision eigene Paket-IDs.
+Die synthetische Probe umfasst Archivsuche, Stundenwechsel, Materialkopie,
+Text, Clip, Revisionskonflikt und erneute A4-Prüfung. Der Ablauf mit dem
+persönlichen Abo wird gesondert über `check-studio.mjs` nachgewiesen.
+
+Der einklappbare Stundenchat hält Entwürfe je Stunde im Browser und
+Gespräche je Stunde im Speicher der Verbindung. Für Rückfragen kann der
+Agent gezielt Ausschnitte aus anderen Stunden derselben Reihe oder des
+Fachs innerhalb der Klasse abrufen. Die Quellenanzeige belegt Abrufe.
+Chromium und WebKit prüften den Wechsel und die Rückkehr zum Entwurf.
+Das lokale Laufprotokoll trennt Werkzeuglaufzeiten, Datenmengen und
+gemeldete Tokenwerte. Die Offlineprobe liefert keine Abo-Verbrauchswerte.
+
+Für den Kollegeneinsatz bleiben pro Nutzer getrennte Anmeldungen, ein
+dauerhafter Unterrichtskontext mit expliziter Auswahl früherer Gespräche
+und der Betrieb außerhalb des Entwicklungscheckouts zu prüfen. Die
+Codex-Chats der Entwicklung gehören nicht zum Kontext des eingebetteten
+Modells. Die Vorschau nutzt ausschließlich ein synthetisches Archiv.
+
 ## Nächste Pakete
 
 1. **Anmeldung und erste Inferenz** nach dem beschriebenen Live-Test.
@@ -419,3 +488,67 @@ protokollierten Prüfverzeichnis. Die native Druckdialogabnahme bleibt offen.
    demselben Kontextvertrag zeigen. Erst dann über Standardoberfläche und
    Auslieferung entscheiden. Reflexionsdaten erst mit nachgewiesenem
    Unterrichtsbedarf als eigene verwaltete Struktur einführen.
+
+## Vergleich am 6. Dezember 2026 mit kurzen Aufträgen
+
+Basis 0.1.126, Commit `01ee825edcbfea37594b42ad4cbef932c896b6f5`,
+zwei getrennte synthetische Archive und Sol 6.2. Auftrag in beiden Chats war
+„Mach mir für morgen eine Anschlussstunde zur Datenwerkstatt. Nimm die Messungen
+vom letzten Mal und bereite die Tafel mit einem passenden Arbeitsblatt vor.“
+
+Beide wählten die vorhandene Auswertungsstunde, das Schulhofprotokoll,
+die Auswertungskarte, die vier Unterrichtsskills und das Muster Physik –
+Einheiten umrechnen. Der externe Archivchat meldete zusätzlich den
+Worksheet-Starter und die Canvas-Referenz zur Sicherung. Er gestaltete
+neun Objekte in zwei Clips und ließ das Blatt nach der PDF-Vorprüfung
+außerhalb des Archivs. Intern entstand ein Blatt mit vier Aufgaben und
+Lösung. Ein Stundenwechsel stoppte den ersten Versuch. Beim zweiten
+fehlte nach der Platzierung die Rückmeldung der Lehreransicht. Das Blatt
+war gespeichert. Nach einem Speicherkonflikt und Neustart der Ansicht
+gelangen der Materialclip, die Karte rechts und die Leitfrage darüber.
+In der internen Vorschau standen durch die wiederverwendete Browserumgebung
+auch gleichnamige Stunden im Katalog. Die Vergleichsbedingungen waren deshalb
+nicht vollständig identisch. Keiner der Wege belegt die Zieldruckfreigabe.
+
+Ein weiterer leerer Chat startete in der Büchereistunde. Sol rief frühere
+Stundenchats und das erste Arbeitsblatt ab, erstellte und öffnete die neue
+Stunde Messdetektive und platzierte ein neues Blatt. Die Satzhilfe änderte
+nur Aufgabe 2. Lösung und CSS blieben bytegleich. Die Revision stand links
+und war Ziel von Clip 1. Danach rückte sie im Archiv nach oben. Der erneuerte
+Bereichsclip umschloss beide bisherigen Objekte. Die drei Aufträge benötigten
+88, 76 und 37 Sekunden. Das sind Einzelmessungen. Die Eingabezähler summieren
+die Modellschritte samt Cache und sind keine Kostenabrechnung.
+
+Auswertung und Änderungen im Anschluss: Protokollsuche im verifizierten
+Kit, Skillindex, jüngste Gespräche zuerst, Zielprüfung vor Archivänderungen,
+erneutes Öffnen archivierter live-kit-Paare und Vermeidung identischer
+Prüfbilder pro Auftrag. Die laufende Abo-Verbindung blieb auf dem vorherigen
+Prozessstand. Der neue Adapter wurde mit dem gespeicherten Material und
+lokalen Tests geprüft. Der separate Sieben-Schritte-Test bleibt eine
+wiederholbare Gegenprobe für ein frisches Profil.
+
+## Fähigkeitsprobe mit Sol 6.2 am 6. Dezember 2026
+
+Sechs Hauptaufträge und vier Nachfragen im angemeldeten Experimentstand,
+vor Aktivierung der jüngsten Änderungen an Kit-Suche und Wiederaufnahme.
+Die Gegenproben nutzten dieselben synthetischen Dateien in getrennten
+Archiven. Die integrierte Sichtprobe erkannte drei visuelle Probleme und
+das verdeckende Schild K 73. Nach der Korrektur stimmten bei einer
+weiteren Revision alle drei Zeilenenden mit Bildschirm und A4-Vorprüfung
+überein. In einem späteren Chatbeitrag waren frühere Prüfseiten nicht
+mehr abrufbar. Eine selbst ausgelöste zweite Korrekturrunde blieb unbelegt.
+
+Das Zahlenfenster ließ sich platzieren. Nur die externe Browserprobe
+bestätigte die echte Klickfolge einschließlich „Wolke 47“. Der intern
+generierte Simulationscode bestand unabhängig je sieben Reglerprüfungen
+in Chromium und WebKit. Die autonome Paketinstallation gelang nur extern.
+Das Kreuz auf der PDF-Seite erkannte der integrierte Agent erst nach
+Bereitstellung derselben Seite als PNG. Der gefilterte HTML-Einstieg
+führte zur falschen Diagnose „Klickcode fehlt“. Die externe Gegenprobe las
+die verknüpfte Datei, reproduzierte 32 € und archivierte eine geprüfte
+Korrektur mit 6 €. Keine Anzeichen einer Ablehnung durch den Abo-Zugang.
+
+Prioritäten für weitere Versuche sind vollständige Paketansicht mit
+Quellenhinweis, erneuter Zugriff auf bestehende Prüfbilder und PDF-Seiten,
+Bedienproben im isolierten Materialrahmen und digitale Pakete über den
+vorhandenen Installer. Die Probe änderte keine Agentenfunktionen.

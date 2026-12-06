@@ -3,29 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tafelraum · Agentenexperiment</title>
+  <title>Tafelraum · Stundenchat</title>
   <link rel="stylesheet" href="preview.css">
   <script type="module" src="preview.js"></script>
 </head>
 <body data-mode="fixture">
   <iframe title="Tafelraum-Lehreransicht" src="/"></iframe>
-  <aside aria-labelledby="title">
+  <button id="open" aria-controls="panel" aria-expanded="true" hidden>Chat öffnen</button>
+  <aside id="panel" aria-labelledby="title">
     <header>
-      <h1 id="title">Agentenexperiment</h1>
-      <p>Synthetisches Archiv · Testmodell</p>
+      <div class="row">
+        <h1 id="title">Stundenchat</h1>
+        <button id="hide" aria-label="Chat ausblenden">Ausblenden</button>
+      </div>
+      <div class="context">
+        <p id="series"></p>
+        <p id="lesson" role="status">Stunde wird geladen …</p>
+      </div>
     </header>
     <section id="chatgpt" hidden aria-label="ChatGPT-Anmeldung">
-      <p id="connection" role="status">ChatGPT-Anmeldung wird geladen …</p>
-      <p id="consent">Der Test nutzt deinen ChatGPT-Plan und übermittelt synthetische Unterrichtsinhalte. OpenAI bestätigt dabei deine Kontoidentität.</p>
-      <button id="login" type="button">Continue with ChatGPT</button>
-      <button id="logout" type="button" hidden>ChatGPT trennen</button>
+      <details id="account" open>
+        <summary id="connection">Mit ChatGPT anmelden</summary>
+        <p id="consent">Der Test nutzt deinen ChatGPT-Plan und übermittelt ausgewählte synthetische Unterrichtsinhalte an OpenAI.</p>
+        <button id="login" class="primary">Continue with ChatGPT</button>
+        <button id="logout" hidden>ChatGPT trennen</button>
+      </details>
     </section>
-    <p id="lesson" role="status">Unterrichtsstunde wird geladen …</p>
-    <ol id="messages" role="log" aria-label="Gespräch"></ol>
+    <div id="scroll">
+      <p id="empty">Was möchtest du für diese Stunde vorbereiten?</p>
+      <ol id="messages" role="log" aria-label="Gespräch"></ol>
+      <p id="status" role="status"></p>
+    </div>
     <form>
-      <label for="prompt">Unterrichtsauftrag</label>
-      <textarea id="prompt" name="prompt" required maxlength="2000" rows="3">Erstelle ein Arbeitsblatt zum Vergleich der Wege zur Bücherei und platziere es auf dem Canvas.</textarea>
-      <button>Senden</button>
+      <label for="prompt">Nachricht zur Stunde</label>
+      <div class="composer">
+        <textarea id="prompt" name="prompt" required maxlength="2000" rows="3" placeholder="Schreibe eine Nachricht …"></textarea>
+        <button class="primary" disabled>Senden</button>
+      </div>
+      <small id="mode">Synthetisches Archiv · Testmodell</small>
     </form>
   </aside>
 </body>

@@ -9,6 +9,9 @@ import {connectLessons} from './lesson.mjs';
 import {connectAppServer} from './app-server.mjs';
 import {readJson, replyAsFixture} from './model-fixture.mjs';
 import {createChatgptSession} from './chatgpt-session.mjs';
+import {startLog} from './run-log.mjs';
+import {createLessonChats} from './lesson-chats.mjs';
+import {bindLesson, withStudioTools} from './studio.mjs';
 import {createKitAuthoring} from './kit-authoring.mjs';
 
 const root = await realpath(fileURLToPath(new URL('../..', import.meta.url)));
@@ -17,7 +20,16 @@ const app = join(root, 'prototypes/surface-shell-a-b');
 const output = join(root, 'output/agent-experiment');
 const binary = join(runtimeRoot, 'runtime/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
 const live = process.argv.includes('--chatgpt');
-const authoring = live || process.argv.includes('--authoring-fixture');
+const navigation = live || process.argv.includes('--studio-fixture');
+const worksheetHistory = new Map();
+const chats = createLessonChats();
+let chatVersion = 0;
+function resetContext() {
+  worksheetHistory.clear();
+  chats.clear();
+  chatVersion++;
+}
+const authoring = navigation || process.argv.includes('--authoring-fixture');
 const clientName = 'Tafelraum';
 const port = Number(process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Ungültiger Vorschauport.');
@@ -48,7 +60,7 @@ const teacher = await createDesktopServer({
   sentenceRequest: () => { throw Error('Externe Dienste sind für diese Vorschau deaktiviert.'); },
 });
 const teacherOrigin = 'http://127.0.0.1:' + teacher.address().port;
-const lessons = await connectLessons({origin: teacherOrigin, archive, workspace});
+const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation});
 const assets = new Map(await Promise.all([
   ['', 'preview.html', 'text/html'],
   ['preview.css', 'preview.css', 'text/css'],
@@ -62,7 +74,7 @@ let agent;
 let busy = false;
 let closing = false;
 let run = 0;
-const agentOptions = {binary, home, workspace, kit: lessons.kit, authoring};
+const agentOptions = {binary, home, workspace, kit: lessons.kit, authoring, navigation};
 let session;
 if (live) {
   const {createRemoteJWKSet, jwtVerify} = await import(new URL(
@@ -74,6 +86,7 @@ if (live) {
   session = createChatgptSession({
     origin: previewOrigin,
     hostId,
+    requestedModel: 'gpt-6.2-sol',
     clientName,
     verifyIdToken: async (token, audience) => (await jwtVerify(token, jwks, {
       issuer: 'https://auth.openai.com', audience, algorithms: ['RS256'], requiredClaims: ['exp', 'sub', 'nonce'],
@@ -86,6 +99,7 @@ if (live) {
         await connection.close();
         throw Error('Die Vorschau wird beendet.');
       }
+      resetContext();
       agent = connection;
     },
   });
@@ -130,7 +144,14 @@ const server = createServer(async (req, res) => {
       return res.end(asset.text);
     }
     const action = req.url.slice(prefix.length);
-    if (session && req.method === 'GET' && action === 'session') return json(200, session.status());
+    if (session && req.method === 'GET' && action === 'session') {
+      if (!busy && agent?.stopped && session.status().phase === 'connected') {
+        agent = undefined;
+        resetContext();
+        await session.disconnect();
+      }
+      return json(200, {...session.status(), busy, chatVersion});
+    }
     if (req.method !== 'POST' || !['lesson', 'turn', 'external-check', 'login', 'logout'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
     if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
       return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
@@ -144,6 +165,7 @@ const server = createServer(async (req, res) => {
         busy = true;
         await agent?.close();
         agent = undefined;
+        resetContext();
         return json(200, await session.disconnect());
       } catch (error) {
         return json(409, {error: error.message});
@@ -154,7 +176,8 @@ const server = createServer(async (req, res) => {
     if (action === 'lesson') {
       if (busy) return json(409, {error: 'Ein Auftrag läuft bereits.'});
       try {
-        return json(200, await lessons.context({open: true}));
+        const active = await lessons.context({open: true});
+        return json(200, {...active, messages: chats.messages(active.id), chatVersion});
       } catch {
         return json(200, {ready: false});
       }
@@ -163,30 +186,44 @@ const server = createServer(async (req, res) => {
     if (busy || !agent) return json(409, {error: 'Ein Auftrag läuft bereits oder der Agent startet.'});
     busy = true;
     try {
-      const {text} = await readJson(req, 12 * 1024);
+      const {text, lessonId, test} = await readJson(req, 12 * 1024);
       if (typeof text !== 'string' || !text.trim() || text.length > 2000) return json(400, {error: 'Gib einen Auftrag mit bis zu 2000 Zeichen ein.'});
       const active = await lessons.context();
+      if (lessonId && active.id !== lessonId) return json(409, {error: 'Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.'});
       if (!active.ready) return json(409, {error: 'Öffne die Versuchsstunde erneut und sende den Auftrag noch einmal.'});
       const progress = [];
       const reportProgress = text => progress.push(text);
-      const author = authoring ? await createKitAuthoring({kit: lessons.kit, workspace, lessons}) : undefined;
-      const earlier = await lessons.previousMaterial();
-      const result = action === 'external-check'
+      const target = navigation ? bindLesson(lessons, active.id) : lessons;
+      const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace, lessons: target, worksheetHistory, navigation}) : undefined;
+      const author = navigation ? withStudioTools(provider, target, chats) : provider;
+      const earlier = navigation ? undefined : await lessons.previousMaterial();
+      const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
+        test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
+      let result;
+      try {
+        result = action === 'external-check'
         ? {text: 'Externe Gegenprobe archiviert und platziert.', applied: await lessons.place({
           external,
           progress: text => progress.push(text),
         })}
-        : await agent.turn({text, context: {active, earlier}, author, progress: reportProgress,
+        : await agent.turn({text, log, history: chats.messages(active.id), context: {active, earlier}, author, progress: reportProgress,
           place: (revision, signal) => lessons.place({
           revision, signal, progress: reportProgress,
         })});
+      } finally {
+        await log.finish(author, result, target.targetId ?? active.id).catch(() => progress.push('Laufprotokoll konnte nicht gespeichert werden.'));
+      }
       const messages = [...progress, result.text, result.applied?.statusNote];
+      const destination = result.applied?.lesson ?? target.targetId ?? active.id;
+      const sources = [...(author?.sources?.values() ?? [])];
+      chats.append(destination, text, [result.text, result.applied?.statusNote].filter(Boolean).join('\n'), sources);
+      chatVersion++;
       try {
-        await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress}, null, 2));
+        await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination, sources, toolCalls: author?.toolCalls}, null, 2));
       } catch {
         messages.push('Prüfprotokoll konnte nicht geschrieben werden.');
       }
-      return json(200, {text: messages.filter(Boolean).join('\n')});
+      return json(200, {text: messages.filter(Boolean).join('\n'), destination, chatVersion});
     } finally {
       busy = false;
     }
