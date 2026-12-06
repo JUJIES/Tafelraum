@@ -1,17 +1,55 @@
-# Minimal local HTML materials
+# Local HTML material examples
 
-These two original examples demonstrate the package contract. Copy a package into your working directory, choose a new ID and develop your material there.
+Start with what learners should do and what they should see as a result.
+They might test a prediction by changing a variable, compare outcomes by
+rearranging items, or revise a choice after seeing feedback. Pick an interaction
+that fits the learning goal and make the result visible on the canvas.
 
-- [Starter worksheet](starter-worksheet/manifest.json) uses ordinary input fields and a shared A4 screen and print page. The form bridge handles its state.
-- [Starter interactive activity](starter-interactive/manifest.json) implements `getState`, `applyState` and `tafelraum:statechange` for teacher and Room Canvas. It is digital only.
+Use either package as a technical reference. If you reuse code, work in a
+separate directory with a new package ID.
 
-Regular A4 worksheets use 10 mm top and bottom margins and 13 mm side margins. For [images and speech](MEDIEN.md), follow the relevant section only.
+- [Worksheet](starter-worksheet/manifest.json) shows ordinary form fields and a
+  shared A4 screen and print layout. Tafelraum's form bridge handles field state.
+- [Interactive activity](starter-interactive/manifest.json) shows how a choice
+  travels between teacher and Room Canvas using `getState`, `applyState` and
+  `tafelraum:statechange`.
 
-Run these checks from the checkout or agent kit root:
+Exercise the activity from both canvases. Try each action that changes shared
+state and check that the other canvas displays the resulting selection, phase
+or feedback. Reopen the material after saving and check that it restores the
+saved state. Follow the [HTML skill](../../.agents/skills/tafelraum-interactive-html/SKILL.md)
+for offline packaging, state and validation. The
+[teaching workflow](../unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern)
+covers the worksheet format and print acceptance in the actual target dialog.
+
+Run the package checks from the checkout or agent kit root:
 
 ```sh
 node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-worksheet --require-print
 node scripts/check-interactive-material.mjs --source-dir docs/agent-examples/starter-interactive
 ```
 
-Use the [worksheet references](../agent-references/README.md) for visual design. The minimal examples are technically valid starting points, not classroom or print approval for a new worksheet. They are covered by the project licence and contain no personal data or third-party assets.
+For optional design ideas, see the [worksheet references](../agent-references/README.md)
+and [images and speech](MEDIEN.md). Both packages are covered by the project
+licence and contain no personal data or third-party assets.
+
+## Adding a reference
+
+Only consider a contribution when requested. What does it teach that the
+nearest example misses? A different topic or colour alone rarely helps.
+Keep personal feedback local. For public use recreate the idea with synthetic
+content, clear rights and credits, and check files and metadata for private
+details. Never copy a lesson archive or chat into the kit.
+
+Check accuracy and try the intended use. For example, seek across a transition
+in the shared player and compare narration, captions and motion. For a sheet,
+check the actual print path. Distinguish a promising idea from tested behaviour
+and classroom feedback. If evidence is missing, keep the candidate separate.
+
+Link a useful contribution where people look for that problem, such as
+[worksheet layout](../agent-references/README.md), [explanation choices](../agent-video/FALLKARTEN.md)
+or [animation techniques](../agent-video/animationstechniken/README.md).
+A short searchable note on the learning action, transferable idea and limits
+usually suffices. No new required reading. Teachers can suggest a technique in a [public issue](https://github.com/JUJIES/Tafelraum/issues)
+using a shareable example. Agents need explicit permission to post. Leave the
+installed kit untouched.

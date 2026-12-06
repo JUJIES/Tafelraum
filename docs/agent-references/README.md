@@ -9,10 +9,11 @@ Agentenpaket mitgeliefert. Die zwei technischen Beispiele unter
 
 Die Sammlung gibt dem Modell Beispiele zur Orientierung. Welche Idee sich übertragen lässt, entscheidet der konkrete Unterrichtsauftrag. Beim Kreuzworträtsel kann etwa die Pfeilnavigation passen, während Thema, Rätselaufbau und Seitengestaltung neu entstehen.
 
-Bei neuen oder wesentlich neu gestalteten Arbeitsblättern zuerst die
-[Layoutorientierung](LAYOUT.md) lesen. Die Auswahl richtet sich nach der
-Lernhandlung. Es gibt keine Mindestzahl. Nicht alle Referenzen laden. Eigene Entwürfe außerhalb dieses
-Ordners erstellen, mit neuer Paket-ID und nur benötigten lokalen Assets.
+Bei Bedarf hilft die [Layoutorientierung](LAYOUT.md). Für Inspiration oder
+Endkontrolle gezielt nach Lernhandlung oder Gestaltungsproblem auswählen.
+Auch ohne Referenz frei entwerfen. Eigene Pakete außerhalb dieses Ordners
+mit neuer ID und nur benötigten lokalen Assets erstellen.
+[Eine Referenz vorschlagen](../agent-examples/README.md#adding-a-reference).
 
 | Referenz | Orientierung und Grenze |
 | --- | --- |

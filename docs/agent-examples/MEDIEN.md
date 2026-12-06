@@ -1,31 +1,36 @@
-# Bilder und Sprache
+# Images and speech
 
-Nur den benötigten Abschnitt lesen. Lokale Dateien genügen. Eine Chatverbindung richtet keinen Mediendienst ein.
+Use the section relevant to the task. Local files are enough. Keep the agent kit read-only and run the commands below in your own writable working directory. For CLI use, set `NODE` to the absolute path of the runtime in the starting prompt and `KIT` to the absolute path of the folder containing the kit README. On Windows set the same paths in PowerShell and invoke the runtime with `& $NODE`.
 
-Alle folgenden Kit-Befehle im eigenen beschreibbaren Arbeitsordner ausführen. Dort liegen Quellen und neue Ausgabeordner. Das Agentenpaket bleibt schreibgeschützt. Vorher `NODE` auf den absoluten Pfad der Node-Laufzeit aus dem Startauftrag setzen und `KIT` auf den absoluten Ordner der dort genannten `README.md`. Unter Windows in PowerShell dieselben Pfade als `$NODE` und `$KIT` setzen und z. B. `& $NODE "$KIT/scripts/create-explanation.mjs" --text fahrt.js` verwenden.
+## Images and illustrations
 
-## Bild oder Illustration
-
-- Für eine schnelle Illustration ein vorhandenes passendes Bild oder ein verfügbares Bildwerkzeug wie ImageGen nutzen. Motiv, Perspektive, gewünschte Freistellung und Lernzweck knapp angeben. Beispiel „Schräg von vorn sichtbares Rettungsboot ohne Schrift, klare Kontur, transparenter Hintergrund, für eine kleine Abbildung neben einer Aufgabe“. Keine privaten Aufnahmen oder Schülerdaten an externe Dienste senden.
-- Für genaue Geometrie und animierte Teile lokales SVG wählen. Maßzahlen, Beschriftungen und Lösungen separat als HTML oder SVG setzen. Bild in Zielgröße prüfen, bei Freistellern auch auf hellem und dunklem Grund. Herkunft, Bearbeitungsrecht und bei Generierung Werkzeug und Auftrag im Arbeitsprojekt festhalten.
-- **Einzelbild** als fertige PNG- oder JPEG-Datei über den Unterrichts-Skill importieren. Bei Canvasauftrag das archivierte Bild platzieren, Seitenverhältnis und sichtbaren Ausschnitt prüfen.
-- **HTML oder Arbeitsblatt** nur mit ausgewählten lokalen Dateien in `assets/`. Beispiel `<img src="assets/boot.png" alt="Rettungsboot auf dem Wasser">`. Bei Druck auch Graustufen und Platzbedarf prüfen.
-- **Erklärung** fügt pro `--image` eine lokale PNG-, JPEG- oder WebP-Datei hinzu. Im Szenencode denselben Pfad `assets/boot.png` verwenden. Einfacher eindeutiger Dateiname aus ASCII-Buchstaben, Ziffern, Punkt, Bindestrich oder Unterstrich. Keine Ordner oder Links. Die CLI prüft nur grundlegende Formatmerkmale. Dekodierung, Transparenz und Bildinhalt im Browser kontrollieren.
+- Use an existing image or a tool such as ImageGen if an illustration helps. Describe the subject, perspective, background and intended use. Keep private recordings and student data out of external services.
+- Use local SVG for precise geometry or moving parts. Keep measurements, labels and answers editable in HTML or SVG. Check the image at its intended size and transparent images on light and dark backgrounds. Record the source, reuse rights and, where generated, the tool and prompt in the working project.
+- Import a standalone PNG or JPEG through the lesson workflow. If placing it on the canvas, check the aspect ratio and crop. In HTML materials, keep selected files in `assets/` and provide meaningful alt text. For print, check grayscale and space.
+- The explanation generator takes one local PNG, JPEG or WebP per `--image`. Reference it from the scene as `assets/boot.png`. Use a unique filename with ASCII letters, digits, dots, hyphens or underscores. Pass regular files only. Check decoding, transparency and content in the browser.
 
 ```sh
 "$NODE" "$KIT/scripts/create-explanation.mjs" fahrt.js fahrt-film "Die Überfahrt" --image boot.png
 ```
 
-## Stimme oder Hörübung
+## Recording, speaking and listening
 
-Eigene Aufnahmen, ein lokales Sprachmodell oder ein freigegebener Sprachdienst können dieselben nummerierten WAVs liefern. Für Erklärungen gelten [Format und Synchronisation](../agent-video/FORMAT.md). Für einzelne Hörtexte genügt eine UTF-8-Datei mit Endung `.txt`. Jede nicht leere Zeile ergibt eine WAV-Datei. Maximal 200 Abschnitte mit je 210 Zeichen. Für Dialoge verschiedene Stimmen in getrennten Arbeitsordnern erzeugen und die geprüften Aufnahmen in Sprechreihenfolge nummerieren.
+For one listening exercise, try recording a short direction in a local file
+such as `route.wav`. Play it back and check whether the listener can identify
+the turn on a map. Deliver the recording and prompt directly. Only if asked
+to add it to a lesson, use [lesson import](../../.agents/skills/tafelraum-unterricht-organisieren/SKILL.md)
+with `import --file route.wav`. No player package or provider is needed.
 
-Der optionale Adapter liest nur die Umgebungsvariable seines Anbieters aus dem lokalen Prozess. Schlüssel im geschützten Aufrufkontext bereitstellen. Niemals Schlüssel in Chat, Befehlsargument, Paket, Archiv oder Versionsverwaltung schreiben. Der persönliche App-Schlüssel zur Satzprüfung bleibt getrennt. Für die lokale Vorschau wird kein Schlüssel benötigt.
+Choose speech when hearing pronunciation, rhythm or a dialogue adds something learners need. A short replay can help learners listen for a specific cue. A pause can give them time to repeat or respond. When both the audio and a transcript are useful, decide when to show the transcript based on what learners should attend to.
 
-| Anbieter | Variable | Stimme | Ausgabe |
+Use your own recordings, a local speech model or an authorized provider. Follow the [format and synchronization rules](../agent-video/FORMAT.md) for explanations. For the speech adapter, a standalone listening text can be a UTF-8 `.txt` file with one WAV per non-empty line, up to 200 lines of 210 characters each. For dialogue, use separate working directories for each voice and number the checked clips in speaking order.
+
+The adapter reads only the selected provider's environment variable. Supply the key in the protected process context. Keep it out of chat, command arguments, packages, archives and version control. The app's sentence-checking key is separate. Local preview needs no key.
+
+| Provider | Variable | Voice | Output |
 | --- | --- | --- | --- |
-| [OpenAI](https://developers.openai.com/api/docs/guides/text-to-speech) | `OPENAI_API_KEY` | z. B. `alloy` | `gpt-4o-mini-tts`, PCM |
-| [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) | `ELEVENLABS_API_KEY` | eigene verfügbare Voice-ID | `eleven_multilingual_v2`, PCM 24 kHz |
+| [OpenAI](https://developers.openai.com/api/docs/guides/text-to-speech) | `OPENAI_API_KEY` | e.g. `alloy` | `gpt-4o-mini-tts`, PCM |
+| [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) | `ELEVENLABS_API_KEY` | Available voice ID | `eleven_multilingual_v2`, PCM 24 kHz |
 
 ```sh
 "$NODE" "$KIT/scripts/create-explanation.mjs" --text fahrt.js
@@ -33,12 +38,12 @@ Der optionale Adapter liest nur die Umgebungsvariable seines Anbieters aus dem l
 "$NODE" "$KIT/scripts/lesson-speech.mjs" elevenlabs hoertext.txt hoerprobe VOICE_ID
 ```
 
-Vorschau und Versand verlangen UTF-8 ohne Nullzeichen, auch im dekodierten Szenentext. Der Sprachadapter bricht bei erkennbaren JSON- oder Fehlerseiten und bei weniger als 10 ms PCM ab. Diese Plausibilitätsprüfung gilt nur für Anbieterantworten. Fertige WAVs bleiben erhalten.
+These commands stay local. Review the text, pronunciation, provider and cost. Add `--send` to the chosen speech command only when external synthesis has been authorized. Each section sends its text, voice and format settings to one provider. Use only material cleared for that provider and keep private information out. Preview and send require UTF-8 without null characters, including in decoded scene text.
 
-Diese Aufrufe bleiben lokal. Texte, Aussprache, Anbieter und Kostenrahmen prüfen. Nur bei beauftragter externer Sprachsynthese an den ausgewählten Sprachbefehl `--send` anhängen. Je Abschnitt gehen Sprechtext, Stimme und Formateinstellungen an den Anbieter. Keine privaten Informationen einfügen. Ausgabe in einen neuen Ordner, eine nummerierte Mono-WAV pro Abschnitt. Jeder Aufruf verwendet genau einen Anbieter. Bei Fehlern kein automatischer Wechsel oder erneuter Versand. Vorhandene Aufnahmen prüfen und nur fehlende Texte neu erzeugen, um Mehrkosten zu vermeiden. Ohne Dienst lokale WAVs einsetzen oder ausdrücklich als stumme Textfassung übergeben.
+The adapter writes one numbered mono WAV per section to a new directory. It stops on invalid responses, including recognized error pages, JSON and PCM shorter than 10 ms. Completed WAVs stay available. Review them and generate only missing sections after an error. Avoid automatic retries or provider changes.
 
 ```sh
 "$NODE" "$KIT/scripts/create-explanation.mjs" fahrt.js fahrt-mit-ton "Die Überfahrt · KI-Stimme" sprache --image boot.png
 ```
 
-Einzelne WAVs können als Audio importiert oder in lokalen HTML-Paketen verwendet werden. KI-Stimmen kenntlich machen. Beim Medienwechsel prüfen, dass nur die vorgesehene Ausgabe hörbar ist. Hörtexte vor Übergabe vollständig anhören. Erstellung, Archivübernahme und Canvasplatzierung folgen dem [Unterrichtsworkflow](../../.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md).
+Use individual WAVs as imported audio or in a local HTML package. Label AI-generated voices and identify silent explanations as text versions. Listen to the full audio before handoff and check that switching media leaves only the intended output audible. Follow the [teaching workflow](../../.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md) (German) for preparation, import and canvas placement.

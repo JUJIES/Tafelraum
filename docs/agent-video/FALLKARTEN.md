@@ -1,23 +1,23 @@
-# Gestaltung nach Lernhandlung
+# Design choices for explanations
 
-Die Fälle sind redaktionell verdichtete Entscheidungen aus der Unterrichtsentwicklung. Sie begründen eine Möglichkeit und ihre Grenzen. Alle mitgelieferten Darstellungen sind eigenständig gezeichnet, ohne Fremdgrafiken, Stimmen, Musik oder Schülerdaten.
+These short notes offer options for different learning goals. The linked German examples use original drawings and contain no third-party graphics, recordings or student data.
 
-## Rechenweg auf einem Arbeitsblatt
+## Show a worked step
 
-[Tauchgang](examples/tauchgang.js) · [Passendes Aufgabenblatt](../agent-references/physik-fahrzeit/index.html)
+In [Tauchgang](examples/tauchgang.js), marking the start and end makes it clear which distance belongs in the formula. The drawing follows the robot along that section, and a short plausibility check connects the answer to the problem. For a diagnostic task, let learners identify the section before showing the calculation.
 
-Beim bloßen Einsetzen blieb unklar, welche Strecke in die Formel gehört. Die zuerst erreichte Tiefe ist keine Weglänge. Markiere Start und Ziel im Text, führe den Roboter nur durch den betreffenden Abschnitt und notiere dessen Länge. Dann die Geschwindigkeit umrechnen, den Bruch schreiben und die Zeit in Sekunden beantworten. Die kurze Gegenprobe erklärt, warum 720 Sekunden plausibel sind. Die Skizze hilft nur, solange sie das Ergebnis nicht verrät. Bei einer Diagnoseaufgabe den Lösungsweg zunächst weglassen.
+## Read a representation and apply the idea
 
-## Eine Darstellung lesen
+[Schulgarten](examples/diagramm.js) highlights axes, points and the difference in turn so learners can see how growth is read from the graph.
 
-[Schulgarten](examples/diagramm.js) · Neue Übertragung der Erfahrungen aus der Geschwindigkeitsmessung.
+**Synthetic transfer example.** After the explanation, show a tank-level graph with readings of 12, 17 and 20 cm at equal intervals. Ask which interval had the larger rise and have learners mark the two readings for each interval. Discuss their reasoning after they commit to an answer.
 
-Dort wurde die Streckenlänge über dem Start zunächst wie eine Eigenschaft des Startpunkts gelesen. Die Markierung gehört zwischen die Grenzen. Im Diagramm ist das der Abstand zweier Höhen, nicht der letzte Messwert. Achsen, Messpunkte und Differenz nacheinander hervorheben. Für ein Bedienungstutorial entsprechend zuerst das Ziel zeigen, dann den relevanten Ausschnitt und anschließend die sichtbare Wirkung einer einzelnen Eingabe. Eine nachgezeichnete Bedienfläche als solche kenntlich machen und gegen die tatsächliche Version prüfen.
+## Show the effect of an action
 
-## Fehler beurteilen
+A tutorial can show the target state, focus on one action and keep the affected element in view as its state changes. Label any mock interface and check the action against the actual version.
 
-Bei der Fahrradfahrt rechnete Nele mit 4,6 m/s und 12 Minuten. Ein erster, offensichtlich absurder Fehler lenkte vom eigentlichen Problem ab. Die erneute Rechnung 4,6 · 12 ergibt tatsächlich 55,2. Lasse die Klasse begründen, warum das als Strecke hier nicht passt. Erst nach der Denkpause die Minuten in 720 Sekunden umwandeln und 3 312 m prüfen. Die Zeit darf sichtbar sein, wenn die Strecke gesucht wird. Nur einen beabsichtigten Fehler einbauen. Vor der Auflösung muss auch der Untertitel offen bleiben.
+## Pause for a decision
 
-## Exkurs mit Rückkehr
+Use one plausible error when learners should explain why a result fails. Hold the correction in both picture and captions until they have had time to reason. When a prerequisite needs a short detour, keep a cue to the original question visible or bring it back before applying the new idea.
 
-Bei der Autobahnaufgabe lief die Rechnung am Problem vorbei, solange 25 m/s und ein Limit von 80 km/h nebeneinander standen. Erst die Frage nach der Vergleichbarkeit motiviert das Umrechnen. Der Faktor 3,6 gehört erst nach seiner Einführung in die Überschrift. Nach der Herleitung den bisherigen Rechenweg erneut zeigen und mit 90 km/h fortführen. Der Antwortsatz muss auch die Überschreitung um 10 km/h benennen. Bei bereits passenden Einheiten entfällt der Exkurs.
+For a requested contribution, see [adding a reference](../agent-examples/README.md#adding-a-reference).

@@ -25,6 +25,17 @@ The app saves the result in the same archive you use when working by hand. You d
 
 Drafting a worksheet, adding it to the archive and placing it on the board are separate actions. Export new Word documents to PDF before asking an agent to add them. Agents can use PDFs from earlier Word imports directly from the lesson's materials. You can request all three together. For printable worksheets, review the blank print output as well as the digital version. The kit includes [two integration examples](agent-examples/README.md) and [worksheet layout references](agent-references/README.md).
 
+## Contribute a teaching example
+
+Use the [selection guidance](agent-examples/README.md#adding-a-reference) only for a proposed contribution.
+For a new worksheet file, update [the reference inventory](agent-references/files.json).
+For video scenes or animation techniques, add the selected source to
+[the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs).
+Check rights, index links and the built example before accepting a changed
+material fingerprint in `docs/agent-kit/material.sha256`. Run
+`node --test scripts/agent-kit.test.mjs scripts/create-explanation.test.mjs`
+from the repository root. Keep growing catalogues out of required skill text.
+
 ## Check the connection from a checkout
 
 From the repository root, the following commands show the available operations:

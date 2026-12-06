@@ -1,85 +1,52 @@
 ---
 name: tafelraum-unterrichtsmaterial
-description: Develop or revise teaching materials for a Tafelraum class, lesson, or series across formats such as images, PDFs, audio, local HTML explanations and tutorials, interactive activities, and printable worksheets. Use for concrete classroom-material work; not for Tafelraum app UI or archive inventory alone.
+description: Develop a lesson, continue a unit or create and revise teaching materials for Tafelraum across formats. Use for learning design and content, including worksheets, explanations and activities. Skip for archive operations or purely technical fixes.
 ---
 
-# Unterrichtsmaterial entwickeln
+# Unterricht und Materialien entwickeln
 
-Arbeite im geöffneten Checkout oder im Agentenpaket der laufenden App.
-Lies die dortige [AGENTS.md](../../../AGENTS.md) einmal. Verwende die lokalen
-Skills und Prüfer. Entwürfe gehören in einen eigenen beschreibbaren Ordner
-(im Checkout unter `output/`). Paket und Archiv bleiben beim Entwurf unverändert.
+Nutze die [AGENTS.md](../../../AGENTS.md) und Werkzeuge des geöffneten Checkouts
+oder des zur App gehörenden Agentenpakets. Entwirf in einem eigenen Arbeitsordner
+(im Checkout unter `output/`). Ein freier Entwurf braucht keine App-Verbindung.
 
-## Auftrag und Kontext
+Bei beauftragter Stundenanlage, Übernahme oder Platzierung zuerst mit
+[Unterricht organisieren](../tafelraum-unterricht-organisieren/SKILL.md) das Ziel
+klären. Für Erstellung mit Übergabe die sichtbare Arbeitsphase vor der Vorbereitung
+beginnen und bis zur bestätigten Speicherung weiterführen. Quelle und Ziel dürfen
+verschieden sein. Ein Entwurf allein erlaubt weder Import noch Platzierung.
 
-1. Bestimme Lerngruppe, Lernhandlung, Materialgrundlage und Ausgabe aus Auftrag
-   und Gespräch. Kläre nur fachlich nötige Lücken. Das aktuelle Ziel geht vor.
-   Quelle und Zielstunde dürfen verschieden sein. Eine offene Stunde oder ein
-   Reihenchat allein autorisiert keine Übernahme.
-2. Bei Stundenanlage, Übernahme oder Canvasauftrag zuerst mit
-   [Unterricht organisieren](../tafelraum-unterricht-organisieren/SKILL.md)
-   das Ziel auflösen. Ein eindeutiges „füg hinzu“ gilt. Bei Erstellung mit
-   Übernahme oder Canvasänderungen die [sichtbare Arbeitsphase](../tafelraum-unterricht-organisieren/SKILL.md#sichtbare-arbeitsphase-in-tafelraum)
-   vor der Vorbereitung starten und bis zur bestätigten Speicherung führen.
-3. Für einen freien Entwurf ohne Archivbezug ist keine Appverbindung nötig.
-   Bei konkretem Unterrichtsbezug lies im [Unterrichtsworkflow](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#gemeinsamer-einstieg-und-eigene-unterrichtsregeln)
-   den Einstieg bis einschließlich Autorisierungsstufen und den „Verbindlichen
-   Agentenablauf“. Archivbasis über `status` der App bestimmen. Einschlägige
-   eigene Regeln einschließlich vorhandener `_rules/source`-Vorgaben vollständig
-   lesen, Reihenunterlagen und Feedback gezielt einbeziehen. Fehlende verlangte
-   Quellen oder Lesefehler klären. Ohne optionale private Beispiele oder Spiegel
-   weiterarbeiten. Keine privaten Dateien aus anderen Archiven beschaffen.
-4. Falls im Checkout vorhanden, bei passender Lernhandlung gezielt Feedback
-   aus `docs/unterricht/beispiele/README.md` nutzen. Im Agentenpaket genügen
-   die mitgelieferten Hinweise. Eigene Lösungen sind ausdrücklich erwünscht.
+## Woran sollen die Lernenden arbeiten?
 
-## Ausgabe wählen
+Erschließe Lernziel, Lernhandlung, Gruppe und vorhandene Grundlagen aus dem
+Auftrag. Kläre nur entscheidende Lücken. Bei konkretem Archivbezug gelten die
+[eigenen Regeln](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#gemeinsamer-einstieg-und-eigene-unterrichtsregeln).
+Für zusammenhängende Stunden oder Reihen nutze
+[Unterricht weiterentwickeln](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#unterricht-weiterentwickeln).
+Teile diesen Kontext über alle Materialien. Bei einer Einzelkorrektur genügt
+der betroffene Zusammenhang.
 
-- **Arbeitsblatt, AB oder hybrid.** Lies im Unterrichtsworkflow
-  [Druckbarkeit](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern)
-  bis einschließlich Best Practices. Vor dem Entwurf Druckweg und Sollseitenzahl
-  festhalten. Nur eine ausdrücklich digitale oder andere Ausgabe ersetzt den
-  Hybridstandard. Ausnahme samt Nutzerquelle im Brief vermerken. Canvasnutzung,
-  ein früherer Digitalbogen oder „heute nicht drucken“ ändern ihn nicht.
-  Lösungen und Musterantworten übernehmen Ausgabemodus, Orientierung,
-  Grundlayout und Aufgabenbezüge. Digitale Tools bleiben digital.
-- **Gestaltung.** Bei neuen oder wesentlich geänderten Bögen einmal die
-  [Layoutanleitung](../../../docs/agent-references/LAYOUT.md) nutzen. Beispiele
-  sind optional. Lernhandlung, Umfang, Darstellung und Aufgabenfolge frei wählen.
-- **Neue Formate.** Benenne die Handlung der Lernenden und was nach einem
-  Ansichtswechsel erhalten bleiben soll. Eine Sortierwerkstatt braucht z. B.
-  Zustand und Rückmeldung, aber weder Zeitachse noch Drucklayout. Nur benötigte
-  Fähigkeiten verwenden. Ein fehlendes Vorbild ist kein Hindernis.
-- **Tafelraum-Erklärungen und Tutorials.** Verbindlich mit dem
-  [lokalen Leitfaden](../../../docs/agent-video/README.md) und dem HTML-Skill
-  arbeiten. Keine externe Video-Lab-Pipeline, kein automatischer MP4-Export.
-  Sprachsynthese nur bei tatsächlich verfügbarem und beauftragtem Werkzeug.
-- **Bild oder Ton.** Für Illustrationen, ImageGen, Hörtexte oder synthetische Stimmen den passenden Abschnitt in [Bilder und Sprache](../../../docs/agent-examples/MEDIEN.md) lesen. Vorhandene lokale Medien haben keinen Anbieterzwang.
-- **HTML.** Für Erstellung, Revision und Prüfung den
-  [HTML-Skill](../tafelraum-interactive-html/SKILL.md) verwenden. Hybride Bögen
-  nutzen gemeinsame A4-Seiten und `--require-print` bei Prüfung und freigegebener
-  Installation. Für andere Formate passende verfügbare Werkzeuge einsetzen.
-  Fehlende Werkzeuge und Prüfgrenzen benennen.
+Wähle Darstellung, Medium und Interaktion eigenständig. Auch eine neue Kombination
+oder eine einzige Skizze kann das Ziel treffen. Beispiele sind optional, auch
+zum Gegenprüfen. Übertrage die hilfreiche Idee, wenn sie hier trägt.
 
-## Abnahme und Übergabe
+## Nur den passenden Weg hinzunehmen
 
-- Gehe vor der visuellen Freigabe den gesamten Schülerweg durch. Stimmen
-  Auftrag, Material, Zwischenergebnisse, erwartete Eingabe und Kriterien zur
-  Lernhandlung? Benenne Sozialformen und Wechsel. Entferne Hilfen, die das
-  gesuchte Ergebnis vorwegnehmen. Nutze Platz für lesbare Schrift, Gliederung
-  und realistischen Schreibraum. Prüfe im vorgesehenen Nutzungskontext.
-- Für jede druckbare Ausgabe die [Druckfreigabe](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
-  vollständig ausführen. Aus dem Ziel-Druckdialog die aktuelle Prüf-PDF erzeugen
-  und alle Seiten visuell prüfen. Bildschirm und alternative Render sind
-  Vorprüfungen. Fehlende Abnahme offenlassen. Für die Prüfung keine Stunde anlegen
-  oder ungefragt Material importieren oder platzieren.
-- Bei reiner Archivübernahme nach bestätigtem Import enden. Für beauftragte
-  Platzierung [Canvas vorbereiten](../tafelraum-canvas-vorbereiten/SKILL.md)
-  mit laufender Lehreransicht und aktueller Revision verwenden. Vorhandenes
-  ausfüllbares HTML einfügen und die [Canvas-Abnahme](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-canvas-abnahme-für-ausfüllbare-arbeitsblätter)
-  einschließlich Eingabeprobe und bestätigter Speicherung durchführen.
-- Vorbereitet, eingesetzt und bestätigt unterscheiden. Nur vereinbarte Änderungen
-  an Planung oder Durchführung im vorhandenen Reihenspiegel festhalten. Keine
-  Doppelablage oder neue Planungsdatei. Fallaufnahme nur auf Auftrag nach
-  `docs/unterricht/beispiele/AUFNAHME.md`. Fehlt der vereinbarte Weg, klären.
-  Die Aufnahme allein verändert kein Unterrichtsarchiv.
+- **Arbeitsblatt oder Lösung** — [Ausgabe und Hybridstandard](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern)
+  bestimmen. Bei Gestaltungsfragen hilft die [Layoutorientierung](../../../docs/agent-references/LAYOUT.md).
+- **Erklärung oder Tutorial** — [lokaler Leitfaden](../../../docs/agent-video/README.md).
+- **Simulation, Lernspiel oder eigene Aktivität** — bei Bedarf
+  [Interaktionsideen](../../../docs/agent-examples/README.md).
+- **Bild oder Ton** — nur den passenden [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
+- **HTML** — für Paket, Fähigkeiten und Prüfung den [HTML-Skill](../tafelraum-interactive-html/SKILL.md)
+  verwenden. Andere Formate mit geeigneten verfügbaren Werkzeugen prüfen.
+
+## Qualität und Übergabe
+
+Prüfe fachliche Aussagen, Quellen und Lösungen. Spiele die Lernhandlung durch.
+Lässt sich die entscheidende Leistung durch Abschreiben oder ein Muster umgehen?
+Passen Hilfen, Arbeitsfläche und Rückmeldung zur Nutzung? Prüfe druckbare Ausgaben
+im [Zieldruckweg](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
+
+Nach beauftragtem Import ohne Platzierung stoppen. Für die
+[Canvasvorbereitung](../tafelraum-canvas-vorbereiten/SKILL.md) aktuelle Sitzung und
+Revision verwenden. Melde nur belegte Ergebnisse und offene Prüfungen.

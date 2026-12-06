@@ -1,31 +1,28 @@
-# Erklärungen und Tutorials für Tafelraum
+# Explanations and tutorials for Tafelraum
 
-Verbindlicher Einstieg für neue Tafelraum-Videos, auch bei einem vorhandenen Unterrichtsbeispiel. Verwende die lokale HTML-Erstellung aus diesem Paket. Kein Wechsel zu Video Lab, Remotion oder externen Projekten. Bestehende Fremdpakete bleiben abspielbar. MP4 nur auf gesonderten Auftrag, dieser Kern erzeugt HTML.
+Create new explanations as local HTML using this guide, including when adapting an existing teaching example. Existing external packages remain playable. Video Lab and Remotion are outside this workflow. MP4 export requires a separate request.
 
-## Entwurf
+## Design for the learning goal
 
-1. Was können die Lernenden schon? Welche Handlung gelingt ihnen danach? Leitfrage und Antwort klären. Optional helfen die [Fallkarten](FALLKARTEN.md) beim Aufbau einer Erklärung und die [Animationstechniken](animationstechniken/README.md) bei einzelnen Bewegungen. Lies nur das passende Beispiel und die zugehörige Reviewnotiz. Eine eigene Szene darf mit einer leeren Quelldatei beginnen.
-2. Bei Rechenbeispielen hilft häufig die vollständige Aufgabe vor ihrer Zerlegung. Zeige Angaben, wenn sie gebraucht werden. Prüfe auch Untertitel auf vorzeitige Lösungen. Ein Entdeckungsauftrag darf anders beginnen.
-3. Für zeitgesteuerte Filme übernimmt der gemeinsame Player die Wiedergabe. 16:9, Textlänge und WAV-Vorgaben betreffen diesen [Generator](FORMAT.md). Bei einer selbstgesteuerten Erkundung ohne Zeitachse ein digitales HTML-Paket mit eigenen Ansichten und semantischem Zustand erstellen. Keine künstlichen Szenen oder Abspieltasten. Bei einer Mischform auch den Wiedergabevertrag erfüllen, sobald Ton oder Film synchron laufen soll.
+Identify what learners already know and what they should be able to do afterwards. Use the context needed to make the question or action clear. A diagram, a worked example, an annotated still or a short demonstration can stand on its own. Start with a question if learners should explore, or show the whole problem first if they need to see how its parts fit together.
 
-## Erstellen und prüfen
+Use motion when learners need to follow a change. At a transition, keep a relevant label or object in view if it helps them see what carries over. A cut or a still can give them time to inspect a result. Use the [case notes](FALLKARTEN.md) or [animation examples](animationstechniken/README.md) (German materials) if one addresses the learning goal. A new scene can start from an empty source file.
 
-Pfade ab Checkout- oder Agentenpaketwurzel. Verwende die angegebene Node-Laufzeit. Der Elternordner muss existieren. Der neue Zielordner ist die Paket-ID (ASCII-Buchstabe oder Ziffer zuerst, danach zusätzlich Punkt, Bindestrich und Unterstrich). Der sichtbare Titel darf Umlaute und Leerzeichen enthalten, maximal 160 Zeichen. Das Beispiel funktioniert vollständig offline.
+Use the shared player and [format contract](FORMAT.md) for a timed film. For self-paced exploration without a timeline, use a digital HTML package with its own views and semantic state. Add playback controls only where there is timed playback. Hybrid formats must also follow the player contract for synchronized audio or film. Apply series rules when the requested material belongs to that series. The [Language Bites profile](FORMAT.md#language-bites--required-series-profile) applies to every new episode in both editions.
+
+## Build and validate
+
+Run from the checkout or kit root with the documented Node runtime. The parent of the new destination must exist. Its folder name becomes the package ID. Start it with an ASCII letter or digit and use only those characters, dots, hyphens or underscores. The display title supports spaces and umlauts and is limited to 160 characters.
 
 ```sh
 node scripts/create-explanation.mjs docs/agent-video/examples/tauchgang.js /tmp/tauchgang-demo "Tauchgang in die Tiefe"
 node scripts/check-interactive-material.mjs --source-dir /tmp/tauchgang-demo
 ```
 
-Unter Windows einen eigenen beschreibbaren Pfad wählen. Kein npm, Konto, TTS-Dienst oder Medienserver erforderlich. Der Ordner enthält die editierbare Darstellung, Untertitel, Zeiten, Player und optional eigenes lokales Audio. Spätere Änderungen aus der Quelle in einen neuen Ordner erzeugen. Die Prüfung bestätigt das Paketformat, nicht die Qualität der Erklärung.
+On Windows choose a writable destination. The example runs offline without npm, an account, a speech service or a media server. The package contains editable visuals, captions, timing, the player and any supplied local audio. Generate revisions in a fresh destination. The checker validates the package format. For optional assets and voice, see [images and speech](../agent-examples/MEDIEN.md).
 
-Für lokale Bilder, ImageGen und optionale Sprachsynthese nur den passenden Abschnitt in [Bilder und Sprache](../agent-examples/MEDIEN.md) lesen.
+## Before handoff
 
-## Vor Übergabe
-
-- Bei einem Film im Browser Start, Mitte und Schluss ansehen, vor- und zurückspringen, anhalten und neu laden. Auf kleiner Fläche und an der Tafel Schrift, Kontrast, Bildränder und Untertitel prüfen. Kein Überdecken oder stilles Vorwegnehmen durch Untertitel.
-- Stimmen gesprochener und sichtbarer Schritt überein? Frage, Rechnung, Einheit, Ergebnis und Antwort unabhängig gegenprüfen. Bei Anleitungen Handlung und beobachtbares Ergebnis prüfen. Bei mehreren Erklärwegen sichtbar zum Ausgangsproblem zurückkehren.
-- Falls vorhanden, Tonfassung anhören. Zeitgrenzen je Abschnitt messen, innere Einsätze am Ton prüfen. Bei fehlender Stimme ausdrücklich als Textfassung kennzeichnen. Nur freigegebene lokale Medien, keine Schlüssel, privaten Chatverläufe oder unklar lizenzierten Aufnahmen.
-- Übergabe als `--mode digital` über HTML-Skill und bestehenden Stunden- und Canvasweg. Im Room von beiden Seiten bedienen. Bei Filmen Pause und Sprung mit echtem Klick testen, auch im Materialclip. Die Mitte unten für den Werkzeugknopf freihalten. Ton nur bei Tonfassung und nur am Ausgabeort. Bei selbstgesteuerten Formaten stattdessen den Wechsel der Ansichten und den gespeicherten Stand prüfen. Nicht durchgeführte Abnahmen nennen.
-
-**Language Bites:** Every new episode must use the [shared series profile and task controls](FORMAT.md#language-bites--required-series-profile). Keep the common navigation, typography, timed captions and checked progression across episodes. This applies to both editions.
+- Verify the content independently, including calculations and units where relevant. Check that the visible action and result match the explanation. Keep answers out of the picture and captions while learners should still be thinking.
+- In the browser, watch the beginning, middle and end of the film, seek in both directions, pause and reload. Check legibility, contrast, edges and captions on a small viewport and at board size. Listen to the full audio when present and check scene boundaries and cues against it. Label silent versions as text versions. Use cleared local media and keep credentials, private chats and recordings without clear rights out of the package.
+- Use `--mode digital` for handoff through the HTML skill and the existing lesson and canvas workflow. Test teacher and Room controls. For a film, click pause and seek in the material clip as well. Keep the bottom centre clear for the tool button. Route sound only for an audio version and to the intended output. For self-paced material, test view changes and restored progress. Report any checks still pending.

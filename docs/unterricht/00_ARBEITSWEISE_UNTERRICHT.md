@@ -1,6 +1,6 @@
 # Unterrichtsworkflow in Tafelraum
 
-**Stand:** 29. Oktober 2026 (D-331; frühere Fachentscheidungen behalten ihren Umfang)
+**Grundlage:** D-331 und die jeweils einschlägigen Fachentscheidungen
 **Status:** Integrationsvertrag; keine Verallgemeinerung fachlicher oder gestalterischer Unterrichtsregeln
 
 ## Gemeinsamer Einstieg und eigene Unterrichtsregeln
@@ -37,17 +37,24 @@ werden durch ihre Ablage nicht zu allgemeinen Produktregeln. Die technischen
 Tafelraum-Vorgaben unten gelten unabhängig davon, einschließlich Druckfreigabe
 und D-259 für neue hybride HTML-Arbeitsblätter.
 
-## Regeln sind kein heimliches Template
+## Unterricht weiterentwickeln
 
-Der technische Tafelraum-Vertrag soll zuverlässige Einbettung, Speicherung, Live-Übertragung und gegebenenfalls Druck sicherstellen. Er legt damit nicht automatisch Didaktik, Aufgabenform, Seitenaufbau, Farbwelt, Illustrationsmenge oder Interaktionsidee fest.
+Was wurde nachweislich bearbeitet, was ist nur geplant oder vorbereitet?
+Ein Termin, ein gespeicherter Clip oder ein ausgefülltes Feld allein belegt
+weder Durchführung noch Lernerfolg. Nutze gezielt den vereinbarten Reihenstand
+und passende Rückmeldungen. Bei fachlichem Bedarf kann schon eine frühere
+Stunde aus dem freigegebenen Archiv eine hilfreiche Darstellung zeigen.
+Sobald die Frage beantwortet ist, beende die Suche. Keine Archiv-Rundschau.
 
-- Bestehende Stunden und Materialien sind Anschauung und Erfahrungswissen, keine Standardvorlage für die nächste Arbeit.
-- Ein reihenlokaler Hinweis gilt nur für diese Reihe, sofern er nicht ausdrücklich weiter gefasst ist.
-- Empfehlungen sind Möglichkeiten. Ein Agent darf daraus weder still ein Muss noch aus nicht genannten Varianten ein Verbot machen.
-- Wiederverwendet werden technische Fähigkeiten und nachweislich hilfreiche Produktmuster. Inhalt und Gestaltung dürfen je Auftrag bewusst anders gelöst werden.
-- Soll aus einer Beobachtung eine allgemeine Regel werden, muss die neue Reichweite ausdrücklich benannt und als Produktentscheidung bestätigt werden.
+Entscheide aus dem nächsten Lernziel, ob Übernehmen, Anpassen, Kombinieren oder
+ein neuer Ansatz mehr hilft. Was brauchen Lernende beim Wechsel des Mediums?
+Bei geänderter Gruppengröße oder Reihenfolge auch betroffene Aufträge, Lösungen
+und Clipziele abgleichen. Persönliche Vorlieben bleiben in ihrem Geltungsbereich.
 
-Damit bleibt die technische Integration einheitlich, ohne dass organisch entstandene Beispiele spätere Ergebnisse unbemerkt vereinheitlichen.
+Beispiel: Für Kurzvorträge über erfundene Inseln könnte eine Probeerzählung
+zeigen, welche Unterschiede sich beim Zuhören tatsächlich notieren lassen.
+Für eine freie Diskussion wäre vielleicht eine gemeinsame Karte ergiebiger.
+Weder Tabelle noch Vortrag sind Vorgaben.
 
 ## Material zuerst: verbindliche Autorisierungsstufen
 
@@ -103,7 +110,7 @@ Die Regel gilt für alle Fächer, ausdrücklich auch für Englisch.
 
 ## Verbindliche Druckbarkeit von Arbeitsblättern
 
-Nutzerentscheidung vom 7. Oktober 2026: Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` umfasst grundsätzlich eine druckbare Ausgabe. Bei HTML muss das Paket eine echte `print`-Fähigkeit mit A4-Vorlage besitzen. Ausnahme: ausdrücklich bestellte rein digitale Fassung oder anderes Ausgabeformat. Aktuelle Canvas-Nutzung, ein früherer digitaler Bogen oder vorläufig kein geplanter Ausdruck sind keine stillschweigende Ausnahme. Ausgabeweg, Soll-Seitenzahl und eine bewusste Ausnahme mit Nutzerquelle werden vor Erstellung im Brief festgehalten.
+Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` umfasst grundsätzlich eine druckbare Ausgabe. Bei HTML muss das Paket eine echte `print`-Fähigkeit mit A4-Vorlage besitzen. Ausnahme: ausdrücklich bestellte rein digitale Fassung oder anderes Ausgabeformat. Aktuelle Canvas-Nutzung, ein früherer digitaler Bogen oder vorläufig kein geplanter Ausdruck sind keine stillschweigende Ausnahme. Ausgabeweg, Soll-Seitenzahl und eine bewusste Ausnahme mit Nutzerquelle werden vor Erstellung im Brief festgehalten.
 
 Für HTML-Arbeitsblätter sind `check-interactive-material.mjs --require-print` und bei freigegebener Übernahme `install-interactive-material.mjs --require-print` verbindlich. Der gemeinsame Paketleser bricht bei fehlender Druckfähigkeit ab und prüft deklarierte A4-Einstellungen sowie die lokale Einstiegsdatei. Der bisherige Basischeck bleibt für digitale Tools und ausdrücklich digitale Arbeitsblätter nutzbar; sein Erfolg allein belegt keine Arbeitsblattfreigabe. Keine Titel-/Ordnerheuristik und keine neue Materialkategorie im Manifest.
 
@@ -123,23 +130,17 @@ Die Nutzerentscheidung vom 14. Oktober 2026 gilt standardmäßig für neue Hybri
 
 ## Erprobte Best Practices für hybride Arbeitsblätter
 
-Die folgenden Punkte sind bewährte Ausgangsfragen, aber keine verpflichtende Seiten-, Aufgaben- oder Gestaltungsvorlage:
-
-- Zwei Autorungsmodi lenken den Entwurf, ohne eine neue App-Kategorie zu bilden: `digital-interaktiv` meint ein fokussiertes, selbsterklärendes und touchgerechtes Canvas-Werkzeug ohne notwendige Arbeitsblatt-, Aufgaben- oder A4-Logik. `Hybrid-Arbeitsblatt` meint dieselbe ausfüllbare HTML-Oberfläche für gemeinsame Sicherung am Canvas und als leere A4-Druckfassung.
-- Die Begriffe `Arbeitsblatt` und `AB` führen ohne abweichende Formatangabe standardmäßig zum Hybrid-Arbeitsblatt. Ausdrückliche Wünsche wie `nur digital`, Word, PDF, statisches ImageGen-Blatt oder keine Eingabemöglichkeit gehen vor.
-- Neue hybride HTML-Blätter starten mit den gemeinsamen Papierproportionen gemäß D-259. Nachträgliches digitales Feldwachstum bleibt möglich; Inhaltshierarchie, Aufgabenfolge, Formulierungen und Antwortbezüge bleiben erkennbar dasselbe Blatt. Responsive Bestandsblätter bleiben kompatibel.
-- `Hybrid` meint im üblichen Arbeitsblattkontext ein einziges HTML-Material, das digital ausfüllbar und als frische leere A4-Vorlage druckbar ist. HTML plus separate PDF sind zwei Ausgaben und werden nur auf Wunsch erzeugt.
-- Vor dem Layout wird festgelegt, ob ein Material nur digital oder wirklich hybrid genutzt wird. Digital-only darf auf Reflow, Scrollen und wachsende Felder setzen; hybrid muss auch ausgedruckt ohne digitale Größenänderung vollständig bearbeitbar sein.
-- Für offene Antworten funktionieren großzügige umrandete Schreibblöcke häufig besser über Tastatur, Stift und Ausdruck hinweg als vorgegebene Schreiblinien. Linien bleiben eine begründbare Option.
-- Bei hybriden Blättern wird die Druckhöhe aus der erwarteten Handschrift abgeleitet: als grobe Ausgangswerte etwa `10–12 mm` für einen Begriff, `20–25 mm` für einen Satz, `35–50 mm` für zwei bis drei Sätze und `45–60 mm` für mehrsätzige Notizen. Entscheidend ist die Prüfung mit einer realistischen Beispielantwort; ungenutzter Platz am Seitenende hilft nicht, wenn das konkrete Antwortfeld zu klein ist.
-- Für druckbare Materialien gilt die verbindliche Druckfreigabe unten. Wenn sichere Ränder und ausreichender Handschriftraum nicht entspannt auf eine Seite passen, ist eine geplante zweite Seite besser als verkleinerte Schrift oder automatische Druckerskalierung.
-- Vor der Fertigstellung wird geprüft, ob Gestaltung die eigentliche Lernhandlung vorwegnimmt. Wenn Begriffe gefunden, markiert, geordnet, beschriftet oder erschlossen werden sollen, können Fettdruck, Wortlisten oder fertige Labels die Aufgabe ungewollt lösen. Bei einem anderen Lernziel dürfen genau diese Hilfen weiterhin sinnvoll sein.
+Ein Hybridblatt verbindet Eingabe und leere A4-Vorlage in einem Paket.
+Eine zusätzliche PDF als Unterrichtsmaterial nur auf Wunsch ausgeben.
+Für offene Antworten den Platz dort prüfen, wo die Antwort entstehen soll.
+Die [Layoutorientierung](../agent-references/LAYOUT.md) bietet bei Bedarf
+weitere Entscheidungshilfen.
 
 ## Verbindliche Druckfreigabe für Unterrichtsmaterial
 
 Diese Regel gilt fachübergreifend für druckbare Materialien, insbesondere für HTML-Arbeitsblätter mit `print`-Fähigkeit. Sie legt keine Gestaltung oder Seitenzahl fest. Die Lehrkraft hat am 5. Oktober 2026 ausdrücklich bestätigt: **Der tatsächliche Ausgabeweg entscheidet über die Druckfreigabe.**
 
-1. Zielumfang und Druckweg festhalten. Für die native Tafelraum-App ist `Material drucken` in der laufenden App maßgeblich; bei ausdrücklich anderer Nutzung der entsprechende Druckdialog. Paketvalidierung, Bildschirmansicht und Headless-/Chromium-PDFs sind Vorprüfungen, kein Ersatz für diesen Zielweg. Ein Safari-Dialog allein bestätigt keine Tafelraum-Druckfreigabe.
+1. Zielumfang und Druckweg festhalten. In der laufenden Tafelraum-App `Material drucken` bei zwei Canvas-Zoomstufen aufrufen und die Ausgabe vergleichen. Bei ausdrücklich anderer Nutzung gilt der entsprechende Druckdialog. Paketvalidierung, Bildschirmansicht und Headless-/Chromium-PDFs sind Vorprüfungen, kein Ersatz für diesen Zielweg. Ein Safari-Dialog allein bestätigt keine Tafelraum-Druckfreigabe.
    Für reguläre A4-Arbeitsblätter einschließlich Lösungsblättern und Layoutreferenzen gilt ein Satzspiegel mit **10 mm oben und unten, 13 mm links und rechts**. Diesen Rand im Seitenlayout einmal vorsehen. Bei Platzmangel zuerst Abstände, Schreibbedarf und Aufgabenverteilung prüfen. Eine ausdrücklich gewünschte abweichende Vorlage in der Materialnotiz benennen.
 2. Die aktuelle Fassung im Ziel-Druckdialog bei `100 %`, passendem Papierformat und realistischen Rändern prüfen. Browserkopf/-fußzeilen bewusst einstellen und dokumentieren. Tatsächliche Seitenzahl mit dem vorgesehenen Umfang vergleichen; keine automatische Verkleinerung verwenden, um Überlauf zu verbergen.
    - Bei mehrseitigen HTML-Arbeitsblättern im selben Dialog das Druckerprofil wechseln (z. B. Standardprofil und Schuldrucker). Papierformat und Skalierung erneut kontrollieren. In beiden Vorschauen müssen Seitenzahl, letzte Inhaltszeile und Fußzeile jedes Blatts zusammenpassen. Ist nur ein Profil verfügbar, als Vorprüfung zusätzlich mit größerem A4-Rand (z. B. 20 mm) rendern und den tatsächlichen Profilwechsel als ungeprüft vermerken.
@@ -154,27 +155,10 @@ Die Autorisierungsstufen bleiben erhalten. Wenn der Zielweg ohne noch nicht frei
 
 ## Gestaltungsbeispiele als Orientierung
 
-Für neue oder wesentlich neu gestaltete Arbeitsblätter sind die
-[gemeinsamen Layoutreferenzen](../agent-references/README.md) der erste
-Orientierungsweg. Auswahl und Sichtvergleich stehen zentral in
-[LAYOUT.md](../agent-references/LAYOUT.md); sie gelten in Checkout und Agentenpaket.
-Bei kleinen Revisionen keine neue Referenzrunde erzwingen.
-
-Der aktuelle Auftrag und die einschlägigen Regeln der Reihe bestimmen die
-Gestaltung. Persönliche Fallkarten, Feedbackverläufe und Präferenzen sind
-optional. Nur heranziehen, wenn sie für die Aufgabe vorliegen und zur
-Lernhandlung oder Nutzungssituation passen. Ohne diese Unterlagen direkt
-mit dem Auftrag und den gemeinsamen Referenzen weiterarbeiten.
-
-Aus den Beispielen lassen sich Prüffragen ableiten. Ist der Auftrag klar
-erkennbar? Passt die Antwortfläche zur erwarteten Antwort? Werden Lesetext
-und Aufgaben getrennt verteilt, kann eine eigene Seitenzählung je Teil
-sinnvoll sein. Den vorgesehenen Ausgabeweg im Brief festhalten.
-
-Die Verwendung eines Beispiels beauftragt keine Aufnahme in eine Sammlung.
-Bei ausdrücklich gewünschter Fallaufnahme geprüfte Stände und Kandidaten
-unterscheiden, offenes Feedback kenntlich machen und vorhandenes Material
-sowie Materialnotizen unverändert verlinken.
+Beispiele nach Lernhandlung, Gestaltungsproblem oder Technik auswählen, wenn
+sie den Entwurf oder seine Prüfung weiterbringen. Keine Mindestzahl, kein
+Standardlayout. Eine [Aufnahme](../agent-examples/README.md#adding-a-reference)
+ist eine eigene Entscheidung.
 
 ## Neue Verbindung zur Anwendung
 
