@@ -532,6 +532,12 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     }
   }, [activeYouTubePlayerId, youtubePlayerFrames]);
 
+  const withoutInkPreview = useCallback((elements: StoredCanvasSnapshot["elements"]) => {
+    // The engine renders the preview in its scene until useInkInput commits or withdraws it.
+    const previewId = inkPreviewId.current;
+    return previewId ? elements.filter(element => element.id !== previewId) : elements;
+  }, []);
+
   const persistLatestSnapshot = useCallback(() => {
     persistenceTimer.current = null;
     const snapshot = latestSnapshot.current;
@@ -810,12 +816,15 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     onZoomChange(nextZoomPercent);
 
     const previousSnapshot = latestSnapshot.current;
+    const snapshotElements = withoutInkPreview(elements);
     // Native transforms mutate elements inside the existing scene array.
     // Array identity alone misses resize/rotation changes and their final save.
-    const sceneVersion = getSceneVersion(elements);
+    const sceneVersion = getSceneVersion(snapshotElements);
     const snapshotChanged = !previousSnapshot
       || snapshotSceneVersion.current !== sceneVersion
-      || previousSnapshot.elements !== elements
+      || (previousSnapshot.elements !== snapshotElements
+        && (previousSnapshot.elements.length !== snapshotElements.length
+          || snapshotElements.some((element, index) => element !== previousSnapshot.elements[index])))
       || previousSnapshot.viewport.scrollX !== appState.scrollX
       || previousSnapshot.viewport.scrollY !== appState.scrollY
       || previousSnapshot.viewport.zoom.value !== appState.zoom.value;
@@ -827,7 +836,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         interactiveHtmlStates: Object.keys(getStoredStates()).length > 0
           ? getStoredStates()
           : undefined,
-        elements,
+        elements: snapshotElements,
         viewport: {
           scrollX: appState.scrollX,
           scrollY: appState.scrollY,
@@ -1111,7 +1120,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         onToolChangeRef.current("selection");
       });
     }
-  }, [activeTool, api, getCropImageId, getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, syncCropFrame, syncFocusedElements, syncImageActions, getStoredStates, replaceStoredStates, materialShadows, onMaterialUsageChange, onToolChange, onZoomChange, persistLatestSnapshot]);
+  }, [activeTool, api, getCropImageId, getMovingAnnotationId, isCoverDragging, isCoveredMaterialMoving, syncCropFrame, syncFocusedElements, syncImageActions, getStoredStates, replaceStoredStates, materialShadows, onMaterialUsageChange, onToolChange, onZoomChange, persistLatestSnapshot, withoutInkPreview]);
 
   const updateMarkerEraserHit = useCallback((event: ReactPointerEvent<HTMLDivElement>, phase: "down" | "move" | "up") => {
     if (!api || api.getAppState().activeTool.type !== "eraser") {
@@ -1906,14 +1915,20 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const port = useMemo<CanvasPort | null>(() => {
     if (!api || !toolCommands || !initialScene) return null;
 
+    const readCurrentSnapshot = (state = api.getAppState()): StoredCanvasSnapshot => ({
+      schemaVersion: 1,
+      elements: withoutInkPreview(api.getSceneElementsIncludingDeleted()),
+      clips: clipsRef.current,
+      interactiveHtmlStates: getStoredStates(),
+      viewport: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom },
+    });
     const flushPersistence = async () => {
       if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
-      const a = api.getAppState();
-      if (a.isLoading) throw new Error(t("Canvas ist noch nicht geladen."));
-      const snapshot: StoredCanvasSnapshot = {schemaVersion:1,elements:api.getSceneElementsIncludingDeleted(),clips:clipsRef.current,
-        interactiveHtmlStates:getStoredStates(),viewport:{scrollX:a.scrollX,scrollY:a.scrollY,zoom:a.zoom}};
+      const state = api.getAppState();
+      if (state.isLoading) throw new Error(t("Canvas ist noch nicht geladen."));
+      const snapshot = readCurrentSnapshot(state);
       latestSnapshot.current = snapshot;
-      await saveCanvasSnapshot(lessonId,snapshot);
+      await saveCanvasSnapshot(lessonId, snapshot);
       await flushFileCanvasSnapshot(lessonId);
     };
     const agent = createCanvasAgent({api, theme, flush:flushPersistence,
@@ -2031,7 +2046,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         clipsRef.current = cleaned.clips;
         setClips(cleaned.clips);
         replaceStoredStates(cleaned.interactiveHtmlStates);
-        if (latestSnapshot.current) latestSnapshot.current = {...latestSnapshot.current, ...cleaned};
+        if (latestSnapshot.current) {
+          latestSnapshot.current = {
+            ...latestSnapshot.current, ...cleaned, elements: withoutInkPreview(cleaned.elements),
+          };
+        }
         const keptIds = new Set(cleaned.elements.map(element => element.id));
         const appState = api.getAppState();
         api.updateScene({elements: cleaned.elements, appState: {
@@ -2058,23 +2077,15 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       cacheRecoveryDraft: async () => {
         if (api.getAppState().isLoading || agent.inspect().busy) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
         if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
-        const readDraft = (): StoredCanvasSnapshot => {
-          const state = api.getAppState();
-          return {
-            schemaVersion: 1, elements: api.getSceneElementsIncludingDeleted(), clips: clipsRef.current,
-            interactiveHtmlStates: getStoredStates(),
-            viewport: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom },
-          };
-        };
-        const snapshot = readDraft();
+        const snapshot = readCurrentSnapshot();
         const signature = JSON.stringify(snapshot);
         await cacheCanvasRecoveryDraft(lessonId, snapshot);
-        if (!agentActive.current || signature !== JSON.stringify(readDraft())) {
+        if (!agentActive.current || signature !== JSON.stringify(readCurrentSnapshot())) {
           throw new Error(t("Der Canvas wurde inzwischen verändert. Bitte erneut versuchen."));
         }
       },
     };
-  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands]);
+  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.

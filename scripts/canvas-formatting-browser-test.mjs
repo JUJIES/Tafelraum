@@ -19,7 +19,7 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history'];
+const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
   catalog.catalog.lessonOrderBySeriesId['series-start'].push(id);
@@ -48,6 +48,87 @@ async function applyHistory(page, command) {
     window.clipFixture.port[command]();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, command);
+}
+
+async function checkInkPersistence(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const fixture = origin + '/src/live/clip.browser.html?lesson=lesson-ink-persistence';
+  const boardUrl = origin + '/api/archive/lessons/lesson-ink-persistence/board';
+  const load = async target => {
+    await target.goto(fixture);
+    await target.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  };
+  await load(page);
+  const readBoard = async () => {
+    const response = await page.request.get(boardUrl);
+    assert.ok(response.ok(), 'The real archive server returned the saved board');
+    return await response.json();
+  };
+  const setScroll = scrollX => page.evaluate(scrollX => {
+    window.clipFixture.api.updateScene({appState: {scrollX}});
+  }, scrollX);
+  const flush = () => page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await flush();
+  const baseline = (await readBoard()).elements.map(element => element.id);
+  const committed = [];
+  const previewWrites = [];
+  let scrollX = 0;
+  for (const [tool, type, y] of [['Stift', 'freedraw', 450], ['Marker', 'line', 550]]) {
+    await page.getByRole('button', {name: tool, exact: true}).click();
+    for (const cancelled of [true, false]) {
+      await page.mouse.move(650, y);
+      await page.mouse.down();
+      await page.mouse.move(750, y, {steps: 8});
+      const preview = await (await page.waitForFunction(({type, committed}) =>
+        window.clipFixture.api.getSceneElements().find(element =>
+          element.type === type && element.width >= 90 && !committed.includes(element.id)),
+      {type, committed: [...baseline, ...committed]})).jsonValue();
+      // Change an independently saved value so the real autosave has to write
+      // while the pointer is still held, even when the preview is excluded.
+      await setScroll(++scrollX);
+      await expect.poll(async () => (await readBoard()).viewport.scrollX).toBe(scrollX);
+      const autosaved = await readBoard();
+      await setScroll(++scrollX);
+      await flush();
+      const flushed = await readBoard();
+      assert.equal(flushed.viewport.scrollX, scrollX);
+      for (const [savePath, saved] of [['autosave', autosaved], ['flush', flushed]]) {
+        if (saved.elements.some(element => element.id === preview.id)) {
+          previewWrites.push({tool, cancelled, savePath, id: preview.id});
+        }
+      }
+      if (cancelled) await page.keyboard.press('Escape');
+      await page.mouse.up();
+      if (!cancelled) committed.push(preview.id);
+      await expect.poll(async () => (await readBoard()).elements
+        .filter(element => !element.isDeleted).map(element => element.id)).toEqual([...baseline, ...committed]);
+      if (cancelled) {
+        await page.waitForFunction(id => !window.clipFixture.api.getSceneElementsIncludingDeleted()
+          .some(element => element.id === id), preview.id);
+        assert.ok(!(await readBoard()).elements.some(element => element.id === preview.id));
+      } else {
+        const saved = (await readBoard()).elements.find(element => element.id === preview.id);
+        assert.equal(saved.type, type);
+        assert.ok(saved.width >= 90);
+        for (const [command, deleted] of [['undo', true], ['redo', false]]) {
+          await applyHistory(page, command);
+          await expect.poll(async () => (await readBoard()).elements
+            .filter(element => !element.isDeleted).map(element => element.id))
+            .toEqual([...baseline, ...(deleted ? committed.slice(0, -1) : committed)]);
+        }
+      }
+    }
+  }
+  assert.deepEqual(previewWrites, [], 'No running ink preview may reach the lesson archive');
+  const reopened = await page.context().browser().newPage({viewport: page.viewportSize()});
+  try {
+    await load(reopened);
+    assert.deepEqual(await reopened.evaluate(() => window.clipFixture.api.getSceneElements()
+      .map(element => element.id)), [...baseline, ...committed]);
+  } finally {
+    await reopened.close();
+  }
+  console.log('Ink persistence: autosave and flush while held, Escape, release, Undo/Redo and fresh-context reload passed.');
 }
 
 async function checkInkToolHistory(page) {
@@ -1062,6 +1143,7 @@ try {
   await server.listen();
   browser = await playwright[process.argv[2] ?? 'chromium'].launch();
   const inkPage = await browser.newPage({viewport:{width:1800, height:1000}});
+  await checkInkPersistence(inkPage);
   await checkInkToolHistory(inkPage);
   await inkPage.close();
   const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});

@@ -496,6 +496,15 @@ Markerstrichs mit der gewählten Einstellung und der Eingabeposition.
 In der Lehreransicht vergleicht der Test außerdem die sichtbaren Canvaspixel
 nach zwei Undo- und zwei Redo-Schritten, jeweils für M vor und nach dem Loslassen.
 
+### Speichern während eines Stift- oder Markerstrichs
+
+`CanvasSurface.tsx` lässt das von `useInkInput` markierte Vorschauelement
+beim Erfassen des Speicherstands aus. Während der Geste bleiben andere
+Änderungen speicherbar. Beim Loslassen übernimmt die Engine den Strich als
+einen Undo-Schritt. Escape verwirft die Vorschau. Der Formatierungs-Browsertest
+prüft für beide Werkzeuge Autosave und Flush am synthetischen Dateiarchiv,
+Abbruch, Loslassen, Undo/Redo und das Öffnen mit leerem Browsercache.
+
 ### Kamera der Lehrerfläche
 
 `canvas-camera-commands.ts` verbindet die Zoomtasten und „Inhalt finden“ über
