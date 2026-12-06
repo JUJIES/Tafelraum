@@ -14,6 +14,7 @@ const require = createRequire(path.join(app, "package.json"));
 const {createServer} = await import(require.resolve("vite"));
 const {default: react} = await import(require.resolve("@vitejs/plugin-react"));
 const {chromium, webkit} = require("playwright");
+const {expect} = require("playwright/test");
 const engine = process.argv[2] ?? "chromium";
 assert.ok(["chromium", "webkit"].includes(engine));
 
@@ -245,7 +246,10 @@ try {
       order + ": Bestätigtes Board von A muss jedes angenommene Bild einmal enthalten");
     await page.getByText("Noch kein Material", {exact: true}).waitFor();
     await expectPicture(false, rgb);
-    assert.ok(boardReads.length && boardReads.every(Boolean), "Das Bild in A muss vor dem ersten Boardabruf für B bestätigt sein");
+    // Navigation and the empty material panel can appear before B requests its board.
+    // Keep the value captured at each request, including any premature first read.
+    await expect.poll(() => boardReads.length).toBeGreaterThan(0);
+    assert.ok(boardReads.every(Boolean), "Das Bild in A muss vor dem ersten Boardabruf für B bestätigt sein");
     page.off("request", recordOpen);
     page.off("response", recordSave);
     assert.deepEqual(visitsToC, []);
