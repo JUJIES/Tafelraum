@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type DragEvent as Reac
 import { Check, ClipboardPaste, Copy, CopyPlus, Folder, FolderOpen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { ClassPicker } from "./ClassPicker";
 import { canPasteArchiveItem, archiveTrashDecision, type ArchiveMutableTarget, reorderSiblingGroupIds, reorderSiblingIds, type ArchiveClipboardItem, type ArchivePasteTarget, type ArchiveTrashItem, type CatalogDropPosition, type CatalogOrderLevel, type LessonClass, type LessonSeries, type LessonSubject, type TestLesson } from "./lesson-catalog";
-import { formatLessonDate, nextPlanningDate, storedLessonTitle } from "./lesson-labels";
+import { formatLessonDate, nextPlanningDate } from "./lesson-labels";
 
 // Navigation owns transient interaction state. Catalog writes and lesson changes
 // remain with App through the existing callbacks.
@@ -226,14 +226,13 @@ function InlineLessonTitle({ initialValue = "", scheduledFor, onCancel, onSubmit
 }
 
 import {AgentActivityMark,type LessonActivities} from './agent-activity';
-export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, activeLessonTitle, isOpen, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
+export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, isOpen, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
   activities: LessonActivities;
   classesEditable: boolean;
   onEditStudents(id: string, anchor: DOMRect): void;
   onClassSave(id: string, label: string, previousLabel?: string): Promise<void>;
   activeClassId: string;
   activeLessonId: string;
-  activeLessonTitle: string;
   isOpen: boolean;
   lessonClasses: LessonClass[];
   onArchiveItemTrash(target: ArchiveMutableTarget): void;
@@ -351,24 +350,10 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     });
   };
 
-  const displayLessonTitle = (lesson: TestLesson) => (
-    lesson.id === activeLessonId ? activeLessonTitle.trim() || lesson.title : storedLessonTitle(lesson)
-  );
-
-  const lessonForClipboard = (lesson: TestLesson): TestLesson => ({ ...lesson, title: displayLessonTitle(lesson) });
-  const seriesForClipboard = (series: LessonSeries): LessonSeries => ({
-    ...series,
-    lessons: series.lessons.map(lessonForClipboard),
-  });
-  const subjectForClipboard = (subject: LessonSubject): LessonSubject => ({
-    ...subject,
-    series: subject.series.map(seriesForClipboard),
-  });
-
   const clipboardItemForContext = (context: ArchiveMutableTarget): ArchiveClipboardItem | null => {
-    if (context.kind === "subject") return { kind: "subject", subject: subjectForClipboard(context.subject) };
-    if (context.kind === "series") return { kind: "series", series: seriesForClipboard(context.series) };
-    if (context.kind === "lesson") return { kind: "lesson", lesson: lessonForClipboard(context.lesson) };
+    if (context.kind === "subject") return { kind: "subject", subject: context.subject };
+    if (context.kind === "series") return { kind: "series", series: context.series };
+    if (context.kind === "lesson") return { kind: "lesson", lesson: context.lesson };
     return null;
   };
 
@@ -473,7 +458,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     if (context.kind === "class") return context.lessonClass.label;
     if (context.kind === "subject") return context.subject.label;
     if (context.kind === "series") return context.series.label;
-    return displayLessonTitle(context.lesson);
+    return context.lesson.title;
   };
 
   const openContextMenuFromPointer = (event: ReactMouseEvent<HTMLElement>, target: ArchiveMutableTarget) => {
@@ -778,7 +763,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                           return renamingLessonId === lesson.id ? (
                             <InlineLessonTitle
                               key={lesson.id}
-                              initialValue={lesson.id === activeLessonId ? activeLessonTitle.trim() || lesson.title : storedLessonTitle(lesson)}
+                              initialValue={lesson.title}
                               scheduledFor={lesson.metadata.scheduledFor}
                               onCancel={() => setRenamingLessonId(null)}
                               onSubmit={(title) => {
@@ -805,7 +790,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                               onKeyDown={(event) => openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
                             >
                               <span className="lesson-link-title">
-                                {lesson.id === activeLessonId ? activeLessonTitle.trim() || lesson.title : storedLessonTitle(lesson)}
+                                {lesson.title}
                                 {activities.get(lesson.id) && <AgentActivityMark compact item={activities.get(lesson.id)!}/>}
                               </span>
                               {lesson.metadata.scheduledFor && (

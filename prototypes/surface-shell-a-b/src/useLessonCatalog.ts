@@ -3,42 +3,37 @@ import { saveFileArchiveCatalog } from "./archive-file-persistence";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache";
 import { t } from "./i18n/translate";
 import {
-  buildLessonClasses, loadLocalLessonCatalog, mergeLocalLessonCatalog, reconcileFileAndBrowserCatalog,
+  lessonClasses, loadLocalLessonCatalog, reconcileFileAndBrowserCatalog, type TestLesson,
   saveLocalLessonCatalog, type ArchiveClassDefinition, type LocalLessonCatalog,
 } from "./lesson-catalog";
-import { storedLessonTitleOverride } from "./lesson-labels";
+import { storedLessonTitle } from "./lesson-labels";
 
 type ArchiveProfile = { catalog: LocalLessonCatalog; classes: ArchiveClassDefinition[] };
 
 const archiveDirtyStorageKey = "surface-lab-local-archive-dirty-v1";
 
-function applyStoredLessonTitleOverlays(catalog: LocalLessonCatalog, classes: ArchiveClassDefinition[]) {
-  const visibleClasses = buildLessonClasses(catalog, classes);
-  const titleOverlayCatalog: LocalLessonCatalog = {
-    version: 1,
-    subjects: [],
-    series: [],
-    lessons: visibleClasses.flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => (
-      series.lessons.flatMap((lesson) => {
-        const title = storedLessonTitleOverride(lesson);
-        return title ? [{ ...lesson, title }] : [];
-      })
-    )))),
-    hiddenLessonIds: [],
-    trash: [],
-    subjectOrderByClassId: {},
-    seriesOrderBySubjectId: {},
-    lessonOrderBySeriesId: {},
-  };
-  return mergeLocalLessonCatalog(catalog, titleOverlayCatalog);
-}
-
 function hasPendingCatalogWrite() {
   return Boolean(readBrowserCache(archiveDirtyStorageKey));
 }
 
+function withLegacyTitle(lesson: TestLesson) {
+  const title = storedLessonTitle(lesson);
+  return title === lesson.title ? lesson : { ...lesson, title };
+}
+
+function loadBrowserStartClasses() {
+  return lessonClasses.map(lessonClass => ({
+    ...lessonClass,
+    subjects: lessonClass.subjects.map(subject => ({
+      ...subject,
+      series: subject.series.map(series => ({ ...series, lessons: series.lessons.map(withLegacyTitle) })),
+    })),
+  }));
+}
+
 export function useLessonCatalog() {
   const [localLessonCatalog, setLocalLessonCatalog] = useState(loadLocalLessonCatalog);
+  const [browserStartClasses] = useState(loadBrowserStartClasses);
   const currentCatalog = useRef(localLessonCatalog);
   const [archiveClassDefinitions, setArchiveClassDefinitions] = useState<ArchiveClassDefinition[] | null>(null);
   const [catalogSaveFailed, setCatalogSaveFailed] = useState(false);
@@ -87,8 +82,11 @@ export function useLessonCatalog() {
 
   function restoreInitialProfile(profile: ArchiveProfile) {
     const revision = readBrowserCache(archiveDirtyStorageKey);
-    const base = reconcileFileAndBrowserCatalog(profile.catalog, currentCatalog.current, Boolean(revision));
-    const catalog = applyStoredLessonTitleOverlays(base, profile.classes);
+    const browserCatalog = currentCatalog.current;
+    // Import standalone legacy titles on the clean browser side so that the
+    // file still wins on shared IDs. A pending catalog already has the intended titles.
+    const browser = revision ? browserCatalog : { ...browserCatalog, lessons: browserCatalog.lessons.map(withLegacyTitle) };
+    const catalog = reconcileFileAndBrowserCatalog(profile.catalog, browser, Boolean(revision));
     adoptArchiveProfile({ catalog, classes: profile.classes });
     // Startup writes the reconciled browser draft back through the normal archive queue.
     void saveFileArchiveCatalog(catalog).then(saved => {
@@ -101,7 +99,7 @@ export function useLessonCatalog() {
 
   return {
     localLessonCatalog, getCurrentCatalog: () => currentCatalog.current,
-    archiveClassDefinitions, setArchiveClassDefinitions, catalogSaveFailed,
+    archiveClassDefinitions, browserStartClasses, setArchiveClassDefinitions, catalogSaveFailed,
     persistLessonCatalog, adoptArchiveProfile, restoreInitialProfile, hasPendingCatalogWrite,
   };
 }

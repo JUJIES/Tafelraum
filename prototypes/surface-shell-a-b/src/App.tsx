@@ -6,7 +6,7 @@ import { t, useUiLocale } from "./i18n";
 import {AgentConnectionSettings} from './AgentConnectionSettings';
 import { DistributionSettings } from "./DistributionSettings";
 import { ArchiveNavigation, type ArchiveCreateTarget, type ArchiveDuplicatePlacement } from "./ArchiveNavigation";
-import { formatLessonDate, nextPlanningDate, lessonTitleStorageKey, storedLessonTitle } from "./lesson-labels";
+import { formatLessonDate, nextPlanningDate } from "./lesson-labels";
 import { useTeachingAgent } from "./teaching-agent-client";
 import { teachingCatalog } from "../teaching-agent-protocol.mjs";
 import {AgentActivityDock,useAgentActivity} from './agent-activity';
@@ -534,14 +534,18 @@ export function App() {
   // Remember the requested lesson until file-defined classes have loaded.
   const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
   const {
-    localLessonCatalog, getCurrentCatalog, archiveClassDefinitions, setArchiveClassDefinitions,
+    localLessonCatalog, getCurrentCatalog, archiveClassDefinitions, browserStartClasses, setArchiveClassDefinitions,
     catalogSaveFailed, persistLessonCatalog, adoptArchiveProfile, restoreInitialProfile, hasPendingCatalogWrite,
   } = useLessonCatalog();
   const lessonClasses = useMemo(
-    () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? undefined),
-    [archiveClassDefinitions, localLessonCatalog],
+    () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
+    [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
   const [activeLesson, setActiveLesson] = useState(() => initialActiveLesson(lessonClasses));
+  const lessonTitle = useMemo(
+    () => findVisibleLesson(activeLesson.id, lessonClasses)?.title ?? activeLesson.title,
+    [activeLesson, lessonClasses],
+  );
   const [activeClassId, setActiveClassId] = useState(activeLesson.classId);
   const [archiveOpen, setArchiveOpen] = useState(initialArchiveOpen);
   const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
@@ -552,7 +556,6 @@ export function App() {
   const [toolbar, setToolbar] = useState<ToolbarPosition>(initialToolbar);
   const [toolbarVisible, setToolbarVisible] = useState(true);
   const [toolbarHasToggled, setToolbarHasToggled] = useState(false);
-  const [lessonTitle, setLessonTitle] = useState(() => storedLessonTitle(activeLesson));
   const [dragPoint, setDragPoint] = useState<DragPoint | null>(null);
   const dragPointRef = useRef<DragPoint | null>(null);
 
@@ -574,7 +577,7 @@ export function App() {
   const agentTarget = agentStatus && lessonClasses
     .flatMap(group => group.subjects.flatMap(subject => subject.series.flatMap(series => series.lessons)))
     .find(lesson => lesson.id === agentStatus.lessonId);
-  useCanvasAgent(canvasPort, activeLesson.id, activeLesson.title,activity.show);
+  useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
@@ -952,14 +955,9 @@ export function App() {
         ? catalog.lessons.map((candidate) => candidate.id === lesson.id ? replacement : candidate)
         : [...catalog.lessons, replacement],
     };
-    const titleKey = lessonTitleStorageKey(lesson.id);
-    // A legacy title overlay survives reload and takes precedence over the archived title.
-    // If quota blocks its replacement, remove it so the catalog supplies the new title.
-    if (!writeBrowserCache(titleKey, title)) writeBrowserCache(titleKey, null);
     persistLessonCatalog(nextCatalog);
     if (lesson.id === activeLesson.id) {
       setActiveLesson(replacement);
-      setLessonTitle(title);
     }
   };
 
@@ -1007,7 +1005,6 @@ export function App() {
       if (activeMatch) {
         setActiveLesson(activeMatch);
         setActiveClassId(activeMatch.classId);
-        setLessonTitle(storedLessonTitle(activeMatch));
       }
       const storedClassId = readBrowserCache("tafelraum-active-class");
       if (storedClassId && activeClasses.some((entry) => entry.id === storedClassId)) setActiveClassId(storedClassId);
@@ -1323,22 +1320,9 @@ export function App() {
         : [item.lesson];
     if (sourceLessons.some((lesson) => lesson.id === activeLesson.id)) await canvasPort?.flushPersistence();
 
-    const classesWithDisplayTitles = lessonClasses.map((lessonClass) => ({
-      ...lessonClass,
-      subjects: lessonClass.subjects.map((subject) => ({
-        ...subject,
-        series: subject.series.map((series) => ({
-          ...series,
-          lessons: series.lessons.map((lesson) => ({
-            ...lesson,
-            title: lesson.id === activeLesson.id ? lessonTitle.trim() || lesson.title : storedLessonTitle(lesson),
-          })),
-        })),
-      })),
-    }));
     const result = copyArchiveItem(
       localLessonCatalog,
-      classesWithDisplayTitles,
+      lessonClasses,
       item,
       target,
       (prefix) => `${prefix}-${crypto.randomUUID()}`,
@@ -1422,7 +1406,7 @@ export function App() {
   const currentClasses = (pendingTrash?: ArchiveTrashItem) => {
     const catalog = getCurrentCatalog();
     return buildLessonClasses(pendingTrash ? moveArchiveItemToTrash(catalog, pendingTrash) : catalog,
-      currentClassDefinitions.current ?? undefined);
+      currentClassDefinitions.current ?? browserStartClasses);
   };
 
   const trashArchiveItem = async (target: ArchiveMutableTarget) => {
@@ -1451,7 +1435,7 @@ export function App() {
         : {
             kind: "lesson",
             id: target.lesson.id,
-            label: target.lesson.id === activeLesson.id ? lessonTitle.trim() || target.lesson.title : storedLessonTitle(target.lesson),
+            label: target.lesson.title,
             classId: target.lesson.classId,
             subjectId: target.lesson.subjectId,
             seriesId: target.lesson.seriesId,
@@ -1483,7 +1467,7 @@ export function App() {
   ) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
-    if (!await liveCanvas.confirmSourceChange(storedLessonTitle(lesson))) return false;
+    if (!await liveCanvas.confirmSourceChange(lesson.title)) return false;
     const unsavedInteractiveHtmlCount = canvasPort?.getUnsavedInteractiveHtmlChangeCount() ?? 0;
     if (unsavedInteractiveHtmlCount > 0) {
       const materialLabel = unsavedInteractiveHtmlCount === 1
@@ -1516,7 +1500,6 @@ export function App() {
     setActiveClassId(lesson.classId);
     setMaterialImportError(null);
     setActiveLesson(lesson);
-    setLessonTitle(storedLessonTitle(lesson));
     return true;
   };
 
@@ -2128,7 +2111,6 @@ export function App() {
         }}
         activeClassId={activeClassId}
         activeLessonId={activeLesson.id}
-        activeLessonTitle={lessonTitle}
         isOpen={archiveOpen}
         lessonClasses={lessonClasses}
         onArchiveItemTrash={trashArchiveItem}
@@ -2338,7 +2320,7 @@ export function App() {
           />
         )}
         <MobileCaptureControls capture={mobileCapture} open={mobileCaptureOpen} onClose={() => setMobileCaptureOpen(false)}
-          lessonId={activeLesson.id} lessonTitle={activeLesson.title}/>
+          lessonId={activeLesson.id} lessonTitle={lessonTitle}/>
         <div
           ref={historyActionsRef}
           className="canvas-history-actions"
@@ -2364,7 +2346,7 @@ export function App() {
           <ActionButton icon="redo" label={t("Wiederholen")} iconOnly disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
           <AgentActivityDock dockRef={agentActivityDockRef}
             item={agentTarget ? agentStatus : undefined}
-            target={agentTarget && agentTarget.id !== activeLesson.id ? storedLessonTitle(agentTarget) : undefined}
+            target={agentTarget && agentTarget.id !== activeLesson.id ? agentTarget.title : undefined}
             onOpenTarget={agentTarget ? () => void openLesson(agentTarget) : undefined}/>
         </div>
         {showDevControls && (

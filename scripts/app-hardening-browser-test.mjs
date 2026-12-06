@@ -4,7 +4,7 @@ import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-f
 import assert from 'node:assert/strict';
 import {createTeachingClient} from './tafelraum-unterricht.mjs';
 import {createRequire} from 'node:module';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -18,9 +18,10 @@ const {createServer}=await import(require.resolve('vite'));
 const {default:react}=await import(require.resolve('@vitejs/plugin-react'));
 const {chromium,webkit}=require('playwright');
 const temporary=await mkdtemp(path.join(tmpdir(),'tafelraum-hardening-'));
+const archiveRoot=path.join(temporary,'archive');
 const output=path.join(repository,'output/app-hardening-regression');
 await mkdir(output,{recursive:true});
-await initializeEmptyArchive(path.join(temporary,'archive'));
+await initializeEmptyArchive(archiveRoot);
 const guardHtml=`<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {DesktopPersistenceGuard} from '/src/DesktopPersistenceGuard.tsx';import '/src/styles.css';
@@ -35,21 +36,125 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
 }})));
 </script></body></html>`;
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),
- define:{__TAFELRAUM_VERSION__:JSON.stringify('hardening-test')},server:{host:'127.0.0.1',port:0},
+ define:{__TAFELRAUM_VERSION__:JSON.stringify('hardening-test')},server:{host:'127.0.0.1',port:0,hmr:false},
  plugins:[react(),localExcalidrawFonts(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-hardening',configureServer(vite){
   vite.middlewares.use((req,res,next)=>{
    if(req.url==='/guard.html'){void vite.transformIndexHtml(req.url,guardHtml).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
    if(req.url?.startsWith('/api/')&&!req.url.startsWith('/api/archive')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({configured:false,supported:false}));return;}
    next();
   });
-  vite.middlewares.use(createArchiveMiddleware(path.join(temporary,'archive')));
+  vite.middlewares.use(createArchiveMiddleware(archiveRoot));
  }}]});
+
+async function checkCatalogTitles(page, origin, engine) {
+  const archivePath = path.join(archiveRoot, 'archive.json');
+  const readArchive = async () => JSON.parse(await readFile(archivePath, 'utf8'));
+  const archive = await readArchive();
+  const [active] = archive.catalog.lessons;
+  active.title = 'Neuer Archivtitel';
+  const inactive = {...active, id:'lesson-confirmed', title:'Zweiter Archivtitel'};
+  const confirmedDemo = {...active, id:'english-means-2026-08-27', title:'Private and public transport'};
+  archive.catalog.lessons.push(inactive, confirmedDemo);
+  await writeFile(archivePath, JSON.stringify(archive));
+
+  const legacyDemo = {...active, id:'means-of-transport', title:'Alter Demotitel'};
+  const legacyOther = {...active, id:'lesson-browser-only', title:'Alter Browserkatalogtitel'};
+  const legacyKeys = {
+    'surface-lab-lesson-title:lesson-start': 'Veralteter separater Titel',
+    'surface-lab-lesson-title:lesson-confirmed': 'Veralteter zweiter Titel',
+    'surface-lab-lesson-title:english-means-2026-08-27': 'Alter separater Titel zur Demo-ID',
+    'surface-lab-lesson-title:english-means-2026-08-31-plan': 'Eigener Titel der Browser-Startstunde',
+    'surface-lab-lesson-title': 'Eigener alter Demotitel',
+    'surface-lab-lesson-title:lesson-browser-only': 'Eigener alter Browsertitel',
+  };
+  await page.addInitScript(({catalog, legacyKeys}) => {
+    if (sessionStorage.getItem('synthetic-catalog-seeded')) return;
+    sessionStorage.setItem('synthetic-catalog-seeded', 'true');
+    for (const [key, title] of Object.entries(legacyKeys)) localStorage.setItem(key, title);
+    localStorage.setItem('surface-lab-active-lesson', 'lesson-start');
+    localStorage.setItem('surface-lab-local-lesson-catalog-v1', JSON.stringify(catalog));
+  }, {catalog:{...archive.catalog, lessons:[{...active, title:'Veralteter Katalogtitel'}, inactive, legacyDemo, legacyOther]}, legacyKeys});
+
+  const dirtyKey = 'surface-lab-local-archive-dirty-v1';
+  const catalogPut = response => response.url() === origin + '/api/archive' && response.request().method() === 'PUT';
+  const topbarTitle = page.locator('.topbar-lesson-title');
+  const lessonRow = title => page.getByRole('button', {name:title, exact:true});
+  const readSavedTitles = async () => Object.fromEntries((await readArchive()).catalog.lessons.map(({id, title}) => [id, title]));
+  const openAndSave = async navigate => {
+    const saved = page.waitForResponse(catalogPut);
+    await navigate();
+    assert.equal((await saved).status(), 200);
+    return readSavedTitles();
+  };
+  const expectTitles = async (activeTitle, inactiveTitle) => {
+    await page.getByRole('heading', {name:activeTitle, exact:true}).waitFor();
+    assert.equal(await topbarTitle.textContent(), activeTitle);
+    for (const title of [activeTitle, inactiveTitle, confirmedDemo.title, legacyKeys['surface-lab-lesson-title'], legacyKeys['surface-lab-lesson-title:lesson-browser-only']]) {
+      await lessonRow(title).waitFor();
+    }
+  };
+  const expected = {
+    [active.id]: active.title,
+    [inactive.id]: inactive.title,
+    [confirmedDemo.id]: confirmedDemo.title,
+    [legacyDemo.id]: legacyKeys['surface-lab-lesson-title'],
+    [legacyOther.id]: legacyKeys['surface-lab-lesson-title:lesson-browser-only'],
+  };
+
+  const releaseProfile = Promise.withResolvers();
+  const holdProfile = async route => {
+    if (route.request().method() === 'GET') await releaseProfile.promise;
+    await route.continue();
+  };
+  await page.route('**/api/archive', holdProfile);
+  const firstSave = await openAndSave(async () => {
+    try {
+      await page.goto(origin);
+      await page.getByRole('heading', {name:legacyKeys['surface-lab-lesson-title:english-means-2026-08-31-plan'], exact:true}).waitFor();
+    } finally {
+      releaseProfile.resolve();
+    }
+  });
+  await page.unroute('**/api/archive', holdProfile);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), dirtyKey), null);
+  assert.deepEqual(firstSave, expected, `${engine}: startup must keep the confirmed titles in archive.json`);
+  await expectTitles(active.title, inactive.title);
+  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: reload must keep confirmed and migrated titles`);
+  await expectTitles(active.title, inactive.title);
+
+  const draftTitle = 'Unbestätigter neuer Unterrichtstitel';
+  await page.route('**/api/archive', route => route.request().method() === 'PUT'
+    ? route.fulfill({status:503, contentType:'application/json', body:'{"error":"Synthetic archive failure"}'})
+    : route.continue());
+  const rejected = page.waitForResponse(catalogPut);
+  await lessonRow(active.title).click({button:'right'});
+  await page.getByRole('menuitem', {name:'Umbenennen', exact:true}).click();
+  const input = page.getByRole('textbox', {name:'Unterricht umbenennen', exact:true});
+  await input.fill(draftTitle);
+  await input.press('Enter');
+  assert.equal((await rejected).status(), 503);
+  assert.deepEqual(await readSavedTitles(), expected, 'a rejected rename must leave the archive untouched');
+  assert.ok(await page.evaluate(key => localStorage.getItem(key), dirtyKey), 'the rename must leave a pending catalog');
+  await expectTitles(draftTitle, inactive.title);
+  await page.unroute('**/api/archive');
+  page.on('dialog', dialog => dialog.accept());
+
+  expected[active.id] = draftTitle;
+  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: retry must save the pending catalog title`);
+  await expectTitles(draftTitle, inactive.title);
+  await page.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
+  assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: confirmed rename must survive another reload`);
+  await expectTitles(draftTitle, inactive.title);
+  assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(legacyKeys)),
+    legacyKeys, 'startup and modern renames must leave historical title keys untouched');
+}
+
 const checks=[],errors=[],outbound=[];
 let browser;
 try{
  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
  for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){
-  await rm(path.join(temporary,'archive'),{recursive:true,force:true});await initializeEmptyArchive(path.join(temporary,'archive'));
+  await rm(archiveRoot,{recursive:true,force:true});await initializeEmptyArchive(archiveRoot);
   browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:1440,height:1000}});
   await context.route('**/*',route=>{
    const url=route.request().url();if(url.startsWith(origin)||url.startsWith('data:')||url.startsWith('blob:'))return route.continue();
@@ -341,13 +446,24 @@ try{
   assert.equal((await refresh()).refreshed, true);
   assert.equal((await refresh()).refreshed, true);
   assert.deepEqual(refreshWrites, [], 'reading a confirmed catalog must not enqueue another write');
+  const reloadSaved = limitedPage.waitForResponse(response => catalogPut(response.request(), newest));
   await limitedPage.reload();
+  assert.equal((await reloadSaved).status(), 200);
   for (const label of [first, retry, newest]) {
     await limitedPage.getByRole('button', {name: 'Neue Reihe in ' + label, exact: true}).waitFor();
   }
   await limited.close();
+  await context.close();
   checks.push(name+': unavailable localStorage keeps teacher usable, late ACK preserves the pending catalog, read-only agent refresh and durable retry');
-  await context.close();await browser.close();browser=null;
+  await rm(archiveRoot,{recursive:true,force:true});await initializeEmptyArchive(archiveRoot);
+  const titleContext=await browser.newContext({viewport:{width:1440,height:1000}});
+  await titleContext.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+  const titlePage=await titleContext.newPage();
+  titlePage.on('pageerror',error=>errors.push({engine:name,error:error.message}));
+  await checkCatalogTitles(titlePage,origin,name);
+  await titleContext.close();
+  checks.push(name+': archive.json and teacher labels preserve confirmed titles, migrate browser-only titles and retain a pending rename after reload');
+  await browser.close();browser=null;
  }
  await writeFile(path.join(output,'verification.json'),JSON.stringify({checks,errors,outbound},null,2)+'\n');
  assert.deepEqual(errors,[]);console.log(checks.join('\n'));
