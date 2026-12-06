@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(17rem, 27vw, 23rem); background: #f7f8fa; color: #202630; font: 15px/1.5 system-ui, sans-serif; }
+iframe { width: 100%; height: 100%; border: 0; }
+aside { min-height: 0; display: flex; flex-direction: column; padding: 1.15rem; border-inline-start: 1px solid #dfe3e8; }
+h1 { margin: 0; font-size: 1.15rem; }
+p { margin: .25rem 0 0; }
+header p { color: #505965; }
+#lesson { margin: 1.15rem 0 .45rem; font-weight: 650; }
+ol { flex: 1; list-style: none; overflow: auto; margin: 0 0 .75rem; padding: 0; }
+li { margin: .5rem 0; padding: .65rem .75rem; border: 1px solid #dfe3e8; border-radius: .6rem; white-space: pre-wrap; overflow-wrap: anywhere; background: white; }
+li[data-user] { background: #e8ebf2; }
+form { display: grid; gap: .45rem; }
+form label { font-weight: 650; }
+textarea, button { font: inherit; border-radius: .5rem; }
+textarea { min-height: 48px; padding: .55rem; border: 1px solid #8a939e; resize: vertical; }
+button { min-height: 48px; border: 0; color: white; background: #344676; cursor: pointer; font-weight: 650; }
+button:hover { background: #283860; }
+button:disabled { background: #59677f; cursor: default; }
+:focus-visible { outline: 2px solid #344676; outline-offset: 3px; }
+@media (max-width: 46rem) {
+  body { grid-template-columns: 1fr; grid-template-rows: 45vh minmax(25rem, 1fr); }
+  aside { border-inline-start: 0; border-top: 1px solid #dfe3e8; }
+}
