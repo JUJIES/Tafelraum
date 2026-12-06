@@ -53,7 +53,13 @@ function authoringTurn(body, user, id) {
   const completed = turn.filter(item => item.type === 'function_call_output').length;
   const reference = 'docs/agent-references/transport-language-bridge-2/pages.html';
   const actions = [
-    ['read_kit', {paths: ['README.md', 'AGENTS.md', 'docs/agent-references/README.md', reference]}],
+    ['read_kit', {paths: ['README.md', 'AGENTS.md',
+      ...['tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial', 'tafelraum-interactive-html',
+        'tafelraum-canvas-vorbereiten'].map(name => '.agents/skills/' + name + '/SKILL.md'),
+    ]}],
+    ['read_kit', {paths: ['docs/agent-references/README.md', 'docs/agent-references/LAYOUT.md',
+      'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md', reference, reference.replace('.html', '.css'),
+    ]}],
     ['lesson_status', {}],
     ['begin_worksheet', {}],
     ['stage_worksheet', authoredDraft(reference)],

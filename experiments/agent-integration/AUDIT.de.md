@@ -359,6 +359,39 @@ Ergebnisordner `output/agent-experiment/profile-lWhb0b/` enthält
 `plan-proof.json` und `result.json` ohne Zugangsdaten. Die Quell- und
 die gebaute App-Lizenz blieben MIT mit Commons Clause.
 
+### Vergleich mit dem externen Archivchat
+
+Der erste Abo-Lauf belegte den Anbieterzugang und die Übergabe an Archiv
+und Canvas. Sein Renderer montierte die Modellsätze im technischen Starter.
+Der Lauf öffnete keine konkreten Musterpakete und konnte damit keine
+vergleichbare Arbeitsblattgestaltung belegen.
+
+Im neuen Versuch startet der Agent an denselben Einstiegs- und
+Skilldateien im geprüften Agent Kit. Ein lesendes Werkzeug gibt nur
+manifestierte, hashgeprüfte Kit-Textdateien aus und protokolliert die
+tatsächlich geöffneten Dateien. Der Agent liest den aktiven Unterricht und
+das frühere Material über die bestehenden Kit-Befehle, wählt eine passende
+Layoutreferenz selbst und übergibt vollständiges HTML und CSS für Blatt
+und passende Lösung. Der Experimenthost legt Paket-ID und Manifest an.
+Die Prüfung verwendet den vorhandenen Kit-Checker und den gemeinsamen
+Browser-Druckhost der Tafelraum-Referenztests. Beide Bildschirm- und
+A4-Druckansichten gehen vor der Freigabe zurück an den Agenten.
+Archivierung und Canvas laufen über die gewöhnlichen Kit-Befehle.
+
+Die lokale Protokollprobe mit vorgegebenen Modellantworten bestand:
+Einstieg, vier Skills, Unterrichtsworkflow und die konkrete Referenz
+*Transport Words in Context – Part 2* wurden geöffnet. Zwei PDFs und
+vier Ansichtsbelege entstanden. Das Blatt und seine Lösung wurden
+archiviert, und nur das Blatt wurde auf dem Lehrer-Canvas platziert.
+Der unveränderte Referenzbestand bestand die Browser-Druckprüfung für
+19 Arbeitsblätter mit zusammen 26 Seiten. Die native Dialogabnahme
+gehört weiter zur Freigabe auf einem Zielgerät.
+
+Der echte Vergleichslauf wartet auf die Anmeldung in der separaten
+ChatGPT-Versuchsinstanz. Er soll die frei gewählte Referenz, die
+tatsächlich beobachtete Gestaltungsübertragung und den gerenderten
+Entwurf belegen.
+
 ## Nächste Pakete
 
 1. **Anmeldung und erste Inferenz** nach dem beschriebenen Live-Test.

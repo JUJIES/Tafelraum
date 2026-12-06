@@ -46,7 +46,7 @@ const {filesRead, references, proof} = turn.authoring;
 for (const path of ['README.md', 'AGENTS.md', 'docs/agent-references/README.md', 'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md',
   ...['tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial', 'tafelraum-interactive-html',
     'tafelraum-canvas-vorbereiten'].map(name => '.agents/skills/' + name + '/SKILL.md')]) {
-  if (live) assert.ok(filesRead.includes(path), 'Canonical file not read: ' + path);
+  assert.ok(filesRead.includes(path), 'Canonical file not read: ' + path);
 }
 assert.ok(references.length && references.every(reference => filesRead.includes(reference.path) && reference.adaptation));
 assert.equal((await readdir(proof)).filter(name => name.endsWith('.pdf')).length, 2);
