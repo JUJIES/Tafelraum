@@ -159,9 +159,9 @@ async function checkInkLessonSwitch(page) {
   const choosePen = () => page.getByRole('button', {name: 'Stift', exact: true}).click();
   const runningAction = 'Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.';
   await page.goto(origin + '/?dev=1');
-  const openArchive = page.getByRole('button', {name: 'Unterricht öffnen', exact: true});
-  await page.getByRole('button', {name: 'Stift', exact: true}).waitFor();
-  if (!await lesson(source).isVisible()) await openArchive.click();
+  // The panel can already be open while its lesson catalog is still loading.
+  const archiveToggle = page.locator('button[aria-controls="archive-navigation"]');
+  if (await archiveToggle.getAttribute('aria-expanded') === 'false') await archiveToggle.click();
   await lesson(source).click();
   await heading(source).waitFor();
   await choosePen();
