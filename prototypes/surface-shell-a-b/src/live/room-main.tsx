@@ -34,8 +34,8 @@ import type { RoomMedia } from './room-media';
 import type { RoomObjectCommand, RoomObjectGeometry, RoomVisibleObject } from './room-object-edit';
 import { createHostPointerChannel } from './host-pointer-channel';
 import { canvasBackgrounds, type Theme, type ThemeVariant } from '../theme-preferences';
-import { applyInkPreviewPatch, parseHostPointer, type InkPreviewPatch, type Scene, type Viewport, type HostPointer, type LiveInteractiveMaterial, type JsonValue } from '../../../../shared/live-canvas/protocol';
-import type { RoomMaterialStateCommand } from './room-material-state';
+import { applyInkPreviewPatch, parseHostPointer, type InkPreviewPatch, type Scene, type Viewport, type HostPointer, type LiveInteractiveMaterial } from '../../../../shared/live-canvas/protocol';
+import type { RoomMaterialEdit, RoomMaterialStateCommand } from './room-material-state';
 import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
 import './room-view.css';
@@ -242,12 +242,12 @@ function RoomView() {
     },10_000);
     pendingInk.current.set(command.id,{timer,afterRevision:null});
   },[]);
-  const onMaterialAction=useCallback((material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null)=>{
+  const onMaterialAction=useCallback((material:LiveInteractiveMaterial,edit:RoomMaterialEdit)=>{
     const current=sceneRef.current;
-    if(!current||!channelRef.current||baseState===null)return;
+    if(!current||!channelRef.current)return;
     setInkError(null);
     channelRef.current.postMessage({type:'material-state',channel:channelId,generation:current.generation,
-      instanceId:material.instanceId,baseState,state} satisfies RoomMaterialStateCommand);
+      instanceId:material.instanceId,...edit} satisfies RoomMaterialStateCommand);
   },[]);
   const objectCommand=useCallback((action:RoomObjectCommand['action'],objects:RoomVisibleObject[],geometry?:RoomObjectGeometry,text?:string)=>{
     const current=sceneRef.current;

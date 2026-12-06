@@ -1,9 +1,9 @@
 import { mergeMaterialEdit } from "../../interactive-html-state-bridge.mjs";
 import { LIMITS, type JsonValue } from '../../../../shared/live-canvas/protocol.ts';
 
-export type RoomMaterialStateCommand = {
+export type RoomMaterialEdit = { editId:string; baseState:JsonValue; state:JsonValue };
+export type RoomMaterialStateCommand = RoomMaterialEdit & {
   type:'material-state'; channel:string; generation:number; instanceId:string;
-  baseState:JsonValue; state:JsonValue;
 };
 
 function boundedState(value:unknown):value is JsonValue {
@@ -20,6 +20,7 @@ export function validRoomMaterialStateCommand(value:unknown):value is RoomMateri
   return command.type==='material-state'&&typeof command.channel==='string'
     &&Number.isSafeInteger(command.generation)&&command.generation!>0
     &&typeof command.instanceId==='string'&&command.instanceId.length>0&&command.instanceId.length<=80
+    &&typeof command.editId==='string'&&command.editId.length>0&&command.editId.length<=80
     &&boundedState(command.baseState)&&boundedState(command.state);
 }
 

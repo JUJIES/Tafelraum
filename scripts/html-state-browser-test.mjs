@@ -60,7 +60,8 @@ try {
   await server.listen();
   const origin='http://127.0.0.1:'+server.httpServer.address().port;
   browser=await require('playwright')[process.argv[2]??'chromium'].launch();
-  const page=await browser.newPage({viewport:{width:1800,height:1000}});
+  const context=await browser.newContext({viewport:{width:1800,height:1000}});
+  const page=await context.newPage();
   page.setDefaultTimeout(10000);
   page.setDefaultNavigationTimeout(30000);
   await page.context().route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
@@ -324,6 +325,218 @@ try {
   await page.reload();
   await counter(second).filter({hasText:JSON.stringify(merged)}).waitFor();
   console.log('Gleichzeitig angelegte verschachtelte Antworten nach Archivspeicherung und Reload erhalten.');
+
+  if (!await next.isVisible()) await page.getByRole('button',{name:'Unterricht öffnen',exact:true}).click();
+  await next.click();
+  const teacherAnswer=answers.first(), teacherOtherAnswer=answers.nth(1);
+  await teacherAnswer.fill('');
+  const roomOpened=page.waitForEvent('popup');
+  await page.getByRole('button',{name:'Raumansicht starten'}).click();
+  const worksheetRoom=await roomOpened;
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  await page.getByRole('button',{name:'Tafelfläche live zeigen'}).click();
+  const roomSheet=worksheetRoom.locator(`[data-room-material-id="${worksheetId}"]`).frameLocator('iframe');
+  const roomAnswers=roomSheet.locator('textarea');
+  const roomAnswer=roomAnswers.first();
+  const waitForValue=async (field,value)=>{
+    const node=await field.elementHandle();
+    const frame=await node.ownerFrame();
+    await frame.waitForFunction(({node,value})=>node.value===value,{node,value});
+  };
+  await waitForValue(roomAnswers.nth(1),'Zweite Antwort');
+  assert.equal(await roomAnswer.inputValue(),'');
+  const holdRoomFrames=()=>page.evaluate(()=>{
+    const send=BroadcastChannel.prototype.postMessage;
+    const frames=[];
+    BroadcastChannel.prototype.postMessage=function(message){
+      if(message.type==='frame') frames.push([this,message]);
+      else send.call(this,message);
+    };
+    window.heldRoomFrames=frames;
+    window.sendHeldRoomFrame=index=>{
+      const [channel,message]=frames[index];
+      send.call(channel,message);
+    };
+    window.releaseRoomFrames=(latestOnly=false)=>{
+      BroadcastChannel.prototype.postMessage=send;
+      const outgoing=latestOnly?frames.slice(-1):frames;
+      for(const [channel,message] of outgoing)send.call(channel,message);
+    };
+  });
+  const firstKey='textarea:textarea:answer', secondKey='textarea:textarea:answer:2';
+  const otherEdit='Parallel auf der Lehrerfläche';
+  await holdRoomFrames();
+  try {
+    await worksheetRoom.bringToFront();
+    await roomAnswer.fill('x');
+    await waitForValue(teacherAnswer,'x');
+    await page.waitForFunction(({worksheetId,firstKey})=>window.heldRoomFrames.some(([,message])=>
+      message.scene.materials?.some(({roomLocalId,state})=>roomLocalId===worksheetId&&state.fields?.[firstKey]?.value==='x')),
+      {worksheetId,firstKey});
+    await teacherOtherAnswer.fill(otherEdit);
+    await worksheetRoom.bringToFront();
+    await roomAnswer.fill('');
+    assert.equal(await roomAnswer.inputValue(),'');
+    assert.equal(await roomAnswer.evaluate(node=>node===document.activeElement),true);
+    // Leaving the field before the echo must not resurrect the deleted text.
+    await roomAnswer.blur();
+  } finally {
+    await page.evaluate(()=>window.releaseRoomFrames());
+  }
+  await waitForValue(roomAnswers.nth(1),otherEdit);
+  const lesson=catalog.catalog.lessons.find(({id})=>id==='lesson-next');
+  const boardFile=path.join(archive,'faecher',lesson.subjectId,'reihen',lesson.seriesId,'stunden',lesson.id,'board','scene.json');
+  const readFields=snapshot=>{
+    const fields=snapshot.interactiveHtmlStates?.[worksheetId]?.state?.fields;
+    return [fields?.[firstKey]?.value,fields?.[secondKey]?.value];
+  };
+  const expected=['',otherEdit];
+  const waitForBoard=async (readValues,wanted)=>{
+    const deadline=Date.now()+5000;
+    let actual;
+    do {
+      actual=readValues(JSON.parse(await readFile(boardFile,'utf8')));
+      if(actual.every((value,index)=>value===wanted[index]))break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    } while(Date.now()<deadline);
+    return actual;
+  };
+  const onDisk=await waitForBoard(readFields,expected);
+  const apiFields=readFields(await (await page.request.get(origin+'/api/archive/lessons/lesson-next/board')).json());
+  // Read the saved board in a fresh teacher page while the existing Room stays live for the burst.
+  const reopenedPage=await page.context().newPage();
+  reopenedPage.setDefaultTimeout(10000);
+  await reopenedPage.goto(page.url());
+  const reopenedAnswers=reopenedPage.locator(`.interactive-html-canvas-frame[data-canvas-element-id="${worksheetId}"]`)
+    .frameLocator('iframe').locator('textarea');
+  const reopenedLesson=reopenedPage.locator('.lesson-link').filter({hasText:'Zweite Stunde'});
+  await reopenedPage.getByRole('button',{name:/^Unterricht (öffnen|schließen)$/}).waitFor();
+  const openArchive=reopenedPage.getByRole('button',{name:'Unterricht öffnen',exact:true});
+  if (await openArchive.isVisible()) await openArchive.click();
+  await reopenedLesson.click();
+  await waitForValue(reopenedAnswers.nth(1),otherEdit);
+  const reopened=await reopenedAnswers.evaluateAll(fields=>fields.map(field=>field.value));
+  await reopenedPage.close();
+  assert.deepEqual({onDisk,apiFields,reopened},{onDisk:expected,apiFields:expected,reopened:expected},
+    'Room leert das Feld vor dem verzögerten Echo. Archivdatei, Board-API und Reload müssen den letzten Stand enthalten.');
+  await waitForValue(roomAnswer,'');
+  console.log('Room-Leerung vor dem Echo und paralleles Lehrerfeld in Archivdatei, Board-API und beim erneuten Öffnen erhalten.');
+
+  await worksheetRoom.evaluate(()=>{
+    const send=BroadcastChannel.prototype.postMessage;
+    window.sentRoomEdits=0;
+    BroadcastChannel.prototype.postMessage=function(message){
+      if(message.type==='material-state')window.sentRoomEdits++;
+      send.call(this,message);
+    };
+  });
+  const parallelValue='Lehrereingabe im Nebenfeld', parallelKey='input:text:a:4';
+  await holdRoomFrames();
+  try {
+    await worksheetRoom.bringToFront();
+    await roomAnswer.fill('x');
+    await waitForValue(teacherAnswer,'x');
+    await inputs.nth(1).fill(parallelValue);
+    const mixedFrame=await (await page.waitForFunction(({worksheetId,firstKey,parallelKey,parallelValue})=>
+      window.heldRoomFrames.findIndex(([,message])=>message.scene.materials?.some(({roomLocalId,state})=>
+        roomLocalId===worksheetId&&state.fields?.[firstKey]?.value==='x'&&state.fields?.[parallelKey]?.value===parallelValue))+1,
+      {worksheetId,firstKey,parallelKey,parallelValue})).jsonValue()-1;
+    await worksheetRoom.bringToFront();
+    await roomAnswer.fill('');
+    await waitForValue(teacherAnswer,'');
+    await page.evaluate(index=>window.sendHeldRoomFrame(index),mixedFrame);
+    await waitForValue(roomSheet.locator('input').nth(1),parallelValue);
+    assert.deepEqual(await roomAnswer.evaluate(node=>[node===document.activeElement,node.value]),[true,'']);
+    assert.equal(await worksheetRoom.evaluate(()=>window.sentRoomEdits),2,
+      'Die Bestätigung eines älteren Mischstands darf aus dem geschützten Fokuswert keine dritte Room-Eingabe erzeugen.');
+  } finally {
+    await page.evaluate(()=>window.releaseRoomFrames(true));
+  }
+  console.log('Verspäteter Mischstand übernimmt das Lehrerfeld und erzeugt keine dritte Room-Eingabe.');
+
+  // Hold the teacher iframe's apply receipts until all successive Room edits have reached the host.
+  await sheet(worksheetId).locator('iframe').evaluate(iframe=>{
+    const [channel]=window.heldRoomFrames[0];
+    const source=iframe.contentWindow;
+    const receipts=[];
+    window.receivedRoomEdits=[];
+    const countEdits=({data})=>{
+      if(data.type==='material-state')window.receivedRoomEdits.push(data);
+    };
+    const hold=event=>{
+      if(event.source!==source||event.data?.type!=='tafelraum:interactive-state'||event.data.origin!=='apply')return;
+      event.stopImmediatePropagation();
+      receipts.push(event);
+    };
+    channel.addEventListener('message',countEdits);
+    window.addEventListener('message',hold,true);
+    window.heldTeacherReceipts=receipts;
+    window.releaseTeacherReceipts=()=>{
+      window.removeEventListener('message',hold,true);
+      channel.removeEventListener('message',countEdits);
+      for(const {data,source,origin} of receipts)window.dispatchEvent(new MessageEvent('message',{data,source,origin}));
+    };
+  });
+  const enterBurst=(roomAnswer,edits)=>roomAnswer.evaluate((answer,edits)=>{
+    const other=document.querySelector('input');
+    for(const [target,value] of edits){
+      const field=target==='answer'?answer:other;
+      field.value=value;
+      field.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    }
+  },edits);
+  const burstValue='Room-Burst';
+  try {
+    await worksheetRoom.bringToFront();
+    await roomAnswer.click();
+    await enterBurst(roomAnswer,[['answer','a'],['input',burstValue],['answer','ab'],['answer','a'],['answer','']]);
+    await page.waitForFunction(()=>window.receivedRoomEdits.length===5&&window.heldTeacherReceipts.length>0);
+  } finally {
+    await page.evaluate(()=>window.releaseTeacherReceipts());
+  }
+  const readBurst=snapshot=>[...readFields(snapshot),snapshot.interactiveHtmlStates[worksheetId].state.fields['input:text:a'].value];
+  assert.deepEqual(await waitForBoard(readBurst,['',otherEdit,burstValue]),['',otherEdit,burstValue],
+    'Fünf Room-Eingaben vor der ersten Lehrerbestätigung müssen in Eingabereihenfolge gespeichert werden.');
+  await waitForValue(roomSheet.locator('input').first(),burstValue);
+  assert.deepEqual(await roomAnswer.evaluate(node=>[node===document.activeElement,node.value,node.selectionStart]),[true,'',0]);
+  console.log('Fünf Room-Eingaben vor der Lehrerbestätigung mit Fokus und Archiv bestanden.');
+
+  const heldStateRevision=(value,after=0)=>page.waitForFunction(({worksheetId,firstKey,value,after})=>
+    window.heldRoomFrames.at(-1)?.[1].scene.materials?.find(({roomLocalId,stateRevision,state})=>
+      roomLocalId===worksheetId&&stateRevision>=after&&state.fields?.[firstKey]?.value===value)?.stateRevision,
+    {worksheetId,firstKey,value,after});
+  await roomAnswer.blur();
+  await holdRoomFrames();
+  let initialRevision;
+  try {
+    await page.bringToFront();
+    await teacherAnswer.fill('A');
+    await teacherAnswer.blur();
+    initialRevision=await (await heldStateRevision('A')).jsonValue();
+  } finally {
+    await page.evaluate(()=>window.releaseRoomFrames());
+  }
+  await waitForValue(roomAnswer,'A');
+  await holdRoomFrames();
+  try {
+    await worksheetRoom.bringToFront();
+    await enterBurst(roomAnswer,[['answer','B'],['answer','A'],['answer','B']]);
+    await heldStateRevision('B',initialRevision+3);
+  } finally {
+    // Coalesce the three real host projections into the last B delivered to Room.
+    await page.evaluate(()=>window.releaseRoomFrames(true));
+  }
+  await page.bringToFront();
+  await teacherAnswer.fill('A');
+  await teacherAnswer.blur();
+  await waitForValue(roomAnswer,'A');
+  assert.deepEqual(await waitForBoard(readBurst,['A',otherEdit,burstValue]),['A',otherEdit,burstValue]);
+  await worksheetRoom.close();
+  await page.reload();
+  await waitForValue(inputs.first(),burstValue);
+  await waitForValue(teacherAnswer,'A');
+  assert.deepEqual(await answers.evaluateAll(fields=>fields.map(field=>field.value)),['A',otherEdit]);
+  console.log('Auf das zusammengefasste Echo A → B → A → B folgt ein echtes Lehrer-A, auch nach Reload.');
 } finally {
   await browser?.close();
   await server.close();

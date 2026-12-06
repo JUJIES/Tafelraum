@@ -10,7 +10,7 @@ import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } fro
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
 type FrameDescriptor = { lessonId:string; materialId:string; entry:string; sourceUrl:string; title:string };
-type FrameEntry = FrameDescriptor & { iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number };
+type FrameEntry = FrameDescriptor & { iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
 export type InteractiveHtmlPrintCapability = {
   entry:string;
   page:'A4';
@@ -29,10 +29,11 @@ export type RoomMaterialAnnotation = LiveMaterialAnnotation & {
   roomScrollAnchor?: {x:number;y:number}; roomObjectId?: string;
 };
 
-export type RoomInteractiveMaterial = Omit<LiveInteractiveMaterial,'annotations'> & { roomAppChannel?:string; roomPlayback?:boolean; roomSourceUrl?: string; roomContentZoom?: number; roomPageOrientation?:HtmlPageOrientation|null; roomContentOnly?: boolean; roomLocalId?:string;
+export type RoomInteractiveMaterial = Omit<LiveInteractiveMaterial,'annotations'> & { roomEchoId?:string; roomAppChannel?:string; roomPlayback?:boolean; roomSourceUrl?: string; roomContentZoom?: number; roomPageOrientation?:HtmlPageOrientation|null; roomContentOnly?: boolean; roomLocalId?:string;
   annotations?: RoomMaterialAnnotation[] };
 
 const frames = new Map<string,FrameEntry>();
+const roomApplies = new Map<string,{id:string;submittedState:string;finish:(accepted:boolean)=>void}>();
 const playbackFrames=new Set<string>();
 let playbackRoomActive=false;
 const playbackModeListeners=new Set<()=>void>();
@@ -75,6 +76,7 @@ export async function prepareHtmlPlaybackRoom(){
   setHtmlPlaybackRoomActive(true);
 }
 export function interactiveHtmlFrameLoaded(id:string){
+  roomApplies.get(id)?.finish(false);
   const restore=playbackRestores.get(id);
   if(restore)frames.get(id)?.iframe.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state:restore.state,applyId:restore.id},'*');
   else requestInteractiveHtmlState(id);
@@ -121,10 +123,10 @@ function cloneState(value: unknown): JsonValue {
   return JSON.parse(text) as JsonValue;
 }
 
-function commitFrameState(elementId:string,entry:FrameEntry,state:JsonValue) {
+function commitFrameState(elementId:string,entry:FrameEntry,state:JsonValue,roomEchoId?:string) {
   if(JSON.stringify(state)===JSON.stringify(entry.state))return;
   entry.initialState??=state;
-  entry.state=state;entry.stateRevision+=1;
+  entry.state=state;entry.stateRevision+=1;entry.roomEchoId=roomEchoId;
   stateListeners.forEach(listener=>listener({elementId,lessonId:entry.lessonId,stateRevision:entry.stateRevision,state}));
   liveListeners.forEach(listener=>listener(elementId,entry));
 }
@@ -181,6 +183,8 @@ if (typeof window !== "undefined") {
       }
       return;
     }
+    const pending=roomApplies.get(elementId);
+    const roomApply=event.data.origin==='apply'&&pending?.id===event.data.applyId ? pending : undefined;
     try {
       const restore=playbackRestores.get(elementId);
       if(restore){
@@ -195,13 +199,16 @@ if (typeof window !== "undefined") {
         playbackModeListeners.forEach(listener=>listener());
       }
       const state = cloneState(event.data.state);
-      commitFrameState(elementId,entry,state);
-    } catch { /* The package cannot put unvalidated state into the local projection. */ }
+      const echoId=roomApply&&roomApply.submittedState===JSON.stringify(state)?roomApply.id:undefined;
+      commitFrameState(elementId,entry,state,echoId);
+      roomApply?.finish(true);
+    } catch { roomApply?.finish(false); /* Reject unvalidated package state. */ }
   });
 }
 
 export function registerInteractiveHtmlFrame(elementId:string, iframe:HTMLIFrameElement, descriptor:FrameDescriptor) {
   const previous = frames.get(elementId);
+  if(previous?.iframe!==iframe)roomApplies.get(elementId)?.finish(false);
   const entry:FrameEntry = previous && (previous.iframe === iframe||playbackRestores.has(elementId))
     ? {...previous,...descriptor,iframe} : {...descriptor,iframe,initialState:null,state:null,stateRevision:0};
   frames.set(elementId,entry);
@@ -226,6 +233,7 @@ export function registerInteractiveHtmlFrame(elementId:string, iframe:HTMLIFrame
     queueMicrotask(()=>{
     if (frames.get(elementId) !== entry) return;
     frames.delete(elementId);
+    roomApplies.get(elementId)?.finish(false);
     playbackFrames.delete(elementId);
     playbackRestores.delete(elementId);
     if(teacherFocus?.elementId===elementId)setTeacherFocus(null);
@@ -331,6 +339,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
         materials.push({instanceId:publicId(element.id),title:entry?.title??app!.app.name,
           x:element.x,y:element.y,width:element.width,height:element.height,angle:element.angle,
           stateRevision:entry?.stateRevision??0,state,...(cover?{cover}:{}),...(annotations.length?{annotations}:{}),
+          ...(entry?.roomEchoId?{roomEchoId:entry.roomEchoId}:{}),
           roomPlayback:playbackFrames.has(element.id),
           roomPageOrientation:readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation),
           roomContentOnly:element.customData?.interactiveHtmlFrameLayout === "content",
@@ -341,11 +350,24 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
       }
       return {materials,projectedElementIds};
     },
-    apply(instanceId:string,state:JsonValue) {
-      const localId = [...publicIds].find(([,id]) => id === instanceId)?.[0]; if (!localId) return false;
-      const entry = frames.get(localId); if (!entry) return false;
-      entry.iframe.contentWindow?.postMessage({type:"tafelraum:interactive-apply",state:cloneState(state),
-        preserveFocusedValue:true},"*"); return true;
+    async apply(instanceId:string,state:JsonValue,edit:{editId:string;state:JsonValue}) {
+      const localId = [...publicIds].find(([,id]) => id === instanceId)?.[0];
+      if(!localId||playbackRestores.has(localId)||roomApplies.has(localId))return false;
+      const source=frames.get(localId)?.iframe.contentWindow;
+      if(!source)return false;
+      const applyId=edit.editId;
+      const next=cloneState(state);
+      const submittedState=JSON.stringify(edit.state);
+      source.postMessage({type:"tafelraum:interactive-apply",state:next,applyId,preserveFocusedValue:true},"*");
+      return new Promise<boolean>(resolve=>{
+        const finish=(accepted:boolean)=>{
+          clearTimeout(timer);
+          roomApplies.delete(localId);
+          resolve(accepted);
+        };
+        const timer=setTimeout(()=>finish(false),2000);
+        roomApplies.set(localId,{id:applyId,submittedState,finish});
+      });
     },
     stop:unsubscribe,
   };

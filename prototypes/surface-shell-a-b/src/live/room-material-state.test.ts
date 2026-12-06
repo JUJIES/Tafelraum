@@ -16,8 +16,9 @@ test('Room input preserves new host fields and updates the same field by last ac
 });
 
 test('Room material command accepts bounded local states only',()=>{
-  const command={type:'material-state',channel:'room',generation:1,instanceId:'material',baseState:{a:''},state:{a:'x'}};
+  const command={type:'material-state',channel:'room',generation:1,instanceId:'material',editId:'edit-1',baseState:{a:''},state:{a:'x'}};
   assert.equal(validRoomMaterialStateCommand(command),true);
   assert.equal(validRoomMaterialStateCommand({...command,generation:0}),false);
+  assert.equal(validRoomMaterialStateCommand({...command,editId:''}),false);
   assert.equal(validRoomMaterialStateCommand({...command,state:{a:'x'.repeat(70_000)}}),false);
 });

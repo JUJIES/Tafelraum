@@ -7,12 +7,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { CaptureUpdateAction, Excalidraw, newElementWith, restoreElements } from "@excalidraw/excalidraw";
 import type { BinaryFileData, DataURL, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, FileId } from "@excalidraw/excalidraw/element/types";
-import type { JsonValue, LiveInteractiveMaterial, Scene, Viewport } from "../../../../shared/live-canvas/protocol";
+import type { LiveInteractiveMaterial, Scene, Viewport } from "../../../../shared/live-canvas/protocol";
 import { HostPointerOverlay } from "./HostPointerOverlay";
 import type { HostPointerChannel } from "./host-pointer-channel";
 import { boundedCamera } from "./viewer-camera";
 import { interpolateTranslations, translationOrigins } from "./viewer-motion";
 import { LiveInteractiveMaterialLayer } from "./LiveInteractiveMaterialLayer";
+import type { RoomMaterialEdit } from './room-material-state';
 import { RoomMediaLayer } from './RoomMediaLayer';
 import type { RoomMedia } from './room-media';
 import { incrementalLinearElementIndex } from "./viewer-elements";
@@ -44,7 +45,7 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
   scene: Scene;
   renderVersion?:number;
   hostPointer: HostPointerChannel; previewAssets: Record<string,string>;
-  onMaterialAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;
+  onMaterialAction?(material:LiveInteractiveMaterial,edit:RoomMaterialEdit):void;
   roomInputReady?:boolean; roomPlaybackOutput?:boolean; roomMedia?:RoomMedia|null; onRoomMediaError?(id:string,message:string):void; onRoomVideoStatus?(id:string,status:RoomVideoStatus,sequence:number):void;
   onSceneReady?(generation:number,revision:number):void;
   roomCameraIndependent?:boolean;

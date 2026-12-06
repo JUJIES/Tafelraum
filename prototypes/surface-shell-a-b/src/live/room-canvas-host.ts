@@ -96,6 +96,7 @@ export class RoomCanvasHost {
   private roomFocus:RoomHtmlFocusMessage|null=null;
   private stopPointer:(()=>void)|null=null;
   private projector = createPublicProjector(() => this.materialChanged());
+  private readonly materialEdits = new Map<string,RoomMaterialStateCommand[]>();
   private generation = 1;
   private revision = 0;
   private sceneVersion = 0;
@@ -398,26 +399,7 @@ export class RoomCanvasHost {
           this.pendingActions.push({command:message,receivedAt:Date.now()});this.flushRoomActions();
         }else this.applyTimerCommand(message);
       }
-      if(message.type==='material-state'&&validRoomMaterialStateCommand(message)){
-        let error:string|null=null;
-        try{
-          if(!this.state.active||!this.state.ready||message.generation!==this.generation)
-            throw new Error('Die Raumansicht hat sich geändert.');
-          const visible=this.preview?.scene.generation===this.generation
-            ?(this.preview.scene.materials as RoomInteractiveMaterial[]|undefined)?.find(material=>material.instanceId===message.instanceId):null;
-          if(!visible?.roomLocalId)throw new Error('Das Arbeitsblatt wird vorne nicht mehr gezeigt.');
-          const current=getInteractiveHtmlState(visible.roomLocalId);
-          if(current===null)throw new Error('Das Arbeitsblatt ist auf der Lehrerfläche noch nicht bereit.');
-          const merged=mergeRoomMaterialState(message.baseState,message.state,current);
-          if(JSON.stringify(merged)!==JSON.stringify(current)&&!this.projector.applyMaterialState(message.instanceId,merged))
-            throw new Error('Das Arbeitsblatt konnte nicht aktualisiert werden.');
-        }catch(failure){error=failure instanceof Error?failure.message:'Die Eingabe konnte nicht übernommen werden.';}
-        if(error){
-          this.channel?.postMessage({type:'material-error',channel:this.channelId,generation:message.generation,
-            instanceId:message.instanceId,error});
-          this.schedule(0);
-        }
-      }
+      if(message.type==='material-state'&&validRoomMaterialStateCommand(message))void this.applyMaterialEdit(message);
     };
     this.stopVideoCommands=subscribeRoomVideoCommands((id,action)=>this.commandVideo(id,action));
     this.mediaLeaseTimer=setInterval(()=>{if(this.state.active&&this.state.mediaId&&!this.missingTarget&&!this.state.error
@@ -934,6 +916,46 @@ export class RoomCanvasHost {
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if(this.state.target.kind==='waiting')return;
     this.schedule();
+  }
+  private reportMaterialEditError(edit:RoomMaterialStateCommand,error:string) {
+    if(edit.channel!==this.channelId||edit.generation!==this.generation)return;
+    this.channel?.postMessage({type:'material-error',channel:this.channelId,generation:edit.generation,
+      instanceId:edit.instanceId,error});
+    this.schedule(0);
+  }
+  private async applyMaterialEdit(edit:RoomMaterialStateCommand) {
+    const pending=this.materialEdits.get(edit.instanceId);
+    if(pending){
+      if(pending.length>=32)this.reportMaterialEditError(edit,'Zu viele Raumaktionen warten. Bitte kurz warten.');
+      else pending.push(edit);
+      return;
+    }
+    const queue=[edit];
+    this.materialEdits.set(edit.instanceId,queue);
+    // Merge each edit after the teacher iframe has reported the preceding result.
+    // Other worksheets can continue independently.
+    while(queue.length){
+      const next=queue[0];
+      try {
+        if(!this.state.active||!this.state.ready||next.channel!==this.channelId||next.generation!==this.generation)
+          throw new Error('Die Raumansicht hat sich geändert.');
+        const visible=this.preview?.scene.generation===this.generation
+          ?(this.preview.scene.materials as RoomInteractiveMaterial[]|undefined)?.find(material=>material.instanceId===next.instanceId):null;
+        if(!visible?.roomLocalId)throw new Error('Das Arbeitsblatt wird vorne nicht mehr gezeigt.');
+        const current=getInteractiveHtmlState(visible.roomLocalId);
+        if(current===null)throw new Error('Das Arbeitsblatt ist auf der Lehrerfläche noch nicht bereit.');
+        const merged=mergeRoomMaterialState(next.baseState,next.state,current);
+        if(JSON.stringify(merged)!==JSON.stringify(current)&&!await this.projector.applyMaterialState(next.instanceId,merged,next)){
+          // A lost frame or receipt invalidates the baseline of the queued edits.
+          this.reportMaterialEditError(next,'Das Arbeitsblatt konnte nicht aktualisiert werden.');
+          break;
+        }
+      }catch(failure){
+        this.reportMaterialEditError(next,failure instanceof Error?failure.message:'Die Eingabe konnte nicht übernommen werden.');
+      }
+      queue.shift();
+    }
+    this.materialEdits.delete(edit.instanceId);
   }
   private materialChanged() {
     if(!this.state.active)return;

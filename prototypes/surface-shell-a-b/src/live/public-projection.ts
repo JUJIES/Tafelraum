@@ -64,7 +64,7 @@ function sameFiles(left: BinaryFiles, right: BinaryFiles) {
 export function createPublicProjector(onMaterialChange: (change:LiveMaterialStateChange) => void = () => {}): {
   project(api: ExcalidrawImperativeAPI, materialId?: string): Promise<PublicProjection>;
   projectInk(element:ExcalidrawElement):PublicElement;
-  applyMaterialState(instanceId:string,state:JsonValue):boolean;
+  applyMaterialState(instanceId:string,state:JsonValue,edit:{editId:string;state:JsonValue}):Promise<boolean>;
   stop(): void;
 } {
   const publicId = createPublicIds();
@@ -79,7 +79,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       cache.clear(); decodedSources.clear(); previousCovers = undefined;
     },
     projectInk: (element) => sanitizeElement(sanitizePublicElements([element],publicId)[0]),
-    applyMaterialState: (instanceId,state) => html.apply(instanceId,state),
+    applyMaterialState: html.apply,
     async project(api, materialId) {
       // Capture one immutable native snapshot before the first await. Camera changes
       // during export are separate messages; they must not mix content generations.

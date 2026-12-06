@@ -9,6 +9,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { createPortal } from "react-dom";
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
+import type { RoomMaterialEdit } from './room-material-state';
 import {
   getInteractiveHtmlCoverProjection,
   getInteractiveHtmlAnnotationScrollTranslation,
@@ -23,7 +24,7 @@ const AppMirrorSurface=lazy(()=>import("./AppMirrorSurface").then(module=>({defa
 
 type MaterialProps = {
   api: ExcalidrawImperativeAPI;
-  onAction?(material:LiveInteractiveMaterial,state:JsonValue,baseState:JsonValue|null):void;
+  onAction?(material:LiveInteractiveMaterial,edit:RoomMaterialEdit):void;
   inputReady?:boolean;
   playbackOutput?:boolean;
   onReady?(id:string):void;
@@ -50,11 +51,10 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
   const oversized=useRef(false);
   const [receiptVersion,refreshReceipt]=useState(0);
   const synchronized = useRef(false);
-  const lastRoomSubmission=useRef<string|null>(null);
-  const roomSubmissions=useRef<string[]>([]);
-  const acknowledgedState=useRef<JsonValue|null>(null);
-  const applySequence=useRef(0);
-  const pendingApplies=useRef(new Map<number,JsonValue>());
+  const frameState=useRef<JsonValue|null>(null);
+  const [editSource]=useState(()=>`${crypto.randomUUID()}:`);
+  const editSequence=useRef(0);
+  const appliedThrough=useRef(0);
   useEffect(() => api.onScrollChange(() => render(value => value + 1)),[api]);
   useEffect(() => {
     const receive = (event:MessageEvent) => {
@@ -68,43 +68,39 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
       if(tooLarge){setInputError(true);return;}
       if(wasOversized) refreshReceipt(value=>value+1);
       setInputError(false);
-      const authoritative=JSON.stringify(material.state);
       if (!synchronized.current) {
-        if (text === authoritative){synchronized.current=true;acknowledgedState.current=material.state;}
+        if (text===JSON.stringify(material.state)){synchronized.current=true;frameState.current=material.state;}
         else sync();
         return;
       }
-      if(event.data.origin==='apply'&&typeof event.data.applyId==='number'){
-        const applied=pendingApplies.current.get(event.data.applyId);
-        if(applied!==undefined){acknowledgedState.current=applied;pendingApplies.current.delete(event.data.applyId);}
+      if(event.data.origin==='apply'){
+        // The iframe can keep its focused value while applying another field.
+        // That receipt updates the local baseline without producing a new edit.
+        frameState.current=JSON.parse(text) as JsonValue;
+        appliedThrough.current=editSequence.current;
+        return;
       }
-      const baseline=acknowledgedState.current;
-      if(text===JSON.stringify(baseline)){lastRoomSubmission.current=null;return;}
-      if(roomEnabled && text!==lastRoomSubmission.current){
-        lastRoomSubmission.current=text;roomSubmissions.current.push(text);
-        if(roomSubmissions.current.length>16)roomSubmissions.current.shift();
-        onAction?.(material,JSON.parse(text) as JsonValue,baseline);
+      const baseline=frameState.current;
+      if(roomEnabled&&onAction&&baseline!==null&&text!==JSON.stringify(baseline)){
+        const next=JSON.parse(text) as JsonValue;
+        // Each action describes the change from what the Room iframe last reported.
+        // An older host echo does not change that local editing baseline.
+        frameState.current=next;
+        onAction(material,{editId:`${editSource}${++editSequence.current}`,state:next,baseState:baseline});
       }
     };
     window.addEventListener('message',receive); return () => window.removeEventListener('message',receive);
   },[material,onAction,roomEnabled]);
   const sync = () => {if(material.state!==null){
     if(oversized.current) return;
-    // Acknowledging this output's own paused position must not seek/reload its
-    // native media again. A different host state still follows the normal apply.
-    if(synchronized.current){
-      const text=JSON.stringify(material.state),index=roomSubmissions.current.indexOf(text);
-      if(index>=0){
-        // Acknowledge in order without applying an older echo over newer typing.
-        roomSubmissions.current.splice(0,index+1);
-        acknowledgedState.current=material.state;
-        if(text===lastRoomSubmission.current)lastRoomSubmission.current=null;
-        return;
-      }
-    }
-    const applyId=++applySequence.current;
-    pendingApplies.current.set(applyId,material.state);
-    iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state:material.state,applyId,
+    // The host tags a revision only when it matches the identified Room edit.
+    // Reapplying that echo could undo newer typing or seek native media again.
+    const echo=material.roomEchoId;
+    if(synchronized.current&&echo?.startsWith(editSource)
+      &&Number(echo.slice(editSource.length))>appliedThrough.current)return;
+    // An authoritative apply can replace any earlier local value in the iframe.
+    appliedThrough.current=editSequence.current;
+    iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state:material.state,
       ...(synchronized.current?{preserveFocusedValue:true}:{})},'*');
   }};
   // Room frames are structured clones: camera movement gives an unchanged state
@@ -136,6 +132,8 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
           allow={playbackOutput&&material.roomPlayback?'fullscreen *':undefined}
           allowFullScreen={Boolean(playbackOutput&&material.roomPlayback)} referrerPolicy="no-referrer" onLoad={()=>{
           synchronized.current=false;
+          frameState.current=null;
+          appliedThrough.current=editSequence.current;
           oversized.current=false;setInputError(false);
           syncInput();
           iframe.current?.contentWindow?.postMessage({type:'tafelraum:interactive-room-input'},'*');
