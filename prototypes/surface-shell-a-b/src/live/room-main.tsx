@@ -56,6 +56,11 @@ type MaterialErrorMessage={type:'material-error';channel:string;generation:numbe
 type InnerScroll={path:number[];x:number;y:number};
 const channelId=new URLSearchParams(location.search).get('channel')??'';
 
+function releaseRasterUrls(urls: Map<string, string>) {
+  for (const url of urls.values()) URL.revokeObjectURL(url);
+  urls.clear();
+}
+
 function RoomView() {
   useUiLocale();
   const inkTargetAngle=useRef(0);
@@ -205,6 +210,11 @@ function RoomView() {
   useEffect(()=>{
     if(!waiting||!scene)return;
     const {generation,revision}=scene;
+    // The viewer's effect cleanup runs before this effect. A newer received
+    // frame may already use URLs from this cache, so leave those intact.
+    if(sceneRef.current?.generation===generation&&sceneRef.current.revision===revision){
+      releaseRasterUrls(assets.current);
+    }
     const id=requestAnimationFrame(()=>onReady(generation,revision));
     return ()=>cancelAnimationFrame(id);
   },[waiting,scene?.generation,scene?.revision,onReady]);
@@ -347,8 +357,8 @@ function RoomView() {
         if(previous&&message.scene.generation!==previous.generation){
           runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
           setHistoryState({undo:false,redo:false});
-          for(const url of assets.current.values())URL.revokeObjectURL(url);
-          assets.current.clear();scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();inkPreviews.current.clear();
+          releaseRasterUrls(assets.current);
+          scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();inkPreviews.current.clear();
           setRoomReady(false);setHtmlInputReady(false);setTool('hand');
           for(const entry of pendingInk.current.values())clearTimeout(entry.timer);
           pendingInk.current.clear();setPendingInkIds([]);
@@ -495,7 +505,7 @@ function RoomView() {
     window.addEventListener('resize',size);
     return()=>{playback.dispose();clearInterval(timer);window.removeEventListener('resize',size);channel.close();channelRef.current=null;
       runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
-      for(const url of assets.current.values())URL.revokeObjectURL(url);assets.current.clear();inkPreviews.current.clear();
+      releaseRasterUrls(assets.current);inkPreviews.current.clear();
       clearErase();
       for(const pending of pendingInk.current.values())clearTimeout(pending.timer);pendingInk.current.clear();};
   },[showTeacherFocus,sendRoomFocus]);

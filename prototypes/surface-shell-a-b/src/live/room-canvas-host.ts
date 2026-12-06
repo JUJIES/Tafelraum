@@ -1035,6 +1035,8 @@ export class RoomCanvasHost {
     viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
     this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
+    // The waiting screen can unmount the receiver's viewer before the next frame.
+    this.sentAssets.clear();
     this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
   }
   private async publish() {

@@ -152,13 +152,37 @@ try {
   assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
   console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
 
-  // A new document must confirm its own frame, including a binary asset that
-  // the preceding document already received on the same popup channel.
+  await room.evaluate(() => {
+    const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    window.roomRasterURLs = new Set();
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob.type.startsWith('image/')) window.roomRasterURLs.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => {
+      revoke(url);
+      window.roomRasterURLs.delete(url);
+    };
+  });
+  const raster = await host.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 427;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#12a864';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await context.route(origin+'/src/assets/demo/transport-set.png',
+    route => route.fulfill({contentType:'image/png',body:Buffer.from(raster,'base64')}));
   await button(host, 'Testbild').click();
   await host.waitForFunction(() => window.clipFixture.api.getSceneElements().some(element => element.type === 'image'));
   await host.evaluate(() => {
     const {api, room} = window.clipFixture;
-    const {x,y,width,height} = api.getSceneElements().find(element => element.type === 'image');
+    const image = api.getSceneElements().find(element => element.type === 'image');
+    api.updateScene({elements:[image]});
+    const {x,y,width,height} = image;
     room.showClip({id:'reload-image',number:9,x,y,width,height});
   });
   await host.waitForFunction(() => {
@@ -167,6 +191,50 @@ try {
     return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
       scene?.assetIds.length === 1 && room.pendingPreview?.revision === scene.revision;
   });
+  const imageURL = () => room.evaluate(() => [...window.roomRasterURLs]);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  const initialURLs = await imageURL();
+  assert.equal(initialURLs.length,1);
+  const initialScene = await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    const {generation,revision,assetIds} = room.getPreviewSnapshot().scene;
+    return {generation,revision,assetIds,clip:room.state.target.clip};
+  });
+
+  await button(host,'Inhalt ausblenden').click();
+  await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await host.waitForFunction(() => window.clipFixture.room.getPreviewSnapshot()?.roomWaiting);
+  const waitingURLs = await imageURL();
+  console.log(engine.name()+': active raster URLs before/hiding '+initialURLs.length+'/'+waitingURLs.length);
+  assert.deepEqual(waitingURLs,[],'Waiting must release Room raster URLs after the viewer unmounts');
+
+  const waitForImage = previousRevision => host.waitForFunction(({generation,assetId,previousRevision}) => {
+    const {room} = window.clipFixture;
+    const scene = room.getPreviewSnapshot()?.scene;
+    return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
+      scene?.generation === generation && scene.revision > previousRevision && scene.assetIds[0] === assetId;
+  },{generation:initialScene.generation,assetId:initialScene.assetIds[0],previousRevision});
+  await host.evaluate(clip => window.clipFixture.room.showClip(clip),initialScene.clip);
+  await waitForImage(initialScene.revision);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  const restoredURLs = await imageURL();
+  assert.equal(restoredURLs.length,1);
+  assert.notEqual(restoredURLs[0],initialURLs[0],'The same raster must arrive again after waiting');
+
+  const restoredRevision = await host.evaluate(() => window.clipFixture.room.getPreviewSnapshot().scene.revision);
+  await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    const clip = room.state.target.clip;
+    room.waitForClip();
+    room.showClip(clip);
+  });
+  await waitForImage(restoredRevision);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  assert.equal((await imageURL()).length,1);
+  console.log(engine.name()+': the same image returns with one active URL, including an immediate wait/show.');
+
+  // A new document must confirm its own frame, including a binary asset that
+  // the preceding document already received on the same popup channel.
   const popupUrl = room.url();
   const previous = await host.evaluate(() => {
     const {room} = window.clipFixture;

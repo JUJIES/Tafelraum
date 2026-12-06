@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-06 · The Room waiting screen releases raster URLs
+
+When the teacher sends a waiting frame, the next presentation sends its full
+raster set. Room revokes its raster URLs after the viewer unmounts and the
+waiting frame is still current. If a rapid switch supersedes that frame, the
+latest frame can keep using the existing URLs. During continuous presentation
+Excalidraw retains files and decoded images for the mounted viewer, including
+images from earlier frames. Those references share the viewer's lifetime.
+
 ## 2026-12-06 · Room HTML scroll follows the projected frame
 
 Teacher scroll updates carry the generation and revision of the latest sent
