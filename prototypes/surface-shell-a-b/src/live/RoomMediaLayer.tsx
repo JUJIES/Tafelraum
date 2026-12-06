@@ -31,9 +31,9 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
     if(!media.videoId)return '';
     const url=new URL(getYouTubeEmbedUrl(media.videoId,window.location.origin));
     url.searchParams.set('controls','0');
-    url.searchParams.set('mute',output?'0':'1');
+    url.searchParams.set('mute','1');
     return url.href;
-  },[media.videoId,output]);
+  },[media.videoId]);
   useEffect(()=>api.onScrollChange(()=>refresh(value=>value+1)),[api]);
   useEffect(()=>{setLoaded(false);setLoadError(null);readyRef.current=false;},[media.id,media.sourceUrl,media.videoId,media.attempt]);
   useEffect(()=>{
@@ -75,7 +75,7 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
     const player=video.current;
     const play=()=>{
       requestedPlaying.current=true;
-      if(media.kind==='youtube'){sendYouTube('playVideo');return;}
+      if(media.kind==='youtube'){sendYouTube('unMute');sendYouTube('playVideo');return;}
       if(player?.ended)player.currentTime=0;
       if(player?.paused)void player.play().then(()=>{
         if(!requestedPlaying.current||video.current!==player)player.pause();
@@ -83,22 +83,25 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
     };
     const pause=()=>{requestedPlaying.current=false;if(media.kind==='youtube')sendYouTube('pauseVideo');else player?.pause();};
     const seek=(position:number)=>{if(media.kind==='youtube')sendYouTube('seekTo',[position,true]);else if(player)player.currentTime=position;};
-    const volume=(value:number)=>{if(media.kind==='youtube'){sendYouTube('unMute');sendYouTube('setVolume',[value*100]);}else if(player)player.volume=value;};
-    if(!initialized.current){
-      initialized.current=true;appliedSequence.current=media.commandSequence??0;
-      seek(roomMediaPosition(media));volume(media.volume??1);
-      if(media.playing&&!media.suspended)play();else pause();
-    }
-    const command=media.command;
-    if(command&&command.sequence>appliedSequence.current){
-      appliedSequence.current=command.sequence;
-      if(command.action.type==='play')play();
-      else if(command.action.type==='pause')pause();
-      else if(command.action.type==='seek'){seek(command.action.value);if(command.action.playing)play();else pause();}
-      else if(command.action.type==='volume')volume(command.action.value);
-    }
-    if(media.suspended)pause();
-  },[media.id,media.kind,media.command,media.suspended,loaded,output]);
+    const volume=(value:number)=>{if(media.kind==='youtube')sendYouTube('setVolume',[value*100]);else if(player)player.volume=value;};
+    const commands=media.commands;
+    const initializing=!initialized.current;
+    const pendingValue=<T,>(entry:{sequence:number;value:T}|undefined)=>
+      entry&&entry.sequence>appliedSequence.current?entry.value:undefined;
+    const position=pendingValue(commands?.position)??(initializing?roomMediaPosition(media):undefined);
+    const gain=pendingValue(commands?.volume)??(initializing?media.volume??1:undefined);
+    const playing=pendingValue(commands?.playing)??(initializing?media.playing:undefined);
+    initialized.current=true;
+    appliedSequence.current=Math.max(appliedSequence.current,commands?.sequence??0,initializing?media.commandSequence??0:0);
+
+    const paused=media.suspended||playing===false;
+    // Seeking a cued YouTube video can start it. Keep a paused seek silent.
+    if(paused&&media.kind==='youtube')sendYouTube('mute');
+    if(gain!==undefined)volume(gain);
+    if(position!==undefined)seek(position);
+    if(paused)pause();
+    else if(playing===true)play();
+  },[media.id,media.kind,media.commands,media.suspended,loaded,output]);
   const statusCallback=useRef(onStatus);statusCallback.current=onStatus;
   useEffect(()=>{
     if(!output||media.kind!=='video')return;

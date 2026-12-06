@@ -1,4 +1,3 @@
-import type {RoomVideoCommand} from './room-video-status.ts';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { RoomMaterialAnnotation } from '../canvas/interactive-html-live.ts';
 import { lessonMaterialFileUrl } from '../lesson-materials.ts';
@@ -7,9 +6,16 @@ import { imageCoverBelongsTo, sceneCoverToImageRect, constrainImageCoverRect, ty
 import { projectInteractiveHtmlAnnotations } from '../canvas/interactive-html-annotations.ts';
 
 export type RoomMediaPlayback = { playing: boolean; position: number; updatedAt: number; volume?:number;commandSequence?:number };
+type SequencedValue<T> = {sequence:number;value:T};
+type RoomMediaCommands = {
+  sequence: number;
+  playing?: SequencedValue<boolean>;
+  position?: SequencedValue<number>;
+  volume?: SequencedValue<number>;
+};
 export type RoomMedia = RoomMediaPlayback & {
   id: string; kind: 'audio' | 'video' | 'youtube'; title: string;
-  attempt?: number;outsideTarget?:boolean;suspended?:boolean;command?:{sequence:number;action:RoomVideoCommand};
+  attempt?: number;outsideTarget?:boolean;suspended?:boolean;commands?:RoomMediaCommands;
   x: number; y: number; width: number; height: number; angle: number;
   sourceUrl?: string; videoId?: string;
   cover?: ImageCoverRect; annotations: RoomMaterialAnnotation[];

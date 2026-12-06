@@ -209,7 +209,8 @@ function RoomView() {
     return ()=>cancelAnimationFrame(id);
   },[waiting,scene?.generation,scene?.revision,onReady]);
   const onVideoStatus=useCallback((id:string,status:RoomVideoStatus,sequence:number)=>{
-    setMedia(current=>current?.id===id&&sequence>=(current.command?.sequence??current.commandSequence??0)&&current.playing!==status.playing?{...current,playing:status.playing}:current);
+    setMedia(current=>current?.id===id&&sequence>=Math.max(current.commands?.sequence??0,current.commandSequence??0)
+      &&current.playing!==status.playing?{...current,playing:status.playing}:current);
     const current=sceneRef.current;
     if(current)channelRef.current?.postMessage({type:'media-status',channel:channelId,generation:current.generation,revision:current.revision,id,status,sequence});
   },[]);
@@ -410,13 +411,23 @@ function RoomView() {
           const next=message.media??null;
           if(!next||current?.id!==next.id||current.attempt!==next.attempt||previous?.generation!==nextScene.generation)return next;
           // A clip frame and a command can be batched in one React render.
-          return {...next,command:current.command,suspended:current.suspended};
+          return {...next,commands:current.commands,suspended:current.suspended};
         });
         setMediaFullscreen(Boolean(message.mediaFullscreen));if(message.mediaFullscreen)setTool('hand');setEditableObjects(objects);setScene(compose(nextScene));
       }else if(message.type==='media-command'&&sceneRef.current?.generation===message.generation&&Number.isSafeInteger(message.sequence)&&validRoomVideoCommand(message.action)){
         mediaLease.current=Date.now();
-        setMedia(current=>current?.id===message.id&&message.sequence>(current.command?.sequence??current.commandSequence??0)
-          ?{...current,suspended:message.action.type==='play'?false:current.suspended,command:{sequence:message.sequence,action:message.action}}:current);
+        const {action,sequence}=message;
+        setMedia(current=>{
+          if(current?.id!==message.id||sequence<=Math.max(current.commands?.sequence??0,current.commandSequence??0))return current;
+          // Keep the latest value of each independent control across renders and loading.
+          const commands={...current.commands,sequence};
+          if(action.type==='volume')commands.volume={sequence,value:action.value};
+          else if(action.type==='seek'){
+            commands.position={sequence,value:action.value};
+            commands.playing={sequence,value:action.playing};
+          }else commands.playing={sequence,value:action.type==='play'};
+          return {...current,commands,suspended:action.type==='play'?false:current.suspended};
+        });
       }else if(message.type==='media-playback'&&sceneRef.current?.generation===message.generation){
         mediaLease.current=Date.now();
         setMedia(current=>current?.id===message.id?{...current,playing:message.playing,position:message.position,updatedAt:message.updatedAt,volume:message.volume??current.volume}:current);

@@ -44,6 +44,8 @@ try {
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
   browser = await chromium.launch({headless:true, args:['--autoplay-policy=no-user-gesture-required']});
   const context = await browser.newContext({viewport:{width:1440,height:1000}, hasTouch:true});
+  const mp4Load = Promise.withResolvers();
+  const youtubeLoad = Promise.withResolvers();
   context.setDefaultTimeout(15000);
   context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
   await context.route('**/*', route => {
@@ -52,28 +54,40 @@ try {
     errors.push('Unexpected request to ' + url.origin);
     return route.abort();
   });
-  await context.route('https://www.youtube-nocookie.com/embed/**', route => route.fulfill({
-    contentType:'text/html', body:`<html><body>YouTube protocol fixture<script>
-      let playing = false, position = 0, volume = 100, muted = false;
-      window.fixture = {get playing(){return playing}, get position(){return position}, get muted(){return muted}};
+  await context.route('**/api/archive/lessons/synthetic-clips/materials/file**', async route => {
+    if (new URL(route.request().frame().url()).pathname === '/room.html') await mp4Load.promise;
+    await route.continue();
+  });
+  await context.route('https://www.youtube-nocookie.com/embed/**', async route => {
+    await youtubeLoad.promise;
+    await route.fulfill({
+      contentType:'text/html', body:`<html><body>YouTube protocol fixture<script>
+      let state = 5, position = 0, volume = 100, muted = new URL(location.href).searchParams.get('mute') === '1';
+      const starts = [], audibleSeeks = [];
+      window.fixture = {starts, audibleSeeks, get playing(){return state === 1}, get position(){return position},
+        get muted(){return muted}, get volume(){return volume}};
       const send = () => parent.postMessage({event:'infoDelivery',
-        info:{playerState:playing ? 1 : 2,currentTime:position,duration:40,volume}}, '*');
+        info:{playerState:state,currentTime:position,duration:40,volume}}, '*');
       addEventListener('message', e => {
         let m;
         try { m = JSON.parse(e.data); } catch { return; }
         if (m.event === 'listening') send();
         if (m.event !== 'command') return;
-        if (m.func === 'playVideo') playing = true;
-        if (m.func === 'pauseVideo') playing = false;
-        if (m.func === 'seekTo') position = m.args[0];
+        if (m.func === 'playVideo') { starts.push({position,volume}); state = 1; }
+        if (m.func === 'pauseVideo') state = 2;
+        if (m.func === 'seekTo') {
+          position = m.args[0];
+          if (state === 5) { if (!muted) audibleSeeks.push(position); state = 1; }
+        }
         if (m.func === 'setVolume') volume = m.args[0];
         if (m.func === 'mute') muted = true;
         if (m.func === 'unMute') muted = false;
         send();
       });
-      setInterval(() => { if (playing) position += .1; send(); }, 100);
-    </script></body></html>`,
-  }));
+      setInterval(() => { if (state === 1) position += .1; send(); }, 100);
+      </script></body></html>`,
+    });
+  });
   host = await context.newPage();
   const button = (scope,name) => scope.getByRole('button',{name,exact:true});
   const waitForTarget = (kind,id) => host.waitForFunction(({kind,id}) => {
@@ -106,14 +120,28 @@ try {
   assert.equal(await host.locator('video,iframe[src*="youtube"]').count(),0);
   record('Room replaces the teacher video with controls and unloads the teacher decoder');
   await button(controls,'Abspielen').tap();
-  await waitForTarget('material');
   const video = room.locator('.room-media video');
   await video.waitFor();
+  assert.equal(await video.evaluate(v => v.readyState),0);
+  await button(controls,'10 Sekunden vor').tap();
+  await button(controls,'Pausieren').tap();
+  await controls.getByRole('slider',{name:'Lautstärke',exact:true}).fill('0.25');
+  mp4Load.resolve();
+  await waitForTarget('material');
+  const initialVideo = await video.evaluate(v => ({paused:v.paused,played:v.played.length}));
+  assert.equal(initialVideo.paused,true,'MP4 must not start when paused before loading');
+  assert.equal(initialVideo.played,0,'MP4 must not play even briefly during initialization');
   await room.waitForFunction(() => {
     const v = document.querySelector('.room-media video');
-    return v && !v.paused && v.played.length && v.currentTime > 3 && !v.muted && Math.abs(v.volume-.45) < .01;
+    return Math.abs(v.currentTime-13)<.3 && !v.seeking && Math.abs(v.volume-.25)<.01;
   });
-  assert.ok(await video.evaluate(v => v.played.start(0) >= 2.9), 'Room must resume at the teacher seek position');
+  record('Delayed MP4 applies seek, pause and volume before playback');
+  await button(controls,'Abspielen').tap();
+  await room.waitForFunction(() => {
+    const v = document.querySelector('.room-media video');
+    return v && !v.paused && v.played.length && v.currentTime > 13 && !v.muted && Math.abs(v.volume-.25) < .01;
+  });
+  assert.ok(await video.evaluate(v => v.played.start(0) >= 12.9), 'Room must resume at the queued seek position');
   await button(controls,'Pausieren').waitFor();
   assert.equal(await room.locator('video').count(),1);
   record('Play leaves waiting for one unmuted Room player with the teacher position and volume');
@@ -216,11 +244,34 @@ try {
   await button(yt,'Abspielen').tap();
   const iframe = room.locator('.room-media iframe');
   await iframe.waitFor();
+  await yt.evaluate(async controller => {
+    const {sendRoomVideoCommand} = await import('/src/live/room-video-status.ts');
+    const id = controller.dataset.canvasElementId;
+    sendRoomVideoCommand(id,{type:'seek',value:10,playing:true});
+    sendRoomVideoCommand(id,{type:'pause'});
+    sendRoomVideoCommand(id,{type:'volume',value:.4});
+  });
+  youtubeLoad.resolve();
   const front = await (await iframe.elementHandle()).contentFrame();
+  await front.waitForFunction(() => window.fixture?.position === 10 && window.fixture.volume === 40 && !window.fixture.playing);
+  assert.deepEqual(await front.evaluate(() => window.fixture.starts),[],
+    'YouTube must not receive playVideo when paused before readiness');
+  assert.deepEqual(await front.evaluate(() => window.fixture.audibleSeeks),[],
+    'Seeking the cued YouTube video must not start audible playback');
+  assert.equal(await video.count(),0);
+  await waitForTarget('material');
+  await button(yt,'Abspielen').tap();
   await front.waitForFunction(() => window.fixture.playing && !window.fixture.muted);
+  assert.deepEqual(await front.evaluate(() => window.fixture.starts),[{position:10,volume:40}]);
   await button(yt,'Pausieren').waitFor();
   assert.equal(await video.count(),0);
-  record('YouTube uses the same controls and one output iframe (protocol fixture)');
+  await front.waitForFunction(() => window.fixture.position > 10.3);
+  const beforeVolume = await front.evaluate(() => window.fixture.position);
+  await yt.getByRole('slider',{name:'Lautstärke',exact:true}).fill('0.45');
+  await front.waitForFunction(() => window.fixture.volume === 45);
+  assert.ok(await front.evaluate(time => window.fixture.position >= time && window.fixture.starts.length === 1,beforeVolume),
+    'A later volume command must not replay the seek or the play command');
+  record('Switching to delayed YouTube preserves the seek, pause and volume independently (protocol fixture)');
   await showWorksheet();
   await room.locator('.room-media.is-docked iframe').waitFor();
   const ytTime = await front.evaluate(() => window.fixture.position);

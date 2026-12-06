@@ -385,3 +385,10 @@ title, metadata or order edits field by field. Older clients can still send
 complete trash lists. Restarting the server clears its deletion replay guard,
 and only the latest restored deletion per item is remembered. After a conflict
 or an uncertain save, check the confirmed archive before repeating the action.
+
+## 2026-12-06 · Room video commands during loading
+
+The Room receiver retains the latest sequenced play state, seek position and
+volume for the current player. The player applies the requested position and
+volume before starting. A later volume change leaves the position and play state
+alone. Commands remain scoped to the current Room session and media.
