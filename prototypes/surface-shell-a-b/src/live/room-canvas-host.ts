@@ -1011,6 +1011,8 @@ export class RoomCanvasHost {
     this.projecting=true;this.dirty=false;
     const epoch=this.epoch,api=this.api,baseTarget=this.state.target,fullscreenId=this.state.mediaFullscreenId,version=this.sceneVersion;
     const target:RoomTarget=fullscreenId?{kind:'material',id:fullscreenId,title:'Video'}:baseTarget;
+    const isCurrentProjection=()=>epoch===this.epoch&&this.state.active&&version===this.sceneVersion
+      &&JSON.stringify(baseTarget)===JSON.stringify(this.state.target)&&fullscreenId===this.state.mediaFullscreenId;
     try {
       if(target.kind==='waiting'){this.publishWaiting();return;}
       if(this.missingTarget){
@@ -1030,7 +1032,7 @@ export class RoomCanvasHost {
         else {projection=await this.projector.project(api,target.id);this.materialProjection={version,id:target.id,value:projection};}
       } else if(this.fullProjection?.version===version)projection=this.fullProjection.value;
       else {projection=await this.projector.project(api);this.fullProjection={version,value:projection};}
-      if(epoch!==this.epoch||!this.state.active||this.inkPreviewId||version!==this.sceneVersion||JSON.stringify(baseTarget)!==JSON.stringify(this.state.target)||fullscreenId!==this.state.mediaFullscreenId) {this.dirty=true;return;}
+      if(this.inkPreviewId||!isCurrentProjection()) {this.dirty=true;return;}
       const selected=target.kind==='material'?api.getSceneElements().find(element=>element.id===target.id&&!element.isDeleted):null;
       if(target.kind==='material'&&!selected){this.removed(target.id);return;}
       const elements=api.getSceneElements();
@@ -1072,8 +1074,9 @@ export class RoomCanvasHost {
         this.sendScroll(roomLocalId,offset);
       }
     } catch(error) {
+      if(!isCurrentProjection())return;
       console.error('Room Canvas projection failed',error);
-      if(epoch===this.epoch)this.update({ready:false,error:error instanceof Error?error.message:'Ansicht konnte nicht aktualisiert werden.'});
+      this.update({ready:false,error:error instanceof Error?error.message:'Ansicht konnte nicht aktualisiert werden.'});
     } finally {this.projecting=false;if(this.dirty&&!this.inkPreviewId)this.schedule(0);}
   }
 }
