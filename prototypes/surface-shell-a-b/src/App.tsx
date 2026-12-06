@@ -58,7 +58,10 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { LiveCanvasControls, LiveClipTool, useLiveCanvas } from "./live/LiveCanvasControls";
 import { useLaserTool, LaserToolButton } from "./live/LaserTool";
 import { useHostPointer } from "./live/useHostPointer";
-import { clearCanvasFiles, clearCanvasSnapshot, copyCanvasLessonState } from "./canvas/canvas-persistence";
+import {
+  clearCanvasFiles, clearCanvasSnapshot, copyCanvasLessonState,
+  discardStagedLessonMaterialCopy, stageLessonMaterialCopy, type CopiedMaterialReference,
+} from "./canvas/canvas-persistence";
 import type { BasicShape, CanvasImageAsset, CanvasPort, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
 import {
   defaultToolStrokeSizeId,
@@ -1328,18 +1331,31 @@ export function App() {
       (prefix) => `${prefix}-${crypto.randomUUID()}`,
     );
 
+    const stagedMaterialIds: string[] = [];
     try {
-      for (const copy of result.lessonCopies) {
-        await copyCanvasLessonState(copy.sourceLessonId, copy.targetLessonId);
+      const copiedPaths = new Map<string, CopiedMaterialReference>();
+      if (archiveClassDefinitions !== null) {
+        for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
+          const targetLesson = result.catalog.lessons.find(lesson => lesson.id === targetLessonId);
+          if (!targetLesson) throw new Error(t("Unterricht wurde im Archiv nicht gefunden."));
+          const paths = await stageLessonMaterialCopy(sourceLessonId, targetLesson);
+          if (paths.size) stagedMaterialIds.push(targetLessonId);
+          for (const [source, target] of paths) copiedPaths.set(source, target);
+        }
+      }
+      for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
+        await copyCanvasLessonState(sourceLessonId, targetLessonId, copiedPaths);
       }
       if (getCurrentCatalog() !== localLessonCatalog) {
         throw new Error(t("Unterrichtsorganisation wurde während des Kopierens geändert. Bitte erneut versuchen."));
       }
     } catch (error) {
-      await Promise.all(result.lessonCopies.flatMap((copy) => [
-        clearCanvasSnapshot(copy.targetLessonId),
-        clearCanvasFiles(copy.targetLessonId),
-      ]));
+      await Promise.allSettled([
+        ...stagedMaterialIds.map(discardStagedLessonMaterialCopy),
+        ...result.lessonCopies.flatMap(copy => [
+          clearCanvasSnapshot(copy.targetLessonId), clearCanvasFiles(copy.targetLessonId),
+        ]),
+      ]);
       throw error;
     }
 

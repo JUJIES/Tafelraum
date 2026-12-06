@@ -79,7 +79,7 @@
 - Rechtsklick auf Fach, Reihe und Unterricht bietet `Kopieren`; die gewählte Quelle erhält direkt eine feine animierte gestrichelte Kontur und der Kopiermodus bleibt beim Klassenwechsel aktiv;
 - Rechtsklick auf ein kompatibles Ziel bietet `Hier einfügen`: Fach in Klasse, Reihe in Fach und Unterricht in Reihe;
 - Rechtsklick auf Fach, Reihe und Unterricht bietet `Duplizieren`; die vollständige unabhängige Kopie erscheint ohne Kopiermodus und Zielauswahl unmittelbar unter der Quelle im selben Elternordner;
-- eine Kopie erhält auf jeder Ebene neue IDs und übernimmt darunterliegende Reihen, Stunden, Canvasstände und lokal importierte Materialien vollständig;
+- eine Kopie erhält auf jeder Ebene neue IDs und übernimmt darunterliegende Reihen, Stunden, Canvasstände und stundenlokales Material einschließlich HTML-Paketen, Links, Anzeigenamen und Materialreihenfolge. Canvasverweise auf mitkopierte Quellen zeigen auf die jeweilige Kopie. Verweise auf externe Stunden und auf ältere geteilte Reihenbestände bleiben erhalten;
 - Namen bleiben klassenübergreifend unverändert; nur bei einer Namenskollision im Ziel wird `– Kopie`, anschließend eine laufende Nummer ergänzt;
 - `Escape` oder `Kopieren beenden` im Kontextmenü der Quelle beendet den Modus; ein Reload beendet ihn ebenfalls, während bereits eingefügte Kopien lokal erhalten bleiben;
 - bei reduzierter Bewegung bleibt die gestrichelte Kontur statisch; eine normale Kopierstatuszeile oder ein zusätzliches Banner erscheint nicht;

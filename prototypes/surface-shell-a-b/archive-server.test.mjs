@@ -1395,3 +1395,31 @@ test("an implicit lesson directory cannot be redirected to a series by a stale c
   assert.equal((await api("", "PUT", { catalog: doc.catalog })).status, 200);
   assert.deepEqual((await (await api(materials)).json()).materials.map(item => item.path), ["original.png"]);
 });
+
+test("staged material copies reject occupied targets and survive a failed adoption", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const { catalog } = await (await api("")).json();
+  const source = catalog.lessons[0];
+  const target = { id: "copy", subjectId: source.subjectId, seriesId: source.seriesId };
+  const route = "/lessons/lesson-start/materials";
+  const prepare = data => api(route + "/copy", "POST", data);
+  assert.equal((await api(route + "/file?name=source.png", "PUT", "copy me")).status, 201);
+  assert.equal((await prepare(source)).status, 400);
+  assert.equal((await prepare({ ...target, seriesId: ".." })).status, 400);
+  const prepared = await prepare(target);
+  assert.equal(prepared.status, 200);
+  const { targetArchivePath } = await prepared.json();
+  assert.equal((await prepare(target)).status, 409);
+  const folder = path.join(root, targetArchivePath);
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, "other.txt"), "keep");
+  catalog.lessons.push({ ...source, ...target, materialBasis: undefined });
+  const save = () => api("", "PUT", { catalog });
+  assert.equal((await save()).status, 409);
+  assert.equal(await readFile(path.join(folder, "other.txt"), "utf8"), "keep");
+  assert.equal((await (await api("")).json()).catalog.lessons.length, 1);
+  await rename(folder, folder + "-original");
+  assert.equal((await save()).status, 200);
+  assert.equal((await api("/lessons/copy/materials/copy", "DELETE")).status, 409);
+  assert.equal(await readFile(path.join(folder, "source.png"), "utf8"), JSON.stringify("copy me"));
+});

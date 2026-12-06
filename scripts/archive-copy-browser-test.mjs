@@ -1,7 +1,7 @@
 // Real teacher navigation, IndexedDB and archive. Use a new browser context after duplicating.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,23 @@ try {
     backgroundColor: "#2448cc", seed: 3, versionNonce: 3,
   };
   const source = apiUrl + "lesson-start/";
+  const uploaded = await fetch(source + "materials/file?name=source.png", {
+    method: "PUT", body: Buffer.from(files[0].dataURL.split(",")[1], "base64"),
+  });
+  assert.equal(uploaded.status, 201);
+  const { archiveMaterialPath: sourceMaterialPath } = await uploaded.json();
+  elements[0].customData = { archiveMaterialPath: sourceMaterialPath, sourceFileName: "source.png" };
+  assert.equal((await fetch(source + "materials/links", {
+    method: "POST", body: JSON.stringify({ url: "https://example.invalid/synthetic" }),
+  })).status, 201);
+  const sourceBasis = sourceMaterialPath.slice(0, -"/source.png".length);
+  const interactive = path.join(archive, sourceBasis, "interaktiv", "example");
+  await mkdir(interactive, { recursive: true });
+  await writeFile(path.join(interactive, "manifest.json"), JSON.stringify({
+    format: "tafelraum-interactive-html", schemaVersion: 1, id: "example",
+    title: "Test page", entry: "index.html",
+  }));
+  await writeFile(path.join(interactive, "index.html"), "<!doctype html><title>Synthetic</title>");
   const put = async (url, body, headers = {}) => {
     const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
     assert.equal(res.status, 200, await res.text());
@@ -100,6 +117,18 @@ try {
   const { catalog } = await (await fetch(origin + "api/archive")).json();
   const copy = catalog.lessons.find(lesson => lesson.id !== "lesson-start");
   assert.ok(copy);
+  const copyUrl = apiUrl + copy.id + "/";
+  const copyMaterialResponse = await fetch(copyUrl + "materials");
+  assert.equal(copyMaterialResponse.status, 200);
+  const { materials } = await copyMaterialResponse.json();
+  assert.deepEqual(materials.map(material => material.kind).sort(), ["image", "interactive", "link"]);
+  const copiedSource = await fetch(copyUrl + "materials/file?path=source.png");
+  assert.deepEqual(Buffer.from(await copiedSource.arrayBuffer()), Buffer.from(files[0].dataURL.split(",")[1], "base64"));
+  const copiedPackage = await fetch(copyUrl + "materials/interactive/example/index.html");
+  assert.equal(copiedPackage.status, 200);
+  assert.match(await copiedPackage.text(), /<title>Synthetic<\/title>/);
+  const copiedBoard = await (await fetch(copyUrl + "board")).json();
+  assert.equal(copiedBoard.elements[0].customData.archiveMaterialPath, copy.materialBasis.archivePath + "/source.png");
   const conflicts = await page.evaluate(async files => {
     const storage = await import("/src/canvas/canvas-persistence.ts");
     const archive = await import("/src/archive-file-persistence.ts");
@@ -122,6 +151,11 @@ try {
   assert.deepEqual(conflicts.actual, [files[0], files[1], files[0], files[1]].map(f => f.dataURL));
   await first.close();
 
+  // Archive removal follows provenance across lessons, even when raster assets are independent.
+  const removed = await fetch(source + "materials", { method: "DELETE", body: JSON.stringify({ path: "source.png" }) });
+  assert.equal(removed.status, 200, await removed.text());
+  const independentBoard = await (await fetch(copyUrl + "board")).json();
+  assert.ok(independentBoard.elements.some(element => element.id === elements[0].id));
   // Remove the source images from this disposable archive to prove the copy is independent.
   assert.ok((await fetch(source + "assets", { method: "DELETE" })).ok);
   const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });

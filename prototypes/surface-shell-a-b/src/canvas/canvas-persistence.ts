@@ -20,6 +20,7 @@ import type { PresentationClip } from "./clip-frames";
 import type { StoredInteractiveHtmlStates } from "./interactive-html-persistence";
 import { referencedImageFileIds } from "./scan-enhancement";
 import { withoutTemporaryEraserState } from "./eraser-policy";
+import type { TestLesson } from "../lesson-catalog";
 
 export type StoredCanvasSnapshot = {
   clips?: PresentationClip[];
@@ -358,14 +359,46 @@ export async function syncLocalCanvasStateToFileArchive() {
   return { savedSnapshots, savedAssets };
 }
 
-export async function copyCanvasLessonState(sourceLessonId: string, targetLessonId: string) {
+export type CopiedMaterialReference = { archiveMaterialPath: string; lessonId: string };
+
+export async function stageLessonMaterialCopy(sourceLessonId: string, target: TestLesson) {
+  const response = await fetch(`/api/archive/lessons/${encodeURIComponent(sourceLessonId)}/materials/copy`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: target.id, subjectId: target.subjectId, seriesId: target.seriesId }),
+  });
+  const result = await response.json() as { sourceArchivePath: string | null; targetArchivePath: string; paths: string[]; error?: string };
+  if (!response.ok) throw new Error(result.error ?? "Material konnte nicht kopiert werden.");
+  if (!result.sourceArchivePath) return new Map<string, CopiedMaterialReference>();
+  return new Map(result.paths.map(path => [
+    `${result.sourceArchivePath}/${path}`, { archiveMaterialPath: `${result.targetArchivePath}/${path}`, lessonId: target.id },
+  ]));
+}
+
+export async function discardStagedLessonMaterialCopy(lessonId: string) {
+  const response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/copy`, { method: "DELETE" });
+  if (!response.ok) throw new Error("Vorbereitete Materialkopie konnte nicht bereinigt werden.");
+}
+
+export async function copyCanvasLessonState(
+  sourceLessonId: string, targetLessonId: string, copiedPaths: ReadonlyMap<string, CopiedMaterialReference> = new Map(),
+) {
   const snapshot = await loadCanvasSnapshot(sourceLessonId);
   if (!snapshot) return;
-
   const fileIds = [...new Set(snapshot.elements.flatMap(referencedImageFileIds))];
   const files = await loadCanvasFiles(sourceLessonId, fileIds);
   if (fileIds.some(id => !files[id])) throw new Error("Die Stunde konnte nicht vollständig kopiert werden. Bilddaten fehlen.");
+  const elements = copiedPaths.size ? snapshot.elements.map(element => {
+    const data = element.customData;
+    if (typeof data?.archiveMaterialPath !== "string") return element;
+    const copied = copiedPaths.get(data.archiveMaterialPath);
+    if (!copied) return element;
+    return { ...element, customData: {
+      ...data, archiveMaterialPath: copied.archiveMaterialPath,
+      ...(typeof data.sourceLessonId === "string" ? { sourceLessonId: copied.lessonId } : {}),
+    } };
+  }) : snapshot.elements;
   await saveCanvasFiles(targetLessonId, Object.values(files));
-  await saveCanvasSnapshot(targetLessonId, snapshot);
+  await saveCanvasSnapshot(targetLessonId, { ...snapshot, elements });
   await flushFileCanvasSnapshot(targetLessonId);
 }

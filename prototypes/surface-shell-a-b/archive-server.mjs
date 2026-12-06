@@ -7,10 +7,12 @@ import {
   link,
   lstat,
   mkdir,
+  mkdtemp,
   readFile,
   readdir,
   realpath,
   rename,
+  rm,
   rmdir,
   stat,
   unlink,
@@ -1453,9 +1455,119 @@ async function mergeStagedAssets(source, target, history) {
   await writeAtomicJson(manifestPath, current, { historyRoot: path.join(history, "assets"), historyPrefix: "manifest" });
 }
 
-// Before the catalog knows a new lesson, its confirmed canvas writes live under _unassigned.
-async function adoptLessonCanvas(root, staged) {
+const preparedMaterialCopy = ".material-copy-ready";
+
+async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId) {
+  const { catalog } = archive;
+  if (catalog.lessons.some(lesson => lesson.id === targetId)) {
+    throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
+  }
+  const source = catalog.lessons.find(lesson => lesson.id === sourceId);
+  // Browser-only and not yet registered lessons have no canonical materials.
+  if (!source) return { sourceArchivePath: null, paths: [] };
+  if (!teachingCatalog(archive).lessons.some(lesson => lesson.id === sourceId)) {
+    throw new ArchiveHttpError(404, "lesson-not-found", "Die Quellstunde ist nicht sichtbar.");
+  }
+  const basis = lessonMaterialBasis(archiveRoot, catalog, source.id);
+  if (basis.scope !== "lesson") return { sourceArchivePath: null, paths: [] };
+  if (basis.archivePath !== lessonMaterialArchivePath(source)) {
+    throw new ArchiveHttpError(409, "copy-material-basis", "Die Materialbasis liegt außerhalb der Quellstunde.");
+  }
+  if (!await archiveDirectoryAvailable(archiveRoot, basis.root)) {
+    // A lesson may have been created before its material directory was needed.
+    if (!await exists(basis.root)) return { sourceArchivePath: null, paths: [] };
+    throw new ArchiveHttpError(409, "copy-material-basis", "Die Materialbasis ist kein regulärer Archivordner.");
+  }
+  for (const name of [lessonMaterialLinksFileName, materialOrderFileName, materialNamesFileName]) {
+    const metadata = await lstat(path.join(basis.root, name)).catch(error => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (metadata && !metadata.isFile()) throw new Error("Materialmetadaten sind keine reguläre Datei.");
+  }
+  const packageDirectory = path.join(basis.root, interactiveMaterialFolderName);
+  if (await archiveDirectoryAvailable(archiveRoot, packageDirectory)) {
+    for (const entry of await readdir(packageDirectory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const manifest = await lstat(path.join(packageDirectory, entry.name, "manifest.json")).catch(error => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (manifest && !manifest.isFile()) throw new Error("Paketmanifest ist keine reguläre Archivdatei.");
+    }
+  }
+  const removed = new Set((await readMaterialRemovals(archiveRoot)).map(record => record.archiveMaterialPath));
+  const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material =>
+    !removed.has(path.posix.join(basis.archivePath, material.path)));
+  if (!materials.length) return { sourceArchivePath: basis.archivePath, paths: [] };
+
+  const paths = new Set(materials.map(material => material.path));
+  const staged = lessonRoot(archiveRoot, { lessons: [] }, targetId);
+  if (!await archiveDirectoryAvailable(archiveRoot, staged, { create: true })) {
+    throw new Error("Der Aufbereitungsordner ist kein regulärer Archivordner.");
+  }
+  const materialTarget = path.join(staged, preparedMaterialCopy);
+  if ((await readdir(staged)).includes(preparedMaterialCopy)) {
+    throw new ArchiveHttpError(409, "copy-target-exists", "Für die Zielstunde sind bereits Materialien vorbereitet.");
+  }
+  const temporary = await mkdtemp(path.join(staged, ".material-copy-"));
+  try {
+    const files = [];
+    for (const material of materials) {
+      if (material.kind === "link") continue;
+      if (material.kind === "interactive") {
+        const packageRoot = await interactivePackageRoot(archiveRoot, basis, material.id);
+        for (const file of await listInteractiveMaterialFiles(packageRoot)) {
+          files.push(path.posix.join(material.path, file.path));
+        }
+      } else {
+        files.push(material.path);
+      }
+    }
+    for (const relativePath of files) {
+      const sourceFile = resolveArchiveRelativePath(basis.root, relativePath);
+      if (!await archiveDirectoryAvailable(archiveRoot, path.dirname(sourceFile))
+          || !(await lstat(sourceFile)).isFile()) throw new Error("Materialquelle ist keine reguläre Archivdatei.");
+      const targetFile = resolveArchiveRelativePath(temporary, relativePath);
+      await mkdir(path.dirname(targetFile), { recursive: true });
+      await copyFile(sourceFile, targetFile, constants.COPYFILE_EXCL);
+    }
+    const { links } = await readLessonMaterialLinkDocument(basis.root);
+    const copiedLinks = links.filter(link => paths.has(`@links/${link.id}`));
+    if (copiedLinks.length) await writeAtomicJson(path.join(temporary, lessonMaterialLinksFileName),
+      { schemaVersion: 1, links: copiedLinks });
+    const order = (await readMaterialOrder(basis.root)).filter(item => paths.has(item));
+    if (order.length) await writeAtomicJson(path.join(temporary, materialOrderFileName), { schemaVersion: 1, paths: order });
+    const { names } = await readMaterialNames(basis.root);
+    const copiedNames = Object.entries(names).filter(([item]) => paths.has(item));
+    if (copiedNames.length) await writeAtomicJson(path.join(temporary, materialNamesFileName),
+      { schemaVersion: 1, names: Object.fromEntries(copiedNames) });
+    await rename(temporary, materialTarget);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+  return { sourceArchivePath: basis.archivePath, paths: [...paths] };
+}
+
+// Before the catalog knows a new lesson, confirmed copy data lives under _unassigned.
+async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
   if (root === staged || !(await exists(staged))) return;
+  const stagedMaterial = path.join(staged, preparedMaterialCopy);
+  if (await exists(stagedMaterial)) {
+    const basis = resolveLessonMaterialBasis(lesson);
+    if (basis.scope === "series" || basis.archivePath !== lessonMaterialArchivePath(lesson)) {
+      throw new ArchiveHttpError(409, "copy-material-basis", "Die Materialkopie benötigt eine eigene Materialbasis.");
+    }
+    if (!await archiveDirectoryAvailable(archiveRoot, stagedMaterial)
+        || !await archiveDirectoryAvailable(archiveRoot, root, { create: true })) {
+      throw new Error("Kopiermaterial benötigt reguläre Archivordner.");
+    }
+    const target = path.join(root, "material");
+    if ((await readdir(root)).includes("material")) {
+      throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde enthält bereits einen Materialordner.");
+    }
+    await rename(stagedMaterial, target);
+  }
   for (const resource of ["board", "assets"]) {
     const source = path.join(staged, resource);
     if (!(await exists(source))) continue;
@@ -1542,6 +1654,11 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     throw Object.assign(new Error('Unsupported sentence protocol.'),{status:403});
   };
   let catalogWriteQueue = Promise.resolve();
+  function queueCatalogWrite(write) {
+    const result = catalogWriteQueue.then(write);
+    catalogWriteQueue = result.then(() => undefined, () => undefined);
+    return result;
+  }
   let materialWriteQueue = Promise.resolve();
   function queueMaterialWrite(write) {
     const result = materialWriteQueue.then(write, write);
@@ -1564,7 +1681,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   async function resolveCanvasRoot(catalog, lessonId) {
     const root = lessonRoot(archiveRoot, catalog, lessonId);
     const staged = path.join(archiveRoot, "_unassigned", "stunden", safeSegment(lessonId));
-    await adoptLessonCanvas(root, staged);
+    await adoptLessonCanvas(archiveRoot, root, staged, catalog.lessons.find(lesson => lesson.id === lessonId));
     return root;
   }
 
@@ -1601,25 +1718,19 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           || (classRoute[1] && request.method === "PUT"))) {
         const body = await readRequestJson(request);
         const save = () => saveArchiveClass(archiveRoot, body, classRoute[1] ?? null);
-        const result = catalogWriteQueue.then(save, save);
-        catalogWriteQueue = result.then(() => undefined, () => undefined);
-        jsonResponse(response, 200, await result);
+        jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
         const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges);
-        const result = catalogWriteQueue.then(save, save);
-        catalogWriteQueue = result.then(() => undefined, () => undefined);
-        jsonResponse(response, 200, await result);
+        jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }
       if (requestUrl.pathname === "/api/archive/lessons" && request.method === "POST") {
         const body = await readRequestJson(request);
         const create = () => createArchiveLesson(archiveRoot, body);
-        const result = catalogWriteQueue.then(create, create);
-        catalogWriteQueue = result.then(() => undefined, () => undefined);
-        const createdLesson = await result;
+        const createdLesson = await queueCatalogWrite(create);
         jsonResponse(response, createdLesson.created ? 201 : 200, createdLesson);
         return;
       }
@@ -1629,6 +1740,36 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         jsonResponse(response, 200, {removals});
         return;
       }
+      const materialCopyMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/copy$/.exec(requestUrl.pathname);
+      if (materialCopyMatch && ["POST", "DELETE"].includes(request.method)) {
+        const id = decodeURIComponent(materialCopyMatch[1]);
+        const discard = request.method === "DELETE";
+        const target = discard ? null : await readRequestJson(request);
+        const targetId = discard ? id : target?.id;
+        if (!isSafeSegment(id) || !isSafeSegment(targetId) || (!discard && (id === targetId
+            || !isSafeSegment(target.subjectId) || !isSafeSegment(target.seriesId)))) {
+          throw new ArchiveHttpError(400, "invalid-copy", "Ungültige Stunden-ID für die Materialkopie.");
+        }
+        const prepare = () => queueMaterialWrite(async () => {
+          const archive = await readArchive(archiveRoot);
+          if (!discard) {
+            const prepared = await stageLessonMaterialCopy(archiveRoot, archive, id, targetId);
+            return { ...prepared, targetArchivePath: lessonMaterialArchivePath(target) };
+          }
+          if (archive.catalog.lessons.some(lesson => lesson.id === targetId)) {
+            throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
+          }
+          const staged = lessonRoot(archiveRoot, archive.catalog, targetId);
+          const material = path.join(staged, preparedMaterialCopy);
+          if (await archiveDirectoryAvailable(archiveRoot, material)) {
+            await rm(material, { recursive: true, force: true });
+          }
+          return { discarded: true };
+        });
+        jsonResponse(response, 200, await queueCatalogWrite(prepare));
+        return;
+      }
+
       const materialOrderMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/order$/.exec(requestUrl.pathname);
       if (materialOrderMatch && request.method === "PUT") {
         const lessonId = decodeURIComponent(materialOrderMatch[1]);
