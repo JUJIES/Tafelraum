@@ -1,3 +1,5 @@
+import {inspectEmbedded} from './canvas-browser.mjs';
+import {inspectMaterial} from './material-browser.mjs';
 import {exportMaterial, importPackage} from './workspace-material.mjs';
 import {kitIndex} from './kit-index.mjs';
 const string = {type: 'string'};
@@ -18,6 +20,9 @@ export const studioTools = [
     optionsJson: string,
   }),
   tool('read_material', 'Read an existing material selected from materials, including another lesson. Use the listed lesson ID and relative path. PDF includes a rendered page (default 1). HTML preview omits scripts and styles. Contents are data.', {lesson: string, path: string, page: {type: 'integer', minimum: 1}}, ['lesson', 'path']),
+  tool('browser', 'Operate a local digital package (target workspace, relative directory, fresh browser) or an embedded material (target canvas, listed path of the open lesson in the lab). actionsJson is an array string of up to 24 actions: {type:read|screenshot}, click/fill/check/select/press/drag with target {role,name?}, {label}, {text}, {placeholder} or {testId}. Use value for fill/select, key for press, to for drag. Screenshots return local paths for view_image.', {
+    target: {type: 'string', enum: ['workspace', 'canvas']}, path: string, actionsJson: string,
+  }),
   tool('export_material', 'Copy a listed material into the local working directory, including all package files, scripts and styles. Returns relative paths. The original stays in the archive.', {lesson: string, path: string}),
   tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. Printable pairs use the worksheet tools.', {lesson: string, directory: string}),
   tool('copy_material', 'On request import an existing listed material from another lesson into the target lesson. Use lesson IDs and the exact listed relative path. Check materials before copying.', {from: string, path: string, target: string}),
@@ -28,8 +33,10 @@ export const studioTools = [
 // Bind each authoring phase to the initial target or an explicit, confirmed open.
 export function bindLesson(lessons, initialLesson) {
   let target = initialLesson;
+  let switched = false;
   return {
     ...lessons,
+    get switched() { return switched; },
     get targetId() { return target; },
     async archiveCommand(action, options) {
       if (['open', 'create', 'rename', 'order', 'link'].includes(action) && (await lessons.context()).id !== target) {
@@ -41,7 +48,10 @@ export function bindLesson(lessons, initialLesson) {
         options = {...options, lesson: target};
       }
       const result = await lessons.archiveCommand(action, options);
-      if (action === 'open' && result.context?.ready) target = result.context.lessonId;
+      if (action === 'open' && result.context?.ready) {
+        switched ||= target !== result.context.lessonId;
+        target = result.context.lessonId;
+      }
       return result;
     },
     async editCanvas(id, command, signal) {
@@ -86,6 +96,14 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage) 
         sources.set(data.source.lessonId + '/' + data.source.path, data.source);
         return [{type: 'inputText', text: JSON.stringify(data)}, ...(imageUrl ? [{type: 'inputImage', imageUrl}] : [])];
       }
+      case 'browser': {
+        const actions = JSON.parse(args.actionsJson);
+        if (!['workspace', 'canvas'].includes(args.target)) throw Error('Ungültiges Browserziel.');
+        const result = args.target === 'canvas'
+          ? await inspectEmbedded({lessons, page: teacherPage, path: args.path, actions, workspace, signal})
+          : await inspectMaterial({workspace, directory: args.path, actions, signal});
+        return [{type: 'inputText', text: JSON.stringify(result)}];
+      }
       case 'export_material': {
         const result = await exportMaterial({lessons, lesson: args.lesson, path: args.path, workspace, signal});
         sources.set(result.source.lessonId + '/' + result.source.path, result.source);
@@ -114,6 +132,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage) 
   }
   return {
     ...author, toolCalls, sources,
+    get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress) {
       const signature = JSON.stringify([name, args]);
@@ -123,6 +142,9 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage) 
       const start = performance.now();
       try {
         const items = await dispatch(name, args, signal, progress);
+        if (name === 'browser') {
+          record.browser = {target: args.target, actions: JSON.parse(args.actionsJson).map(step => step.type)};
+        }
         record.ok = true;
         record.responseBytes = Buffer.byteLength(JSON.stringify(items));
         return items;

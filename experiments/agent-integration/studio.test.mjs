@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {rename, readFile, writeFile, mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
+import {openLabTeacher} from './canvas-browser.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {connectLessons} from './lesson.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 
 test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'tafelraum-studio-'));
+  const folder = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-')));
   t.after(() => rm(folder, {recursive: true, force: true}));
   const archive = join(folder, 'synthetic-archive');
   const workspace = join(folder, 'workspace');
@@ -18,14 +18,9 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
   const lessons = await connectLessons({origin, archive, workspace, navigation: true});
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(origin);
-  await page.waitForFunction(async () => {
-    const response = await fetch('/api/canvas-agent/sessions', {headers: {'X-Tafelraum-Agent': '1'}});
-    return (await response.json()).sessions.length === 1;
-  });
+  const lab = await openLabTeacher(origin);
+  t.after(() => lab.close());
+  const {page} = lab;
   const bound = bindLesson(lessons, 'lesson-start');
   const scratch = join(folder, 'scratch');
   await mkdir(scratch);
@@ -71,16 +66,38 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal(board.clips.length, 1);
   assert.equal(board.elements.filter(item => !item.isDeleted).length, 2);
 
+  const readFrame = path => call('browser', {target: 'canvas', path, actionsJson: '[{"type":"read"}]'});
+  assert.match((await readFrame(card.path)).results[0].text, /Auffälligkeit/);
+  await assert.rejects(readFrame('../archive.json'));
+  await assert.rejects(readFrame(first.path), /genau einmal/);
   const exported = await call('export_material', {lesson, path: card.path});
   const digital = join(scratch, 'testkarte');
   await rename(join(scratch, exported.directory), digital);
   const manifest = JSON.parse(await readFile(join(digital, 'manifest.json')));
   await writeFile(join(digital, 'manifest.json'), JSON.stringify({...manifest, id: 'testkarte', title: 'Zweite Karte'}));
+  await writeFile(join(digital, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Test</title><button>Weiter</button><output>2</output><script src="app.js"></script></html>');
+  await writeFile(join(digital, 'app.js'), "document.querySelector('button').onclick = () => document.querySelector('output').textContent = 'Wolke 47';");
+  await assert.rejects(call('import_package', {lesson, directory: 'testkarte'}), /tafelraumLive/);
+  await writeFile(join(digital, 'app.js'), `
+    const output = document.querySelector('output');
+    document.querySelector('button').onclick = () => { output.textContent = 'Wolke 47'; };
+    window.tafelraumLive = {
+      getState() { return {text: output.textContent}; },
+      applyState(s) { if (typeof s?.text === 'string') output.textContent = s.text; }
+    };`);
   await assert.rejects(call('import_package', {lesson: source, directory: 'testkarte'}));
   const installed = await call('import_package', {lesson, directory: 'testkarte'});
   assert.ok(installed.persisted && installed.verified);
   assert.ok(installed.materials.some(m => m.id === 'testkarte'));
   assert.ok(installed.materials.some(m => m.id === card.id));
+  const path = installed.materials.find(m => m.id === 'testkarte').path;
+  await edit({type: 'apply', expectedRevision: (await inspect()).revision, operations: [
+    {type: 'material', key: 'interactive', path, x: 32, y: 24},
+  ]});
+  const actionsJson = JSON.stringify([{type: 'click', target: {role: 'button', name: 'Weiter'}}, {type: 'read'}, {type: 'screenshot'}]);
+  const clicked = await call('browser', {target: 'canvas', path, actionsJson});
+  assert.match(clicked.results[1].text, /Wolke 47/);
+  assert.ok((await readFile(join(scratch, clicked.results[2].path))).length > 100);
   // A fresh chat can discover the series without a preselected destination.
   const fresh = withStudioTools({}, bindLesson(lessons, (await lessons.context()).id));
   async function request(action, options) {

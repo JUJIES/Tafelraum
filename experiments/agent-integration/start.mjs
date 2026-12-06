@@ -1,7 +1,8 @@
+import {openLabTeacher} from './canvas-browser.mjs';
 import {checkSandbox} from './sandbox-check.mjs';
 import {createServer, request} from 'node:http';
 import {randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, readFile, realpath, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -64,12 +65,15 @@ const teacher = await createDesktopServer({
 const teacherOrigin = 'http://127.0.0.1:' + teacher.address().port;
 const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation});
 if (navigation) await checkSandbox({binary, kit: lessons.kit});
+const lab = navigation && process.argv.includes('--lab') ? await openLabTeacher(teacherOrigin) : undefined;
 const assets = new Map(await Promise.all([
   ['', 'preview.html', 'text/html'],
   ['preview.css', 'preview.css', 'text/css'],
   ['preview.js', 'preview.js', 'text/javascript'],
 ].map(async ([route, name, mime]) => [
   prefix + route, {text: (await readFile(new URL(name, import.meta.url), 'utf8'))
+    .replace(/<iframe title="Tafelraum-Lehreransicht".*?<\/iframe>/, frame => lab
+      ? '<p>Isolierter Browsertest · Die Lehreransicht läuft im Testbrowser.</p>' : frame)
     .replace('data-mode="fixture"', 'data-mode="' + (live ? 'live' : 'fixture') + '"')
     .replace('Synthetisches Archiv · Testmodell', live ? 'Synthetisches Archiv · ChatGPT-Abo' : 'Synthetisches Archiv · Testmodell'), mime},
 ])));
@@ -79,9 +83,20 @@ let closing = false;
 let run = 0;
 // Keep generated code outside the checkout and away from host-owned
 // proof, staging, session and archive paths. Rotate it on reconnect.
-async function agentOptions() {
+async function connectAgent(options) {
   const scratch = navigation ? await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-lab-'))) : workspace;
-  return {binary, home, workspace: scratch, kit: lessons.kit, authoring, navigation};
+  const cleanup = async () => {
+    if (navigation) await rm(scratch, {recursive: true, force: true});
+  };
+  try {
+    const connection = await connectAppServer({binary, home, workspace: scratch, kit: lessons.kit, authoring, navigation, ...options});
+    const close = connection.close;
+    connection.close = async () => { await close(); await cleanup(); };
+    return connection;
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
 }
 let session;
 if (live) {
@@ -102,7 +117,7 @@ if (live) {
     onProbe: proof => writeFile(join(record, 'plan-proof.json'), JSON.stringify(proof, null, 2), {mode: 0o600}),
     connect: async grant => {
       if (closing) throw Error('Die Vorschau wird beendet.');
-      const connection = await connectAppServer({...await agentOptions(), chatgpt: {...grant, clientName}});
+      const connection = await connectAgent({chatgpt: {...grant, clientName}});
       if (closing) {
         await connection.close();
         throw Error('Die Vorschau wird beendet.');
@@ -154,6 +169,7 @@ const server = createServer(async (req, res) => {
     const action = req.url.slice(prefix.length);
     if (session && req.method === 'GET' && action === 'session') {
       if (!busy && agent?.stopped && session.status().phase === 'connected') {
+        await agent.close();
         agent = undefined;
         resetContext();
         await session.disconnect();
@@ -203,7 +219,7 @@ const server = createServer(async (req, res) => {
       const reportProgress = text => progress.push(text);
       const target = navigation ? bindLesson(lessons, active.id) : lessons;
       const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace, lessons: target, worksheetHistory, navigation}) : undefined;
-      const author = navigation ? withStudioTools(provider, target, chats, agent?.workspace) : provider;
+      const author = navigation ? withStudioTools(provider, target, chats, agent?.workspace, lab?.page) : provider;
       const earlier = navigation ? undefined : await lessons.previousMaterial();
       const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
         test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
@@ -248,7 +264,7 @@ await new Promise((resolve, reject) => {
   server.listen(port, '127.0.0.1', resolve);
 });
 try {
-  if (!live) agent = await connectAppServer({...await agentOptions(), modelEndpoint: previewOrigin + fixturePath});
+  if (!live) agent = await connectAgent({modelEndpoint: previewOrigin + fixturePath});
 } catch (error) {
   server.close();
   teacher.close();
@@ -266,6 +282,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     teacher.close();
     await agent?.close();
     await session?.close();
+    await lab?.close();
     server.closeAllConnections();
     teacher.closeAllConnections();
   });

@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
+import {inspectMaterial, runActions} from './material-browser.mjs';
+
+const entry = 'ui/index.html';
+const darwin = {skip: process.platform !== 'darwin'};
+const count = {role: 'status'};
+const answer = {label: 'Antwort'};
+
+async function fixture(t, html = '<h1>Übung</h1>', files = {}) {
+  const parent = await mkdtemp(join(tmpdir(), 'material-browser-test-'));
+  t.after(() => rm(parent, {recursive: true, force: true}));
+  const workspace = join(parent, 'workspace');
+  const directory = 'staged/experiment';
+  const source = join(workspace, directory);
+  await mkdir(join(source, 'ui'), {recursive: true});
+  await writeFile(join(source, 'manifest.json'), JSON.stringify({
+    id: 'experiment', title: 'Synthetische Übung', format: 'tafelraum-interactive-html', schemaVersion: 1,
+    entry, defaultViewport: {width: 500, height: 320},
+  }));
+  await writeFile(join(source, entry), '<!doctype html><meta charset="utf-8">' + html);
+  for (const [file, contents] of Object.entries(files)) await writeFile(join(source, file), contents);
+  return {parent, workspace, directory, source};
+}
+
+test('runs semantic actions against linked script and stylesheet in a nested digital package', darwin, async t => {
+  const {workspace, directory, source} = await fixture(t, `
+    <link rel="stylesheet" href="../styles.css">
+    <h1>Übung</h1><label>Antwort <input placeholder="Hier"></label>
+    <label for="level">Niveau</label><select id="level"><option value="1">Eins</option><option value="2">Zwei</option></select>
+    <label><input type="checkbox"> Hinweis</label>
+    <button>Prüfen</button><div role="status">Bereit</div>
+    <script type="module" src="../lesson.mjs"></script>
+  `, {
+    'styles.css': 'h1 {color: rgb(1, 2, 3)}',
+    'lesson.mjs': `
+      import {result} from './feedback.mjs';
+      const button = document.querySelector('button');
+      const status = document.querySelector('[role=status]');
+      button.onclick = () => status.textContent = result(document.querySelector('input').value,
+        document.querySelector('select').value, document.querySelector('[type=checkbox]').checked,
+        getComputedStyle(document.querySelector('h1')).color);
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+    `,
+    'feedback.mjs': 'export const result = (...values) => values.join(" | ");',
+  });
+  const result = await inspectMaterial({workspace, directory, actions: [
+    {type: 'read'}, {type: 'fill', target: answer, value: '38'},
+    {type: 'select', target: {label: 'Niveau'}, value: '2'},
+    {type: 'check', target: {label: 'Hinweis'}}, {type: 'press', target: {placeholder: 'Hier'}, key: 'End'},
+    {type: 'click', target: {role: 'button', name: 'Prüfen'}},
+    {type: 'read', target: count}, {type: 'read', target: answer}, {type: 'screenshot'},
+  ]});
+  assert.deepEqual(result.material, {id: 'experiment', title: 'Synthetische Übung', entry});
+  assert.match(result.results[0].text, /Übung/);
+  assert.equal(result.results[6].text, '38 | 2 | true | rgb(1, 2, 3)');
+  assert.equal(result.results[7].value, '38');
+  const screenshot = result.results[8].path;
+  assert.match(screenshot, /^material-preview-[a-f0-9-]+\.png$/);
+  const bytes = await readFile(join(workspace, screenshot));
+  assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+  assert.equal(bytes.readUInt32BE(16), 500);
+  assert.deepEqual((await readdir(source)).sort(), ['feedback.mjs', 'lesson.mjs', 'manifest.json', 'styles.css', 'ui']);
+});
+
+test('denies popup, parent DOM, workspace siblings, network and local-file resources', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <button>Isolation prüfen</button><div role="status">Bereit</div>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      document.querySelector('button').onclick = async () => {
+        let parentDenied = false;
+        try { void parent.document; } catch { parentDenied = true; }
+        const popupDenied = window.open('about:blank') === null;
+        const blockedImage = src => new Promise(resolve => {
+          const image = new Image();
+          image.onload = () => resolve(false);
+          image.onerror = () => resolve(true);
+          image.src = src;
+        });
+        const blocked = await Promise.all([
+          blockedImage('/secret.svg'), blockedImage('file:///__synthetic_fixture__/secret.svg'),
+          blockedImage('http://127.0.0.1:0/pixel.png'), blockedImage('https://outside.invalid/pixel.png')
+        ]);
+        document.querySelector('[role=status]').textContent = [parentDenied, popupDenied, ...blocked].join(',');
+      };
+    </script>
+  `);
+  await writeFile(join(workspace, 'secret.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+  const {results} = await inspectMaterial({workspace, directory, actions: [
+    {type: 'click', target: {role: 'button', name: 'Isolation prüfen'}},
+    {type: 'read', target: {text: 'true,true,true,true,true,true'}},
+  ]});
+  assert.equal(results[1].text, 'true,true,true,true,true,true');
+});
+
+test('rejects invalid packages, traversal and all package symlinks before opening browser', async t => {
+  const {workspace, directory, parent, source} = await fixture(t, '<script>window.unvalidated = true;</script>');
+  const actions = [{type: 'read'}];
+  await assert.rejects(inspectMaterial({workspace, directory, actions}), /tafelraumLive/);
+  await assert.rejects(inspectMaterial({workspace, directory: '../other', actions}), /relativ/i);
+  await assert.rejects(inspectMaterial({workspace, directory: source, actions}), /relativ/i);
+  await symlink(join(source, 'ui'), join(workspace, 'shortcut'));
+  await assert.rejects(inspectMaterial({workspace, directory: 'shortcut', actions}), /symbolisch/i);
+  await symlink(parent, join(source, 'escape'));
+  await assert.rejects(inspectMaterial({workspace, directory, actions}), /symbolisch|Paketdatei/i);
+});
+
+test('shared actions reject the top page, arbitrary selectors and key shortcuts', darwin, async t => {
+  const browser = await chromium.launch({chromiumSandbox: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<button>Teacher</button><iframe sandbox="allow-scripts" srcdoc="<button>Material</button>"></iframe>');
+  const frame = page.frames().find(candidate => candidate.parentFrame());
+  await assert.rejects(runActions({page, frame: page.mainFrame(), actions: [{type: 'read'}]}), /eingebettet/);
+  await assert.rejects(runActions({page, frame, actions: [{type: 'click', target: {selector: 'button'}}]}), /Materialziel/);
+  await assert.rejects(runActions({page, frame, actions: [{type: 'press', target: {role: 'button'}, key: 'Control+L'}]}), /Inhaltstaste/);
+  await assert.rejects(runActions({page, frame, actions: [{type: 'screenshot', path: '../escape.png'}]}), /zusätzliche Felder/);
+  assert.deepEqual(await runActions({page, frame, actions: [{type: 'read'}]}), [{type: 'read', text: 'Material'}]);
+  await page.locator('iframe').evaluate(element => element.setAttribute('sandbox', 'allow-scripts allow-same-origin'));
+  await assert.rejects(runActions({page, frame, actions: [{type: 'read'}]}), /ausschließlich mit allow-scripts/);
+});
+
+test('shared actions stop when material controls replace the frame document', darwin, async t => {
+  const browser = await chromium.launch({chromiumSandbox: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<iframe sandbox="allow-scripts" srcdoc="<a href='about:blank'>Wechseln</a>"></iframe>`);
+  const frame = page.frames().find(candidate => candidate.parentFrame());
+  await assert.rejects(runActions({page, frame, actions: [
+    {type: 'click', target: {role: 'link', name: 'Wechseln'}}, {type: 'read'},
+  ]}), /Materialframe wurde während der Prüfung gewechselt/);
+});
+
+test('supports material drag gestures and local media', darwin, async t => {
+  // A 0.1-second PCM WAV generated for the test. No recorded audio is used.
+  const wave = Buffer.alloc(44 + 800);
+  wave.write('RIFF', 0);
+  wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write('WAVEfmt ', 8);
+  wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20);
+  wave.writeUInt16LE(1, 22);
+  wave.writeUInt32LE(8000, 24);
+  wave.writeUInt32LE(8000, 28);
+  wave.writeUInt16LE(1, 32);
+  wave.writeUInt16LE(8, 34);
+  wave.write('data', 36);
+  wave.writeUInt32LE(800, 40);
+  wave.fill(128, 44);
+  const {workspace, directory} = await fixture(t, `
+    <button draggable="true">Karte</button><button>Zielfeld</button>
+    <p role="status">Bereit</p><p data-testid="audio">Lädt</p>
+    <audio preload="metadata" src="../silent.wav"></audio>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      const [, destination] = document.querySelectorAll('button');
+      destination.ondragover = event => event.preventDefault();
+      destination.ondrop = () => document.querySelector('[role=status]').textContent = 'Zugeordnet';
+      const audio = document.querySelector('audio');
+      audio.onloadedmetadata = () => document.querySelector('[data-testid=audio]').textContent = 'Audio ' + audio.duration;
+    </script>
+  `, {'silent.wav': wave});
+  const {results} = await inspectMaterial({workspace, directory, actions: [
+    {type: 'drag', target: {role: 'button', name: 'Karte'}, to: {role: 'button', name: 'Zielfeld'}},
+    {type: 'read', target: count},
+    {type: 'read', target: {text: 'Audio 0.1'}},
+  ]});
+  assert.equal(results[1].text, 'Zugeordnet');
+  assert.equal(results[2].text, 'Audio 0.1');
+});
+
+test('honors an already aborted inspection and does not create screenshots', async t => {
+  const {workspace, directory} = await fixture(t);
+  const reason = new Error('Test abgebrochen');
+  await assert.rejects(inspectMaterial({workspace, directory, actions: [{type: 'screenshot'}],
+    signal: AbortSignal.abort(reason)}), error => error === reason);
+  assert.deepEqual(await readdir(workspace), ['staged']);
+});

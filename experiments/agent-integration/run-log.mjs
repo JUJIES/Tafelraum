@@ -24,8 +24,8 @@ export function startLog(record, {model, test, lessonId}) {
     usage(value) { entry.tokens = model === 'fixture' ? null : value; },
     async finish(author, result, destination) {
       const calls = author?.toolCalls ?? [];
-      const tools = calls.map(({name, args, ok, durationMs, responseBytes, repeated}) => {
-        return {name, action: name === 'archive_request' ? args.action : undefined, ok, durationMs, responseBytes, repeated};
+      const tools = calls.map(({name, args, browser, ok, durationMs, responseBytes, repeated}) => {
+        return {name, browser, action: name === 'archive_request' ? args.action : undefined, ok, durationMs, responseBytes, repeated};
       });
       const summary = {...entry, durationMs: Math.round(performance.now() - start), destination,
         outcome: !result ? 'failed' : tools.some(tool => !tool.ok) ? 'review' : 'completed',

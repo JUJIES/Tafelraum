@@ -19,11 +19,13 @@ test('failure record omits tool arguments and synthetic usage', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'runs-'));
   t.after(() => rm(dir, {recursive: true, force: true}));
   const log = startLog(dir, {model: 'fixture', test: 'context', lessonId: 'a'});
+  log.native({type: 'commandExecution', command: 'privat', aggregatedOutput: 'privat', durationMs: 35, exitCode: 0});
   log.usage({totalTokens: 1});
   await log.finish({toolCalls: [{name: 'archive_request', args: {action: 'find', optionsJson: 'privat'}, ok: false}],
     evidence: () => ({filesRead: []})}, undefined, 'a');
   const line = await readFile(join(dir, 'runs.jsonl'), 'utf8');
   assert.ok(!line.includes('privat'));
+  assert.deepEqual(JSON.parse(line).nativeItems, [{type: 'commandExecution', durationMs: 35, exitCode: 0}]);
   assert.equal(JSON.parse(line).tokens, null);
   assert.equal(JSON.parse(line).outcome, 'failed');
 });
