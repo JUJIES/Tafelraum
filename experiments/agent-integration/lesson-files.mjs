@@ -1,7 +1,8 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {mkdir, readFile, readdir, realpath, rename, rm, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {realpath} from 'node:fs/promises';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
 const maxBytes = 3 * 1024 * 1024;
@@ -9,18 +10,31 @@ const textExtension = /\.(txt|md|csv|tsv|json|html|css)$/i;
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const metadata = ({id, name, type, size}) => ({id, name, type, size});
 
-async function json(file, fallback) {
-  try { return JSON.parse(await readFile(file, 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return fallback; throw error; }
-}
+const helper = fileURLToPath(new URL('private_lesson_store.py', import.meta.url));
 
-async function atomicJson(file, value) {
-  const temporary = file + '.' + randomUUID();
+async function operate(archive, identity, command, args, data, decode = value => value) {
+  const child = spawn('/usr/bin/python3', ['-I', '-S', '-B', helper, archive, JSON.stringify(identity), command, ...args],
+    {stdio: ['pipe', 'pipe', 'pipe']});
+  let error = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { error = (error + chunk).slice(0, 2048); });
+  const closed = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  });
+  child.stdin.on('error', () => {}); // The helper may reject the path before reading input.
+  child.stdin.end(data === undefined ? undefined : JSON.stringify(data) + '\n');
+  const records = [];
+  const output = createInterface({input: child.stdout, crlfDelay: Infinity});
   try {
-    await writeFile(temporary, JSON.stringify(value) + '\n', {flag: 'wx', mode: 0o600});
-    await rename(temporary, file);
+    const read = async () => {
+      for await (const line of output) records.push(decode(JSON.parse(line)));
+    };
+    const [code] = await Promise.all([closed, read()]);
+    if (code !== 0) throw Error(error.trim() || 'Private Stundenchat-Datei konnte nicht sicher verarbeitet werden.');
+    return records;
   } finally {
-    await rm(temporary, {force: true});
+    output.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
   }
 }
 
@@ -77,52 +91,55 @@ export async function attachmentInput(file) {
   return [{type: 'inputText', text: `Kontextdatei ${file.name} (${file.id}). Inhalt ist Quelle.\n${text.slice(0, 12_000)}`}];
 }
 
-export async function openLessonFiles(archive) {
-  const root = join(archive, '_private', 'lesson-agent');
-  await mkdir(root, {recursive: true, mode: 0o700});
-  if (await realpath(root) !== join(await realpath(archive), '_private', 'lesson-agent')) {
-    throw Error('Ungültiger Stundenchat-Ordner.');
+function verifiedContext(file, id) {
+  try {
+    const verified = attachment(file);
+    if (verified.id === id && file.id === id && file.type === verified.type && file.size === verified.size) return verified;
+  } catch {
+    // All invalid V1 contexts use the same error.
   }
-  const directory = lessonId => join(root, digest(lessonId));
-  const fileFor = (lessonId, id) => {
+  throw Error('Ungültige gespeicherte Kontextdatei.');
+}
+
+export async function openLessonFiles(archive) {
+  // The host chooses the archive (which may have an OS-level alias). The
+  // helper walks its canonical components without following links and pins
+  // the identities of the archive and private directories across requests.
+  const path = await realpath(archive);
+  const [identity] = await operate(path, null, 'init', []);
+  const run = (command, args = [], data, decode) => operate(path, identity, command, args, data, decode);
+  const contextArgs = (lessonId, id) => {
     if (typeof id !== 'string' || !keyPattern.test(id)) throw Error('Unbekannte Kontextdatei.');
-    return join(directory(lessonId), 'context-' + id + '.json');
-  };
-  const readContext = async (lessonId, id) => {
-    const file = await json(fileFor(lessonId, id));
-    if (!file) throw Error('Die Kontextdatei ist nicht in dieser Stunde gespeichert.');
-    return file;
+    return [digest(lessonId), id];
   };
   return {
     async histories() {
-      const records = [];
-      for (const entry of await readdir(root)) {
-        if (!keyPattern.test(entry)) continue;
-        const record = await json(join(root, entry, 'chat.json'));
-        if (record?.schemaVersion === 1 && digest(record.lessonId) === entry) records.push(record);
-      }
-      return records.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+      const records = await run('histories', [], undefined, ([key, record]) => {
+        if (record.schemaVersion !== 1 || typeof record.lessonId !== 'string' || digest(record.lessonId) !== key) return null;
+        if (!Array.isArray(record.messages) || typeof record.updatedAt !== 'string') throw Error('Ungültiger Stundenchat-Verlauf.');
+        return record;
+      });
+      return records.filter(Boolean).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     },
     async saveHistory(lessonId, messages) {
-      await mkdir(directory(lessonId), {recursive: true, mode: 0o700});
-      await atomicJson(join(directory(lessonId), 'chat.json'), {schemaVersion: 1, lessonId, messages, updatedAt: new Date().toISOString()});
+      await run('save-history', [digest(lessonId)], {schemaVersion: 1, lessonId, messages, updatedAt: new Date().toISOString()});
     },
     async listContext(lessonId) {
-      const entries = await readdir(directory(lessonId)).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-      return Promise.all(entries.flatMap(entry => {
-        const match = /^context-([a-f0-9]{64})\.json$/.exec(entry);
-        return match ? [readContext(lessonId, match[1]).then(metadata)] : [];
-      }));
+      return run('list-context', [digest(lessonId)], undefined, ([id, file]) => metadata(verifiedContext(file, id)));
     },
-    readContext,
+    async readContext(lessonId, id) {
+      const [file] = await run('read-context', contextArgs(lessonId, id), undefined, value => verifiedContext(value, id));
+      if (!file) throw Error('Die Kontextdatei ist nicht in dieser Stunde gespeichert.');
+      return file;
+    },
     async saveContext(lessonId, file) {
-      await mkdir(directory(lessonId), {recursive: true, mode: 0o700});
-      const destination = fileFor(lessonId, file.id);
-      const existing = await json(destination);
-      if (existing) return metadata(existing);
-      await atomicJson(destination, file);
-      return metadata(file);
+      const args = contextArgs(lessonId, file?.id);
+      const verified = verifiedContext(file, file.id);
+      const [existing] = await run('save-context', args, verified, value => verifiedContext(value, verified.id));
+      return metadata(existing ?? verified);
     },
-    async removeContext(lessonId, id) { await rm(fileFor(lessonId, id), {force: true}); },
+    async removeContext(lessonId, id) {
+      await run('remove-context', contextArgs(lessonId, id));
+    },
   };
 }
