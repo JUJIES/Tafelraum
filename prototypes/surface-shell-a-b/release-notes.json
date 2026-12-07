@@ -1,4 +1,7 @@
 {
+  "0.1.129": [
+    "The personal Mac build combines the opt-in lesson chat preview with direct Room Canvas board pen input and fullscreen recovery."
+  ],
   "0.1.128": [
     "On a configured Mac, the tested iSolution board can control Room Canvas while the teacher keeps the mouse and keyboard at the desk.",
     "The personal Mac build can include an opt-in lesson chat preview in the teacher view."
