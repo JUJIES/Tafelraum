@@ -446,7 +446,7 @@ export async function createLessonChatHost({
       if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
       const startingLogin = login;
       const {
-        conversationId, clientTurnId, text, lessonId, contextLessonId, revision, recall = [],
+        conversationId, clientTurnId, text, lessonId, contextLessonId, revision, recall = [], legacyRecallConfirmed,
         test, attachments = [], saved = [], keep = false,
       } = await readJson(req, 12 * 1024 * 1024);
       if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
@@ -542,6 +542,9 @@ export async function createLessonChatHost({
             return respond(409, {error: 'Dieser Beitrag ist für die aktuelle Verbindung nicht verfügbar.'});
           }
           if (origin && !earlier.turnId) {
+            if (legacyRecallConfirmed !== true) {
+              return respond(409, {error: 'Bestätige die Übermittlung des alten Beitrags an das verbundene ChatGPT-Konto.'});
+            }
             recallContexts.set(origin, recallContexts.get(origin) ?? new Set());
             for (const item of [...(earlier.sources ?? []), ...(earlier.references ?? [])]) {
               if (!item.lessonId) continue;

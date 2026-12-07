@@ -65,7 +65,10 @@ For material dependencies the host compares the archive basis and path and a
 fingerprint of the listed kind, ID, size and modification time. A replacement
 that preserves all these attributes cannot be distinguished by this check.
 Selecting earlier exchanges for a new request sends their questions and answers
-after host checks. A connected model can receive the prompt,
+after host checks. For imported V1 text the selection explicitly identifies
+the current ChatGPT account as recipient and warns that the previous recipient
+and quoted sources are unknown. Changing connections clears this choice.
+A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to its conversation. A new ChatGPT connection starts
 a fresh native conversation. Dialogue search, including earlier exchanges,

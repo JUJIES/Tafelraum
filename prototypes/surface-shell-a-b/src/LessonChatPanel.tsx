@@ -35,7 +35,8 @@ function ChatReply({exchange, onOpen, recall}: {
     </ul>}
     {recall && <label className="lesson-chat-recall">
       <input type="checkbox" checked={recall.checked} disabled={recall.disabled} onChange={recall.toggle}/>
-      {t('Für die nächste Nachricht mitgeben')}
+      {exchange.turnId ? t('Für die nächste Nachricht mitgeben')
+        : t('Diesen alten Beitrag an das aktuell verbundene ChatGPT-Konto senden. Früherer Empfänger und Herkunft von Zitaten sind unbekannt.')}
     </label>}
     {!!exchange.references?.length && <ul className="lesson-chat-references">
       {exchange.references.map(reference => <li key={JSON.stringify(reference)}>

@@ -328,6 +328,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       const request = chatAction<{conversationId: string; turnId: string}>('turn', {
         conversationId: id, text: text.trim(), clientTurnId, lessonId: viewLessonId, attachments, saved, keep,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
+        ...(recall.some(index => !snapshot.messages?.[index]?.turnId) ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);
       refresh();
       const result = await request;

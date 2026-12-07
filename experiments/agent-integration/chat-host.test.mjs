@@ -470,7 +470,11 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
           await closingGate;
         },
         async turn({text, context, attachments, liveTurn, author}) {
-          assert.doesNotMatch(JSON.stringify({context, attachments}), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|' + attachmentMarker));
+          const {recall, ...rest} = context;
+          if (text === 'legacy with consent') {
+            assert.deepEqual(recall, [{question: oldChatMarker, answer: 'Gespeicherter Altverlauf'}]);
+          } else assert.equal(recall, undefined);
+          assert.doesNotMatch(JSON.stringify({rest, attachments}), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|' + attachmentMarker));
           acceptedTurns++;
           if (text === 'context awaiting revocation') {
             const effect = {id: randomUUID(), kind: 'install', lessonId: a.id};
@@ -600,6 +604,12 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const local = await state();
   const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
   assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 409);
+
+  const legacySelection = {recall: [0], revision: local.revision};
+  assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
+  const informed = {...legacySelection, legacyRecallConfirmed: true};
+  assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);
+  assert.equal((await turn(second.connectionId, 'legacy with consent', informed)).status, 200);
 
   const contextB = turn(second.connectionId, 'context without consent');
   assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
