@@ -40,18 +40,21 @@ export function withoutTemporaryEraserState<T extends EraserElement>(elements: r
 /** Engine-only view. Pure so canonical Room edits/history retain their exact
  * native revision when the teacher happens to have the eraser selected. */
 export function withTemporaryEraserState<T extends EraserElement & {type:string;isDeleted?:boolean}>(elements:readonly T[]):readonly T[] {
-  return elements.map(element=>{
+  let changed = false;
+  const adapted = elements.map(element=>{
     const groups=element.groupIds.filter(isCanvasAnnotationGroupId);
     const storesGroups=groups.length>0&&getStoredEraserAnnotationGroupIds(element)===null;
     const storesLock=(!isErasableInk(element)||element.customData?.role==='marker-ribbon')
       &&!element.isDeleted&&element.customData?.[eraserLockStateKey]===undefined;
     if(!storesGroups&&!storesLock)return element;
+    changed = true;
     return {...element,customData:{...element.customData,
       ...(storesGroups?{[eraserAnnotationGroupIdsKey]:groups}:{}),
       ...(storesLock?{[eraserLockStateKey]:Boolean(element.locked)}:{})},
       groupIds:storesGroups?element.groupIds.filter(id=>!isCanvasAnnotationGroupId(id)):element.groupIds,
       locked:storesLock?true:element.locked};
   });
+  return changed ? adapted : elements;
 }
 
 export function isErasableInk(element: {
@@ -66,4 +69,15 @@ export function isErasableInk(element: {
     && (element.type === "freedraw"
       || (element.type === "line" && (element.customData?.role === "marker-ribbon"
         || element.customData?.role === "ink-pen")));
+}
+
+/** A pure engine-tool transition can replace element objects with the same
+ * canonical values. The ordinary snapshot comparison still detects edits. */
+export function sameCanvasElementOutsideEraser(a: EraserElement, b: EraserElement) {
+  if (a === b) return true;
+  const pair = [a, b];
+  const canonical = withoutTemporaryEraserState(pair);
+  if (canonical === pair) return false;
+  const values = canonical.map(element => ({...element, customData: element.customData ?? {}}));
+  return JSON.stringify(values[0]) === JSON.stringify(values[1]);
 }

@@ -125,7 +125,7 @@ import {
   type StoredCanvasSnapshot,
 } from "./canvas-persistence";
 import { acceptMaterialCleanupRevision, fileCanvasSaveStatus, flushFileCanvasSnapshot, loadFileCanvasSnapshot } from "../archive-file-persistence";
-import { withoutTemporaryEraserState } from "./eraser-policy";
+import { sameCanvasElementOutsideEraser, withoutTemporaryEraserState } from "./eraser-policy";
 import { CanvasRecoveryDialog } from "./CanvasRecoveryDialog";
 import type { CanvasRecoveryChoice, ResolveCanvasRecovery } from "./canvas-persistence";
 import {
@@ -824,7 +824,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       || snapshotSceneVersion.current !== sceneVersion
       || (previousSnapshot.elements !== snapshotElements
         && (previousSnapshot.elements.length !== snapshotElements.length
-          || snapshotElements.some((element, index) => element !== previousSnapshot.elements[index])))
+          || snapshotElements.some((element, index) => !sameCanvasElementOutsideEraser(element, previousSnapshot.elements[index]))))
       || previousSnapshot.viewport.scrollX !== appState.scrollX
       || previousSnapshot.viewport.scrollY !== appState.scrollY
       || previousSnapshot.viewport.zoom.value !== appState.zoom.value;
@@ -1928,10 +1928,16 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       if (state.isLoading) throw new Error(t("Canvas ist noch nicht geladen."));
       const snapshot = readCurrentSnapshot(state);
       latestSnapshot.current = snapshot;
+      snapshotSceneVersion.current = getSceneVersion(snapshot.elements);
       await saveCanvasSnapshot(lessonId, snapshot);
       await flushFileCanvasSnapshot(lessonId);
     };
     const agent = createCanvasAgent({api, theme, flush:flushPersistence,
+      onSelectionTool: () => {
+        toolCommands.adoptSelection();
+        clearImageFocus();
+        onToolChangeRef.current("selection");
+      },
       revealCreated:elements=>{
         const root=rootRef.current;
         if(!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -1950,7 +1956,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       persistence:() => ({...fileCanvasSaveStatus(lessonId),pending:fileCanvasSaveStatus(lessonId).pending || persistenceTimer.current !== null}),
       active:() => agentActive.current && committedAgentPort.current === port,
       busy:() => { const state=api.getAppState(); return Boolean(state.isLoading || state.editingTextElement || state.newElement
-        || state.selectedElementsAreBeingDragged || state.isResizing || state.isRotating || inkPreviewId.current
+        || state.selectedElementsAreBeingDragged || state.selectionElement || state.isResizing || state.isRotating || inkPreviewId.current
+        || (state.activeTool.type === "eraser" && state.cursorButton === "down")
         || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
         || isImageRotating() || isTextMoving() || isProjectedMediaMoving() || getMovingAnnotationId()
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },

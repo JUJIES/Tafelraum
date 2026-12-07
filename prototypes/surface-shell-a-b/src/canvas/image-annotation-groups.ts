@@ -260,14 +260,8 @@ export function attachNewAnnotationsToCanvasTargets(
 }
 
 export function prepareCanvasAnnotationsForEraser(elements: readonly ExcalidrawElement[]) {
-  const prepared=withTemporaryEraserState(elements);
-  let changed=false;
-  const next=prepared.map((element,index)=>{
-    if(element===elements[index])return element;
-    changed=true;
-    return newElementWith(elements[index],{groupIds:element.groupIds,locked:element.locked,customData:element.customData});
-  });
-  return {changed,elements:next};
+  const prepared = withTemporaryEraserState(elements);
+  return {changed: prepared !== elements, elements: prepared};
 }
 
 /** Adapt native filled-line hit testing using the existing transient lock path. */
@@ -301,8 +295,7 @@ export function gateMarkerEraserHits(elements: readonly ExcalidrawElement[], poi
 
 export function restoreCanvasAnnotationsAfterEraser(elements: readonly ExcalidrawElement[]) {
   const canonical = withoutTemporaryEraserState(elements);
-  return {changed:canonical !== elements, elements:canonical.map((element,index) => element === elements[index]
-    ? element : newElementWith(elements[index],{customData:element.customData,groupIds:[...element.groupIds],locked:element.locked}))};
+  return {changed: canonical !== elements, elements: canonical};
 }
 
 export function getImageAnnotationBundle(elements: readonly ExcalidrawElement[], image: ExcalidrawImageElement) {

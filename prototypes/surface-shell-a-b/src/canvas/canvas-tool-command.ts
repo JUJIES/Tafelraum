@@ -16,7 +16,7 @@ export function createCanvasToolCommands(
   api: ExcalidrawImperativeAPI,
   finishInkBeforeToolChange: (tool: CanvasTool) => void,
 ) {
-  let pending: { tool: CanvasTool; context: CanvasToolContext } | undefined;
+  let pending: { tool: CanvasTool; context: CanvasToolContext } | "selection" | undefined;
 
   function activate(tool: CanvasTool, context: CanvasToolContext) {
     finishInkBeforeToolChange(tool);
@@ -28,10 +28,15 @@ export function createCanvasToolCommands(
       activate(tool, context);
       pending = { tool, context: { ...context } };
     },
+    // The agent already switched tools while committing its validated scene.
+    adoptSelection() {
+      pending = "selection";
+    },
     syncTool(tool: CanvasTool, context: CanvasToolContext) {
       const explicit = pending;
       pending = undefined;
-      if (explicit?.tool === tool && sameToolContext(explicit.context, context)) return;
+      if (explicit === "selection" ? tool === "selection"
+        : explicit?.tool === tool && sameToolContext(explicit.context, context)) return;
       activate(tool, context);
     },
   };
