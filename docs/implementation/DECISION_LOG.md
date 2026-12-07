@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Allow time for a native Keychain prompt
+
+The first personal media trial reached macOS but expired while the teacher
+was answering Keychain. Keep the short, single-use teacher gesture and
+bound the subsequent Keychain wait separately for media. Recheck the
+request before dispatch. No other protocol gains a longer approval window.
+
 ## 2026-12-07 · Separate media approval from model and archive access
 
 Two optional personal Mac tools publish bounded PNG and WAV files for

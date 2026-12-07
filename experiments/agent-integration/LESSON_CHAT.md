@@ -168,6 +168,11 @@ one action. Ordinary chat approval cannot retrieve a credential. Only the
 trusted provider adapter receives the credential, in memory. No access to
 the key is granted to shell commands, HTML, the model or the WebView.
 
+The teacher click must be consumed within three seconds. macOS can then
+ask the teacher to unlock Keychain. Waiting for that prompt does not extend
+the click or create a reusable approval. A cancelled or expired request
+cannot start a provider call. Sentence checks keep their existing deadline.
+
 Before each provider call the host writes a pending receipt and rechecks
 the generation and source permissions. An ambiguous outcome stops the
 batch. Replaying a turn cannot send it again. A new, independently approved
