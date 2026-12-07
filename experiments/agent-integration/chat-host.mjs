@@ -327,8 +327,12 @@ export async function createLessonChatHost({
         if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
         try {
           if (action === 'login') {
-            const {accountId} = await readJson(req, 2048);
+            const {accountId, retryId, cancel} = await readJson(req, 2048);
             if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
+            if (retryId !== undefined || cancel === true) {
+              if (accountId !== undefined) return json(400, {error: 'Wähle die Anmeldung oder die Wiederholung.'});
+              return json(200, {authorizationUrl: session.retry(retryId, cancel === true)});
+            }
             return json(200, {authorizationUrl: session.begin(accountId)});
           }
           return json(200, await session.disconnect(async () => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {setImmediate as flush} from 'node:timers/promises';
 import {test} from 'node:test';
 import {createChatgptSession} from './chatgpt-session.mjs';
@@ -9,6 +10,10 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
   let loginUrl;
   let subject = 'synthetic';
   let issuedClient;
+  let exchangeError;
+  let count = 0;
+  let authorizationCode;
+  let revokeResponse;
   const session = createChatgptSession({
     origin, requestedModel, clientName: 'Tafelraum', hostId: 'urn:uuid:example',
     verifyIdToken: async (_, audience) => {
@@ -21,13 +26,20 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
       if (url.endsWith('/oauth/token')) {
         assert.equal(options.body.get('client_id'), issuedClient);
         assert.equal(options.body.get('redirect_uri'), origin + '/auth/callback');
-        assert.equal(options.body.get('code'), 'one-time-code');
+        assert.equal(options.body.get('code'), authorizationCode);
+        assert.equal(createHash('sha256').update(options.body.get('code_verifier')).digest('base64url'),
+          loginUrl.searchParams.get('code_challenge'));
+        if (exchangeError) {
+          const error = exchangeError;
+          exchangeError = undefined;
+          return Response.json({error}, {status: 400});
+        }
         return Response.json({access_token: 'oauth-access', refresh_token: 'oauth-refresh', id_token: 'signed-example',
           token_type: 'Bearer', scope: scopes});
       }
       if (url.endsWith('/oauth/revoke')) {
         assert.equal(options.body.get('token'), 'oauth-refresh');
-        return new Response('');
+        return revokeResponse ?? new Response('');
       }
       assert.equal(options.headers.Authorization, 'Bearer oauth-access');
       if (url.endsWith('/models')) return Response.json({models: [{slug: 'gpt-6.1-sol', visibility: 'list'}]});
@@ -44,14 +56,20 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
     onProbe: async proof => assert.deepEqual(proof, {model: 'gpt-6.1-sol', markerMatched: true, terminalEvent: 'response.completed'}),
     connect: async grant => assert.deepEqual(grant, {accessToken: 'oauth-access', model: 'gpt-6.1-sol'}),
   });
-  function login(as = 'synthetic', client = 'oaiapp_fixture', accountId) {
-    subject = as;
+  function authorize(href, client, as) {
+    loginUrl = new URL(href);
     issuedClient = client;
-    loginUrl = new URL(session.begin(accountId));
+    subject = as;
+    authorizationCode = 'one-time-code-' + ++count;
     const state = loginUrl.searchParams.get('state');
-    return {loginUrl, callback: new URLSearchParams({state, code: 'one-time-code', client_id: client})};
+    return {loginUrl, callback: new URLSearchParams({state, code: authorizationCode, client_id: client})};
   }
-  return {session, ...login(), calls, login};
+  const login = (as = 'synthetic', client = 'oaiapp_fixture', accountId) => authorize(session.begin(accountId), client, as);
+  const retry = (id, client = 'oaiapp_fixture', as = 'synthetic') => authorize(session.retry(id), client, as);
+  return {session, ...login(), calls, login, retry,
+    failExchange(error = 'invalid_grant') { exchangeError = error; },
+    mockRevoke(response) { revokeResponse = response; },
+  };
 }
 
 test('loopback OAuth checks state, exchanges once, proves plan usage and revokes on disconnect', async () => {
@@ -79,6 +97,89 @@ test('loopback OAuth checks state, exchanges once, proves plan usage and revokes
   }
 });
 
+test('invalid_grant retries the issued client with a new authorization before publishing the account', async () => {
+  const {session, loginUrl, callback, calls, retry, failExchange} = example();
+  failExchange();
+  assert.equal(session.accept(callback), true);
+  await flush();
+  const {retryId, phase, accounts, activeAccountId} = session.status();
+  assert.equal(phase, 'error');
+  assert.deepEqual(accounts, []);
+  assert.equal(activeAccountId, undefined);
+  assert.ok(retryId);
+  assert.ok(!JSON.stringify(session.status()).includes('oaiapp_fixture'));
+  assert.deepEqual(calls, ['/api/accounts/oauth/token']);
+  assert.throws(() => session.retry('oaiapp_fixture'), /nicht mehr verfügbar/);
+
+  const fresh = retry(retryId);
+  assert.equal(fresh.loginUrl.searchParams.get('client_id'), 'oaiapp_fixture');
+  assert.equal(fresh.loginUrl.searchParams.get('agent_name_hint'), null);
+  assert.equal(fresh.loginUrl.searchParams.get('login_hint'), null);
+  assert.equal(fresh.loginUrl.searchParams.get('ext_agent_host_id'), loginUrl.searchParams.get('ext_agent_host_id'));
+  for (const key of ['state', 'nonce', 'code_challenge']) {
+    assert.notEqual(fresh.loginUrl.searchParams.get(key), loginUrl.searchParams.get(key));
+  }
+  assert.notEqual(fresh.callback.get('code'), callback.get('code'));
+  assert.equal(session.accept(callback), false);
+  assert.throws(() => session.retry(retryId), /nicht mehr verfügbar/);
+  fresh.callback.delete('client_id');
+  assert.equal(session.accept(fresh.callback), true);
+  await flush();
+  assert.equal(session.status().phase, 'connected');
+  assert.equal(session.status().accounts.length, 1);
+  assert.ok(session.status().activeAccountId);
+  assert.equal(session.status().retryId, undefined);
+  await session.close();
+});
+
+test('invalid_grant recovery expires and is discarded on cancellation or another sign-in', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.now()});
+  const {session, callback, calls, login, retry, failExchange} = example();
+  assert.equal(session.accept(callback), true);
+  await flush();
+  const [accountA] = session.status().accounts;
+  await session.disconnect();
+
+  async function rejected(attempt) {
+    failExchange();
+    assert.equal(session.accept(attempt.callback), true);
+    await flush();
+    const {retryId, accounts} = session.status();
+    assert.deepEqual(accounts, [accountA]);
+    assert.ok(retryId);
+    return retryId;
+  }
+
+  const cancelId = await rejected(login('B', 'oaiapp_b'));
+  session.retry(cancelId, true);
+  assert.equal(session.status().phase, 'disconnected');
+  assert.throws(() => session.retry(cancelId), /nicht mehr verfügbar/);
+  const previous = await rejected(login('B', 'oaiapp_b'));
+  const newLogin = login('C', 'oaiapp_c');
+  assert.equal(newLogin.loginUrl.searchParams.get('client_id'), 'dynamic_agent_client');
+  assert.throws(() => session.retry(previous), /nicht mehr verfügbar/);
+  const expires = await rejected(newLogin);
+  t.mock.timers.tick(10 * 60_000);
+  assert.throws(() => session.retry(expires), /nicht mehr verfügbar/);
+  assert.equal(session.status().retryId, undefined);
+
+  const altered = retry(await rejected(login('B', 'oaiapp_b')), 'oaiapp_b', 'B');
+  altered.callback.set('client_id', 'oaiapp_c');
+  const exchanges = calls.length;
+  assert.equal(session.accept(altered.callback), true);
+  assert.equal(session.status().retryId, undefined);
+  assert.equal(calls.length, exchanges);
+
+  const wrongSubject = await rejected(login('B', 'oaiapp_fixture', accountA.id));
+  const repeatA = retry(wrongSubject, 'oaiapp_fixture', 'B');
+  assert.equal(repeatA.loginUrl.searchParams.get('login_hint'), accountA.email);
+  assert.equal(session.accept(repeatA.callback), true);
+  await flush();
+  assert.deepEqual(session.status().accounts, [accountA]);
+  assert.equal(session.status().activeAccountId, undefined);
+  assert.equal(session.status().retryId, undefined);
+});
+
 test('wrong nonce, missing plan grant and declined consent produce no model request', async () => {
   for (const options of [{wrongNonce: true}, {scopes: 'openid profile'}]) {
     const {session, callback, calls} = example(options);
@@ -93,6 +194,28 @@ test('wrong nonce, missing plan grant and declined consent produce no model requ
   assert.equal(session.accept(callback), true);
   assert.equal(session.status().phase, 'disconnected');
   assert.deepEqual(calls, []);
+});
+
+test('disconnect starts remote revocation promptly and holds sign-in until the remote result', async () => {
+  const {session, callback, calls, mockRevoke} = example();
+  assert.equal(session.accept(callback), true);
+  await flush();
+  let releaseRemote;
+  mockRevoke(new Promise(resolve => { releaseRemote = resolve; }));
+  let localStopped = false;
+  const closing = session.disconnect(() => { localStopped = true; });
+  assert.equal(localStopped, true);
+  assert.equal(calls.at(-1), '/api/accounts/oauth/revoke');
+  await flush();
+  assert.equal(session.status().phase, 'disconnecting');
+  assert.equal(session.status().activeAccountId, undefined);
+  assert.throws(() => session.begin(), /bereits aktiv/);
+  releaseRemote(new Response(null, {status: 503}));
+  const disconnected = await closing;
+  assert.equal(disconnected.phase, 'disconnected');
+  assert.match(disconnected.detail, /Prüfe den Widerruf/);
+  assert.equal(new URL(session.begin()).searchParams.get('client_id'), 'dynamic_agent_client');
+  await session.close();
 });
 
 test('explicit Sol selection rejects silent model fallback', async () => {

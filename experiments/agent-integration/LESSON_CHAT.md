@@ -83,9 +83,9 @@ owned by exited hosts. These controls cannot retract completed transmissions.
 ### ChatGPT account continuity
 
 Disconnect stops the current assignment and clears its pending approvals.
-The host waits for that assignment and the retired runtime and working
-directory to settle before it accepts another sign-in. It attempts OAuth
-revocation and reports an unconfirmed remote revocation in settings. Each
+The host starts OAuth revocation while the retired assignment, runtime and
+working directory finish cleanup. It waits for both steps before accepting
+another sign-in and reports unconfirmed remote revocation in settings. Each
 successful sign-in creates a new connection. Requests from an earlier
 connection, including answers and context selections, expire with it.
 
@@ -97,6 +97,13 @@ ID. The host verifies the new subject against that registration. Choosing a
 different account starts dynamic registration without a saved login hint.
 The signed identity, plan scope and successful model probe must all pass
 before the account becomes active.
+
+If OpenAI rejects the authorization code with invalid_grant, the settings
+offer a retry for that attempt. It keeps the issued client ID in memory until
+the attempt expires, and starts a fresh browser authorization with new state,
+nonce and PKCE values. A new sign-in or cancellation discards the retry. A
+provisional client only becomes selectable after validation succeeds.
+[OpenAI authorization-code recovery](https://developers.openai.com/siwc/token-sharing-open-source/sign-in#3-handle-the-callback-and-exchange-the-code)
 
 The optional preview keeps credentials and registration metadata separately in
 memory. It keeps no ID token for browser hints and performs no automatic

@@ -23,6 +23,7 @@ function serviceError(label, status, value) {
 export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel}) {
   const redirectUri = origin + '/auth/callback';
   let attempt;
+  let recovery;
   const registrations = new Map();
   let credentials;
   let activating;
@@ -32,26 +33,43 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
   let model;
 
   function status() {
-    if (attempt && attempt.expires <= Date.now()) {
+    const pending = attempt ?? recovery;
+    if (pending && pending.expires <= Date.now()) {
       attempt = undefined;
+      recovery = undefined;
       phase = 'disconnected';
       detail = 'Die Anmeldung ist abgelaufen. Starte sie erneut.';
     }
     const accounts = [...registrations.values()].map(({id, number, email}) => ({id, number, email}));
-    return {phase, detail, model, accounts, activeAccountId: credentials?.accountId};
+    return {phase, detail, model, accounts, activeAccountId: credentials?.accountId, retryId: recovery?.id};
   }
 
   function begin(accountId) {
     if (['verifying', 'connected', 'disconnecting'].includes(phase)) throw Error('Eine ChatGPT-Sitzung ist bereits aktiv.');
     const registration = accountId === undefined ? undefined : registrations.get(accountId);
     if (accountId !== undefined && !registration) throw Error('Das gewählte ChatGPT-Konto ist nicht mehr verfügbar.');
-    attempt = {registration, state: secret(), nonce: secret(), verifier: secret(), expires: Date.now() + 10 * 60_000};
+    recovery = undefined;
+    return authorize(registration, registration?.clientId ?? initialClient);
+  }
+
+  function retry(retryId, cancel = false) {
+    status();
+    if (!recovery || retryId !== recovery.id) throw Error('Dieser Anmeldeversuch ist nicht mehr verfügbar.');
+    const {registration, clientId} = recovery;
+    recovery = undefined;
+    if (!cancel) return authorize(registration, clientId);
+    phase = 'disconnected';
+    detail = '';
+  }
+
+  function authorize(registration, clientId) {
+    attempt = {registration, clientId, state: secret(), nonce: secret(), verifier: secret(), expires: Date.now() + 10 * 60_000};
     phase = 'authorizing';
     detail = '';
     const url = new URL(issuer + '/api/accounts/authorize');
     url.search = new URLSearchParams({
-      client_id: registration?.clientId ?? initialClient,
-      ...(!registration ? {agent_name_hint: clientName} : {}),
+      client_id: clientId,
+      ...(clientId === initialClient ? {agent_name_hint: clientName} : {}),
       ...(registration?.email ? {login_hint: registration.email} : {}),
       ext_agent_host_id: hostId,
       response_type: 'code',
@@ -77,7 +95,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     }
     const code = params.get('code');
     const callbackClient = params.get('client_id');
-    const clientId = pending.registration?.clientId ?? callbackClient;
+    const clientId = pending.clientId === initialClient ? callbackClient : pending.clientId;
     if (!code || !clientId || !/^[a-zA-Z0-9._-]{1,200}$/.test(clientId) || clientId === initialClient
       || (callbackClient !== null && callbackClient !== clientId)
       || (!pending.registration && [...registrations.values()].some(entry => entry.clientId === clientId))) {
@@ -103,7 +121,15 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
         signal: AbortSignal.timeout(requestTimeout),
       });
       const token = await result.json().catch(() => undefined);
-      if (!result.ok) throw serviceError('OpenAI-Codeaustausch fehlgeschlagen', result.status, token);
+      if (!result.ok) {
+        if ((token?.error?.code ?? token?.error) === 'invalid_grant' && pending.expires > Date.now()) {
+          recovery = {id: secret(), registration: pending.registration, clientId, expires: pending.expires};
+          phase = 'error';
+          detail = 'Der ChatGPT-Anmeldecode ist ungültig. Wiederhole den Anmeldeversuch.';
+          return;
+        }
+        throw serviceError('OpenAI-Codeaustausch fehlgeschlagen', result.status, token);
+      }
       if (typeof token?.access_token !== 'string' || typeof token?.id_token !== 'string'
         || typeof token?.refresh_token !== 'string' || token.token_type?.toLowerCase() !== 'bearer') {
         throw Error('OpenAI hat keine vollständige OAuth-Sitzung erteilt.');
@@ -155,17 +181,16 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
   }
 
   async function finishDisconnect(current, stopLocal) {
+    // The host invalidates local access synchronously when cleanup begins.
+    // A slow task teardown must not delay starting the remote revocation.
+    const local = (async () => stopLocal?.())();
+    const remote = current ? revoke(current).then(() => true, () => false) : true;
     try {
-      await stopLocal?.();
+      await local;
     } finally {
-      try {
-        if (current) await revoke(current);
-      } catch {
-        detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
-      } finally {
-        phase = 'disconnected';
-        disconnecting = undefined;
-      }
+      if (!await remote) detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
+      phase = 'disconnected';
+      disconnecting = undefined;
     }
     return status();
   }
@@ -175,6 +200,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     if (phase === 'verifying') throw Error('Die Anmeldung wird noch geprüft.');
     const current = credentials;
     attempt = undefined;
+    recovery = undefined;
     credentials = undefined;
     model = undefined;
     phase = 'disconnecting';
@@ -183,7 +209,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     return disconnecting;
   }
 
-  return {status, begin, accept, disconnect, async close() {
+  return {status, begin, retry, accept, disconnect, async close() {
     await activating;
     await disconnect();
   }};
