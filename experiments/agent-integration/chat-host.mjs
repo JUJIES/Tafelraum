@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {serverModule, vendor} from './host-layout.mjs';
 import {connectAppServer} from './app-server.mjs';
 import {readJson} from './model-fixture.mjs';
@@ -13,13 +14,14 @@ import {openLessonFiles, attachment, attachmentInput} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 
-import {bindMaterialDirectory} from './workspace-material.mjs';
+import {bindMaterialDirectory, materialVersion} from './workspace-material.mjs';
 
 const {resolveLessonMaterialBasis} = await import(serverModule('archive-material-paths.mjs'));
 const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs'));
 
 export const lessonChatPrefix = '/_agent-experiment/';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const proofVersion = /^[mh]:[a-f0-9]{64}$/;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function turnResponse(conversationId, exchange, chatVersion) {
@@ -34,7 +36,38 @@ function sourceDependencies(current) {
     materials: [...current.materials].map(([id, {archivePath, paths}]) => [id, {archivePath, paths: [...paths],
       versions: [...paths].map(path => [path, current.materialVersions.get(archivePath)?.get(path)])}]),
     conversations: [...current.chatSources],
+    collection: current.collection,
+    shareable: !current.temporaryRights && !current.unverifiableAttachments,
   };
+}
+
+// A recorded content proof may strengthen a prior listing proof. Keep both
+// until the next check has confirmed that they still describe the live source.
+function rememberVersion(expected, archivePath, path, version) {
+  const versions = expected.get(archivePath) ?? new Map();
+  const prior = versions.get(path);
+  if (prior && prior[0] === version[0] && prior !== version) throw Error('Eine frühere Materialquelle wurde ersetzt.');
+  if (!prior || !prior.startsWith('h:')) versions.set(path, version);
+  expected.set(archivePath, versions);
+}
+
+function validCollectionDependencies({contexts, materials, conversations, collection}) {
+  const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 200;
+  const validFileId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
+  const all = (value, check) => Array.isArray(value) && value.every(check);
+  const pair = (value, check) => Array.isArray(value) && value.length === 2 && check(...value);
+  return typeof collection === 'boolean'
+    && all(contexts, value => pair(value, (id, files) => validId(id) && all(files, validFileId)))
+    && all(materials, value => pair(value, (id, source) => {
+      if (!validId(id) || typeof source?.archivePath !== 'string' || !all(source.paths, validId)
+        || !all(source.versions, item => pair(item, (path, version) => validId(path)
+          && typeof version === 'string' && proofVersion.test(version)))) return false;
+      const paths = new Set(source.paths);
+      return source.versions.length === paths.size
+        && new Set(source.versions.map(([path]) => path)).size === paths.size
+        && source.versions.every(([path]) => paths.has(path));
+    }))
+    && all(conversations, id => typeof id === 'string' && uuid.test(id));
 }
 
 export async function createLessonChatHost({
@@ -47,7 +80,7 @@ export async function createLessonChatHost({
     await checkArchiveRoot();
     if (await realpath(archive) !== archiveRoot) throw Error('Die Archivwurzel wurde ausgetauscht.');
   }
-  const files = await openLessonFiles(archiveRoot);
+  const files = await openLessonFiles(archiveRoot, workspace);
   const chats = await createConversations(files);
   const clientName = 'Tafelraum';
   let chatVersion = 0;
@@ -55,6 +88,8 @@ export async function createLessonChatHost({
   let login;
   let turnSettled;
   let contextRemoval;
+  let collectionChange;
+  let collectionVersion = 0;
   let runtimeOpening;
   let conversationChange;
   let turnReservation;
@@ -98,7 +133,7 @@ export async function createLessonChatHost({
     return new Map(visible.map(lesson => [lesson.id, lesson]));
   }
 
-  async function checkMaterials(observed, visible, expected) {
+  async function checkMaterials(observed, visible, expected, deepPaths = new Map(), contentProofs = new Map()) {
     const versions = new Map();
     if (!observed.length) return versions;
     await checkArchive();
@@ -113,7 +148,6 @@ export async function createLessonChatHost({
       for (const path of paths) group.paths.add(path);
     }
     await Promise.all([...groups].map(async ([archivePath, {id, paths}]) => {
-      // The archive route resolves the shared basis and applies its removal log.
       const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials');
       if (listing.lessonId !== id || listing.basis?.archivePath !== archivePath) throw Error('Die Materialbasis wurde gewechselt.');
       const available = new Map(listing.materials.map(item => [item.path, item]));
@@ -121,16 +155,30 @@ export async function createLessonChatHost({
       for (const path of paths) {
         const item = available.get(path);
         if (!item) throw Error('Ein verwendetes Material wurde entfernt.');
-        // Use the archive's own version metadata. A path can be reused after deletion.
-        const version = digest([item.kind, item.id, item.size, item.modifiedAt]);
         const prior = expected.get(archivePath)?.get(path);
-        if (prior && prior !== version) throw Error('Eine frühere Materialquelle wurde ersetzt.');
+        const proof = contentProofs.get(archivePath)?.get(path);
+        const deep = Boolean(proof || deepPaths.get(archivePath)?.has(path) || prior?.startsWith('h:'));
+        // Explicit recall accepts existing V2 metadata where the original
+        // fingerprint matches. The collection search requires current proofs.
+        if (prior && !prior.includes(':') && prior !== digest([item.kind, item.id, item.size, item.modifiedAt])) {
+          throw Error('Eine frühere Materialquelle wurde ersetzt.');
+        }
+        const version = await materialVersion(archiveRoot, archivePath, item, deep);
+        const sameVersion = prior === version || (deep && prior?.startsWith('m:')
+          && prior === await materialVersion(archiveRoot, archivePath, item));
+        if ((prior?.includes(':') && !sameVersion) || (proof && proof !== version)) {
+          throw Error('Eine frühere Materialquelle wurde ersetzt.');
+        }
         checked.set(path, version);
       }
       versions.set(archivePath, checked);
     }));
     await checkArchive();
     return versions;
+  }
+
+  async function collectionGranted(account) {
+    return Boolean(navigation && account && await files.collectionGranted(account.recipient));
   }
 
   async function resolveVisible(id) {
@@ -177,24 +225,27 @@ export async function createLessonChatHost({
     try {
       while (current === connection && current.login === login && !closing) {
         const version = current.rightsVersion;
+        const expected = current.materialVersions;
         const {contexts, materials, conversations} = sourceDependencies(current);
         const visible = snapshot ?? await visibleCatalog();
         snapshot = undefined;
-        const [versions] = await Promise.all([
-          checkMaterials(materials, visible, current.recalledVersions), checkContextSources(contexts, visible),
+        const [versions, granted] = await Promise.all([
+          checkMaterials(materials, visible, expected, current.deepMaterials, current.contentProofs),
+          collectionGranted(current.login), checkContextSources(contexts, visible),
         ]);
         checkChatSources(conversations);
         if (current !== connection || current.login !== login || closing) return false;
-        if (version !== current.rightsVersion) continue;
+        if (version !== current.rightsVersion || expected !== current.materialVersions) continue;
+        if (granted !== current.collection) throw Error('Die Sammlungsfreigabe wurde geändert.');
         if (!personal) {
-          // Synthetic experiments use the entire visible archive as their source scope.
+          // Offline experiments already treat the visible archive as their source scope.
           for (const id of visible.keys()) {
             if (current.sources.has(id)) continue;
             current.sources.set(id, new Set());
             current.rightsVersion++;
           }
         }
-        current.materialVersions = versions;
+        if (!isDeepStrictEqual(expected, versions)) current.materialVersions = versions;
         current.visible = visible;
         return true;
       }
@@ -205,16 +256,22 @@ export async function createLessonChatHost({
   }
 
   async function connectAgent(conversationId, originId) {
-    if (connection?.agent?.stopped || connection?.originId !== originId || connection?.conversationId !== conversationId) retire(connection);
-    if (connection && navigation && !await checkAccess(connection)) {
-      // A revoked warm connection can be replaced using the existing login.
-      if (closing || !login) throw Error('Der Stundenchat wurde getrennt.');
+    const account = login;
+    const collection = await collectionGranted(account);
+    if (closing || !account || account !== login || contextRemoval || collectionChange) {
+      throw Error('Der Stundenchat ist nicht verbunden.');
     }
+    // Outside the collection, the starting lesson still supplies implicit
+    // per-lesson read rights. Changing that lesson changes the rights.
+    const scope = navigation && personal && !collection ? originId : undefined;
+    if (connection?.agent?.stopped || connection?.scope !== scope || connection?.collection !== collection
+      || connection?.conversationId !== conversationId || connection?.login !== account) retire(connection);
+    if (connection && navigation) await checkAccess(connection);
+    if (closing || account !== login || contextRemoval || collectionChange) throw Error('Der Stundenchat wurde getrennt.');
     if (!connection) {
-      if (closing || !login || contextRemoval) throw Error('Der Stundenchat ist nicht verbunden.');
       const current = {
-        conversationId, originId, login, sources: new Map(navigation && originId ? [[originId, new Set()]] : []),
-        chatSources: new Set(), materialVersions: new Map(), recalledVersions: new Map(),
+        conversationId, scope, login: account, collection, sources: new Map(),
+        chatSources: new Set(), materialVersions: new Map(), deepMaterials: new Map(), contentProofs: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(),
       };
       connection = current;
@@ -310,6 +367,8 @@ export async function createLessonChatHost({
         }
         const current = connection;
         if (current?.turn && navigation) await checkAccess(current, visible);
+        const permissionVersion = collectionVersion;
+        const granted = startLogin === login && !collectionChange && await collectionGranted(startLogin).catch(() => false);
         const status = connectionStatus();
         const disclose = startLogin === login && status.phase === 'connected';
         const stateVersion = chatVersion;
@@ -317,13 +376,13 @@ export async function createLessonChatHost({
         const detail = fresh ? chats.get(id) : chats.version(id);
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
         const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, ...message}) => message) : undefined;
-        return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, bootstrap: needsInitialLesson,
+        return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, collection: Boolean(granted && disclose && permissionVersion === collectionVersion && !collectionChange), bootstrap: needsInitialLesson,
           conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
           running: disclose ? liveTurn?.snapshot(id) : undefined,
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove', 'collection'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -355,9 +414,33 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)
+      if ((action === 'collection' || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      }
+      if (action === 'collection') {
+        const account = login;
+        const {granted} = await readJson(req, 2048);
+        if (typeof granted !== 'boolean') return json(400, {error: 'Ungültige Sammlungsfreigabe.'});
+        if (account !== login || connectionStatus().phase !== 'connected' || closing || !navigation) {
+          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+        }
+        if (collectionChange) return json(409, {error: 'Die Sammlungsfreigabe wird geändert.'});
+        collectionVersion++;
+        collectionChange = (async () => {
+          // Revoke the live generation before waiting on archive persistence.
+          if (!granted && connection?.collection) retire(connection);
+          await checkArchive();
+          if (account !== login || closing) return false;
+          if (granted && connection && !connection.collection) retire(connection);
+          await files.setCollectionGranted(account.recipient, granted);
+          chatVersion++;
+          return account === login && !closing;
+        })();
+        try {
+          if (!await collectionChange) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+          return json(200, {collection: granted});
+        } finally { collectionChange = undefined; }
       }
       if (action === 'interrupt' || action === 'answer') {
         const running = liveTurn;
@@ -427,7 +510,7 @@ export async function createLessonChatHost({
             login = undefined;
             retire(connection);
             chatVersion++;
-            await Promise.all([turnSettled, contextRemoval, ...retired]);
+            await Promise.all([turnSettled, contextRemoval, collectionChange, ...retired]);
           }));
         } catch (error) {
           return json(409, {error: error.message});
@@ -491,7 +574,7 @@ export async function createLessonChatHost({
         if (!entry || startingLogin !== login) return json(409, {error: 'Der Auftrag konnte nicht angenommen werden.'});
         return json(200, turnResponse(conversationId, entry, chatVersion));
       }
-      if (busy || contextRemoval || conversationChange || startingLogin !== login || closing) {
+      if (busy || contextRemoval || collectionChange || conversationChange || startingLogin !== login || closing) {
         return json(409, {error: 'Ein Vorgang läuft bereits oder der Agent startet.'});
       }
       busy = true;
@@ -528,6 +611,10 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Das Gespräch wurde geändert. Wähle die früheren Beiträge erneut aus.'});
         }
         const recalled = [];
+        const recallNeedsCollection = recall.some(index => conversation.messages[index]?.dependencies?.collection === true);
+        if (recallNeedsCollection && !await collectionGranted(startingLogin)) {
+          return respond(409, {error: 'Die Sammlungsfreigabe dieses Beitrags fehlt.'});
+        }
         const recallContexts = new Map();
         const recallMaterials = new Map();
         const recalledVersions = new Map();
@@ -592,7 +679,7 @@ export async function createLessonChatHost({
           if (attached.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) throw Error('Die Anhänge dürfen zusammen höchstens 8 MB belegen.');
           inputs = (await Promise.all(attached.map(attachmentInput))).flat();
         } catch (error) { return respond(400, {error: error.message}); }
-        if (startingLogin !== login || contextRemoval || closing
+        if (startingLogin !== login || contextRemoval || collectionChange || closing
           || (recall.length && chats.get(conversationId)?.revision !== revision)) {
           return respond(409, {error: 'Verbindung oder Gespräch wurden geändert. Prüfe deine Auswahl.'});
         }
@@ -600,8 +687,13 @@ export async function createLessonChatHost({
         current = await connectAgent(conversationId, navigation ? active.id : undefined);
         current.turnFinished = turnSettled;
         if (startingLogin !== current.login) return respond(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+        if (recallNeedsCollection && !current.collection) {
+          return respond(409, {error: 'Die Sammlungsfreigabe dieses Beitrags fehlt.'});
+        }
         current.temporaryRights ||= recall.length > 0;
-        current.recalledVersions = recalledVersions;
+        current.unverifiableAttachments ||= uploads.length > 0 && !keep;
+        current.materialVersions = recall.length ? recalledVersions : current.materialVersions;
+        if (navigation && active.id) trackLesson(active.id);
         for (const [id, files] of recallContexts) {
           const known = current.sources.get(id) ?? new Set();
           for (const file of files) known.add(file);
@@ -610,13 +702,46 @@ export async function createLessonChatHost({
         for (const [id, material] of recallMaterials) current.materials.set(id, material);
         for (const id of recallConversations) current.chatSources.add(id);
         if (recall.length) current.rightsVersion++;
+        function trackLesson(id) {
+          if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+          if (!current.sources.has(id)) {
+            current.sources.set(id, new Set());
+            current.rightsVersion++;
+          }
+          return current.sources.get(id);
+        }
+        function trackChatSource(id) {
+          if (current.chatSources.has(id)) return;
+          current.chatSources.add(id);
+          current.rightsVersion++;
+        }
         function trackContext(id, ids) {
-          const known = current.sources.get(id);
-          if (current !== connection || !known) throw Error('Der Quellenzugriff wurde widerrufen.');
+          const known = trackLesson(id);
           for (const fileId of ids) {
             if (known.has(fileId)) continue;
             known.add(fileId);
             current.rightsVersion++;
+          }
+        }
+        function trackMaterialVersion(id, archivePath, path, proof) {
+          if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+          try {
+            const material = current.materials.get(id) ?? {archivePath, paths: new Set()};
+            if (material.archivePath !== archivePath) throw Error('Eine frühere Materialbasis wurde geändert.');
+            if (proof === 'content') {
+              const deep = current.deepMaterials.get(archivePath) ?? new Set();
+              deep.add(path);
+              current.deepMaterials.set(archivePath, deep);
+            } else if (typeof proof === 'string' && proofVersion.test(proof)) {
+              const versions = proof.startsWith('h:') ? current.contentProofs : current.materialVersions;
+              rememberVersion(versions, archivePath, path, proof);
+            }
+            material.paths.add(path);
+            current.materials.set(id, material);
+            current.rightsVersion++;
+          } catch (error) {
+            retire(current);
+            throw error;
           }
         }
         if (navigation && saved.length) trackContext(contextLessonId, saved);
@@ -648,24 +773,64 @@ export async function createLessonChatHost({
         };
         const scopedLessons = lessons.withWorkspace?.(navigation || live ? current.staging : undefined, {recordEffect}) ?? lessons;
         const target = navigation ? bindLesson(scopedLessons, active.id) : scopedLessons;
-        const scopedChats = {async search(...args) {
-          const before = new Map(chats.list().filter(item => item.legacyLessonId && item.status !== 'trash')
-            .map(item => [item.legacyLessonId, item]));
-          const result = await chats.search(...args);
-          for (const item of result.matches) {
-            const source = before.get(item.id);
-            if (!source || chats.get(source.id)?.revision !== source.revision || current !== connection) {
-              throw Error('Eine Gesprächsquelle wurde geändert.');
+        const scopedChats = {
+          async searchCollection(query) {
+            if (!current.collection || !await checkAccess(current)) throw Error('Die Sammlungsfreigabe fehlt.');
+            const visible = await visibleCatalog();
+            const verified = new Map();
+            const result = await chats.searchCollection(query, async (source, message, index) => {
+              const dependencies = message.dependencies;
+              if (message.recipient !== current.login.recipient || dependencies?.shareable !== true
+                || !validCollectionDependencies(dependencies)) return false;
+              const {contexts, materials, conversations} = dependencies;
+              try {
+                checkChatSources(conversations);
+                const expected = new Map();
+                for (const [, {archivePath, versions}] of materials) {
+                  for (const [path, version] of versions) rememberVersion(expected, archivePath, path, version);
+                }
+                await Promise.all([
+                  checkContextSources(contexts, visible), checkMaterials(materials, visible, expected),
+                ]);
+                verified.set(JSON.stringify([source.id, index]), dependencies);
+                return true;
+              } catch { return false; }
+            });
+            await conversationChange;
+            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+            for (const {id, revision, excerpts} of result.matches) {
+              if (chats.version(id)?.revision !== revision) throw Error('Eine Gesprächsquelle wurde geändert.');
+              trackChatSource(id);
+              for (const {index} of excerpts) {
+                const dependencies = verified.get(JSON.stringify([id, index]));
+                if (!dependencies) throw Error('Die Gesprächsquelle konnte nicht geprüft werden.');
+                for (const id of dependencies.conversations) trackChatSource(id);
+                for (const [id, fileIds] of dependencies.contexts) trackContext(id, fileIds);
+                for (const [id, {archivePath, versions}] of dependencies.materials) {
+                  for (const [path, version] of versions) trackMaterialVersion(id, archivePath, path, version);
+                }
+              }
             }
-            if (!current.chatSources.has(source.id)) {
-              current.chatSources.add(source.id);
-              current.rightsVersion++;
+            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+            return result;
+          },
+          async search(...args) {
+            const before = new Map(chats.list().filter(item => item.legacyLessonId && item.status !== 'trash')
+              .map(item => [item.legacyLessonId, item]));
+            const result = await chats.search(...args);
+            await conversationChange;
+            for (const item of result.matches) {
+              const source = before.get(item.id);
+              if (!source || chats.version(source.id)?.revision !== source.revision || current !== connection) {
+                throw Error('Eine Gesprächsquelle wurde geändert.');
+              }
+              trackChatSource(source.id);
+              current.temporaryRights = true;
             }
-            current.temporaryRights = true;
-          }
-          if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-          return result;
-        }};
+            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+            return result;
+          },
+        };
         const contextFiles = {
           files: {
             async listContext(id) {
@@ -684,31 +849,20 @@ export async function createLessonChatHost({
               return savedFile;
             },
           },
-          attached, liveTurn, personal, recordEffect, worksheetHistory: current.worksheetHistory,
+          attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
           accountSession: live,
-          async trackMaterial(id, path) {
-            if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-            let observed = current.materials.get(id);
-            if (!observed) {
-              // Confirmed write targets can be observed without gaining read rights.
-              const lesson = current.visible?.get(id) ?? (await visibleCatalog()).get(id);
-              if (!lesson || current !== connection) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
-              observed = current.materials.get(id);
-              if (!observed) {
-                observed = {archivePath: resolveLessonMaterialBasis(lesson).archivePath, paths: new Set()};
-                current.materials.set(id, observed);
-              }
-            }
-            if (observed.paths.has(path)) return;
-            observed.paths.add(path);
-            current.rightsVersion++;
+          async trackMaterial(id, path, proof) {
+            const observed = current.materials.get(id);
+            if (observed) return trackMaterialVersion(id, observed.archivePath, path, proof);
+            // Confirmed write targets can be observed without gaining read rights.
+            const lesson = current.visible?.get(id) ?? (await visibleCatalog()).get(id);
+            if (!lesson) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
+            trackMaterialVersion(id, resolveLessonMaterialBasis(lesson).archivePath, path, proof);
           },
-          authorizeSource(id) {
-            if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-            current.temporaryRights = true;
-            if (current.sources.has(id)) return;
-            current.sources.set(id, new Set());
-            current.rightsVersion++;
+          authorizeSource(id, {collection = false} = {}) {
+            if (collection && !current.collection) throw Error('Die Sammlungsfreigabe fehlt.');
+            if (!collection) current.temporaryRights = true;
+            trackLesson(id);
           },
           checkAccess: () => checkAccess(current),
         };
@@ -722,11 +876,11 @@ export async function createLessonChatHost({
           }, 1000);
         }
         const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace: current.staging, lessons: target,
-          worksheetHistory: current.worksheetHistory, navigation}) : undefined;
+          worksheetHistory: current.worksheetHistory, navigation, trackMaterial: contextFiles.trackMaterial}) : undefined;
         const author = navigation ? withStudioTools(provider, target, scopedChats, current.agent.workspace, lab?.page, contextFiles) : provider;
         const earlier = navigation || !active.ready ? undefined : await lessons.previousMaterial();
         const activeContext = personal && active.ready ? {id: active.id, title: active.title, ready: true} : active;
-        const context = {active: activeContext, earlier, ...(recalled.length ? {recall: recalled} : {})};
+        const context = {active: activeContext, collection: current.collection, earlier, ...(recalled.length ? {recall: recalled} : {})};
         const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
           test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
         let result;
@@ -754,10 +908,10 @@ export async function createLessonChatHost({
         const unique = [...new Map(references.map(reference => [
           JSON.stringify([reference.kind, reference.lessonId, reference.path ?? reference.clipId]), reference,
         ])).values()];
+        await effectsWritten;
         if (current !== connection || (navigation && !await checkAccess(current))) {
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
-        await effectsWritten;
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
         const completed = {...exchange, answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
@@ -817,8 +971,9 @@ export async function createLessonChatHost({
       if (!current) return;
       const affected = ids.some(id => {
         const observed = current.materials.get(id);
-        if (!path) return current.sources.has(id) || Boolean(observed);
-        return observed?.paths.has(path) || (busy && current.sources.has(id));
+        const inFlight = busy && (current.collection || !personal || current.sources.has(id));
+        if (!path) return current.sources.has(id) || Boolean(observed) || inFlight;
+        return observed?.paths.has(path) || inFlight;
       });
       if (affected) retire(current);
     },
@@ -826,14 +981,14 @@ export async function createLessonChatHost({
     acceptLogin: params => !closing && session?.accept(params),
     async startFixture(modelEndpoint) {
       retire(connection);
-      login = {modelEndpoint, recipient: digest(['fixture', modelEndpoint])};
+      login = {modelEndpoint, recipient: digest(['fixture', modelEndpoint]), id: randomUUID()};
       chatVersion++;
     },
     async close() {
       closing = true;
       retire(connection);
       login = undefined;
-      await Promise.all([turnSettled, contextRemoval, conversationChange, runtimeOpening, ...retired, session?.close()]);
+      await Promise.all([turnSettled, contextRemoval, collectionChange, conversationChange, runtimeOpening, ...retired, session?.close()]);
     },
   };
 }

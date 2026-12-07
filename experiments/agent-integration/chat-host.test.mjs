@@ -1,7 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -63,7 +63,7 @@ async function until(get) {
   assert.fail('Expected host state did not arrive');
 }
 
-test('native model requests follow the host connection and current source rights', {skip: !nativeMac, timeout: 45_000}, async () => {
+test('native model requests follow the host connection and current source rights', {skip: !nativeMac, timeout: 90_000}, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-host-test-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -122,8 +122,9 @@ test('native model requests follow the host connection and current source rights
   const get = (lesson, conversationId, approval) => fetch(origin + prefix + 'state?' + new URLSearchParams({
     lesson, ...(conversationId ? {conversationId} : {}), ...(approval ? {approval} : {}),
   }), {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());
-  const post = (action, data) => fetch(origin + prefix + action, {
-    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json'}, body: JSON.stringify(data),
+  const post = (action, data, connectionId) => fetch(origin + prefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json',
+      ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {})}, body: JSON.stringify(data),
   });
   let conversationId;
   const turn = (text, data = {}) => post('turn', {conversationId, clientTurnId: randomUUID(), lessonId: active?.id, text, ...data});
@@ -240,6 +241,28 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await (await turn('switch back to A')).json()).destination, a.id);
     assert.notEqual(staged.at(-1), staged.at(-2));
     assert.ok(!requests.find(item => item.prompt === 'switch back to A').body.includes('switch to B'));
+    const fixture = await get(a.id, conversationId);
+    assert.equal(fixture.collection, false);
+    assert.equal((await post('collection', {granted: true}, 'stale-connection')).status, 409);
+    assert.equal((await post('collection', {granted: true}, fixture.connectionId)).status, 200);
+    assert.equal((await get(a.id, conversationId)).collection, true);
+    assert.equal((await turn('collection starts in A')).status, 200);
+    const collectionStage = staged.at(-1);
+    active = b;
+    assert.equal((await (await turn('collection continues in B')).json()).destination, b.id);
+    assert.equal(staged.at(-1), collectionStage);
+    assert.match(requests.find(item => item.prompt === 'collection continues in B').body, /collection starts in A/);
+    heldResponse = undefined;
+    const revokedCollection = turn('stream until collection revoked');
+    await until(() => heldResponse);
+    assert.equal((await post('collection', {granted: false}, fixture.connectionId)).status, 200);
+    assert.equal((await revokedCollection).status, 409);
+    await until(() => heldResponse.destroyed);
+    assert.equal((await get(a.id, conversationId)).collection, false);
+    assert.equal((await turn('collection no longer present')).status, 200);
+    assert.notEqual(staged.at(-1), collectionStage);
+    assert.doesNotMatch(requests.find(item => item.prompt === 'collection no longer present').body, /collection starts in A/);
+    active = a;
     heldResponse = undefined;
     const replaced = turn('stream until reconnect');
     await until(() => heldResponse);
@@ -350,7 +373,7 @@ test('native model requests follow the host connection and current source rights
     assert.ok(!requests.some(item => item.prompt === 'archive root was replaced'));
 
     await chat.close();
-    assert.deepEqual(await readdir(workspace), []);
+    assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
   } finally {
     await chat?.close();
     server.closeAllConnections();
@@ -484,7 +507,8 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
             await recordEffect({id: randomUUID(), kind: 'place', lessonId: a.id, status: 'pending'});
           }
           const query = text === 'search after restart' ? 'SYNTHETIC_TURN_OF_A' : '';
-          const config = text.startsWith('search') ? ['search_lesson_chats', {scope: 'lesson', query}]
+          const config = text.startsWith('collection lookup') ? ['search_lesson_chats', {scope: 'collection', query: ''}]
+            : text.startsWith('search') ? ['search_lesson_chats', {scope: 'lesson', query}]
             : text.startsWith('context') ? ['lesson_context', {action: 'read', id: saved.id}] : undefined;
           try {
             if (config) results.set(text, await author.call(...config, liveTurn.signal, () => {}));
@@ -564,6 +588,11 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await searchA).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search A')), /SYNTHETIC_TURN_OF_A/);
   assert.match(JSON.stringify(results.get('search A')), new RegExp(oldChatMarker));
+  assert.equal((await post('collection', {granted: true}, repeated.connectionId)).status, 200);
+  assert.equal((await state()).collection, true);
+  assert.equal((await turn(repeated.connectionId, 'collection lookup A')).status, 200);
+  assert.match(JSON.stringify(results.get('collection lookup A')), /SYNTHETIC_TURN_OF_A/);
+  assert.doesNotMatch(JSON.stringify(results.get('collection lookup A')), new RegExp(oldChatMarker + '|search A'));
   assert.equal((await post('logout', {}, repeated.connectionId)).status, 200);
 
   const otherUrl = await begin();
@@ -586,9 +615,10 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   callback(retryUrl, 'fixture-b', 'Account B', {omitClient: true});
   const second = await waitForPhase('connected');
   assert.notEqual(second.status.activeAccountId, accountA);
+  assert.equal(second.collection, false);
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
   assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
-  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference']) {
+  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection']) {
     assert.equal((await post(action, staleApproval, first.connectionId)).status, 409, action);
   }
   const searchB = turn(second.connectionId, 'search B');
@@ -615,9 +645,14 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
   assert.equal((await contextB).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
+  assert.equal((await post('collection', {granted: true}, second.connectionId)).status, 200);
+  assert.equal((await turn(second.connectionId, 'collection lookup B')).status, 200);
+  assert.match(JSON.stringify(results.get('collection lookup B')), /context without consent/);
+  assert.doesNotMatch(JSON.stringify(results.get('collection lookup B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|legacy with consent'));
+  assert.equal((await post('collection', {granted: false}, second.connectionId)).status, 200);
   assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
   await host.close();
-  assert.deepEqual(await readdir(workspace), []);
+  assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
 
   host = await createLessonChatHost(hostOptions);
   const restarted = await state();
@@ -632,6 +667,102 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('answer', await nextApproval(), reopened.connectionId)).status, 200);
   assert.equal((await afterRestart).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
+});
+
+test('collection search checks material bytes in direct and derived exchanges', {timeout: 30_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const path = join(archive, archivePath, retainedPath);
+  const fixedTime = new Date('2026-01-01T10:00:00Z');
+  const install = async text => {
+    await writeFile(path, text);
+    await utimes(path, fixedTime, fixedTime);
+  };
+  await mkdir(join(archive, archivePath), {recursive: true});
+  await mkdir(workspace);
+  await install(retainedMarker);
+  await writeFile(join(archive, 'archive.json'), JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series], lessons: [a], trash: []},
+  }));
+  const middleware = createArchiveMiddleware(archive);
+  let host;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname.startsWith('/api/archive')) return middleware(req, res, () => res.writeHead(404).end());
+    return host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const state = conversationId => fetch(origin + prefix + 'state?' + new URLSearchParams(conversationId ? {conversationId} : {}),
+    {headers: {'X-Tafelraum-Agent': '1'}}).then(response => response.json());
+  const post = (action, data, connectionId) => fetch(origin + prefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json',
+      ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {})}, body: JSON.stringify(data),
+  });
+  const source = 'Exchange based on a material';
+  const derived = 'Exchange based on a conversation';
+  const results = new Map();
+  host = await createLessonChatHost({
+    previewOrigin: origin, archive, workspace, navigation: true, personal: true,
+    lessons: {kit: {appUrl: origin},
+      async archiveCommand(command, args) {
+        assert.equal(command, 'resolve');
+        assert.equal(args.lesson, a.id);
+        return {lesson: a};
+      },
+      async readMaterial() {
+        return {source: {lessonId: a.id, path: retainedPath, title: 'Synthetische Quelle'}, text: await readFile(path, 'utf8')};
+      },
+    },
+    async openAgent({workspace: scratch}) {
+      return {
+        workspace: scratch,
+        async close() {},
+        async turn({text, liveTurn, author}) {
+          const [name, args] = text === source ? ['read_material', {lesson: a.id, path: retainedPath}]
+            : ['search_lesson_chats', {scope: 'collection', query: text === derived ? source : text.split(': ')[1]}];
+          results.set(text, JSON.stringify(await author.call(name, args, liveTurn.signal, () => {})));
+          return {text: 'Synthetische Antwort'};
+        },
+      };
+    },
+  });
+  await host.startFixture(origin + '/local-model');
+  const {connectionId} = await state();
+  const turn = async (conversationId, text) => {
+    const response = await post('turn', {conversationId, text, clientTurnId: randomUUID()});
+    assert.equal(response.status, 200, await response.text());
+  };
+  const create = async () => (await (await post('conversation', {op: 'create'})).json()).conversationId;
+  assert.equal((await post('collection', {granted: true}, connectionId)).status, 200);
+  const sourceId = await create();
+  await turn(sourceId, source);
+  assert.match(results.get(source), new RegExp(retainedMarker));
+  assert.equal((await post('conversation', {op: 'archive', conversationId: sourceId, revision: (await state(sourceId)).revision})).status, 200);
+  const derivedId = await create();
+  await turn(derivedId, derived);
+  assert.match(results.get(derived), new RegExp(source));
+  const before = await stat(path);
+  await install('X'.repeat(retainedMarker.length));
+  const after = await stat(path);
+  assert.equal(after.size, before.size);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+
+  const searchId = await create();
+  const findSource = 'Search: ' + source;
+  const findDerived = 'Search: ' + derived;
+  await turn(searchId, findSource);
+  assert.deepEqual(JSON.parse(JSON.parse(results.get(findSource))[0].text).matches, []);
+  await turn(searchId, findDerived);
+  assert.deepEqual(JSON.parse(JSON.parse(results.get(findDerived))[0].text).matches, []);
 });
 
 test('host process loss keeps confirmed effects and suppresses replay', {timeout: 20_000}, async t => {
