@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Editing the active board
+
+Reuse the teacher's canvas batch, ink policy and undo history. Selection is
+local view state. Explicit removal is limited to eligible ink and independent
+objects. Placements remain protected until clips, dependent annotations and
+HTML state can be restored together. See [Canvas agent](45_CANVAS_AGENT.md).
+
 ## 2026-12-07 · Personal assistant permissions and results
 
 Keep automatic media and hosted search opt-in and connection-scoped. Native

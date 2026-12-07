@@ -74,3 +74,20 @@ test('expired jobs release the queue without replay; delivered work requires ins
  assert.equal(late.status,'completed');assert.equal(late.result.persisted,true);
  assert.equal((await submit('lost-ack')).value.status,'completed');
 });
+
+test('selection is explicit and terminal, removal is bounded across the whole batch', async () => {
+ const {isSelectionOnly}=await import('./canvas-agent-protocol.mjs');
+ const apply=(operations,viewport)=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations,viewport});
+ const select=(...elementIds)=>({type:'select',elementIds});
+ const erase=(...elementIds)=>({type:'remove',mode:'erase',elementIds});
+ const ids=Array.from({length:500},(_,i)=>'ink_'+i);
+ assert.ok(isSelectionOnly(apply([select()])));
+ assert.ok(!isSelectionOnly(apply([erase(...ids),select('board')])));
+ const text={type:'setText',elementId:'a',text:'x'};
+ for(const ops of [[select(),text],[select(),select()],[erase()],[erase('*')],[erase('a','a')],
+  [erase('a'),erase('a')],[erase(...ids),erase('b')],[select(...ids,'b')],[select(null)],
+  [erase('a'),select('a')],[text,erase('a')],[erase('a'),text],[{...erase('a'),mode:'all'}]]) {
+  assert.throws(()=>apply(ops));
+ }
+ assert.throws(()=>apply([select()],{scrollX:0,scrollY:0,zoom:1}));
+});

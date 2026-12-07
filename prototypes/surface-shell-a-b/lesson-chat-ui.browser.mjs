@@ -33,7 +33,7 @@ const server = await createServer({
           const chat = useLessonChat('lesson', 'lesson');
           const [open, setOpen] = useState(true);
           const [workspace, setWorkspace] = useState(params.has('workspace'));
-          return <div style={{'--lesson-chat-width': '280px'}}><LessonChatPanel chat={chat} open={open} width={280}
+          return <div style={{'--lesson-chat-width': '280px'}}><LessonChatPanel chat={chat} lessonId="lesson" canvasRevision={() => '6eaa6836-c5ab-4451-a460-f39f729fb424:2'} open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
             onWorkspaceChange={setWorkspace} onSettings={noop} onFollow={noop}/></div>;
         }
@@ -151,7 +151,7 @@ try {
       await page.evaluate(() => { window.failCopy = true; });
       await copy.click();
       await page.getByText(de ? 'Die Antwort konnte nicht kopiert werden.' : 'Could not copy the reply.').waitFor();
-      assert.equal(await page.getByRole('checkbox').count(), 0);
+      assert.deepEqual(await page.getByRole('checkbox').evaluateAll(items => items.map(item => item.closest('label').className)), ['lesson-chat-canvas-grant']);
 
       await menu.focus();
       await page.keyboard.press('Enter');
@@ -206,11 +206,17 @@ try {
       const consent = legacy.getByRole('checkbox');
       await consent.check();
       await legacy.getByText('alpha@example.invalid', {exact: false}).waitFor();
+      const grant = page.getByRole('checkbox', {name: de ? 'Tafel einmal bearbeiten' : 'Edit board once'});
+      assert.equal(await grant.isChecked(), false);
+      await grant.check();
       await message.fill('Erkläre das noch einmal.');
       await Promise.all([
         page.waitForResponse(response => response.url().endsWith('/_agent-experiment/turn')),
         button('Senden', 'Send').click(),
       ]);
+      assert.equal(fixture.turns.at(-1)?.canvasRevision, '6eaa6836-c5ab-4451-a460-f39f729fb424:2');
+      await grant.waitFor();
+      assert.equal(await grant.isChecked(), false);
       assert.deepEqual(fixture.turns.at(-1)?.recall, [0]);
       assert.equal(fixture.turns.at(-1)?.legacyRecallConfirmed, true);
       await message.fill('Zeige mir ein Beispiel.');
@@ -218,6 +224,7 @@ try {
         page.waitForResponse(response => response.url().endsWith('/_agent-experiment/turn')),
         button('Senden', 'Send').click(),
       ]);
+      assert.equal('canvasRevision' in fixture.turns.at(-1), false);
       assert.equal('legacyRecallConfirmed' in fixture.turns.at(-1), false);
       assert.equal('recall' in fixture.turns.at(-1), false);
 

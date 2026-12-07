@@ -99,6 +99,9 @@ verified question and answer pairs from the current conversation.
 For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.
+**Tafel einmal bearbeiten** lets the assistant apply one undoable batch to the
+current board revision for this message. Selection alone stays in the teacher
+window. This permission cannot remove material placements or archive files.
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to its conversation. A new ChatGPT connection starts

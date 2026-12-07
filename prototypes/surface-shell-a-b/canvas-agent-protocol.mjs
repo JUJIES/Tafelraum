@@ -9,6 +9,9 @@ function geometry(v) {
   requireValue(object(v) && finite(v.x) && finite(v.y) && finite(v.width, 1, 20000) && finite(v.height, 1, 20000), 'Ungültige Canvasgeometrie.');
   return {x:v.x,y:v.y,width:v.width,height:v.height};
 }
+export function isSelectionOnly(command) {
+  return command.type === 'apply' && !command.viewport && command.operations.length === 1 && command.operations[0].type === 'select';
+}
 export function readCanvasAgentCommand(value) {
   requireValue(object(value), 'Ungültiger Agent-Befehl.');
   if (value.type === 'inspect') return {type:'inspect'};
@@ -22,8 +25,20 @@ export function readCanvasAgentCommand(value) {
   }
   requireValue(value.type === 'apply' && Array.isArray(value.operations) && value.operations.length <= 100, 'Maximal 100 Canvasoperationen je Auftrag.');
   const keys = new Set();
-  const operations = value.operations.map(op => {
+  const removed = new Set();
+  const operations = value.operations.map((op,index) => {
     requireValue(object(op), 'Ungültige Canvasoperation.');
+    if (op.type === 'select' || op.type === 'remove') {
+      const ids = op.elementIds;
+      requireValue(Array.isArray(ids) && ids.length <= 500 && Array.from(ids).every(id) && new Set(ids).size === ids.length, 'Erwartet werden bis zu 500 eindeutige Element-IDs.');
+      if (op.type === 'select') {
+        requireValue(index === value.operations.length - 1 && (index > 0 || value.viewport === undefined), 'Auswahl nur am Ende und als Einzeloperation ohne Kamera.');
+        return {type:'select',elementIds:[...ids]};
+      }
+      requireValue(['erase','object'].includes(op.mode) && ids.length > 0 && removed.size + ids.length <= 500 && !ids.some(key => removed.has(key)), 'Ungültiger Löschmodus oder mehrdeutige Löschziele (1 bis 500).');
+      for (const key of ids) removed.add(key);
+      return {type:'remove',mode:op.mode,elementIds:[...ids]};
+    }
     if (op.type === 'transform') {
       requireValue(id(op.elementId) && (op.angle === undefined || finite(op.angle, -Math.PI*20, Math.PI*20)), 'Ungültiges Transformationsziel.');
       return {type:op.type,elementId:op.elementId,...geometry(op),...(op.angle === undefined ? {} : {angle:op.angle})};
@@ -45,6 +60,9 @@ export function readCanvasAgentCommand(value) {
     requireValue(op.type === 'material' && typeof op.path === 'string' && op.path.length <= 1000 && op.path.length > 0 && !op.path.split('/').includes('..'), 'Unbekannte Operation oder ungültiger Materialpfad.');
     return {...position,type:'material',path:op.path};
   });
+  for (const op of operations) {
+    requireValue(!removed.has(op.elementId) && !(op.type === 'select' && op.elementIds.some(key => removed.has(key))), 'Entfernte Objekte können nicht zugleich geändert oder ausgewählt werden.');
+  }
   let viewport;
   if (value.viewport !== undefined) {
     const v = value.viewport;

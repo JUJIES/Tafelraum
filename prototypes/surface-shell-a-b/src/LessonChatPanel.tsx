@@ -305,8 +305,8 @@ function CollectionAccess({chat}: {chat: LessonChat}) {
   </>;
 }
 
-export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onSettings, onFollow}: {
-  chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; workspace: boolean; width: number;
+export function LessonChatPanel({chat, canvasRevision, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onSettings, onFollow}: {
+  chat: LessonChat; canvasRevision?(): string; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; workspace: boolean; width: number;
   onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onSettings(): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
 }) {
   const [overview, setOverview] = useState(false);
@@ -333,6 +333,8 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const followEnd = useRef(true);
   const {conversation, draft, activeTurn: active} = chat;
   const conversationId = conversation?.id;
+  const [approvedRevision, setApprovedRevision] = useState<string>();
+  useLayoutEffect(() => setApprovedRevision(undefined), [lessonId, conversationId, chat.connectionId, open, chat.connected, overview]);
   const showList = open && (overview || workspace);
   const showConversation = open && (!overview || workspace);
   const runningNeedsAnswer = Boolean(active?.pending || chat.running?.pendingRequestId || chat.running?.pendingApprovalId);
@@ -450,7 +452,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     clearError();
     setPreview(undefined);
     followEnd.current = true;
-    try { await chat.send(); }
+    setApprovedRevision(undefined);
+    try {
+      if (approvedRevision && approvedRevision !== canvasRevision?.()) throw Error(t('Die Tafel wurde geändert. Prüfe den Stand und sende erneut.'));
+      await chat.send(approvedRevision);
+    }
     catch (reason) { fail(reason); }
   }
 
@@ -805,6 +811,12 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               event.preventDefault();
               if (canSend) event.currentTarget.form?.requestSubmit();
             }}/>
+            {!!draft.attachments.length && (lessonId || draft.keep) && <label className="lesson-chat-keep">
+              <input type="checkbox" disabled={!editing || (!draft.keep && (!lessonId || (contextBound && draft.contextLessonId !== lessonId)))}
+                checked={draft.keep} onChange={event => edit({keep: event.target.checked,
+                  contextLessonId: draft.saved.length ? draft.contextLessonId : event.target.checked ? lessonId : undefined})}/>
+              {t('Zur Stunde speichern')}
+            </label>}
           <div className="lesson-chat-actions">
             <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
               if (event.currentTarget.files) void addFiles(event.currentTarget.files);
@@ -812,11 +824,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             }}/>
             <button className="action-button icon-only" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
               disabled={!editing} onClick={() => fileInput.current?.click()}><Plus size={22} aria-hidden="true"/></button>
-            {!!draft.attachments.length && (lessonId || draft.keep) && <label>
-              <input type="checkbox" disabled={!editing || (!draft.keep && (!lessonId || (contextBound && draft.contextLessonId !== lessonId)))}
-                checked={draft.keep} onChange={event => edit({keep: event.target.checked,
-                  contextLessonId: draft.saved.length ? draft.contextLessonId : event.target.checked ? lessonId : undefined})}/>
-              {t('Zur Stunde speichern')}
+            {lessonId && canvasRevision && editing && chat.connected && !active && <label className="lesson-chat-canvas-grant"
+              title={t('Für diesen Auftrag eine rückgängig machbare Änderung der aktuellen Tafel ohne weitere Nachfrage erlauben.')}>
+              <input type="checkbox" checked={!!approvedRevision}
+                onChange={event => setApprovedRevision(event.target.checked ? canvasRevision() : undefined)}/>
+              {t('Tafel einmal bearbeiten')}
             </label>}
             {active ? <button className="action-button icon-only lesson-chat-send" type="button" title={t('Auftrag abbrechen')}
               aria-label={t('Auftrag abbrechen')} onClick={() => stop(active)}><Square size={17} fill="currentColor"/></button>

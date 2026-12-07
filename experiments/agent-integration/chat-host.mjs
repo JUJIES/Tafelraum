@@ -755,9 +755,13 @@ export async function createLessonChatHost({
       if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
       const startingLogin = login;
       const {
-        conversationId, clientTurnId, text, lessonId, contextLessonId, revision, recall = [], legacyRecallConfirmed,
+        conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
         test, attachments = [], saved = [], keep = false,
       } = await readJson(req, 12 * 1024 * 1024);
+      if (canvasRevision !== undefined && (action !== 'turn' || !navigation || !authoring || !lessonId
+        || typeof canvasRevision !== 'string' || !uuid.test(canvasRevision.slice(0, 36)) || !/^:[0-9]{1,16}$/.test(canvasRevision.slice(36)))) {
+        return json(400, {error: 'Ungültige Freigabe für die aktuelle Tafel.'});
+      }
       if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
         return json(400, {error: 'Ungültige Stunde.'});
       }
@@ -787,7 +791,7 @@ export async function createLessonChatHost({
       if (!conversation || conversation.status === 'trash') return json(409, {error: 'Dieses Gespräch ist nicht verfügbar.'});
       const turnId = clientTurnId.toLowerCase();
       const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
-        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null]);
+        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null, ...(canvasRevision ? [canvasRevision] : [])]);
       const previous = conversation.messages.find(message => message.turnId === turnId);
       if (previous) {
         if (startingLogin !== login || previous.recipient !== startingLogin.recipient) {
@@ -1083,6 +1087,7 @@ export async function createLessonChatHost({
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
             checkAccess: () => checkAccess(current)}) : undefined;
         const contextFiles = {
+          canvasGrant: canvasRevision ? {lessonId, revision: canvasRevision} : undefined,
           offerMaterial: materialResults ? async (request, signal) => {
             if (artifacts.length >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
             if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');

@@ -252,7 +252,7 @@
 .lesson-chat-composer:focus-within { border-color: var(--text); }
 .lesson-chat-composer textarea { display: block; width: 100%; min-height: 48px; max-height: 20vh; resize: vertical; padding: 6px; font: inherit; outline: none; color: inherit; border: 0; background: transparent; }
 .lesson-chat-actions { display: flex; gap: 4px; align-items: center; }
-.lesson-chat-actions label { display: flex; align-items: center; min-height: 48px; gap: 5px; font-size: 12px; }
+.lesson-chat-keep, .lesson-chat-actions label { display: flex; align-items: center; min-height: 48px; gap: 5px; font-size: 12px; }
 .lesson-chat-panel .lesson-chat-send { margin-left: auto; color: var(--surface); background: var(--text); border-radius: 50%; }
 .lesson-chat-panel .lesson-chat-send:disabled { opacity: .35; }
 .lesson-chat-panel .lesson-chat-send:is(:hover, :focus-visible):not(:disabled) { color: var(--surface); background: color-mix(in srgb, var(--text), var(--surface) 25%); }

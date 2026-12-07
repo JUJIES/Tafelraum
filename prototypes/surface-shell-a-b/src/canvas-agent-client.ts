@@ -4,7 +4,7 @@ import {useEffect} from 'react';
 import type {CanvasPort} from './canvas/canvas-port';
 import {loadLessonMaterials} from './lesson-materials';
 import {resolveAgentMaterials} from './canvas/agent-materials';
-import {readCanvasAgentCommand} from '../canvas-agent-protocol.mjs';
+import {isSelectionOnly,readCanvasAgentCommand} from '../canvas-agent-protocol.mjs';
 import type {ShowActivity} from './agent-activity';
 const base='/api/canvas-agent';
 async function request(path:string,body:unknown,token?:string,signal?:AbortSignal,method='POST'){
@@ -57,7 +57,7 @@ export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string
        }).map(op=>op.key);
        const applied=await port.executeAgentCommand(command,materials,job.expiresAt,()=>{
          clearPreview?.();clearPreview=undefined;
-         show(lessonId,job.id,'Speichert den Canvas','working',job.expiresAt);
+         if(!isSelectionOnly(command))show(lessonId,job.id,'Speichert den Canvas','working',job.expiresAt);
        });
        imageCount=pictureKeys.reduce((sum,key)=>sum+(applied.created?.[key]?.length??0),0);
        result=applied;
@@ -67,8 +67,9 @@ export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string
      if(closed)break;
      if(activeJob){
        const saved=result.ok&&result.persisted;
-       show(lessonId,activeJob,saved?(imageCount===1?'Canvas gespeichert · 1 Bild':imageCount?'Canvas gespeichert · {0} Bilder':'Canvas gespeichert'):
-         result.applied?'Übernommen · noch nicht gespeichert':'Nicht übernommen',saved?'done':'error',undefined,
+       const selected=result.ok&&result.applied&&'selectionOnly' in result&&result.selectionOnly&&!result.persisted;
+       show(lessonId,activeJob,selected?'Auswahl aktualisiert':saved?(imageCount===1?'Canvas gespeichert · 1 Bild':imageCount?'Canvas gespeichert · {0} Bilder':'Canvas gespeichert'):
+         result.applied?'Übernommen · noch nicht gespeichert':'Nicht übernommen',saved||selected?'done':'error',undefined,
          {source:'canvas',imageCount:saved?imageCount:undefined});
        activeJob=null;
      }

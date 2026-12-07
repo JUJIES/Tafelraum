@@ -5,6 +5,9 @@ import {basename, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {archiveMaterialPath, bindMaterialDirectory, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
+import {serverModule} from './host-layout.mjs';
+
+const {isSelectionOnly} = await import(serverModule('canvas-agent-protocol.mjs'));
 const exec = promisify(execFile);
 const untrackedMutation = effectRecorder();
 
@@ -401,7 +404,12 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       await canvasWithSignal(signal, 'validate', null, '--file', file);
       signal?.throwIfAborted();
       const kind = placementPath ? 'placement' : command.type === 'clip' ? 'clip' : 'canvas';
-      return mutation({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
+      const selection = isSelectionOnly(command);
+      const confirmed = result => selection
+        ? result?.ok === true && result.applied === true && result.selectionOnly === true && result.persisted === false
+        : result?.persisted === true;
+      const record = selection ? untrackedMutation : mutation;
+      return record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
         if (await canvasSession(lesson) !== session) throw Error('Die Lehreransicht wurde gewechselt.');
         let result;
         try {
@@ -409,10 +417,10 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         } catch (error) {
           signal?.throwIfAborted();
           const job = await canvas('job', session, '--request-id', requestId).catch(() => undefined);
-          if (!job?.result?.persisted) throw Error('Canvas-Auftrag ' + requestId + ' in Sitzung ' + session + ': ' + (job?.result?.error || error.stdout?.trim() || error.message));
+          if (!confirmed(job?.result)) throw Error('Canvas-Auftrag ' + requestId + ' in Sitzung ' + session + ': ' + (job?.result?.error || error.stdout?.trim() || error.message));
           result = job.result;
         }
-        if (!result.persisted) throw Error('Tafelraum hat die Canvas-Speicherung nicht bestätigt.');
+        if (!confirmed(result)) throw Error(selection ? 'Tafelraum hat die Auswahl nicht bestätigt.' : 'Tafelraum hat die Canvas-Speicherung nicht bestätigt.');
         return result;
       }, result => result.state?.revision ? {revision: result.state.revision} : undefined);
     }, stagingRoot);

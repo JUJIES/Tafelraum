@@ -181,7 +181,12 @@ test('native model requests follow the host connection and current source rights
     const foreignId = (await (await post('conversation', {op: 'create'})).json()).conversationId;
     await post('conversation', {op: 'select', conversationId});
     await chat.startFixture(origin + '/model');
-    assert.equal((await turn('warm start')).status, 200);
+    const boardTurn = {clientTurnId: randomUUID(), canvasRevision: randomUUID() + ':3'};
+    assert.equal((await turn('warm start', {...boardTurn, lessonId: undefined})).status, 400);
+    assert.equal((await turn('warm start', {...boardTurn, canvasRevision: '*'})).status, 400);
+    assert.equal((await turn('warm start', boardTurn)).status, 200);
+    assert.equal((await turn('warm start', boardTurn)).status, 200);
+    assert.equal((await turn('warm start', {...boardTurn, canvasRevision: undefined})).status, 409);
     const oldStage = staged.at(-1);
     await writeFile(join(oldStage, 'private-proof.txt'), oldChatMarker);
     assert.equal((await turn('legitimate follow-up')).status, 200);

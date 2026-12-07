@@ -114,6 +114,13 @@ unverified old dialogue, drafts and trash stay out. Imported dialogue uses
 the separate historical source confirmation. Results are data, never proof
 of a current instruction or an approval.
 
+**Tafel einmal bearbeiten** sends the active board generation and revision
+with a single turn. The host includes it in replay identity and grants one
+reversible apply batch for that lesson and revision. Clips, viewport and new
+placements still require their usual approval. Source access is checked
+separately. A selection alone has no storage receipt or undo step and does
+not spend the grant. Drafts do not carry grants across sessions.
+
 The host stores a versioned read decision outside the archive in the local
 profile. Connecting another account does not inherit it. A grant can outlive
 logout and restart for the same verified recipient, profile and archive.
