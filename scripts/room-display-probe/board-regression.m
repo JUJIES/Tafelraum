@@ -4,11 +4,19 @@
 
 @interface TestBoard : TRRoomBoard
 @property(nonatomic) BOOL available;
-@property(nonatomic) BOOL stopped;
+@property(nonatomic) BOOL attached;
+@property(nonatomic) unsigned opens;
+@property(nonatomic) unsigned closes;
 @end
 @implementation TestBoard
 - (BOOL)ready { return self.available; }
-- (void)stop { self.stopped = YES; }
+- (BOOL)connected { return self.attached; }
+- (void)connect { self.attached = YES; self.opens++; }
+- (void)disconnect {
+    if (self.attached) self.closes++;
+    self.attached = NO;
+    [super disconnect];
+}
 @end
 
 @interface TestView : NSView
@@ -32,6 +40,17 @@ int main(void) {
         TestBoard *board = [TestBoard new];
         board.view = (WKWebView *)view;
         board.available = YES;
+        board.target = CGMainDisplayID();
+        board.displayUUID = displayUUID(board.target);
+        [board start];
+        assert(board.attached && board.opens == 1);
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        NSWindow *teacher = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300)
+            styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+        [center postNotificationName:NSWindowWillMiniaturizeNotification object:teacher];
+        [center postNotificationName:NSApplicationDidChangeScreenParametersNotification object:NSApp];
+        [center postNotificationName:NSWindowDidChangeScreenNotification object:window];
+        assert(board.attached && board.opens == 1 && board.closes == 0);
         void *context = (__bridge void *)board;
         uint8_t report[] = {1, 0, 0, 0, 0, 0};
         input(context, 0, NULL, kIOHIDReportTypeInput, 1, report, 6);
@@ -54,6 +73,24 @@ int main(void) {
         board.available = NO;
         report[1] = 1;
         input(context, 0, NULL, kIOHIDReportTypeInput, 1, report, 6);
-        assert(board.stopped && view.events.count == 3);
+        assert(!board.attached && board.closes == 1 && view.events.count == 3);
+        board.available = YES;
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
+        assert(board.attached && board.opens == 2);
+        board.available = NO;
+        [center postNotificationName:NSWindowWillMiniaturizeNotification object:window];
+        assert(!board.attached);
+        board.available = YES;
+        [center postNotificationName:NSWindowDidDeminiaturizeNotification object:window];
+        assert(board.attached && board.opens == 3);
+        board.displayUUID = @"different-display";
+        [center postNotificationName:NSApplicationDidChangeScreenParametersNotification object:NSApp];
+        assert(!board.attached);
+        [center postNotificationName:NSWindowWillCloseNotification object:window];
+        board.displayUUID = displayUUID(board.target);
+        [center postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
+        assert(!board.attached && board.opens == 3);
+        puts("Room board: teacher minimize, transient display change, recovery, wrong display and close passed.");
     }
 }

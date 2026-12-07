@@ -9,9 +9,11 @@
     IOHIDDeviceRef _device;
     uint8_t _report[64];
     BOOL _pressed;
+    BOOL _observing;
 }
 @property(nonatomic, weak) WKWebView *view;
 @property(nonatomic) CGDirectDisplayID target;
+@property(nonatomic, copy) NSString *displayUUID;
 @end
 
 static char boardKey;
@@ -25,6 +27,14 @@ static WKWebView *roomView(NSView *view) {
     return nil;
 }
 
+static NSString *displayUUID(CGDirectDisplayID display) {
+    CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
+    if (!uuid) return nil;
+    NSString *identity = CFBridgingRelease(CFUUIDCreateString(NULL, uuid));
+    CFRelease(uuid);
+    return identity;
+}
+
 @implementation TRRoomBoard
 - (BOOL)ready {
     NSWindow *window = self.view.window;
@@ -36,9 +46,9 @@ static WKWebView *roomView(NSView *view) {
         [url.path isEqual:@"/room.html"] && !self.view.hiddenOrHasHiddenAncestor;
 }
 
-- (void)stop {
+- (void)disconnect {
+    _pressed = NO;
     if (!_device) return;
-    [NSNotificationCenter.defaultCenter removeObserver:self];
     IOHIDDeviceUnscheduleFromRunLoop(_device, CFRunLoopGetMain(), kCFRunLoopCommonModes);
     IOReturn result = IOHIDDeviceClose(_device, kIOHIDOptionsTypeSeizeDevice);
     CFRelease(_device);
@@ -46,10 +56,38 @@ static WKWebView *roomView(NSView *view) {
     NSLog(@"Room board released: %x", result);
 }
 
+- (void)stop {
+    _observing = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [self disconnect];
+}
+
 - (void)dealloc { [self stop]; }
 
+- (BOOL)connected { return _device != NULL; }
+
+- (void)reconcile {
+    if (!_observing) return;
+    if (![self ready] || ![self.displayUUID isEqualToString:displayUUID(self.target)]) {
+        [self disconnect];
+        return;
+    }
+    if (![self connected]) [self connect];
+}
+
+// The teacher leaving fullscreen also generates display notifications.
+// Only the confirmed Room window determines whether the board stays attached.
+- (void)displayChanged:(NSNotification *)note {
+    [self reconcile];
+    if (!_observing || [self connected]) return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reconcile) object:nil];
+    [self performSelector:@selector(reconcile) withObject:nil afterDelay:0.6 inModes:@[NSRunLoopCommonModes]];
+}
+
 - (void)receive:(const uint8_t *)bytes {
-    if (![self ready]) { [self stop]; return; }
+    if (![self ready]) { [self displayChanged:nil]; return; }
     BOOL down = (bytes[1] & 1) != 0;
     if (!down && !_pressed) return;
     unsigned x = bytes[2] | (bytes[3] << 8);
@@ -83,8 +121,7 @@ static void removed(void *context, IOReturn result __unused, void *sender __unus
     [(__bridge TRRoomBoard *)context stop];
 }
 
-- (void)start {
-    if (![self ready]) return;
+- (void)connect {
     IOHIDManagerRef manager = IOHIDManagerCreate(NULL, 0);
     if (!manager) return;
     NSDictionary *match = @{@"VendorID":@0x28e1, @"ProductID":@0xb006,
@@ -100,13 +137,31 @@ static void removed(void *context, IOReturn result __unused, void *sender __unus
     IOHIDDeviceRegisterInputReportCallback(device, _report, sizeof(_report), input, (__bridge void *)self);
     IOHIDDeviceRegisterRemovalCallback(device, removed, (__bridge void *)self);
     IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetMain(), kCFRunLoopCommonModes);
-    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    for (NSString *name in @[NSWindowWillCloseNotification, NSWindowWillExitFullScreenNotification,
-                              NSWindowWillMiniaturizeNotification, NSWindowDidChangeScreenNotification]) {
-        [center addObserver:self selector:@selector(stopForWindow:) name:name object:self.view.window];
-    }
-    [center addObserver:self selector:@selector(stopForWindow:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
     NSLog(@"Room board connected");
+}
+
+- (void)start {
+    NSWindow *window = self.view.window;
+    if (!window || _observing) return;
+    _observing = YES;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(stopForWindow:) name:NSWindowWillCloseNotification object:window];
+    for (NSString *name in @[NSWindowWillExitFullScreenNotification, NSWindowWillMiniaturizeNotification]) {
+        [center addObserver:self selector:@selector(suspendForWindow:) name:name object:window];
+    }
+    for (NSString *name in @[NSWindowDidEnterFullScreenNotification, NSWindowDidDeminiaturizeNotification,
+                              NSWindowDidChangeScreenNotification, NSWindowDidChangeOcclusionStateNotification]) {
+        [center addObserver:self selector:@selector(displayChanged:) name:name object:window];
+    }
+    [center addObserver:self selector:@selector(displayChanged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
+    [center addObserver:self selector:@selector(displayChanged:) name:NSApplicationDidBecomeActiveNotification object:nil];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(displayChanged:)
+        name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
+    [self displayChanged:nil];
+}
+- (void)suspendForWindow:(NSNotification *)note {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [self disconnect];
 }
 - (void)stopForWindow:(NSNotification *)note { [self stop]; }
 @end
@@ -120,14 +175,11 @@ void room_connect_board(NSWindow *window, CGDirectDisplayID target) {
         [previous stop];
         objc_setAssociatedObject(window, &boardKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!target) return;
-        CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(target);
-        if (!uuid) return;
-        NSString *identity = CFBridgingRelease(CFUUIDCreateString(NULL, uuid));
-        CFRelease(uuid);
-        if (![identity isEqualToString:selected]) return;
+        if (![selected isEqualToString:displayUUID(target)]) return;
         TRRoomBoard *board = [TRRoomBoard new];
         board.view = roomView(window.contentView);
         board.target = target;
+        board.displayUUID = selected;
         objc_setAssociatedObject(window, &boardKey, board, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [board start];
     });

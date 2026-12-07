@@ -1,4 +1,7 @@
 {
+  "0.1.130": [
+    "On a configured Mac, Room keeps board input connected when the teacher window is minimized and reconnects after brief display changes."
+  ],
   "0.1.129": [
     "The personal Mac build combines the opt-in lesson chat preview with direct Room Canvas board pen input and fullscreen recovery."
   ],

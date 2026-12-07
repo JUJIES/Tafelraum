@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Keep board input scoped to the Room window
+
+AppKit sends display notifications when the teacher leaves fullscreen.
+Recheck the confirmed Room window and display UUID on these events. Keep
+an existing connection while they remain valid. Temporary loss of the
+Room surface releases the device and retains the observers for recovery.
+Closing Room or replacing its route cancels pending recovery.
+
 ## 2026-12-07 · Opt-in macOS Room board input pilot
 
 Bind the tested board's absolute mouse interface to an explicitly selected

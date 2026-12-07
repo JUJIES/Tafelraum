@@ -350,7 +350,11 @@ Das blockiert auch deren eigene Tastaturfunktionen. Der separate Digitizer
 absolute Position und eine primäre Taste. Room erhält lokale AppKit-Ereignisse
 direkt in seiner WKWebView. Werkzeugwahl, Vorschau, Rückkanal und Speicherung
 laufen über die vorhandenen Room-Pfade. Die Schnittstelle wird beim Schließen,
-Verlassen des Vollbilds, Minimieren, Bildschirmwechsel oder Abziehen freigegeben.
+Verlassen des Room-Vollbilds, Minimieren von Room, Zielverlust oder Abziehen
+freigegeben. Das Lehrerfenster darf minimiert sein. Seit 0.1.130 prüft Room
+bei Bildschirmmeldungen sein eigenes Fenster und die konfigurierte UUID.
+Ist Room kurzzeitig unsichtbar, prüft es nach 600 ms und bei Rückkehr
+erneut. Schließen und Zielwechsel beenden die bisherige Überwachung.
 Bei fehlender Übernahme gilt wieder die Systemzuordnung. Vor dem Schreiben
 den Verbindungsbeleg im QA-Log prüfen.
 
@@ -366,3 +370,10 @@ Offen sind physischer Werkzeugwechsel, Abziehen während eines Strichs
 und weitere Modelle. Der Report unterscheidet
 Finger und Stift nicht. `test:room-displays` prüft zusätzlich den Reportpfad
 mit synthetischen Daten ohne Gerätezugriff.
+
+Regression 0.1.130: Die native Probe simuliert die Minimierung der Regie,
+eine globale Bildschirmmeldung, vorübergehende Nichtverfügbarkeit, Rückkehr,
+abweichende UUID und Schließen mit ausstehender Wiederverbindung.
+Am Board zusätzlich die Regie aus dem Vollbild holen, minimieren und vor
+sowie nach dem Wiederherstellen je einen Strich prüfen. Die bestehende
+Room-Sitzung muss beide Striche übernehmen, der Zeiger bleibt am Pult.
