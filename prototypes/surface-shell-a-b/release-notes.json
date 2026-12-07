@@ -1,4 +1,10 @@
 {
+  "0.1.132": [
+    "The personal Mac assistant can work across conversations, offer materials for a chosen lesson and use optional web search and media budgets."
+  ],
+  "0.1.131": [
+    "The personal Mac build keeps ChatGPT registrations separate and requires fresh permission to share earlier lesson chat excerpts after switching accounts."
+  ],
   "0.1.130": [
     "On a configured Mac, Room keeps board input connected when the teacher window is minimized and reconnects after brief display changes."
   ],
