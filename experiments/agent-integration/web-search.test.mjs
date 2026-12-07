@@ -93,3 +93,24 @@ test('requires a completed search with citations and rejects incomplete, malform
   await assert.rejects(search(async () => new Response('data: private\n\n')), {code: 'invalid_event'});
   await assert.rejects(search(async () => new Response('x'.repeat(1024 * 1024 + 1))), {code: 'stream_limit'});
 });
+
+test('rejects an oversized answer instead of cutting off the text carrying its only citation', async () => {
+  const opening = 'a'.repeat(8_000);
+  const passage = {type: 'output_text', text: 'Ein belegter Satz.', annotations: [
+    {...cite(url), start_index: 0, end_index: 17},
+  ]};
+  const oversized = {...message, content: [{type: 'output_text', text: opening}, passage]};
+  await assert.rejects(search(async () => sse(completed(searchItem, oversized))), {
+    code: 'answer_too_long', status: 200,
+    message: 'Die belegte Rechercheantwort ist zu lang und kann nicht vollständig übernommen werden.',
+  });
+});
+
+test('accepts citations without offsets on text and discards citations detached from the returned answer', async () => {
+  const relevant = {type: 'output_text', text: 'Belegter Satz.', annotations: [
+    cite(url), {...cite('https://outside.example/'), start_index: 100, end_index: 110},
+  ]};
+  const blank = {type: 'output_text', text: '  ', annotations: [cite('https://blank.example/')]};
+  const result = await search(async () => sse(completed(searchItem, {...message, content: [blank, relevant]})));
+  assert.deepEqual(result, {answer: relevant.text, sources: [{title: 'Apollo 11', url}]});
+});

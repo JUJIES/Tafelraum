@@ -1,5 +1,6 @@
 const maxQueryLength = 400;
 const maxStreamBytes = 1024 * 1024;
+const maxAnswerLength = 8_000;
 const maxSources = 5;
 
 export const webSearchTool = {
@@ -21,10 +22,15 @@ class SearchError extends Error {
   }
 }
 
-function citation(annotation) {
+function citation(annotation, textLength) {
   if (annotation?.type !== 'url_citation' || typeof annotation.title !== 'string'
     || typeof annotation.url !== 'string' || annotation.url.length > 4096
     || !/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(annotation.url) || /[\s\p{C}\\]/u.test(annotation.url)) return;
+  // The citation belongs to this output_text item. Some responses omit offsets.
+  const {start_index: start, end_index: end} = annotation;
+  if ((start != null && (!Number.isInteger(start) || start < 0 || start >= textLength))
+    || (end != null && (!Number.isInteger(end) || end < 1 || end > textLength))
+    || (start != null && end != null && start >= end)) return;
   const title = annotation.title.replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 200);
   if (!title) return;
   try {
@@ -43,15 +49,18 @@ function searchResult(output) {
     if (item?.type === 'web_search_call' && item.status === 'completed' && item.action?.type === 'search') searched = true;
     if (item?.type !== 'message' || item.role !== 'assistant' || !Array.isArray(item.content)) continue;
     for (const content of item.content) {
-      if (content?.type !== 'output_text' || typeof content.text !== 'string') continue;
+      if (content?.type !== 'output_text' || typeof content.text !== 'string' || !content.text.trim()) continue;
       passages.push(content.text);
       for (const annotation of Array.isArray(content.annotations) ? content.annotations : []) {
-        const source = citation(annotation);
+        const source = citation(annotation, content.text.length);
         if (source && sources.size < maxSources && !sources.has(source.url)) sources.set(source.url, source);
       }
     }
   }
-  const answer = passages.join('\n').trim().slice(0, 8_000);
+  const answer = passages.join('\n');
+  if (answer.length > maxAnswerLength) {
+    throw new SearchError('Die belegte Rechercheantwort ist zu lang und kann nicht vollständig übernommen werden.', 'answer_too_long');
+  }
   if (!searched || !answer || !sources.size) {
     throw new SearchError('Die Recherche hat keine belegte Antwort geliefert.', 'search_not_confirmed');
   }
