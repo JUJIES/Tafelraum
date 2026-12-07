@@ -21,7 +21,7 @@ function WebSources({sources}: {sources: ChatExchange['webSources']}) {
   const entries = chatWebSources(sources);
   if (!entries.length) return null;
   return <details className="lesson-chat-details lesson-chat-web-sources">
-    <summary>{t('Webquellen anzeigen')}</summary>
+    <summary>{t('Suchtreffer anzeigen')}</summary>
     <ul>{entries.map(({title, url}) => <li key={url.href}>
       <button className="action-button" type="button" title={url.href} onClick={() => {
         setFailedUrl('');
@@ -117,18 +117,18 @@ function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
     try { await onAnswer(value); }
     catch { setSubmitted(false); }
   }
-  if (request.kind === 'approval' && request.media) {
-    const media = request.media;
-    const cost = formatUsd(media.estimatedCents);
+  if (request.kind === 'approval' && (request.search || request.media)) {
+    const {media, search} = request;
+    const protocol = search ? 'search-v1' : 'media-v1';
     async function send(event: MouseEvent<HTMLButtonElement>) {
       if (!event.isTrusted || submitted) return;
       setSubmitted(true);
       setApprovalError(false);
       try {
         await withTeacherAiAction(event.nativeEvent, {
-          protocol: 'media-v1', scope: JSON.stringify(['media-v1', turnId, media]),
+          protocol, scope: JSON.stringify([protocol, turnId, search ?? media]),
           current: isCurrent,
-        }, mediaAction => onAnswer({mediaAction}));
+        }, id => onAnswer(search ? {searchAction: id} : {mediaAction: id}));
       } catch {
         setApprovalError(true);
         setSubmitted(false);
@@ -136,18 +136,24 @@ function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
     }
     return <fieldset className="lesson-chat-request lesson-chat-media-request" disabled={submitted}>
       <legend>{t(request.text)}</legend>
-      <p>{media.kind === 'image' ? t('1 Bild · {0} px', media.size.replace('x', ' × '))
-        : media.segments.length === 1 ? t('1 Sprachabschnitt · Stimme {0}', media.voice)
-          : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
-      <p>{t('Geschätztes Maximum {0} für diesen Auftrag', cost)}</p>
-      {!!media.previousUncertainCents && <p>
-        {t('Für frühere Versuche könnte zusätzlich bis zu {0} anfallen (Schätzung).', formatUsd(media.previousUncertainCents))}
-      </p>}
-      <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Text für OpenAI')}>
-        {media.kind === 'image' ? <p dir="auto">{media.prompt}</p>
-          : <ol>{media.segments.map((text, index) => <li key={index}><p dir="auto">{text}</p></li>)}</ol>}
-      </div>
-      {approvalError && <p role="alert">{t('Die Medienfreigabe konnte nicht bestätigt werden.')}</p>}
+      {search ? <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Suchfrage für OpenAI')}>
+        <p dir="auto">{search.query}</p>
+      </div> : media && <>
+        <p>{media.kind === 'image' ? t('1 Bild · {0} px', media.size.replace('x', ' × '))
+          : media.segments.length === 1 ? t('1 Sprachabschnitt · Stimme {0}', media.voice)
+            : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
+        <p>{t('Geschätztes Maximum {0} für diesen Auftrag', formatUsd(media.estimatedCents))}</p>
+        {!!media.previousUncertainCents && <p>
+          {t('Für frühere Versuche könnte zusätzlich bis zu {0} anfallen (Schätzung).', formatUsd(media.previousUncertainCents))}
+        </p>}
+        <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Text für OpenAI')}>
+          {media.kind === 'image' ? <p dir="auto">{media.prompt}</p>
+            : <ol>{media.segments.map((text, index) => <li key={index}><p dir="auto">{text}</p></li>)}</ol>}
+        </div>
+      </>}
+      {approvalError && <p role="alert">{t(search
+        ? 'Die Suchfreigabe konnte nicht bestätigt werden.'
+        : 'Die Medienfreigabe konnte nicht bestätigt werden.')}</p>}
       <div className="lesson-chat-approval-actions">
         <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
         <button className="action-button" type="button" onClick={event => void send(event)}>{t('Einmal an OpenAI senden')}</button>
