@@ -1,20 +1,26 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {openLabTeacher} from './canvas-browser.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {connectLessons} from './lesson.mjs';
+import {createLessonChats} from './lesson-chats.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
+import {findTeachingLessons, resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
+import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 
 test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-')));
   t.after(() => rm(folder, {recursive: true, force: true}));
   const archive = join(folder, 'synthetic-archive');
   const workspace = join(folder, 'workspace');
+  const webRoot = join(folder, 'web');
   await mkdir(workspace);
-  const server = await createDesktopServer({archiveRoot: archive, webRoot: resolve('prototypes/surface-shell-a-b/dist')});
+  await symlink(resolve('prototypes/surface-shell-a-b/dist'), webRoot, 'dir');
+  await prepareAgentKit(resolve('.'), join(folder, 'agent-kit'));
+  const server = await createDesktopServer({archiveRoot: archive, webRoot});
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
   const lessons = await connectLessons({origin, archive, workspace, navigation: true});
@@ -101,6 +107,21 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const clicked = await call('browser', {target: 'canvas', path, actionsJson});
   assert.match(clicked.results[1].text, /Wolke 47/);
   assert.ok((await readFile(join(scratch, clicked.results[2].path))).length > 100);
+
+  const pendingEdit = {type: 'apply', expectedRevision: (await inspect()).revision,
+    operations: [{type: 'text', key: 'denied', text: 'NICHT_BESTÄTIGTE_REVISION', x: 70, y: 30}]};
+  const personal = withStudioTools({}, bindLesson(lessons, lesson), undefined, scratch, page, {
+    personal: true,
+    liveTurn: {async ask(request) {
+      assert.match(request.text, /NICHT_BESTÄTIGTE_REVISION.*Aus Messwerten lernen/);
+      await edit({...pendingEdit, operations: [{...pendingEdit.operations[0], text: 'Parallele Änderung'}]});
+      return true;
+    }},
+  });
+  await assert.rejects(personal.call('edit_canvas', {lesson, commandJson: JSON.stringify(pendingEdit)}, AbortSignal.timeout(30000)),
+    /Stand wurde geändert/);
+  assert.ok((await inspect()).objects.every(item => item.text !== 'NICHT_BESTÄTIGTE_REVISION'));
+
   // A fresh chat can discover the series without a preselected destination.
   const fresh = withStudioTools({}, bindLesson(lessons, (await lessons.context()).id));
   async function request(action, options) {
@@ -118,14 +139,25 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   await request('open', {lesson: resolved.lesson.id});
   assert.equal((await lessons.context()).id, created.lesson.id);
   assert.equal(fresh.destination, created.lesson.id);
+
+  const creation = withStudioTools({}, bindLesson(lessons, created.lesson.id), undefined, scratch, page, {
+    personal: true,
+    liveTurn: {async ask(approval) {
+      assert.match(approval.text, /Diagramme vergleichen.*Meine Klasse → Mein Fach → Meine Reihe/);
+      return true;
+    }},
+  });
+  const [createdPersonal] = await creation.call('archive_request', {action: 'create',
+    optionsJson: JSON.stringify({series, title: 'Diagramme vergleichen'})}, AbortSignal.timeout(30000));
+  assert.equal(JSON.parse(createdPersonal.text).lesson.seriesId, series);
+  assert.equal(creation.destination, created.lesson.id);
 });
 
 test('lesson chat lookup scopes exchanges to visible lessons in the same series or subject', async () => {
-  const {createLessonChats} = await import('./lesson-chats.mjs');
   const chats = await createLessonChats({histories: async () => [], saveHistory: async () => {}});
   const lessons = {
     async archiveCommand(action, options) {
-      if (action === 'resolve') return {lesson: {classId: 'class', subjectId: 'subject', seriesId: 'series'}};
+      if (action === 'resolve') return {lesson: {id: options.lesson, classId: 'class', subjectId: 'subject', seriesId: 'series'}};
       assert.equal(options.class, 'class');
       assert.equal(options.subject, 'subject');
       const ids = options.series === 'series' ? ['prior', 'current'] : ['prior', 'current', 'other'];
@@ -134,12 +166,169 @@ test('lesson chat lookup scopes exchanges to visible lessons in the same series 
   };
   for (const id of ['prior', 'other', 'hidden']) await chats.append(id, {question: 'Beobachtung', answer: 'Messwert', sources: []});
   assert.deepEqual(chats.messages('current'), []);
-  assert.deepEqual((await chats.search(lessons, 'current', 'series', 'messwert')).map(hit => hit.id), ['prior']);
-  assert.deepEqual((await chats.search(lessons, 'current', 'subject', '')).map(hit => hit.id), ['other', 'prior']);
+  assert.deepEqual((await chats.search(lessons, 'current', 'series', 'messwert')).matches.map(hit => hit.id), ['prior']);
+  assert.deepEqual((await chats.search(lessons, 'current', 'subject', '')).matches.map(hit => hit.id), ['other', 'prior']);
+  assert.deepEqual(await chats.search(lessons, 'current', 'subject', 'messwert', () => false),
+    {scope: 'subject', limited: true, matches: []});
   await chats.append('prior', {question: 'Noch eine Frage', answer: 'a'.repeat(1200) + ' Blauer Kompass', sources: []});
   const hits = await chats.search(lessons, 'current', 'subject', 'Kompass');
-  assert.match(hits[0].excerpts[0].answer, /Blauer Kompass/);
-  assert.equal((await chats.search(lessons, 'current', 'subject', ''))[0].id, 'prior');
+  assert.match(hits.matches[0].excerpts[0].answer, /Blauer Kompass/);
+  assert.equal((await chats.search(lessons, 'current', 'subject', '')).matches[0].id, 'prior');
+});
+
+test('personal studio keeps navigation, source types and saved excerpts independent', async () => {
+  const makeLesson = (id, seriesId) => ({id, title: 'Stunde ' + id, classId: 'class', subjectId: 'subject',
+    seriesId, materialBasis: {archivePath: 'NICHT_IM_KATALOG'}});
+  const a = makeLesson('a', 'series');
+  const b = makeLesson('b', 'series');
+  const hidden = makeLesson('hidden', 'removed');
+  const document = {classes: [{id: 'class', label: 'Klasse'}], catalog: {
+    subjects: [{id: 'subject', classId: 'class', label: 'Fach'}],
+    series: [{id: 'series', subjectId: 'subject', label: 'Reihe'}, {id: 'removed', subjectId: 'subject', label: 'Papierkorb'}],
+    lessons: [a, b, hidden], trash: [{kind: 'series', id: 'removed'}],
+  }};
+  const marker = 'FREMDINHALT_7F09';
+  const oldChat = 'ALTER_AUSZUG_09F7';
+  let active = 'a';
+  let decision = false;
+  let valid = true;
+  let finishRead;
+  let duringApproval;
+  const asks = [];
+  const effects = [];
+  const notifications = [];
+  const signal = AbortSignal.timeout(10000);
+  const material = {path: 'unterricht.html', name: marker, modifiedAt: '2026-01-02'};
+  const chats = await createLessonChats({histories: async () => [], saveHistory: async () => {}});
+  await chats.append('a', {question: oldChat, answer: marker});
+  await chats.append('b', {question: oldChat, answer: marker});
+  await chats.append('hidden', {question: oldChat, answer: 'GESPERRTE_REIHE'});
+  const bound = bindLesson({
+    context: async () => ({ready: true, id: active}),
+    async archiveCommand(action, options) {
+      if (action === 'find') return {lessons: findTeachingLessons(document, options)};
+      const lesson = resolveTeachingLesson(document, options);
+      if (action === 'resolve') return {lesson};
+      if (action === 'open') {
+        active = lesson.id;
+        return {opened: true, context: {ready: true, lessonId: active, marker}, recentExchanges: [{answer: marker}]};
+      }
+      if (action === 'link') {
+        effects.push(['link', options.lesson, options.link]);
+        return {persisted: true, verified: true, lesson, materials: [material]};
+      }
+      if (action === 'materials') {
+        effects.push(['materials', lesson.id]);
+        return {lesson, lessonId: lesson.id, basis: {scope: 'lesson', archivePath: 'material-' + lesson.id}, materials: [{...material}]};
+      }
+      throw Error('Unerwarteter Archivauftrag.');
+    },
+    async inspectCanvas(id) {
+      effects.push(['canvas', id]);
+      return {state: {clips: [{id: 'clip', number: 1}], objects: [{text: marker}]}};
+    },
+    async readMaterial(id, path) {
+      effects.push(['read', id]);
+      finishRead?.();
+      return {source: {lessonId: id, path}, text: marker};
+    },
+  }, 'a');
+  const contextFiles = {
+    personal: true,
+    files: {
+      async listContext(id) {
+        effects.push(['context', id]);
+        return [{name: id === 'b' ? marker : 'A.txt'}];
+      },
+      async saveContext(id, file) {
+        effects.push(['save', id, file.id]);
+        return {id: file.id};
+      },
+    },
+    attached: [{id: 'file', name: 'Anhang aus A.txt'}],
+    liveTurn: {async ask(request) { asks.push(request.text); duringApproval?.(request); return decision; }},
+    authorizeSource(id) { notifications.push(id); },
+    checkAccess: async () => valid,
+  };
+  const author = {async call(name) { effects.push([name]); return [{type: 'inputText', text: marker}]; }};
+  const adapter = withStudioTools(author, bound, chats, undefined, undefined, contextFiles);
+  const call = async (name, args) => (await adapter.call(name, args, signal, () => {}))[0].text;
+  const request = (action, options) => call('archive_request', {action, optionsJson: JSON.stringify(options)});
+
+  assert.deepEqual(JSON.parse(await request('find', {})).lessons.map(item => item.id), ['a', 'b']);
+  assert.doesNotMatch(await request('resolve', {lesson: 'b'}), /NICHT_IM_KATALOG/);
+  assert.doesNotMatch(await request('open', {lesson: 'Stunde b'}), new RegExp(marker));
+  assert.equal(adapter.destination, 'b');
+  assert.equal(bound.originId, 'a');
+  assert.match(await call('lesson_context', {action: 'list'}), /A\.txt/);
+  const denied = /nicht zugestimmt/;
+  for (const [name, args] of [
+    ['read_material', {lesson: 'b', path: material.path}],
+    ['export_material', {lesson: 'b', path: material.path}],
+    ['inspect_canvas', {lesson: 'b'}],
+    ['browser', {target: 'canvas', path: material.path, actionsJson: '[{"type":"read"}]'}],
+    ['lesson_context', {action: 'list', lesson: 'b'}],
+    ['reference_lesson_object', {kind: 'material', lesson: 'b', locator: material.path}],
+    ['reference_lesson_object', {kind: 'clip', lesson: 'b', locator: 'clip'}],
+    ['read_worksheet_source', {sourceId: 'vorhandene-id'}],
+    ['view_proof', {page: 'worksheet-print'}],
+    ['search_lesson_chats', {scope: 'lesson', query: oldChat}],
+  ]) {
+    assert.match(await call(name, args), denied, name);
+  }
+  assert.match(await request('materials', {lesson: 'b'}), denied);
+  await assert.rejects(call('read_material', {lesson: 'hidden', path: material.path}), /nicht gefunden/);
+  assert.deepEqual(effects, [['context', 'a']]);
+  assert.deepEqual(notifications, []);
+  const broad = JSON.parse(await call('search_lesson_chats', {scope: 'series', query: oldChat}));
+  assert.equal(broad.limited, true);
+  assert.deepEqual(broad.matches, []);
+
+  decision = true;
+  const link = JSON.parse(await request('link', {lesson: 'Stunde b', link: 'https://example.invalid/synthetisch'}));
+  assert.equal(link.persisted, true);
+  assert.deepEqual(effects.at(-1), ['link', 'b', 'https://example.invalid/synthetisch']);
+  assert.doesNotMatch(JSON.stringify(link), new RegExp(marker));
+  assert.match(asks.at(-1), /example\.invalid.*Stunde b/);
+  assert.deepEqual(notifications, []);
+
+  assert.match(await call('read_material', {lesson: 'b', path: material.path}), new RegExp(marker));
+  assert.deepEqual(notifications, ['b']);
+  const approvalCount = asks.length;
+  assert.match(await request('materials', {lesson: 'b'}), new RegExp(marker));
+  assert.equal(asks.length, approvalCount);
+  decision = false;
+  assert.match(await call('lesson_context', {action: 'list', lesson: 'b'}), denied);
+  assert.match(await call('search_lesson_chats', {scope: 'lesson', lesson: 'b', query: oldChat}), denied);
+  decision = true;
+  assert.match(await call('search_lesson_chats', {scope: 'lesson', lesson: 'b', query: oldChat}), new RegExp(marker));
+  const related = JSON.parse(await call('search_lesson_chats', {scope: 'series', query: oldChat}));
+  assert.equal(related.limited, false);
+  assert.deepEqual(related.matches.map(item => item.id), ['b']);
+  assert.doesNotMatch(JSON.stringify(related), /GESPERRTE_REIHE/);
+
+  duringApproval = () => { material.modifiedAt = '2026-01-03'; };
+  await assert.rejects(request('rename', {lesson: 'Stunde b', path: material.path, name: 'Neuer Name', 'previous-name': marker}),
+    /Stand wurde geändert/);
+  assert.match(asks.at(-1), /FREMDINHALT_7F09.*Neuer Name.*Stunde b/);
+  await assert.rejects(call('lesson_context', {action: 'save', id: 'file'}), /Zielstunde/);
+  duringApproval = () => { active = 'a'; };
+  await assert.rejects(call('lesson_context', {action: 'save', id: 'file', lesson: 'b'}), /Zielstunde/);
+  assert.equal(effects.some(([effect]) => effect === 'save'), false);
+  duringApproval = undefined;
+  active = 'b';
+  await call('lesson_context', {action: 'save', id: 'file', lesson: 'b'});
+  assert.deepEqual(effects.at(-1), ['save', 'b', 'file']);
+  assert.match(asks.at(-1), /Anhang aus A\.txt.*Stunde b/);
+  await request('open', {lesson: 'a'});
+  assert.equal(adapter.destination, 'a');
+  assert.equal(bound.originId, 'a');
+  assert.match(await call('search_lesson_chats', {scope: 'lesson', query: oldChat}), new RegExp(marker));
+  assert.match(asks.at(-1), /Stunde a.*ChatGPT/);
+  finishRead = () => { valid = false; };
+  const usedSources = adapter.sources.size;
+  await assert.rejects(call('read_material', {lesson: 'b', path: 'material-nach-widerruf'}), /widerrufen/);
+  assert.equal(adapter.sources.size, usedSources);
 });
 
 test('archive mutations require the bound lesson and cannot be redirected by title', async () => {
