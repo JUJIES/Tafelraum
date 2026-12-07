@@ -933,6 +933,16 @@ test("material display names persist by source path for every kind without chang
     const original = await list();
     assert.equal(original.length, 7);
     if (process.platform !== "win32") {
+      const catalogFile = path.join(archiveRoot, "archive.json");
+      const backup = path.join(archiveRoot, "other-catalog.json");
+      await rename(catalogFile, backup);
+      for (const connect of [symlink, link]) {
+        await connect(backup, catalogFile);
+        assert.equal((await fetch(origin)).ok, false);
+        await unlink(catalogFile);
+      }
+      await rename(backup, catalogFile);
+      assert.equal((await fetch(origin)).ok, true);
       for (const key of ["links.json", "interaktiv/test/manifest.json"]) {
         const file = path.join(materialRoot, key);
         const other = path.join(archiveRoot, "foreign.json");

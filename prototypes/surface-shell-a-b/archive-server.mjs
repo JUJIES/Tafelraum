@@ -372,28 +372,42 @@ const materialOrderFileName = ".material-order.json";
 const validMaterialPaths = paths => Array.isArray(paths) && paths.length <= 10000
   && paths.every(item => typeof item === "string" && item.length > 0 && item.length <= 4096)
   && new Set(paths).size === paths.length;
-// Material listings also reach the agent. Read metadata from the checked
-// handle. On macOS O_NOFOLLOW_ANY (Darwin sys/fcntl.h) covers every segment
-// below the canonical archive, including a directory replaced during listing.
-async function readMaterialText(file) {
+// Listings also reach the agent. Darwin O_NOFOLLOW_ANY (sys/fcntl.h)
+// rejects a link in any path segment below the canonical archive. A
+// directory listing only supplies candidate names. Every returned file
+// must independently pass the handle check, including inside HTML packages.
+async function checkedMetadata(file, directory, use) {
   const flags = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW ?? 0;
   const before = await lstat(file, {bigint: true});
-  if (!before.isFile() || before.nlink !== 1n) throw new Error("Ungültige Materialmetadaten.");
+  if (directory ? !before.isDirectory() : !before.isFile() || before.nlink !== 1n) {
+    throw new Error("Ungültiger Archivbestand.");
+  }
   const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | flags);
   try {
     const verify = async () => {
       const current = await handle.stat({bigint: true});
-      if (current.dev !== before.dev || current.ino !== before.ino || current.nlink !== 1n ||
-          current.ctimeNs !== before.ctimeNs || current.size !== before.size || !current.isFile()) {
-        throw new Error("Materialmetadaten wurden während des Lesens geändert.");
+      if (current.dev !== before.dev || current.ino !== before.ino || current.nlink !== before.nlink ||
+          current.ctimeNs !== before.ctimeNs || current.size !== before.size) {
+        throw new Error("Archivbestand wurde während des Lesens geändert.");
       }
     };
     await verify();
-    const text = await handle.readFile("utf8");
+    const result = await use(handle);
     await verify();
-    return text;
+    return result;
   } finally { await handle.close(); }
 }
+
+const readMaterialText = file => checkedMetadata(file, false, handle => handle.readFile("utf8"));
+const materialInventory = {
+  readText: readMaterialText,
+  entries: directory => process.platform === "darwin"
+    ? checkedMetadata(directory, true, () => readdir(directory, {withFileTypes: true}))
+    : readdir(directory, {withFileTypes: true}),
+  attributes: file => process.platform === "darwin"
+    ? checkedMetadata(file, false, handle => handle.stat())
+    : lstat(file),
+};
 
 async function readMaterialJson(archiveRoot, file) {
   const canonical = path.join(await realpath(archiveRoot), path.relative(archiveRoot, file));
@@ -442,7 +456,7 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
   const materials = [];
 
   async function visit(currentRoot, relativeRoot = "") {
-    const entries = await readdir(currentRoot, { withFileTypes: true });
+    const entries = await materialInventory.entries(currentRoot);
     entries.sort((left, right) => left.name.localeCompare(right.name, "de-DE", { numeric: true }));
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.name === "_history" || entry.name === "stunden") continue;
@@ -454,7 +468,7 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
         const packageSegments = portablePath.split("/");
         if (packageSegments.length === 2 && packageSegments[0] === interactiveMaterialFolderName) {
           try {
-            const interactive = await readInteractiveMaterialPackage(absolutePath, portablePath, {readText: readMaterialText});
+            const interactive = await readInteractiveMaterialPackage(absolutePath, portablePath, materialInventory);
             materials.push({
               path: interactive.path,
               name: interactive.title,
@@ -479,7 +493,9 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
       if (!entry.isFile()) continue;
       const mimeType = materialMimeType(entry.name);
       if (!mimeType) continue;
-      const metadata = await stat(absolutePath);
+      // Exclude an unsafe entry without hiding unrelated classroom materials.
+      if (process.platform === "darwin" && (await lstat(absolutePath)).nlink !== 1) continue;
+      const metadata = await materialInventory.attributes(absolutePath);
       const portablePath = relativePath.split(path.sep).join("/");
       const folder = path.posix.dirname(portablePath);
       materials.push({
@@ -507,7 +523,7 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
 async function readMaterialRemovals(archiveRoot) {
   const file = path.join(archiveRoot, ".material-removals.json");
   if (!(await exists(file))) return [];
-  const document = await readJson(file);
+  const document = await readMaterialJson(archiveRoot, file);
   if (document.schemaVersion !== 1 || !Array.isArray(document.removals)
       || document.removals.some(record => typeof record.archiveMaterialPath !== "string"
         || typeof record.lessonId !== "string" || typeof record.fileName !== "string"
@@ -1152,7 +1168,7 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
 
 async function readArchive(archiveRoot) {
   const archivePath = path.join(archiveRoot, "archive.json");
-  const document = await readJson(archivePath);
+  const document = await readMaterialJson(archiveRoot, archivePath);
   if (document.format !== archiveFormat || document.schemaVersion !== 1) {
     throw new Error("Unbekanntes Unterrichtsarchivformat.");
   }

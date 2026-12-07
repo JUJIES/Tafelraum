@@ -126,12 +126,12 @@ export async function resolveInteractiveMaterialFile(packageRoot, resourcePath) 
   return realFile;
 }
 
-async function packageInventory(packageRoot, forListing = false) {
+async function packageInventory(packageRoot, forListing = false, {entries: list = readdir, attributes = stat} = {}) {
   const root = path.resolve(packageRoot);
   const files = [];
   let contentBytes = 0, mediaBytes = 0, modifiedAt = 0;
   async function visit(directory) {
-    const entries = await readdir(directory, { withFileTypes: true });
+    const entries = await list(directory, { withFileTypes: true });
     if (forListing) entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.isSymbolicLink()) {
@@ -144,7 +144,7 @@ async function packageInventory(packageRoot, forListing = false) {
       const mimeType = interactiveMaterialMimeType(entry.name);
       if (!entry.isFile() || !mimeType) throw new Error(`Dateityp im HTML-Paket wird nicht unterstützt: ${entry.name}`);
       if (files.length >= interactiveMaterialMaxFiles) throw new Error("HTML-Paket enthält zu viele Dateien.");
-      const { size, mtimeMs } = await stat(entryPath);
+      const { size, mtimeMs } = await attributes(entryPath);
       if (/^(audio|video)\//.test(mimeType)) mediaBytes += size;
       else contentBytes += size;
       if (contentBytes > interactiveMaterialMaxBytes || mediaBytes > interactiveMaterialMaxMediaBytes) {
@@ -268,7 +268,8 @@ async function checkRoomScripts(packageRoot, manifest, files) {
   }
 }
 
-export async function readInteractiveMaterialPackage(packageRoot, relativePath, { requirePrint = false, checkRoom = false, readText = readFile } = {}) {
+export async function readInteractiveMaterialPackage(packageRoot, relativePath, options = {}) {
+  const { requirePrint = false, checkRoom = false, readText = readFile } = options;
   const manifestPath = path.join(packageRoot, interactiveMaterialManifestName);
   const manifest = parseInteractiveMaterialManifest(
     JSON.parse(await readText(manifestPath, "utf8")),
@@ -288,7 +289,7 @@ export async function readInteractiveMaterialPackage(packageRoot, relativePath, 
   if (manifest.print?.layout === "shared-pages" && !/\bdata-tafelraum-page(?:\s|=|>)/.test(await readText(entryPath,"utf8"))) {
     throw new Error("Gemeinsame A4-Seiten benötigen explizite data-tafelraum-page-Seiten.");
   }
-  const { files, size, modifiedAt } = await packageInventory(packageRoot);
+  const { files, size, modifiedAt } = await packageInventory(packageRoot, false, options);
   if (checkRoom) await checkRoomScripts(packageRoot, manifest, files);
   return {
     ...manifest,
