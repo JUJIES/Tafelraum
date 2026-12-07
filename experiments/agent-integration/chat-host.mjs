@@ -55,15 +55,16 @@ function rememberVersion(expected, archivePath, path, version) {
 }
 
 function validCollectionDependencies({contexts, materials, conversations, collection}) {
-  const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 200;
+  const nonempty = value => typeof value === 'string' && value.length > 0;
+  const validId = id => nonempty(id) && id.length <= 200;
   const validFileId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
   const all = (value, check) => Array.isArray(value) && value.every(check);
   const pair = (value, check) => Array.isArray(value) && value.length === 2 && check(...value);
   return typeof collection === 'boolean'
     && all(contexts, value => pair(value, (id, files) => validId(id) && all(files, validFileId)))
     && all(materials, value => pair(value, (id, source) => {
-      if (!validId(id) || typeof source?.archivePath !== 'string' || !all(source.paths, validId)
-        || !all(source.versions, item => pair(item, (path, version) => validId(path)
+      if (!validId(id) || typeof source?.archivePath !== 'string' || !all(source.paths, nonempty)
+        || !all(source.versions, item => pair(item, (path, version) => nonempty(path)
           && typeof version === 'string' && proofVersion.test(version)))) return false;
       const paths = new Set(source.paths);
       return new Set(source.versions.map(([path]) => path)).size === paths.size
