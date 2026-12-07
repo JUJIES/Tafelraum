@@ -44,6 +44,7 @@ extern "C" {
     fn room_start_devices_unchanged(displays: Displays) -> bool;
     fn room_pair_missing(pair: Displays) -> bool;
     fn room_remember_displays(displays: Displays);
+    fn room_connect_board(room: *mut c_void, target: u32);
     fn room_place_display(room: *mut c_void, displays: Displays) -> *mut c_char;
     fn room_finish_fullscreen(room: *mut c_void);
     fn room_verify_displays(teacher: *mut c_void, room: *mut c_void, displays: Displays) -> bool;
@@ -336,6 +337,8 @@ pub fn transition(
     let question = picker_text(&app, "Wo soll die Klasse Room sehen?");
     let cancel = picker_text(&app, "Abbrechen");
     let result = unsafe {
+        // The display picker may swap the desk and the board or restore the old pair.
+        room_connect_board(room.0, 0);
         room_current_route(teacher.0, room.0, &mut pair);
         check(room_choose_displays(
             teacher.0,
@@ -348,6 +351,7 @@ pub fn transition(
     session.displays = pair;
     if pair.target != 0 {
         session.last_confirmed_pair = pair;
+        unsafe { room_connect_board(room.0, pair.target) };
     }
     Ok(RoomDisplayReply::Choice {
         paired: pair.target != 0,
@@ -466,6 +470,7 @@ fn transition_state(
                 if session.confirmed {
                     session.last_confirmed_pair = session.displays;
                     unsafe { room_remember_displays(session.displays) };
+                    unsafe { room_connect_board(room.0, session.displays.target) };
                 } else {
                     return Err(
                         "Die bestätigte Bildschirmzuordnung ist nicht mehr verfügbar.".into(),

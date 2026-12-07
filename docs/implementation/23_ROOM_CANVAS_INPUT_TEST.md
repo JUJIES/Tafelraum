@@ -332,3 +332,37 @@ der macOS-Bedienungshilfen zusätzlich den sichtbaren Zustand protokollieren.
 | P0 · HDMI-Ton | MP4 und separates WAV einzeln starten, Lautstärke ändern, pausieren, wieder starten und Inhalt ausblenden. Bei laufender Wiedergabe die Stunde wechseln. | Am vorgesehenen Lautsprecher gegenhören. Pause stoppt den jeweiligen Ton. Das Wartebild beendet Room-MP4, ein reiner Clipwechsel darf es außerhalb des Ausschnitts weiterspielen lassen. WAV läuft gemäß D-240 im Lehrerplayer bis zur Pause oder zum Stundenwechsel weiter. Bei falscher Route oder altem Ton nach Stundenwechsel stoppen. |
 | P1 · Dauerbetrieb | Eine Unterrichtsstunde lang zwischen Clips, Eingabe, HTML, Medien und Wartebild wechseln, zweite Stunde öffnen und zurückkehren. | Auf Bedienbarkeit, Medienstart und alte Bilder achten. Latenz und Speicher vor und nach dem Wartebild sowie am Ende vergleichen. Bei zunehmender Verzögerung oder Stillstand Zeitpunkt und Schritte festhalten. |
 | P1 · Kabel | HDMI beim Start verzögert einstecken, während des Starts und im laufenden Clip trennen und wieder verbinden. Touch-Zuordnung und Tonroute erneut prüfen. | Kein bestätigtes Ziel auf einer fehlenden Anzeige. Bewusster Neustart muss gelingen. Bei falscher Ausgabe sofort beenden. |
+
+## 07.12.2026 · macOS · Direktes Schreiben in Room
+
+Die macOS-Einstellung `RoomBoardDisplayUUID` in der jeweiligen App-Domain
+enthält die vollständige UUID der Klassenanzeige. Löschen des Schlüssels
+und Neustart deaktiviert die Zuordnung. Für isolierte Tests hat die
+Prozessvariable `TAFELRAUM_BOARD_DISPLAY_UUID` Vorrang. Ohne diese Zuordnung
+bleibt die normale Systemeingabe aktiv. Für den Versuch genau ein geprüftes
+iSolution E75P29+000 anschließen. Die Zuordnung zwischen USB und Bildschirm
+erfolgt durch die Person, die den Test startet.
+
+Nach erfolgreicher Vollbildprüfung in `Action::Confirm` übernimmt
+`room_board.m` die kombinierte USB-Schnittstelle 65280/161 des Boards exklusiv.
+Das blockiert auch deren eigene Tastaturfunktionen. Der separate Digitizer
+13/4 allein verhinderte Klicks am Pult nicht. Mausreport 1 liefert eine
+absolute Position und eine primäre Taste. Room erhält lokale AppKit-Ereignisse
+direkt in seiner WKWebView. Werkzeugwahl, Vorschau, Rückkanal und Speicherung
+laufen über die vorhandenen Room-Pfade. Die Schnittstelle wird beim Schließen,
+Verlassen des Vollbilds, Minimieren, Bildschirmwechsel oder Abziehen freigegeben.
+Bei fehlender Übernahme gilt wieder die Systemzuordnung. Vor dem Schreiben
+den Verbindungsbeleg im QA-Log prüfen.
+
+Am Schulhub bei 1920 × 1080 HiDPI wurden drei echte Striche in der
+synthetischen Stunde gespeichert. Eine separate macOS-Schreibprobe verarbeitete
+parallel 130 lokal erzeugte Tastendrücke ohne beobachteten Fokusverlust,
+Mausbewegung oder Klick. Beenden und Spiegeln gab die Schnittstelle frei.
+Im manuellen Chrome-Test blieb die Maus laut Nutzer am Pult. Nach dem Zeichnen
+konnte er ohne erneuten Klick im Textfeld weitertippen. Sechs weitere Striche
+wurden gespeichert. Der Browser zählte zwei Fokusverluste und zwei Klicks
+ohne zeitliche Zuordnung zu den Strichen.
+Offen sind physischer Werkzeugwechsel, Abziehen während eines Strichs
+und weitere Modelle. Der Report unterscheidet
+Finger und Stift nicht. `test:room-displays` prüft zusätzlich den Reportpfad
+mit synthetischen Daten ohne Gerätezugriff.

@@ -7,9 +7,10 @@ fn main() {
         println!("cargo:rerun-if-changed=src/room_displays.m");
         println!("cargo:rerun-if-changed=src/room_displays.h");
         println!("cargo:rerun-if-changed=src/room_display_choice.m");
+        println!("cargo:rerun-if-changed=src/room_board.m");
         println!("cargo:rustc-link-lib=framework=ColorSync");
         println!("cargo:rustc-link-lib=framework=IOKit");
-        cc::Build::new().files(["src/ai_keychain.m", "src/room_displays.m", "src/room_display_choice.m"]).flag("-fobjc-arc").compile("room_displays");
+        cc::Build::new().files(["src/ai_keychain.m", "src/room_displays.m", "src/room_display_choice.m", "src/room_board.m"]).flag("-fobjc-arc").compile("room_displays");
         cc::Build::new().file("src/macos_termination.m").flag("-fobjc-arc").compile("macos_termination");
     }
     tauri_build::try_build(

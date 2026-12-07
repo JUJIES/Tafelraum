@@ -11,3 +11,7 @@ native="$root/prototypes/surface-shell-a-b/src-tauri/src"
 xcrun clang -Wall -Werror -fobjc-arc -framework AppKit -framework CoreGraphics -I"$native" \
   "$root/scripts/room-display-probe/choice-regression.m" "$native/room_display_choice.m" -o "$binary"
 "$binary"
+
+xcrun clang -Wall -Werror -fobjc-arc -framework AppKit -framework CoreGraphics -framework WebKit -framework IOKit \
+  -I"$native" "$root/scripts/room-display-probe/board-regression.m" -o "$binary"
+"$binary"

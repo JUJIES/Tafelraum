@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Opt-in macOS Room board input pilot
+
+Bind the tested board's absolute mouse interface to an explicitly selected
+display only after Room confirms fullscreen. Deliver events to the Room
+webview so the desk keeps its cursor and keyboard focus. The interface
+also exposes board keys, so activation requires an explicit display UUID.
+See the [hardware test and limitations](23_ROOM_CANVAS_INPUT_TEST.md).
+
 ## 2026-12-07 · Retry a rolled-back macOS Room fullscreen request
 
 When Room reopens immediately after a fullscreen window closes, AppKit can
