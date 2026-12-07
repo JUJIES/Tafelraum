@@ -148,7 +148,12 @@ The private archive holds drafts and exchanges per conversation. The tests bind
 to the selected conversation and verify the turn ID across lesson changes.
 Confirmed operations carry their own target references. A manual switch
 invalidates operations that require the previous active teacher view.
-In the synthetic studio, retrieval can use the same class and series or
+Use **Archivzugriff** in the teacher assistant to allow collection reads for
+the current account. Test a lesson change within one warm conversation, a
+cold search of an archived conversation, and revocation during a request.
+Check that the same file name and timestamp cannot mask changed file bytes.
+The [teacher contract](LESSON_CHAT.md#personal-host-boundaries) defines
+eligibility and the separate historical search. In the synthetic studio, legacy retrieval can use the same class and series or
 subject, up to five lessons and three excerpts each. The personal preview
 checks source permissions separately and omits automatic dialogue replay
 on fresh threads. See the [host contract](LESSON_CHAT.md).

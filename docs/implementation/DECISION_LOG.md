@@ -2,6 +2,16 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Share one assistant across teacher layouts
+
+The overview, sidebar and full workspace share one conversation controller.
+A revocable, profile-local read grant for the verified account and archive
+permits cross-conversation retrieval and keeps a native thread across lesson
+changes. Actual material reads carry content hashes from protected snapshots.
+Imported histories remain on explicit selection. No persistent native thread,
+new database, media provider or internet access is enabled.
+See [host boundaries](../../experiments/agent-integration/LESSON_CHAT.md#personal-host-boundaries).
+
 ## 2026-12-07 · Give teacher conversations their own identity
 
 The [optional teacher assistant](../../experiments/agent-integration/LESSON_CHAT.md)

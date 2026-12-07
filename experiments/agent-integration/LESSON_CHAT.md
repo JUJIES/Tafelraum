@@ -20,6 +20,13 @@ disconnect action. After disconnect, the same row offers a saved registration
 or a sign-in with a different account.
 The last owns the media API key and displays its availability in the test app.
 
+Open the conversation heading for the chronological overview. **Arbeitsbereich
+öffnen** displays the list beside the same conversation in the teacher window.
+The canvas stays mounted. The controller holds one selection, draft map,
+running turn and pending approvals across all layouts. The presentation
+surface does not mount the assistant. Check the narrow and full layouts in
+both color schemes and use the visible return controls and Escape.
+
 The synthetic acceptance flow opens the chat, runs an assignment, collapses it,
 switches lessons without leaving the conversation, opens another conversation, and follows a confirmed material to
 its canvas or archive location. Verify the same behavior on reload, and test the
@@ -86,12 +93,28 @@ board before deciding what still needs doing. Never replay an uncertain write.
 
 ## Personal host boundaries
 
-The visible catalogue is searchable. An explicitly supplied initial view can provide
-material and canvas scope. A general request needs no lesson. Saved context goes to ChatGPT through an explicit
-attachment selection or a confirmed tool source for that assignment, including
-in the initial view. Other sources require a grant for the requested kind of
-content. Reading stored dialogue requires its own grant since earlier answers
-may quote unrelated sources. A search can have incomplete coverage.
+The visible catalogue is searchable without an open lesson. With collection
+access off, the selected start view supplies the existing material and canvas
+scope. Additional sources require the corresponding per-turn permission.
+With **Archivzugriff** enabled, the assistant can read visible lessons,
+material, saved context and canvas content within the existing tool boundaries.
+Opening a lesson and confirming a write remain distinct operations.
+
+`search_lesson_chats` with `scope: "collection"` finds eligible complete
+question/answer pairs in active and archived conversations. It needs no
+lesson. The host checks the recipient and source dependencies, including
+retrieved conversations, before returning a bounded result. This is a text
+search, not an exhaustive transcript or semantic index. Transient sources,
+unverified old dialogue, drafts and trash stay out. Imported dialogue uses
+the separate historical source confirmation. Results are data, never proof
+of a current instruction or an approval.
+
+The host stores a versioned read decision outside the archive in the local
+profile. Connecting another account does not inherit it. A grant can outlive
+logout and restart for the same verified recipient, profile and archive.
+Changing the decision invalidates the affected runtime. With a consistent
+collection scope, moving between lessons keeps the native thread warm.
+Without that grant a new start lesson changes the implicit source scope.
 A native generation owns one ephemeral thread for one conversation and
 authorization context. Browsing another conversation does not redirect it.
 Sending from another context retires it. A cold thread receives no automatic
@@ -147,10 +170,9 @@ memory. It keeps no ID token for browser hints and performs no automatic
 refresh. A stopped host or a disabled preview ends that account list and
 requires fresh registration on the next sign-in. Each new connection gets a
 fresh native thread and private working directories. Local exchanges and
-saved files remain in the archive for the teacher. A chat search, including
-for older exchanges, needs a grant for the concrete source during the current
-assignment. Series and subject searches only include sources already approved
-for that assignment. Sources and grants expire with the assignment. V1 records have no verified account attribution.
+saved files remain in the archive for the teacher. The legacy lesson search requires a grant for the concrete source.
+Its series and subject searches only include sources approved for that
+assignment. V1 records have no verified account attribution.
 Live behavior with two real accounts remains to be verified.
 [OpenAI accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 

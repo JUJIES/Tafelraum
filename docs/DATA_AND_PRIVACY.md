@@ -61,9 +61,10 @@ lesson folders. The teacher can read local records without a model login.
 Permanent deletion leaves a reimport marker and preserves the original V1
 recovery files and independent teaching materials. [Recovery details](../experiments/agent-integration/LESSON_CHAT.md#local-records-and-recovery).
 New exchanges carry a local recipient fingerprint and known source dependencies.
-For material dependencies the host compares the archive basis and path and a
-fingerprint of the listed kind, ID, size and modification time. A replacement
-that preserves all these attributes cannot be distinguished by this check.
+On a content read, the descriptor-based copy helper hashes the file bytes
+or the relative names, structure and bytes of a package. A link uses its URL.
+A listing alone records metadata and does not open each listed file. Automatic
+conversation search excludes old exchanges without verified sharing provenance.
 Selecting earlier exchanges for a new request sends their questions and answers
 after host checks. For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
@@ -71,10 +72,16 @@ and quoted sources are unknown. Changing connections clears this choice.
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to its conversation. A new ChatGPT connection starts
-a fresh native conversation. Dialogue search, including earlier exchanges,
-requires approval for the concrete source in the current assignment.
-Earlier archive records stay available locally. Saved context reaches the model
-through attachment selection or a tool source approval. Ending access blocks
+a fresh native conversation. The teacher may enable persistent read access to the visible
+teaching collection for the connected account under **Archivzugriff**.
+The decision is held outside the archive in the local host profile. It is
+bound to the archive and profile directories, permission version and verified
+recipient. The consent covers eligible new dialogue, including archived
+conversations, saved context and visible teaching content. It excludes
+private student notes, trash, drafts and imported dialogue. Ordinary
+materials may still contain personal information. Imported excerpts require
+a separate explicit decision. Product changes keep their own approvals.
+Revoke access in the same control, including during a turn. Ending access blocks
 future use of the retired connection. Previously transmitted content is subject to
 the provider's handling. Check institutional requirements before sharing
 personal data, including names in ordinary materials and images.
