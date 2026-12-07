@@ -19,6 +19,14 @@ test('Room presence rejects malformed IDs, revisions and text geometry', () => {
 });
 
 const projected: any[] = [], viewport = { x: 0, y: 0, width: 800, height: 600 };
+type ScrollOffset = { x: number; y: number };
+let scrollListener: ((id: string, offset: ScrollOffset) => void) | undefined;
+const offsets = new Map<string, ScrollOffset>();
+function scrollMaterial(id: string, y: number) {
+  const offset = { x: 0, y };
+  offsets.set(id, offset);
+  scrollListener?.(id, offset);
+}
 let materials: any[] = [{ instanceId: 'opaque-html', roomLocalId: 'native-html', cover: null }];
 mock.module('@excalidraw/excalidraw', { namedExports: { CaptureUpdateAction: { NEVER: 'never', IMMEDIATELY: 'immediately' }, newElementWith: (e: any, patch: any) => ({ ...e, ...patch }) } });
 mock.module('@tauri-apps/api/core', { namedExports: { isTauri: () => false, invoke: async () => undefined } });
@@ -27,13 +35,17 @@ mock.module(new URL('../canvas/image-annotation-groups.ts', import.meta.url).hre
 mock.module(new URL('../canvas/interactive-html-live.ts', import.meta.url).href, { namedExports: {
   prepareHtmlPlaybackRoom:async()=>{},setHtmlPlaybackRoomActive:()=>{},
   showInteractiveHtmlRoomFocus: (focus: any) => projected.push(focus), getInteractiveHtmlFocus: () => null,
-  getInteractiveHtmlScroll: () => ({ x: 0, y: 0 }), getInteractiveHtmlState: () => null,
-  subscribeInteractiveHtmlFocus: () => () => undefined, subscribeInteractiveHtmlScroll: () => () => undefined,
+  getInteractiveHtmlScroll: (id: string) => offsets.get(id) ?? { x: 0, y: 0 }, getInteractiveHtmlState: () => null,
+  subscribeInteractiveHtmlFocus: () => () => undefined, subscribeInteractiveHtmlScroll: (listener: typeof scrollListener) => {
+    scrollListener = listener;
+    return () => { scrollListener = undefined; };
+  },
   subscribeHtmlPlayback:()=>()=>undefined,reportHtmlPlayback:()=>undefined,
 } });
 mock.module(new URL('./public-projection.ts', import.meta.url).href, { namedExports: {
   getPublicViewport: () => viewport,
-  createPublicProjector: () => ({ stop() {}, project: async () => ({ elements: [], assets: [], assetIds: [], materials,
+  createPublicProjector: () => ({ stop() {}, project: async (_api: unknown, id?: string) => ({ elements: [], assets: [], assetIds: [],
+    materials: id ? materials.filter(material => material.roomLocalId === id) : materials,
     unsupported: [], viewport, background: '#fff' }) }),
 } });
 mock.module(new URL('./room-media.ts', import.meta.url).href, { namedExports: { isRoomMediaElement: () => false, roomMediaFromElement: () => null } });
@@ -106,6 +118,65 @@ test('Host displays only confirmed visible Room focus, clears it on removal/stop
     host.stop(); assert.equal(projected.at(-1), null);
   } finally {
     host.dispose(); globalThis.BroadcastChannel = oldChannel;
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow); else delete (globalThis as any).window;
+  }
+});
+
+test('Host scroll is scoped to the latest frame before and after the shown ACK', async () => {
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window'), oldChannel = globalThis.BroadcastChannel;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { open: () => ({ closed: false, focus() {}, close() {} }) } });
+  globalThis.BroadcastChannel = Channel as any;
+  const ids = ['native-html', 'other-html'];
+  materials = ids.map(roomLocalId => ({ instanceId: 'opaque-' + roomLocalId, roomLocalId, cover: null }));
+  const native = ids.map(id => ({ id, type: 'rectangle', version: 1, x: 0, y: 0, width: 500, height: 700,
+    customData: { materialKind: 'interactive-html' } }));
+  const api = { getSceneElements: () => native, getSceneElementsIncludingDeleted: () => native, getFiles: () => ({}),
+    getAppState: () => ({ ...viewport, scrollX: 0, scrollY: 0, zoom: { value: 1 }, viewBackgroundColor: '#fff' }),
+    onChange: () => () => undefined, onScrollChange: () => () => undefined };
+  const host = new RoomCanvasHost();
+  try {
+    host.attach(api as any, 'lesson'); await host.start();
+    const channel = Channel.current;
+    const frames = () => channel.sent.filter(message => message.type === 'frame');
+    const scrolls = () => channel.sent.filter(message => message.type === 'html-scroll');
+    const ack = ({ generation, revision }: { generation: number; revision: number }) =>
+      channel.receive({ type: 'shown', generation, revision });
+    channel.receive({ type: 'ready', width: 800, height: 600 });
+    await until(() => frames().length === 1);
+    ack(frames()[0].scene);
+    scrollMaterial(ids[0], 10);
+    assert.deepEqual(scrolls(), [], 'waiting does not publish IDs');
+
+    host.showMaterial(ids[0], 'Worksheet');
+    await until(() => frames().length === 2);
+    const material = frames().at(-1).scene;
+    const expected = (scene: typeof material, localId: string, y: number) => ({
+      type: 'html-scroll', channel: channel.name.replace('tafelraum-room-', ''),
+      generation: scene.generation, revision: scene.revision, localId, offset: { x: 0, y },
+    });
+    assert.deepEqual(scrolls(), [expected(material, ids[0], 10)], 'initial offset precedes the ACK');
+    scrollMaterial(ids[1], 20);
+    scrollMaterial(ids[0], 30);
+    assert.deepEqual(scrolls().slice(1), [expected(material, ids[0], 30)], 'only the projected ID can update before ACK');
+    ack(material);
+    scrollMaterial(ids[1], 20);
+    scrollMaterial(ids[0], 10);
+    assert.deepEqual(scrolls().slice(2), [expected(material, ids[0], 10)], 'only the projected ID can return to its initial offset after ACK');
+
+    host.showClip({ id: 'clip', number: 1, ...viewport }, { elementId: ids[0], x: 0, y: 60 });
+    scrollMaterial(ids[0], 40);
+    await until(() => frames().length === 3);
+    const clip = frames().at(-1).scene;
+    assert.deepEqual(scrolls().slice(3), [expected(clip, ids[0], 60), expected(clip, ids[1], 20)]);
+    ack(clip);
+    scrollMaterial(ids[0], 50);
+    assert.equal(scrolls().length, 5, 'live teacher scroll leaves the clip offset in place');
+
+    host.attach(api as any, 'other-lesson');
+    scrollMaterial(ids[0], 90);
+    assert.equal(scrolls().length, 5, 'last frame cannot authorize a new lesson');
+  } finally {
+    host.dispose(); offsets.clear(); globalThis.BroadcastChannel = oldChannel;
     if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow); else delete (globalThis as any).window;
   }
 });

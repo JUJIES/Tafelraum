@@ -30,6 +30,10 @@ normale HTML-Zustände gekoppelt; Room/vorschau sind stumm und Ton bleibt am Leh
 Die Sandbox und lokale Paketgrenze bleiben erhalten; Playback-Pakete sind weiter
 nicht für Remote Canvas freigegeben.
 
+Für die Wiedergabefreigabe in Room muss der um seinen Mittelpunkt gedrehte
+Materialrahmen den aktiven Clip oder den Ausschnitt der freien Kamera mit
+positiver Fläche schneiden. Eine Kanten- oder Eckberührung reicht dafür nicht.
+
 Die gemeinsame injizierte Mirror-Brücke liefert `getStatus()/command(command,state?)`
 und `tafelraum:mirror-change`. Native Paketadapter (z.B. der gemeinsame Video-Lab-
 Player) folgen damit ihrer eigenen bestehenden Zeitachse. Andere vorhandene

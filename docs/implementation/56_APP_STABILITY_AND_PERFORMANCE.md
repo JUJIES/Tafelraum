@@ -496,6 +496,24 @@ Markerstrichs mit der gewählten Einstellung und der Eingabeposition.
 In der Lehreransicht vergleicht der Test außerdem die sichtbaren Canvaspixel
 nach zwei Undo- und zwei Redo-Schritten, jeweils für M vor und nach dem Loslassen.
 
+### Speichern während eines Stift- oder Markerstrichs
+
+`CanvasSurface.tsx` lässt das von `useInkInput` markierte Vorschauelement
+beim Erfassen des Speicherstands aus. Während der Geste bleiben andere
+Änderungen speicherbar. Beim Loslassen übernimmt die Engine den Strich als
+einen Undo-Schritt. Escape verwirft die Vorschau. Der Formatierungs-Browsertest
+prüft für beide Werkzeuge Autosave und Flush am synthetischen Dateiarchiv,
+Abbruch, Loslassen, Undo/Redo und das Öffnen mit leerem Browsercache.
+
+Der Stundenwechsel prüft laufende Gesten vor dem Speichern und nach der
+Archivbestätigung. Ein nach dem Snapshot übernommener Strich hält die
+Quellstunde ebenfalls offen, bis der Wechsel erneut ausgelöst wird. Eine
+abgebrochene Geste lässt den Wechsel zu, sobald die Speicherbestätigung
+vorliegt. Beim Konflikt-Reload prüft der Canvas nach dem Schreiben des
+Recovery-Entwurfs noch einmal, ob eine Aktion läuft oder sich der Stand
+geändert hat. Die Browserregression verzögert dafür die Archivantwort
+und die IndexedDB-Bestätigung.
+
 ### Kamera der Lehrerfläche
 
 `canvas-camera-commands.ts` verbindet die Zoomtasten und „Inhalt finden“ über
@@ -613,8 +631,12 @@ Für das einzelne Verschieben startet `CanvasSurface.tsx` dieselbe Geste über
 die native Zeichenfläche und die dargestellte HTML-Notiz. `useAnnotationMove.ts`
 misst die Ziehschwelle in CSS-Pixeln des Zeigers und berechnet die Bewegung in
 Szenenkoordinaten. Beim Zeigerabbruch stellt es Position, Gruppe und Scrollanker
-des Ausgangselements wieder her. Der Browsertest misst den sichtbaren Weg der
-kopierten Notiz bei 50 % und 200 % Canvaszoom.
+des Ausgangselements wieder her. Solange eine Annotation oder der Griff
+**Text verschieben** gezogen wird, fängt die Canvas-Oberfläche weitere
+Pointerdowns vor Auswahl und Pointer-Capture ab. Der erste Kontakt schließt
+die Geste mit einem Undo-Schritt ab oder bricht sie ab. Der Browsertest misst
+den sichtbaren Weg der kopierten Notiz bei 50 % und 200 % Canvaszoom und prüft
+Auswahl, Abbruch und Undo/Redo mit einem zweiten Kontakt.
 Beim einzelnen Ziehen ermittelt `findAnnotationBinding` in `annotation-move.ts`
 das zugehörige Material über dieselben Gruppen. Darstellung und Bewegung lesen
 den gespeicherten Scrollanker mit `annotationScrollAnchor`. Beim Ziehen wird

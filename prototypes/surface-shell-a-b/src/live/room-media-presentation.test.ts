@@ -173,6 +173,64 @@ test('Room retains a queued full projection until teacher ink finishes or cancel
   }
 });
 
+for (const lessonChanged of [true, false]) {
+  test(lessonChanged ? 'Room ignores a late projection failure after the next lesson is shown'
+    : 'Room reports a projection failure for the current lesson', async t => {
+    const beforeWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const beforeChannel = globalThis.BroadcastChannel;
+    Object.defineProperty(globalThis, 'window', {configurable:true, value:{open:()=>({closed:false, close(){}, focus(){}})}});
+    globalThis.BroadcastChannel = Channel as any;
+    t.mock.timers.enable({apis:['setTimeout','setInterval','Date']});
+    const logError = t.mock.method(console, 'error', () => {});
+    const host = new RoomCanvasHost();
+    t.after(() => {
+      waitForProjection = undefined;
+      host.stop();
+      globalThis.BroadcastChannel = beforeChannel;
+      if (beforeWindow) Object.defineProperty(globalThis, 'window', beforeWindow);
+      else Reflect.deleteProperty(globalThis, 'window');
+    });
+    const api = {getSceneElements:()=>[], getSceneElementsIncludingDeleted:()=>[], getFiles:()=>({}),
+      getAppState:()=>({viewBackgroundColor:'#fff', width:1000, height:800}),
+      onChange:()=>()=>{}, onScrollChange:()=>()=>{}};
+    let rejectProjection: ((error: Error) => void) | undefined;
+    waitForProjection = () => new Promise<void>((_resolve, reject) => { rejectProjection = reject; });
+    host.attach(api as any, 'lesson-a');
+    await host.start();
+    host.setCanvas();
+    const channel = Channel.current, channelId = (host as any).channelId;
+    channel.receive({type:'ready', channel:channelId, width:1440, height:1000});
+    t.mock.timers.tick(100);
+    assert.ok(rejectProjection, 'the first lesson projection is in flight');
+
+    if (lessonChanged) {
+      host.attach({...api} as any, 'lesson-b');
+      host.waitForClip();
+      const waiting = channel.sent.filter(message => message.type==='frame').at(-1);
+      assert.equal(waiting.roomWaiting, true);
+      channel.receive({type:'shown', channel:channelId, generation:waiting.scene.generation, revision:waiting.scene.revision});
+      assert.equal(host.state.ready, true, 'the next lesson has confirmed its waiting frame');
+    }
+
+    const messageCount = channel.sent.length;
+    const failure = new Error('Synthetic projection failure');
+    rejectProjection(failure);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const inputReady = channel.sent.slice(messageCount).filter(message => message.type==='input-ready');
+    if (lessonChanged) {
+      assert.equal(host.state.ready, true, 'the old failure must not revoke the confirmed Room');
+      assert.equal(host.state.error, null);
+      assert.deepEqual(inputReady, []);
+      assert.equal(logError.mock.callCount(), 0);
+    } else {
+      assert.equal(host.state.ready, false);
+      assert.equal(host.state.error, failure.message);
+      assert.deepEqual(inputReady.map(message => message.ready), [false]);
+      assert.equal(logError.mock.callCount(), 1);
+    }
+  });
+}
+
 for (const timing of ['retry', 'queued', 'in flight'] as const) {
   for (const outcome of ['commit', 'cancel'] as const) {
     test(`Room teacher ink: ${timing} projection, ${outcome}`, async t => {

@@ -143,6 +143,8 @@ Automatisierte Geometrie- und Gestentests ersetzen die Browserprüfung nicht. Ei
 
 **D-251 ersetzt D-250s oberen Geometrierest:** Lokales HTML verwendet Inhaltsgeometrie ohne Titelzone. `interactiveHtmlFrameLayout = content` kennzeichnet den bereits umgestellten Träger. Der Adapter normalisiert Legacy-Geometrie rotationsgerecht und idempotent, einschließlich Abdeckungen und Memory; Dokumentpunkte und native Annotationen bleiben ortsfest. Lehrer und Room leiten daraus Auswahl, Inhalt, Clipprojektion und äußere Controls ab. Keine separate Auswahlbox oder Enginekorrektur.
 
+Room übernimmt den materialbezogenen Abdeckungsausschnitt aus derselben Geometrie wie die Lehreransicht. Aktuelle Polygonabdeckungen liefern den gespeicherten Ausschnitt, ältere Rechtecke ihre Objektgrenzen. Der Canvas zeichnet die Abdeckung und der Ausschnitt begrenzt die HTML-Sichtfläche. Abdecken und Aufdecken aktualisieren den laufenden Clip.
+
 ### Lokale HTML-Blattkante und Scrollleisten (D-253)
 
 Die vorhandene Sichtfläche begrenzt auch die native Scrollleistendarstellung auf die gerundete Blattgeometrie. Lokale HTML-Auslieferung ergänzt frühes, ausschließlich bildschirmwirksames Scrollbar-CSS; native Scrollposition, Mausradweitergabe und Room-Synchronisierung bleiben im bestehenden Vertrag. Ein niedrig priorisiertes helles Dokumentfarbschema verhindert die Übernahme der dunklen App-Chrome, erlaubt aber explizite Paket-Farbschemata. Keine Paketdatei-/Druckänderung und keine zusätzliche Scrollengine.
@@ -206,6 +208,15 @@ nicht als zusätzliche Base64-Originalpixel die Paketquote sprengen. Keine
 felder vor Sendung maskiert/blockiert, keine Cookies/Tokens/Provider-API.
 Room bleibt lesend für Appbedienung; native Annotationen/Abdeckungen werden weiter
 über die vorhandene öffentliche Geometrie projiziert. Remote bleibt ausgeschlossen.
+
+Bei ruhendem Bild fragt Room den lokalen Puffer vor Ablauf des
+Verbindungstimeouts ab. Ein vollständiger Cache-Snapshot mit identischer Epoche
+und Sequenz bestätigt das bereits aufgebaute Bild. Nach einer Sequenzlücke muss
+die neue Replay-Basis mindestens bis zur beobachteten Sequenz reichen. Ein
+expliziter Widerruf entfernt das Replay sofort. Beim Neuladen oder bei einem
+erneuten Bereitschaftssignal des Anbieterframes verwirft der Publisher den
+bisherigen Puffer und widerruft das Replay vor der neuen Basis. Der Room-Kanal
+bleibt dabei bestehen. Epoche und Sequenz dürfen mit der neuen Basis neu beginnen.
 
 **D-293:** Ausdrücklich deklarierte `playback.teacherView: "shared"` zeigt interaktive HTML-Inhalte auf Lehrerfläche und Room. Eine hörbare Room-Ausgabe, stumme statusgeführte Lehreransicht und derselbe semantische Zustandsweg. Bestehende reduzierte HTML-Filmsteuerung bleibt Standard. Vollständiger Vertrag in Dokument04.
 

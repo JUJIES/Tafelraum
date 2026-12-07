@@ -113,6 +113,23 @@ struct Session {
 }
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
+impl Session {
+    fn restore_start_displays(
+        &mut self,
+        restore: impl FnOnce(Displays) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let window_open = self
+            .window
+            .as_ref()
+            .is_some_and(|window| !window.0.lock().unwrap().destroyed);
+        if self.displays.changed_mirroring && !window_open {
+            restore(self.displays)?;
+            self.displays.changed_mirroring = false;
+        }
+        Ok(())
+    }
+}
+
 // Reserve before JS may submit a start to the worker pool. A close revokes
 // this channel even when its start worker has not run yet.
 #[derive(Default)]
@@ -403,15 +420,8 @@ fn transition_state(
             })();
             session.displays = pair;
             if let Err(error) = start {
-                let had_window = session.window.is_some();
-                let closed_here = close(&app, session, false)?;
-                if (!had_window || closed_here)
-                    && !cancelled.load(std::sync::atomic::Ordering::Acquire)
-                {
-                    unsafe {
-                        check(room_restore_displays(pair))?;
-                    }
-                }
+                close(&app, session, false)?;
+                session.restore_start_displays(|pair| unsafe { check(room_restore_displays(pair)) })?;
                 return Err(error);
             }
             start
@@ -490,11 +500,11 @@ fn transition_state(
                     check(room_mirror_displays(session.displays))?;
                 }
             } else {
-                let was_open = close(&app, session, false)?;
-                if action == Action::Abort && !session.confirmed && was_open {
-                    unsafe {
-                        check(room_restore_displays(session.displays))?;
-                    }
+                close(&app, session, false)?;
+                if action == Action::Abort && !session.confirmed {
+                    session.restore_start_displays(|pair| unsafe {
+                        check(room_restore_displays(pair))
+                    })?;
                 }
             }
             *slot = None;
@@ -511,6 +521,61 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
         Barrier,
     };
+
+    #[test]
+    fn cancelled_prepared_start_restores_mirroring_without_a_window() {
+        let gate = StartGate::default();
+        gate.reserve("room");
+        let restored = std::cell::Cell::new(0);
+        let mut session = Session::default();
+        gate.run("room", |cancelled| {
+            session.displays.changed_mirroring = true;
+            gate.cancel("room");
+            assert!(cancelled.load(Ordering::Acquire));
+
+            let restore = |pair: Displays| {
+                assert!(pair.changed_mirroring);
+                restored.set(restored.get() + 1);
+                Ok(())
+            };
+            session.restore_start_displays(restore)?;
+            // A queued Abort sees the same session after the start worker releases it.
+            session.restore_start_displays(restore)?;
+            assert_eq!(restored.get(), 1);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn start_restore_waits_for_window_destruction_and_can_retry_on_error() {
+        let window = Arc::new((Mutex::new(Lifetime::default()), Condvar::new()));
+        let mut session = Session {
+            displays: Displays {
+                changed_mirroring: true,
+                ..Displays::default()
+            },
+            window: Some(window.clone()),
+            ..Session::default()
+        };
+
+        session
+            .restore_start_displays(|_| panic!("Room window is still open"))
+            .unwrap();
+        window.0.lock().unwrap().destroyed = true;
+        assert!(session
+            .restore_start_displays(|_| Err("Quartz error".into()))
+            .is_err());
+        let mut restored = false;
+        session
+            .restore_start_displays(|pair| {
+                assert!(pair.changed_mirroring);
+                restored = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(restored);
+    }
 
     #[test]
     fn stopped_channel_cannot_enter_native_start_after_worker_barrier() {

@@ -19,7 +19,8 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history'];
+const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
+  'lesson-ink-navigation', 'lesson-ink-target', 'lesson-ink-recovery'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
   catalog.catalog.lessonOrderBySeriesId['series-start'].push(id);
@@ -48,6 +49,226 @@ async function applyHistory(page, command) {
     window.clipFixture.port[command]();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, command);
+}
+
+async function checkInkPersistence(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const fixture = origin + '/src/live/clip.browser.html?lesson=lesson-ink-persistence';
+  const boardUrl = origin + '/api/archive/lessons/lesson-ink-persistence/board';
+  const load = async target => {
+    await target.goto(fixture);
+    await target.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  };
+  await load(page);
+  const readBoard = async () => {
+    const response = await page.request.get(boardUrl);
+    assert.ok(response.ok(), 'The real archive server returned the saved board');
+    return await response.json();
+  };
+  const setScroll = scrollX => page.evaluate(scrollX => {
+    window.clipFixture.api.updateScene({appState: {scrollX}});
+  }, scrollX);
+  const flush = () => page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await flush();
+  const baseline = (await readBoard()).elements.map(element => element.id);
+  const committed = [];
+  const previewWrites = [];
+  let scrollX = 0;
+  for (const [tool, type, y] of [['Stift', 'freedraw', 450], ['Marker', 'line', 550]]) {
+    await page.getByRole('button', {name: tool, exact: true}).click();
+    for (const cancelled of [true, false]) {
+      await page.mouse.move(650, y);
+      await page.mouse.down();
+      await page.mouse.move(750, y, {steps: 8});
+      const preview = await (await page.waitForFunction(({type, committed}) =>
+        window.clipFixture.api.getSceneElements().find(element =>
+          element.type === type && element.width >= 90 && !committed.includes(element.id)),
+      {type, committed: [...baseline, ...committed]})).jsonValue();
+      // Change an independently saved value so the real autosave has to write
+      // while the pointer is still held, even when the preview is excluded.
+      await setScroll(++scrollX);
+      await expect.poll(async () => (await readBoard()).viewport.scrollX).toBe(scrollX);
+      const autosaved = await readBoard();
+      await setScroll(++scrollX);
+      await flush();
+      const flushed = await readBoard();
+      assert.equal(flushed.viewport.scrollX, scrollX);
+      for (const [savePath, saved] of [['autosave', autosaved], ['flush', flushed]]) {
+        if (saved.elements.some(element => element.id === preview.id)) {
+          previewWrites.push({tool, cancelled, savePath, id: preview.id});
+        }
+      }
+      if (cancelled) await page.keyboard.press('Escape');
+      await page.mouse.up();
+      if (!cancelled) committed.push(preview.id);
+      await expect.poll(async () => (await readBoard()).elements
+        .filter(element => !element.isDeleted).map(element => element.id)).toEqual([...baseline, ...committed]);
+      if (cancelled) {
+        await page.waitForFunction(id => !window.clipFixture.api.getSceneElementsIncludingDeleted()
+          .some(element => element.id === id), preview.id);
+        assert.ok(!(await readBoard()).elements.some(element => element.id === preview.id));
+      } else {
+        const saved = (await readBoard()).elements.find(element => element.id === preview.id);
+        assert.equal(saved.type, type);
+        assert.ok(saved.width >= 90);
+        for (const [command, deleted] of [['undo', true], ['redo', false]]) {
+          await applyHistory(page, command);
+          await expect.poll(async () => (await readBoard()).elements
+            .filter(element => !element.isDeleted).map(element => element.id))
+            .toEqual([...baseline, ...(deleted ? committed.slice(0, -1) : committed)]);
+        }
+      }
+    }
+  }
+  assert.deepEqual(previewWrites, [], 'No running ink preview may reach the lesson archive');
+  const reopened = await page.context().browser().newPage({viewport: page.viewportSize()});
+  try {
+    await load(reopened);
+    assert.deepEqual(await reopened.evaluate(() => window.clipFixture.api.getSceneElements()
+      .map(element => element.id)), [...baseline, ...committed]);
+  } finally {
+    await reopened.close();
+  }
+  console.log('Ink persistence: autosave and flush while held, Escape, release, Undo/Redo and fresh-context reload passed.');
+}
+
+async function checkInkLessonSwitch(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const source = 'lesson-ink-navigation';
+  const target = 'lesson-ink-target';
+  const boardUrl = origin + '/api/archive/lessons/' + source + '/board';
+  const lesson = title => page.locator('.lesson-link').filter({hasText: title});
+  const heading = title => page.getByRole('heading', {name: title, exact: true});
+  const strokes = async () => {
+    const response = await page.request.get(boardUrl);
+    if (response.status() === 404) return [];
+    assert.ok(response.ok());
+    return (await response.json()).elements
+      .filter(element => element.type === 'freedraw' && !element.isDeleted)
+      .map(element => element.width);
+  };
+  const enterTarget = async () => {
+    await lesson(target).focus();
+    await page.keyboard.press('Enter');
+  };
+  const startStroke = async (width, y) => {
+    await page.mouse.move(650, y);
+    await page.mouse.down();
+    await page.mouse.move(650 + width, y, {steps: 8});
+  };
+  const choosePen = () => page.getByRole('button', {name: 'Stift', exact: true}).click();
+  const runningAction = 'Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.';
+  await page.goto(origin + '/?dev=1');
+  // The panel can already be open while its lesson catalog is still loading.
+  const archiveToggle = page.locator('button[aria-controls="archive-navigation"]');
+  if (await archiveToggle.getAttribute('aria-expanded') === 'false') await archiveToggle.click();
+  await lesson(source).click();
+  await heading(source).waitFor();
+  await choosePen();
+  await startStroke(85, 460);
+  await enterTarget();
+  await page.getByText(runningAction, {exact: true}).waitFor();
+  assert.ok(await heading(source).isVisible());
+  await page.mouse.up();
+  await expect.poll(strokes).toEqual([85]);
+  await lesson(target).click();
+  await heading(target).waitFor();
+
+  const storedWidths = [85];
+  for (const [outcome, width] of [['held', 105], ['released', 125], ['cancelled', 145]]) {
+    await lesson(source).click();
+    await heading(source).waitFor();
+    await choosePen();
+    const release = Promise.withResolvers();
+    let held = false;
+    const holdFirstWrite = async route => {
+      if (held || route.request().method() !== 'PUT') return route.continue();
+      held = true;
+      const response = await route.fetch();
+      await release.promise;
+      await route.fulfill({response});
+    };
+    await page.route(boardUrl, holdFirstWrite);
+    try {
+      const saveStarted = page.waitForRequest(request => request.url() === boardUrl && request.method() === 'PUT');
+      await enterTarget();
+      await saveStarted;
+      await startStroke(width, 535 + width / 2);
+      if (outcome === 'cancelled') await page.keyboard.press('Escape');
+      if (outcome !== 'held') await page.mouse.up();
+      release.resolve();
+      if (outcome !== 'cancelled') {
+        const warning = outcome === 'held' ? runningAction : 'Der Canvas wurde inzwischen verändert. Bitte erneut versuchen.';
+        await page.getByText(warning, {exact: true}).waitFor();
+        assert.ok(await heading(source).isVisible());
+        if (outcome === 'held') await page.mouse.up();
+        storedWidths.push(width);
+        await expect.poll(strokes).toEqual(storedWidths);
+        await lesson(target).click();
+      }
+      await heading(target).waitFor();
+      assert.deepEqual(await strokes(), storedWidths);
+    } finally {
+      release.resolve();
+      await page.unroute(boardUrl, holdFirstWrite);
+    }
+  }
+
+  const reopened = await page.context().browser().newPage({viewport: page.viewportSize()});
+  try {
+    await reopened.goto(origin + '/src/live/clip.browser.html?lesson=' + source);
+    await reopened.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+    assert.deepEqual(await reopened.evaluate(() => window.clipFixture.api.getSceneElements()
+      .filter(element => element.type === 'freedraw').map(element => element.width)), storedWidths);
+  } finally {
+    await reopened.close();
+  }
+  console.log('Ink during lesson switch: held and released strokes survive the delayed archive acknowledgement, and Escape allows the switch.');
+}
+
+async function checkInkRecovery(page) {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-ink-recovery');
+  await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  await page.getByRole('button', {name: 'Stift', exact: true}).click();
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+
+  for (const cancelled of [false, true]) {
+    await page.evaluate(() => {
+      window.finishDraft = undefined;
+      const add = IDBTransaction.prototype.addEventListener;
+      IDBTransaction.prototype.addEventListener = function (type, listener, options) {
+        if (type !== 'complete' || this.mode !== 'readwrite' || !this.objectStoreNames.contains('canvas-snapshots')) {
+          return add.call(this, type, listener, options);
+        }
+        IDBTransaction.prototype.addEventListener = add;
+        return add.call(this, type, event => {
+          window.finishDraft = () => listener(event);
+        }, options);
+      };
+      window.draftResult = window.clipFixture.port.cacheRecoveryDraft().then(() => null, error => error.message);
+    });
+    await page.waitForFunction(() => typeof window.finishDraft === 'function');
+    await page.mouse.move(650, 450);
+    await page.mouse.down();
+    await page.mouse.move(750, 450, {steps: 8});
+    await page.waitForFunction(() => window.clipFixture.api.getSceneElements()
+      .some(element => element.type === 'freedraw' && element.width >= 90));
+    if (cancelled) {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+    const result = await page.evaluate(() => {
+      window.finishDraft();
+      return window.draftResult;
+    });
+    assert.equal(result, cancelled ? null : 'Der Canvas wurde inzwischen verändert. Bitte erneut versuchen.');
+    if (!cancelled) {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+  }
+  console.log('Ink during recovery draft acknowledgement: held gesture blocks reload, cancelled gesture allows it.');
 }
 
 async function checkInkToolHistory(page) {
@@ -1062,6 +1283,9 @@ try {
   await server.listen();
   browser = await playwright[process.argv[2] ?? 'chromium'].launch();
   const inkPage = await browser.newPage({viewport:{width:1800, height:1000}});
+  await checkInkPersistence(inkPage);
+  await checkInkLessonSwitch(inkPage);
+  await checkInkRecovery(inkPage);
   await checkInkToolHistory(inkPage);
   await inkPage.close();
   const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});
@@ -1606,6 +1830,34 @@ try {
       sheet: findAnnotationBinding(note, elements)?.material.id};
   }, htmlIds[3]);
   const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const selection = () => page.evaluate(() => window.clipFixture.api.getAppState().selectedElementIds);
+  const secondNote = visibleObjects[1];
+  const secondPointerId = 42;
+  // A synthetic second contact has no browser capture to acquire. Record the attempt
+  // so the test can still require that the guard runs before setPointerCapture.
+  await secondNote.evaluate((note, pointerId) => {
+    const svg = note.ownerSVGElement;
+    const capture = svg.setPointerCapture.bind(svg);
+    svg.setPointerCapture = id => {
+      if (id === pointerId) note.dataset.testCaptured = 'true';
+      else capture(id);
+    };
+  }, secondPointerId);
+  const secondContact = async end => {
+    const {x, y} = await secondNote.boundingBox();
+    const before = await selection();
+    const positions = await visiblePositions();
+    for (const [type, dx, buttons] of [['pointerdown', 12, 1], ['pointermove', 30, 1], [end, 30, 0]]) {
+      await secondNote.dispatchEvent(type, {
+        pointerId: secondPointerId, pointerType: 'touch', isPrimary: false,
+        clientX: x + dx, clientY: y + 10, button: type === 'pointermove' ? -1 : 0, buttons,
+      });
+    }
+    await paint();
+    assert.deepEqual(await selection(), before, 'The second contact must preserve the first note selection');
+    assert.equal(await secondNote.getAttribute('data-test-captured'), null, 'The second contact must not capture');
+    assert.deepEqual(await visiblePositions(), positions, 'Only the first contact may change note positions');
+  };
   const measured = [];
   for (const [zoom, distance] of [[0.5, 1], [2, 3]]) {
     await page.evaluate(([id, zoom]) => {
@@ -1628,6 +1880,7 @@ try {
     await paint();
     measured.push(offsets(before, await visiblePositions()));
     if (zoom === 2) {
+      await secondContact('pointercancel');
       await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', {pointerId:window.noteTestPointerId})));
     }
     await page.mouse.up();
@@ -1645,6 +1898,8 @@ try {
   const [noteX, noteY] = startPositions[3];
   await page.mouse.move(noteX + 12, noteY + 10);
   await page.mouse.down();
+  await page.mouse.move(noteX + 32, noteY + 22, {steps: 4});
+  await secondContact('pointerup');
   await page.mouse.move(noteX + 52, noteY + 34, {steps: 8});
   const duringNoteDrag = await visiblePositions();
   await page.mouse.up();
@@ -1653,6 +1908,10 @@ try {
     assert.deepEqual(offsets(startPositions, positions), [[0, 0], [0, 0], [0, 0], [40, 24]],
       'Only the copied note follows the pointer, including after release');
   }
+  await applyHistory(page, 'undo');
+  assert.deepEqual(await visiblePositions(), startPositions, 'One Undo restores the entire first drag');
+  await applyHistory(page, 'redo');
+  assert.deepEqual(await visiblePositions(), afterNoteDrag, 'One Redo restores the complete move');
   await selectSheet();
   const edge = page.locator(`[data-canvas-element-id="${htmlIds[2]}"] .interactive-html-canvas-frame__move-edge.at-n.is-before`);
   await edge.waitFor();

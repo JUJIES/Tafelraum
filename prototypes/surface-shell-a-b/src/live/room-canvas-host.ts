@@ -28,6 +28,7 @@ import { RoomActionHistory, validRoomHistoryCommand, type RoomHistoryCommand } f
 import { mergeRoomMaterialState, validRoomMaterialStateCommand, type RoomMaterialStateCommand } from './room-material-state.ts';
 import { transformRoomAnnotation, validRoomObjectCommand, type RoomObject, type RoomObjectCommand, type RoomVisibleObject } from './room-object-edit.ts';
 
+import type { RoomHtmlScrollMessage } from './room-html-scroll.ts';
 import { readRoomHtmlFocusMessage, type RoomHtmlFocusMessage } from './room-html-focus.ts';
 import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playback.ts';
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
@@ -48,7 +49,7 @@ function displayTransition(channel:string, action:DisplayAction,selection?:[stri
 }
 
 export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; error:string|null; screen:{width:number;height:number}|null };
-type RoomMessage = {type:'ready'; channel:string;width:number;height:number}|{type:'closed';channel:string}
+type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'media-status';channel:string;generation:number;revision:number;id:string;sequence:number;status:unknown}
   | {type:'size';channel:string;width:number;height:number}
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
@@ -83,6 +84,7 @@ export class RoomCanvasHost {
   private htmlPlayback:RoomHtmlPlaybackHost|null=null;
   private stopping:Promise<void>|null=null;
   private starting:Promise<void>|null=null;
+  private openingNativeWindow:Promise<void>|null=null;
   private startupTimer:ReturnType<typeof setTimeout>|undefined;
   private channelId = '';
   private browserWindow:Window|null = null;
@@ -321,8 +323,23 @@ export class RoomCanvasHost {
         return;
       }
       if (message.type==='ready') {
-        if(this.receiverReady&&this.state.ready)for(const [id,previous] of this.mediaPlayback){this.mediaPlayback.set(id,{...previous,playing:false,updatedAt:Date.now()});pauseRoomVideoStatus(id);}
-        this.receiverReady=true;this.sentAssets.clear();this.update({screen:{width:message.width,height:message.height}});this.sendRoomHistoryState(true);this.schedule(0);}
+        if(this.receiverReady){
+          if(this.state.ready)for(const [id,previous] of this.mediaPlayback){
+            this.mediaPlayback.set(id,{...previous,playing:false,updatedAt:Date.now()});
+            pauseRoomVideoStatus(id);
+          }
+          // A fresh hello needs a new frame and ACK, even on the same window and channel.
+          pendingShown=null;
+          this.pendingPreview=null;
+          this.clearRoomFocus();
+        }
+        this.receiverReady=true;
+        this.sentAssets.clear();
+        this.update({ready:false,screen:{width:message.width,height:message.height}});
+        this.sendRoomHistoryState(true);
+        this.schedule(0);
+        return;
+      }
       if (message.type==='size') this.update({screen:{width:message.width,height:message.height}});
       if (message.type==='shown' && message.generation===this.generation && message.revision===this.revision && message.revision!==this.neutralRevision && this.pendingPreview?.revision===message.revision && !this.missingTarget){
         if (!nativeConfirmed) {
@@ -357,7 +374,6 @@ export class RoomCanvasHost {
         this.mediaPlayback.set(message.id,{playing:message.status.playing,position:message.status.position,volume:message.status.volume,commandSequence:message.sequence,updatedAt:Date.now()});
         reportRoomVideoStatus(message.id,message.status);
       }
-      if (message.type==='closed' && !nativeMacRoom()) this.stop(false);
       if(message.type==='media-fullscreen-exit'&&message.generation===this.generation
         &&message.id===this.state.mediaFullscreenId)this.setMediaFullscreen(message.id,false);
       if (message.type==='media-error' && message.generation===this.generation
@@ -410,7 +426,12 @@ export class RoomCanvasHost {
     this.update({active:true,ready:false,startup:'waiting',target:waitingTarget,error:null});
     if(initialTarget.kind!=='waiting')this.setTarget(initialTarget);
     this.stopScroll=subscribeInteractiveHtmlScroll((localId,offset)=>{
-      if(this.state.target.kind!=='clip')this.sendScroll(localId,offset);
+      if(this.state.target.kind==='clip'||this.state.target.kind==='waiting'||this.missingTarget||this.state.mediaFullscreenId)return;
+      // The receiver accepts a frame before it acknowledges rendering it.
+      const scene=this.pendingPreview?.value.scene;
+      if(scene?.generation===this.generation&&scene.revision===this.revision
+        &&(scene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.roomLocalId===localId))
+        this.sendScroll(scene,localId,offset);
     });
     this.stopFocus=subscribeInteractiveHtmlFocus(()=>this.sendTeacherFocus());
     try {
@@ -442,7 +463,10 @@ export class RoomCanvasHost {
           this.canMirror=paired;
           placed=true;
           if(pendingShown)channel.dispatchEvent(pendingShown);
-        }else await invoke('open_room_canvas',{channel:channelId});
+        }else{
+          await this.openNativeWindow();
+          if(this.stopping)return;
+        }
       } else {
         this.browserWindow=window.open(`/room.html?channel=${channelId}`,'tafelraum-room-canvas');
         if (!this.browserWindow) throw new Error('Das Raumfenster wurde blockiert.');
@@ -477,8 +501,14 @@ export class RoomCanvasHost {
   async showWindow() {
     if (!this.state.active) return;
     if (nativeMacRoom()) await displayTransition(this.channelId,'show');
-    else if (isTauri()) await invoke('open_room_canvas',{channel:this.channelId});
+    else if (isTauri()) await this.openNativeWindow();
     else this.browserWindow?.focus();
+  }
+
+  private openNativeWindow() {
+    if(this.stopping)return;
+    return this.openingNativeWindow??=invoke<void>('open_room_canvas',{channel:this.channelId})
+      .finally(()=>{this.openingNativeWindow=null;});
   }
 
   stopDisconnected(channel:string){
@@ -504,6 +534,11 @@ export class RoomCanvasHost {
     }catch(error){if(this.mirrorRetryChannel===id)this.update({error:String(error)});}
   }
 
+  end(){
+    if(nativeMacRoom() && this.state.startup!==null)return this.stopWithAction(true,'abort');
+    return this.stop();
+  }
+
   stop(closeWindow=true){ return this.stopWithAction(closeWindow,'close'); }
 
   private stopWithAction(closeWindow:boolean,action:CloseAction) {
@@ -511,6 +546,7 @@ export class RoomCanvasHost {
   }
   private async finishStop(closeWindow:boolean,action:CloseAction){
     if (!this.state.active && !this.channel) {this.epoch++;this.starting=null;return;}
+    const opening=this.openingNativeWindow;
     if(this.htmlPlayback?.hasOutputs)await this.htmlPlayback.pauseAndFlush();
     let closeError:string|null=null;
     this.failedClose=null;
@@ -531,9 +567,12 @@ export class RoomCanvasHost {
         }
         if(action==='closeAndMirror')this.mirrorRetryChannel=this.channelId;
       }
+    }else if(isTauri() && (closeWindow || opening)){
+      // The pending IPC can still create the native window after a close.
+      if(opening)await opening.catch(()=>undefined);
+      await invoke('close_room_canvas').catch(()=>undefined);
     }else if(closeWindow){
-      if(isTauri())await invoke('close_room_canvas').catch(()=>undefined);
-      else this.browserWindow?.close();
+      this.browserWindow?.close();
     }
     if(closeWindow)this.starting=null;
     this.reservation=null;
@@ -975,9 +1014,10 @@ export class RoomCanvasHost {
       this.pendingPreview={...this.pendingPreview,value:{...this.pendingPreview.value,
         scene:{...this.pendingPreview.value.scene,viewport}}};
   }
-  private sendScroll(localId:string,offset:{x:number;y:number}) {
+  private sendScroll(scene:Scene,localId:string,offset:{x:number;y:number}) {
     if(!this.state.active||!this.receiverReady)return;
-    this.channel?.postMessage({type:'html-scroll',channel:this.channelId,localId,offset});
+    this.channel?.postMessage({type:'html-scroll',channel:this.channelId,
+      generation:scene.generation,revision:scene.revision,localId,offset} satisfies RoomHtmlScrollMessage);
   }
   private sendTeacherFocus() {
     if(!this.state.active||!this.receiverReady||!this.state.ready)return;
@@ -1000,6 +1040,8 @@ export class RoomCanvasHost {
     viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
     this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
+    // The waiting screen can unmount the receiver's viewer before the next frame.
+    this.sentAssets.clear();
     this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
   }
   private async publish() {
@@ -1011,6 +1053,8 @@ export class RoomCanvasHost {
     this.projecting=true;this.dirty=false;
     const epoch=this.epoch,api=this.api,baseTarget=this.state.target,fullscreenId=this.state.mediaFullscreenId,version=this.sceneVersion;
     const target:RoomTarget=fullscreenId?{kind:'material',id:fullscreenId,title:'Video'}:baseTarget;
+    const isCurrentProjection=()=>epoch===this.epoch&&this.state.active&&version===this.sceneVersion
+      &&JSON.stringify(baseTarget)===JSON.stringify(this.state.target)&&fullscreenId===this.state.mediaFullscreenId;
     try {
       if(target.kind==='waiting'){this.publishWaiting();return;}
       if(this.missingTarget){
@@ -1030,7 +1074,7 @@ export class RoomCanvasHost {
         else {projection=await this.projector.project(api,target.id);this.materialProjection={version,id:target.id,value:projection};}
       } else if(this.fullProjection?.version===version)projection=this.fullProjection.value;
       else {projection=await this.projector.project(api);this.fullProjection={version,value:projection};}
-      if(epoch!==this.epoch||!this.state.active||this.inkPreviewId||version!==this.sceneVersion||JSON.stringify(baseTarget)!==JSON.stringify(this.state.target)||fullscreenId!==this.state.mediaFullscreenId) {this.dirty=true;return;}
+      if(this.inkPreviewId||!isCurrentProjection()) {this.dirty=true;return;}
       const selected=target.kind==='material'?api.getSceneElements().find(element=>element.id===target.id&&!element.isDeleted):null;
       if(target.kind==='material'&&!selected){this.removed(target.id);return;}
       const elements=api.getSceneElements();
@@ -1069,11 +1113,12 @@ export class RoomCanvasHost {
           offset=this.clipHtmlScroll.get(roomLocalId)??offset;
           this.clipHtmlScroll.set(roomLocalId,offset);
         }
-        this.sendScroll(roomLocalId,offset);
+        this.sendScroll(scene,roomLocalId,offset);
       }
     } catch(error) {
+      if(!isCurrentProjection())return;
       console.error('Room Canvas projection failed',error);
-      if(epoch===this.epoch)this.update({ready:false,error:error instanceof Error?error.message:'Ansicht konnte nicht aktualisiert werden.'});
+      this.update({ready:false,error:error instanceof Error?error.message:'Ansicht konnte nicht aktualisiert werden.'});
     } finally {this.projecting=false;if(this.dirty&&!this.inkPreviewId)this.schedule(0);}
   }
 }

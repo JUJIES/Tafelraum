@@ -8,7 +8,8 @@ mock.module(new URL('../canvas/interactive-html-live.ts',import.meta.url).href,{
   reportHtmlPlayback:(id:string,status:any)=>reports.push({id,status}),
 }});
 const {RoomHtmlPlaybackHost,visiblePlaybackMaterials,installRoomHtmlPlaybackReceiver}=await import('./room-html-playback.ts');
-const material={instanceId:'opaque',roomLocalId:'native',roomPlayback:true,x:0,y:0,width:500,height:300};
+const material={instanceId:'opaque',roomLocalId:'native',roomPlayback:true,x:0,y:0,width:500,height:300,angle:0,
+  title:'Test',stateRevision:0,state:null};
 const scene=()=>({generation:1,revision:1,materials:[material],viewport:{x:0,y:0,width:800,height:600}} as unknown as Scene);
 test('only explicit, visible, non-covered HTML output is eligible; clip bounds win',()=>{
   assert.equal(visiblePlaybackMaterials(scene()).length,1);
@@ -17,6 +18,28 @@ test('only explicit, visible, non-covered HTML output is eligible; clip bounds w
   }
   assert.equal(visiblePlaybackMaterials({...scene(),presentation:{mode:'clip',clip:{id:'elsewhere',x:900,y:0,width:200,height:200}}} as any).length,0);
 });
+
+for (const mode of ['free', 'clip'] as const) {
+  const cases = [
+    {name:'a rotated strip enters the view', angle:Math.PI / 2, x:18, y:-12, visible:true},
+    {name:'the view lies in an empty corner of the rotated bounds', angle:Math.PI / 4, x:31, y:0, visible:false},
+    {name:'a rotated strip touches the view edge', angle:Math.PI / 2, x:24, y:0, visible:false},
+    {name:'contact at the scene origin stays outside', angle:Math.PI / 2, materialX:-24, x:0, y:0, visible:false},
+    {name:'only the rotated corner touches the view', angle:Math.PI / 4, x:20 + 20 * Math.cos(Math.PI / 4) + 4 * Math.sin(Math.PI / 4), y:14, visible:false},
+    {name:'an unrotated strip overlaps the view', angle:0, x:18, y:6, visible:true},
+    {name:'an unrotated strip touches the view edge', angle:0, x:18, y:8, visible:false},
+  ];
+  for (const {name, angle, x, y, visible, materialX = 0} of cases) test(`${mode}: ${name}`, () => {
+    const bounds = {x, y, width:4, height:4};
+    const current: Scene = {
+      ...scene(),
+      materials:[{...material, x:materialX, width:40, height:8, angle}],
+      viewport:mode === 'free' ? bounds : scene().viewport,
+      presentation:mode === 'free' ? {mode, clip:null} : {mode, clip:{id:'clip', ...bounds}},
+    };
+    assert.equal(visiblePlaybackMaterials(current).length, visible ? 1 : 0);
+  });
+}
 test('host fences commands by visible instance and generation; disappearance/disposal revoke and disconnect',t=>{
   t.mock.timers.enable({apis:['setInterval','Date'],now:1000});reports.length=0;
   const sent:any[]=[];let current:Scene|null=scene();

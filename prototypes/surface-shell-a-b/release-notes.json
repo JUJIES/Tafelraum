@@ -1,4 +1,9 @@
 {
+  "0.1.127": [
+    "Room Canvas now covers and reveals interactive worksheets in the current clip and restores the presentation after a window reload.",
+    "Video controls preserve pause, position and volume during loading. Rotated HTML activities use their visible area for playback.",
+    "Unfinished pen and marker strokes stay out of saved boards. Lesson changes and recovery protect drawing in progress."
+  ],
   "0.1.126": [
     "Retrying an interrupted lesson creation repairs missing files before confirming the lesson.",
     "Lesson copies include local materials and keep their own references when the original is removed.",

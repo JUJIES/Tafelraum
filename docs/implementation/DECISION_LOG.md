@@ -2,6 +2,29 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-06 · The Room waiting screen releases raster URLs
+
+When the teacher sends a waiting frame, the next presentation sends its full
+raster set. Room revokes its raster URLs after the viewer unmounts and the
+waiting frame is still current. If a rapid switch supersedes that frame, the
+latest frame can keep using the existing URLs. During continuous presentation
+Excalidraw retains files and decoded images for the mounted viewer, including
+images from earlier frames. Those references share the viewer's lifetime.
+
+## 2026-12-06 · Room HTML scroll follows the projected frame
+
+Teacher scroll updates carry the generation and revision of the latest sent
+frame and only address its materials. Room accepts them as soon as it accepts
+that frame, including before the rendering acknowledgement. Clip anchors and
+independent scrolling in Room keep their existing behaviour.
+
+## 2026-12-06 · Room reconnects when its window reloads
+
+Reloading the Room document keeps its session and selected target. A fresh
+receiver handshake resends assets and keeps Room pending until the receiver
+confirms a new frame. The teacher detects popup closure with `Window.closed`
+and uses native window lifecycle events on desktop.
+
 ## 2026-12-06 · Word materials use the PDF import
 
 The shared desktop staging script supplies the web app, local archive server and
@@ -371,3 +394,10 @@ title, metadata or order edits field by field. Older clients can still send
 complete trash lists. Restarting the server clears its deletion replay guard,
 and only the latest restored deletion per item is remembered. After a conflict
 or an uncertain save, check the confirmed archive before repeating the action.
+
+## 2026-12-06 · Room video commands during loading
+
+The Room receiver retains the latest sequenced play state, seek position and
+volume for the current player. The player applies the requested position and
+volume before starting. A later volume change leaves the position and play state
+alone. Commands remain scoped to the current Room session and media.

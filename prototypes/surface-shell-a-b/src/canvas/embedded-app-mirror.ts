@@ -20,14 +20,17 @@ export function setAppMirrorRoomActive(active:boolean){
  if(!active)for(const entry of entries.values()){entry.viewers.clear();if(entry.active)mode(entry,false);}
 }
 export function appMirrorDescriptor(id:string){const e=entries.get(id);return e?{channel:e.token,app:embeddedAppById(e.appId)!}:null;}
+function closeReplay(e:Entry){
+ e.events=[];e.bytes=0;e.epoch=-1;e.sequence=0;e.channel.postMessage({kind:'closed'});
+}
 function mode(e:Entry,enabled:boolean){
  e.active=enabled;e.frame.contentWindow?.postMessage({type:'tafelraum:app-view-mode',appId:e.appId,protocol:appViewProtocol,token:e.token,enabled},embeddedAppById(e.appId)!.sourceUrl.split('/').slice(0,3).join('/'));
- if(!enabled){e.events=[];e.bytes=0;e.sequence=0;e.channel.postMessage({kind:'closed'});}
+ if(!enabled)closeReplay(e);
 }
 export function registerAppMirrorFrame(id:string,appId:EmbeddedAppId,frame:HTMLIFrameElement){
  if(embeddedAppById(appId)?.roomView?.protocol!==appViewProtocol)return()=>{};
  const token=crypto.randomUUID(),channel=new BroadcastChannel(`tafelraum-app-view:${token}`);
- const e:Entry={id,appId,frame,token,channel,viewers:new Map(),events:[],bytes:0,epoch:0,sequence:0,active:false,windowAt:0,windowCount:0,timer:0 as unknown as ReturnType<typeof setInterval>};
+ const e:Entry={id,appId,frame,token,channel,viewers:new Map(),events:[],bytes:0,epoch:-1,sequence:0,active:false,windowAt:0,windowCount:0,timer:0 as unknown as ReturnType<typeof setInterval>};
  entries.set(id,e);
  channel.onmessage=({data})=>{
   if(!data||typeof data.viewer!=='string'||!/^[a-f0-9-]{36}$/.test(data.viewer))return;
@@ -48,7 +51,13 @@ export function registerAppMirrorFrame(id:string,appId:EmbeddedAppId,frame:HTMLI
  },2000);
  return()=>{if(entries.get(id)===e)entries.delete(id);clearInterval(e.timer);mode(e,false);channel.close();};
 }
-export function appMirrorFrameReady(id:string){const e=entries.get(id);if(e?.active){e.events=[];e.sequence=0;mode(e,true);}}
+export function appMirrorFrameReady(id:string){
+ const e=entries.get(id);
+ if(!e?.active)return;
+ // Reinitialization may reuse the epoch and sequence on the same Room channel.
+ if(e.epoch>=0)closeReplay(e);
+ mode(e,true);
+}
 export function receiveAppMirror(id:string,message:unknown){
  const e=entries.get(id);if(!e?.active||!message||typeof message!=='object')return false;
  const m=message as Record<string,unknown>;

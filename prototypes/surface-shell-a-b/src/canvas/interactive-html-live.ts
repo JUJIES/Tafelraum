@@ -4,7 +4,8 @@ import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { materialAnnotationGroupIds } from "./image-annotation-selection";
-import { constrainImageCoverRect, imageCoverBelongsTo, sceneCoverToImageRect } from "./image-cover";
+import { getImageCover } from "./image-cover";
+import { coverRectForTarget } from "./canvas-cover-geometry";
 import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation, type MaterialTextFormatting } from "./interactive-html-annotations";
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from "./interactive-html-focus";
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
@@ -317,9 +318,11 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
         if (!entry&&!app) throw new Error("Material ist auf der Fläche noch nicht bereit.");
         const state = app ? {} : entry!.state;
         if(app)projectedElementIds.add(element.id);
-        const coverElement = elements.find(candidate => !candidate.isDeleted && candidate.type === "rectangle" && imageCoverBelongsTo(candidate,element.id));
-        const cover = coverElement ? constrainImageCoverRect(sceneCoverToImageRect(element,coverElement)) : undefined;
-        const projected = projectInteractiveHtmlAnnotations(element,elements,materialAnnotationGroupIds(element),{});
+        const coverElement = getImageCover(elements, element.id);
+        const cover = coverElement ? coverRectForTarget(element, coverElement) : undefined;
+        // The native canvas paints the material cover. Keep its polygon out of the iframe annotations.
+        const annotationElements = coverElement ? elements.filter(candidate => candidate !== coverElement) : elements;
+        const projected = projectInteractiveHtmlAnnotations(element, annotationElements, materialAnnotationGroupIds(element), {});
         projected.annotations.forEach(annotation => projectedElementIds.add(annotation.id));
         const annotations:RoomMaterialAnnotation[] = projected.annotations.map(annotation => annotation.kind === "stroke" ? {
           kind:"stroke",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,

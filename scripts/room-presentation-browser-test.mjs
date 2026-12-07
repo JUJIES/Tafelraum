@@ -13,7 +13,8 @@ const root = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.met
 const require = createRequire(root+'package.json');
 const {createServer} = await import(require.resolve('vite'));
 const {default:react} = await import(require.resolve('@vitejs/plugin-react'));
-const {chromium} = require('playwright');
+const playwright = require('playwright');
+const {expect} = require('playwright/test');
 const temp = await mkdtemp(join(tmpdir(),'room-presentation-'));
 let server, browser;
 try {
@@ -29,7 +30,8 @@ try {
   });
   await server.listen();
   const origin = 'http://127.0.0.1:'+server.httpServer.address().port;
-  browser = await chromium.launch();
+  const engine = playwright[process.argv[2] ?? 'chromium'];
+  browser = await engine.launch();
   const context = await browser.newContext({viewport:{width:1440,height:1000},hasTouch:true});
   context.setDefaultTimeout(15000);
   const errors = [];
@@ -40,6 +42,8 @@ try {
     errors.push(url.pathname);
     return route.abort();
   });
+  await context.route(origin+'/api/archive/lessons/synthetic-clips/materials/interactive/live-canvas-html/index.html*',
+    route => route.fulfill({contentType:'text/html',body:'<!doctype html><style>html{background:#ff00ff}</style><main>Room cover fixture</main>'}));
   const host = await context.newPage();
   const button = (page,name) => page.getByRole('button',{name,exact:true});
   await host.goto(origin+'/src/live/clip.browser.html?lesson=lesson-start');
@@ -94,8 +98,186 @@ try {
   await room.locator(pointer).waitFor({state:'hidden'});
   await preview.locator(pointer).waitFor({state:'hidden'});
   assert.equal(await host.evaluate(() => window.clipFixture.api.getSceneElements().length),1);
-  assert.deepEqual(errors,[]);
   console.log('Waiting, live board and preview follow Room. Only the held laser reaches both views.');
+
+  await button(host, 'Test-HTML').click();
+  await host.frameLocator('.interactive-html-canvas-frame iframe').locator('main').waitFor();
+  await button(host, 'Auswahl').click();
+  await host.evaluate(() => {
+    const {api, room} = window.clipFixture;
+    const material = api.getSceneElements().find(element => element.customData?.materialKind === 'interactive-html');
+    api.updateScene({appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{},editingGroupId:null}});
+    const {x,y,width,height} = material;
+    room.showClip({id:'html-cover',number:8,x,y,width,height});
+  });
+  const worksheet = room.locator('.live-interactive-material');
+  const iframe = worksheet.locator('iframe');
+  await iframe.contentFrame().locator('main').waitFor();
+  const centrePixel = async () => {
+    const png = await room.screenshot({scale:'css'});
+    return room.evaluate(async data => {
+      const screenshot = new Image();
+      screenshot.src = 'data:image/png;base64,' + data;
+      await screenshot.decode();
+      const context = document.createElement('canvas').getContext('2d');
+      context.drawImage(screenshot, -Math.floor(screenshot.width/2), -Math.floor(screenshot.height/2));
+      return [...context.getImageData(0,0,1,1).data].slice(0,3);
+    },png.toString('base64'));
+  };
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+
+  const actions = host.locator('.interactive-material-quick-actions');
+  await button(actions, 'Abdeckung hinzufügen').click();
+  await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
+  assert.equal(await iframe.isVisible(), false);
+  await expect.poll(centrePixel).toEqual([62,72,84]);
+  await button(actions, 'Abdeckung entfernen').click();
+  await iframe.contentFrame().locator('main').waitFor();
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+  assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');
+
+  // Exercise old archived bounds before scene normalization can convert them to a line.
+  const legacyCover = await host.evaluate(async () => {
+    const {createInteractiveMaterialSource} = await import('/src/canvas/interactive-html-live.ts');
+    const material = window.clipFixture.api.getSceneElements().find(element => element.customData?.materialKind === 'interactive-html');
+    const cover = {...material,id:'legacy-cover',type:'rectangle',width:material.width/2,
+      x:material.x+material.width/2,customData:{role:'image-cover',imageId:material.id}};
+    const source = createInteractiveMaterialSource(() => {});
+    try {
+      return (await source.read([material,cover])).materials[0].cover;
+    } finally {
+      source.stop();
+    }
+  });
+  assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
+  console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
+
+  await room.evaluate(() => {
+    const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    window.roomRasterURLs = new Set();
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob.type.startsWith('image/')) window.roomRasterURLs.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => {
+      revoke(url);
+      window.roomRasterURLs.delete(url);
+    };
+  });
+  const raster = await host.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 427;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#12a864';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await context.route(origin+'/src/assets/demo/transport-set.png',
+    route => route.fulfill({contentType:'image/png',body:Buffer.from(raster,'base64')}));
+  await button(host, 'Testbild').click();
+  await host.waitForFunction(() => window.clipFixture.api.getSceneElements().some(element => element.type === 'image'));
+  await host.evaluate(() => {
+    const {api, room} = window.clipFixture;
+    const image = api.getSceneElements().find(element => element.type === 'image');
+    api.updateScene({elements:[image]});
+    const {x,y,width,height} = image;
+    room.showClip({id:'reload-image',number:9,x,y,width,height});
+  });
+  await host.waitForFunction(() => {
+    const {room} = window.clipFixture;
+    const scene = room.getPreviewSnapshot()?.scene;
+    return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
+      scene?.assetIds.length === 1 && room.pendingPreview?.revision === scene.revision;
+  });
+  const imageURL = () => room.evaluate(() => [...window.roomRasterURLs]);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  const initialURLs = await imageURL();
+  assert.equal(initialURLs.length,1);
+  const initialScene = await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    const {generation,revision,assetIds} = room.getPreviewSnapshot().scene;
+    return {generation,revision,assetIds,clip:room.state.target.clip};
+  });
+
+  await button(host,'Inhalt ausblenden').click();
+  await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+  await host.waitForFunction(() => window.clipFixture.room.getPreviewSnapshot()?.roomWaiting);
+  const waitingURLs = await imageURL();
+  console.log(engine.name()+': active raster URLs before/hiding '+initialURLs.length+'/'+waitingURLs.length);
+  assert.deepEqual(waitingURLs,[],'Waiting must release Room raster URLs after the viewer unmounts');
+
+  const waitForImage = previousRevision => host.waitForFunction(({generation,assetId,previousRevision}) => {
+    const {room} = window.clipFixture;
+    const scene = room.getPreviewSnapshot()?.scene;
+    return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
+      scene?.generation === generation && scene.revision > previousRevision && scene.assetIds[0] === assetId;
+  },{generation:initialScene.generation,assetId:initialScene.assetIds[0],previousRevision});
+  await host.evaluate(clip => window.clipFixture.room.showClip(clip),initialScene.clip);
+  await waitForImage(initialScene.revision);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  const restoredURLs = await imageURL();
+  assert.equal(restoredURLs.length,1);
+  assert.notEqual(restoredURLs[0],initialURLs[0],'The same raster must arrive again after waiting');
+
+  const restoredRevision = await host.evaluate(() => window.clipFixture.room.getPreviewSnapshot().scene.revision);
+  await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    const clip = room.state.target.clip;
+    room.waitForClip();
+    room.showClip(clip);
+  });
+  await waitForImage(restoredRevision);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  assert.equal((await imageURL()).length,1);
+  console.log(engine.name()+': the same image returns with one active URL, including an immediate wait/show.');
+
+  // A new document must confirm its own frame, including a binary asset that
+  // the preceding document already received on the same popup channel.
+  const popupUrl = room.url();
+  const previous = await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    const {generation,revision,assetIds} = room.getPreviewSnapshot().scene;
+    const channel = room.channel;
+    const receive = channel.onmessage;
+    // Replay the preceding ACK immediately after the new document's hello,
+    // before the host's queued projection can publish a replacement revision.
+    channel.onmessage = event => {
+      receive.call(channel,event);
+      if (event.data.type !== 'ready') return;
+      const beforeAck = room.state.ready;
+      receive.call(channel,new MessageEvent('message',{
+        data:{type:'shown',channel:event.data.channel,generation,revision},
+      }));
+      window.reloadHandshake = {beforeAck,afterAck:room.state.ready};
+      channel.onmessage = receive;
+    };
+    return {generation,revision,assetIds};
+  });
+
+  await room.reload();
+  assert.equal(room.isClosed(),false);
+  assert.equal(room.url(),popupUrl);
+  assert.equal(await host.evaluate(() => window.clipFixture.room.state.active),true,
+    'Reloading the open popup must preserve the Room session');
+  await host.waitForFunction(() => window.reloadHandshake);
+  assert.deepEqual(await host.evaluate(() => window.reloadHandshake),{beforeAck:false,afterAck:false});
+  await host.waitForFunction(({generation,revision,assetIds}) => {
+    const {room} = window.clipFixture;
+    const scene = room.getPreviewSnapshot()?.scene;
+    return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
+      scene?.generation === generation && scene.revision > revision && scene.assetIds[0] === assetIds[0];
+  },previous);
+
+  await room.close();
+  await host.waitForFunction(() => !window.clipFixture.room.state.active);
+  assert.deepEqual(await host.evaluate(() => {
+    const {room} = window.clipFixture;
+    return {ready:room.state.ready,preview:room.getPreviewSnapshot()};
+  }),{ready:false,preview:null});
+  assert.deepEqual(errors,[]);
+  console.log(engine.name()+': popup reload confirms a new frame and restores its asset; closing ends Room.');
 } finally {
   await browser?.close();
   await server?.close();

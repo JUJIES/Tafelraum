@@ -23,6 +23,7 @@ import { RoomInkInput } from './RoomInkInput';
 import { RoomObjectInput } from './RoomObjectInput';
 import { clampRoomToolbarPosition, type RoomToolbarPosition, type RoomToolbarSize } from './room-toolbar-position';
 import type { RoomInteractiveMaterial } from '../canvas/interactive-html-live';
+import { acceptsRoomHtmlScroll, type RoomHtmlScrollMessage } from './room-html-scroll';
 import type { RoomHtmlFocusMessage } from './room-html-focus';
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from '../canvas/interactive-html-focus';
 import { materialContainsPoint } from "../canvas/material-annotation-targets";
@@ -43,7 +44,6 @@ import './room-view.css';
 type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
-type ScrollMessage={type:'html-scroll';channel:string;localId:string;offset:{x:number;y:number}};
 type TeacherFocusMessage={type:'teacher-html-focus';channel:string;generation:number;localId:string|null;key:string|null;active:boolean;presence:InteractiveHtmlTextPresence|null};
 type PointerMessage={type:'pointer';channel:string;generation:number;pointer:HostPointer|null};
 type InkMessage={type:'ink';channel:string;patch:InkPreviewPatch};
@@ -55,6 +55,11 @@ type ObjectErrorMessage={type:'object-error';channel:string;generation:number;er
 type MaterialErrorMessage={type:'material-error';channel:string;generation:number;instanceId:string;error:string};
 type InnerScroll={path:number[];x:number;y:number};
 const channelId=new URLSearchParams(location.search).get('channel')??'';
+
+function releaseRasterUrls(urls: Map<string, string>) {
+  for (const url of urls.values()) URL.revokeObjectURL(url);
+  urls.clear();
+}
 
 function RoomView() {
   useUiLocale();
@@ -175,21 +180,20 @@ function RoomView() {
     }
   },[]);
   const onReady=useCallback((generation:number,revision:number)=>{
-    if(sceneRef.current?.generation===generation&&sceneRef.current.revision===revision){
-      setRoomReady(true);
-      const motion=targetMotion.current;
-      if(motion?.generation===generation&&revision>=motion.revision){
-        targetMotion.current=null;
-        const canvas=document.querySelector<HTMLElement>('.room-view .live-view-canvas');
-        if(canvas&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-          runningTargetMotion.current?.cancel();
-          const animation=canvas.animate([
-            {opacity:0.42,transform:`translate(${motion.dx}px, ${motion.dy}px) scale(1.025)`},
-            {opacity:1,transform:'translate(0, 0) scale(1)'}
-          ],{duration:360,easing:'cubic-bezier(.18,.72,.22,1)',fill:'none'});
-          runningTargetMotion.current=animation;
-          animation.onfinish=()=>{if(runningTargetMotion.current===animation)runningTargetMotion.current=null;};
-        }
+    if(sceneRef.current?.generation!==generation||sceneRef.current.revision!==revision)return;
+    setRoomReady(true);
+    const motion=targetMotion.current;
+    if(motion?.generation===generation&&revision>=motion.revision){
+      targetMotion.current=null;
+      const canvas=document.querySelector<HTMLElement>('.room-view .live-view-canvas');
+      if(canvas&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        runningTargetMotion.current?.cancel();
+        const animation=canvas.animate([
+          {opacity:0.42,transform:`translate(${motion.dx}px, ${motion.dy}px) scale(1.025)`},
+          {opacity:1,transform:'translate(0, 0) scale(1)'}
+        ],{duration:360,easing:'cubic-bezier(.18,.72,.22,1)',fill:'none'});
+        runningTargetMotion.current=animation;
+        animation.onfinish=()=>{if(runningTargetMotion.current===animation)runningTargetMotion.current=null;};
       }
     }
     for(const [id,offset] of scroll.current){
@@ -206,11 +210,17 @@ function RoomView() {
   useEffect(()=>{
     if(!waiting||!scene)return;
     const {generation,revision}=scene;
+    // The viewer's effect cleanup runs before this effect. A newer received
+    // frame may already use URLs from this cache, so leave those intact.
+    if(sceneRef.current?.generation===generation&&sceneRef.current.revision===revision){
+      releaseRasterUrls(assets.current);
+    }
     const id=requestAnimationFrame(()=>onReady(generation,revision));
     return ()=>cancelAnimationFrame(id);
   },[waiting,scene?.generation,scene?.revision,onReady]);
   const onVideoStatus=useCallback((id:string,status:RoomVideoStatus,sequence:number)=>{
-    setMedia(current=>current?.id===id&&sequence>=(current.command?.sequence??current.commandSequence??0)&&current.playing!==status.playing?{...current,playing:status.playing}:current);
+    setMedia(current=>current?.id===id&&sequence>=Math.max(current.commands?.sequence??0,current.commandSequence??0)
+      &&current.playing!==status.playing?{...current,playing:status.playing}:current);
     const current=sceneRef.current;
     if(current)channelRef.current?.postMessage({type:'media-status',channel:channelId,generation:current.generation,revision:current.revision,id,status,sequence});
   },[]);
@@ -302,7 +312,7 @@ function RoomView() {
       const frame=[...document.querySelectorAll<HTMLIFrameElement>('[data-room-material-id] iframe')]
         .find(candidate=>candidate.contentWindow===event.source);
       const id=frame?.closest<HTMLElement>('[data-room-material-id]')?.dataset.roomMaterialId;
-      if(!id)return;
+      if(!id||!(sceneRef.current?.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.roomLocalId===id))return;
       if(event.data.type==='tafelraum:interactive-room-user-scroll'){
         locallyScrolled.current.add(id);return;
       }
@@ -325,7 +335,7 @@ function RoomView() {
     const channel=new BroadcastChannel(`tafelraum-room-${channelId}`);channelRef.current=channel;
     const playback=installRoomHtmlPlaybackReceiver(channel,channelId,()=>sceneRef.current);
     let received=false;
-    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|ScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
+    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
       const message=event.data;if(!message||message.channel!==channelId)return;
       if(message.type==='media-lease'){if(message.generation===sceneRef.current?.generation&&message.id===mediaRef.current?.id)mediaLease.current=Date.now();return;}
       if(message.type==='html-playback-host'){playback.receive(message);return;}
@@ -347,8 +357,8 @@ function RoomView() {
         if(previous&&message.scene.generation!==previous.generation){
           runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
           setHistoryState({undo:false,redo:false});
-          for(const url of assets.current.values())URL.revokeObjectURL(url);
-          assets.current.clear();scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();inkPreviews.current.clear();
+          releaseRasterUrls(assets.current);
+          scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();inkPreviews.current.clear();
           setRoomReady(false);setHtmlInputReady(false);setTool('hand');
           for(const entry of pendingInk.current.values())clearTimeout(entry.timer);
           pendingInk.current.clear();setPendingInkIds([]);
@@ -376,6 +386,9 @@ function RoomView() {
         if(targetChanged)inkPreviews.current.clear();
         discardCommittedInkPreviews(inkPreviews.current,message.scene.elements);
         const nextScene=message.scene;setWaiting(message.roomWaiting===true);
+        const materialIds=new Set((nextScene.materials as RoomInteractiveMaterial[]|undefined)?.map(material=>material.roomLocalId));
+        for(const cache of [scroll.current,roomScroll.current,innerScroll.current,locallyScrolled.current])
+          for(const id of cache.keys())if(!materialIds.has(id))cache.delete(id);
         inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
           &&!(material.cover?.width===1&&material.cover?.height===1)))sendRoomFocus(null);
@@ -408,13 +421,23 @@ function RoomView() {
           const next=message.media??null;
           if(!next||current?.id!==next.id||current.attempt!==next.attempt||previous?.generation!==nextScene.generation)return next;
           // A clip frame and a command can be batched in one React render.
-          return {...next,command:current.command,suspended:current.suspended};
+          return {...next,commands:current.commands,suspended:current.suspended};
         });
         setMediaFullscreen(Boolean(message.mediaFullscreen));if(message.mediaFullscreen)setTool('hand');setEditableObjects(objects);setScene(compose(nextScene));
       }else if(message.type==='media-command'&&sceneRef.current?.generation===message.generation&&Number.isSafeInteger(message.sequence)&&validRoomVideoCommand(message.action)){
         mediaLease.current=Date.now();
-        setMedia(current=>current?.id===message.id&&message.sequence>(current.command?.sequence??current.commandSequence??0)
-          ?{...current,suspended:message.action.type==='play'?false:current.suspended,command:{sequence:message.sequence,action:message.action}}:current);
+        const {action,sequence}=message;
+        setMedia(current=>{
+          if(current?.id!==message.id||sequence<=Math.max(current.commands?.sequence??0,current.commandSequence??0))return current;
+          // Keep the latest value of each independent control across renders and loading.
+          const commands={...current.commands,sequence};
+          if(action.type==='volume')commands.volume={sequence,value:action.value};
+          else if(action.type==='seek'){
+            commands.position={sequence,value:action.value};
+            commands.playing={sequence,value:action.playing};
+          }else commands.playing={sequence,value:action.type==='play'};
+          return {...current,commands,suspended:action.type==='play'?false:current.suspended};
+        });
       }else if(message.type==='media-playback'&&sceneRef.current?.generation===message.generation){
         mediaLease.current=Date.now();
         setMedia(current=>current?.id===message.id?{...current,playing:message.playing,position:message.position,updatedAt:message.updatedAt,volume:message.volume??current.volume}:current);
@@ -453,6 +476,7 @@ function RoomView() {
       }else if(message.type==='ink-clear'&&sceneRef.current?.generation===message.generation){
         inkPreviews.current.clear();setScene(sceneRef.current);setRenderVersion(value=>value+1);
       }else if(message.type==='html-scroll'){
+        if(!acceptsRoomHtmlScroll(sceneRef.current,message))return;
         scroll.current.set(message.localId,message.offset);
         if(locallyScrolled.current.has(message.localId))return;
         roomScroll.current.set(message.localId,message.offset);
@@ -479,11 +503,9 @@ function RoomView() {
     const hello=()=>{if(!received)channel.postMessage({type:'ready',channel:channelId,width:innerWidth,height:innerHeight});};
     hello();const timer=setInterval(()=>{hello();if(mediaRef.current?.playing&&Date.now()-mediaLease.current>2500){setMedia(current=>current?{...current,playing:false,suspended:true}:null);}},600);
     window.addEventListener('resize',size);
-    const closing=()=>channel.postMessage({type:'closed',channel:channelId});
-    window.addEventListener('beforeunload',closing);
-    return()=>{closing();playback.dispose();clearInterval(timer);window.removeEventListener('beforeunload',closing);window.removeEventListener('resize',size);channel.close();channelRef.current=null;
+    return()=>{playback.dispose();clearInterval(timer);window.removeEventListener('resize',size);channel.close();channelRef.current=null;
       runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
-      for(const url of assets.current.values())URL.revokeObjectURL(url);assets.current.clear();inkPreviews.current.clear();
+      releaseRasterUrls(assets.current);inkPreviews.current.clear();
       clearErase();
       for(const pending of pendingInk.current.values())clearTimeout(pending.timer);pendingInk.current.clear();};
   },[showTeacherFocus,sendRoomFocus]);
