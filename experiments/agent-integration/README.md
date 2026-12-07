@@ -177,3 +177,40 @@ A tool failure sets the run status to `review` even if the model recovered.
 Duplicate staging of an unchanged draft within a turn reuses the initial
 visual proof. Headless A4 PDFs remain preliminary until the target print
 dialog has been checked at both zoom levels.
+
+## macOS desktop test bundle
+
+Build from this checkout on an Apple Silicon Mac. Prepare the existing Codex
+and JOSE dependencies from the plan preview instructions, then run from the
+app directory with its freshly installed npm dependencies.
+
+```sh
+CARGO_TARGET_DIR=/absolute/path/to/lesson-chat-test-cache \
+  npm run tauri build -- --target aarch64-apple-darwin \
+  --config src-tauri/tauri.lesson-chat-qa.conf.json --bundles app
+```
+
+Open **Tafelraum Stundenchat Test.app** from the build output. Its identity
+`app.jujies.tafelraum.qa.lessonchat`, loopback port `49323`, WebKit data, logs
+and Application Support directory are dedicated to this bundle. The app
+writes only to its own synthetic profile and has no updater or teacher API
+key permission. The native process starts its bundled Node, Codex App Server,
+web build and Agent Kit. The regular app can stay open.
+
+The default test uses fixed local model responses. Open the chat and send
+**Erstelle ein Arbeitsblatt und platziere es auf dem Canvas.** The same
+synthetic lesson, canvas and conversation are restored on reopening. To test
+ChatGPT, quit the test app and start its executable with `--chatgpt`, or use:
+
+```sh
+open -n '/path/to/Tafelraum Stundenchat Test.app' --args --chatgpt
+```
+
+This mode keeps a separate synthetic profile. **Mit ChatGPT anmelden** opens
+consent in the system browser. When the callback page asks you to return,
+switch back to the test app and wait for the connection status. The plan flow
+uses the same OAuth and model selection as the browser experiment. For model
+tasks that render worksheets or inspect standalone HTML packages, the studio
+uses the existing Playwright Chromium browser revision installed on the Mac.
+PDF extraction and print checks use local Poppler. Close the test app normally
+so it can stop the local service and App Server.

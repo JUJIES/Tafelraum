@@ -2,10 +2,12 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, open, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
-import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
-import {listInteractiveMaterialFiles} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
-import {checkInteractiveMaterial} from '../../scripts/check-interactive-material.mjs';
+import {materialCheckModule, playwrightModule, serverModule} from './host-layout.mjs';
 import {copyMaterialSource, snapshotPackage} from './workspace-material.mjs';
+
+const {chromium} = await import(playwrightModule);
+const {listInteractiveMaterialFiles} = await import(serverModule('interactive-material.mjs'));
+const {checkInteractiveMaterial} = await import(materialCheckModule);
 
 const origin = 'http://material.tafelraum.invalid';
 const prefix = '/package/';

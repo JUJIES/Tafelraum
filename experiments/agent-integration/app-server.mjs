@@ -3,7 +3,7 @@ import {kitIndex} from './kit-index.mjs';
 import {spawn} from 'node:child_process';
 import {EventEmitter, once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {readFile, writeFile} from 'node:fs/promises';
 import {tokenDelta} from './run-log.mjs';
 import {studioTools} from './studio.mjs';
@@ -23,21 +23,21 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
   ].map(file => readFile(file, 'utf8')))).join('\n\n');
   await writeFile(join(home, 'config.toml'), [
     'shell_environment_policy.inherit = "none"',
-    'shell_environment_policy.set.PATH = "/usr/local/bin:/usr/bin:/bin"',
+    'shell_environment_policy.set.PATH = ' + JSON.stringify(dirname(process.execPath) + ':/usr/bin:/bin'),
     'shell_environment_policy.set.HOME = ' + JSON.stringify(workspace),
     'shell_environment_policy.set.TMPDIR = ' + JSON.stringify(workspace),
     'default_permissions = "tafelraum_fixture"',
     '[permissions.tafelraum_fixture.filesystem]',
     '":minimal" = "read"',
     '":slash_tmp" = "none"',
-    '"/usr/local/bin/node" = "read"',
+    JSON.stringify(process.execPath) + ' = "read"',
     '"/System/Library/OpenSSL/openssl.cnf" = "read"',
     JSON.stringify(workspace) + (navigation ? ' = "write"' : ' = "read"'),
     JSON.stringify(kit.root) + ' = "read"',
     '[permissions.tafelraum_fixture.network]',
     'enabled = false',
   ].join('\n') + '\n', {mode: 0o600});
-  if (navigation && (process.platform !== 'darwin' || process.arch !== 'arm64' || process.execPath !== '/usr/local/bin/node')) {
+  if (navigation && (process.platform !== 'darwin' || process.arch !== 'arm64')) {
     throw Error('Diese Experimentfreigabe wurde nur für den geprüften Mac mit /usr/local/bin/node eingerichtet.');
   }
   const transport = chatgpt ? await planTransport(chatgpt) : undefined;

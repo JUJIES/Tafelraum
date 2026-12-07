@@ -5,10 +5,10 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, isAbsolute, join, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {
-  interactiveMaterialMaxBytes, interactiveMaterialMaxFiles, interactiveMaterialMaxMediaBytes,
-} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
+import {serverModule} from './host-layout.mjs';
 
+const {interactiveMaterialMaxBytes, interactiveMaterialMaxFiles, interactiveMaterialMaxMediaBytes}
+  = await import(serverModule('interactive-material.mjs'));
 const exec = promisify(execFile);
 const copyScript = fileURLToPath(new URL('./workspace-copy.py', import.meta.url));
 // Match the archive's single-file request budget. HTML packages share a lower budget.

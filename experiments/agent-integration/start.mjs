@@ -5,9 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {basename, join} from 'node:path';
-import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
-import {verifyBuiltAgentKit} from '../../scripts/prepare-agent-kit.mjs';
+import {basename, isAbsolute, join, resolve} from 'node:path';
 import {connectLessons} from './lesson.mjs';
 import {connectAppServer} from './app-server.mjs';
 import {readJson, replyAsFixture} from './model-fixture.mjs';
@@ -21,11 +19,28 @@ import {previewProfile} from './preview-profile.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 
-const root = await realpath(fileURLToPath(new URL('../..', import.meta.url)));
-const runtimeRoot = join(root, 'local-data/agent-experiment');
-const app = join(root, 'prototypes/surface-shell-a-b');
-const output = join(root, 'output/agent-experiment');
-const binary = await realpath(join(runtimeRoot, 'runtime/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'));
+import {kitRoot, packaged, root, serverModule, vendor, webRoot} from './host-layout.mjs';
+
+const {createDesktopServer} = await import(serverModule('desktop-server.mjs'));
+const args = process.argv.slice(2);
+const option = name => args.includes(name) ? args[args.indexOf(name) + 1] ?? '' : undefined;
+const desktopProfile = option('--desktop-profile');
+const desktop = desktopProfile !== undefined;
+const id = 'app.jujies.tafelraum.qa.lessonchat';
+const parentPid = Number(option('--parent-pid'));
+if (desktop !== packaged || (desktop && (!isAbsolute(desktopProfile) || basename(resolve(desktopProfile, '..')) !== id
+    || basename(desktopProfile) !== 'experiment' || !Number.isInteger(parentPid) || parentPid <= 1))) {
+  throw Error('Der Stundenchat benötigt sein isoliertes Desktop-Profil.');
+}
+const profileParent = desktop ? resolve(desktopProfile, '..') : undefined;
+if (profileParent && await realpath(profileParent) !== profileParent) throw Error('Der Desktop-Profilordner darf kein Link sein.');
+const runtimeRoot = desktopProfile ?? join(root, 'local-data/agent-experiment');
+if (desktop) {
+  await mkdir(runtimeRoot, {recursive: true, mode: 0o700});
+  if (await realpath(runtimeRoot) !== runtimeRoot) throw Error('Der Desktop-Profilordner darf kein Link sein.');
+}
+const output = desktop ? join(runtimeRoot, 'run-records') : join(root, 'output/agent-experiment');
+const binary = await realpath(vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'));
 const live = process.argv.includes('--chatgpt');
 const navigation = live || process.argv.includes('--studio-fixture');
 const worksheetHistory = new Map();
@@ -34,12 +49,20 @@ const authoring = navigation || process.argv.includes('--authoring-fixture');
 const labMode = navigation && process.argv.includes('--lab');
 const profileMode = live ? 'chatgpt-plan' : navigation ? 'studio-fixture' : authoring ? 'authoring-fixture' : 'fixture';
 const clientName = 'Tafelraum';
-const port = Number(process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
+const port = Number(desktop ? option('--port') : process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
+if (desktop && (port !== 49323 || labMode || process.argv.includes('--resume'))) throw Error('Ungültiger Desktop-Testmodus.');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Ungültiger Vorschauport.');
 const previewOrigin = 'http://127.0.0.1:' + port;
 const prefix = '/_agent-experiment/';
 const fixturePath = prefix + randomUUID();
-await verifyBuiltAgentKit(root, join(app, 'agent-kit'));
+if (desktop) {
+  const {verifyAgentKit} = await import(serverModule('agent-kit-contract.mjs'));
+  const {manifestSha256} = await verifyAgentKit(fileURLToPath(kitRoot));
+  if ((await readFile(serverModule('agent-kit.sha256'), 'utf8')).trim() !== manifestSha256) throw Error('Das Agent Kit gehört zu einem anderen Build.');
+} else {
+  const {verifyBuiltAgentKit} = await import('../../scripts/prepare-agent-kit.mjs');
+  await verifyBuiltAgentKit(root, fileURLToPath(kitRoot));
+}
 const resumeIndex = process.argv.indexOf('--resume');
 const launch = await previewProfile(runtimeRoot, resumeIndex === -1 ? undefined : process.argv[resumeIndex + 1] ?? '', profileMode, port, process.argv.includes('--fresh'));
 const {profile} = launch;
@@ -61,7 +84,7 @@ const previewUrl = previewOrigin + prefix;
 const teacherUrl = previewOrigin + (labMode ? prefix : '/');
 
 const teacher = await createDesktopServer({
-  archiveRoot: archive, webRoot: join(app, 'dist'),
+  archiveRoot: archive, webRoot,
   sentenceRequest: () => { throw Error('Externe Dienste sind für diese Vorschau deaktiviert.'); },
 });
 const teacherOrigin = 'http://127.0.0.1:' + teacher.address().port;
@@ -69,7 +92,7 @@ const lessons = await connectLessons({origin: teacherOrigin, archive, workspace,
 if (!launch.seed) await launch.saveSeed(lessons.seed);
 const files = await openLessonFiles(archive);
 const chats = await createLessonChats(files);
-const teacherHtml = (await readFile(join(app, 'dist/index.html'), 'utf8')).replace('</head>',
+const teacherHtml = (await readFile(join(webRoot, 'index.html'), 'utf8')).replace('</head>',
   '<meta name="tafelraum-lesson-chat" content="' + (live ? 'chatgpt' : 'fixture') + '">\n'
   + (labMode ? '<meta name="tafelraum-lesson-chat-lab">\n' : '') + '</head>');
 if (navigation) await checkSandbox({binary, kit: lessons.kit});
@@ -99,9 +122,7 @@ async function connectAgent(options) {
 }
 let session;
 if (live) {
-  const {createRemoteJWKSet, jwtVerify} = await import(new URL(
-    '../../local-data/agent-experiment/runtime/node_modules/jose/dist/webapi/index.js', import.meta.url,
-  ));
+  const {createRemoteJWKSet, jwtVerify} = await import(vendor('node_modules/jose/dist/webapi/index.js'));
   const jwks = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'));
   const hostId = 'urn:uuid:' + randomUUID();
   await writeFile(join(profile, 'oauth-host.json'), JSON.stringify({hostId}), {mode: 0o600});
@@ -148,6 +169,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, previewOrigin);
     if (session && url.pathname === '/auth/callback' && req.method === 'GET') {
       if (!session.accept(url.searchParams)) return json(400, {error: 'Die Anmeldeanfrage ist abgelaufen oder ungültig.'});
+      if (desktop) {
+        res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
+        return res.end('Die Anmeldung wird geprüft. Kehre zum Tafelraum Stundenchat-Test zurück.');
+      }
       res.writeHead(303, {Location: teacherUrl + '?agent-settings=1', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
       return res.end();
     }
@@ -331,19 +356,34 @@ await launch.remember();
 await writeFile(join(record, 'preview.json'), JSON.stringify({
   previewUrl, teacherUrl, teacherOrigin, archive, mode: profileMode, appVersion: lessons.kit.appVersion, kitRevision: lessons.kit.revision,
 }, null, 2));
-console.log(JSON.stringify({previewUrl, teacherUrl, teacherOrigin, record, profile: basename(profile), pid: process.pid}));
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, async () => {
-    if (closing) return;
-    closing = true;
-    server.close();
-    teacher.close();
-    liveTurn?.stop();
+async function stop() {
+  if (closing) return;
+  closing = true;
+  process.stdin.pause();
+  server.close();
+  teacher.close();
+  liveTurn?.stop();
+  try {
     await agent?.close();
     await session?.close();
     await lab?.close();
+  } finally {
     server.closeAllConnections();
     teacher.closeAllConnections();
     await launch.release();
-  });
+  }
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => void stop());
+if (desktop) {
+  process.stdin.once('end', () => void stop());
+  process.stdin.resume();
+  const monitor = setInterval(() => {
+    try { process.kill(parentPid, 0); }
+    catch (error) { if (error.code === 'ESRCH') void stop(); }
+  }, 1000);
+  monitor.unref();
+  server.once('close', () => clearInterval(monitor));
+  process.stdout.write(`TAFELRAUM_READY ${port}\n`);
+} else {
+  console.log(JSON.stringify({previewUrl, teacherUrl, teacherOrigin, record, profile: basename(profile), pid: process.pid}));
 }

@@ -4,10 +4,13 @@ import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {basename, isAbsolute, join, resolve, sep} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
-import {archiveDirectoryAvailable} from '../../prototypes/surface-shell-a-b/archive-material-paths.mjs';
-import {interactiveMaterialFolderName} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
-import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
-import {printHost} from '../../scripts/worksheet-print-browser-host.mjs';
+import {packaged, packagedPrint, playwrightModule, printHostModule, serverModule} from './host-layout.mjs';
+
+const {archiveDirectoryAvailable} = await import(serverModule('archive-material-paths.mjs'));
+const {interactiveMaterialFolderName} = await import(serverModule('interactive-material.mjs'));
+const {chromium} = await import(playwrightModule);
+const {printHost} = await import(printHostModule);
+const printScript = packaged ? await readFile(packagedPrint, 'utf8') : undefined;
 
 const exec = promisify(execFile);
 const tool = (name, description, properties = {}, required = Object.keys(properties)) => ({
@@ -248,7 +251,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     try {
       if (checks) await verifyEditableText(browser, checks);
       await mkdir(assets);
-      const printer = await printHost(browser);
+      const printer = await printHost(browser, printScript);
       for (const [id, title, html] of [
         [stem, args.title, args.worksheetHtml], [stem + '-loesung', args.solutionTitle, args.solutionHtml],
       ]) {

@@ -90,6 +90,17 @@ function selectDelivery(profile, config, catalog, platform) {
     assert.equal(config.mainBinaryName, 'Tafelraum-Update-QA');
     return {schemaVersion:1,profile,channel:'qa-update',identifier:config.identifier,port:49321,version:config.version};
   }
+  if (config.identifier === 'app.jujies.tafelraum.qa.lessonchat') {
+    assert.equal(profile, 'public');
+    assert.ok(platform === undefined || platform === 'darwin');
+    assert.deepEqual(config.plugins?.['tafelraum-qa'], {platform:'macos',port:49323,experiment:'lesson-chat'});
+    assert.ok(config.plugins?.updater == null);
+    assert.equal(config.bundle.active, true);
+    assert.equal(config.bundle.createUpdaterArtifacts, false);
+    assert.deepEqual(config.bundle.targets, ['app']);
+    assert.equal(config.mainBinaryName, 'Tafelraum-Stundenchat-Test');
+    return {schemaVersion:1,profile,channel:'qa-lesson-chat',identifier:config.identifier,port:49323,version:config.version};
+  }
   if(config.identifier==='app.jujies.tafelraum.public.qa.macos'){
     assert.equal(profile,'public');
     assert.deepEqual(config.plugins?.['tafelraum-qa'],{platform:'macos',port:49321});

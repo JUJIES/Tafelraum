@@ -43,3 +43,8 @@ for (const relative of files) {
 }
 await copyFile(path.join(repository, 'shared/mobile-capture/protocol.mjs'),
   path.join(server, 'mobile-capture-protocol.mjs'));
+
+if (delivery.channel === 'qa-lesson-chat') {
+  const {stageLessonChatDesktop} = await import('../experiments/agent-integration/stage-desktop.mjs');
+  await stageLessonChatDesktop(resources);
+}

@@ -4,15 +4,19 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const app = fileURLToPath(new URL('../prototypes/surface-shell-a-b/',import.meta.url));
-const require = createRequire(path.join(app,'package.json'));
-const {build} = await import(require.resolve('vite'));
 
 // Bundle the real top-level path without running app plugins or a local server.
 // Only the browser dialog is replaced. Playwright prints the mounted host DOM.
-export async function printHost(browser) {
+export async function compilePrintHost() {
+  const require = createRequire(path.join(app,'package.json'));
+  const {build} = await import(require.resolve('vite'));
   const [{output}] = await build({root:app,configFile:false,logLevel:'error',publicDir:false,
     build:{write:false,lib:{entry:path.join(app,'src/canvas/interactive-html-print.ts'),formats:['es']}}});
-  const module = output.find(chunk=>chunk.isEntry).code;
+  return output.find(chunk=>chunk.isEntry).code;
+}
+
+export async function printHost(browser, module) {
+  module ??= await compilePrintHost();
   const page = await browser.newPage();
   const origin = 'http://print.test';
   let folder;

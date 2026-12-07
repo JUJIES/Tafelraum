@@ -54,3 +54,16 @@ input need their own hardware check.
 
 References for the interface and transport are the [Codex desktop overview](https://openai.com/index/introducing-the-codex-app/)
 and [official App Server integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
+
+## Native test target
+
+The Mac-only desktop target builds an ad-hoc-signed `.app` with its own bundle
+identifier, executable name, loopback origin, WebKit store and support folder.
+The existing Tauri delivery guard permits only this isolated pairing. The
+experiment uses the regular staged web build, server and Agent Kit, and adds
+its own host and runtime only when selected by the native test configuration.
+The compiled print host comes from the same source as the browser experiment.
+The bundle runs an offline fixture by default. `--chatgpt` selects its own
+synthetic profile and opens the OAuth browser without replacing the teacher
+WebView. The standard desktop keychain and updater routes are outside the
+capability of the test app. [Build and launch instructions](README.md#macos-desktop-test-bundle)

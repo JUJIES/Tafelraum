@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {ChevronDown, Bot} from 'lucide-react';
 import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type LessonChat} from './lesson-chat-client';
 import {t} from './i18n';
+import {openExternalWebUrl} from './canvas/external-link';
 
 export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn}: {chat: LessonChat; initialOpen?: boolean}) {
   const [open, setOpen] = useState(initialOpen);
@@ -16,7 +17,8 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
       if (chat.connected) await chatAction('logout');
       else {
         const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login');
-        location.assign(authorizationUrl);
+        if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
+        else location.assign(authorizationUrl);
         return;
       }
     } catch (reason) { setError((reason as Error).message); }

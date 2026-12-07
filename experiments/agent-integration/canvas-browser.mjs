@@ -1,4 +1,5 @@
-import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
+import {playwrightModule} from './host-layout.mjs';
+const {chromium} = await import(playwrightModule);
 import {runActions} from './material-browser.mjs';
 
 // Only the lab owns a teacher browser. Never attach to the user's browser,

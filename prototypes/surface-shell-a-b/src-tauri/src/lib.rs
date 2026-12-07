@@ -608,7 +608,10 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     fs::create_dir_all(&log_dir)?;
 
     let node_path = resource_dir.join(if cfg!(target_os = "windows") { "desktop-resources/runtime/node.exe" } else { "desktop-resources/runtime/node" });
-    let server_path = resource_dir.join("desktop-resources/server/desktop-server.mjs");
+    let lesson_chat_qa = app.state::<DesktopRelease>().channel == "qa-lesson-chat";
+    let server_path = resource_dir.join(if lesson_chat_qa {
+        "desktop-resources/experiments/agent-integration/start.mjs"
+    } else { "desktop-resources/server/desktop-server.mjs" });
     let web_root = resource_dir.join("desktop-resources/web");
     let archive_root = data_root.join("unterrichtsarchiv");
     let log_path = log_dir.join("tafelraum-desktop.log");
@@ -619,31 +622,32 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
     let release = app.state::<DesktopRelease>();
     let native_ai = cfg!(target_os = "macos") && matches!(release.channel, "public" | "colleagues");
-    if native_ai {
+    if native_ai || lesson_chat_qa {
         // No inherited Node preload, debugging or TLS interception hooks.
         for name in ["NODE_OPTIONS","NODE_PATH","NODE_DEBUG","NODE_DEBUG_NATIVE","NODE_EXTRA_CA_CERTS","NODE_TLS_REJECT_UNAUTHORIZED",
             "NODE_USE_ENV_PROXY","SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","DYLD_INSERT_LIBRARIES"] {
             command.env_remove(name);
         }
     }
+    command.arg(server_path)
+        .arg("--port").arg(local_port.to_string())
+        .arg("--parent-pid").arg(std::process::id().to_string());
+    if lesson_chat_qa {
+        command.arg("--desktop-profile").arg(data_root.join("experiment"));
+        command.env("PATH", "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin");
+        if std::env::args_os().any(|arg| arg == "--chatgpt") { command.arg("--chatgpt"); }
+    } else {
+        command.arg("--web-root").arg(web_root)
+            .arg("--archive-root").arg(archive_root)
+            .arg("--native-ai-channel").arg(if native_ai { release.channel } else { "disabled" });
+    }
     let mut child = command
-        .arg(server_path)
-        .arg("--web-root")
-        .arg(web_root)
-        .arg("--archive-root")
-        .arg(archive_root)
-        .arg("--port")
-        .arg(local_port.to_string())
-        .arg("--parent-pid")
-        .arg(std::process::id().to_string())
-        .arg("--native-ai-channel")
-        .arg(if native_ai { release.channel } else { "disabled" })
-        .stdin(if native_ai { Stdio::piped() } else { Stdio::null() })
+        .stdin(if native_ai || lesson_chat_qa { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
         .spawn()?;
     let ai_pid = child.id();
-    let ai_pipe = child.stdin.take();
+    let ai_pipe = if native_ai { child.stdin.take() } else { None };
     let stdout = child
         .stdout
         .take()
@@ -703,6 +707,13 @@ fn stop_local_server(app: &AppHandle) {
     if let Some(server) = app.try_state::<ServerProcess>() {
         if let Ok(mut child) = server.0.lock() {
             if let Some(mut child) = child.take() {
+                if app.state::<DesktopRelease>().channel == "qa-lesson-chat" {
+                    drop(child.stdin.take());
+                    for _ in 0..80 {
+                        if matches!(child.try_wait(), Ok(Some(_))) { return; }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                }
                 let _ = child.kill();
                 let _ = child.wait();
             }

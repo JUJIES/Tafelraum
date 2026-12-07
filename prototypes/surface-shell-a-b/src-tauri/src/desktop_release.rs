@@ -106,6 +106,16 @@ impl DesktopRelease {
             }
             return Ok(Self {channel:"qa-update",port:49321,updates_enabled:true});
         }
+        if config["identifier"] == "app.jujies.tafelraum.qa.lessonchat" {
+            if !cfg!(target_os = "macos") || profile != "public"
+                || config["plugins"]["tafelraum-qa"] != serde_json::json!({"platform":"macos","port":49323,"experiment":"lesson-chat"})
+                || !config["plugins"]["updater"].is_null()
+                || config["bundle"]["active"] != true
+                || config["mainBinaryName"] != "Tafelraum-Stundenchat-Test" {
+                return Err("Invalid isolated lesson chat configuration".into());
+            }
+            return Ok(Self {channel:"qa-lesson-chat",port:49323,updates_enabled:false});
+        }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.macos" {
             if !cfg!(target_os = "macos") || profile != "public"
                 || config["plugins"]["tafelraum-qa"] != serde_json::json!({"platform":"macos","port":49321})
@@ -346,6 +356,10 @@ mod tests {
         if context.config().identifier == "app.jujies.tafelraum" {
             assert_eq!((release.channel, release.port), ("colleagues", 49317));
             assert_eq!(release.updates_enabled(), selected["plugins"]["tafelraum-personal"].is_null());
+        }
+        if context.config().identifier == "app.jujies.tafelraum.qa.lessonchat" {
+            assert_eq!((release.channel, release.port), ("qa-lesson-chat", 49323));
+            assert!(!release.updates_enabled());
         }
         if context.config().identifier == "app.jujies.tafelraum.public.qa.macos" {
             assert_eq!((release.channel, release.port), ("qa-macos", 49321));
