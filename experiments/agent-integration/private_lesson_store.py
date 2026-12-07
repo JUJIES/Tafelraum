@@ -301,8 +301,13 @@ def collection_access(command, profile, expected, verify):
             granted = request.get("granted")
             if not isinstance(granted, bool):
                 raise invalid_path()
-            data = json.dumps({**allow, "read": granted}).encode()
-            write_record(folder, filename, SELECTION_LIMIT, verify_profile, data)
+            if granted:
+                write_record(folder, filename, SELECTION_LIMIT, verify_profile, json.dumps(allow).encode())
+            else:
+                verify_profile()
+                if entry(folder, filename) is not None:
+                    os.unlink(filename, dir_fd=folder)
+                os.fsync(folder)
         record = read_record(folder, filename, SELECTION_LIMIT)
         verify_profile()
         emit(record == allow and record["read"] is True)

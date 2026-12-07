@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {realpath, stat} from 'node:fs/promises';
+import {lstat, realpath, stat} from 'node:fs/promises';
+import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -117,6 +118,15 @@ export async function openLessonFiles(archive, workspace) {
       throw Error('Für die Sammlung wird ein verifiziertes Konto benötigt.');
     }
     const scope = digest(JSON.stringify(['collection-read-v1', path, identity, profile, profileId, recipient]));
+    // Most profiles have no grant. Absence can only deny access. A positive
+    // decision always goes through the descriptor-relative store.
+    if (granted === undefined) {
+      try { await lstat(join(profile, 'collection-' + scope + '.json')); }
+      catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      }
+    }
     const [active] = await run(granted === undefined ? 'collection' : 'set-collection',
       [profile, profileId], {scope, granted});
     return active === true;
