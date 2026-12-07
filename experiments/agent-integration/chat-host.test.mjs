@@ -669,7 +669,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
 });
 
-test('collection search checks material bytes in direct and derived exchanges', {timeout: 30_000}, async t => {
+test('combined recall and collection search verify listing and content proofs independently', {timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -708,15 +708,19 @@ test('collection search checks material bytes in direct and derived exchanges', 
       ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {})}, body: JSON.stringify(data),
   });
   const source = 'Exchange based on a material';
+  const listing = source + ' listing only';
   const derived = 'Exchange based on a conversation';
+  const recall = 'Use both previous exchanges';
   const results = new Map();
   host = await createLessonChatHost({
     previewOrigin: origin, archive, workspace, navigation: true, personal: true,
     lessons: {kit: {appUrl: origin},
       async archiveCommand(command, args) {
-        assert.equal(command, 'resolve');
         assert.equal(args.lesson, a.id);
-        return {lesson: a};
+        if (command === 'resolve') return {lesson: a};
+        assert.equal(command, 'materials');
+        const result = await fetch(origin + '/api/archive/lessons/' + a.id + '/materials').then(response => response.json());
+        return {...result, lesson: a};
       },
       async readMaterial() {
         return {source: {lessonId: a.id, path: retainedPath, title: 'Synthetische Quelle'}, text: await readFile(path, 'utf8')};
@@ -726,10 +730,21 @@ test('collection search checks material bytes in direct and derived exchanges', 
       return {
         workspace: scratch,
         async close() {},
-        async turn({text, liveTurn, author}) {
-          const [name, args] = text === source ? ['read_material', {lesson: a.id, path: retainedPath}]
-            : ['search_lesson_chats', {scope: 'collection', query: text === derived ? source : text.split(': ')[1]}];
-          results.set(text, JSON.stringify(await author.call(name, args, liveTurn.signal, () => {})));
+        async turn({text, context, liveTurn, author}) {
+          if (text === recall) {
+            assert.deepEqual(context.recall.map(item => item.question), [listing, source]);
+            return {text: 'Beide Beiträge sind abrufbar'};
+          }
+          let name = 'search_lesson_chats';
+          let args = {scope: 'collection', query: text === derived ? source : text.split(': ')[1]};
+          if (text === source) {
+            name = 'read_material';
+            args = {lesson: a.id, path: retainedPath};
+          } else if (text === listing) {
+            name = 'archive_request';
+            args = {action: 'materials', optionsJson: JSON.stringify({lesson: a.id})};
+          }
+          results.set(text, (await author.call(name, args, liveTurn.signal, () => {}))[0].text);
           return {text: 'Synthetische Antwort'};
         },
       };
@@ -737,32 +752,39 @@ test('collection search checks material bytes in direct and derived exchanges', 
   });
   await host.startFixture(origin + '/local-model');
   const {connectionId} = await state();
-  const turn = async (conversationId, text) => {
-    const response = await post('turn', {conversationId, text, clientTurnId: randomUUID()});
+  const send = (conversationId, text, selection) =>
+    post('turn', {conversationId, text, clientTurnId: randomUUID(), ...selection});
+  const turn = async (conversationId, text, selection) => {
+    const response = await send(conversationId, text, selection);
     assert.equal(response.status, 200, await response.text());
   };
   const create = async () => (await (await post('conversation', {op: 'create'})).json()).conversationId;
   assert.equal((await post('collection', {granted: true}, connectionId)).status, 200);
   const sourceId = await create();
+  await turn(sourceId, listing);
   await turn(sourceId, source);
   assert.match(results.get(source), new RegExp(retainedMarker));
+  const recallSelection = async () => ({revision: (await state(sourceId)).revision, recall: [0, 1]});
+  await turn(sourceId, recall, await recallSelection());
   assert.equal((await post('conversation', {op: 'archive', conversationId: sourceId, revision: (await state(sourceId)).revision})).status, 200);
   const derivedId = await create();
   await turn(derivedId, derived);
-  assert.match(results.get(derived), new RegExp(source));
+  const matches = text => JSON.parse(results.get(text)).matches.flatMap(item => item.excerpts.map(excerpt => excerpt.question));
+  assert.deepEqual(matches(derived), [source, listing]);
   const before = await stat(path);
   await install('X'.repeat(retainedMarker.length));
   const after = await stat(path);
   assert.equal(after.size, before.size);
   assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.equal((await send(sourceId, recall, await recallSelection())).status, 409);
 
   const searchId = await create();
   const findSource = 'Search: ' + source;
   const findDerived = 'Search: ' + derived;
   await turn(searchId, findSource);
-  assert.deepEqual(JSON.parse(JSON.parse(results.get(findSource))[0].text).matches, []);
+  assert.deepEqual(matches(findSource), [listing]);
   await turn(searchId, findDerived);
-  assert.deepEqual(JSON.parse(JSON.parse(results.get(findDerived))[0].text).matches, []);
+  assert.deepEqual(matches(findDerived), []);
 });
 
 test('host process loss keeps confirmed effects and suppresses replay', {timeout: 20_000}, async t => {

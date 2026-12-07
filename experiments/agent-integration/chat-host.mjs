@@ -22,6 +22,8 @@ const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs
 export const lessonChatPrefix = '/_agent-experiment/';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const proofVersion = /^[mh]:[a-f0-9]{64}$/;
+const legacyVersion = /^[a-f0-9]{64}$/;
+const proofKind = version => version.includes(':') ? version[0] : 'legacy';
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function turnResponse(conversationId, exchange, chatVersion) {
@@ -34,20 +36,21 @@ function sourceDependencies(current) {
   return {
     contexts: [...current.sources].map(([id, known]) => [id, [...known]]),
     materials: [...current.materials].map(([id, {archivePath, paths}]) => [id, {archivePath, paths: [...paths],
-      versions: [...paths].map(path => [path, current.materialVersions.get(archivePath)?.get(path)])}]),
+      versions: [...paths].flatMap(path => [...(current.materialVersions.get(archivePath)?.get(path)?.values() ?? [])]
+        .map(version => [path, version]))}]),
     conversations: [...current.chatSources],
     collection: current.collection,
     shareable: !current.temporaryRights && !current.unverifiableAttachments,
   };
 }
 
-// A recorded content proof may strengthen a prior listing proof. Keep both
-// until the next check has confirmed that they still describe the live source.
 function rememberVersion(expected, archivePath, path, version) {
   const versions = expected.get(archivePath) ?? new Map();
-  const prior = versions.get(path);
-  if (prior && prior[0] === version[0] && prior !== version) throw Error('Eine frühere Materialquelle wurde ersetzt.');
-  if (!prior || !prior.startsWith('h:')) versions.set(path, version);
+  const proofs = versions.get(path) ?? new Map();
+  const kind = proofKind(version);
+  if (proofs.has(kind) && proofs.get(kind) !== version) throw Error('Eine frühere Materialquelle wurde ersetzt.');
+  proofs.set(kind, version);
+  versions.set(path, proofs);
   expected.set(archivePath, versions);
 }
 
@@ -63,8 +66,8 @@ function validCollectionDependencies({contexts, materials, conversations, collec
         || !all(source.versions, item => pair(item, (path, version) => validId(path)
           && typeof version === 'string' && proofVersion.test(version)))) return false;
       const paths = new Set(source.paths);
-      return source.versions.length === paths.size
-        && new Set(source.versions.map(([path]) => path)).size === paths.size
+      return new Set(source.versions.map(([path]) => path)).size === paths.size
+        && new Set(source.versions.map(([path, version]) => JSON.stringify([path, proofKind(version)]))).size === source.versions.length
         && source.versions.every(([path]) => paths.has(path));
     }))
     && all(conversations, id => typeof id === 'string' && uuid.test(id));
@@ -133,7 +136,7 @@ export async function createLessonChatHost({
     return new Map(visible.map(lesson => [lesson.id, lesson]));
   }
 
-  async function checkMaterials(observed, visible, expected, deepPaths = new Map(), contentProofs = new Map()) {
+  async function checkMaterials(observed, visible, expected, deepPaths = new Map()) {
     const versions = new Map();
     if (!observed.length) return versions;
     await checkArchive();
@@ -156,20 +159,18 @@ export async function createLessonChatHost({
         const item = available.get(path);
         if (!item) throw Error('Ein verwendetes Material wurde entfernt.');
         const prior = expected.get(archivePath)?.get(path);
-        const proof = contentProofs.get(archivePath)?.get(path);
-        const deep = Boolean(proof || deepPaths.get(archivePath)?.has(path) || prior?.startsWith('h:'));
-        // Explicit recall accepts existing V2 metadata where the original
-        // fingerprint matches. The collection search requires current proofs.
-        if (prior && !prior.includes(':') && prior !== digest([item.kind, item.id, item.size, item.modifiedAt])) {
+        const deep = prior?.has('h') || deepPaths.get(archivePath)?.has(path);
+        // Old V2 metadata only participates in an explicitly selected recall.
+        if (prior?.has('legacy') && prior.get('legacy') !== digest([item.kind, item.id, item.size, item.modifiedAt])) {
           throw Error('Eine frühere Materialquelle wurde ersetzt.');
         }
-        const version = await materialVersion(archiveRoot, archivePath, item, deep);
-        const sameVersion = prior === version || (deep && prior?.startsWith('m:')
-          && prior === await materialVersion(archiveRoot, archivePath, item));
-        if ((prior?.includes(':') && !sameVersion) || (proof && proof !== version)) {
-          throw Error('Eine frühere Materialquelle wurde ersetzt.');
+        const proofs = new Map();
+        if (deep) proofs.set('h', await materialVersion(archiveRoot, archivePath, item, true));
+        if (!deep || prior?.has('m')) proofs.set('m', await materialVersion(archiveRoot, archivePath, item));
+        for (const [kind, version] of proofs) {
+          if (prior?.has(kind) && prior.get(kind) !== version) throw Error('Eine frühere Materialquelle wurde ersetzt.');
         }
-        checked.set(path, version);
+        checked.set(path, proofs);
       }
       versions.set(archivePath, checked);
     }));
@@ -230,7 +231,7 @@ export async function createLessonChatHost({
         const visible = snapshot ?? await visibleCatalog();
         snapshot = undefined;
         const [versions, granted] = await Promise.all([
-          checkMaterials(materials, visible, expected, current.deepMaterials, current.contentProofs),
+          checkMaterials(materials, visible, expected, current.deepMaterials),
           collectionGranted(current.login), checkContextSources(contexts, visible),
         ]);
         checkChatSources(conversations);
@@ -271,7 +272,7 @@ export async function createLessonChatHost({
     if (!connection) {
       const current = {
         conversationId, scope, login: account, collection, sources: new Map(),
-        chatSources: new Set(), materialVersions: new Map(), deepMaterials: new Map(), contentProofs: new Map(),
+        chatSources: new Set(), materialVersions: new Map(), deepMaterials: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(),
       };
       connection = current;
@@ -651,16 +652,21 @@ export async function createLessonChatHost({
             recallContexts.set(id, known);
           }
           for (const [id, {archivePath, paths, versions}] of earlier.dependencies?.materials ?? []) {
-            const expected = recalledVersions.get(archivePath) ?? new Map();
-            const recorded = new Map(versions);
-            for (const path of paths) {
-              const version = recorded.get(path);
-              if (!version || (expected.has(path) && expected.get(path) !== version)) {
-                return respond(409, {error: 'Die frühere Materialversion ist nicht eindeutig.'});
+            const recalledPaths = new Set(paths);
+            try {
+              if (!Array.isArray(versions) || new Set(versions.map(([path]) => path)).size !== recalledPaths.size) {
+                throw Error('Die frühere Materialversion ist nicht eindeutig.');
               }
-              expected.set(path, version);
+              for (const [path, version] of versions) {
+                if (!recalledPaths.has(path) || typeof version !== 'string'
+                  || (!proofVersion.test(version) && !legacyVersion.test(version))) {
+                  throw Error('Die frühere Materialversion ist nicht eindeutig.');
+                }
+                rememberVersion(recalledVersions, archivePath, path, version);
+              }
+            } catch {
+              return respond(409, {error: 'Die frühere Materialversion ist nicht eindeutig.'});
             }
-            recalledVersions.set(archivePath, expected);
             const known = recallMaterials.get(id) ?? {archivePath, paths: new Set()};
             if (known.archivePath !== archivePath) return respond(409, {error: 'Eine frühere Materialbasis wurde geändert.'});
             for (const path of paths) known.paths.add(path);
@@ -733,8 +739,7 @@ export async function createLessonChatHost({
               deep.add(path);
               current.deepMaterials.set(archivePath, deep);
             } else if (typeof proof === 'string' && proofVersion.test(proof)) {
-              const versions = proof.startsWith('h:') ? current.contentProofs : current.materialVersions;
-              rememberVersion(versions, archivePath, path, proof);
+              rememberVersion(current.materialVersions, archivePath, path, proof);
             }
             material.paths.add(path);
             current.materials.set(id, material);
