@@ -30,6 +30,7 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
   const accounts = chat.status?.accounts ?? [];
   const active = accounts.find(account => account.id === chat.status?.activeAccountId);
   const selected = accounts.find(account => account.id === (accountId ?? accounts[0]?.id));
+  const retryId = chat.status?.retryId;
   const status = fixture ? t('Testmodell · Mit synthetischem Archiv verbunden') : t(chat.status?.detail || (
     phase === 'disconnecting' || (working && chat.connected) ? 'Verbindung wird getrennt …' : chat.connected ? 'ChatGPT ist verbunden.'
       : phase === 'verifying' ? 'ChatGPT-Plan wird geprüft …' : phase === 'authorizing' ? 'Warte auf Zustimmung …'
@@ -37,17 +38,19 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
       : 'Synthetische Inhalte werden über deinen ChatGPT-Plan verarbeitet.'));
   const blocked = working || (chat.busy && !chat.connected) || phase === 'verifying' || phase === 'disconnecting';
 
-  async function change(action: 'connect' | 'enable' | 'disable') {
+  async function change(action: 'connect' | 'retry' | 'cancel' | 'enable' | 'disable') {
     setWorking(true);
     setError('');
     try {
-      if (action !== 'connect') await chatAction(action);
+      if (action === 'enable' || action === 'disable') await chatAction(action);
+      else if (action === 'cancel') await chatAction('login', {retryId, cancel: true});
       else if (chat.connected) {
         await chatAction('logout', {}, chat.connectionId);
         setAccountId(active?.id);
       }
       else {
-        const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login', {accountId: selected?.id});
+        const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login',
+          action === 'retry' ? {retryId} : {accountId: selected?.id});
         if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
         else location.assign(authorizationUrl);
       }
@@ -63,6 +66,12 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
     <div id="lesson-chat-providers" className="lesson-chat-provider" hidden={!open}>
       <p role="status">{active && chat.connected && !working ? t('ChatGPT verbunden mit {0}', accountLabel(active)) : status}</p>
       {personal && <p>{t('Nach der Anmeldung kann ChatGPT Nachrichten, angehängte Dateien und für deinen Auftrag abgerufene Unterrichtsinhalte verarbeiten.')}</p>}
+      {canConnect && retryId && <>
+        <button className="settings-option lesson-chat-provider-action" type="button" disabled={blocked}
+          onClick={() => void change('retry')}>{t('Anmeldeversuch wiederholen')}</button>
+        <button className="settings-option lesson-chat-provider-action" type="button" disabled={blocked}
+          onClick={() => void change('cancel')}>{t('Anmeldeversuch abbrechen')}</button>
+      </>}
       {!chat.connected && canConnect && accounts.length > 0 && <label className="settings-select-row lesson-chat-account-select">
         <span>{t('ChatGPT-Konto')}</span>
         <span className="settings-select-control">
@@ -75,7 +84,7 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
       </label>}
       {!fixture && canConnect && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={blocked} onClick={() => void change('connect')}>
-        {chat.connected ? t('ChatGPT trennen') : t(selected ? 'Erneut anmelden' : 'Mit ChatGPT anmelden')}
+        {chat.connected ? t('ChatGPT trennen') : t(retryId ? 'Neue Anmeldung starten' : selected ? 'Erneut anmelden' : 'Mit ChatGPT anmelden')}
       </button>}
       {personal && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={blocked || !phase} onClick={() => void change(chat.enabled ? 'disable' : 'enable')}>

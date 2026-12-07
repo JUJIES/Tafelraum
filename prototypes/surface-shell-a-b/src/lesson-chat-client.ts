@@ -20,7 +20,7 @@ export type ActiveChatTurn = Pick<ChatExchange, 'question' | 'answer' | 'attachm
 };
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
-  lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string}; busy: boolean;
+  lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
   chatVersion: number; connectionId?: string; bootstrap?: boolean; running?: ActiveChatTurn; messages?: ChatExchange[]; context?: ContextFile[];
 };
 

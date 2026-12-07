@@ -326,10 +326,12 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
     return new URL((await response.json()).authorizationUrl);
   };
   const keys = new Map();
-  function callback(url, clientId, sub) {
+  function callback(url, clientId, sub, {exchangeError, omitClient = false} = {}) {
     const code = randomUUID();
-    keys.set(code, {clientId, sub, nonce: url.searchParams.get('nonce')});
-    assert.equal(host.acceptLogin(new URLSearchParams({code, client_id: clientId, state: url.searchParams.get('state')})), true);
+    keys.set(code, {clientId, sub, nonce: url.searchParams.get('nonce'), exchangeError});
+    const params = new URLSearchParams({code, state: url.searchParams.get('state')});
+    if (!omitClient) params.set('client_id', clientId);
+    assert.equal(host.acceptLogin(params), true);
   }
   const waitForPhase = phase => until(async () => {
     const value = await state();
@@ -369,8 +371,9 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
       async fetchRequest(url, options) {
         if (url.endsWith('/oauth/token')) {
           const code = options.body.get('code');
-          const {clientId, sub} = keys.get(code);
+          const {clientId, sub, exchangeError} = keys.get(code);
           assert.equal(options.body.get('client_id'), clientId);
+          if (exchangeError) return Response.json({error: exchangeError}, {status: 400});
           return Response.json({access_token: sub, refresh_token: code, id_token: code,
             token_type: 'Bearer', scope: 'resource.invoke chatgpt.tokens.use.direct'});
         }
@@ -435,7 +438,9 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('login')).status, 409);
   assert.equal((await active).status, 409);
   assert.doesNotMatch(JSON.stringify(results.get('context awaiting revocation') ?? []), new RegExp(attachmentMarker));
-  assert.deepEqual(revoked, []);
+  await until(() => revoked.includes('fixture-a'));
+  assert.equal((await state()).status.phase, 'disconnecting');
+  assert.equal((await post('login')).status, 409);
   releaseClose();
   assert.equal((await logout).status, 200);
   await assert.rejects(stat(oldAgent.scratch), {code: 'ENOENT'});
@@ -464,7 +469,21 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const otherUrl = await begin();
   assert.equal(otherUrl.searchParams.get('client_id'), 'dynamic_agent_client');
   assert.equal(otherUrl.searchParams.get('ext_agent_host_id'), firstUrl.searchParams.get('ext_agent_host_id'));
-  callback(otherUrl, 'fixture-b', 'Account B');
+  callback(otherUrl, 'fixture-b', 'Account B', {exchangeError: 'invalid_grant'});
+  const recoveringB = await waitForPhase('error');
+  assert.equal(recoveringB.connectionId, undefined);
+  assert.equal(recoveringB.status.activeAccountId, undefined);
+  assert.deepEqual(recoveringB.status.accounts.map(({id}) => id), [accountA]);
+  const {retryId} = recoveringB.status;
+  assert.ok(retryId);
+  assert.equal((await post('login', {retryId, accountId: accountA})).status, 400);
+  const retryResponse = await post('login', {retryId});
+  assert.equal(retryResponse.status, 200);
+  const retryUrl = new URL((await retryResponse.json()).authorizationUrl);
+  assert.equal(retryUrl.searchParams.get('client_id'), 'fixture-b');
+  assert.notEqual(retryUrl.searchParams.get('state'), otherUrl.searchParams.get('state'));
+  assert.equal((await post('login', {retryId})).status, 409);
+  callback(retryUrl, 'fixture-b', 'Account B', {omitClient: true});
   const second = await waitForPhase('connected');
   assert.notEqual(second.status.activeAccountId, accountA);
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
