@@ -5,6 +5,7 @@ import {basename, join} from 'node:path';
 import {resolveTeachingLesson, teachingCatalog} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 
 let connection = {};
+let conversationId;
 const record = process.argv[2];
 const followUpTitle = 'Datenwerkstatt · Messwerte begründen';
 const starter = 'Ich denke, dass …, weil …';
@@ -59,23 +60,29 @@ const paths = listing => listing.map(item => item.path);
 async function lessonChat() {
   const active = await json('lesson', {data: {}});
   assert.equal(active.ready, true, 'Genau eine bereite Lehreransicht im synthetischen Archiv ist erforderlich.');
-  assert.ok(Array.isArray(active.messages), 'Die Vorschau meldet keinen Stundenchat.');
-  return active;
+  const state = await json('state?conversationId=' + encodeURIComponent(conversationId));
+  assert.equal(state.conversationId, conversationId);
+  assert.ok(Array.isArray(state.messages), 'Die Vorschau meldet kein Gespräch.');
+  return {...active, messages: state.messages, revision: state.revision};
 }
 
-async function submit(lessonId, test, question) {
+async function submit(lessonId, test, question, recall) {
   const before = new Set(await turnFiles());
   const chat = await lessonChat();
   assert.equal(chat.id, lessonId, 'Vor dem Senden ist eine andere Stunde aktiv.');
-  const result = await json('turn', {data: {lessonId, test, text: question}});
+  const clientTurnId = crypto.randomUUID();
+  const result = await json('turn', {data: {lessonId, test, text: question, conversationId, clientTurnId,
+    ...(recall ? {recall, revision: chat.revision} : {})}});
   const added = (await turnFiles()).filter(name => !before.has(name));
   assert.equal(added.length, 1, 'Protokoll: Nach dem Auftrag muss genau ein neues Turn-Protokoll vorliegen.');
   const turn = await recordedJson(added[0]);
   assert.equal(turn.model, model, 'Protokoll: Das Turn-Modell weicht von der bestätigten Sitzung ab.');
   assert.ok(Array.isArray(turn.toolCalls), 'Protokoll: Werkzeugspur fehlt.');
-  assert.ok(turn.destination && turn.destination === result.destination, 'Protokoll: Antwort und Protokoll nennen unterschiedliche Ziele.');
-  assert.equal(turn.destination, lessonId, 'Stundenchat: Die Ablage hat das Startgespräch verlassen.');
-  const saved = await json('state?lesson=' + encodeURIComponent(lessonId));
+  assert.equal(turn.conversationId, conversationId);
+  assert.equal(result.conversationId, conversationId);
+  assert.equal(result.turnId, clientTurnId);
+  const saved = await json('state?conversationId=' + encodeURIComponent(conversationId));
+  assert.equal(saved.messages.at(-1)?.turnId, clientTurnId);
   assert.equal(saved.messages.at(-1)?.question, question, 'Stundenchat: Der Auftrag fehlt im Startgespräch.');
   return turn;
 }
@@ -152,7 +159,7 @@ async function run() {
   assert.ok(plan.terminalEvent === 'response.completed' && plan.markerMatched && plan.model === session.model,
     'Der Modellnachweis passt nicht zur verbundenen Vorschau.');
   model = session.model;
-  connection = await previewConnection(address);
+  ({headers: connection, conversationId} = await previewConnection(address));
   assert.equal((await json('/api/archive/status')).archiveRoot, preview.archive, 'Die Vorschau nutzt ein anderes Archiv.');
 
   const initial = await lessonChat();
@@ -176,7 +183,7 @@ async function run() {
   step = 'Kontext aus dem Messprotokoll';
   const context = await submit(initial.id, 'context',
     'Was wurde laut Schulhof-Messprotokoll wo gemessen? Für unsere Reihe gilt: ' + keepTogether + '.');
-  assert.equal(context.destination, initial.id, 'Stundenchat: Die Rückfrage hat die Stunde gewechselt.');
+  assert.equal(context.conversationId, conversationId);
   tool(context, 'read_material', args => args.lesson === notes.id && args.path === protocol.path);
   assert.ok(context.sources?.some(source => source.lessonId === notes.id && source.path === protocol.path),
     'Quellen: Das Messprotokoll wird im Stundenchat nicht belegt.');
@@ -197,17 +204,15 @@ async function run() {
     'Archiv: Die Anlage muss genau eine neue Stunde ergeben.');
   const opened = await lessonChat();
   assert.equal(opened.id, followUp.id, 'Stundenchat: Die neue Stunde wurde nicht geöffnet.');
-  assert.deepEqual(opened.messages, [], 'Stundenchat: Der Erstellungsauftrag wurde in die neue Stunde kopiert.');
+  assert.deepEqual(opened.messages.map(message => message.turnId), [context.turnId, creation.turnId]);
   const [emptyMaterials, emptyBoard] = await Promise.all([materials(followUp.id), board(followUp.id, true)]);
   assert.deepEqual(emptyMaterials, [], 'Archiv: Die neue Stunde soll vor dem Arbeitsblatt leer sein.');
   assert.deepEqual(visible(emptyBoard), [], 'Canvas: Die neue Stunde soll vor dem Arbeitsblatt leer sein.');
 
-  step = 'Arbeitsblatt aus dem vorigen Stundenchat';
+  step = 'Arbeitsblatt aus dem ausgewählten Gesprächsbeitrag';
   const authored = await submit(followUp.id, 'worksheet',
-    'Mach aus den Messwerten im vorigen Stundenchat ein A4-Blatt mit „Aufgabe 1“ und „Aufgabe 2“. In Aufgabe 2 sollen die Kinder begründen. Speichere Blatt und Lösung und leg nur das Blatt auf den Canvas.');
-  tool(authored, 'search_lesson_chats');
-  assert.ok(authored.sources?.some(source => source.lessonId === initial.id && source.title === 'Stundenchat'),
-    'Quellen: Der vorherige Stundenchat fehlt im Nachweis.');
+    'Mach aus den vorhin besprochenen Messwerten ein A4-Blatt mit „Aufgabe 1“ und „Aufgabe 2“. In Aufgabe 2 sollen die Kinder begründen. Speichere Blatt und Lösung und leg nur das Blatt auf den Canvas.', [0]);
+  assert.equal(authored.conversationId, context.conversationId);
   const beforeSort = await materials(followUp.id);
   const original = confirmedPair(authored, followUp.id, beforeSort);
   const withWorksheet = await board(followUp.id);

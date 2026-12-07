@@ -34,9 +34,17 @@ async function request(route, data) {
 const json = async (route, data) => (await request(route, data)).json();
 const recordedTurns = async () => (await readdir(record)).filter(name => /^turn-\d+\.json$/.test(name));
 
-async function submit(test, text) {
+async function submit(test, text, recall) {
   const before = new Set(await recordedTurns());
-  const response = await json('turn', {text, test});
+  const {id: lessonId} = await json('lesson', {});
+  const state = await fetch(new URL('state?conversationId=' + encodeURIComponent(conversationId), address),
+    {headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error'}).then(r => r.json());
+  assert.equal(state.conversationId, conversationId);
+  const clientTurnId = crypto.randomUUID();
+  const response = await json('turn', {text, test, conversationId, clientTurnId, lessonId,
+    ...(recall ? {recall, revision: state.revision} : {})});
+  assert.equal(response.conversationId, conversationId);
+  assert.equal(response.turnId, clientTurnId);
   const added = (await recordedTurns()).filter(name => !before.has(name));
   assert.equal(added.length, 1, 'Expected one new turn record. ' + response.text);
   const turn = await readRecord(added[0]);
@@ -68,7 +76,8 @@ assert.equal(plan.model, model);
 const session = await json('session');
 assert.equal(session.phase, 'connected');
 assert.equal(session.model, model);
-connection = await previewConnection(address);
+const {headers, conversationId} = await previewConnection(address);
+connection = headers;
 assert.equal((await json('/api/archive/status')).archiveRoot, preview.archive);
 
 let initial;
@@ -112,7 +121,7 @@ const source = await readPackage(notes, protocol);
 for (const value of values) assert.match(source.html, new RegExp('\\b' + value + '\\s*°C'));
 
 const agreement = await submit('context', 'Für unsere Reihe vereinbaren wir das Abschlussritual „Blauer Kompass“. Merk dir das für die weiteren Stunden und bestätige kurz. Ändere nichts am Material oder der Tafel.');
-assert.equal(agreement.destination, initial.id);
+assert.equal(agreement.conversationId, conversationId);
 const canvasTurn = await submit('archive', 'Suche im Unterrichtsarchiv nach der Datenwerkstatt. Lies das Messprotokoll und öffne die Stunde, in der die Messwerte ausgewertet werden. Platziere dort die vorhandene Auswertungskarte und setze darüber eine native Überschrift mit allen drei gemessenen Temperaturen. Richte Clip 1 so ein, dass die Überschrift und die Karte gemeinsam darin zu sehen sind.');
 
 usedTool(canvasTurn, 'archive_request', args => args.action === 'find');
@@ -179,9 +188,8 @@ async function checkProof(turn) {
   assert.equal(files.filter(name => name.endsWith('.png')).length, 4);
 }
 
-const recall = await submit('context', 'Welches Abschlussritual hatten wir in einer anderen Stunde dieser Reihe vereinbart? Nenne die Stunde als Quelle. Ändere dabei nichts.');
-usedTool(recall, 'search_lesson_chats', args => args.scope === 'lesson' || args.scope === 'series');
-assert.ok(recall.sources.some(source => source.lessonId === initial.id));
+const recall = await submit('context', 'Welches Abschlussritual hatten wir am Anfang des Gesprächs vereinbart? Ändere dabei nichts.', [0]);
+assert.equal(recall.conversationId, agreement.conversationId);
 assert.match(recall.text, /Blauer Kompass/iu);
 assert.deepEqual(elements(await board(evaluation)), elements(prepared));
 

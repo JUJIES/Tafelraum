@@ -31,12 +31,14 @@ if (live) {
   assert.equal(plan.markerMatched, true);
   assert.equal(session.phase, 'connected');
   assert.equal(session.model, plan.model);
-  connection = await previewConnection(address);
 }
+const {headers, conversationId} = await previewConnection(address, {fixture: !live});
+connection = headers;
 const lesson = await call('lesson', {});
 assert.equal(lesson.ready, true, 'Keep one teacher view open for the synthetic lesson.');
 
 await call('turn', {
+  conversationId, clientTurnId: crypto.randomUUID(), lessonId: lesson.id,
   text: 'Bereite für die geöffnete synthetische Stunde in Klasse 6 ein hybrides A4-Arbeitsblatt „Wege zur Stadtbücherei“ mit separater Musterlösung vor. Lernziel: Angaben vergleichen und eine Empfehlung mit Belegen begründen. Weg A ist 790 m lang und hat drei Straßenquerungen. Weg B ist 1010 m lang und hat eine Querung. Aufgabe 1 lässt Länge und Querungen vergleichen. Aufgabe 2 fragt nach dem Weg mit weniger Querungen und einer Begründung mit „weil“ und beiden Zahlen. Beziehe die Entscheidung aus der früheren Stunde ein. Entwickle ein ausgearbeitetes, ruhiges Layout mit übersichtlicher Datengrundlage, gut erkennbaren Arbeitsschritten und genügend Platz für jeweils mehrere Sätze. Nutze tatsächlich die vier mitgelieferten Unterrichtsskills, den Ablauf für hybride Arbeitsblätter und selbst gewählte konkrete Musterpakete aus dem Kit. Prüfe Bildschirm und Druck, archiviere Blatt und Lösung und platziere nur das Blatt auf dem Canvas.',
 });
 
