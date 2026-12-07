@@ -1,4 +1,4 @@
-"""Access V1 lesson-chat objects relative to the host-owned private store."""
+"""Access conversation records and lesson context in the host-owned private store."""
 
 import errno
 import fcntl
@@ -19,8 +19,13 @@ from workspace_paths import INPUT, OUTPUT, absolute_directory, attributes, direc
 
 
 HISTORY_LIMIT = 64 * 1024 * 1024
+CONVERSATION_LIMIT = 80 * 1024 * 1024
+SELECTION_LIMIT = 4096
+TEMPORARY = re.compile(r"\.[0-9a-f]{32}\.tmp")
 CONTEXT_LIMIT = 4 * 1024 * 1024 + 4096
 KEY = re.compile(r"[0-9a-f]{64}")
+CONVERSATION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+UNSPECIFIED = object()
 CONTEXT = re.compile(r"context-([0-9a-f]{64})\.json")
 
 
@@ -59,11 +64,16 @@ def open_store(path, expected, command):
         private = protected_directory(archive, "_private", command == "init", stack)
         store = protected_directory(private, "lesson-agent", command == "init", stack)
         ids = [identity(os.fstat(fd)) for fd in (archive, private, store)]
+        if expected is not None and ids != expected[:3]:
+            raise invalid_path()
+        conversations = protected_directory(store, "conversations", command == "init", stack)
+        ids.append(identity(os.fstat(conversations)))
         if expected is not None and ids != expected:
             raise invalid_path()
         # Multiple helpers from the host share this lock. It is not a lock on
         # unrelated processes with the same OS identity.
-        mutation = command in ("save-context", "save-history", "remove-context")
+        mutation = command in ("save-context", "remove-context", "write-conversation",
+                               "select-conversation", "conversations")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -72,14 +82,13 @@ def open_store(path, expected, command):
                     raise invalid_path()
                 private_now = attributes(current, "_private")
                 store_now = attributes(private, "lesson-agent")
-                if identity(private_now) != ids[1] or identity(store_now) != ids[2]:
-                    raise invalid_path()
-                for info in (private_now, store_now):
-                    if info.st_mode & 0o022 or info.st_uid != os.geteuid():
+                conversations_now = attributes(store, "conversations")
+                for info, expected_id in zip((private_now, store_now, conversations_now), ids[1:]):
+                    if identity(info) != expected_id or info.st_mode & 0o022 or info.st_uid != os.geteuid():
                         raise invalid_path()
 
         verify()
-        yield store, ids, verify
+        yield store, conversations, ids, verify
         verify()
 
 
@@ -127,11 +136,10 @@ def check_path(parent, name, expected):
     raise invalid_path()
 
 
-def write_record(parent, name, limit, verify):
-    data = sys.stdin.buffer.read(limit + 1)
+def write_record(parent, name, limit, verify, data, expected=UNSPECIFIED):
     if len(data) > limit:
         raise ValueError("Private Stundenchat-Datei überschreitet das Größenlimit.")
-    before = entry(parent, name)
+    before = entry(parent, name) if expected is UNSPECIFIED else expected
     if before is not None:
         regular(before, limit)
     temporary = "." + uuid.uuid4().hex + ".tmp"
@@ -139,6 +147,7 @@ def write_record(parent, name, limit, verify):
         try:
             writer.write(data)
             writer.flush()
+            os.fsync(writer.fileno())
             written = os.fstat(writer.fileno())
             regular(written, limit)
             verify()
@@ -160,7 +169,7 @@ def emit(value):
 
 
 def lesson_operation(store, lesson, command, name, verify_store):
-    create = command in ("save-history", "save-context")
+    create = command == "save-context"
     with ExitStack() as stack:
         try:
             selected = protected_directory(store, lesson, create, stack)
@@ -181,8 +190,6 @@ def lesson_operation(store, lesson, command, name, verify_store):
             record = read_record(selected, "chat.json", HISTORY_LIMIT)
             if record is not None:
                 emit([lesson, record])
-        elif command == "save-history":
-            write_record(selected, "chat.json", HISTORY_LIMIT, verify)
         elif command == "list-context":
             for filename in os.listdir(selected):
                 match = CONTEXT.fullmatch(filename)
@@ -200,7 +207,7 @@ def lesson_operation(store, lesson, command, name, verify_store):
             if record is not None:
                 emit(record)
             else:
-                write_record(selected, name, CONTEXT_LIMIT, verify)
+                write_record(selected, name, CONTEXT_LIMIT, verify, sys.stdin.buffer.read(CONTEXT_LIMIT + 1))
         elif command == "remove-context":
             before = entry(selected, name)
             if before is not None:
@@ -211,20 +218,105 @@ def lesson_operation(store, lesson, command, name, verify_store):
         verify()
 
 
-def main(path, expected, command, lesson="", key=""):
-    needs_lesson = command not in ("init", "histories")
-    needs_key = command in ("read-context", "save-context", "remove-context")
-    if (needs_lesson and not KEY.fullmatch(lesson)) or (needs_key and not KEY.fullmatch(key)):
+def legacy_histories(store, verify):
+    for name in sorted(os.listdir(store)):
+        if KEY.fullmatch(name):
+            try:
+                lesson_operation(store, name, "history", "", verify)
+            except (OSError, ValueError):
+                verify()  # A changed root is a store failure, not a bad neighbour.
+                emit([name, None])
+
+
+def conversation_names(parent):
+    return [filename for filename in os.listdir(parent)
+            if filename.endswith(".json") and CONVERSATION.fullmatch(filename[:-5])]
+
+
+def conversation_records(parent, verify):
+    for filename in os.listdir(parent):
+        if TEMPORARY.fullmatch(filename):
+            before = entry(parent, filename)
+            if before is not None and stat.S_ISREG(before.st_mode) and before.st_nlink == 1:
+                verify()
+                check_path(parent, filename, before)
+                os.unlink(filename, dir_fd=parent)
+        elif filename.endswith(".json") and CONVERSATION.fullmatch(filename[:-5]):
+            record = read_record(parent, filename, CONVERSATION_LIMIT)
+            if record is None:
+                raise invalid_path()
+            emit([filename[:-5], record])
+
+
+def read_input(limit):
+    data = sys.stdin.buffer.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Private Stundenchat-Datei überschreitet das Größenlimit.")
+    return data, json.loads(data, parse_constant=invalid_constant)
+
+
+def write_conversation(parent, name, expectation, verify):
+    if expectation == "initial" and conversation_names(parent):
+        emit({"conflict": True, "record": None})
+        return
+    expected = None if expectation == "initial" else expectation
+    filename = name + ".json"
+    before = entry(parent, filename)
+    current = read_record(parent, filename, CONVERSATION_LIMIT)
+    check_path(parent, filename, before)
+    if current is None:
+        matches = expected is None
+    else:
+        matches = (current.get("status") != "purged" and
+                   [current.get("revision"), current.get("draftVersion")] == expected)
+    if not matches:
+        emit({"conflict": True, "record": current})
+        return
+    data, record = read_input(CONVERSATION_LIMIT)
+    if not isinstance(record, dict) or record.get("schemaVersion") != 2 or record.get("id") != name:
+        raise ValueError("Ungültiger privater Gesprächsdatensatz.")
+    write_record(parent, filename, CONVERSATION_LIMIT, verify, data, expected=before)
+    emit({"conflict": False})
+
+
+def main(path, expected, command, name="", key=""):
+    context_commands = ("list-context", "read-context", "save-context", "remove-context")
+    if command in context_commands and (not KEY.fullmatch(name) or
+            (command != "list-context" and not KEY.fullmatch(key))):
         raise ValueError("Unbekannte private Stundenchat-Datei.")
-    with open_store(path, json.loads(expected), command) as (store, ids, verify):
+    if command in ("select-conversation", "write-conversation") and not CONVERSATION.fullmatch(name):
+        raise ValueError("Ungültige private Gesprächs-ID.")
+    with open_store(path, json.loads(expected), command) as (store, conversations, ids, verify):
         if command == "init":
             emit(ids)
         elif command == "histories":
-            for name in os.listdir(store):
-                if KEY.fullmatch(name):
-                    lesson_operation(store, name, "history", "", verify)
+            legacy_histories(store, verify)
+        elif command == "conversations":
+            conversation_records(conversations, verify)
+        elif command == "read-conversations":
+            _, names = read_input(HISTORY_LIMIT)
+            if not isinstance(names, list) or not all(isinstance(item, str) and CONVERSATION.fullmatch(item) for item in names):
+                raise ValueError("Ungültige private Gesprächs-ID.")
+            for name in names:
+                record = read_record(conversations, name + ".json", CONVERSATION_LIMIT)
+                if record is not None:
+                    emit([name, record])
+        elif command == "selection":
+            record = read_record(conversations, "selection.json", SELECTION_LIMIT)
+            if record is not None:
+                emit(record)
+        elif command == "select-conversation":
+            record = read_record(conversations, name + ".json", CONVERSATION_LIMIT)
+            if record is None or record.get("status") == "purged":
+                raise ValueError("Dieses Gespräch ist nicht vorhanden.")
+            data = (json.dumps({"schemaVersion": 2, "id": name}) + "\n").encode()
+            write_record(conversations, "selection.json", SELECTION_LIMIT, verify, data)
+        elif command == "write-conversation":
+            write_conversation(conversations, name, json.loads(key), verify)
+        elif command in context_commands:
+            lesson_operation(store, name, command, f"context-{key}.json", verify)
         else:
-            lesson_operation(store, lesson, command, f"context-{key}.json", verify)
+            raise ValueError("Unbekannte private Stundenchat-Operation.")
 
 
 if __name__ == "__main__":

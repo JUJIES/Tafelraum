@@ -113,16 +113,31 @@ export async function openLessonFiles(archive) {
     return [digest(lessonId), id];
   };
   return {
-    async histories() {
-      const records = await run('histories', [], undefined, ([key, record]) => {
-        if (record.schemaVersion !== 1 || typeof record.lessonId !== 'string' || digest(record.lessonId) !== key) return null;
-        if (!Array.isArray(record.messages) || typeof record.updatedAt !== 'string') throw Error('Ungültiger Stundenchat-Verlauf.');
-        return record;
+    conversationStoreId: identity[3],
+    legacyHistories() {
+      return run('histories', [], undefined, ([key, record]) => {
+        if (record?.schemaVersion !== 1 || typeof record.lessonId !== 'string' || digest(record.lessonId) !== key
+            || !Array.isArray(record.messages)) return [key, null];
+        return [key, record];
       });
-      return records.filter(Boolean).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     },
-    async saveHistory(lessonId, messages) {
-      await run('save-history', [digest(lessonId)], {schemaVersion: 1, lessonId, messages, updatedAt: new Date().toISOString()});
+    conversations() {
+      return run('conversations');
+    },
+    readConversations(ids) {
+      return run('read-conversations', [], ids);
+    },
+    async conversationSelection() {
+      const [selection] = await run('selection');
+      return selection?.schemaVersion === 2 ? selection.id : undefined;
+    },
+    async selectConversation(id) {
+      await run('select-conversation', [id]);
+    },
+    async writeConversation(record, previous, {initial = false} = {}) {
+      const expected = initial ? 'initial' : previous ? [previous.revision, previous.draftVersion] : null;
+      const [result] = await run('write-conversation', [record.id, JSON.stringify(expected)], record);
+      return result;
     },
     async listContext(lessonId) {
       return run('list-context', [digest(lessonId)], undefined, ([id, file]) => metadata(verifiedContext(file, id)));

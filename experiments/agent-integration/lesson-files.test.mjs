@@ -8,35 +8,16 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {attachment, attachmentInput, openLessonFiles} from './lesson-files.mjs';
-import {createLessonChats} from './lesson-chats.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {resolveReference} from './lesson-references.mjs';
 
 const sample = {name: 'quelle.md', data: Buffer.from('Beobachtung aus dem Versuch').toString('base64')};
 
-test('lesson history and deduplicated context reopen together without copying material', async t => {
-  const archive = await mkdtemp(join(tmpdir(), 'lesson-chat-'));
-  t.after(() => rm(archive, {recursive: true, force: true}));
-  const files = await openLessonFiles(archive);
-  const file = attachment(sample);
-  const lesson = 'lesson:first';
-  const exchange = {question: 'Worauf achten?', answer: 'Eine Beobachtung nennen.', attachments: [file.name], references: []};
-  const legacy = join(archive, '_private', 'lesson-agent', createHash('sha256').update('legacy').digest('hex'));
-  await mkdir(legacy, {mode: 0o700});
-  await writeFile(join(legacy, 'chat.json'), JSON.stringify({
-    schemaVersion: 1, lessonId: 'legacy', messages: [exchange], updatedAt: '2026-01-01T10:00:00.000Z',
-  }));
-  await writeFile(join(legacy, 'context-' + file.id + '.json'), JSON.stringify(file));
-  const chat = await createLessonChats(files);
-  assert.deepEqual(chat.messages('legacy'), [exchange]);
-  assert.deepEqual(await files.readContext('legacy', file.id), file);
+test('V1 context remains deduplicated and scoped to the lesson across reopen', async t => {
+  const {files, lesson, file, archive} = await privateFixture(t);
   await files.saveContext(lesson, file);
   await files.saveContext(lesson, attachment({...sample, name: 'kopie.md'}));
-  await chat.append(lesson, exchange);
   const reopened = await openLessonFiles(archive);
-  const reloadedChat = await createLessonChats(reopened);
-  assert.deepEqual(reloadedChat.messages(lesson), [exchange]);
-  assert.deepEqual(reloadedChat.messages('other'), []);
   assert.deepEqual((await reopened.listContext(lesson)).map(item => item.name), [file.name]);
   assert.deepEqual(await reopened.listContext('other'), []);
   await assert.rejects(reopened.readContext('other', file.id), /nicht in dieser Stunde/);
@@ -45,7 +26,6 @@ test('lesson history and deduplicated context reopen together without copying ma
   assert.match((await attachmentInput(file))[0].text, /Beobachtung aus dem Versuch/);
   await reopened.removeContext(lesson, file.id);
   assert.deepEqual(await reopened.listContext(lesson), []);
-  assert.deepEqual(reloadedChat.messages(lesson), [exchange]);
   assert.throws(() => attachment({...sample, name: '../../quelle.md'}), /Ungültiger/);
   assert.throws(() => attachment({...sample, name: 'quelle.exe'}), /Wähle/);
 });
@@ -69,20 +49,19 @@ test('private store rejects redirected roots and intermediate lesson directories
   const other = join(root, 'outside');
   await mkdir(other);
   await symlink(other, folder);
-  await assert.rejects(files.histories(), /symbolischer Link/);
+  assert.deepEqual(await files.legacyHistories(), [[folder.split('/').at(-1), null]]);
   await assert.rejects(files.listContext(lesson), /symbolischer Link/);
   await assert.rejects(files.readContext(lesson, file.id), /symbolischer Link/);
   await assert.rejects(files.saveContext(lesson, file), /symbolischer Link/);
-  await assert.rejects(files.saveHistory(lesson, []), /symbolischer Link/);
   await assert.rejects(files.removeContext(lesson, file.id), /symbolischer Link/);
   await rm(folder);
   await rename(store, join(root, 'old-store'));
   await symlink(other, store);
   await assert.rejects(openLessonFiles(archive), /symbolischer Link/);
-  await assert.rejects(files.histories(), /symbolischer Link/);
+  await assert.rejects(files.legacyHistories(), /symbolischer Link/);
   await rm(store);
   await mkdir(store, {mode: 0o700});
-  await assert.rejects(files.saveHistory(lesson, []), /ausgetauscht/);
+  await assert.rejects(files.saveContext(lesson, file), /ausgetauscht/);
   const privateRoot = join(archive, '_private');
   await rename(privateRoot, join(root, 'old-private-root'));
   await symlink(other, privateRoot);
@@ -92,8 +71,8 @@ test('private store rejects redirected roots and intermediate lesson directories
 
 test('context and history reject leaf links without reading, replacing, or removing their targets', async t => {
   const {root, files, lesson, file, context, history} = await privateFixture(t);
-  await files.saveHistory(lesson, []);
-  await rm(history);
+  await files.saveContext(lesson, file);
+  await rm(context);
   const outside = join(root, 'outside.json');
   const original = JSON.stringify(file);
   await writeFile(outside, original);
@@ -105,8 +84,7 @@ test('context and history reject leaf links without reading, replacing, or remov
     await assert.rejects(files.removeContext(lesson, file.id), /ohne Links/);
     await rm(context);
     await createLink(outside, history);
-    await assert.rejects(files.histories(), /ohne Links/);
-    await assert.rejects(files.saveHistory(lesson, []), /ohne Links/);
+    assert.deepEqual(await files.legacyHistories(), [[createHash('sha256').update(lesson).digest('hex'), null]]);
     await rm(history);
     assert.equal(await readFile(outside, 'utf8'), original);
   }
@@ -142,13 +120,12 @@ test('independent host operations deduplicate simultaneous saves of the same con
 });
 
 test('the private helper rejects a file replaced between inspection and read, replace, or unlink', async t => {
-  const {files, root, lesson, file, folder, context, history} = await privateFixture(t);
+  const {files, lesson, file, folder, context, history} = await privateFixture(t);
   await files.saveContext(lesson, file);
-  await files.saveHistory(lesson, []);
+  await writeFile(history, '{}');
   // Schedule a synthetic regular-file exchange at the syscall boundary to
   // exercise descriptor identity checks without relying on process timing.
   const probe = `
-import io
 import os
 import sys
 from unittest.mock import patch
@@ -178,8 +155,8 @@ def rejects(operation):
 with store.absolute_directory(selected) as directory:
     with patch.object(store.os, "open", changed_open):
         rejects(lambda: store.read_record(directory, os.path.basename(context), store.CONTEXT_LIMIT))
-    with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"new": true}'))):
-        rejects(lambda: store.write_record(directory, "chat.json", store.HISTORY_LIMIT, lambda: replacement(history)))
+    rejects(lambda: store.write_record(directory, "chat.json", store.HISTORY_LIMIT,
+                                       lambda: replacement(history), b'{"new": true}'))
     assert not any(name.endswith(".tmp") for name in os.listdir(directory))
 
 with store.absolute_directory(root) as directory:
@@ -197,15 +174,18 @@ test('stream preserves item order and abort withdraws an outstanding decision', 
   running.message('first', 'Erster ');
   running.message('first', 'Absatz');
   running.message('second', 'Zweiter Absatz', true);
-  assert.equal(running.snapshot().answer, 'Erster Absatz\n\nZweiter Absatz');
+  assert.equal(running.snapshot('lesson').answer, 'Erster Absatz\n\nZweiter Absatz');
   const approval = running.ask({kind: 'approval', text: 'Speichern?'});
+  const pendingId = running.snapshot('lesson').pending.id;
+  assert.deepEqual(running.snapshot('other'), {id: running.id, conversationId: 'lesson',
+    pendingRequestId: pendingId, pendingApprovalId: pendingId});
   assert.equal(running.answer('stale-id', true), false);
-  assert.equal(running.answer(running.snapshot().pending.id, true), true);
+  assert.equal(running.answer(running.snapshot('lesson').pending.id, true), true);
   assert.equal(await approval, true);
   const next = running.ask({kind: 'approval', text: 'Öffnen?'});
   running.stop();
   assert.equal(await next, null);
-  assert.equal(running.snapshot().pending, undefined);
+  assert.equal(running.snapshot('lesson').pending, undefined);
   assert.equal(running.signal.aborted, true);
 });
 
