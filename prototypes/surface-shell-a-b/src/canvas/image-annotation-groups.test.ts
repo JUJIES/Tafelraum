@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isErasableInk, withoutTemporaryEraserState } from "./eraser-policy.ts";
+import { isErasableInk, sameCanvasElementOutsideEraser, withoutTemporaryEraserState, withTemporaryEraserState } from "./eraser-policy.ts";
 
 test("eraser preserves text, shapes and material but removes pen and marker ink", () => {
   for (const type of ["text", "rectangle", "ellipse", "diamond", "arrow", "line", "image", "frame"])
@@ -398,6 +398,20 @@ test("temporary eraser locks and detached bindings cannot enter the persisted sc
  assert.equal(JSON.stringify(canonical).includes('tafelraumEraser'),false);
  assert.equal(engine.locked,true);assert.deepEqual(engine.groupIds,['ordinary']);
  assert.equal(withoutTemporaryEraserState(canonical),canonical);
+});
+
+test("entering and leaving the eraser does not introduce empty custom data or a scene change", () => {
+  const shape = {id:"shape", type:"rectangle", version:1, versionNonce:7, groupIds:[], locked:false};
+  const bound = {...shape, groupIds:[imageAnnotationGroupId("sheet"), "group"]};
+  for (const original of [shape, {...shape, customData:{}}, {...shape, customData:null}, bound]) {
+    const [adapted] = withTemporaryEraserState([original]);
+    const [restored] = withoutTemporaryEraserState([adapted]);
+    assert.notEqual(adapted, original);
+    assert.equal(JSON.stringify(restored), JSON.stringify(original));
+    assert.equal(sameCanvasElementOutsideEraser(adapted, original), true);
+    assert.equal(sameCanvasElementOutsideEraser(restored, original), true);
+    assert.equal(sameCanvasElementOutsideEraser({...restored, version:2}, original), false);
+  }
 });
 
 test("canonical eraser view preserves intentional locks and never guesses missing bindings",()=>{

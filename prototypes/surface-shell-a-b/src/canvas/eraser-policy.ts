@@ -3,6 +3,8 @@ import { isCanvasAnnotationGroupId } from "./image-annotation-selection.ts";
 /** Both canvases erase ink only. Marker ribbons use native line geometry. */
 export const eraserLockStateKey = "tafelraumEraserLockState";
 export const eraserAnnotationGroupIdsKey = "tafelraumEraserImageGroupIds";
+const eraserOriginalGroupOrderKey = "tafelraumEraserOriginalGroupOrder";
+const eraserOriginalCustomDataKey = "tafelraumEraserOriginalCustomData";
 
 type EraserElement = {
   groupIds: readonly string[];
@@ -26,11 +28,26 @@ export function withoutTemporaryEraserState<T extends EraserElement>(elements: r
     const lock = element.customData?.[eraserLockStateKey];
     if (groups === null && typeof lock !== "boolean") return element;
     const customData = {...element.customData};
+    const originalCustomData = customData[eraserOriginalCustomDataKey];
+    const originalGroupOrder = customData[eraserOriginalGroupOrderKey];
     delete customData[eraserAnnotationGroupIdsKey];
     delete customData[eraserLockStateKey];
+    delete customData[eraserOriginalCustomDataKey];
+    delete customData[eraserOriginalGroupOrderKey];
+    let groupIds = element.groupIds;
+    if (groups !== null) {
+      const remaining = new Set([...groupIds, ...groups]);
+      const inOriginalOrder = Array.isArray(originalGroupOrder)
+        ? originalGroupOrder.filter((id): id is string => typeof id === "string" && remaining.delete(id))
+        : [];
+      groupIds = [...inOriginalOrder, ...remaining];
+    }
+    const restoredCustomData = Object.keys(customData).length ? customData
+      : originalCustomData === "missing" ? undefined
+      : originalCustomData === "null" ? null : customData;
     changed = true;
-    return {...element, customData,
-      groupIds: groups === null ? element.groupIds : [...new Set([...element.groupIds,...groups])],
+    return {...element, customData:restoredCustomData,
+      groupIds,
       locked: typeof lock === "boolean" ? lock : element.locked,
     };
   });
@@ -49,7 +66,11 @@ export function withTemporaryEraserState<T extends EraserElement & {type:string;
     if(!storesGroups&&!storesLock)return element;
     changed = true;
     return {...element,customData:{...element.customData,
-      ...(storesGroups?{[eraserAnnotationGroupIdsKey]:groups}:{}),
+      ...(element.customData == null
+        ? {[eraserOriginalCustomDataKey]:element.customData === null ? "null" : "missing"}
+        : {}),
+      ...(storesGroups?{[eraserAnnotationGroupIdsKey]:groups,
+        [eraserOriginalGroupOrderKey]:element.groupIds}:{}),
       ...(storesLock?{[eraserLockStateKey]:Boolean(element.locked)}:{})},
       groupIds:storesGroups?element.groupIds.filter(id=>!isCanvasAnnotationGroupId(id)):element.groupIds,
       locked:storesLock?true:element.locked};
@@ -71,13 +92,12 @@ export function isErasableInk(element: {
         || element.customData?.role === "ink-pen")));
 }
 
-/** A pure engine-tool transition can replace element objects with the same
- * canonical values. The ordinary snapshot comparison still detects edits. */
-export function sameCanvasElementOutsideEraser(a: EraserElement, b: EraserElement) {
+/** Excalidraw may deliver the scene after the eraser was both entered and
+ * left. Even then, distinct objects with the same canonical data are not an edit. */
+type RevisionedElement = EraserElement & { id: string; version: number; versionNonce: number };
+export function sameCanvasElementOutsideEraser(a: RevisionedElement, b: RevisionedElement) {
   if (a === b) return true;
-  const pair = [a, b];
-  const canonical = withoutTemporaryEraserState(pair);
-  if (canonical === pair) return false;
-  const values = canonical.map(element => ({...element, customData: element.customData ?? {}}));
-  return JSON.stringify(values[0]) === JSON.stringify(values[1]);
+  if (a.id !== b.id || a.version !== b.version || a.versionNonce !== b.versionNonce) return false;
+  const [first, second] = withoutTemporaryEraserState([a, b]);
+  return JSON.stringify(first) === JSON.stringify(second);
 }
