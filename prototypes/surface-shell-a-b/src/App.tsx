@@ -42,7 +42,6 @@ import {
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
-  MessageSquare,
   Plus,
   Redo2,
   RectangleHorizontal,
@@ -326,8 +325,9 @@ function ActionButton({ icon, fluentIcon, label, shortLabel, shortcut, iconOnly 
   );
 }
 
-function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat }: {
+function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, chatPreferences }: {
   lessonChat: LessonChat;
+  chatPreferences: number;
   presenting: boolean;
   onTheme(theme: Theme): void;
   onThemeVariant(variant: ThemeVariant): void;
@@ -341,6 +341,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
   const update = useDesktopUpdate(presenting);
   const availableUpdate = update.updatesEnabled ? update.overview.availableVersion : null;
   useEffect(() => { if (update.open) setOpen(false); }, [update.open]);
+  useEffect(() => { if (chatPreferences) setOpen(true); }, [chatPreferences]);
 
   useEffect(() => {
     if (!open) return;
@@ -399,8 +400,8 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
           <section className="settings-section" aria-labelledby="settings-connections-title">
             <h2 id="settings-connections-title">{t("Verbindungen")}</h2>
             <AgentConnectionSettings/>
-            <LessonChatSettings chat={lessonChat}/>
-            <DistributionSettings/>
+            <LessonChatSettings chat={lessonChat} focusRequest={chatPreferences}/>
+            <DistributionSettings showUnavailable={Boolean(lessonChatMode)}/>
           </section>
           <div className="settings-section">
             <ShortcutHelp/>
@@ -598,9 +599,8 @@ export function App() {
   const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
   const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
-  const chatToggle = useRef<HTMLButtonElement>(null);
+  const [chatPreferences, showChatPreferences] = useState(0);
   const lessonChat = useLessonChat(activeLesson.id);
-  const chatVisible = lessonChat.connected && chatOpen;
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
   const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
   const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
@@ -1634,11 +1634,6 @@ export function App() {
     return () => { current = false; };
   }, [activeLesson.id, canvasPort, chatReference, focusChatClip]);
 
-  function closeLessonChat() {
-    setChatOpen(false);
-    chatToggle.current?.focus();
-  }
-
   // Read current app state after every asynchronous step; another user action wins.
   const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
   teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial};
@@ -2122,8 +2117,10 @@ export function App() {
   const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
   return (
-    <main className="app-shell" data-lesson-chat-open={chatVisible || undefined}
-      style={chatVisible ? {"--lesson-chat-width": `min(${chatWidth}px, 43vw)`} as CSSProperties : undefined}>
+    <main className="app-shell" data-lesson-chat={lessonChatMode ? (chatOpen ? "open" : "closed") : undefined}
+      style={lessonChatMode ? {"--lesson-chat-width": chatOpen
+        ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - 260px)))`
+        : "48px"} as CSSProperties : undefined}>
       <DesktopPersistenceGuard flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2184,12 +2181,9 @@ export function App() {
             </div>}
           <span className="topbar-utility-divider" aria-hidden="true"/>
           <div className="topbar-utility-group">
-            {lessonChat.connected && <button className="action-button icon-only lesson-chat-toggle" type="button" ref={chatToggle}
-              aria-label={t('Stundenchat')} title={lessonChat.running ? t('Stundenchat · Auftrag läuft') : t('Stundenchat')}
-              aria-expanded={chatVisible} aria-controls="lesson-chat-panel" data-working={Boolean(lessonChat.running) || undefined}
-              onClick={() => chatOpen ? closeLessonChat() : setChatOpen(true)}><MessageSquare size={20} aria-hidden="true"/></button>}
             <SettingsMenu
               lessonChat={lessonChat}
+              chatPreferences={chatPreferences}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
               onThemeVariant={(variant) => setThemeVariants((current) => ({ ...current, [theme]: variant }))}
@@ -2500,10 +2494,10 @@ export function App() {
         {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
       </section>
 
-      {lessonChatMode && <LessonChatPanel chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatVisible}
+      {lessonChatMode && <LessonChatPanel chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
         ready={Boolean(canvasPort?.initialScene.ready)} width={chatWidth}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
-        onClose={closeLessonChat} onFollow={followChatReference}/>}
+        onOpenChange={setChatOpen} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
 
       <nav
         ref={toolbarRef}

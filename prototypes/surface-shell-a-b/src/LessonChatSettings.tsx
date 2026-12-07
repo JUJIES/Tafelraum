@@ -1,15 +1,29 @@
-import {useState} from 'react';
-import {ChevronDown, Bot} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
+import {ChevronDown} from 'lucide-react';
 import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type LessonChat} from './lesson-chat-client';
 import {t} from './i18n';
 import {openExternalWebUrl} from './canvas/external-link';
 
-export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn}: {chat: LessonChat; initialOpen?: boolean}) {
-  const [open, setOpen] = useState(initialOpen);
+export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn, focusRequest = 0}: {
+  chat: LessonChat; initialOpen?: boolean; focusRequest?: number;
+}) {
+  const [open, setOpen] = useState(initialOpen || Boolean(focusRequest));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  const entry = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusRequest) return;
+    setOpen(true);
+    entry.current?.focus();
+  }, [focusRequest]);
   if (!lessonChatMode) return null;
+  const fixture = lessonChatMode === 'fixture';
   const phase = chat.status?.phase;
+  const status = fixture ? t('Testmodell · Mit synthetischem Archiv verbunden') : t(chat.status?.detail || (
+    phase === 'disconnecting' || (working && chat.connected) ? 'Verbindung wird getrennt …' : chat.connected ? 'ChatGPT ist verbunden.'
+      : phase === 'verifying' ? 'ChatGPT-Plan wird geprüft …' : phase === 'authorizing' ? 'Warte auf Zustimmung …'
+      : 'Synthetische Inhalte werden über deinen ChatGPT-Plan verarbeitet.'));
+
   async function connect() {
     setWorking(true);
     setError('');
@@ -19,26 +33,24 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
         const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login');
         if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
         else location.assign(authorizationUrl);
-        return;
       }
     } catch (reason) { setError((reason as Error).message); }
     finally { setWorking(false); chat.refresh(); }
   }
   return <div className="lesson-chat-settings">
-    <button className="settings-option" type="button" aria-expanded={open} aria-controls="lesson-chat-providers" onClick={() => setOpen(!open)}>
-      <span>{t('Mit KI verbinden')}</span><ChevronDown size={20} aria-hidden="true"/>
+    <button ref={entry} className="settings-option" type="button" aria-expanded={open} aria-controls="lesson-chat-providers"
+      onClick={() => setOpen(value => !value)}>
+      <span>{chat.connected && !fixture ? 'ChatGPT' : t('ChatGPT verbinden')}{chat.connected && !fixture && !open && <small>{t('Verbunden')}</small>}</span>
+      <ChevronDown size={20} aria-hidden="true"/>
     </button>
-    {open && <div id="lesson-chat-providers" className="lesson-chat-provider">
-      <div><Bot size={19} aria-hidden="true"/> <strong>{lessonChatMode === 'fixture' ? t('Testmodell') : 'ChatGPT'}</strong></div>
-      <p role="status">{lessonChatMode === 'fixture' ? t('Mit synthetischem Archiv verbunden') : chat.connected
-        ? t('Verbunden · {0}', chat.status?.model ?? 'ChatGPT') : t(chat.status?.detail || (phase === 'verifying'
-          ? 'ChatGPT-Plan wird geprüft …' : phase === 'authorizing' ? 'Warte auf Zustimmung …' : 'Synthetische Inhalte werden über deinen ChatGPT-Plan verarbeitet.'))}</p>
-      {lessonChatMode === 'chatgpt' && <button className="action-button" type="button"
+    <div id="lesson-chat-providers" className="lesson-chat-provider" hidden={!open}>
+      <p role="status">{status}</p>
+      {!fixture && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={working || chat.busy || phase === 'verifying' || phase === 'disconnecting'} onClick={() => void connect()}>
         {chat.connected ? t('ChatGPT trennen') : t('Mit ChatGPT anmelden')}
       </button>}
       {error && <p role="alert">{t(error)}</p>}
-    </div>}
+    </div>
   </div>;
 }
 

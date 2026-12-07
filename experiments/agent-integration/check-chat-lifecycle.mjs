@@ -44,7 +44,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.type() === 'confirm' ? dialog.accept() : dialog.dismiss());
-  const toggle = page.getByRole('button', {name: 'Stundenchat', exact: true});
+  const toggle = page.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
   const panel = page.getByRole('complementary', {name: 'Stundenchat'});
   const prompt = panel.getByRole('textbox', {name: 'Nachricht zur Stunde'});
   const file = {name: 'Merksatz.txt', mimeType: 'text/plain', buffer: Buffer.from('Zuerst beobachten.')};
@@ -85,7 +85,7 @@ try {
     await panel.getByRole('checkbox', {name: 'Zur Stunde speichern'}).check();
     const {response} = await send(streamPrompt);
     await title('Laufender Vergleich').waitFor();
-    await panel.getByRole('button', {name: 'Stundenchat schließen'}).click();
+    await panel.getByRole('button', {name: 'Stundenchat einklappen'}).click();
     const archiveToggle = page.locator('.archive-toggle');
     if (await archiveToggle.getAttribute('aria-expanded') === 'false') await archiveToggle.click();
     const priorButton = page.locator('#archive-navigation').getByRole('button', {name: previous});

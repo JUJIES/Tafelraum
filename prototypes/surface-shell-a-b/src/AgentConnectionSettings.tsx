@@ -22,9 +22,9 @@ export function AgentConnectionSettings(){
   catch{text.current?.focus();text.current?.select();setError("Bitte den ausgewählten Text kopieren.");}
  };
  return <>
-  <button className="settings-option" type="button" onClick={()=>void open()}><span>{t("Agent verbinden")}</span><Bot size={21} aria-hidden="true"/></button>
+  <button className="settings-option" type="button" onClick={()=>void open()}><span>{t("Lokalen Agenten verbinden")}</span><Bot size={21} aria-hidden="true"/></button>
   <dialog className="shortcut-help agent-connection-dialog" ref={dialog} aria-labelledby="agent-connection-title" onKeyDown={event=>{event.stopPropagation();}}>
-   <header><h2 id="agent-connection-title">{t("Agent verbinden")}</h2><button className="action-button icon-only" type="button" aria-label={t("Agentenverbindung schließen")} onClick={()=>dialog.current?.close()}><X size={22}/></button></header>
+   <header><h2 id="agent-connection-title">{t("Lokalen Agenten verbinden")}</h2><button className="action-button icon-only" type="button" aria-label={t("Agentenverbindung schließen")} onClick={()=>dialog.current?.close()}><X size={22}/></button></header>
    <div className="agent-connection-body">
    <p>{t("Gib den Startauftrag einem Agenten mit Datei- und Werkzeugzugriff auf diesen Rechner. Tafelraum liefert Anleitungen, HTML-Prüfer und Beispiele mit.")}</p>
    {busy&&<p role="status">{t("Wird geladen …")}</p>}

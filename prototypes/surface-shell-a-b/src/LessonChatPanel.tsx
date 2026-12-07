@@ -1,5 +1,5 @@
-import {useEffect, useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent} from 'react';
-import {ArrowUp, FileText, FolderOpen, GripVertical, MessageSquare, PanelRightClose, Plus, Square, X} from 'lucide-react';
+import {useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent} from 'react';
+import {ArrowUp, FileText, FolderOpen, Plus, Square, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, previewFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {chatMarkdown} from './lesson-chat-markdown';
@@ -104,12 +104,12 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
       if (next === undefined) return;
       event.preventDefault();
       onResize(next);
-    }}><GripVertical size={16} aria-hidden="true"/></div>;
+    }}/>;
 }
 
-export function LessonChatPanel({chat, lessonId, title, open, ready, width, onResize, onClose, onFollow}: {
+export function LessonChatPanel({chat, lessonId, title, open, ready, width, onResize, onOpenChange, onSettings, onFollow}: {
   chat: LessonChat; lessonId: string; title: string; open: boolean; ready: boolean; width: number;
-  onClose(): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
+  onOpenChange(open: boolean): void; onSettings(): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, typeof emptyDraft>>({});
   const [pending, setPending] = useState<string>();
@@ -120,13 +120,12 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
   const update = (patch: Partial<typeof emptyDraft>) => setDrafts(current => ({...current, [lessonId]: {...(current[lessonId] ?? emptyDraft), ...patch}}));
   const fileInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const prompt = useRef<HTMLTextAreaElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const stuckToEnd = useRef(true);
   const editing = pending !== lessonId;
-  const canSend = ready && !chat.busy && !pending && !!draft.text.trim();
+  const canSend = chat.connected && ready && !chat.busy && !pending && !!draft.text.trim();
   const active = chat.running?.lessonId === lessonId ? chat.running : undefined;
   const saved = chat.context;
-  useEffect(() => { if (open) prompt.current?.focus(); }, [open]);
   useLayoutEffect(() => { stuckToEnd.current = true; }, [lessonId, open]);
   useLayoutEffect(() => {
     if (open && stuckToEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -186,101 +185,115 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
 
   function stop(turn: ActiveChatTurn) { void action('interrupt', {turnId: turn.id}).catch(() => undefined); }
 
-  return <aside id="lesson-chat-panel" className="lesson-chat-panel" aria-label={t('Stundenchat')} hidden={!open}
+  return <aside className="lesson-chat-panel" aria-label={t('Stundenchat')} data-open={open}
     data-dragging={dragging || undefined} onDragOver={event => {
-      if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); }
+      if (open && chat.connected && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); }
     }} onDragLeave={event => {
       if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
     }} onDrop={event => {
-      if (!event.dataTransfer.files.length) return;
+      if (!open || !chat.connected || !event.dataTransfer.files.length) return;
       event.preventDefault();
       setDragging(false);
       void addFiles(event.dataTransfer.files);
     }} onKeyDown={event => {
-      if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); onClose(); }
+      if (open && event.key === 'Escape' && !event.defaultPrevented) {
+        event.stopPropagation();
+        onOpenChange(false);
+        toggle.current?.focus();
+      }
     }}>
-    <ResizeChat width={width} onResize={onResize}/>
-    <header className="lesson-chat-header">
-      <MessageSquare size={18} aria-hidden="true"/>
-      <h2 title={title}>{title}</h2>
-      <button className="action-button icon-only" type="button" aria-label={t('Stundenchat schließen')} title={t('Stundenchat schließen')} onClick={onClose}>
-        <PanelRightClose size={20} aria-hidden="true"/>
-      </button>
-    </header>
-    <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
-      const node = event.currentTarget;
-      stuckToEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop < 36;
-    }}>
-      {!chat.messages.length && !active && <p className="lesson-chat-status">{t('Was möchtest du für diese Stunde vorbereiten?')}</p>}
-      <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-        {chat.messages.map((exchange, index) => <ChatReply key={index} exchange={exchange} onOpen={reference => void openReference(reference)}/>)}
-        {active && <ChatReply exchange={{question: active.question, answer: active.answer, attachments: active.attachments}} onOpen={reference => void openReference(reference)}/>}
-      </ol>
-      {active?.pending && <TurnQuestion key={active.pending.id} request={active.pending}
-        onAnswer={value => action('answer', {turnId: active.id, requestId: active.pending?.id, value})}/>}
-      {active && <p className="lesson-chat-status" role="status">{active.progress}</p>}
-    </div>
-    {chat.running && !active && <div className="lesson-chat-other-turn" role="status">
-      <button className="action-button" type="button" onClick={() => void openReference({kind: 'lesson', lessonId: chat.running!.lessonId, title: ''})}>
-        {t('Zum laufenden Auftrag')}
-      </button>
-    </div>}
-    {!!saved.length && <details className="lesson-chat-context">
-      <summary>{t('Gespeicherte Kontextdateien')} ({saved.length})</summary>
-      <ul>{saved.map(file => <li key={file.id}>
-        <button className="action-button" type="button" onClick={() => void viewContext(file)}>{file.name}</button>
-        <button className="action-button icon-only" type="button" disabled={!editing || draft.saved.some(item => item.id === file.id)}
-          aria-label={t('{0} anhängen', file.name)} title={t('{0} anhängen', file.name)} onClick={() => attachSaved(file)}><Plus size={18}/></button>
-        <button className="action-button icon-only" type="button" disabled={chat.busy} aria-label={t('{0} aus dem Stundenkontext entfernen', file.name)}
-          title={t('Aus dem Stundenkontext entfernen')} onClick={() => {
-            if (!window.confirm(t('„{0}“ aus dem Stundenkontext entfernen?', file.name))) return;
-            void action('context-remove', {lessonId, id: file.id}).then(() => {
-              update({saved: draft.saved.filter(item => item.id !== file.id)});
-              setPreview(undefined);
-            }).catch(() => undefined);
-          }}><X size={18}/></button>
-      </li>)}</ul>
-    </details>}
-    {preview?.lessonId === lessonId && <div className="lesson-chat-preview">
-      <div><strong>{preview.file.name}</strong><button className="action-button icon-only" type="button" aria-label={t('Dateivorschau schließen')}
-        onClick={() => setPreview(undefined)}><X size={18}/></button></div>
-      <FilePreview file={preview.file}/>
-    </div>}
-    {error?.lessonId === lessonId && <p className="lesson-chat-error" role="alert">{t(error.message)}</p>}
-    <form className="lesson-chat-composer" onSubmit={submit}>
-      {!!(draft.attachments.length + draft.saved.length) && <ul aria-label={t('Anhänge')} className="lesson-chat-attachments">
-        {draft.attachments.map((file, index) => <li key={index}>
-          <button type="button" className="action-button" onClick={() => setPreview({lessonId, file})}>{file.name}</button>
-          <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
-            onClick={() => { update({attachments: draft.attachments.filter((_, n) => n !== index)}); setPreview(undefined); }}><X size={16}/></button>
-        </li>)}
-        {draft.saved.map(file => <li key={file.id}>
-          <button type="button" className="action-button" onClick={() => void viewContext(file)}>{file.name}</button>
-          <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
-            onClick={() => { update({saved: draft.saved.filter(item => item.id !== file.id)}); setPreview(undefined); }}><X size={16}/></button>
-        </li>)}
-      </ul>}
-      <textarea ref={prompt} rows={2} maxLength={2000} value={draft.text} readOnly={pending === lessonId}
-        aria-label={t('Nachricht zur Stunde')} placeholder={t('Nachricht zur Stunde …')} onChange={event => update({text: event.target.value})}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          if (canSend) event.currentTarget.form?.requestSubmit();
-        }}/>
-      <div className="lesson-chat-actions">
-        <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
-          if (event.currentTarget.files) void addFiles(event.currentTarget.files);
-          event.currentTarget.value = '';
-        }}/>
-        <button className="action-button icon-only" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
-          disabled={!editing} onClick={() => fileInput.current?.click()}><Plus size={22} aria-hidden="true"/></button>
-        {!!draft.attachments.length && <label><input type="checkbox" disabled={!editing} checked={draft.keep} onChange={event => update({keep: event.target.checked})}/>
-          {t('Zur Stunde speichern')}</label>}
-        {chat.running ? <button className="action-button icon-only lesson-chat-send" type="button" title={t('Auftrag abbrechen')}
-          aria-label={t('Auftrag abbrechen')} onClick={() => chat.running && stop(chat.running)}><Square size={17} fill="currentColor"/></button>
-          : <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend} aria-label={t('Senden')}
-            title={t('Senden')}><ArrowUp size={21}/></button>}
+    {open && <ResizeChat width={width} onResize={onResize}/>}
+    <button className="lesson-chat-edge" ref={toggle} type="button"
+      aria-label={t(open ? 'Stundenchat einklappen' : 'Stundenchat öffnen')}
+      title={t(open ? 'Stundenchat einklappen' : 'Stundenchat öffnen')}
+      aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => onOpenChange(!open)}>
+      <span>{t('Stundenchat')}</span>
+      {chat.running && <small role="status">{t(chat.running.pending ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
+      {open && <small className="lesson-chat-collapse" aria-hidden="true">{t('Einklappen')}</small>}
+    </button>
+    <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
+      <h2 className="lesson-chat-title" title={title}>{title}</h2>
+      {!chat.connected && <div className="lesson-chat-connection">
+        <p>{t('Verbinde ChatGPT, um den Stundenchat zu nutzen.')}</p>
+        <button type="button" className="action-button" onClick={onSettings}>{t('Zu den KI-Einstellungen')}</button>
+      </div>}
+      <div className="lesson-chat-conversation" hidden={!chat.connected}>
+        <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
+          const node = event.currentTarget;
+          stuckToEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop < 36;
+        }}>
+          {!chat.messages.length && !active && <p className="lesson-chat-status">{t('Was möchtest du für diese Stunde vorbereiten?')}</p>}
+          <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
+            {chat.messages.map((exchange, index) => <ChatReply key={index} exchange={exchange} onOpen={reference => void openReference(reference)}/>)}
+            {active && <ChatReply exchange={{question: active.question, answer: active.answer, attachments: active.attachments}} onOpen={reference => void openReference(reference)}/>}
+          </ol>
+          {active?.pending && <TurnQuestion key={active.pending.id} request={active.pending}
+            onAnswer={value => action('answer', {turnId: active.id, requestId: active.pending?.id, value})}/>}
+          {active && <p className="lesson-chat-status" role="status">{active.progress}</p>}
+        </div>
+        {chat.running && !active && <div className="lesson-chat-other-turn" role="status">
+          <button className="action-button" type="button" onClick={() => void openReference({kind: 'lesson', lessonId: chat.running!.lessonId, title: ''})}>
+            {t('Zum laufenden Auftrag')}
+          </button>
+        </div>}
+        {!!saved.length && <details className="lesson-chat-context">
+          <summary>{t('Gespeicherte Kontextdateien')} ({saved.length})</summary>
+          <ul>{saved.map(file => <li key={file.id}>
+            <button className="action-button" type="button" onClick={() => void viewContext(file)}>{file.name}</button>
+            <button className="action-button icon-only" type="button" disabled={!editing || draft.saved.some(item => item.id === file.id)}
+              aria-label={t('{0} anhängen', file.name)} title={t('{0} anhängen', file.name)} onClick={() => attachSaved(file)}><Plus size={18}/></button>
+            <button className="action-button icon-only" type="button" disabled={chat.busy} aria-label={t('{0} aus dem Stundenkontext entfernen', file.name)}
+              title={t('Aus dem Stundenkontext entfernen')} onClick={() => {
+                if (!window.confirm(t('„{0}“ aus dem Stundenkontext entfernen?', file.name))) return;
+                void action('context-remove', {lessonId, id: file.id}).then(() => {
+                  update({saved: draft.saved.filter(item => item.id !== file.id)});
+                  setPreview(undefined);
+                }).catch(() => undefined);
+              }}><X size={18}/></button>
+          </li>)}</ul>
+        </details>}
+        {preview?.lessonId === lessonId && <div className="lesson-chat-preview">
+          <div><strong>{preview.file.name}</strong><button className="action-button icon-only" type="button" aria-label={t('Dateivorschau schließen')}
+            onClick={() => setPreview(undefined)}><X size={18}/></button></div>
+          <FilePreview file={preview.file}/>
+        </div>}
+        {error?.lessonId === lessonId && <p className="lesson-chat-error" role="alert">{t(error.message)}</p>}
+        <form className="lesson-chat-composer" onSubmit={submit}>
+          {!!(draft.attachments.length + draft.saved.length) && <ul aria-label={t('Anhänge')} className="lesson-chat-attachments">
+            {draft.attachments.map((file, index) => <li key={index}>
+              <button type="button" className="action-button" onClick={() => setPreview({lessonId, file})}>{file.name}</button>
+              <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
+                onClick={() => { update({attachments: draft.attachments.filter((_, n) => n !== index)}); setPreview(undefined); }}><X size={16}/></button>
+            </li>)}
+            {draft.saved.map(file => <li key={file.id}>
+              <button type="button" className="action-button" onClick={() => void viewContext(file)}>{file.name}</button>
+              <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
+                onClick={() => { update({saved: draft.saved.filter(item => item.id !== file.id)}); setPreview(undefined); }}><X size={16}/></button>
+            </li>)}
+          </ul>}
+          <textarea rows={2} maxLength={2000} value={draft.text} readOnly={pending === lessonId}
+            aria-label={t('Nachricht zur Stunde')} placeholder={t('Nachricht zur Stunde …')} onChange={event => update({text: event.target.value})}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (canSend) event.currentTarget.form?.requestSubmit();
+            }}/>
+          <div className="lesson-chat-actions">
+            <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
+              if (event.currentTarget.files) void addFiles(event.currentTarget.files);
+              event.currentTarget.value = '';
+            }}/>
+            <button className="action-button icon-only" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
+              disabled={!editing} onClick={() => fileInput.current?.click()}><Plus size={22} aria-hidden="true"/></button>
+            {!!draft.attachments.length && <label><input type="checkbox" disabled={!editing} checked={draft.keep} onChange={event => update({keep: event.target.checked})}/>
+              {t('Zur Stunde speichern')}</label>}
+            {chat.running ? <button className="action-button icon-only lesson-chat-send" type="button" title={t('Auftrag abbrechen')}
+              aria-label={t('Auftrag abbrechen')} onClick={() => chat.running && stop(chat.running)}><Square size={17} fill="currentColor"/></button>
+              : <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend} aria-label={t('Senden')}
+                title={t('Senden')}><ArrowUp size={21}/></button>}
+          </div>
+        </form>
       </div>
-    </form>
+    </div>
   </aside>;
 }

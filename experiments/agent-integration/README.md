@@ -18,7 +18,7 @@ node experiments/agent-integration/start.mjs
 ```
 
 Open [the teacher preview](http://127.0.0.1:18746/), then use the chat
-button in the top bar. Send **Erstelle ein Arbeitsblatt und platziere es auf
+edge at the right side of the teacher view. Send **Erstelle ein Arbeitsblatt und platziere es auf
 dem Canvas.** Then ask for a sentence starter in task 2. The
 first version and its saved input stay on the canvas. The new version has
 its own material ID. Both solutions are in the lesson's material archive.
@@ -68,7 +68,7 @@ node experiments/agent-integration/start.mjs --chatgpt
 ```
 
 Open [the live teacher preview](http://127.0.0.1:18764/). Under **Einstellungen →
-Verbindungen → Mit KI verbinden**, use **Mit ChatGPT anmelden** and grant plan
+Verbindungen → ChatGPT verbinden**, use **Mit ChatGPT anmelden** and grant plan
 usage in the system browser. The
 local host checks the signed identity and the plan scope, requires the listed model `gpt-6.2-sol`,
 and runs a short streamed check before enabling the composer. It keeps both

@@ -18,18 +18,35 @@ try {
   });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  async function capture(target, name, checkWorkspace = true) {
+    if (checkWorkspace) await target.waitForFunction(() => {
+      const workspace = document.querySelector('.workspace').getBoundingClientRect();
+      const rail = document.querySelector('.lesson-chat-panel').getBoundingClientRect();
+      const history = document.querySelector('.canvas-history-actions').getBoundingClientRect();
+      return Math.abs(workspace.right - rail.left) < 1
+        && history.left >= workspace.left - 1 && history.right <= workspace.right + 1;
+    });
+    await target.waitForFunction(() => !document.getAnimations().some(animation => animation instanceof CSSTransition));
+    await target.screenshot({path: new URL(name, output).pathname, animations: 'disabled'});
+  }
   await page.goto(preview);
   const settings = page.getByRole('button', {name: 'Einstellungen', exact: true});
-  const toggle = page.getByRole('button', {name: 'Stundenchat', exact: true});
+  const toggle = page.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
   const panel = page.getByRole('complementary', {name: 'Stundenchat'});
   await toggle.waitFor();
+  assert.equal(await page.locator('.topbar .lesson-chat-edge, .topbar .lesson-chat-toggle').count(), 0);
+  assert.equal((await toggle.boundingBox()).width, 47); // The rail includes its one-pixel divider.
   await settings.click();
-  await page.getByRole('button', {name: 'Mit KI verbinden'}).click();
-  await page.getByText('Mit synthetischem Archiv verbunden').waitFor();
+  await page.getByRole('button', {name: 'ChatGPT verbinden'}).click();
+  await page.getByText('Testmodell · Mit synthetischem Archiv verbunden').waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Lokalen Agenten verbinden', exact: true}).count(), 1);
+  assert.equal(await page.getByRole('button', {name: /^KI-Anschluss/}).isDisabled(), true);
   await settings.click();
   const canvas = page.locator('.workspace');
   const before = (await canvas.boundingBox()).width;
-  await toggle.click();
+  await toggle.press('Enter');
+  const collapse = panel.getByRole('button', {name: 'Stundenchat einklappen'});
+  assert.equal(await collapse.evaluate(button => button === document.activeElement), true);
   const title = panel.getByRole('heading', {name: 'Zwei Wege zur Bücherei', exact: true});
   await title.waitFor();
   // The teacher layout reserves space for the panel and offers keyboard resize.
@@ -37,6 +54,12 @@ try {
   await separator.press('ArrowLeft');
   assert.equal(await separator.getAttribute('aria-valuenow'), '388');
   await page.waitForFunction(width => document.querySelector('.workspace').getBoundingClientRect().width < width, before);
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.lesson-chat-panel').getBoundingClientRect();
+    const canvas = document.querySelector('.workspace').getBoundingClientRect();
+    return Math.abs(panel.left - canvas.right) < 1;
+  });
+  assert.equal(await collapse.locator('svg').count(), 0);
   const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
   const lesson = (await context.json()).id;
   const teacher = page;
@@ -79,7 +102,9 @@ try {
   const revised = teacher.frameLocator('iframe[title="Zwei Wege zur Bücherei · Satzhilfe"]');
   await revised.getByText('Satzanfang:', {exact: false}).waitFor();
   assert.match(await original.inputValue(), /mehr Querungen/);
-  await page.screenshot({path: new URL(engine.name() + '-preview.png', output).pathname});
+  await capture(page, engine.name() + '-preview.png');
+  await collapse.click();
+  await capture(page, engine.name() + '-chat-edge.png');
   await page.reload();
   await toggle.click();
   await title.waitFor();
@@ -119,6 +144,53 @@ try {
     });
     assert.equal(repeated.status(), 200);
     assert.equal((await externalOnBoard()).length, 1);
+  }
+  await page.close();
+  if (engine === chromium) {
+    // Exercise both provider states against the shipped web UI with a local,
+    // deterministic connection response. This never performs OAuth.
+    const ui = await browserContext.newPage();
+    await ui.setViewportSize({width: 960, height: 720});
+    let connected = false;
+    await ui.route('**/*', async route => {
+      const address = new URL(route.request().url());
+      if (address.origin !== origin) return ['data:', 'blob:'].includes(address.protocol) ? route.continue() : route.abort();
+      if (address.pathname === '/') {
+        const response = await route.fetch();
+        const html = (await response.text()).replace('name="tafelraum-lesson-chat" content="fixture"', 'name="tafelraum-lesson-chat" content="chatgpt"');
+        return route.fulfill({response, body: html});
+      }
+      if (address.pathname === '/_agent-experiment/state') return route.fulfill({json: {
+        lessonId: address.searchParams.get('lesson'), status: {phase: connected ? 'connected' : 'disconnected'}, busy: false, chatVersion: Number(connected), messages: [], context: [],
+      }});
+      if (address.pathname === '/_agent-experiment/logout') {
+        connected = false;
+        return route.fulfill({json: {phase: 'disconnected'}});
+      }
+      return route.continue();
+    });
+    await ui.goto(origin);
+    const openEdge = ui.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
+    await openEdge.click();
+    await ui.getByRole('button', {name: 'Zu den KI-Einstellungen'}).click();
+    const signIn = ui.getByRole('button', {name: 'Mit ChatGPT anmelden', exact: true});
+    await signIn.waitFor();
+    connected = true;
+    const disconnect = ui.getByRole('button', {name: 'ChatGPT trennen', exact: true});
+    await disconnect.waitFor();
+    const group = ui.getByRole('group', {name: 'Einstellungen', exact: true});
+    const positions = await Promise.all([group.boundingBox(), disconnect.boundingBox()]);
+    assert.ok(positions[1].height >= 48);
+    assert.ok(positions[0].x < positions[1].x && positions[1].x + positions[1].width <= positions[0].x + positions[0].width);
+    const themeSwitch = group.getByRole('switch');
+    if (await themeSwitch.getAttribute('aria-checked') === 'false') await themeSwitch.click();
+    await capture(ui, 'chromium-chat-settings-dark.png');
+    await disconnect.click();
+    await signIn.waitFor();
+    await ui.getByRole('button', {name: 'Einstellungen', exact: true}).click();
+    await ui.getByRole('button', {name: 'Stundenchat einklappen', exact: true}).press('Escape');
+    assert.equal(await openEdge.evaluate(button => button === document.activeElement), true);
+    await capture(ui, 'chromium-chat-edge-dark.png');
   }
   assert.deepEqual(errors, []);
   console.log(engine.name() + ' · Kontext, Codex-Werkzeugaufrufe, Archiv, Canvas, Revision und Wiederöffnung bestätigt.');

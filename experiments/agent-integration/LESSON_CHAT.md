@@ -1,17 +1,22 @@
 # Teacher lesson chat
 
-The teacher plans the open lesson while keeping its canvas visible. The top bar
-opens a narrow, resizable right column. It shows the lesson, conversation,
-current action and composer. Enter sends and Shift+Enter adds a line. The plus
-button and file drop attach context. Saved context is inspected from the same
-composer. The close button collapses the column during an ongoing turn. The
-session, affected lesson and stop control remain reachable from the teacher view.
+The teacher plans the open lesson while keeping its canvas visible. The right edge
+below the top bar stays visible as one 48 px wide button labelled **Stundenchat**.
+The whole edge opens the chat. The same button becomes the header of the open
+panel and displays the text action **Einklappen**. Escape returns focus to the edge. The open panel starts
+at 364 px and supports resizing. The canvas and its docked toolbar take the
+remaining width. While disconnected the panel offers a route to the ChatGPT
+setting. While collapsed it shows a compact indication of an active turn.
 
-Use the Tafelraum surfaces, icons, focus states and 48 px controls. Use the Codex
-composer, compact activity and inline artifact actions as interaction references.
-Account actions belong under **Einstellungen → Verbindungen → Mit KI verbinden**.
-The existing optional media API key and external agent connection remain separate.
-Room has its own entry point and receives only its existing projection data.
+Use the Tafelraum surfaces, typography and 48 px controls. The sidebar has a
+quiet border, the conversation scrolls independently and the composer stays at
+the bottom. Enter sends and Shift+Enter adds a line. Attachments and result
+references keep their existing behavior. Room keeps its separate entry point.
+
+**Einstellungen → Verbindungen** has separate rows for **Lokalen Agenten
+verbinden**, **ChatGPT verbinden** and **KI-Anschluss**. The first opens the
+existing starter prompt. The second has a single status and connection action.
+The last owns the media API key and displays its availability in the test app.
 
 The synthetic acceptance flow opens the chat, runs an assignment, collapses it,
 switches lessons, reopens the original chat, and follows a confirmed material to
