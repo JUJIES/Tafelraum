@@ -32,12 +32,6 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
   }
 
   async function open() {
-    const {verifyAgentKit} = await import(serverModule('agent-kit-contract.mjs'));
-    const {manifestSha256} = await verifyAgentKit(fileURLToPath(kitRoot));
-    if (manifestSha256 !== (await readFile(serverModule('agent-kit.sha256'), 'utf8')).trim()) {
-      throw Error('Das Agent Kit gehört zu einem anderen Build.');
-    }
-    const binary = await realpath(vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'));
     const previewOrigin = getOrigin();
     const local = join(dirname(archive), 'lesson-chat');
     await mkdir(local, {recursive: true, mode: 0o700});
@@ -45,10 +39,27 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
     const workspace = join(local, 'workspace');
     await mkdir(workspace, {recursive: true, mode: 0o700});
     if (await realpath(workspace) !== workspace) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
-    const lessons = await connectLessons({origin: previewOrigin, archive, workspace, navigation: true, synthetic: false});
-    await checkSandbox({binary, kit: lessons.kit});
-    return createLessonChatHost({previewOrigin, archive, workspace, binary, lessons,
-      live: true, navigation: true, authoring: true, personal: true});
+    return createLessonChatHost({previewOrigin, archive, workspace,
+      live: true, navigation: true, authoring: true, personal: true,
+      async prepareRuntime() {
+        const {verifyAgentKit} = await import(serverModule('agent-kit-contract.mjs'));
+        const {manifestSha256} = await verifyAgentKit(fileURLToPath(kitRoot));
+        if (manifestSha256 !== (await readFile(serverModule('agent-kit.sha256'), 'utf8')).trim()) {
+          throw Error('Das Agent Kit gehört zu einem anderen Build.');
+        }
+        const binary = await realpath(vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex'));
+        const lessons = await connectLessons({origin: previewOrigin, archive, workspace, navigation: true, synthetic: false});
+        await checkSandbox({binary, kit: lessons.kit});
+        return {binary, lessons};
+      },
+    });
+  }
+
+  async function localChat() {
+    if (chat) return chat;
+    opening ??= open();
+    try { return chat = await opening; }
+    finally { opening = undefined; }
   }
 
   return {
@@ -86,7 +97,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
           return json(403, {error: 'Öffne die Tafelraum-Lehreransicht.'});
         }
         if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
-          if (enabled && chat && !changing) return await chat.handle(req, res, url);
+          if (enabled && !changing) return await (await localChat()).handle(req, res, url);
           const lessonId = url.searchParams.get('lesson') ?? '';
           if (lessonId.length > 200) return json(400, {error: 'Ungültige Stunde.'});
           return json(200, {lessonId, status: {phase: enabled ? 'disconnected' : 'disabled'}, busy: changing || Boolean(opening), chatVersion: 0});
@@ -111,14 +122,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
           }
         }
         if (!enabled || changing) return json(403, {error: 'Schalte zuerst die Stundenchat-Vorschau ein.'});
-        if (action === 'login' && !chat) {
-          if (opening) return json(409, {error: 'Der Stundenchat wird vorbereitet.'});
-          opening = open();
-          try { chat = await opening; }
-          finally { opening = undefined; }
-        }
-        if (!chat) return json(409, {error: 'Verbinde zuerst den Stundenchat.'});
-        return await chat.handle(req, res, url);
+        return await (await localChat()).handle(req, res, url);
       } catch {
         if (!res.headersSent) json(500, {error: 'Die Stundenchat-Vorschau konnte den Vorgang nicht abschließen.'});
         else res.end();

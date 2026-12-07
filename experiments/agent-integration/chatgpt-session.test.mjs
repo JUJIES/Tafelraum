@@ -54,7 +54,12 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
       ].map(value => 'data: ' + JSON.stringify(value) + '\r\n\r\n').join(''));
     },
     onProbe: async proof => assert.deepEqual(proof, {model: 'gpt-6.1-sol', markerMatched: true, terminalEvent: 'response.completed'}),
-    connect: async grant => assert.deepEqual(grant, {accessToken: 'oauth-access', model: 'gpt-6.1-sol'}),
+    connect: async grant => assert.deepEqual(grant, {
+      accessToken: 'oauth-access', model: 'gpt-6.1-sol',
+      recipient: createHash('sha256').update(JSON.stringify([
+        'tafelraum/lesson-chat/recipient/v1', 'https://auth.openai.com', subject,
+      ])).digest('hex'),
+    }),
   });
   function authorize(href, client, as) {
     loginUrl = new URL(href);

@@ -156,7 +156,9 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       }
       const proof = await verifyPlan(candidate.accessToken, fetchRequest, requestedModel);
       await onProbe(proof);
-      await connect({accessToken: candidate.accessToken, model: proof.model});
+      const recipient = createHash('sha256')
+        .update(JSON.stringify(['tafelraum/lesson-chat/recipient/v1', issuer, identity.sub])).digest('hex');
+      await connect({accessToken: candidate.accessToken, model: proof.model, recipient});
       registrations.set(registration.id, registration);
       credentials = {...candidate, accountId: registration.id};
       model = proof.model;

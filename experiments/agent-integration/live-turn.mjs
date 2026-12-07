@@ -1,13 +1,13 @@
 import {randomUUID} from 'node:crypto';
 
-export function createLiveTurn(lessonId, question, attachments, id = randomUUID()) {
+export function createLiveTurn(conversationId, question, attachments, id = randomUUID()) {
   const messages = new Map();
   const controller = new AbortController();
   let pending;
   let revoked = false;
   let progress = 'Auftrag läuft …';
   return {
-    id, lessonId,
+    id, conversationId,
     signal: controller.signal,
     get revoked() { return revoked; },
     revoke() {
@@ -21,14 +21,14 @@ export function createLiveTurn(lessonId, question, attachments, id = randomUUID(
       if (revoked) return;
       messages.set(itemId, complete ? text : (messages.get(itemId) ?? '') + text);
     },
-    snapshot(forLesson = lessonId, requestedApprovalId) {
+    snapshot(selectedId) {
       if (revoked) return undefined;
-      if (forLesson !== lessonId) {
-        const approval = pending?.request.kind === 'approval' ? pending.request : undefined;
-        return {id, lessonId, ...(approval ? {pendingApprovalId: approval.id} : {}),
-          ...(approval && requestedApprovalId === approval.id ? {pending: approval} : {})};
+      if (selectedId !== conversationId) {
+        return {id, conversationId,
+          ...(pending ? {pendingRequestId: pending.request.id} : {}),
+          ...(pending?.request.kind === 'approval' ? {pendingApprovalId: pending.request.id} : {})};
       }
-      return {id, lessonId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
+      return {id, conversationId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
         answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request};
     },
     async ask(request) {
@@ -48,7 +48,9 @@ export function createLiveTurn(lessonId, question, attachments, id = randomUUID(
     },
     answer(id, value) {
       if (controller.signal.aborted || !pending || pending.request.id !== id) return false;
-      pending.finish(value);
+      const {finish} = pending;
+      pending = undefined;
+      finish(value);
       return true;
     },
   };
