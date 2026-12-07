@@ -1,9 +1,9 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
 import {join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
-import {archiveMaterialPath, bindMaterialDirectory, effectRecorder, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
+import {archiveMaterialPath, bindMaterialDirectory, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
 const exec = promisify(execFile);
 const untrackedMutation = effectRecorder();
@@ -288,8 +288,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
 
     // Approval describes the snapshot held by this operation. The fresh
     // listing only checks access and membership, never supplies copy bytes.
-    async function install(snapshot) {
-      await confirm?.(source);
+    async function install(snapshot, version) {
+      await confirm?.(source, version);
       const current = await locateMaterial(from, path, signal);
       if (!isDeepStrictEqual(lesson, current.lesson) || !isDeepStrictEqual(basis, current.basis)
           || current.material.kind !== material.kind) {
@@ -310,34 +310,36 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       }, result => materialProof(target, result));
     }
 
-    if (material.kind === 'link') return await install();
+    if (material.kind === 'link') return await install(undefined, await materialVersion(null, null, material, true));
     return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: material.kind === 'interactive', signal, stagingRoot}, install);
   }
 
   async function readMaterial(lesson, path, signal, page = 1, stagingRoot) {
     const {source, material, sourceRoot, sourcePath} = await locateMaterial(lesson, path, signal);
-    if (material.kind === 'link') return {source, text: material.url};
+    if (material.kind === 'link') return {source, text: material.url, materialVersion: await materialVersion(null, null, material, true)};
     if (material.kind === 'interactive') {
-      const entry = archiveMaterialPath(sourcePath, material.entry);
-      return withMaterialSnapshot({sourceRoot, sourcePath: entry, maxBytes: 200_000, signal, stagingRoot}, async file => {
+      archiveMaterialPath(sourcePath, material.entry);
+      return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: true, signal, stagingRoot}, async (folder, version) => {
+        const file = join(folder, material.entry);
+        if ((await stat(file)).size > 200_000) throw Error('Die HTML-Vorschau überschreitet das Größenlimit.');
         const text = (await readFile(file, {encoding: 'utf8', signal})).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-        return {source, view: "HTML preview only. Scripts and styles omitted. Use export_material for all files.", text: text.slice(0, 30_000), truncated: text.length > 30_000};
+        return {source, materialVersion: version, view: "HTML preview only. Scripts and styles omitted. Use export_material for all files.", text: text.slice(0, 30_000), truncated: text.length > 30_000};
       });
     }
     if (material.mimeType === 'application/pdf') {
       if (!Number.isSafeInteger(page) || page < 1 || page > 500) throw Error('Ungültige PDF-Seite.');
-      return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 20 * 1024 * 1024, signal, stagingRoot}, async file => {
+      return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 20 * 1024 * 1024, signal, stagingRoot}, async (file, version) => {
         const {stdout} = await exec('pdftotext', ['-f', '1', '-l', '8', '-layout', file, '-'], {signal, timeout: 10_000});
         const {stdout: png} = await exec('pdftoppm', ['-f', String(page), '-l', String(page), '-scale-to', '1400', '-singlefile', '-png', file],
           {signal, timeout: 12_000, encoding: 'buffer', maxBuffer: 8 * 1024 * 1024});
         if (!png.length) throw Error('Diese PDF-Seite konnte nicht gerendert werden.');
-        return {source, text: stdout.slice(0, 30_000), textPageLimit: 8, page, truncated: stdout.length > 30_000,
+        return {source, materialVersion: version, text: stdout.slice(0, 30_000), textPageLimit: 8, page, truncated: stdout.length > 30_000,
           imageUrl: 'data:image/png;base64,' + png.toString('base64')};
       });
     }
     if (/^image\/(?:png|jpeg|webp)$/.test(material.mimeType)) {
-      return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 2 * 1024 * 1024, signal, stagingRoot}, async file =>
-        ({source, imageUrl: 'data:' + material.mimeType + ';base64,' + (await readFile(file, {signal})).toString('base64')}));
+      return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 2 * 1024 * 1024, signal, stagingRoot}, async (file, version) =>
+        ({source, materialVersion: version, imageUrl: 'data:' + material.mimeType + ';base64,' + (await readFile(file, {signal})).toString('base64')}));
     }
     throw Error('Dieses Material kann auf dem Canvas verwendet werden. Die direkte Inhaltsansicht unterstützt HTML, PDF-Text, PNG, JPEG und WebP.');
   }

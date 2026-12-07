@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdtemp, realpath, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, isAbsolute, join, relative, sep} from 'node:path';
@@ -112,9 +112,9 @@ export async function withMaterialStaging(prefix, use, stagingRoot) {
 
 export async function withMaterialSnapshot(options, use) {
   return withMaterialStaging('tafelraum-material-snapshot-', async staging => {
-    await copyMaterialSource({...options, destinationRoot: staging});
+    const version = await copyMaterialSource({...options, destinationRoot: staging});
     options.signal?.throwIfAborted();
-    return await use(join(staging, basename(options.sourcePath)));
+    return await use(join(staging, basename(options.sourcePath)), version);
   }, options.stagingRoot);
 }
 
@@ -123,14 +123,26 @@ export async function copyMaterialSource({sourceRoot, sourcePath, destinationRoo
   signal?.throwIfAborted();
   const maxFiles = packageFolder ? interactiveMaterialMaxFiles : 1;
   try {
-    await exec('/usr/bin/python3', [
+    const {stdout} = await exec('/usr/bin/python3', [
       '-I', '-S', copyScript, sourceRoot, sourcePath, destinationRoot, outer,
       packageFolder ? 'package' : 'file', String(maxFiles), String(maxBytes),
     ], {signal, timeout});
+    if (!/^h:[a-f0-9]{64}$/.test(stdout.trim())) throw Error('Ungültige Materialversion.');
+    return stdout.trim();
   } catch (error) {
     if (error.stderr?.trim() && !signal?.aborted) throw Error(error.stderr.trim());
     throw error;
   }
+}
+
+// A listing is not a content read. Hash only authorized, actually used files
+// through the same descriptor-based reader that produced the agent's copy.
+export async function materialVersion(sourceRoot, basis, item, content = false) {
+  const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  if (!content) return 'm:' + hash([item.kind, item.id, item.name, item.displayName, item.size, item.modifiedAt, item.url]);
+  if (item.kind === 'link') return 'h:' + hash(['link', item.url]);
+  return copyMaterialSource({sourceRoot, sourcePath: archiveMaterialPath(basis, item.path),
+    destinationRoot: '', packageFolder: item.kind === 'interactive', timeout: 30_000});
 }
 
 export async function exportMaterial({lessons, lesson, path, workspace, signal}) {
@@ -149,12 +161,12 @@ export async function exportMaterial({lessons, lesson, path, workspace, signal})
   const outer = 'material-export-' + randomUUID();
   const name = basename(sourcePath);
   const output = outer + '/' + name;
-  await copyMaterialSource({
+  const version = await copyMaterialSource({
     sourceRoot, sourcePath, destinationRoot: workspace, outer, packageFolder, signal,
   });
   await checkWorkspace();
   signal?.throwIfAborted();
-  return {source, ...(packageFolder ? {directory: output} : {directory: outer, file: output})};
+  return {source, materialVersion: version, ...(packageFolder ? {directory: output} : {directory: outer, file: output})};
 }
 
 export async function snapshotPackage({workspace, directory, staging, signal}) {

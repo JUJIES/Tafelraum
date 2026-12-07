@@ -160,7 +160,7 @@ async function verifyEditableText(browser, checks) {
   }
 }
 
-export async function createKitAuthoring({kit, workspace, lessons, worksheetHistory = new Map(), navigation = false}) {
+export async function createKitAuthoring({kit, workspace, lessons, worksheetHistory = new Map(), navigation = false, trackMaterial}) {
   const root = await realpath(kit.root);
   const index = await kitIndex(kit);
   // The host supplies the staging root for this access generation.
@@ -210,7 +210,10 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     }
     const [worksheet, solution] = await Promise.all([sourceId, sourceId + '-loesung'].map(path =>
       withMaterialSnapshot({sourceRoot: archiveRoot, sourcePath: archiveMaterialPath(basis.archivePath, path),
-        packageFolder: true, maxBytes: 300_000, signal, stagingRoot: workspace}, directory => readArchivedPackage(directory, signal))));
+        packageFolder: true, maxBytes: 300_000, signal, stagingRoot: workspace}, async (directory, version) => {
+        await trackMaterial?.(lessonId, path, version);
+        return readArchivedPackage(directory, signal);
+      })));
     if (worksheet.css !== solution.css) throw Error('Das archivierte Paar hat keine gemeinsame CSS-Quelle.');
     const draft = {title: worksheet.title, solutionTitle: solution.title, worksheetHtml: worksheet.html,
       solutionHtml: solution.html, css: worksheet.css};

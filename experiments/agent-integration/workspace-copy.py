@@ -1,6 +1,7 @@
 """Copy experiment material without resolving a child through a pathname twice."""
 
 import errno
+import hashlib
 import os
 import signal
 import stat
@@ -22,9 +23,14 @@ CHUNK = 1024 * 1024
 
 class Budget:
     def __init__(self, max_files, max_bytes):
+        self.digest = hashlib.sha256()
         self.files = max_files
         self.bytes = max_bytes
         self.directories = 2048
+
+    def include(self, kind, name):
+        encoded = os.fsencode(name)
+        self.digest.update(kind + len(encoded).to_bytes(4, "big") + encoded)
 
     def file(self, size):
         self.files -= 1
@@ -47,14 +53,20 @@ def copy_file(source, destination, name, before, budget):
     with os.fdopen(os.open(name, INPUT, dir_fd=source), "rb") as reader:
         if not unchanged(before, os.fstat(reader.fileno())):
             raise ValueError("Die Quelldatei wurde vor der Kopie geändert.")
-        fd = os.open(name, OUTPUT, 0o600, dir_fd=destination)
-        with os.fdopen(fd, "wb") as writer:
+        budget.include(b"F", name)
+        budget.digest.update(before.st_size.to_bytes(8, "big"))
+        with ExitStack() as stack:
+            if destination is not None:
+                fd = os.open(name, OUTPUT, 0o600, dir_fd=destination)
+                writer = stack.enter_context(os.fdopen(fd, "wb"))
             remaining = before.st_size
             while remaining:
                 chunk = reader.read(min(remaining, CHUNK))
                 if not chunk:
                     break
-                writer.write(chunk)
+                budget.digest.update(chunk)
+                if destination is not None:
+                    writer.write(chunk)
                 remaining -= len(chunk)
             if remaining or not unchanged(before, os.fstat(reader.fileno())):
                 raise ValueError("Die Quelldatei wurde während der Kopie geändert.")
@@ -65,12 +77,15 @@ def copy_folder(source, destination, before, budget, depth):
     if not unchanged(before, os.fstat(source)):
         raise ValueError("Das Quellverzeichnis wurde vor der Kopie geändert.")
     with os.scandir(source) as entries:
-        for entry in entries:
+        for entry in sorted(entries, key=lambda item: item.name):
             name = entry.name
             info = attributes(source, name)
             if stat.S_ISDIR(info.st_mode):
-                with directory(name, source) as child, created_directory(destination, name) as output:
+                budget.include(b"D", name)
+                with directory(name, source) as child, ExitStack() as stack:
+                    output = stack.enter_context(created_directory(destination, name)) if destination is not None else None
                     copy_folder(child, output, info, budget, depth + 1)
+                budget.digest.update(b"E")
             else:
                 copy_file(source, destination, name, info, budget)
     if not unchanged(before, os.fstat(source)):
@@ -114,8 +129,8 @@ def copy(source_root, source_path, destination_root, outer, kind, budget):
     if any(part in ("", ".", "..") for part in parts) or "/" in outer or outer in (".", ".."):
         raise ValueError("Ungültiger relativer Materialpfad.")
     name = parts[-1]
-    with absolute_directory(source_root) as root, descend(root, parts[:-1]) as source, \
-            absolute_directory(destination_root) as destination:
+    with absolute_directory(source_root) as root, descend(root, parts[:-1]) as source, ExitStack() as targets:
+        destination = targets.enter_context(absolute_directory(destination_root)) if destination_root else None
         info = attributes(source, name)
         if stat.S_ISLNK(info.st_mode):
             raise ValueError("Symbolische Links sind in Materialquellen nicht erlaubt.")
@@ -133,9 +148,12 @@ def copy(source_root, source_path, destination_root, outer, kind, budget):
                 copy_file(source, output, name, info, budget)
             else:
                 child = stack.enter_context(directory(name, source))
-                package = stack.enter_context(created_directory(output, name))
+                package = stack.enter_context(created_directory(output, name)) if output is not None else None
                 copy_folder(child, package, info, budget, 0)
-            verify_destination()
+            if destination is not None:
+                verify_destination()
+            if not unchanged(info, attributes(source, name)):
+                raise ValueError("Die Quelle wurde während des Lesens ausgetauscht.")
 
 
 
@@ -147,7 +165,9 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, cancel)
     source_root, source_path, destination_root, outer, kind, max_files, max_bytes = sys.argv[1:]
     try:
-        copy(source_root, source_path, destination_root, outer, kind, Budget(int(max_files), int(max_bytes)))
+        budget = Budget(int(max_files), int(max_bytes))
+        copy(source_root, source_path, destination_root, outer, kind, budget)
+        print("h:" + budget.digest.hexdigest())
     except (OSError, ValueError) as error:
         if isinstance(error, OSError) and error.errno in (errno.ENOTDIR, errno.ELOOP):
             error = "Unerwarteter Typ oder symbolischer Link im Materialpfad. Symbolische Links sind nicht erlaubt."

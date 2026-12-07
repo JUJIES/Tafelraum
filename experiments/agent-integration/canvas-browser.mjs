@@ -68,7 +68,7 @@ export async function openLabTeacher(origin) {
   }
 }
 
-export async function inspectEmbedded({lessons, page, path, actions, workspace, signal}) {
+export async function inspectEmbedded({lessons, page, path, actions, workspace, signal, trackMaterial}) {
   const snapshots = labPages.get(page);
   if (!snapshots) throw Error('Die Prüfung im eingebetteten Material benötigt die isolierte Laboransicht.');
   const lesson = lessons.targetId;
@@ -84,7 +84,8 @@ export async function inspectEmbedded({lessons, page, path, actions, workspace, 
   });
   if (frames.length !== 1) throw Error('Das Material muss genau einmal sichtbar auf dem geöffneten Canvas liegen.');
   const [frame] = frames;
-  return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: true, signal, stagingRoot}, async directory => {
+  return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: true, signal, stagingRoot}, async (directory, version) => {
+    await trackMaterial?.(lesson, path, version);
     const current = await readInteractiveMaterialPackage(directory, path);
     if (current.id !== material.id || current.entry !== material.entry) throw Error('Das Archivpaket wurde geändert.');
     const files = await listInteractiveMaterialFiles(directory);

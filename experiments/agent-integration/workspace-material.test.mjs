@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {interactiveMaterialMaxBytes, interactiveMaterialMaxMediaBytes} from '../../prototypes/surface-shell-a-b/interactive-material.mjs';
-import {exportMaterial, importPackage, snapshotPackage} from './workspace-material.mjs';
+import {exportMaterial, importPackage, materialVersion, snapshotPackage} from './workspace-material.mjs';
 
 const lesson = 'synthetic-lesson';
 const kit = {root: fileURLToPath(new URL('../..', import.meta.url)), nodeBinary: process.execPath};
@@ -36,6 +36,32 @@ async function makePackage(root, id, fields = {}) {
   ]);
   return directory;
 }
+
+test('byte proofs bind exports to their actual contents despite identical listing metadata', async t => {
+  const {archive, workspace} = await fixture(t);
+  const folder = await makePackage(archive, 'basis/demo');
+  const item = {path: 'demo', kind: 'interactive', modifiedAt: 'unchanged', size: 123};
+  const version = () => materialVersion(archive, 'basis', item, true);
+  const exported = await exportMaterial({lessons: listed('basis/demo', item.kind, archive),
+    lesson, path: 'basis/demo', workspace});
+  assert.equal(await version(), exported.materialVersion);
+  const style = join(folder, 'assets/page.css');
+  await writeFile(style, css.replace('234', '345'));
+  assert.notEqual(await version(), exported.materialVersion);
+  await writeFile(style, css);
+  assert.equal(await version(), exported.materialVersion);
+  await symlink(style, join(folder, 'redirect'));
+  await assert.rejects(version(), /Link/);
+  const plain = {kind: 'pdf', path: 'one.pdf', size: 4, modifiedAt: 'unchanged'};
+  const path = join(archive, 'basis', plain.path);
+  await writeFile(path, 'AAAA');
+  const before = await materialVersion(archive, 'basis', plain, true);
+  await writeFile(path, 'BBBB');
+  assert.notEqual(await materialVersion(archive, 'basis', plain, true), before);
+  const link = {kind: 'link', path: '@links/test', url: 'https://example.org/a'};
+  assert.notEqual(await materialVersion(archive, 'basis', link, true),
+    await materialVersion(archive, 'basis', {...link, url: 'https://example.org/b'}, true));
+});
 
 function listed(path, kind, sourceRoot) {
   return {
