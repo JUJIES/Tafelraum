@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {createHash, randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
@@ -7,10 +8,23 @@ import {tmpdir} from 'node:os';
 import {openLabTeacher} from './canvas-browser.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {connectLessons} from './lesson.mjs';
-import {createLessonChats} from './lesson-chats.mjs';
+import {createConversations} from './lesson-chats.mjs';
+import {openLessonFiles} from './lesson-files.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 import {findTeachingLessons, resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
+
+async function migrateHistory(t, history) {
+  const archive = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-history-')));
+  t.after(() => rm(archive, {recursive: true, force: true}));
+  const files = await openLessonFiles(archive);
+  for (const [lessonId, messages, updatedAt] of history) {
+    const folder = join(archive, '_private', 'lesson-agent', createHash('sha256').update(lessonId).digest('hex'));
+    await mkdir(folder, {mode: 0o700});
+    await writeFile(join(folder, 'chat.json'), JSON.stringify({schemaVersion: 1, lessonId, messages, updatedAt}));
+  }
+  return createConversations(files);
+}
 
 test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-')));
@@ -28,10 +42,13 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
   const {page} = lab;
-  const bound = bindLesson(lessons, 'lesson-start');
+  const bound = bindLesson(lessons, undefined);
   const scratch = join(folder, 'scratch');
   await mkdir(scratch);
-  const adapter = withStudioTools({}, bound, undefined, scratch, page);
+  const receipts = [];
+  const adapter = withStudioTools({}, bound, undefined, scratch, page, {
+    async recordEffect(effect) { receipts.push(effect); },
+  });
   const call = async (name, args) => {
     const [item] = await adapter.call(name, args, AbortSignal.timeout(30000), () => {});
     return JSON.parse(item.text);
@@ -49,6 +66,13 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   await assert.rejects(archiveCall('find', {url: 'http://127.0.0.1:1'}));
   await assert.rejects(call('inspect_canvas', {lesson}));
   await archiveCall('open', {lesson});
+  await assert.rejects(call('inspect_canvas', {lesson: source}));
+  await archiveCall('open', {lesson: source});
+  await archiveCall('open', {lesson});
+  const openings = receipts.filter(effect => effect.kind === 'open' && effect.status === 'confirmed');
+  assert.deepEqual(openings.map(effect => effect.lessonId), [lesson, source, lesson]);
+  assert.equal(new Set(openings.map(effect => effect.id)).size, 3);
+  assert.equal(bound.originId, undefined);
   await assert.rejects(lessons.beginWork(undefined, 'canvas', 'lesson-start'), /Zielstunde/);
   const work = await bound.beginWork();
   assert.equal(work.lesson, lesson);
@@ -154,8 +178,12 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal(creation.destination, created.lesson.id);
 });
 
-test('lesson chat lookup scopes exchanges to visible lessons in the same series or subject', async () => {
-  const chats = await createLessonChats({histories: async () => [], saveHistory: async () => {}});
+test('lesson chat lookup scopes imported exchanges to visible lessons in the same series or subject', async t => {
+  const excerpt = {question: 'Beobachtung', answer: 'Messwert', sources: []};
+  const chats = await migrateHistory(t, [
+    ['prior', [excerpt, {question: 'Noch eine Frage', answer: 'a'.repeat(1200) + ' Blauer Kompass'}], '2026-01-01'],
+    ['other', [excerpt], '2026-01-02'], ['hidden', [excerpt]],
+  ]);
   const lessons = {
     async archiveCommand(action, options) {
       if (action === 'resolve') return {lesson: {id: options.lesson, classId: 'class', subjectId: 'subject', seriesId: 'series'}};
@@ -165,19 +193,21 @@ test('lesson chat lookup scopes exchanges to visible lessons in the same series 
       return {lessons: ids.map(id => ({id, title: id, seriesName: 'Reihe'}))};
     },
   };
-  for (const id of ['prior', 'other', 'hidden']) await chats.append(id, {question: 'Beobachtung', answer: 'Messwert', sources: []});
-  assert.deepEqual(chats.messages('current'), []);
+  assert.ok(!chats.list().some(item => item.legacyLessonId === 'current'));
   assert.deepEqual((await chats.search(lessons, 'current', 'series', 'messwert')).matches.map(hit => hit.id), ['prior']);
   assert.deepEqual((await chats.search(lessons, 'current', 'subject', '')).matches.map(hit => hit.id), ['other', 'prior']);
   assert.deepEqual(await chats.search(lessons, 'current', 'subject', 'messwert', () => false),
     {scope: 'subject', limited: true, matches: []});
-  await chats.append('prior', {question: 'Noch eine Frage', answer: 'a'.repeat(1200) + ' Blauer Kompass', sources: []});
   const hits = await chats.search(lessons, 'current', 'subject', 'Kompass');
   assert.match(hits.matches[0].excerpts[0].answer, /Blauer Kompass/);
-  assert.equal((await chats.search(lessons, 'current', 'subject', '')).matches[0].id, 'prior');
+  const migrated = chats.list().find(item => item.legacyLessonId === 'prior');
+  await chats.putTurn(migrated.id, {turnId: randomUUID(), requestHash: 'a'.repeat(64), status: 'completed',
+    question: 'Neuer Beitrag', answer: 'Auch Messwert', sources: []});
+  assert.deepEqual((await chats.search(lessons, 'current', 'subject', 'Neuer Beitrag')).matches, []);
+  assert.equal((await chats.search(lessons, 'current', 'subject', '')).matches[0].id, 'other');
 });
 
-test('personal studio keeps navigation, source types and saved excerpts independent', async () => {
+test('personal studio keeps navigation, source types and saved excerpts independent', async t => {
   const makeLesson = (id, seriesId) => ({id, title: 'Stunde ' + id, classId: 'class', subjectId: 'subject',
     seriesId, materialBasis: {archivePath: 'NICHT_IM_KATALOG'}});
   const a = makeLesson('a', 'series');
@@ -200,10 +230,10 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   const notifications = [];
   const signal = AbortSignal.timeout(10000);
   const material = {path: 'unterricht.html', name: marker, modifiedAt: '2026-01-02'};
-  const chats = await createLessonChats({histories: async () => [], saveHistory: async () => {}});
-  await chats.append('a', {question: oldChat, answer: marker});
-  await chats.append('b', {question: oldChat, answer: marker});
-  await chats.append('hidden', {question: oldChat, answer: 'GESPERRTE_REIHE'});
+  const chats = await migrateHistory(t, [
+    ['a', [{question: oldChat, answer: marker}]], ['b', [{question: oldChat, answer: marker}]],
+    ['hidden', [{question: oldChat, answer: 'GESPERRTE_REIHE'}]],
+  ]);
   const bound = bindLesson({
     context: async () => ({ready: true, id: active}),
     async archiveCommand(action, options) {
@@ -330,6 +360,53 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   const usedSources = adapter.sources.size;
   await assert.rejects(call('read_material', {lesson: 'b', path: 'material-nach-widerruf'}), /widerrufen/);
   assert.equal(adapter.sources.size, usedSources);
+});
+
+test('an empty lesson context resolves only explicit targets and retains confirmed effects when a later acknowledgement is lost', async () => {
+  const calls = [];
+  const writes = [];
+  const receipts = new Map();
+  let active;
+  const bound = bindLesson({
+    context: async () => active ? {ready: true, id: active} : {ready: false},
+    async archiveCommand(action, options) {
+      calls.push([action, options.lesson]);
+      if (action === 'find') return {lessons: ['a', 'b'].map(id => ({id, title: id}))};
+      assert.ok(options.lesson);
+      if (action === 'resolve') return {lesson: {id: options.lesson, title: options.lesson}};
+      if (action === 'open') {
+        active = options.lesson;
+        return {opened: true, context: {ready: true, lessonId: active}};
+      }
+      assert.equal(action, 'link');
+      assert.equal(options.lesson, active);
+      const material = {path: 'link.url', name: 'Synthetischer Link'};
+      writes.push(options.lesson);
+      if (active === 'b') throw Error('Bestätigung nach Archivschreiben verloren.');
+      return {lesson: {id: active}, persisted: true, verified: true, result: {material}, materials: [material]};
+    },
+  });
+  const studio = withStudioTools({}, bound, undefined, undefined, undefined, {
+    async recordEffect(effect) { receipts.set(effect.id, effect); },
+  });
+  const signal = AbortSignal.timeout(5000);
+  const request = (action, options) => studio.call('archive_request', {action, optionsJson: JSON.stringify(options)}, signal);
+  const link = lesson => request('link', {lesson, link: 'https://example.invalid/synthetic'});
+  await request('find', {});
+  await assert.rejects(link('a'), /Zielstunde/);
+  await assert.rejects(request('open', {}), /ausdrückliche Stunde/);
+  assert.deepEqual(calls, [['find', undefined]]);
+  await request('open', {lesson: 'a'});
+  await link('a');
+  await request('open', {lesson: 'b'});
+  await assert.rejects(link('a'), /Zielstunde/);
+  await assert.rejects(link('b'), /Wirkung unbestätigt/);
+  await assert.rejects(link('b'), /bereits ausgelöst/);
+  assert.deepEqual(writes, ['a', 'b']);
+  const links = [...receipts.values()].filter(effect => effect.kind === 'link');
+  assert.deepEqual(links.map(({lessonId, status, path}) => [lessonId, status, path]), [
+    ['a', 'confirmed', 'link.url'], ['b', 'uncertain', undefined],
+  ]);
 });
 
 test('archive mutations require the bound lesson and cannot be redirected by title', async () => {

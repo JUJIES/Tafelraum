@@ -49,7 +49,8 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
   const connected = await connectLessons({origin, archive, workspace, navigation: true});
-  const lessons = connected.withWorkspace(staging);
+  const receipts = [];
+  const lessons = connected.withWorkspace(staging, {async recordEffect(effect) { receipts.push(effect); }});
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
   const {previousID: source, targetID: target} = connected.seed;
@@ -141,10 +142,49 @@ test('reads, copies, exports and inspects synthetic archive material through pro
     await cp(new URL('./fixtures/' + id, import.meta.url), directory, {recursive: true});
     external.push(directory);
   }
+  receipts.length = 0;
   const approved = await lessons.beginWork(signal, 'canvas', target);
   const worksheet = await lessons.place({external, phase: approved, expectedRevision: current.state.revision, signal});
   assert.equal(worksheet.installed.length, 2);
   assert.equal(worksheet.created.worksheet.length, 1);
+  assert.deepEqual(receipts.map(({kind, status}) => [kind, status]), [
+    ['worksheet', 'pending'], ['worksheet', 'confirmed'],
+    ['solution', 'pending'], ['solution', 'confirmed'],
+    ['placement', 'pending'], ['placement', 'confirmed'],
+  ]);
+  assert.equal(new Set(receipts.map(({id}) => id)).size, 3);
+  assert.ok(receipts.every(effect => effect.lessonId === target));
+  assert.equal(receipts[1].path, worksheet.installed[0].path);
+  assert.equal(receipts[3].path, worksheet.installed[1].path);
+  assert.equal(receipts[5].revision, worksheet.revision);
+
+  // The host can keep the verified first package even if the turn is
+  // interrupted before the solution and Canvas commands are dispatched.
+  const interrupted = new AbortController();
+  const partialReceipts = [];
+  const partial = connected.withWorkspace(staging, {async recordEffect(effect) {
+    partialReceipts.push(effect);
+    if (effect.kind === 'worksheet' && effect.status === 'confirmed') interrupted.abort();
+  }});
+  const newPair = [];
+  for (const [index, original] of external.entries()) {
+    const id = index === 0 ? 'extern-teilwirkung' : 'extern-teilwirkung-loesung';
+    const directory = join(workspace, id);
+    await cp(original, directory, {recursive: true});
+    const manifestPath = join(directory, 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath));
+    await writeFile(manifestPath, JSON.stringify({...manifest, id}));
+    newPair.push(directory);
+  }
+  const interruptedPhase = await partial.beginWork(interrupted.signal, 'canvas', target);
+  await assert.rejects(partial.place({external: newPair, phase: interruptedPhase, signal: interrupted.signal}), /Bereits archiviert/);
+  assert.deepEqual(partialReceipts.map(({kind, status}) => [kind, status]), [
+    ['worksheet', 'pending'], ['worksheet', 'confirmed'],
+  ]);
+  const {materials: partialMaterials} = await lessons.archiveCommand('materials', {lesson: target});
+  assert.ok(partialMaterials.some(item => item.path === 'interaktiv/extern-teilwirkung'));
+  assert.ok(!partialMaterials.some(item => item.path === 'interaktiv/extern-teilwirkung-loesung'));
+  assert.equal((await lessons.inspectCanvas(target)).state.revision, worksheet.revision);
 
   const stored = await lessons.locateMaterial(target, material.path, signal);
   const originalFolder = join(archive, stored.sourcePath);

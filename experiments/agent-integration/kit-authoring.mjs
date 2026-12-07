@@ -30,11 +30,14 @@ export const authoringTools = [
     page: {type: 'string', enum: ['worksheet-screen', 'worksheet-print', 'solution-screen', 'solution-print']},
   }),
   tool('begin_worksheet', 'Start the normal Tafelraum work phase before preparing a requested worksheet for archive and canvas.'),
-  tool('stage_worksheet', 'Save the full original authored HTML and CSS of the worksheet and matching solution. Run the existing Tafelraum checker and A4 printing. Returns the rendered pages for review, without changing the archive.', {
+  tool('stage_worksheet', 'Save the full original authored HTML and CSS of the worksheet and matching solution. Run the existing Tafelraum checker and A4 printing. Returns the rendered pages for review, without changing the archive. For references, read the exact HTML or CSS files with read_kit in this turn. search_kit only locates candidate files.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     revision: {type: 'boolean'},
     references: {type: 'array', minItems: 1, maxItems: 4, items: {
-      type: 'object', properties: {path: textValue, adaptation: textValue}, required: ['path', 'adaptation'], additionalProperties: false,
+      type: 'object', properties: {
+        path: {...textValue, description: 'Exact Kit path of an HTML or CSS file directly under docs/agent-references/<package>/, read with read_kit in this turn.'},
+        adaptation: {...textValue, description: 'Describe in 1–260 characters what you adapted from that file for the draft.'},
+      }, required: ['path', 'adaptation'], additionalProperties: false,
     }},
   }),
   tool('read_worksheet_source', 'Read archived worksheet and solution HTML from the active lesson. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
@@ -188,7 +191,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
   async function worksheetContext() {
     if (!navigation) throw Error('Gezielte Textrevisionen gehören zur Navigationsvorschau.');
     const active = await lessons.context();
-    if (!active.ready || (lessons.targetId && lessons.targetId !== active.id)) throw Error('Öffne zuerst die Zielstunde.');
+    if (!active.ready || ('targetId' in lessons && lessons.targetId !== active.id)) throw Error('Öffne zuerst die Zielstunde.');
     const {lessonId, basis, materials} = await lessons.archiveCommand('materials', {lesson: active.id});
     if (lessonId !== active.id || basis?.scope !== 'lesson') throw Error('Die Zielstunde hat keine bestätigte eigene Materialbasis.');
     const packages = new Map(materials.filter(item => item.kind === 'interactive').map(item => [item.path, item]));
@@ -225,6 +228,13 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     return archived;
   }
 
+  async function discardDisplacedWork(lessonId) {
+    if (!phase || phase.lesson === lessonId) return;
+    await phase.close(true);
+    phase = undefined;
+    current = undefined;
+  }
+
   async function begin(signal, progress) {
     phase = await lessons.beginWork(signal);
     progress('Arbeitsphase für die bestätigte Stunde gestartet.');
@@ -237,7 +247,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     if (!Array.isArray(references) || (!source && references.length === 0) || references.length > 4 || references.some(item => (
       !loaded.has(item?.path) || !/^docs\/agent-references\/[^/]+\/(?:[^/]+\.(?:html|css))$/.test(item.path)
       || typeof item.adaptation !== 'string' || !item.adaptation.trim() || item.adaptation.length > 260
-    ))) throw Error('Nenne mindestens eine tatsächlich geöffnete Paketdatei und beschreibe, was du für den Entwurf übernommen hast.');
+    ))) throw Error('Gib in references ein bis vier Paketdateien an. references.path muss auf eine HTML- oder CSS-Datei direkt unter docs/agent-references/<Paket>/ zeigen. Öffne genau diese Datei in diesem Auftrag mit read_kit. search_kit allein genügt nicht. Beschreibe in adaptation mit 1–260 Zeichen, was du für den Entwurf übernommen hast.');
     if (/<\s*(?:script|iframe|object|embed)\b|\son[a-z]+\s*=/i.test(args.worksheetHtml + args.solutionHtml)) {
       throw Error('Für diese Vorlage sind die nativen HTML-Felder der Tafelraum-Formularbrücke vorgesehen.');
     }
@@ -316,6 +326,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         case 'lesson_status':
           return [{type: 'inputText', text: JSON.stringify(await lessons.authoringContext())}];
         case 'begin_worksheet':
+          if (lessons.targetId) await discardDisplacedWork(lessons.targetId);
           if (phase) throw Error('Eine Arbeitsphase ist bereits geöffnet.');
           current = undefined;
           await begin(signal, progress);
@@ -323,7 +334,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         case 'view_proof': {
           const active = await lessons.context();
           const lesson = active.id;
-          if (!active.ready || (lessons.targetId && lessons.targetId !== lesson)) throw Error('Stunde gewechselt.');
+          if (!active.ready || ('targetId' in lessons && lessons.targetId !== lesson)) throw Error('Stunde gewechselt.');
           const proof = current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
           const match = /^(worksheet|solution)-(screen|print)$/.exec(args.page);
           if (!proof?.assets || proof.assets !== join(workspace, basename(proof.assets)) || !match) throw Error('Kein passendes Prüfbild dieser Stunde vorhanden.');
@@ -337,6 +348,9 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           return [{type: 'inputImage', imageUrl: 'data:image/png;base64,' + bytes.toString('base64')}];
         }
         case 'stage_worksheet':
+          if (lessons.targetId && phase && phase.lesson !== lessons.targetId) {
+            throw Error('Die Arbeitsphase gehört zu einer anderen Stunde. Starte zuerst die neue Arbeitsphase.');
+          }
           if (current && !current.placed && !current.source && isDeepStrictEqual(current.draft, args)) {
             return [{type: 'inputText', text: 'Dieser identische Entwurf wurde bereits geprüft. Einzelne Prüfbilder sind über view_proof erneut verfügbar. Bei bestandenem Sichtcheck direkt place_worksheet verwenden.'}];
           }
@@ -373,6 +387,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           const {revised, checks} = prepareRevision(entry, args.edits);
           const unread = revised.references.map(({path}) => path).filter(path => !loaded.has(path));
           if (unread.length) await readKit(unread);
+          if (lessons.targetId) await discardDisplacedWork(selected.lessonId);
           if (!phase) await begin(signal, progress);
           if (phase.lesson !== selected.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
           return await stage(revised, signal, {checks, source: selected});

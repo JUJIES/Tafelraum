@@ -6,13 +6,60 @@ import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {serverModule} from './host-layout.mjs';
+import {confirmedMaterial} from './lesson-references.mjs';
 
-const {interactiveMaterialMaxBytes, interactiveMaterialMaxFiles, interactiveMaterialMaxMediaBytes}
+const {interactiveMaterialFolderName, interactiveMaterialMaxBytes, interactiveMaterialMaxFiles, interactiveMaterialMaxMediaBytes}
   = await import(serverModule('interactive-material.mjs'));
 const exec = promisify(execFile);
 const copyScript = fileURLToPath(new URL('./workspace-copy.py', import.meta.url));
 // Match the archive's single-file request budget. HTML packages share a lower budget.
 const maxSingleFileBytes = 4 * 1024 * 1024 * 1024;
+
+export function materialWriteProof(result, lessonId) {
+  if (result?.lesson?.id !== lessonId) return;
+  const direct = confirmedMaterial(result, lessonId);
+  if (direct) return direct;
+  // The HTML installer reports a package-relative path. The archive listing
+  // is the authority for the corresponding lesson-relative material path.
+  const id = result.result?.material?.id;
+  if (!result.persisted || !result.verified || result.result?.lessonId !== lessonId || !id) return;
+  const path = interactiveMaterialFolderName + '/' + id;
+  const material = result.materials?.find(item => item.kind === 'interactive' && item.id === id && item.path === path);
+  if (material) return {kind: 'material', lessonId, path, title: material.displayName ?? material.name};
+}
+
+// Keep the receipt on the turn even when the tool reply is lost. A failure
+// after dispatch is ambiguous, including an abort or a failed receipt write.
+export function effectRecorder(recordEffect) {
+  const dispatched = new Set();
+  return async function mutation(effect, key, signal, run, evidence, {repeatable = false} = {}) {
+    if (!recordEffect) return await run();
+    const operation = JSON.stringify([effect.kind, effect.lessonId, key]);
+    signal?.throwIfAborted();
+    if (dispatched.has(operation)) throw Error('Dieser Schritt wurde bereits ausgelöst. Prüfe zuerst den gespeicherten Stand.');
+    dispatched.add(operation);
+    const receipt = {...effect, id: randomUUID()};
+    try {
+      await recordEffect({...receipt, status: 'pending'});
+      signal?.throwIfAborted();
+    } catch (error) {
+      dispatched.delete(operation);
+      throw error;
+    }
+    try {
+      const result = await run();
+      const proof = evidence(result);
+      if (!proof) throw Error('Die Wirkung konnte nicht bestätigt werden.');
+      await recordEffect({...receipt, ...proof, status: 'confirmed'});
+      if (repeatable) dispatched.delete(operation);
+      return result;
+    } catch (error) {
+      await recordEffect({...receipt, status: 'uncertain'}).catch(() => {});
+      if (signal?.aborted) throw error;
+      throw new Error('Wirkung unbestätigt. Prüfe den Bestand vor einem weiteren Versuch. ' + error.message, {cause: error});
+    }
+  };
+}
 
 function packageSource(directory) {
   if (typeof directory !== 'string' || /[\\:\0]/.test(directory)
@@ -123,7 +170,7 @@ async function confirmActiveLesson(lessons, lesson, signal) {
   signal?.throwIfAborted();
   const active = await lessons.context();
   signal?.throwIfAborted();
-  if (!active.ready || active.id !== lesson || (lessons.targetId !== undefined && lessons.targetId !== lesson)) {
+  if (!active.ready || active.id !== lesson || ('targetId' in lessons && lessons.targetId !== lesson)) {
     throw Error('Öffne zuerst die ausdrücklich gewählte Zielstunde.');
   }
 }

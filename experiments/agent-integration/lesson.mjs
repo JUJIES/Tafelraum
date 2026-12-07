@@ -3,9 +3,15 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
-import {archiveMaterialPath, bindMaterialDirectory, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
+import {archiveMaterialPath, bindMaterialDirectory, effectRecorder, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
 const exec = promisify(execFile);
+const untrackedMutation = effectRecorder();
+
+function materialProof(lesson, result) {
+  const material = materialWriteProof(result, lesson);
+  if (material) return {path: material.path, title: material.title};
+}
 const priorTitle = 'Satzmuster für begründete Entscheidungen';
 const currentTitle = 'Zwei Wege zur Bücherei';
 
@@ -76,6 +82,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     if (!navigation && open && active.ready && active.lessonId === 'lesson-start') {
       ({context: active} = await teachingWithSignal(signal, 'open', '--lesson', targetID));
     }
+    if (!active.ready || !active.lessonId) return {ready: false};
     const resolved = await teachingWithSignal(signal, 'resolve', '--lesson', active.lessonId);
     const {title, className, subjectName, seriesName, classId, subjectId, seriesId} = resolved.lesson;
     return {ready: active.ready, title, id: active.lessonId,
@@ -96,7 +103,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     const status = await teaching('status');
     if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
     const active = await context();
-    const available = (await canvas('sessions')).filter(session => session.lessonId === active.id);
+    const available = active.ready ? (await canvas('sessions')).filter(session => session.lessonId === active.id) : [];
     return {archive: synthetic ? 'synthetic-archive' : 'unterrichtsarchiv', active, canvasSessions: available.length, ...(!navigation ? {earlier: await previousMaterial()} : {})};
   }
 
@@ -128,7 +135,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }};
   }
 
-  async function place({revision, external, authored, phase, signal, archiveOnly = false, position, expectedRevision, progress = () => {}}, stagingRoot) {
+  async function place({revision, external, authored, phase, signal, archiveOnly = false, position, expectedRevision, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
     signal?.throwIfAborted();
     const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas');
     const {lesson, session, workId, work} = order;
@@ -162,10 +169,18 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         for (const [index, source] of sources.entries()) {
           const validation = validations[index];
           await checkPlacement();
-          const result = await teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', source, '--mode', 'worksheet', '--work-id', workId);
-          const material = result.materials.find(item => item.kind === 'interactive' && item.path.endsWith('/' + validation.id));
-          if (!result.persisted || !material) throw Error('Archivspeicherung nicht bestätigt.');
-          installed.push({path: material.path, validation});
+          const kind = index === 0 ? 'worksheet' : 'solution';
+          const path = 'interaktiv/' + validation.id;
+          const result = await mutation({kind, lessonId: lesson, path, title: validation.title}, path, signal, async () => {
+            await checkPlacement();
+            return teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', source, '--mode', 'worksheet', '--work-id', workId);
+          }, result => {
+            const proof = materialProof(lesson, result);
+            if (proof?.path === path) return proof;
+          });
+          const material = materialProof(lesson, result);
+          if (material?.path !== path) throw Error('Archivspeicherung nicht bestätigt.');
+          installed.push({path, validation});
         }
       }, stagingRoot);
 
@@ -204,12 +219,12 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       const applied = await editCanvas(lesson, {
         type: 'apply', expectedRevision: before.state.revision, operations,
         ...(navigation || external || revision ? {} : {viewport: {scrollX: 48, scrollY: 28, zoom: 0.62}}),
-      }, signal, workId, session, stagingRoot);
+      }, signal, workId, session, stagingRoot, mutation, installed[0].path);
       try {
         const completed = await work('finish');
         if (!completed.persisted) throw Error('Arbeitsphase nicht bestätigt.');
         const after = await canvas('inspect', session);
-        return {...evidence, created: applied.created, revision: after.state.revision};
+        return {...evidence, created: applied.created, revision: applied.state?.revision ?? after.state.revision};
       } catch {
         return {...evidence, created: applied.created, statusNote: 'Canvas gespeichert. Abschlussanzeige nicht bestätigt.'};
       }
@@ -265,7 +280,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return {...binding, location: join(archive, sourcePath), sourceRoot: archive, sourcePath};
   }
 
-  async function copyMaterial(from, path, target, signal, confirm, stagingRoot) {
+  async function copyMaterial(from, path, target, signal, confirm, stagingRoot, mutation = untrackedMutation) {
     const {source, material, sourceRoot, sourcePath, lesson, basis} = await locateMaterial(from, path, signal);
     const resolved = await archiveCommand('resolve', {lesson: target}, signal);
     if (resolved.lesson.id !== target || target === source.lessonId) throw Error('Wähle die konkrete andere Zielstunde.');
@@ -282,13 +297,16 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       const active = await context({signal});
       signal?.throwIfAborted();
       if (!active.ready || active.id !== target) throw Error('Die Zielstunde wurde gewechselt.');
-      if (material.kind === 'link') {
-        return await archiveCommand('link', {lesson: target, link: material.url, title: source.title}, signal, stagingRoot);
-      }
-      if (material.kind === 'interactive') {
-        return await teachingWithSignal(signal, 'install-html', '--lesson', target, '--source-dir', snapshot, '--mode', material.print ? 'worksheet' : 'digital');
-      }
-      return await teachingWithSignal(signal, 'import', '--lesson', target, '--file', snapshot);
+      return mutation({kind: 'copy', lessonId: target, title: source.title}, [from, path], signal, async () => {
+        if ((await context({signal})).id !== target) throw Error('Die Zielstunde wurde gewechselt.');
+        if (material.kind === 'link') {
+          return await archiveCommand('link', {lesson: target, link: material.url, title: source.title}, signal, stagingRoot);
+        }
+        if (material.kind === 'interactive') {
+          return await teachingWithSignal(signal, 'install-html', '--lesson', target, '--source-dir', snapshot, '--mode', material.print ? 'worksheet' : 'digital');
+        }
+        return await teachingWithSignal(signal, 'import', '--lesson', target, '--file', snapshot);
+      }, result => materialProof(target, result));
     }
 
     if (material.kind === 'link') return await install();
@@ -323,7 +341,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     throw Error('Dieses Material kann auf dem Canvas verwendet werden. Die direkte Inhaltsansicht unterstützt HTML, PDF-Text, PNG, JPEG und WebP.');
   }
 
-  async function importContextFile(lesson, file, signal, stagingRoot) {
+  async function importContextFile(lesson, file, signal, stagingRoot, mutation = untrackedMutation) {
     const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp'}[file.type];
     if (!extension) throw Error('Für die Materialübernahme wird ein Bild oder PDF benötigt.');
     const phase = await beginWork(signal, 'archive', lesson);
@@ -334,7 +352,10 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         await writeFile(path, Buffer.from(file.data, 'base64'), {flag: 'wx', mode: 0o600, signal});
         if ((await context()).id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
         signal?.throwIfAborted();
-        const result = await teachingWithSignal(signal, 'import', '--lesson', lesson, '--file', path, '--work-id', phase.workId);
+        const result = await mutation({kind: 'import', lessonId: lesson, title: file.name}, file.id, signal, async () => {
+          if ((await context({signal})).id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
+          return teachingWithSignal(signal, 'import', '--lesson', lesson, '--file', path, '--work-id', phase.workId);
+        }, result => materialProof(lesson, result));
         const completed = await phase.work('finish');
         if (!result.verified || !completed.persisted) throw Error('Die Archivierung konnte nicht bestätigt werden. Prüfe den Bestand.');
         return result;
@@ -359,7 +380,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return await canvas('inspect', await canvasSession(lesson));
   }
 
-  async function editCanvas(lesson, command, signal, requestId = randomUUID(), expectedSession, stagingRoot) {
+  async function editCanvas(lesson, command, signal, requestId = randomUUID(), expectedSession, stagingRoot, mutation = untrackedMutation, placementPath) {
     signal?.throwIfAborted();
     if (!['apply', 'clip'].includes(command?.type)) throw Error('Erwartet wird ein Canvas-Auftrag für Elemente oder einen Clip.');
     const session = await canvasSession(lesson);
@@ -369,52 +390,61 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       await writeFile(file, JSON.stringify(command));
       await canvasWithSignal(signal, 'validate', null, '--file', file);
       signal?.throwIfAborted();
-      let result;
-      try {
-        result = await canvasWithSignal(signal, 'apply', session, '--file', file, '--request-id', requestId);
-      } catch (error) {
-        signal?.throwIfAborted();
-        const job = await canvas('job', session, '--request-id', requestId).catch(() => undefined);
-        if (!job?.result?.persisted) throw Error('Canvas-Auftrag ' + requestId + ' in Sitzung ' + session + ': ' + (job?.result?.error || error.stdout?.trim() || error.message));
-        result = job.result;
-      }
-      if (!result.persisted) throw Error('Tafelraum hat die Canvas-Speicherung nicht bestätigt.');
-      return result;
+      const kind = placementPath ? 'placement' : command.type === 'clip' ? 'clip' : 'canvas';
+      return mutation({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
+        if (await canvasSession(lesson) !== session) throw Error('Die Lehreransicht wurde gewechselt.');
+        let result;
+        try {
+          result = await canvasWithSignal(signal, 'apply', session, '--file', file, '--request-id', requestId);
+        } catch (error) {
+          signal?.throwIfAborted();
+          const job = await canvas('job', session, '--request-id', requestId).catch(() => undefined);
+          if (!job?.result?.persisted) throw Error('Canvas-Auftrag ' + requestId + ' in Sitzung ' + session + ': ' + (job?.result?.error || error.stdout?.trim() || error.message));
+          result = job.result;
+        }
+        if (!result.persisted) throw Error('Tafelraum hat die Canvas-Speicherung nicht bestätigt.');
+        return result;
+      }, result => result.state?.revision ? {revision: result.state.revision} : undefined);
     }, stagingRoot);
   }
 
-  const lessons = {kit, seed: {previousID, targetID}, context, previousMaterial, authoringContext, beginWork, place,
-    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile,
-    async installDigitalPackage({lesson, directory, signal}) {
-      signal?.throwIfAborted();
-      if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');
-      const phase = await beginWork(signal, 'archive', lesson);
-      try {
-        const active = await context();
-        signal?.throwIfAborted();
+  async function installDigitalPackage({lesson, directory, signal}, mutation = untrackedMutation) {
+    signal?.throwIfAborted();
+    if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');
+    const phase = await beginWork(signal, 'archive', lesson);
+    try {
+      const path = 'interaktiv/' + posix.basename(directory);
+      const result = await mutation({kind: 'import', lessonId: lesson, path}, path, signal, async () => {
+        const active = await context({signal});
         if (!active.ready || active.id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
-        const result = await teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', directory, '--mode', 'digital', '--work-id', phase.workId);
-        const done = await phase.work('finish');
-        if (!done.persisted) throw Error('Material verarbeitet, Abschluss der Arbeitsphase nicht bestätigt. Prüfe den Bestand.');
-        return result;
-      } catch (error) {
-        await phase.close(true);
-        throw error;
-      } finally {
-        await phase.close();
-      }
-    }};
-  return {...lessons, withWorkspace(stagingRoot) {
+        return teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', directory, '--mode', 'digital', '--work-id', phase.workId);
+      }, result => materialProof(lesson, result));
+      const done = await phase.work('finish');
+      if (!done.persisted) throw Error('Material verarbeitet, Abschluss der Arbeitsphase nicht bestätigt. Prüfe den Bestand.');
+      return result;
+    } catch (error) {
+      await phase.close(true);
+      throw error;
+    } finally {
+      await phase.close();
+    }
+  }
+
+  const lessons = {kit, seed: {previousID, targetID}, context, previousMaterial, authoringContext, beginWork, place,
+    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, installDigitalPackage};
+  return {...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
+    const mutation = effectRecorder(recordEffect);
     return {...lessons, stagingRoot,
       locateMaterial: async (lesson, path, signal) =>
         ({...await locateMaterial(lesson, path, signal), stagingRoot}),
       readMaterial: (lesson, path, signal, page) => readMaterial(lesson, path, signal, page, stagingRoot),
-      copyMaterial: (from, path, target, signal, confirm) => copyMaterial(from, path, target, signal, confirm, stagingRoot),
+      copyMaterial: (from, path, target, signal, confirm) => copyMaterial(from, path, target, signal, confirm, stagingRoot, mutation),
       archiveCommand: (action, options, signal) => archiveCommand(action, options, signal, stagingRoot),
-      place: options => place(options, stagingRoot),
-      importContextFile: (lesson, file, signal) => importContextFile(lesson, file, signal, stagingRoot),
+      place: options => place(options, stagingRoot, mutation),
+      importContextFile: (lesson, file, signal) => importContextFile(lesson, file, signal, stagingRoot, mutation),
+      installDigitalPackage: request => installDigitalPackage(request, mutation),
       editCanvas: (lesson, command, signal, requestId, session) =>
-        editCanvas(lesson, command, signal, requestId, session, stagingRoot),
+        editCanvas(lesson, command, signal, requestId, session, stagingRoot, mutation),
     };
   }};
 }
