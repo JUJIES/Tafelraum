@@ -13,6 +13,7 @@ export function tokenDelta(previous, total) {
 }
 
 export function startLog(record, {model, test, lessonId}) {
+  if (!record) return {native() {}, usage() {}, async finish() {}};
   const start = performance.now();
   const entry = {version: 2, nativeItems: [], startedAt: new Date().toISOString(), test, model, lessonId, tokens: null};
   return {

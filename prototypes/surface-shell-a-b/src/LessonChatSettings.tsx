@@ -18,17 +18,22 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
   }, [focusRequest]);
   if (!lessonChatMode) return null;
   const fixture = lessonChatMode === 'fixture';
+  const personal = lessonChatMode === 'personal';
+  const canConnect = !personal || chat.enabled;
   const phase = chat.status?.phase;
   const status = fixture ? t('Testmodell · Mit synthetischem Archiv verbunden') : t(chat.status?.detail || (
     phase === 'disconnecting' || (working && chat.connected) ? 'Verbindung wird getrennt …' : chat.connected ? 'ChatGPT ist verbunden.'
       : phase === 'verifying' ? 'ChatGPT-Plan wird geprüft …' : phase === 'authorizing' ? 'Warte auf Zustimmung …'
+      : personal ? (chat.enabled ? 'Stundenchat-Vorschau ist eingeschaltet.' : 'Stundenchat-Vorschau ist ausgeschaltet.')
       : 'Synthetische Inhalte werden über deinen ChatGPT-Plan verarbeitet.'));
+  const blocked = working || chat.busy || phase === 'verifying' || phase === 'disconnecting';
 
-  async function connect() {
+  async function change(action: 'connect' | 'enable' | 'disable') {
     setWorking(true);
     setError('');
     try {
-      if (chat.connected) await chatAction('logout');
+      if (action !== 'connect') await chatAction(action);
+      else if (chat.connected) await chatAction('logout');
       else {
         const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login');
         if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
@@ -45,9 +50,14 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
     </button>
     <div id="lesson-chat-providers" className="lesson-chat-provider" hidden={!open}>
       <p role="status">{status}</p>
-      {!fixture && <button className="settings-option lesson-chat-provider-action" type="button"
-        disabled={working || chat.busy || phase === 'verifying' || phase === 'disconnecting'} onClick={() => void connect()}>
+      {personal && <p>{t('Nach der Anmeldung kann ChatGPT Nachrichten, angehängte Dateien und für deinen Auftrag abgerufene Unterrichtsinhalte verarbeiten.')}</p>}
+      {!fixture && canConnect && <button className="settings-option lesson-chat-provider-action" type="button"
+        disabled={blocked} onClick={() => void change('connect')}>
         {chat.connected ? t('ChatGPT trennen') : t('Mit ChatGPT anmelden')}
+      </button>}
+      {personal && <button className="settings-option lesson-chat-provider-action" type="button"
+        disabled={blocked || !phase} onClick={() => void change(chat.enabled ? 'disable' : 'enable')}>
+        {chat.enabled ? t('Vorschau ausschalten') : t('Vorschau einschalten')}
       </button>}
       {error && <p role="alert">{t(error)}</p>}
     </div>

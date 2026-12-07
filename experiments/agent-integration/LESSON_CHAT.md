@@ -73,3 +73,26 @@ WebKit archive caches scoped to their respective synthetic profiles. Existing
 archives retain their original profile lookup key. ChatGPT consent opens in
 the system browser and returns control to the teacher WebView. The standard desktop keychain and updater routes are outside the
 capability of the test app. [Build and launch instructions](README.md#macos-desktop-test-bundle)
+
+## Persönliche Mac-Arbeitsversion
+
+Der persönliche Mac-Build kann den gepinnten Stundenchat-Runtime-Satz mit
+`TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` aufnehmen. Der bestehende Desktop-Server
+nutzt die Archivwurzel der Arbeitsversion. Er erzeugt keine Versuchsstunden.
+Der separate QA-Start und seine synthetischen Profile bleiben für Testläufe
+verfügbar. Öffentliche und Kollegenpakete enthalten den Dienst nicht.
+
+In der Lehreransicht unter **Einstellungen → Verbindungen → ChatGPT
+verbinden** lässt sich die standardmäßig ausgeschaltete Vorschau einschalten.
+Eine Anmeldung erfolgt separat im Systembrowser. Ein Neustart erhält die
+Vorschau-Einstellung und verlangt eine neue Anmeldung. Das Ausschalten sperrt
+den Zugang und beendet eine bestehende Verbindung. Während eines Auftrags muss
+die Lehrkraft den Auftrag zuerst beenden oder im Chat stoppen.
+
+Mit ChatGPT verarbeitet der Dienst die Nachricht, den bisherigen Chat der
+geöffneten Stunde, Anhänge und abgerufene Unterrichtsinhalte. Inhalte aus
+anderen Stunden und Werkzeugänderungen an Archiv oder Canvas erfordern eine
+Bestätigung. Private Schülernotizen sind kein Chatwerkzeug. Bestätigte Chats
+und Kontextdateien liegen unter `_private/lesson-agent` im aktiven Archiv.
+Das persönliche Profil schreibt keine Experiment-Laufprotokolle. Der
+Medien-API-Anschluss verwendet weiterhin seinen eigenen Zugang.

@@ -70,6 +70,17 @@ export function bindLesson(lessons, initialLesson) {
   };
 }
 
+const changeDescriptions = {
+  create: 'Neue Stunde anlegen',
+  rename: 'Unterrichtsmaterial umbenennen',
+  order: 'Unterrichtsmaterial neu sortieren',
+  link: 'Link als Unterrichtsmaterial archivieren',
+  import_package: 'HTML-Paket ins Archiv übernehmen',
+  copy_material: 'Unterrichtsmaterial in die Zielstunde kopieren',
+  edit_canvas: 'Canvasänderung speichern',
+  place_worksheet: 'Arbeitsblatt archivieren und auf dem Canvas platzieren',
+};
+
 export function withStudioTools(author, lessons, chats, workspace, teacherPage, contextFiles) {
   const sources = new Map();
   const references = [];
@@ -88,7 +99,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         return [{type: 'inputText', text: JSON.stringify(result)}];
       }
       case 'search_lesson_chats': {
-        const matches = await chats.search(lessons, lessons.targetId, args.scope, args.query);
+        const matches = await chats.search(lessons, lessons.targetId, contextFiles?.personal ? 'lesson' : args.scope, args.query);
         for (const item of matches) sources.set(item.id, {lessonId: item.id, lesson: item.title, title: 'Stundenchat'});
         return [{type: 'inputText', text: JSON.stringify(matches)}];
       }
@@ -190,6 +201,25 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       toolCalls.push(record);
       const start = performance.now();
       try {
+        const operation = name === 'archive_request' ? args.action : name;
+        const change = Object.hasOwn(changeDescriptions, operation) ? changeDescriptions[operation] : undefined;
+        if (contextFiles?.personal && change) {
+          const {lesson} = await lessons.archiveCommand('resolve', {lesson: lessons.targetId});
+          const approved = await contextFiles.liveTurn.ask({kind: 'approval', text: change + ' im Kontext von „' + lesson.title + '“?'});
+          signal.throwIfAborted();
+          if (approved !== true) return [{type: 'inputText', text: 'Aktion wurde nicht freigegeben.'}];
+        }
+        if (contextFiles?.personal && ['read_material', 'export_material', 'lesson_context'].includes(name)
+            && args.lesson && (name !== 'lesson_context' || args.action === 'read')) {
+          const {lesson} = await lessons.archiveCommand('resolve', {lesson: args.lesson});
+          if (lesson.id !== lessons.targetId) {
+            const approved = await contextFiles.liveTurn.ask({
+              kind: 'approval', text: 'Inhalt aus „' + lesson.title + '“ für diesen Chat verwenden?',
+            });
+            signal.throwIfAborted();
+            if (approved !== true) return [{type: 'inputText', text: 'Zugriff wurde nicht freigegeben.'}];
+          }
+        }
         const items = await dispatch(name, args, signal, progress);
         if (name === 'browser') {
           record.browser = {target: args.target, actions: JSON.parse(args.actionsJson).map(step => step.type)};

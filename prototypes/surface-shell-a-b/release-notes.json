@@ -1,4 +1,7 @@
 {
+  "0.1.128": [
+    "The personal Mac build can include an opt-in lesson chat preview in the teacher view."
+  ],
   "0.1.127": [
     "Room Canvas now covers and reveals interactive worksheets in the current clip and restores the presentation after a window reload.",
     "Video controls preserve pause, position and volume during loading. Rotated HTML activities use their visible area for playback.",

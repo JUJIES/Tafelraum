@@ -29,9 +29,40 @@ async function parsed<T>(response: Response) {
   return data as T;
 }
 
+declare global {
+  interface Window {
+    tafelraumConsumeLessonChatAccess?: (id: string, digest: string) => boolean;
+  }
+}
+
+let personalAccess: Promise<string> | undefined;
+async function requestLessonChatAccess() {
+  const id = crypto.randomUUID();
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tafelraum-lesson-chat:' + id));
+  const hash = Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
+  const consume = (requestId: string, digest: string) => id === requestId && digest === hash;
+  window.tafelraumConsumeLessonChatAccess = consume;
+  try {
+    const {access} = await parsed<{access: string}>(await fetch(endpoint + 'access', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id}),
+    }));
+    return access;
+  } finally {
+    if (window.tafelraumConsumeLessonChatAccess === consume) delete window.tafelraumConsumeLessonChatAccess;
+  }
+}
+async function chatHeaders(): Promise<Record<string, string>> {
+  if (lessonChatMode !== 'personal') return {};
+  personalAccess ??= requestLessonChatAccess().catch(error => {
+    personalAccess = undefined;
+    throw error;
+  });
+  return {'X-Tafelraum-Lesson-Chat': await personalAccess};
+}
+
 export async function chatAction<T = unknown>(action: string, value: object = {}) {
   return parsed<T>(await fetch(endpoint + action, {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(value),
+    method: 'POST', headers: {'Content-Type': 'application/json', ...await chatHeaders()}, body: JSON.stringify(value),
   }));
 }
 
@@ -48,7 +79,7 @@ export function useLessonChat(lessonId: string) {
       try {
         const query = new URLSearchParams({lesson: lessonId, version: String(version)});
         const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
-          headers: {'X-Tafelraum-Agent': '1'}, signal: controller.signal,
+          headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()}, signal: controller.signal,
         }));
         if (controller.signal.aborted) return;
         busy = fresh.busy;
@@ -75,6 +106,7 @@ export function useLessonChat(lessonId: string) {
     return () => { controller.abort(); clearTimeout(next); };
   }, [lessonId, revision]);
   return {
+    enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected',
     busy: Boolean(snapshot?.busy), running: snapshot?.running,
     messages: snapshot?.lessonId === lessonId ? snapshot.messages ?? [] : [],

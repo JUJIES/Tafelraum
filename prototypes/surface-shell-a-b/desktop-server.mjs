@@ -3,7 +3,7 @@ import {createCanvasAgentBroker,createTeachingAgentBroker} from './canvas-agent-
 import {createDesktopAiServices, nativeAiSession} from './ai-settings-extension.mjs';
 import { createHmac, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, mkdir, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -102,7 +102,7 @@ function localRequestOnly(request, response) {
   return false;
 }
 
-async function serveStatic(webRoot, request, response) {
+async function serveStatic(webRoot, request, response, teacherMarker) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     json(response, 405, { error: "Methode nicht erlaubt." });
     return;
@@ -128,6 +128,17 @@ async function serveStatic(webRoot, request, response) {
   }
   if (!fileStat?.isFile()) {
     json(response, 404, { error: "Datei nicht gefunden." });
+    return;
+  }
+  if (teacherMarker && (relativePath === 'index.html') && path.basename(filePath) === 'index.html') {
+    const html = (await readFile(filePath, 'utf8')).replace('</head>', teacherMarker + '\n</head>');
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Length": Buffer.byteLength(html),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    response.end(request.method === "HEAD" ? undefined : html);
     return;
   }
   response.writeHead(200, {
@@ -156,6 +167,12 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   const materialSecret = randomBytes(32);
   let capture;
   const documentImage = createDocumentImageProcessor({ configPath: documentImageConfigPath, spawnWorker: documentImageSpawnWorker });
+  const lessonChatModule = new URL('../experiments/agent-integration/personal-preview.mjs', import.meta.url);
+  // Only personal builds that stage the preview include this module.
+  const lessonChat = await exists(lessonChatModule)
+    ? await (await import(lessonChatModule)).createPersonalLessonChat(path.resolve(archiveRoot),
+      () => `http://127.0.0.1:${server.address().port}`, nativeSession?.approval)
+    : undefined;
   const materialToken = (lesson, material) => createHmac("sha256", materialSecret).update(`${lesson}/${material}`).digest("hex");
   const server = createServer((request, response) => {
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -177,7 +194,16 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
       archive(request, response, () => json(response, 404, { error: "Material nicht gefunden." }));
       return;
     }
+    // OAuth is an external top-level navigation and authenticates with its one-time state.
+    if (lessonChat && pathname === '/auth/callback' && request.method === 'GET') {
+      void lessonChat.handle(request, response, requestUrl);
+      return;
+    }
     if (!localRequestOnly(request, response)) return;
+    if (lessonChat?.matches(requestUrl)) {
+      void lessonChat.handle(request, response, requestUrl);
+      return;
+    }
     if (pathname.startsWith('/api/teaching-agent/')) { void teachingAgent.middleware(request,response,()=>json(response,404,{error:'Unbekannter Organisationspfad.'})); return; }
     if (pathname.startsWith('/api/canvas-agent/')) { void canvasAgent.middleware(request,response,()=>json(response,404,{error:'Unbekannter Agentpfad.'})); return; }
     if (pathname.startsWith('/api/document-image/')) {
@@ -208,7 +234,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
         json(response, 404, { error: "Unbekannter API-Pfad." });
         return;
       }
-      void serveStatic(resolvedWebRoot, request, response).catch((error) => {
+      void serveStatic(resolvedWebRoot, request, response, lessonChat?.entryMarker).catch((error) => {
         if (!response.headersSent) json(response, 500, { error: error instanceof Error ? error.message : "Dateifehler." });
         else response.destroy(error instanceof Error ? error : undefined);
       });
@@ -218,12 +244,18 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   capture = createMobileCaptureReceiver({configPath:captureConfigPath,getArchiveUrl:() => `http://127.0.0.1:${server.address().port}`});
   server.once('close',() => void capture.close());
   server.once('close',() => documentImage.close());
+  if (lessonChat) server.once('close', () => { server.lessonChatShutdown = lessonChat.close(); });
   server.once('close',() => {canvasAgent.close();teachingAgent.close();});
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
   });
   return server;
+}
+
+async function finishShutdown(server) {
+  try { await server.lessonChatShutdown; }
+  finally { process.exit(0); }
 }
 
 export function stopWhenParentExits(server, parentPid, intervalMs = 1_000) {
@@ -234,7 +266,7 @@ export function stopWhenParentExits(server, parentPid, intervalMs = 1_000) {
     } catch (error) {
       if (error?.code !== "ESRCH") return;
       clearInterval(timer);
-      server.close(() => process.exit(0));
+      server.close(() => void finishShutdown(server));
     }
   }, intervalMs);
   timer.unref();
@@ -255,7 +287,7 @@ async function main() {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Lokaler Server konnte nicht gestartet werden.");
   process.stdout.write(`TAFELRAUM_READY ${address.port}\n`);
-  const stop = () => server.close(() => process.exit(0));
+  const stop = () => server.close(() => void finishShutdown(server));
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 }

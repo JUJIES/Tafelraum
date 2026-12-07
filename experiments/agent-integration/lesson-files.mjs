@@ -1,6 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {mkdir, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, readdir, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
@@ -80,6 +80,9 @@ export async function attachmentInput(file) {
 export async function openLessonFiles(archive) {
   const root = join(archive, '_private', 'lesson-agent');
   await mkdir(root, {recursive: true, mode: 0o700});
+  if (await realpath(root) !== join(await realpath(archive), '_private', 'lesson-agent')) {
+    throw Error('Ungültiger Stundenchat-Ordner.');
+  }
   const directory = lessonId => join(root, digest(lessonId));
   const fileFor = (lessonId, id) => {
     if (typeof id !== 'string' || !keyPattern.test(id)) throw Error('Unbekannte Kontextdatei.');

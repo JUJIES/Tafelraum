@@ -577,11 +577,19 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
     let action = fields.next()?;
     let digest = fields.next()?;
     let protocol = fields.next()?;
-    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1") { return None; }
+    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1") { return None; }
     let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     if !is_id(challenge) || !is_id(action) || digest.len() != 64
         || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || fields.next().is_some() {
         return None;
+    }
+    if protocol == "lesson-chat-v1" {
+        let script = format!(r#"(() => {{
+            if (window !== window.top || location.origin !== 'http://127.0.0.1:{port}' ||
+                !['/', '/index.html'].includes(location.pathname)) return false;
+            return window.tafelraumConsumeLessonChatAccess?.('{action}', '{digest}') === true;
+        }})()"#);
+        return Some((challenge, script, false));
     }
     let script = format!(r#"(() => {{
         if (window !== window.top || location.origin !== 'http://127.0.0.1:{port}' ||
@@ -712,6 +720,19 @@ fn stop_local_server(app: &AppHandle) {
                     for _ in 0..80 {
                         if matches!(child.try_wait(), Ok(Some(_))) { return; }
                         std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                }
+                #[cfg(unix)]
+                if app.state::<DesktopRelease>().channel == "colleagues"
+                    && !app.state::<DesktopRelease>().updates_enabled
+                {
+                    if std::process::Command::new("/bin/kill")
+                        .args(["-TERM", &child.id().to_string()]).status().is_ok_and(|status| status.success())
+                    {
+                        for _ in 0..80 {
+                            if matches!(child.try_wait(), Ok(Some(_))) { return; }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
                     }
                 }
                 let _ = child.kill();

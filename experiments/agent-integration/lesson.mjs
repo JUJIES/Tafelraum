@@ -8,14 +8,14 @@ const exec = promisify(execFile);
 const priorTitle = 'Satzmuster für begründete Entscheidungen';
 const currentTitle = 'Zwei Wege zur Bücherei';
 
-export async function connectLessons({origin, archive, workspace, navigation = false, seed}) {
+export async function connectLessons({origin, archive, workspace, navigation = false, seed, synthetic = true}) {
   const response = await fetch(origin + '/api/agent-kit', {headers: {'X-Tafelraum-Agent': '1'}});
   if (!response.ok) throw Error('Das Agentenpaket der Vorschau fehlt.');
   const kit = await response.json();
   const status = await teaching('status');
   if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
   let {previousID, targetID} = seed ?? {};
-  if (!seed) {
+  if (synthetic && !seed) {
     const prior = await teaching('create', '--series', 'series-start', '--title', priorTitle, '--date', '2026-11-30');
     const current = await teaching('create', '--series', 'series-start', '--title', currentTitle, '--date', '2026-12-06');
     previousID = prior.lesson.id;
@@ -88,17 +88,17 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
     const active = await context();
     const available = (await canvas('sessions')).filter(session => session.lessonId === active.id);
-    return {archive: 'synthetic-archive', active, canvasSessions: available.length, ...(!navigation ? {earlier: await previousMaterial()} : {})};
+    return {archive: synthetic ? 'synthetic-archive' : 'unterrichtsarchiv', active, canvasSessions: available.length, ...(!navigation ? {earlier: await previousMaterial()} : {})};
   }
 
   async function beginWork(signal, scope = 'canvas', expectedLesson) {
     signal?.throwIfAborted();
     const active = await context();
-    if (!active.ready) throw Error('Öffne die Versuchsstunde und sende den Auftrag erneut.');
+    if (!active.ready) throw Error('Öffne eine Stunde und sende den Auftrag erneut.');
     if (expectedLesson && active.id !== expectedLesson) throw Error('Die bestätigte Zielstunde ist nicht mehr geöffnet.');
     const lesson = active.id;
     const sessions = (await canvas('sessions')).filter(session => session.lessonId === lesson);
-    if (sessions.length !== 1) throw Error('Die Versuchsstunde braucht genau eine Lehreransicht.');
+    if (sessions.length !== 1) throw Error('Die Stunde braucht genau eine aktive Lehreransicht.');
     const session = sessions[0].id;
     const workId = randomUUID();
     const work = (action) => teaching('work-' + action, '--lesson', lesson, '--work-id', workId, ...(action === 'start' && scope === 'archive' ? ['--work-scope', scope] : []));
@@ -222,7 +222,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     const source = {lesson: listing.lesson.title, lessonId: listing.lesson.id, path: material.path, title: material.displayName ?? material.name};
     if (material.kind === 'link') return {source, material};
     const directory = await realpath(join(archive, listing.basis.archivePath));
-    if (!directory.startsWith((await realpath(archive)) + sep)) throw Error('Materialbasis liegt außerhalb des Versuchsarchivs.');
+    if (!directory.startsWith((await realpath(archive)) + sep)) throw Error('Materialbasis liegt außerhalb des aktiven Archivs.');
     const location = resolve(directory, material.path);
     if (!location.startsWith(directory + sep) || await realpath(location) !== location) throw Error('Unerwarteter Materialpfad.');
     return {source, material, location};

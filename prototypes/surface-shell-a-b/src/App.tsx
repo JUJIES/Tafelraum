@@ -401,7 +401,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
             <h2 id="settings-connections-title">{t("Verbindungen")}</h2>
             <AgentConnectionSettings/>
             <LessonChatSettings chat={lessonChat} focusRequest={chatPreferences}/>
-            <DistributionSettings showUnavailable={Boolean(lessonChatMode)}/>
+            <DistributionSettings showUnavailable={Boolean(lessonChatMode && lessonChatMode !== 'personal')}/>
           </section>
           <div className="settings-section">
             <ShortcutHelp/>
@@ -2117,8 +2117,8 @@ export function App() {
   const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
   return (
-    <main className="app-shell" data-lesson-chat={lessonChatMode ? (chatOpen ? "open" : "closed") : undefined}
-      style={lessonChatMode ? {"--lesson-chat-width": chatOpen
+    <main className="app-shell" data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
+      style={lessonChat.enabled ? {"--lesson-chat-width": chatOpen
         ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - 260px)))`
         : "48px"} as CSSProperties : undefined}>
       <DesktopPersistenceGuard flush={async () => {
@@ -2494,7 +2494,7 @@ export function App() {
         {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
       </section>
 
-      {lessonChatMode && <LessonChatPanel chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
         ready={Boolean(canvasPort?.initialScene.ready)} width={chatWidth}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}

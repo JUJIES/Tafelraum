@@ -33,7 +33,7 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000) {
     confirm(action, digest, signal, protocol) {
       const now = performance.now();
       for (const [id, expiry] of used) if (expiry <= now) used.delete(id);
-      if (closed || signal?.aborted || !['tafelraum-v1','video-lab-v1'].includes(protocol)
+      if (closed || signal?.aborted || !['tafelraum-v1','video-lab-v1','lesson-chat-v1'].includes(protocol)
         || !uuid.test(action) || !/^[0-9a-f]{64}$/.test(digest)
         || used.has(action) || pending.size >= 4 || used.size >= 256) return false;
       used.set(action, now + 60000);

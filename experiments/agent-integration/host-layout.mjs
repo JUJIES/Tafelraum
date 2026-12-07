@@ -4,9 +4,12 @@ import {fileURLToPath} from 'node:url';
 const source = new URL('../../', import.meta.url);
 const delivery = await readFile(new URL('server/desktop-release.json', source), 'utf8')
   .then(JSON.parse, error => { if (error.code !== 'ENOENT') throw error; });
-export const packaged = delivery?.channel === 'qa-lesson-chat'
+const qa = delivery?.channel === 'qa-lesson-chat'
   && delivery.identifier === 'app.jujies.tafelraum.qa.lessonchat' && delivery.port === 49324 && delivery.chatgptPort === 49325;
-export const desktopPorts = packaged ? {fixture: delivery.port, live: delivery.chatgptPort} : undefined;
+export const personal = delivery?.channel === 'colleagues' && delivery.updatesEnabled === false
+  && delivery.identifier === 'app.jujies.tafelraum' && delivery.port === 49317;
+export const packaged = qa || personal;
+export const desktopPorts = qa ? {fixture: delivery.port, live: delivery.chatgptPort} : undefined;
 if (delivery && !packaged) throw Error('Die Stundenchat-Ressourcen gehören zu einem anderen Desktop-Ziel.');
 
 export const root = fileURLToPath(source);
