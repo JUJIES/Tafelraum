@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {searchWeb, webSearchTool} from './web-search.mjs';
+import {searchWeb, validWebQuery, webSearchTool} from './web-search.mjs';
 
 const query = '  Wann fand die erste Mondlandung statt?  ';
 const chatgpt = {model: 'gpt-6.2-sol', accessToken: 'fixture-secret'};
@@ -41,12 +41,14 @@ test('sends only the approved query and fixed search configuration, then returns
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.Authorization, 'Bearer fixture-secret');
     const body = JSON.parse(request.body);
-    assert.deepEqual(Object.keys(body), ['model', 'store', 'stream', 'instructions', 'input', 'tools', 'tool_choice']);
+    assert.deepEqual(Object.keys(body), ['model', 'store', 'stream', 'input', 'tools', 'tool_choice']);
     assert.equal(body.model, chatgpt.model);
     assert.equal(body.store, false);
     assert.equal(body.stream, true);
-    assert.match(body.instructions, /Primärquellen/);
-    assert.deepEqual(body.input, [{role: 'user', content: query}]);
+    assert.equal(body.input.length, 2);
+    assert.equal(body.input[0].role, 'developer');
+    assert.match(body.input[0].content, /Primärquellen/);
+    assert.deepEqual(body.input[1], {role: 'user', content: query});
     assert.deepEqual(body.tools, [{type: 'web_search', external_web_access: false}]);
     assert.equal(body.tool_choice, 'required');
     const response = sse({type: 'response.output_item.done', item: searchItem},
@@ -65,7 +67,12 @@ test('sends only the approved query and fixed search configuration, then returns
 test('denial, cancellation and invalid or revoked access discard the search safely', async () => {
   let sent = 0;
   const fetchRequest = async () => { sent++; return sse(completed(searchItem, message)); };
-  await assert.rejects(search(fetchRequest, {query: 'a'.repeat(401)}), {code: 'invalid_query'});
+  assert.equal(validWebQuery(query), true);
+  assert.equal(validWebQuery('a'.repeat(webSearchTool.inputSchema.properties.query.maxLength)), true);
+  for (const invalid of [undefined, ' ', 'a'.repeat(401), 'a\nb', 'a\u200bb', '\ud800']) {
+    assert.equal(validWebQuery(invalid), false);
+    await assert.rejects(search(fetchRequest, {query: invalid}), {code: 'invalid_query'});
+  }
   await assert.rejects(search(fetchRequest, {checkAccess: () => false}), {code: 'access_denied'});
   await assert.rejects(search(fetchRequest, {signal: AbortSignal.abort(new Error('private reason'))}), {code: 'search_aborted'});
   assert.equal(sent, 0);
