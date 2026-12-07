@@ -12,6 +12,21 @@ import {authoringTools} from './kit-authoring.mjs';
 
 const toolName = 'prepare_worksheet';
 
+// Failed parsers can leave partial documents on stdout and host paths in
+// diagnostics. Forward the tool's error, never a command or raw output.
+function toolDiagnostic(error) {
+  const unavailable = 'Die lokale Prüfung ist fehlgeschlagen. Prüfe Quelle, Format und Zugriffsrechte.';
+  if (error.path || error instanceof SyntaxError) return unavailable;
+  let message = error.message;
+  if (error.cmd || error.stderr != null || error.stdout != null) {
+    const stderr = String(error.stderr ?? '');
+    try { message = JSON.parse(stderr).error; }
+    catch { message = /^Error: (.+)$/m.exec(stderr)?.[1]; }
+  }
+  return typeof message === 'string' && message && !/Command failed:|\/(?:Users|private|Volumes|var|tmp|Applications)\//.test(message)
+    ? message.slice(0, 850) : unavailable;
+}
+
 const skills = [
   'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
   'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
@@ -291,8 +306,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             await sendToolResult(id, {success: true, contentItems});
           } catch (error) {
             failure = error;
+            reply = ''; // Earlier progress cannot be the answer to this failure.
             await sendToolResult(id, {success: false, contentItems: [
-              {type: 'inputText', text: ('Werkzeug fehlgeschlagen: ' + (error.stdout?.trim() || error.stderr?.trim() || error.message)).slice(0, 900)},
+              {type: 'inputText', text: 'Werkzeug fehlgeschlagen: ' + toolDiagnostic(error)},
             ]});
           }
         });
@@ -311,6 +327,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
                 'Wähle den Weg selbst. Quellen nach Bedarf: Stunden und Materialien im Archiv, gespeicherte Stundenchats und Kontextdateien, Agent Kit mit Skills, Unterrichtsworkflow, Verträgen, CLI-Quellen und konkreten Layoutbeispielen. Nenne tatsächlich verwendete Quellen. Frage bei entscheidender Mehrdeutigkeit.',
                 'Nutze lesson_context, wenn du Kontext für eine Stunde lesen, auf ausdrücklichen Wunsch speichern oder sinnvollerweise als Unterrichtsmaterial übernehmen sollst. Verwende reference_lesson_object für Verweise auf vorhandene Unterrichtsobjekte. Bestätigte neue Ergebnisse werden automatisch verlinkt.',
                 'Der lokale Arbeitsordner erlaubt eigene Dateien, Node-Skripte, Tests und Bildbetrachtung ohne Netzwerk. Vollständige Materialkopien sind über export_material verfügbar. Nur die Tafelraum-Werkzeuge erreichen Archiv und Canvas. Änderungen gelten für die bestätigte offene Stunde. Unterscheide Browserbefunde, gespeicherte Canvasdaten und Vermutungen.',
+                'Arbeitsdateien sind temporär und können direkt nach diesem Auftrag verfallen. Verlinke keine lokalen Arbeitsdateien. Gib Ergebnisse direkt in der Antwort aus oder nutze für beauftragte dauerhafte Materialien die bestätigte Archivierung. Sage klar, wenn eine gewünschte Datei nur vorübergehend vorliegt.',
                 'Für Arbeitsblattpaare stehen die bestehende A4-Prüfung und Vorlagen über read_kit bereit, für digitale Pakete der Kit-Installer. Gib eine ausstehende Druckfreigabe an. Starte keine Präsentation.',
               ] : [
               'Bei Arbeitsblatt und Lösung: Lies alle vier Unterrichtsskills für diesen Auftrag. Öffne Unterrichtsworkflow, docs/agent-references/README.md, Layoutindex und selbst gewählte konkrete HTML/CSS-Muster. Stelle das vollständige Layout, den Fachinhalt und die passende Lösung eigenständig her.',
@@ -341,7 +358,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         if (applied && completed.status !== 'completed') {
           return {text: 'Canvas gespeichert. Der Agentenlauf endete vor der Antwort.', applied};
         }
-        if (failure) throw failure;
+        if (failure && (!navigation || completed.status !== 'completed' || !reply.trim())) throw failure;
         if (completed.status !== 'completed') {
           const info = completed.error?.codexErrorInfo;
           const label = typeof info === 'string' && /^[a-zA-Z0-9_]{1,60}$/.test(info) ? ' (' + info + ')' : '';
