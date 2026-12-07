@@ -224,10 +224,15 @@ export async function createLessonChatHost({
   }
 
   async function checkAccess(current, snapshot) {
-    try {
-      while (current === connection && current.login === login && !closing) {
-        const version = current.rightsVersion;
-        const expected = current.materialVersions;
+    while (current === connection && current.login === login && !closing) {
+      if (current.materialRename) {
+        await current.materialRename.catch(() => {});
+        snapshot = undefined;
+        continue;
+      }
+      const version = current.rightsVersion;
+      const expected = current.materialVersions;
+      try {
         const {contexts, materials, conversations} = sourceDependencies(current);
         const visible = snapshot ?? await visibleCatalog();
         snapshot = undefined;
@@ -250,11 +255,46 @@ export async function createLessonChatHost({
         if (!isDeepStrictEqual(expected, versions)) current.materialVersions = versions;
         current.visible = visible;
         return true;
+      } catch {
+        if (version !== current.rightsVersion || expected !== current.materialVersions) continue;
+        retire(current);
+        return false;
       }
-    } catch {
-      retire(current);
     }
     return false;
+  }
+
+  async function renameMaterial(current, id, basis, previous, name, rename) {
+    if (current !== connection || current.materialRename) throw Error('Der Quellenzugriff wurde widerrufen.');
+    if (!current.materialVersions.get(basis)?.get(previous.path)?.has('m')) return rename();
+    // Suspend access checks while the guarded archive write changes the listed
+    // display name. Once verified, advance only that exact metadata proof.
+    current.rightsVersion++;
+    current.materialRename = (async () => {
+      const before = await materialVersion(archiveRoot, basis, previous);
+      const proofs = current.materialVersions.get(basis)?.get(previous.path);
+      if (current !== connection || proofs?.get('m') !== before) {
+        retire(current);
+        throw Error('Das Material wurde vor der Umbenennung geändert.');
+      }
+      const result = await rename();
+      if (current !== connection || !result.persisted || !result.verified || result.lesson?.id !== id) return result;
+      const {displayName: _priorName, ...item} = previous;
+      const displayName = name.trim();
+      const renamed = displayName === (previous.displayName ?? previous.name) ? previous
+        : displayName === previous.name ? item : {...item, displayName};
+      if (!isDeepStrictEqual(result.result?.material, renamed)) {
+        retire(current);
+        return result;
+      }
+      proofs.set('m', await materialVersion(archiveRoot, basis, renamed));
+      return result;
+    })();
+    try { return await current.materialRename; }
+    finally {
+      current.materialRename = undefined;
+      current.rightsVersion++;
+    }
   }
 
   async function connectAgent(conversationId, originId) {
@@ -865,6 +905,7 @@ export async function createLessonChatHost({
             if (!lesson) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
             trackMaterialVersion(id, resolveLessonMaterialBasis(lesson).archivePath, path, proof);
           },
+          renameMaterial: (id, basis, previous, name, rename) => renameMaterial(current, id, basis, previous, name, rename),
           trackCatalog: trackLesson,
           authorizeSource(id, {collection = false} = {}) {
             if (collection && !current.collection) throw Error('Die Sammlungsfreigabe fehlt.');

@@ -414,7 +414,11 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           action === 'link' ? options.link : action === 'order' ? options.order.paths : [options.path, options.name], signal,
           async () => {
             if (contextFiles?.recordEffect) await verifyChange(target, signal, binding, readBinding);
-            return lessons.archiveCommand(action, {...options, lesson: target.id}, signal);
+            const write = () => lessons.archiveCommand(action, {...options, lesson: target.id}, signal);
+            if (action === 'rename' && contextFiles?.renameMaterial) {
+              return contextFiles.renameMaterial(target.id, binding.basis.archivePath, binding.materials[0], options.name, write);
+            }
+            return write();
           },
           result => {
             if (!result.persisted || !result.verified || result.lesson?.id !== target.id) return;

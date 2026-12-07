@@ -669,7 +669,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
 });
 
-test('combined recall and collection search verify listing and content proofs independently', {timeout: 30_000}, async t => {
+test('material proofs stay independent across recall, collection search and renaming', {timeout: 45_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -711,15 +711,29 @@ test('combined recall and collection search verify listing and content proofs in
   const listing = source + ' listing only';
   const derived = 'Exchange based on a conversation';
   const recall = 'Use both previous exchanges';
+  const renameFirst = 'Rename material';
+  const renameSecond = 'Rename material again';
+  let afterRename;
   const results = new Map();
   host = await createLessonChatHost({
     previewOrigin: origin, archive, workspace, navigation: true, personal: true,
     lessons: {kit: {appUrl: origin},
+      async context() { return {...a, ready: true}; },
       async archiveCommand(command, args) {
         assert.equal(args.lesson, a.id);
         if (command === 'resolve') return {lesson: a};
+        const url = origin + '/api/archive/lessons/' + a.id + '/materials';
+        if (command === 'rename') {
+          const response = await fetch(url, {method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({path: args.path, previousDisplayName: args['previous-name'], displayName: args.name})});
+          const result = await response.json();
+          assert.equal(response.status, 200, JSON.stringify(result));
+          await afterRename?.();
+          const {materials} = await fetch(url).then(response => response.json());
+          return {result, materials, lesson: a, persisted: true, verified: true};
+        }
         assert.equal(command, 'materials');
-        const result = await fetch(origin + '/api/archive/lessons/' + a.id + '/materials').then(response => response.json());
+        const result = await fetch(url).then(response => response.json());
         return {...result, lesson: a};
       },
       async readMaterial() {
@@ -743,6 +757,11 @@ test('combined recall and collection search verify listing and content proofs in
           } else if (text === listing) {
             name = 'archive_request';
             args = {action: 'materials', optionsJson: JSON.stringify({lesson: a.id})};
+          } else if (text === renameFirst || text === renameSecond) {
+            name = 'archive_request';
+            args = {action: 'rename', optionsJson: JSON.stringify({lesson: a.id, path: retainedPath,
+              name: text === renameFirst ? 'Neue Anzeige' : 'Zweite Anzeige',
+              'previous-name': text === renameFirst ? retainedPath : 'Neue Anzeige'})};
           }
           results.set(text, (await author.call(name, args, liveTurn.signal, () => {}))[0].text);
           return {text: 'Synthetische Antwort'};
@@ -785,6 +804,38 @@ test('combined recall and collection search verify listing and content proofs in
   assert.deepEqual(matches(findSource), [listing]);
   await turn(searchId, findDerived);
   assert.deepEqual(matches(findDerived), []);
+
+  const renameId = await create();
+  await turn(renameId, listing);
+  await turn(renameId, source);
+  const approveRename = async text => {
+    const turnId = randomUUID();
+    const response = send(renameId, text, {lessonId: a.id, clientTurnId: turnId});
+    const pending = await until(async () => (await state(renameId)).running?.pending);
+    assert.equal(pending.kind, 'approval');
+    assert.equal((await post('answer', {conversationId: renameId, turnId, requestId: pending.id, value: true})).status, 200);
+    return response;
+  };
+  assert.equal((await approveRename(renameFirst)).status, 200);
+  assert.match(results.get(renameFirst), /Neue Anzeige/);
+  const completed = (await state(renameId)).messages.at(-1);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.effects[0].status, 'confirmed');
+
+  let wrote;
+  let release;
+  const written = new Promise(resolve => { wrote = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  afterRename = () => { wrote(); return held; };
+  const replacedDuringRename = approveRename(renameSecond);
+  try {
+    await Promise.race([written, replacedDuringRename.then(() => assert.fail('Rename should be waiting for its result'))]);
+    await install('Y'.repeat(retainedMarker.length));
+  } finally { release(); }
+  assert.equal((await replacedDuringRename).status, 409);
+  const interrupted = (await state(renameId)).messages.at(-1);
+  assert.equal(interrupted.status, 'interrupted');
+  assert.equal(interrupted.effects[0].status, 'confirmed');
 });
 
 test('host process loss keeps confirmed effects and suppresses replay', {timeout: 20_000}, async t => {
