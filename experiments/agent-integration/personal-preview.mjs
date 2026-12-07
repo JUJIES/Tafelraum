@@ -42,6 +42,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
     if (await realpath(workspace) !== workspace) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
     return createLessonChatHost({previewOrigin, archive, workspace,
       live: true, navigation: true, authoring: true, personal: true,
+      searchApproval: approval,
       media: approval ? personalMedia(approval) : undefined,
       async prepareRuntime() {
         const {verifyAgentKit} = await import(serverModule('agent-kit-contract.mjs'));

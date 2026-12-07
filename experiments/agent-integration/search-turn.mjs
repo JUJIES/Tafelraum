@@ -1,7 +1,8 @@
+import {createHash, randomUUID} from 'node:crypto';
 import {searchWeb, validWebQuery} from './web-search.mjs';
 
 // Keep the plan grant in the host. The query is not chat context or a local URL to fetch.
-export function createSearchTurn({chatgpt, liveTurn, checkAccess, fetchRequest}) {
+export function createSearchTurn({chatgpt, liveTurn, checkAccess, fetchRequest, approval}) {
   const sources = new Map();
   const asked = new Set();
   async function search(args, cancellation) {
@@ -13,9 +14,15 @@ export function createSearchTurn({chatgpt, liveTurn, checkAccess, fetchRequest})
     if (!await current()) throw Error('Der Zugriff ist abgelaufen.');
     if (asked.has(query)) throw Error('Diese Suchfrage wurde bereits gestellt. Verwende das vorhandene Ergebnis.');
     asked.add(query);
-    const approved = await liveTurn.ask({kind: 'approval',
-      text: 'Diese Frage zur Websuche an OpenAI senden? Die Suche nutzt deinen ChatGPT-Plan. Nur die angezeigte Frage wird als Inhalt übermittelt.\n\n' + query});
-    if (approved !== true || !await current()) throw Error('Diese Websuche wurde nicht freigegeben.');
+    const search = {scopeId: randomUUID(), query};
+    const digest = createHash('sha256').update(JSON.stringify(['search-v1', liveTurn.id, search])).digest('hex');
+    const answer = await liveTurn.ask({kind: 'approval', search,
+      text: 'Diese Frage zur Websuche an OpenAI senden? Die Suche nutzt deinen ChatGPT-Plan.'});
+    const action = answer?.searchAction;
+    if (typeof action !== 'string' || !await current()
+      || await approval?.confirm(action, digest, signal, 'search-v1') !== true || !await current()) {
+      throw Error('Diese Websuche wurde nicht freigegeben.');
+    }
     const result = await searchWeb({query, chatgpt, checkAccess: current, signal, fetchRequest});
     if (!await current()) throw Error('Der Zugriff ist abgelaufen.');
     for (const source of result.sources) sources.set(source.url, source);

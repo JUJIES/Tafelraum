@@ -78,7 +78,7 @@ function validCollectionDependencies({contexts, materials, conversations, collec
 
 export async function createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring,
-  record, lab, external, initialLesson = false, personal = false, oauth, openAgent = connectAppServer, prepareRuntime, media,
+  record, lab, external, initialLesson = false, personal = false, oauth, openAgent = connectAppServer, prepareRuntime, media, searchApproval,
 }) {
   const archiveRoot = await realpath(archive);
   const checkArchiveRoot = await bindMaterialDirectory(archiveRoot);
@@ -335,6 +335,7 @@ export async function createLessonChatHost({
         current.agent = await openAgent({
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
           mediaEnabled: Boolean(media && navigation && authoring),
+          searchEnabled: Boolean(searchApproval && personal && navigation && authoring && account.chatgpt?.model === 'gpt-6.2-sol'),
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
           checkAccess: navigation ? () => checkAccess(current)
             : live ? () => current === connection && current.login === login && !closing : undefined,
@@ -893,8 +894,8 @@ export async function createLessonChatHost({
             return result;
           },
         };
-        const web = personal && navigation && authoring && current.login.chatgpt?.model === 'gpt-6.2-sol'
-          ? createSearchTurn({chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
+        const web = searchApproval && personal && navigation && authoring && current.login.chatgpt?.model === 'gpt-6.2-sol'
+          ? createSearchTurn({approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
             checkAccess: () => checkAccess(current)}) : undefined;
         const contextFiles = {
           searchWeb: web?.search,
