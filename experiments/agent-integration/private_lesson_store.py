@@ -73,7 +73,7 @@ def open_store(path, expected, command):
         # Multiple helpers from the host share this lock. It is not a lock on
         # unrelated processes with the same OS identity.
         mutation = command in ("save-context", "remove-context", "write-conversation",
-                               "select-conversation", "conversations")
+                               "select-conversation", "conversations", "set-collection")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -279,6 +279,35 @@ def write_conversation(parent, name, expectation, verify):
     emit({"conflict": False})
 
 
+def collection_access(command, profile, expected, verify):
+    _, request = read_input(SELECTION_LIMIT)
+    scope = request.get("scope")
+    if not isinstance(scope, str) or not KEY.fullmatch(scope):
+        raise invalid_path()
+    filename = "collection-" + scope + ".json"
+    with absolute_directory(profile) as folder:
+        info = os.fstat(folder)
+        if identity(info) != expected or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise invalid_path()
+
+        def verify_profile():
+            verify()
+            with absolute_directory(profile) as current:
+                if not os.path.samestat(info, os.fstat(current)):
+                    raise invalid_path()
+
+        allow = {"version": 1, "scope": scope, "read": True}
+        if command == "set-collection":
+            granted = request.get("granted")
+            if not isinstance(granted, bool):
+                raise invalid_path()
+            data = json.dumps({**allow, "read": granted}).encode()
+            write_record(folder, filename, SELECTION_LIMIT, verify_profile, data)
+        record = read_record(folder, filename, SELECTION_LIMIT)
+        verify_profile()
+        emit(record == allow and record["read"] is True)
+
+
 def main(path, expected, command, name="", key=""):
     context_commands = ("list-context", "read-context", "save-context", "remove-context")
     if command in context_commands and (not KEY.fullmatch(name) or
@@ -289,6 +318,8 @@ def main(path, expected, command, name="", key=""):
     with open_store(path, json.loads(expected), command) as (store, conversations, ids, verify):
         if command == "init":
             emit(ids)
+        elif command in ("collection", "set-collection"):
+            collection_access(command, name, key, verify)
         elif command == "histories":
             legacy_histories(store, verify)
         elif command == "conversations":

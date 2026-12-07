@@ -44,6 +44,29 @@ async function privateFixture(t) {
   return {root, archive, files, store, lesson, folder, file, context, history: join(folder, 'chat.json')};
 }
 
+test('collection consent is bound to the profile, archive, and verified recipient', async t => {
+  const {root, archive} = await privateFixture(t);
+  const profile = join(root, 'profile');
+  const other = join(root, 'other');
+  const second = join(root, 'second');
+  await Promise.all([profile, other, second].map(path => mkdir(path, {mode: 0o700})));
+  const a = 'a'.repeat(64), b = 'b'.repeat(64);
+  const files = await openLessonFiles(archive, profile);
+  assert.equal(await files.collectionGranted(a), false);
+  await assert.rejects(files.setCollectionGranted('', true));
+  assert.equal(await files.setCollectionGranted(a, true), true);
+  assert.equal(await files.collectionGranted(b), false);
+  assert.equal(await (await openLessonFiles(archive, other)).collectionGranted(a), false);
+  assert.equal(await (await openLessonFiles(second, profile)).collectionGranted(a), false);
+  const reopened = await openLessonFiles(archive, profile);
+  assert.equal(await reopened.collectionGranted(a), true);
+  await reopened.setCollectionGranted(a, false);
+  assert.equal(await files.collectionGranted(a), false);
+  await rename(profile, profile + '-old');
+  await mkdir(profile);
+  await assert.rejects(files.setCollectionGranted(a, true));
+});
+
 test('private store rejects redirected roots and intermediate lesson directories', async t => {
   const {root, archive, files, store, lesson, folder, file} = await privateFixture(t);
   const other = join(root, 'outside');

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {realpath} from 'node:fs/promises';
+import {realpath, stat} from 'node:fs/promises';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -101,12 +101,26 @@ function verifiedContext(file, id) {
   throw Error('Ungültige gespeicherte Kontextdatei.');
 }
 
-export async function openLessonFiles(archive) {
+export async function openLessonFiles(archive, workspace) {
   // The host chooses the archive (which may have an OS-level alias). The
   // helper walks its canonical components without following links and pins
   // the identities of the archive and private directories across requests.
   const path = await realpath(archive);
   const [identity] = await operate(path, null, 'init', []);
+  // The profile is outside the archive. A copied archive cannot grant itself access.
+  const profile = workspace && await realpath(workspace);
+  const info = profile && await stat(profile, {bigint: true});
+  const profileId = info && `${info.dev}:${info.ino}`;
+  async function collection(recipient, granted) {
+    if (!profile || typeof recipient !== 'string' || !keyPattern.test(recipient)) {
+      if (granted === undefined) return false;
+      throw Error('Für die Sammlung wird ein verifiziertes Konto benötigt.');
+    }
+    const scope = digest(JSON.stringify(['collection-read-v1', path, identity, profile, profileId, recipient]));
+    const [active] = await run(granted === undefined ? 'collection' : 'set-collection',
+      [profile, profileId], {scope, granted});
+    return active === true;
+  }
   const run = (command, args = [], data, decode) => operate(path, identity, command, args, data, decode);
   const contextArgs = (lessonId, id) => {
     if (typeof id !== 'string' || !keyPattern.test(id)) throw Error('Unbekannte Kontextdatei.');
@@ -114,6 +128,8 @@ export async function openLessonFiles(archive) {
   };
   return {
     conversationStoreId: identity[3],
+    collectionGranted: recipient => collection(recipient),
+    setCollectionGranted: (recipient, granted) => collection(recipient, granted),
     legacyHistories() {
       return run('histories', [], undefined, ([key, record]) => {
         if (record?.schemaVersion !== 1 || typeof record.lessonId !== 'string' || digest(record.lessonId) !== key
