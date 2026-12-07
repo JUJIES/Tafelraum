@@ -140,6 +140,10 @@ the teacher canvas without starting Room.
 
 ## Evaluating the studio
 
+Signed-in QA runs bind to the initial connection. Keep the teacher view
+available for source approvals, including explicit retrieval of prior
+exchanges. Restart the check after a change of account.
+
 The panel keeps drafts per lesson in the page. The host files each exchange
 with the lesson selected at submission, including after an agent-driven open.
 Confirmed operations carry their own target references. A manual switch

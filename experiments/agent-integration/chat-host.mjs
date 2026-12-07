@@ -532,6 +532,19 @@ export async function createLessonChatHost({
 
   return {
     handle,
+    // A restore or reimport can finish between two catalogue reads. Revoke
+    // at the archive commit as well, including an in-flight read whose
+    // individual path has not reached trackMaterial yet.
+    sourcesRemoved(ids, path) {
+      const current = connection;
+      if (!current) return;
+      const affected = ids.some(id => {
+        const observed = current.materials.get(id);
+        if (!path) return current.sources.has(id) || Boolean(observed);
+        return observed?.paths.has(path) || (busy && current.sources.has(id));
+      });
+      if (affected) retire(current);
+    },
     get busy() { return busy || ['verifying', 'disconnecting'].includes(session?.status().phase); },
     acceptLogin: params => !closing && session?.accept(params),
     async startFixture(modelEndpoint) {

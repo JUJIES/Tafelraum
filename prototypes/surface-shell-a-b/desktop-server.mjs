@@ -159,7 +159,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   const {gateway,companion} = createDesktopAiServices({
     nativeSession, sentenceRequest, configPath:path.join(path.dirname(archiveRoot),'sentence-check.json'),
   });
-  const archive = createArchiveMiddleware(path.resolve(archiveRoot),{directSentenceGateway:gateway,sentenceGateway:companion});
   const canvasAgent = createCanvasAgentBroker();
   const teachingAgent = createTeachingAgentBroker();
   // Sandboxed HTML has an opaque origin. WebKit labels its relative asset
@@ -173,6 +172,10 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     ? await (await import(lessonChatModule)).createPersonalLessonChat(path.resolve(archiveRoot),
       () => `http://127.0.0.1:${server.address().port}`, nativeSession?.approval)
     : undefined;
+  const archive = createArchiveMiddleware(path.resolve(archiveRoot), {
+    directSentenceGateway: gateway, sentenceGateway: companion,
+    onSourcesRemoved: (ids, path) => server.emit('archiveSourcesRemoved', ids, path),
+  });
   const materialToken = (lesson, material) => createHmac("sha256", materialSecret).update(`${lesson}/${material}`).digest("hex");
   const server = createServer((request, response) => {
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -244,7 +247,10 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   capture = createMobileCaptureReceiver({configPath:captureConfigPath,getArchiveUrl:() => `http://127.0.0.1:${server.address().port}`});
   server.once('close',() => void capture.close());
   server.once('close',() => documentImage.close());
-  if (lessonChat) server.once('close', () => { server.lessonChatShutdown = lessonChat.close(); });
+  if (lessonChat) {
+    server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
+    server.once('close', () => { server.lessonChatShutdown = lessonChat.close(); });
+  }
   server.once('close',() => {canvasAgent.close();teachingAgent.close();});
   await new Promise((resolve, reject) => {
     server.once("error", reject);

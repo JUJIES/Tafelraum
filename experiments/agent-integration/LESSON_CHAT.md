@@ -72,13 +72,20 @@ After navigation, **Freigabe prüfen** retrieves only the pending approval
 by its current ID. This keeps the selected destination open during review.
 
 The host checks tracked sources before forwarding model requests and tool
-replies. Losing visibility, removing tracked context or disconnecting retires
-the connection. A temporary grant expires at the end of the assignment.
+replies. Losing visibility, removing tracked material or context, or
+disconnecting retires the connection. The archive also signals removals
+at commit time. A quick restore or reimport cannot revive the previous
+thread. During a pending read the affected lesson can be invalidated before
+its individual material path is known. A temporary grant expires at the end
+of the assignment.
 A new permission context gets a new native process, runtime home, shell
 directory and host staging directory. A consistent scope can retain a warm
 thread. An interrupted cleanup may leave private files on disk. New
 connections never adopt them. Startup attempts to remove orphan directories
 owned by exited hosts. These controls cannot retract completed transmissions.
+Shell files can expire immediately after an assignment. Include results in
+the answer or use the existing confirmed archive operations for durable
+materials. A completed reply can report a failed optional tool check.
 
 ### ChatGPT account continuity
 

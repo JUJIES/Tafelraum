@@ -88,6 +88,7 @@ const chat = await createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring, record,
   lab, external, initialLesson: !navigation && !launch.seed,
 });
+teacher.on('archiveSourcesRemoved', chat.sourcesRemoved);
 const server = createServer(async (req, res) => {
   const json = (status, data) => {
     res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});

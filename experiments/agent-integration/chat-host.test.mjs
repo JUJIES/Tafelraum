@@ -57,7 +57,9 @@ test('native model requests follow the host connection and current source rights
   const workspace = join(root, 'workspace');
   const home = join(root, 'old-home');
   const trash = [];
-  const archiveMiddleware = createArchiveMiddleware(archive);
+  const archiveMiddleware = createArchiveMiddleware(archive, {
+    onSourcesRemoved: (ids, path) => chat?.sourcesRemoved(ids, path),
+  });
   const persistCatalog = () => writeFile(join(archive, 'archive.json'), JSON.stringify({
     format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
     catalog: {subjects: [subject], series: [series, {...series, id: b.seriesId}], lessons: [a, b], trash},
@@ -259,6 +261,18 @@ test('native model requests follow the host connection and current source rights
     await until(async () => stat(exportScratch).then(() => false, error => error.code === 'ENOENT'));
     assert.equal((await turn('read retained material')).status, 200);
     assert.ok(requests.some(item => item.prompt === 'read retained material' && item.body.includes(retainedMarker)));
+
+    // Even an immediate reimport at the same path must not restore the old
+    // model history. The lesson stays visible and the new file is valid.
+    const previousStage = staged.at(-1);
+    const removedAgain = await fetch(origin + '/api/archive/lessons/' + b.id + '/materials', {
+      method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: retainedPath}),
+    });
+    assert.equal(removedAgain.status, 200, await removedAgain.text());
+    await writeFile(join(archive, archivePath, retainedPath), 'Synthetischer Ersatz');
+    assert.equal((await turn('after immediate reimport')).status, 200);
+    assert.ok(!requests.find(item => item.prompt === 'after immediate reimport').body.includes(retainedMarker));
+    assert.notEqual(staged.at(-1), previousStage);
 
     await rename(archive, join(root, 'displaced-archive'));
     await mkdir(archive);

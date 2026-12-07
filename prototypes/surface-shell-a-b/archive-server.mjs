@@ -1184,7 +1184,7 @@ function checkCatalogHierarchy(current, catalog) {
   }
 }
 
-async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges, restoredDeletes) {
+async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges, restoredDeletes, onSourcesRemoved) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   if (!validCatalogShape(incomingCatalog)) {
@@ -1236,6 +1236,11 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
     historyRoot: path.join(archiveRoot, "_history", "archive"),
     historyPrefix: "archive",
   });
+  if (onSourcesRemoved) {
+    const visible = new Set(teachingCatalog(updated).lessons.map(lesson => lesson.id));
+    const removed = teachingCatalog(current).lessons.map(lesson => lesson.id).filter(id => !visible.has(id));
+    if (removed.length) onSourcesRemoved(removed);
+  }
   if (!isDeepStrictEqual(current.catalog.trash, catalog.trash)) {
     const remaining = new Set(catalog.trash.map(item => `${item.kind}:${item.id}`));
     for (const item of current.catalog.trash) {
@@ -1715,7 +1720,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
 }
 
-export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway} = {}) {
+export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway,onSourcesRemoved} = {}) {
   const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
   const direct=directSentenceGateway??createDirectSentenceGateway();
@@ -1796,7 +1801,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges, restoredDeletes);
+        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges, restoredDeletes, onSourcesRemoved);
         jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }
@@ -1964,6 +1969,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           const removals = [...previous.filter(item => item.archiveMaterialPath !== archiveMaterialPath), record];
           // Commit the guard first: interrupted cleanup remains recoverable and cannot resurrect a board.
           await writeMaterialRemovals(archiveRoot, removals);
+          onSourcesRemoved?.(record.lessonIds, material.path);
           try {
             if (material.kind === "link") {
               const document = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
