@@ -1,8 +1,8 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp, realpath, rm} from 'node:fs/promises';
+import {lstat, mkdtemp, realpath, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {basename, dirname, isAbsolute, join, relative, sep} from 'node:path';
+import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {serverModule} from './host-layout.mjs';
@@ -27,10 +27,54 @@ function isWithin(parent, path) {
   return !isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep);
 }
 
-export async function copyMaterialSource({sourceRoot, sourcePath, destinationRoot, outer = '', packageFolder, signal, timeout}) {
+// Keep each component relative to the selected root. Joining before this
+// validation would erase traversal or let a foreign material basis stand in.
+export function archiveMaterialPath(basis, path) {
+  for (const value of [basis, path]) {
+    if (typeof value !== 'string' || /[\\\0]/.test(value)
+        || value.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw Error('Unerwarteter Archivmaterialpfad.');
+    }
+  }
+  return basis + '/' + path;
+}
+
+export async function bindMaterialDirectory(directory) {
+  const identity = await lstat(directory);
+  if (!identity.isDirectory() || await realpath(directory) !== directory) {
+    throw Error('Materialwurzeln müssen kanonisch sein. Symbolische Links sind nicht erlaubt.');
+  }
+  return async () => {
+    const current = await lstat(directory);
+    if (!current.isDirectory() || current.dev !== identity.dev || current.ino !== identity.ino
+        || await realpath(directory) !== directory) {
+      throw Error('Die Materialwurzel wurde ausgetauscht.');
+    }
+  };
+}
+
+export async function withMaterialStaging(prefix, use, stagingRoot) {
+  if (stagingRoot) await bindMaterialDirectory(stagingRoot);
+  const staging = await mkdtemp(join(stagingRoot ?? await realpath(tmpdir()), prefix));
+  try {
+    return await use(staging);
+  } finally {
+    await rm(staging, {recursive: true, force: true});
+  }
+}
+
+export async function withMaterialSnapshot(options, use) {
+  return withMaterialStaging('tafelraum-material-snapshot-', async staging => {
+    await copyMaterialSource({...options, destinationRoot: staging});
+    options.signal?.throwIfAborted();
+    return await use(join(staging, basename(options.sourcePath)));
+  }, options.stagingRoot);
+}
+
+export async function copyMaterialSource({sourceRoot, sourcePath, destinationRoot, outer = '', packageFolder, signal, timeout, maxBytes = packageFolder
+  ? interactiveMaterialMaxBytes + interactiveMaterialMaxMediaBytes : maxSingleFileBytes}) {
   signal?.throwIfAborted();
   const maxFiles = packageFolder ? interactiveMaterialMaxFiles : 1;
-  const maxBytes = packageFolder ? interactiveMaterialMaxBytes + interactiveMaterialMaxMediaBytes : maxSingleFileBytes;
   try {
     await exec('/usr/bin/python3', [
       '-I', '-S', copyScript, sourceRoot, sourcePath, destinationRoot, outer,
@@ -44,22 +88,25 @@ export async function copyMaterialSource({sourceRoot, sourcePath, destinationRoo
 
 export async function exportMaterial({lessons, lesson, path, workspace, signal}) {
   signal?.throwIfAborted();
-  const {source, material, location} = await lessons.locateMaterial(lesson, path, signal);
+  const {source, material, sourceRoot, sourcePath} = await lessons.locateMaterial(lesson, path, signal);
   if (source?.lessonId !== lesson || source.path !== path) {
     throw Error('Verwende eine bestätigte Stunden-ID und den Materialpfad aus ihrem Bestand.');
   }
   if (material.kind === 'link') throw Error('Dieses Material verweist auf eine externe Quelle ohne lokale Datei.');
 
+  const checkWorkspace = await bindMaterialDirectory(workspace);
   const packageFolder = material.kind === 'interactive';
-  if (packageFolder && isWithin(location, workspace)) {
+  if (packageFolder && isWithin(join(sourceRoot, sourcePath), workspace)) {
     throw Error('Der Arbeitsbereich muss außerhalb der Materialquelle liegen.');
   }
   const outer = 'material-export-' + randomUUID();
-  const name = basename(location);
+  const name = basename(sourcePath);
   const output = outer + '/' + name;
   await copyMaterialSource({
-    sourceRoot: dirname(location), sourcePath: name, destinationRoot: workspace, outer, packageFolder, signal,
+    sourceRoot, sourcePath, destinationRoot: workspace, outer, packageFolder, signal,
   });
+  await checkWorkspace();
+  signal?.throwIfAborted();
   return {source, ...(packageFolder ? {directory: output} : {directory: outer, file: output})};
 }
 
@@ -83,8 +130,9 @@ async function confirmActiveLesson(lessons, lesson, signal) {
 
 export async function importPackage({lessons, lesson, directory, workspace, signal}) {
   await confirmActiveLesson(lessons, lesson, signal);
-  const staging = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-package-import-'));
-  try {
+  const checkWorkspace = await bindMaterialDirectory(workspace);
+  return withMaterialStaging('tafelraum-package-import-', async staging => {
+    await checkWorkspace();
     const packageDirectory = await snapshotPackage({workspace, directory, staging, signal});
     const {kit} = lessons;
     const checker = join(kit.root, 'scripts', 'check-interactive-material.mjs');
@@ -95,13 +143,12 @@ export async function importPackage({lessons, lesson, directory, workspace, sign
     if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
     if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
 
+    await checkWorkspace();
     await confirmActiveLesson(lessons, lesson, signal);
     const installed = await lessons.installDigitalPackage({lesson, directory: packageDirectory, signal});
     if (installed.lesson?.id !== lesson || installed.persisted !== true || installed.verified !== true) {
       throw Error('Die Installation wurde für die Zielstunde im Materialbestand nicht bestätigt.');
     }
     return installed;
-  } finally {
-    await rm(staging, {recursive: true, force: true});
-  }
+  }, lessons.stagingRoot);
 }

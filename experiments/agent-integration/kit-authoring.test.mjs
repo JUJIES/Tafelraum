@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
-import {cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -32,7 +32,7 @@ test('reads only indexed Kit documents and checks their bytes before giving them
 });
 
 test('revises only unique text of the latest confirmed pair in the active lesson and rechecks both pages', {timeout: 60_000}, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'tafelraum-kit-revision-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-kit-revision-')));
   t.after(() => rm(root, {recursive: true, force: true}));
   const reference = 'docs/agent-references/synthetic/layout.html';
   const bytes = '<p>Beispiel für beschriftete Schreibflächen.</p>';

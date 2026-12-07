@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import {cp, link, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {test} from 'node:test';
+import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
+import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
+import {inspectEmbedded, openLabTeacher} from './canvas-browser.mjs';
+import {connectLessons} from './lesson.mjs';
+import {exportMaterial, importPackage} from './workspace-material.mjs';
+
+function pdf(text) {
+  const stream = 'BT /F1 14 Tf 40 100 Td (' + text + ') Tj ET\n';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 160] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
+  ];
+  let output = '%PDF-1.4\n';
+  const offsets = [];
+  for (const [index, body] of objects.entries()) {
+    offsets.push(output.length);
+    output += (index + 1) + ' 0 obj\n' + body + '\nendobj\n';
+  }
+  const xref = output.length;
+  output += 'xref\n0 6\n0000000000 65535 f \n';
+  for (const offset of offsets) output += String(offset).padStart(10, '0') + ' 00000 n \n';
+  output += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Buffer.from(output);
+}
+
+test('reads, copies, exports and inspects synthetic archive material through protected staging', {timeout: 45_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-lesson-material-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const staging = join(root, 'staging');
+  await Promise.all([mkdir(workspace), mkdir(staging)]);
+  const webRoot = join(root, 'dist');
+  await Promise.all([
+    symlink(resolve('prototypes/surface-shell-a-b/dist'), webRoot),
+    prepareAgentKit(resolve('.'), join(root, 'agent-kit')),
+  ]);
+  const server = await createDesktopServer({archiveRoot: archive, webRoot});
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const connected = await connectLessons({origin, archive, workspace, navigation: true});
+  const lessons = connected.withWorkspace(staging);
+  const lab = await openLabTeacher(origin);
+  t.after(() => lab.close());
+  const {previousID: source, targetID: target} = connected.seed;
+  const initial = await lessons.archiveCommand('materials', {lesson: source});
+  const marker = 'Synthetische Messwerte 37';
+  const bytes = pdf(marker);
+  const injected = pdf('Fremde Testdatei');
+  const path = 'Probe.pdf';
+  const onDisk = join(archive, initial.basis.archivePath, path);
+  const outside = join(root, 'outside.pdf');
+  await Promise.all([writeFile(onDisk, bytes), writeFile(outside, injected)]);
+  const signal = AbortSignal.timeout(35_000);
+  const visible = await lessons.readMaterial(source, path, signal, 1);
+  assert.match(visible.text, new RegExp(marker));
+  assert.equal(visible.page, 1);
+  assert.match(visible.imageUrl, /^data:image\/png;base64,iVBORw0KGgo/);
+  const exported = await exportMaterial({lessons, lesson: source, path, workspace, signal});
+  assert.deepEqual(await readFile(join(workspace, exported.file)), bytes);
+  await rm(onDisk);
+  await link(outside, onDisk);
+  await assert.rejects(lessons.readMaterial(source, path, signal), /Hardlinks/);
+  await rm(onDisk);
+  await symlink(outside, onDisk);
+  await assert.rejects(lessons.readMaterial(source, path, signal));
+  await rm(onDisk);
+  await writeFile(onDisk, bytes);
+
+  await lessons.archiveCommand('open', {lesson: target});
+  assert.ok((await lessons.copyMaterial(source, path, target, signal)).verified);
+  assert.match((await lessons.readMaterial(target, path, signal)).text, new RegExp(marker));
+  const card = initial.materials.find(material => material.kind === 'interactive');
+  const exportedCard = await exportMaterial({lessons, lesson: source, path: card.path, workspace, signal});
+  const copied = await importPackage({lessons, lesson: target, directory: exportedCard.directory, workspace, signal});
+  const material = copied.materials.find(item => item.id === card.id);
+  const placed = await lessons.inspectCanvas(target);
+  const phase = await lessons.beginWork(signal, 'canvas', target);
+  await assert.rejects(lessons.place({authored: [], phase, expectedRevision: placed.state.revision - 1, signal}),
+    /bestätigte Canvasstand/);
+  await assert.rejects(lessons.editCanvas(target, {type: 'apply', expectedRevision: placed.state.revision, operations: []},
+    signal, undefined, 'stale-session'), /Lehreransicht/);
+  await lessons.editCanvas(target, {type: 'apply', expectedRevision: placed.state.revision, operations: [
+    {type: 'material', key: 'card', path: material.path, x: 50, y: 120},
+  ]}, signal);
+  const request = {lessons: {...lessons, targetId: target}, page: lab.page, path: material.path, workspace, signal,
+    actions: [{type: 'read'}, {type: 'screenshot'}]};
+  const rendered = await inspectEmbedded(request);
+  assert.match(rendered.results[0].text, /Beobachtung/);
+  assert.ok((await readFile(join(workspace, rendered.results[1].path))).length > 100);
+
+  const current = await lessons.inspectCanvas(target);
+  const external = [];
+  for (const id of ['extern-wege', 'extern-wege-loesung']) {
+    const directory = join(workspace, id);
+    await cp(new URL('./fixtures/' + id, import.meta.url), directory, {recursive: true});
+    external.push(directory);
+  }
+  const approved = await lessons.beginWork(signal, 'canvas', target);
+  const worksheet = await lessons.place({external, phase: approved, expectedRevision: current.state.revision, signal});
+  assert.equal(worksheet.installed.length, 2);
+  assert.equal(worksheet.created.worksheet.length, 1);
+
+  const stored = await lessons.locateMaterial(target, material.path, signal);
+  const originalFolder = join(archive, stored.sourcePath);
+  const movedFolder = join(root, 'moved-package');
+  await rename(originalFolder, movedFolder);
+  await symlink(movedFolder, originalFolder);
+  // Keep the accepted catalogue coordinates to exercise the descriptor
+  // boundary even when a listing taken before the replacement is still held.
+  const stale = {...request.lessons, locateMaterial: async () => stored};
+  await assert.rejects(inspectEmbedded({...request, lessons: stale}), /Symbolische Links/);
+});

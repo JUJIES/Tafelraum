@@ -37,12 +37,12 @@ async function makePackage(root, id, fields = {}) {
   return directory;
 }
 
-function listed(path, kind, location) {
+function listed(path, kind, sourceRoot) {
   return {
     async locateMaterial(id, selectedPath) {
       assert.equal(id, lesson);
       if (selectedPath !== path) throw Error('Materialpfad fehlt in der Liste.');
-      return {source: {lessonId: lesson, path, title: 'Synthetisches Material'}, material: {kind}, location};
+      return {source: {lessonId: lesson, path, title: 'Synthetisches Material'}, material: {kind}, sourceRoot, sourcePath: path};
     },
   };
 }
@@ -51,7 +51,7 @@ test('exports complete listed packages to distinct folders and keeps their IDs a
   const {workspace, archive} = await fixture(t);
   const path = 'interaktiv/digital';
   const original = await makePackage(archive, path);
-  const lessons = listed(path, 'interactive', original);
+  const lessons = listed(path, 'interactive', archive);
   const request = {lessons, lesson, path, workspace};
   const [first, second] = await Promise.all([exportMaterial(request), exportMaterial(request)]);
   assert.notEqual(first.directory, second.directory);
@@ -73,7 +73,7 @@ test('exports complete single files and refuses unlisted files and external link
   const location = join(archive, path);
   const bytes = Buffer.from([0, 12, 255, 60]);
   await writeFile(location, bytes);
-  const lessons = listed(path, 'image', location);
+  const lessons = listed(path, 'image', archive);
   const request = {lessons, lesson, path, workspace};
   const exported = await exportMaterial(request);
   assert.equal(exported.file, exported.directory + '/' + path);
@@ -87,12 +87,23 @@ test('failed export removes partial directories after encountering linked packag
   const {workspace, archive} = await fixture(t);
   const path = 'interaktiv/digital';
   const location = await makePackage(archive, path);
-  const request = {lessons: listed(path, 'interactive', location), lesson, path, workspace};
+  const request = {lessons: listed(path, 'interactive', archive), lesson, path, workspace};
   await symlink('index.html', join(location, 'zz.html'));
   await assert.rejects(exportMaterial(request), /Symbolische Links/);
   await rm(join(location, 'zz.html'));
   await link(join(location, 'index.html'), join(location, 'zz.html'));
   await assert.rejects(exportMaterial(request), /Hardlinks/);
+  assert.deepEqual(await readdir(workspace), []);
+});
+
+test('export anchors the material basis inside the archive and rejects an in-archive alias', async t => {
+  const {workspace, archive} = await fixture(t);
+  const original = join(archive, 'foreign-material');
+  await mkdir(original);
+  await writeFile(join(original, 'private.pdf'), 'Fremder synthetischer Inhalt');
+  await symlink(original, join(archive, 'lesson-material'));
+  const path = 'lesson-material/private.pdf';
+  await assert.rejects(exportMaterial({lessons: listed(path, 'pdf', archive), lesson, path, workspace}), /Symbolische Links/);
   assert.deepEqual(await readdir(workspace), []);
 });
 
@@ -270,4 +281,33 @@ test('rejects a replaced export parent and avoids writing to its redirect target
   ]));
   assert.deepEqual(await readdir(redirected), ['sentinel.txt']);
   assert.deepEqual(await readdir(workspace + '-moved'), []);
+});
+
+test('rejects a regular file substituted between metadata and opening the file', async t => {
+  const {workspace, archive} = await fixture(t);
+  const original = join(archive, 'lesson.pdf');
+  const foreign = join(archive, 'replacement.pdf');
+  await writeFile(original, 'Erlaubte Testdatei');
+  await writeFile(foreign, 'Fremde Testdatei');
+  const replaceBeforeOpen = `
+import os
+import runpy
+import sys
+
+helper, source, destination, foreign = sys.argv[1:]
+copy = runpy.run_path(helper)
+open_file = os.open
+
+def swap(name, flags, mode=0o777, *, dir_fd=None):
+    if name == 'lesson.pdf' and flags & os.O_NONBLOCK:
+        os.replace(foreign, os.path.join(source, name))
+    return open_file(name, flags, mode, dir_fd=dir_fd)
+
+os.open = swap
+copy['copy'](source, 'lesson.pdf', destination, 'export', 'file', copy['Budget'](1, 100))
+`;
+  await assert.rejects(execute('/usr/bin/python3', [
+    '-I', '-S', '-c', replaceBeforeOpen, copyHelper, archive, workspace, foreign,
+  ]), /Quelldatei wurde vor der Kopie geändert/);
+  assert.deepEqual(await readdir(workspace), []);
 });

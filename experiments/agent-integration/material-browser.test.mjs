@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -12,7 +12,7 @@ const count = {role: 'status'};
 const answer = {label: 'Antwort'};
 
 async function fixture(t, html = '<h1>Übung</h1>', files = {}) {
-  const parent = await mkdtemp(join(tmpdir(), 'material-browser-test-'));
+  const parent = await realpath(await mkdtemp(join(tmpdir(), 'material-browser-test-')));
   t.after(() => rm(parent, {recursive: true, force: true}));
   const workspace = join(parent, 'workspace');
   const directory = 'staged/experiment';
@@ -187,13 +187,20 @@ test('a replaced workspace cannot redirect screenshot bytes', darwin, async t =>
     {type: 'click', target: {role: 'button', name: 'Start'}},
     {type: 'read', target: {text: 'Weiter'}}, {type: 'screenshot'},
   ]});
-  const rejected = assert.rejects(result, /symbolisch|Not a directory/i);
+  const rejected = assert.rejects(result, /symbolisch|Materialwurzel|Not a directory/i);
   await frame.getByRole('button', {name: 'Gestartet'}).waitFor();
   await rename(workspace, join(parent, 'original'));
   await symlink(outside, workspace);
   await frame.locator('#gate').evaluate(element => { element.textContent = 'Weiter'; });
   await rejected;
   assert.deepEqual(await readdir(outside), []);
+});
+
+test('does not adopt a symlink supplied as the workspace root', darwin, async t => {
+  const {workspace, parent, directory} = await fixture(t);
+  const alias = join(parent, 'alias');
+  await symlink(workspace, alias);
+  await assert.rejects(inspectMaterial({workspace: alias, directory, actions: [{type: 'read'}]}), /Symbolische Links/);
 });
 
 test('honors an already aborted inspection and does not create screenshots', async t => {

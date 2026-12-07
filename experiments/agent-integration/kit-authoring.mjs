@@ -2,11 +2,11 @@ import {kitIndex} from './kit-index.mjs';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
-import {basename, isAbsolute, join, resolve, sep} from 'node:path';
+import {basename, isAbsolute, join} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {packaged, packagedPrint, playwrightModule, printHostModule, serverModule} from './host-layout.mjs';
+import {archiveMaterialPath, bindMaterialDirectory, withMaterialSnapshot} from './workspace-material.mjs';
 
-const {archiveDirectoryAvailable} = await import(serverModule('archive-material-paths.mjs'));
 const {interactiveMaterialFolderName} = await import(serverModule('interactive-material.mjs'));
 const {chromium} = await import(playwrightModule);
 const {printHost} = await import(printHostModule);
@@ -66,8 +66,7 @@ function validateDraftText(draft) {
   }
 }
 
-async function readArchivedPackage(archiveRoot, directory, signal) {
-  if (!await archiveDirectoryAvailable(archiveRoot, directory)) throw Error('Unerwarteter Archivpfad.');
+async function readArchivedPackage(directory, signal) {
   const files = await readdir(directory, {withFileTypes: true});
   const limits = {'manifest.json': 4_000, 'index.html': draftLimits.worksheetHtml * 4, 'style.css': draftLimits.css * 4};
   if (files.length !== Object.keys(limits).length || files.some(file => !file.isFile() || !Object.hasOwn(limits, file.name))) {
@@ -161,6 +160,8 @@ async function verifyEditableText(browser, checks) {
 export async function createKitAuthoring({kit, workspace, lessons, worksheetHistory = new Map(), navigation = false}) {
   const root = await realpath(kit.root);
   const index = await kitIndex(kit);
+  // The host supplies the staging root for this access generation.
+  const checkStaging = workspace && await bindMaterialDirectory(workspace);
   const loaded = new Set();
   let selected;
   let current;
@@ -204,16 +205,14 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     if (lesson?.id !== lessonId || typeof archiveRoot !== 'string' || !isAbsolute(archiveRoot)) {
       throw Error('Das Archiv konnte für die Zielstunde nicht bestätigt werden.');
     }
-    const archive = await realpath(archiveRoot);
-    const base = resolve(archive, basis.archivePath);
-    if (!base.startsWith(archive + sep)) throw Error('Unerwartete Materialbasis.');
     const [worksheet, solution] = await Promise.all([sourceId, sourceId + '-loesung'].map(path =>
-      readArchivedPackage(archive, join(base, path), signal)));
+      withMaterialSnapshot({sourceRoot: archiveRoot, sourcePath: archiveMaterialPath(basis.archivePath, path),
+        packageFolder: true, maxBytes: 300_000, signal, stagingRoot: workspace}, directory => readArchivedPackage(directory, signal))));
     if (worksheet.css !== solution.css) throw Error('Das archivierte Paar hat keine gemeinsame CSS-Quelle.');
     const draft = {title: worksheet.title, solutionTitle: solution.title, worksheetHtml: worksheet.html,
       solutionHtml: solution.html, css: worksheet.css};
     validateDraftText(draft);
-    const fingerprint = createHash('sha256').update(JSON.stringify([base, draft])).digest('hex');
+    const fingerprint = createHash('sha256').update(JSON.stringify([archiveRoot, basis.archivePath, draft])).digest('hex');
     const references = history?.installed[0]?.path === sourceId ? history.references : [];
     return {draft: {...draft, references}, fingerprint, sourceId, lessonId};
   }
@@ -231,7 +230,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     progress('Arbeitsphase für die bestätigte Stunde gestartet.');
   }
 
-  async function stage(args, {checks, source} = {}) {
+  async function stage(args, signal, {checks, source} = {}) {
     if (typeof args.revision !== 'boolean') throw Error('Die Arbeitsblattfassung ist nicht angegeben.');
     validateDraftText(args);
     const references = args.references;
@@ -247,16 +246,23 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     const assets = join(workspace, stem + '-proof');
     const sources = [];
     const images = [];
+    await checkStaging();
+    signal?.throwIfAborted();
     const browser = await chromium.launch({chromiumSandbox: true});
+    const closeBrowser = () => { void browser.close().catch(() => {}); };
+    signal?.addEventListener('abort', closeBrowser, {once: true});
     try {
+      signal?.throwIfAborted();
       if (checks) await verifyEditableText(browser, checks);
-      await mkdir(assets);
+      await mkdir(assets, {mode: 0o700});
       const printer = await printHost(browser, printScript);
       for (const [id, title, html] of [
         [stem, args.title, args.worksheetHtml], [stem + '-loesung', args.solutionTitle, args.solutionHtml],
       ]) {
+        await checkStaging();
+        signal?.throwIfAborted();
         const path = join(workspace, id);
-        await mkdir(path);
+        await mkdir(path, {mode: 0o700});
         const info = worksheetManifest(id, title);
         await Promise.all([
           writeFile(join(path, 'manifest.json'), JSON.stringify(info, null, 2)),
@@ -265,13 +271,13 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         ]);
         const checker = join(root, 'scripts/check-interactive-material.mjs');
         const env = {PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'};
-        await exec(kit.nodeBinary, [checker, '--source-dir', path, '--require-print'], {env, timeout: 15_000});
+        await exec(kit.nodeBinary, [checker, '--source-dir', path, '--require-print'], {env, signal, timeout: 15_000});
         const pdf = join(assets, id + '.pdf');
         await printer.mount(path, info);
         await printer.render(pdf);
-        await exec(kit.nodeBinary, [checker, '--source-dir', path, '--require-print', '--print-pdf', pdf, '--pages', '1'], {env, timeout: 15_000});
+        await exec(kit.nodeBinary, [checker, '--source-dir', path, '--require-print', '--print-pdf', pdf, '--pages', '1'], {env, signal, timeout: 15_000});
         const print = join(assets, id + '-print');
-        await exec('pdftoppm', ['-r', '90', '-singlefile', '-png', pdf, print], {env, timeout: 12_000});
+        await exec('pdftoppm', ['-r', '90', '-singlefile', '-png', pdf, print], {env, signal, timeout: 12_000});
         const screen = await browser.newPage({viewport: {width: 794, height: 1123}, javaScriptEnabled: false});
         await screen.route('**/*', route => {
           const url = route.request().url();
@@ -292,8 +298,11 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         sources.push(path);
       }
     } finally {
+      signal?.removeEventListener('abort', closeBrowser);
       await browser.close();
     }
+    await checkStaging();
+    signal?.throwIfAborted();
     current = {sources, assets, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase.lesson};
     return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Anschließend den bestätigten Entwurf archivieren und platzieren.'}, ...images];
   }
@@ -317,10 +326,14 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           if (!active.ready || (lessons.targetId && lessons.targetId !== lesson)) throw Error('Stunde gewechselt.');
           const proof = current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
           const match = /^(worksheet|solution)-(screen|print)$/.exec(args.page);
-          if (!proof?.assets || !match) throw Error('Kein passendes Prüfbild dieser Stunde vorhanden.');
+          if (!proof?.assets || proof.assets !== join(workspace, basename(proof.assets)) || !match) throw Error('Kein passendes Prüfbild dieser Stunde vorhanden.');
           const stem = basename(proof.assets).replace(/-proof$/, '');
           const file = stem + (match[1] === 'solution' ? '-loesung' : '') + '-' + match[2] + '.png';
-          const bytes = await readFile(join(proof.assets, file), {signal});
+          await checkStaging();
+          const sourcePath = archiveMaterialPath(basename(proof.assets), file);
+          const bytes = await withMaterialSnapshot({sourceRoot: workspace, sourcePath, maxBytes: 8 * 1024 * 1024, signal, stagingRoot: workspace},
+            path => readFile(path, {signal}));
+          await checkStaging();
           return [{type: 'inputImage', imageUrl: 'data:image/png;base64,' + bytes.toString('base64')}];
         }
         case 'stage_worksheet':
@@ -330,7 +343,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           if (!phase) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
           current = undefined;
           if (navigation && args.revision === true) throw Error('Verwende revise_worksheet für Änderungen an einem archivierten Arbeitsblatt.');
-          return await stage(args);
+          return await stage(args, signal);
         case 'read_worksheet_source': {
           selected = undefined;
           if (args.sourceId !== undefined && (typeof args.sourceId !== 'string' || !worksheetPath.test(args.sourceId))) {
@@ -362,11 +375,10 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           if (unread.length) await readKit(unread);
           if (!phase) await begin(signal, progress);
           if (phase.lesson !== selected.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
-          return await stage(revised, {checks, source: selected});
+          return await stage(revised, signal, {checks, source: selected});
         }
         case 'place_worksheet': {
           if (!current || current.placed) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
-          if (current.source) await verifySource(current.source, signal);
           if (!phase) {
             const active = await lessons.context();
             if (!active.ready || active.id !== current.lessonId) throw Error('Die Zielstunde wurde gewechselt.');
@@ -375,6 +387,8 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           const work = phase;
           if (work.lesson !== current.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
           try {
+            await checkStaging();
+            if (current.source) await verifySource(current.source, signal);
             result = await lessons.place({authored: current.sources, phase: work, revision: current.revision, signal, progress});
           } catch (error) {
             await work.close(true);

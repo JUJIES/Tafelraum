@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, open, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {materialCheckModule, playwrightModule, serverModule} from './host-layout.mjs';
-import {copyMaterialSource, snapshotPackage} from './workspace-material.mjs';
+import {bindMaterialDirectory, copyMaterialSource, snapshotPackage} from './workspace-material.mjs';
 
 const {chromium} = await import(playwrightModule);
 const {listInteractiveMaterialFiles} = await import(serverModule('interactive-material.mjs'));
@@ -107,7 +107,8 @@ export async function runActions({page, frame, actions, workspace, signal}) {
   if (!frame?.parentFrame() || frame.page() !== page || frame.isDetached()) {
     throw Error('Die Aktion benötigt einen eingebetteten Materialframe.');
   }
-  const destination = actions.some(({type}) => type === 'screenshot') ? await realpath(workspace) : undefined;
+  const checkDestination = actions.some(({type}) => type === 'screenshot')
+    ? await bindMaterialDirectory(workspace) : undefined;
   let navigated = false;
   const onNavigation = candidate => { if (candidate === frame) navigated = true; };
   const checkFrame = () => {
@@ -130,7 +131,9 @@ export async function runActions({page, frame, actions, workspace, signal}) {
       checkFrame();
       const {type, target, value, checked, key, to} = action;
       if (type === 'screenshot') {
-        results.push(await screenshot(frame, destination, signal));
+        await checkDestination();
+        results.push(await screenshot(frame, workspace, signal));
+        await checkDestination();
         checkFrame();
         continue;
       }
@@ -231,6 +234,15 @@ async function serveMedia(route, path, size, response) {
   }
 }
 
+// The route always receives a file inventoried inside a private snapshot.
+export async function serveSnapshotAsset(route, staged, file) {
+  const path = join(staged, file.path);
+  const response = {contentType: file.mimeType, headers: {...headers,
+    'access-control-allow-origin': '*', 'content-security-policy': materialPolicy}};
+  if (/^(audio|video)\//.test(file.mimeType)) return serveMedia(route, path, file.size, response);
+  return route.fulfill({...response, path});
+}
+
 async function installRoutes(context, {staged, manifest, inventory}) {
   const entry = prefix + manifest.entry.split('/').map(encodeURIComponent).join('/');
   await context.route('**/*', async route => {
@@ -253,11 +265,7 @@ async function installRoutes(context, {staged, manifest, inventory}) {
     }
     const file = inventory.get(name);
     if (!file || (request.isNavigationRequest() && url.pathname !== entry)) return route.abort();
-    const path = join(staged, file.path);
-    const response = {contentType: file.mimeType, headers: {...headers,
-      'access-control-allow-origin': '*', 'content-security-policy': materialPolicy}};
-    if (/^(audio|video)\//.test(file.mimeType)) return serveMedia(route, path, file.size, response);
-    return route.fulfill({...response, path});
+    return serveSnapshotAsset(route, staged, file);
   });
 }
 
@@ -266,7 +274,7 @@ export async function inspectMaterial({workspace, directory, actions, signal}) {
   const deadline = AbortSignal.timeout(35_000);
   const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
   active.throwIfAborted();
-  const root = await realpath(workspace);
+  const checkWorkspace = await bindMaterialDirectory(workspace);
   const work = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-material-'));
   let context;
   let closing;
@@ -276,11 +284,12 @@ export async function inspectMaterial({workspace, directory, actions, signal}) {
   };
   active.addEventListener('abort', close, {once: true});
   try {
-    const staged = await snapshotPackage({workspace: root, directory, staging: work, signal: active});
+    await checkWorkspace();
+    const staged = await snapshotPackage({workspace, directory, staging: work, signal: active});
     const files = await listInteractiveMaterialFiles(staged);
     const manifest = await checkInteractiveMaterial({sourceDirectory: staged});
     active.throwIfAborted();
-    context = await launchIsolated(work, root, manifest.defaultViewport);
+    context = await launchIsolated(work, workspace, manifest.defaultViewport);
     active.throwIfAborted();
     await installRoutes(context, {staged, manifest, inventory: new Map(files.map(file => [file.path, file]))});
     const page = context.pages()[0];
@@ -288,7 +297,8 @@ export async function inspectMaterial({workspace, directory, actions, signal}) {
     const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame()
       && candidate.url().startsWith(origin + prefix));
     if (!frame) throw Error('Der geprüfte Materialeinstieg konnte nicht geladen werden.');
-    const results = await runActions({page, frame, actions, workspace: root, signal: active});
+    const results = await runActions({page, frame, actions, workspace, signal: active});
+    await checkWorkspace();
     return {material: {id: manifest.id, title: manifest.title, entry: manifest.entry}, results};
   } catch (error) {
     active.throwIfAborted();
