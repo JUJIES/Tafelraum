@@ -308,17 +308,27 @@ Schulboard und die native Installation stehen aus.
 
 ## Schulprüfung am Arbeitshub
 
-Mit geschlossenem MacBook, USB-C-Lehrermonitor und HDMI-Legamaster am
-tatsächlichen Schulhub zuerst die [Room-Hub-Probe](../../scripts/room-display-probe/Hub-Abnahme.txt)
-ausführen. Danach denselben Aufbau mit einer isolierten Tafelraum-Testfassung
-und synthetischer Stunde prüfen. Je Durchgang Ausgangsmodus, Ziel, OS-Skalierung,
-Tonroute und Abweichung festhalten.
+Stand 7. Dezember 2026 · Teil 2 am Smartboard. Teil 1 mit offenem MacBook
+und einem externen 4K-Monitor bestätigte die Fensterzuordnung bei je fünf
+Starts aus beiden Modi, den Wechsel der Skalierung und die Wiederverbindung
+nach Kabelverlust. Die folgenden Punkte hängen vom Schulaufbau ab.
 
-| Priorität | Szenario | Beobachtung und Handlungsgrenze | Warum vor Ort |
-| --- | --- | --- | --- |
-| Pflicht | Je fünf Starts aus Spiegelung und erweitertem Betrieb. Clip, freie Tafel und Wartebild zeigen, dann ausdrücklich spiegeln und erneut starten. | Lehrermonitor behält die Regie. Vorne erscheint nur die gewählte Ausgabe. Bei falschem Ziel oder altem Inhalt beenden und Zuordnung prüfen. | Hub, Vollbild und Displayzuordnung greifen ineinander. |
-| Pflicht | Während eines Clips den Bildschirmwechsel abbrechen, dann bestätigen. Roten Fensterschluss und einen abgebrochenen Start nach dem Auflösen der Spiegelung prüfen. | Abbruch der Wahl lässt den Clip am bisherigen Ziel. Bestätigter Wechsel nimmt ihn mit. Fensterschluss hält die Anzeigen erweitert. Der Startabbruch stellt bei unverändertem Gerätepaar die vorherige Spiegelung wieder her. Bei Abweichung Ausgangsmodus wiederherstellen und Befund festhalten. | AppKit, Quartz und der Hub melden Fenster und Anzeigen zu unterschiedlichen Zeitpunkten. |
-| Pflicht | Mit Stift und Finger zeichnen, Handballen auflegen, am Cliprand loslassen und auf gescrolltem HTML tippen. Dieselben Ziele bei nativer und im Schulbetrieb üblicher OS-Skalierung prüfen. | Vorschau und bestätigter Strich liegen am Kontaktpunkt. Werkzeuge und Felder bleiben erreichbar. Bei Versatz, Fehleingaben oder abgeschnittenen Zielen mit der betroffenen Skalierung abbrechen. | Stiftpriorität, Touchzuordnung und Pixeldichte hängen vom Board und Treiber ab. |
-| Pflicht | HTML im gleichen Clip abdecken und wieder aufdecken, Rasterclip über das Wartebild aus- und einblenden. Synthetisches Video und Audio starten, pausieren und die Lautstärke ändern. | Abdeckung sperrt verdeckte Felder. Nach Freigabe und Rückkehr erscheint der korrekte Inhalt. Ton kommt wie vorgesehen an und verstummt bei Pause und im Wartebild. Bei einem reinen Clipwechsel darf ein laufendes MP4 außerhalb des sichtbaren Ausschnitts weiterspielen. Bei falscher Sichtbarkeit oder Tonroute die Ausgabe stoppen. | Ausgabeauflösung, Vollbild und HDMI-Audiorouting lassen sich mit Browserfixtures allein nicht abnehmen. |
-| Pflicht | Eine Unterrichtsstunde lang wiederholt zwischen Clips, HTML, Medien und Wartebild wechseln, eine zweite synthetische Stunde öffnen und zu Room zurückkehren. | Eingabe bleibt bedienbar, Medien starten sauber, beim Stundenwechsel verschwindet der alte Inhalt. Bei zunehmender Verzögerung oder hängen gebliebener Ausgabe Schritte und Zeitpunkt festhalten. Optional RAM-Verbrauch unmittelbar vor und nach dem Einblenden des Wartebilds sowie am Ende der Unterrichtsstunde erfassen. | Aufwärmen, Ruhephasen und wiederholte Umschaltungen belasten den tatsächlichen Gerätepfad. |
-| Optional | HDMI im Testaufbau verzögert einstecken oder beim Start abziehen und erneut verbinden. | Eine nicht verfügbare Anzeige erhält keine bestätigte Ausgabe. Nach Wiederverbindung muss ein bewusster Neustart gelingen. Bei falscher Ausgabe sofort beenden. | Der reale Hub bestimmt die Reihenfolge der Geräteereignisse. |
+MacBook schließen, USB-C-Lehrermonitor und HDMI-Legamaster einschließlich
+Touch-Rückkanal am Schulhub anschließen. Zuerst die
+[Room-Hub-Probe](../../scripts/room-display-probe/Hub-Abnahme.txt) ausführen,
+danach mit isolierter Tafelraum-Testfassung und zwei synthetischen Stunden
+prüfen. Pro Lauf Build, Ausgangsmodus, Ziel, Skalierung, Tonroute und
+Abweichung festhalten. P0 vor Unterrichtseinsatz, P1 im Anschluss prüfen.
+Direkt nach Skalierungs- und Zielwechsel an beiden Anzeigen kontrollieren,
+ob die Regie sichtbar und bedienbar bleibt. Bei einer leeren Fensterliste
+der macOS-Bedienungshilfen zusätzlich den sichtbaren Zustand protokollieren.
+
+| Priorität | Ablauf | Erwartung und Handlungsgrenze |
+| --- | --- | --- |
+| P0 · Anzeigen | Je fünf Starts aus Spiegelung und erweitertem Betrieb. Clip, freie Tafel und Wartebild zeigen. Ausdrücklich spiegeln und erneut starten. | Regie bleibt auf dem Lehrermonitor. Vorne erscheint nur die gewählte Ausgabe. Bei falschem Ziel oder altem Inhalt stoppen und Zuordnung prüfen. |
+| P0 · Fenster | Im Clip Zielwahl abbrechen, dann Wechsel bestätigen. Rot schließen und sofort neu starten. Start nach Auflösen der Spiegelung abbrechen. | Abbruch erhält Clip und Ziel, der bestätigte Wechsel nimmt den Clip mit. Rotes Schließen lässt die Anzeigen erweitert. Zeit vom erneuten Startklick bis zur bestätigten Vollbildzuordnung messen. Startabbruch stellt bei unverändertem Gerätepaar die vorherige Spiegelung wieder her. Bei Abweichung Ausgangsmodus wiederherstellen. |
+| P0 · Eingabe | Bei nativer und schulüblicher Skalierung mit Stift und Finger Mitte und Ränder treffen, Handballen auflegen, am Cliprand loslassen und auf gescrolltes HTML tippen. | Vorschau und bestätigter Strich liegen am Kontaktpunkt. Werkzeuge und Felder bleiben erreichbar. Bei Versatz, Fehleingaben oder abgeschnittenen Zielen die betroffene Skalierung verwerfen. Kontakt bis sichtbarer Strich bei Bedarf per Zeitlupe messen. |
+| P0 · Sichtbarkeit | Im selben Clip HTML verdecken, mit Finger und Stift prüfen und aufdecken. Rasterclip über das Wartebild aus- und einblenden. | Verdeckte Felder bleiben gesperrt. Nach Freigabe sind richtige Position, Wert und Eingabe wieder verfügbar. Bei Durchgriff oder falschem Bild Ausgabe stoppen. |
+| P0 · HDMI-Ton | MP4 und separates WAV einzeln starten, Lautstärke ändern, pausieren, wieder starten und Inhalt ausblenden. Bei laufender Wiedergabe die Stunde wechseln. | Am vorgesehenen Lautsprecher gegenhören. Pause stoppt den jeweiligen Ton. Das Wartebild beendet Room-MP4, ein reiner Clipwechsel darf es außerhalb des Ausschnitts weiterspielen lassen. WAV läuft gemäß D-240 im Lehrerplayer bis zur Pause oder zum Stundenwechsel weiter. Bei falscher Route oder altem Ton nach Stundenwechsel stoppen. |
+| P1 · Dauerbetrieb | Eine Unterrichtsstunde lang zwischen Clips, Eingabe, HTML, Medien und Wartebild wechseln, zweite Stunde öffnen und zurückkehren. | Auf Bedienbarkeit, Medienstart und alte Bilder achten. Latenz und Speicher vor und nach dem Wartebild sowie am Ende vergleichen. Bei zunehmender Verzögerung oder Stillstand Zeitpunkt und Schritte festhalten. |
+| P1 · Kabel | HDMI beim Start verzögert einstecken, während des Starts und im laufenden Clip trennen und wieder verbinden. Touch-Zuordnung und Tonroute erneut prüfen. | Kein bestätigtes Ziel auf einer fehlenden Anzeige. Bewusster Neustart muss gelingen. Bei falscher Ausgabe sofort beenden. |
