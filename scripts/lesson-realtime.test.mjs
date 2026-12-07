@@ -86,6 +86,25 @@ test('Realtime sends one isolated text input and assembles the matched PCM strea
   });
 });
 
+test('accepts a transcript from the matching stream event when response metadata is omitted', async t => {
+  const spoken = 'Abweichender Text.';
+  const calls = fakeSocket(t, emit => {
+    emit({...start, response: {...start.response, audio: {output: {format: {type: 'audio/pcm'}}}}});
+    emit(delta(Buffer.alloc(480)));
+    emit(audioDone);
+    emit({type: 'response.output_audio_transcript.done', ...binding, transcript: spoken});
+    emit(done({
+      audio: undefined,
+      output: [{...response.output[0], status: undefined, content: [{type: 'output_audio'}]}],
+    }));
+  });
+  const result = await synthesizeSpeech(request);
+  assert.equal(result.transcript, spoken);
+  assert.equal(result.durationMs, 10);
+  assert.equal(speechTranscriptMatches(request.text, result.transcript), false);
+  assert.equal(calls.sends.length, 1);
+});
+
 test('transcript comparison allows case, punctuation and Unicode composition, detects changed speech', () => {
   assert.equal(speechTranscriptMatches('Grüße, „Welt“!', 'GRÜSSE Welt.'), false);
   assert.equal(speechTranscriptMatches('Grüße, „Welt“!', 'gru\u0308ße welt.'), true);
@@ -143,6 +162,7 @@ test('cancellation and elapsed deadline both discard partial audio and close', a
 
 test('incomplete, invalid and oversized responses fail closed without retries or provider details', async t => {
   const pcm = delta(Buffer.alloc(480));
+  const transcript = {type: 'response.output_audio_transcript.done', ...binding, transcript: 'Anderer Text.'};
   const failures = {
     provider: [{type: 'error', error: {message: request.apiKey}}],
     disconnect: ['disconnect'],
@@ -150,6 +170,11 @@ test('incomplete, invalid and oversized responses fail closed without retries or
     duplicateSession: [{type: 'session.created'}],
     wrongResponse: [{...pcm, response_id: 'foreign'}, audioDone, done()],
     wrongItem: [pcm, {...audioDone, item_id: 'foreign'}, done()],
+    foreignTranscript: [pcm, audioDone, {...transcript, item_id: 'foreign'}, done()],
+    conflictingTranscript: [pcm, transcript, audioDone, done()],
+    wrongVoiceAtStart: [{
+      ...start, response: {...start.response, audio: {output: {voice: 'cedar'}}},
+    }],
     truncated: [pcm, audioDone, done({status: 'incomplete', status_details: {message: request.apiKey}})],
     noAudioDone: [pcm, done()],
     noTranscript: [pcm, audioDone, done({output: [{...response.output[0], content: [{type: 'output_audio'}]}]})],

@@ -60,6 +60,20 @@ function responseRequest(text, voice) {
   });
 }
 
+function matchesAudioOutput(output = {}, voice) {
+  // The request defines the audio format. The response may omit some or all
+  // of these fields, but any explicit format or voice must agree with it.
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return false;
+  const {format: providerFormat = {}, voice: providerVoice = voice} = output;
+  if (!providerFormat || typeof providerFormat !== 'object' || Array.isArray(providerFormat)) return false;
+  const {type = format.type, rate: providerRate = rate} = providerFormat;
+  return type === format.type && providerRate === rate && providerVoice === voice;
+}
+
+function isTranscript(value) {
+  return typeof value === 'string' && value.length <= 4096 && Boolean(value.trim());
+}
+
 function collectAudio(apiKey, message, voice, signal) {
   return new Promise((resolve, reject) => {
     // Node's bundled WebSocket uses redirect:error for the upgrade. The URL
@@ -71,6 +85,7 @@ function collectAudio(apiKey, message, voice, signal) {
     let responseId;
     let itemId;
     let audioDone = false;
+    let streamedTranscript;
     let bytes = 0;
     let events = 0;
 
@@ -106,16 +121,24 @@ function collectAudio(apiKey, message, voice, signal) {
             socket.send(message);
             break;
           case 'response.created':
-            if (!sent || responseId || typeof event.response?.id !== 'string' || !event.response.id) throw Error();
+            if (!sent || responseId || typeof event.response?.id !== 'string' || !event.response.id ||
+                !matchesAudioOutput(event.response.audio?.output, voice)) throw Error();
             responseId = event.response.id;
             break;
           case 'response.output_audio.delta':
-          case 'response.output_audio.done': {
-            if (!responseId || event.response_id !== responseId || audioDone ||
+          case 'response.output_audio.done':
+          case 'response.output_audio_transcript.done': {
+            if (!responseId || event.response_id !== responseId ||
                 event.output_index !== 0 || event.content_index !== 0 ||
                 typeof event.item_id !== 'string' || !event.item_id) throw Error();
             itemId ??= event.item_id;
             if (event.item_id !== itemId) throw Error();
+            if (event.type === 'response.output_audio_transcript.done') {
+              if (streamedTranscript || !isTranscript(event.transcript)) throw Error();
+              streamedTranscript = event.transcript;
+              break;
+            }
+            if (audioDone) throw Error();
             if (event.type === 'response.output_audio.done') {
               audioDone = true;
               break;
@@ -131,19 +154,21 @@ function collectAudio(apiKey, message, voice, signal) {
             const response = event.response;
             const item = response?.output?.[0];
             const part = item?.content?.[0];
-            const output = response?.audio?.output;
+            const itemTranscript = part?.transcript;
+            const transcript = streamedTranscript ?? itemTranscript;
             if (!responseId || response?.id !== responseId || response.status !== 'completed' ||
                 !audioDone || bytes < rate * 2 / 100 || bytes % 2 !== 0 ||
-                response.output.length !== 1 || item.id !== itemId ||
-                item.type !== 'message' || item.role !== 'assistant' || item.status !== 'completed' ||
-                item.content.length !== 1 || part.type !== 'output_audio' ||
-                typeof part.transcript !== 'string' || !part.transcript.trim() || part.transcript.length > 4096 ||
-                output?.format?.type !== format.type || output.format.rate !== rate || output.voice !== voice) throw Error();
+                !Array.isArray(response.output) || response.output.length !== 1 || item?.id !== itemId ||
+                item.type !== 'message' || item.role !== 'assistant' || (item.status ?? 'completed') !== 'completed' ||
+                !Array.isArray(item.content) || item.content.length !== 1 || part?.type !== 'output_audio' ||
+                !isTranscript(transcript) || (itemTranscript != null &&
+                  (!isTranscript(itemTranscript) || !speechTranscriptMatches(itemTranscript, transcript))) ||
+                !matchesAudioOutput(response.audio?.output, voice)) throw Error();
             finish(null, {
               wav: Buffer.concat([waveHeader(rate, bytes), ...chunks], 44 + bytes),
               durationMs: bytes * 1000 / (rate * 2),
               usage: copyUsage(response.usage),
-              transcript: part.transcript,
+              transcript,
             });
             break;
           }
