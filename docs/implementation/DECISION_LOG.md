@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Separate media approval from model and archive access
+
+Two optional personal Mac tools publish bounded PNG and WAV files for
+local use. The native teacher channel binds a single action to the complete
+image request or ordered speech batch. Each dispatch has a durable receipt.
+Uncertain dispatches stop the batch. Realtime speech and the existing
+HTML/SVG generator share the Kit WAV path. No new player, school backend
+or research service is introduced. See [media boundaries](../../experiments/agent-integration/LESSON_CHAT.md#paid-media-in-the-personal-mac-integration).
+
 ## 2026-12-07 · Share one assistant across teacher layouts
 
 The overview, sidebar and full workspace share one conversation controller.

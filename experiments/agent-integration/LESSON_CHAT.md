@@ -151,6 +151,44 @@ Shell files can expire immediately after an assignment. Include results in
 the answer or use the existing confirmed archive operations for durable
 materials. A completed reply can report a failed optional tool check.
 
+### Paid media in the personal Mac integration
+
+The optional personal desktop host advertises `generate_image` and
+`synthesize_speech` only when the native approval pipe is available.
+They work without a selected lesson. The model can plan a package, request
+media, run the existing local Kit scripts and check the result. The tools
+cannot open external URLs, select a provider endpoint or install material.
+See the [media guide](../../docs/agent-examples/MEDIEN.md).
+
+The host accepts one image request and one speech batch per turn. Each
+requires a separate teacher gesture for the exact displayed request. The
+speech batch covers up to six ordered passages with one voice. Native
+approval binds a fresh scope, turn, cost estimate and content digest to
+one action. Ordinary chat approval cannot retrieve a credential. Only the
+trusted provider adapter receives the credential, in memory. No access to
+the key is granted to shell commands, HTML, the model or the WebView.
+
+Before each provider call the host writes a pending receipt and rechecks
+the generation and source permissions. An ambiguous outcome stops the
+batch. Replaying a turn cannot send it again. A new, independently approved
+turn with an identical request in this account and conversation shows
+possible earlier charges. Amounts are local estimates, not provider billing
+records. Provider usage is recorded when available. A later school service
+can implement the same host approval and dispatch boundary without sharing
+a key with the desktop. No school service is included.
+
+Complete PNG and PCM16 WAV files are published under fresh names in the
+temporary workspace. On-demand teacher previews check the generation,
+conversation and digest. Files expire with that generation. To keep work,
+use the ordinary confirmed material workflow before closing it. For a
+standalone PNG or WAV, use `archive_request` with `import_media`, the
+target lesson, the exact generated path and a name without extension.
+The host takes a digest-verified snapshot before asking for confirmation.
+Arbitrary workspace files cannot be imported through this action. For a
+revision, export the original, retain unchanged scenes and install a new
+package ID. A matching transcript does not guarantee correct pronunciation.
+Label synthetic voices and listen before teaching.
+
 ### ChatGPT account continuity
 
 Disconnect stops the current assignment and clears its pending approvals.

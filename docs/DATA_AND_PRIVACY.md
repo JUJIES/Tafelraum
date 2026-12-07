@@ -53,6 +53,18 @@ Choose its working directory and permissions deliberately, use invented names
 for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
+The personal Mac assistant can separately request a paid image or a batch
+of spoken passages from OpenAI. A teacher action covers only the displayed
+text, options and estimated cost. ChatGPT sign-in, archive read permission
+and sentence checking do not authorize these requests. The host passes a
+credential to the fixed provider adapter in memory only. The model receives
+relative file names and results. Generated files and verified previews
+expire with the active runtime unless the teacher authorizes separate
+archiving. Local conversation receipts retain request and output digests,
+estimates, status, timing and available usage counters. Media tool argument
+text and raw provider responses are excluded from tool diagnostics.
+Questions and answers can still contain the same words.
+
 The optional [Mac lesson chat experiment](../experiments/agent-integration/LESSON_CHAT.md)
 keeps conversations, unfinished drafts including attachment bytes, selection
 and operation receipts under `_private/lesson-agent/conversations/`. Complete

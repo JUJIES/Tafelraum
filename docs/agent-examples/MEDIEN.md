@@ -21,7 +21,11 @@ Use the returned `files[].path` relative to the writable working directory.
 Keep the files local and review the result before including it in a package.
 The assistant’s media previews are temporary. For a requested archive handoff
 of an HTML material, include the selected files in the local package and use
-the confirmed package import.
+the confirmed package import. For a separate generated PNG or WAV in the
+integrated assistant, use `archive_request` with action `import_media`.
+Pass `optionsJson` with the open lesson ID as `lesson`, the exact returned
+`path` and a descriptive `name` without extension. Only unchanged files
+from the current runtime qualify. The teacher confirms each archival write.
 The host can accept one charge per media type per turn. Submit the intended
 segments together, with the exact words to speak. A dialogue can use approved
 local recordings or separate voice batches when needed. After a denial,
