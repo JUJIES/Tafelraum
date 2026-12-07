@@ -107,7 +107,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return {archive: synthetic ? 'synthetic-archive' : 'unterrichtsarchiv', active, canvasSessions: available.length, ...(!navigation ? {earlier: await previousMaterial()} : {})};
   }
 
-  async function beginWork(signal, scope = 'canvas', expectedLesson) {
+  async function beginWork(signal, scope = 'canvas', expectedLesson, expectedSession) {
     signal?.throwIfAborted();
     const active = await context({signal});
     if (!active.ready) throw Error('Öffne eine Stunde und sende den Auftrag erneut.');
@@ -116,6 +116,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     const sessions = (await canvasWithSignal(signal, 'sessions')).filter(session => session.lessonId === lesson);
     if (sessions.length !== 1) throw Error('Die Stunde braucht genau eine aktive Lehreransicht.');
     const session = sessions[0].id;
+    if (expectedSession && expectedSession !== session) throw Error('Die bestätigte Lehreransicht des Arbeitsblatts wurde gewechselt.');
     const workId = randomUUID();
     const work = (action) => teachingWithSignal(action === 'cancel' ? undefined : signal, 'work-' + action, '--lesson', lesson, '--work-id', workId, ...(action === 'start' && scope === 'archive' ? ['--work-scope', scope] : []));
     signal?.throwIfAborted();

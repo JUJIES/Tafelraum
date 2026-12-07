@@ -468,6 +468,64 @@ test('canvas approval names positions, dimensions, transformations and the start
   assert.deepEqual(committed.map(command => command.operations[0].x), [25, 500, 42]);
 });
 
+test('a fresh approval rebinds the checked worksheet to the replacement teacher session before writing', async t => {
+  const lesson = {id: 'room', title: 'Synthetische Zielstunde'};
+  const proof = 'gepruefter-entwurf';
+  const actions = [];
+  let active = lesson.id;
+  let session = 'teacher-original';
+  let revision = 'r1';
+  const oldPhase = {lesson: lesson.id, session, async close(cancel) { actions.push(['close', this.session, cancel]); }};
+  const server = createServer((request, response) => {
+    response.end(JSON.stringify({sessions: [{id: session, lessonId: active}]}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const bound = bindLesson({
+    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    context: async () => ({ready: true, id: active}),
+    archiveCommand: async () => ({lesson}),
+    inspectCanvas: async () => ({state: {revision}}),
+    async beginWork(signal, scope, id, expectedSession) {
+      assert.equal(id, lesson.id);
+      assert.equal(expectedSession, session);
+      actions.push(['begin', session]);
+      return {lesson: id, session, async close(cancel) { actions.push(['close', this.session, cancel]); }};
+    },
+    async place({phase, expectedRevision, authored}) {
+      assert.equal(phase.session, session);
+      assert.equal(expectedRevision, revision);
+      assert.deepEqual(authored, [proof]);
+      actions.push(['write', phase.session, expectedRevision]);
+    },
+  }, lesson.id);
+  let approvals = 0;
+  const adapter = withStudioTools({
+    evidence: () => ({proof}),
+    async call(name, args, signal) {
+      await bound.place({phase: oldPhase, authored: [proof], signal});
+      return [];
+    },
+  }, bound, undefined, undefined, undefined, {
+    personal: true,
+    liveTurn: {async ask() {
+      if (++approvals === 1) active = 'manual-switch';
+      return true;
+    }},
+  });
+  await assert.rejects(adapter.call('place_worksheet', {}, AbortSignal.timeout(5000)), /Zielstunde/);
+  assert.deepEqual(actions, []);
+
+  active = lesson.id;
+  session = 'teacher-returned';
+  revision = 'r2';
+  await adapter.call('place_worksheet', {}, AbortSignal.timeout(5000));
+  assert.equal(approvals, 2);
+  assert.deepEqual(actions, [
+    ['close', 'teacher-original', true], ['begin', 'teacher-returned'], ['write', 'teacher-returned', 'r2'],
+  ]);
+});
+
 test('studio reports listed material and the archived files underlying worksheet and proof results before returning', async () => {
   const lesson = {id: 'target', title: 'Probe'};
   const worksheet = {path: 'interaktiv/live-kit-synthetic'};

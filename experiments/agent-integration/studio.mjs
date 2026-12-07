@@ -96,11 +96,23 @@ export function bindLesson(lessons, initialLesson) {
         throw Error('Die Zielstunde des Arbeitsblatts wurde gewechselt.');
       }
       if (!placement) return lessons.place(request);
-      if (placement.lesson !== lesson || placement.session !== session) {
-        throw Error('Die bestätigte Lehreransicht des Arbeitsblatts wurde gewechselt.');
-      }
+      if (placement.lesson !== lesson) throw Error('Die bestätigte Zielstunde des Arbeitsblatts wurde gewechselt.');
       await placement.verify();
-      return lessons.place({...request, expectedRevision: placement.revision});
+      const options = {...request, expectedRevision: placement.revision};
+      if (placement.session === session) return lessons.place(options);
+
+      // A fresh approval for the same draft may bind a replacement teacher
+      // session. Retire the obsolete work phase before any persistent write.
+      await request.phase.close(true);
+      await placement.verify();
+      const phase = await lessons.beginWork(request.signal, 'canvas', lesson, placement.session);
+      try {
+        await placement.verify();
+        return await lessons.place({...options, phase});
+      } catch (error) {
+        await phase.close(true);
+        throw error;
+      }
     },
     beginWork(signal, scope) {
       if (!target) throw Error('Öffne zuerst die Zielstunde.');

@@ -143,6 +143,7 @@ test('reads, copies, exports and inspects synthetic archive material through pro
     external.push(directory);
   }
   receipts.length = 0;
+  await assert.rejects(lessons.beginWork(signal, 'canvas', target, 'stale-session'), /Lehreransicht/);
   const approved = await lessons.beginWork(signal, 'canvas', target);
   const worksheet = await lessons.place({external, phase: approved, expectedRevision: current.state.revision, signal});
   assert.equal(worksheet.installed.length, 2);
