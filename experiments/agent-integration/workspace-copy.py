@@ -157,12 +157,31 @@ def copy(source_root, source_path, destination_root, outer, kind, budget):
 
 
 
+def publish(staging, name, workspace, device, inode):
+    if "/" in name or not name.startswith("media-") or not name.endswith((".png", ".wav")):
+        raise ValueError("Ungültiger Medienname.")
+    with absolute_directory(staging) as source, absolute_directory(workspace) as target:
+        current = os.fstat(target)
+        if (current.st_dev, current.st_ino) != (int(device), int(inode)):
+            raise ValueError("Arbeitsverzeichnis wurde ausgetauscht.")
+        original = attributes(source, name)
+        if not stat.S_ISREG(original.st_mode) or original.st_nlink != 1:
+            raise ValueError("Unerwartete Mediendatei.")
+        os.link(name, name, src_dir_fd=source, dst_dir_fd=target, follow_symlinks=False)
+        os.unlink(name, dir_fd=source)
+        if not os.path.samestat(original, attributes(target, name)):
+            raise ValueError("Mediendatei wurde ausgetauscht.")
+
+
 def cancel(_signum, _frame):
     raise InterruptedError("Materialkopie abgebrochen.")
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, cancel)
+    if sys.argv[1] == "--publish":
+        publish(*sys.argv[2:])
+        sys.exit(0)
     source_root, source_path, destination_root, outer, kind, max_files, max_bytes = sys.argv[1:]
     try:
         budget = Budget(int(max_files), int(max_bytes))

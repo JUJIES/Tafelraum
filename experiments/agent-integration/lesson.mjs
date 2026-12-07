@@ -345,8 +345,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   }
 
   async function importContextFile(lesson, file, signal, stagingRoot, mutation = untrackedMutation) {
-    const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp'}[file.type];
-    if (!extension) throw Error('Für die Materialübernahme wird ein Bild oder PDF benötigt.');
+    const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'audio/wav': '.wav'}[file.type];
+    if (!extension) throw Error('Für die Materialübernahme wird ein Bild, eine WAV-Datei oder ein PDF benötigt.');
     const phase = await beginWork(signal, 'archive', lesson);
     try {
       return await withMaterialStaging('tafelraum-context-material-', async folder => {

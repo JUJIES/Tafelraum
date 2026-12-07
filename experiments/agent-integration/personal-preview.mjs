@@ -7,6 +7,7 @@ import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectLessons} from './lesson.mjs';
 import {readJson} from './model-fixture.mjs';
 import {checkSandbox} from './sandbox-check.mjs';
+import {personalMedia} from './personal-media.mjs';
 
 export async function createPersonalLessonChat(archive, getOrigin, approval) {
   if (!personal) throw Error('Die Stundenchat-Vorschau gehört zur persönlichen Mac-Arbeitsversion.');
@@ -41,6 +42,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
     if (await realpath(workspace) !== workspace) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
     return createLessonChatHost({previewOrigin, archive, workspace,
       live: true, navigation: true, authoring: true, personal: true,
+      media: approval ? personalMedia(approval) : undefined,
       async prepareRuntime() {
         const {verifyAgentKit} = await import(serverModule('agent-kit-contract.mjs'));
         const {manifestSha256} = await verifyAgentKit(fileURLToPath(kitRoot));

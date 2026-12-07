@@ -12,6 +12,7 @@ import {bindLesson, withStudioTools} from './studio.mjs';
 import {createKitAuthoring} from './kit-authoring.mjs';
 import {openLessonFiles, attachment, attachmentInput} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
+import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 
 import {bindMaterialDirectory, materialVersion} from './workspace-material.mjs';
@@ -76,7 +77,7 @@ function validCollectionDependencies({contexts, materials, conversations, collec
 
 export async function createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring,
-  record, lab, external, initialLesson = false, personal = false, oauth, openAgent = connectAppServer, prepareRuntime,
+  record, lab, external, initialLesson = false, personal = false, oauth, openAgent = connectAppServer, prepareRuntime, media,
 }) {
   const archiveRoot = await realpath(archive);
   const checkArchiveRoot = await bindMaterialDirectory(archiveRoot);
@@ -200,6 +201,7 @@ export async function createLessonChatHost({
       : current.opening.then(agent => agent.close(), () => current.agent?.close());
     current.turn?.revoke();
     current.worksheetHistory.clear();
+    current.previews.clear();
     const cleanup = Promise.allSettled([stopped, current.turnFinished]).then(async () => {
       if (current.directory) await rm(current.directory, {recursive: true, force: true});
     }).catch(() => {}); // Never reuse a generation, even if cleanup failed.
@@ -314,7 +316,7 @@ export async function createLessonChatHost({
       const current = {
         conversationId, scope, login: account, collection, sources: new Map(),
         chatSources: new Set(), materialVersions: new Map(), deepMaterials: new Map(),
-        rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(),
+        rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(), previews: new Map(),
       };
       connection = current;
       current.opening = (async () => {
@@ -331,6 +333,7 @@ export async function createLessonChatHost({
         if (current !== connection) throw Error('Der Stundenchat wurde getrennt.');
         current.agent = await openAgent({
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
+          mediaEnabled: Boolean(media && navigation && authoring),
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
           checkAccess: navigation ? () => checkAccess(current)
             : live ? () => current === connection && current.login === login && !closing : undefined,
@@ -417,14 +420,16 @@ export async function createLessonChatHost({
         const fresh = url.searchParams.get('version') !== String(stateVersion);
         const detail = fresh ? chats.get(id) : chats.version(id);
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
-        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, ...message}) => message) : undefined;
+        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, ...message}) => ({
+          ...message, effects: message.effects?.map(({requestDigest, ...effect}) => effect),
+        })) : undefined;
         return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, collection: Boolean(granted && disclose && permissionVersion === collectionVersion && !collectionChange), bootstrap: needsInitialLesson,
           conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
           running: disclose ? liveTurn?.snapshot(id) : undefined,
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove', 'collection'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove', 'collection', 'media-preview'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -456,9 +461,19 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((action === 'collection' || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((action === 'collection' || action === 'media-preview' || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      }
+      if (action === 'media-preview') {
+        const current = connection;
+        const {id, conversationId} = await readJson(req, 2048);
+        if (media && current?.agent && current.conversationId === conversationId && typeof id === 'string'
+          && current.previews.has(id) && await checkAccess(current)) {
+          const preview = await previewMedia(current, id).catch(() => undefined);
+          if (preview && await checkAccess(current)) return json(200, preview);
+        }
+        return json(404, {error: 'Vorschau nicht verfügbar'});
       }
       if (action === 'collection') {
         const account = login;
@@ -878,6 +893,10 @@ export async function createLessonChatHost({
           },
         };
         const contextFiles = {
+          generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
+          media: media && navigation && authoring ? createMediaTurn({media, liveTurn, workspace: current.agent.workspace,
+            prior: conversation.messages.filter(item => item.recipient === startingLogin.recipient).flatMap(item => item.effects ?? []),
+            staging: current.staging, previews: current.previews, recordEffect, checkAccess: () => checkAccess(current)}) : undefined,
           files: {
             async listContext(id) {
               const list = await files.listContext(id);

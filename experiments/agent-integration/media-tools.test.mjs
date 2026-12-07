@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {createLiveTurn} from './live-turn.mjs';
+import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
+import {withStudioTools} from './studio.mjs';
+import {personalMedia} from './personal-media.mjs';
+import {bindMaterialDirectory, publishMediaFile} from './workspace-material.mjs';
+
+const speech = {voice: 'cedar', segments: ['Eins', 'Zwei', 'Drei']};
+const image = {size: '1024x1024', prompt: 'Ein Blatt'};
+const wav = Buffer.alloc(480, 1);
+const audio = {wav, durationMs: 10, transcriptCheck: 'match'};
+
+async function fixture(t, overrides = {}) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'media-turn-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const workspace = join(root, 'scratch');
+  const staging = join(root, 'staging');
+  await Promise.all([mkdir(workspace), mkdir(staging)]);
+  const previews = new Map();
+  const events = [];
+  const liveTurn = createLiveTurn(randomUUID(), 'Test', []);
+  const call = createMediaTurn({workspace, staging, previews, liveTurn, checkAccess: async () => true,
+    recordEffect: async effect => events.push(effect), ...overrides});
+  return {workspace, staging, previews, events, liveTurn,
+    call: (args = speech) => call(args === image ? 'generate_image' : 'synthesize_speech', args, liveTurn.signal)};
+}
+
+test('validation, denial and a missing pending receipt prevent dispatch', async t => {
+  let approvals = 0;
+  let sends = 0;
+  const media = {async approve() { approvals++; return {maximumUsd: 0.33, send() { sends++; }}; }};
+  const f = await fixture(t, {media, recordEffect: async () => { throw Error('offline'); }});
+  for (const invalid of [{...speech, url: 'invalid'}, {...speech, segments: ['\u202eTest']},
+    {...speech, segments: ['x'.repeat(501)]}, {...speech, segments: Array(7).fill('test')}, {...speech, voice: 'custom'}]) {
+    await assert.rejects(f.call(invalid), /Format/);
+  }
+  assert.equal(approvals, 0);
+  await assert.rejects(f.call(), /offline/);
+  assert.equal(sends, 0);
+  const denied = await fixture(t, {media: {async approve() { throw Error('private transport details'); }}});
+  await assert.rejects(denied.call(), error => !error.message.includes('private') && /Nichts gesendet/.test(error.message));
+  assert.deepEqual(denied.events, []);
+});
+
+test('one failure ends the batch, preserves confirmed output and cannot replay or leak a provider error', async t => {
+  const sends = [];
+  const f = await fixture(t, {media: {async approve() {
+    return {maximumUsd: 0.33, async send(index) {
+      assert.equal(f.events.at(-1).status, 'pending');
+      sends.push(index);
+      if (index > 0) throw Error('private provider error');
+      return audio;
+    }};
+  }}});
+  const pending = f.call();
+  await assert.rejects(f.call(), /Nicht wiederholen/);
+  await assert.rejects(pending, error => /1 von 3/.test(error.message) && !error.message.includes('private'));
+  await assert.rejects(f.call(), /Nicht wiederholen/);
+  assert.deepEqual(sends, [0, 1]);
+  assert.deepEqual(f.events.map(event => event.status), ['pending', 'confirmed', 'pending', 'uncertain']);
+  assert.equal(f.events[0].id, f.events[1].id);
+  const prior = [f.events[1], f.events[3]];
+  const estimates = [];
+  const retry = {async approve({previousUncertainCents}) {
+    estimates.push(previousUncertainCents);
+    throw Error('declined');
+  }};
+  for (const request of [speech, {...speech, voice: 'marin'}]) {
+    const fresh = await fixture(t, {media: retry, prior});
+    await assert.rejects(fresh.call(request), /Nichts gesendet/);
+  }
+  assert.deepEqual(estimates, [11, 0]);
+  const current = {...f, agent: {workspace: f.workspace}};
+  const id = f.events[0].id;
+  assert.equal((await previewMedia(current, id)).data, wav.toString('base64'));
+  const path = join(f.workspace, f.previews.get(id).path);
+  await writeFile(path, Buffer.alloc(wav.length, 2));
+  assert.equal(await previewMedia(current, id), undefined);
+  await rm(path);
+  await symlink(join(f.staging, 'missing'), path);
+  await assert.rejects(previewMedia(current, id));
+});
+
+test('revocation or an exchanged scratch directory prevents publication and remaining sends', async t => {
+  for (const mode of ['stop', 'swap', 'revoke']) {
+    let allowed = true;
+    const f = await fixture(t, {checkAccess: async () => allowed, media: {async approve() {
+      return {maximumUsd: 0.33, async send() {
+        if (mode === 'stop') f.liveTurn.stop();
+        if (mode === 'revoke') allowed = false;
+        if (mode === 'swap') {
+          await rename(f.workspace, f.workspace + '-old');
+          await mkdir(f.workspace);
+        }
+        return audio;
+      }};
+    }}});
+    await assert.rejects(f.call(), /unklar/);
+    assert.equal(f.previews.size, 0);
+    assert.deepEqual(f.events.map(event => event.status), ['pending', 'uncertain']);
+  }
+});
+
+test('only an unchanged generated file can be imported after separate target confirmation', async t => {
+  const f = await fixture(t, {media: {async approve() {
+    return {maximumUsd: 0.33, send: async () => audio};
+  }}});
+  const {files} = await f.call();
+  const current = {...f, agent: {workspace: f.workspace}};
+  const lesson = {id: 'target', title: 'Test'};
+  const imported = [];
+  let approved = false;
+  const studio = withStudioTools({}, {
+    targetId: lesson.id, context: async () => ({...lesson, ready: true}),
+    archiveCommand: async () => ({lesson}),
+    async importContextFile(id, file) {
+      imported.push([id, file.name, file.data]);
+      return {lesson, persisted: true, verified: true};
+    },
+  }, undefined, f.workspace, undefined, {
+    personal: true, generatedMedia: path => generatedMediaFile(current, path),
+    liveTurn: {ask: async () => approved},
+  });
+  const submit = path => studio.call('archive_request', {action: 'import_media',
+    optionsJson: JSON.stringify({lesson: lesson.id, name: 'Richtung', path})}, f.liveTurn.signal);
+  await assert.rejects(submit('../other.wav'), /unveränderte/);
+  await submit(files[0].path);
+  assert.deepEqual(imported, []);
+  approved = true;
+  await submit(files[0].path);
+  assert.deepEqual(imported, [[lesson.id, 'Richtung.wav', wav.toString('base64')]]);
+  await writeFile(join(f.workspace, files[0].path), 'changed');
+  await assert.rejects(submit(files[0].path), /unveränderte/);
+  assert.equal(imported.length, 1);
+});
+
+test('atomic publication cannot overwrite an existing file or follow a substituted link', async t => {
+  const {workspace, staging, liveTurn} = await fixture(t);
+  const name = 'media-' + randomUUID() + '.png';
+  const target = join(workspace, name);
+  const original = join(staging, name);
+  const checkWorkspace = await bindMaterialDirectory(workspace);
+  const publish = () => publishMediaFile(staging, name, workspace, checkWorkspace, liveTurn.signal);
+  await writeFile(original, 'complete');
+  await writeFile(target, 'existing');
+  await assert.rejects(publish());
+  assert.equal(await readFile(target, 'utf8'), 'existing');
+  await rm(target);
+  await symlink(original, target);
+  await assert.rejects(publish());
+  await rm(target);
+  await publish();
+  assert.equal(await readFile(target, 'utf8'), 'complete');
+  await assert.rejects(readFile(original), {code: 'ENOENT'});
+});
+
+test('personal provider keeps the native secret out of receipts, previews, tool errors and model output', async t => {
+  const key = 'sk-' + randomUUID();
+  let sent = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    sent++;
+    assert.equal(url, 'https://api.openai.com/v1/images/generations');
+    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+    throw Error(key);
+  });
+  const f = await fixture(t, {media: personalMedia({async confirm() { return key; }})});
+  const pending = f.call(image);
+  t.after(() => f.liveTurn.stop());
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert.equal(proposal.media.prompt, image.prompt);
+  assert.equal(sent, 0);
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  await assert.rejects(pending, error => !error.message.includes(key) && /unklar/.test(error.message));
+  assert.equal(sent, 1);
+  assert.equal(JSON.stringify(f.events).includes(key), false);
+  assert.equal(f.previews.size, 0);
+});

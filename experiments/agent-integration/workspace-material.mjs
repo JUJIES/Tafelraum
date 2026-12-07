@@ -97,7 +97,17 @@ export async function bindMaterialDirectory(directory) {
         || await realpath(directory) !== directory) {
       throw Error('Die Materialwurzel wurde ausgetauscht.');
     }
+    return {dev: identity.dev, ino: identity.ino};
   };
+}
+
+// Private staging and scratch are siblings on the same filesystem. Publish
+// only complete files, with descriptor-relative, no-replace semantics.
+export async function publishMediaFile(staging, name, workspace, checkWorkspace, signal) {
+  const {dev, ino} = await checkWorkspace();
+  signal.throwIfAborted();
+  await exec('/usr/bin/python3', ['-I', '-S', copyScript, '--publish', staging, name, workspace, String(dev), String(ino)],
+    {signal, timeout: 10000});
 }
 
 export async function withMaterialStaging(prefix, use, stagingRoot) {

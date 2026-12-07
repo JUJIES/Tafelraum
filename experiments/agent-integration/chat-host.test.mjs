@@ -924,3 +924,93 @@ test('host process loss keeps confirmed effects and suppresses replay', {timeout
   assert.equal((await reopened.send({...body, text: 'Andere Eingabe'})).status, 409);
   assert.equal((await reopened.get()).messages.length, 1);
 });
+
+test('native media tools bind one approved batch to its turn, preview and non-replayable receipts', {skip: !nativeMac, timeout: 45000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-media-host-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const record = join(root, 'log');
+  await Promise.all([archive, workspace, record].map(path => mkdir(path)));
+  await writeFile(join(archive, 'archive.json'), JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series], lessons: [a], trash: []},
+  }));
+  const middleware = createArchiveMiddleware(archive);
+  let host;
+  const wire = [];
+  const segments = ['SYNTHETIC_ONE', 'SYNTHETIC_TWO'];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname.startsWith('/api/archive')) return middleware(req, res, () => res.writeHead(404).end());
+    if (url.pathname !== '/model/responses') return host.handle(req, res, url);
+    const body = await readJson(req, 2 * 1024 * 1024);
+    wire.push(body);
+    const id = randomUUID();
+    modelReply(res, wire.length === 1
+      ? {type: 'function_call', call_id: id, name: 'synthesize_speech', arguments: JSON.stringify({voice: 'marin', segments})}
+      : {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Probe beendet.'}]});
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    await host?.close();
+    server.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  const state = () => fetch(origin + prefix + 'state', {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());
+  const post = (action, body, id) => fetch(origin + prefix + action, {method: 'POST',
+    headers: {Origin: origin, 'Content-Type': 'application/json', 'X-Tafelraum-Chat-Connection': id}, body: JSON.stringify(body)});
+  const kit = {root: fileURLToPath(kitRoot), appUrl: origin,
+    revision: JSON.parse(await readFile(new URL('agent-kit.json', kitRoot), 'utf8')).revision};
+  const calls = [];
+  const media = {async approve({liveTurn, request}) {
+    assert.deepEqual(request.segments, segments);
+    assert.equal(await liveTurn.ask({kind: 'approval', text: 'Synthetische Charge'}), true);
+    return {maximumUsd: 0.22, async send(index) {
+      calls.push(index);
+      return {wav: Buffer.alloc(524, index + 1), durationMs: 10, transcriptCheck: 'match',
+        usage: {total_tokens: 17, ignored: 'SECRET_RESPONSE_FIELD'}};
+    }};
+  }};
+  const start = async () => {
+    host = await createLessonChatHost({previewOrigin: origin, archive, workspace, record, media, binary: await realpath(runtime),
+      lessons: {kit}, navigation: true, authoring: true, personal: true});
+    await host.startFixture(origin + '/model');
+    return state();
+  };
+  const {conversationId, connectionId} = await start();
+  const payload = {conversationId, text: 'Erzeuge eine Hörprobe.', clientTurnId: randomUUID()};
+  const response = post('turn', payload, connectionId);
+  const running = await until(async () => {
+    const {running} = await state();
+    return running?.pending && running;
+  });
+  assert.deepEqual(calls, []);
+  const decision = await post('answer', {conversationId, turnId: running.id, requestId: running.pending.id, value: true}, connectionId);
+  assert.equal(decision.status, 200);
+  const outcome = await response;
+  assert.equal(outcome.status, 200, await outcome.text());
+  const {messages} = await state();
+  const effects = messages.at(-1).effects;
+  assert.deepEqual(calls, [0, 1]);
+  assert.deepEqual(effects.map(item => item.status), ['confirmed', 'confirmed']);
+  assert.equal(effects[0].batchId, effects[1].batchId);
+  assert.equal(effects[0].reservedUsd, 0.22);
+  assert.equal(effects[1].reservedUsd, undefined);
+  for (const tool of ['generate_image', 'synthesize_speech']) assert.match(JSON.stringify([wire[0].tools, ...wire[0].input.filter(item => item.type === 'additional_tools')]), new RegExp(tool));
+  assert.match(JSON.stringify(wire.at(-1).input), /media-[\da-f-]+\.wav/);
+  const preview = {conversationId, id: effects[0].id};
+  assert.equal((await post('media-preview', preview, randomUUID())).status, 409);
+  assert.equal((await post('media-preview', {...preview, conversationId: randomUUID()}, connectionId)).status, 404);
+  const shown = await (await post('media-preview', preview, connectionId)).json();
+  assert.equal(shown.type, 'audio/wav');
+  assert.deepEqual(Buffer.from(shown.data, 'base64'), Buffer.alloc(524, 1));
+  const trace = await readFile(join(record, 'turn-1.json'), 'utf8');
+  assert.doesNotMatch(trace + JSON.stringify(messages), /SYNTHETIC_ONE|SECRET_RESPONSE_FIELD/);
+  await host.close();
+  const reopened = await start();
+  assert.equal((await post('media-preview', preview, reopened.connectionId)).status, 404);
+  assert.equal((await post('turn', payload, reopened.connectionId)).status, 200);
+  assert.deepEqual(calls, [0, 1]);
+  assert.equal(wire.length, 2);
+});
