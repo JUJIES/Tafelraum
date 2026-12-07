@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {createLiveTurn} from './live-turn.mjs';
+import {createAutomationGrants} from './automation-grants.mjs';
 import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
 import {withStudioTools} from './studio.mjs';
 import {personalMedia} from './personal-media.mjs';
@@ -183,4 +184,84 @@ test('personal provider keeps the native secret out of receipts, previews, tool 
   assert.equal(sent, 1);
   assert.equal(JSON.stringify(f.events).includes(key), false);
   assert.equal(f.previews.size, 0);
+});
+
+test('automatic media supports different charges across turns and deduplicates speech segments', async t => {
+  const sent = [];
+  const key = 'sk-' + randomUUID();
+  let approvals = 0;
+  const automation = createAutomationGrants({connectionId: 'session', approval: {confirm() { approvals++; return key; }}});
+  await automation.enable({kind: 'media', action: randomUUID(), limitCents: 36});
+  const media = {
+    async approve({request, reservation, estimatedCents}) {
+      assert(reservation);
+      return {maximumUsd: estimatedCents / 100, send(index) {
+        assert.equal(reservation.begin(index), key);
+        sent.push(request.segments[index]);
+        return audio;
+      }};
+    },
+  };
+  const f = await fixture(t, {media, automation});
+  const batch = (...segments) => ({...speech, segments});
+  await f.call(batch('Erster Abschnitt'));
+  await f.call(batch('Zweiter Abschnitt'));
+  const other = await fixture(t, {media, automation});
+  await assert.rejects(other.call(batch('  erster   Abschnitt ')), /bereits/);
+  await assert.rejects(other.call(batch('Dritter Abschnitt', 'Vierter Abschnitt')), /Medienbudget/);
+  assert.equal((await other.call(batch('Dritter Abschnitt'))).files.length, 1);
+  assert.equal(approvals, 1);
+  assert.deepEqual(sent, ['Erster Abschnitt', 'Zweiter Abschnitt', 'Dritter Abschnitt']);
+  assert.deepEqual(automation.status().media, {enabled: true, remaining: 3, needsDecision: true});
+  assert.equal(f.liveTurn.snapshot(f.liveTurn.conversationId).pending, undefined);
+});
+
+test('automatic personal image keeps a rejected delivery charged and out of later attempts', async t => {
+  const key = 'sk-' + randomUUID();
+  const approval = {confirm: () => key};
+  const automation = createAutomationGrants({connectionId: 'session', approval});
+  await automation.enable({kind: 'media', action: randomUUID(), limitCents: 100});
+  const provider = t.mock.method(globalThis, 'fetch', async (_, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+    throw Error(key);
+  });
+  const f = await fixture(t, {media: personalMedia(approval), automation});
+  await assert.rejects(f.call(image), error => !error.message.includes(key) && /unklar/.test(error.message));
+  await assert.rejects(f.call(), /neue Entscheidung/);
+  assert.equal(provider.mock.callCount(), 1);
+  assert.deepEqual(automation.status().media, {enabled: true, remaining: 93, needsDecision: true});
+  assert.deepEqual(f.events.map(effect => effect.status), ['pending', 'uncertain']);
+  assert.doesNotMatch(JSON.stringify(f.events), /sk-/);
+});
+
+test('revoking between the pending receipt and send prevents provider access', async t => {
+  const key = 'sk-' + randomUUID();
+  const approval = {confirm: () => key};
+  const automation = createAutomationGrants({connectionId: 'session', approval});
+  await automation.enable({kind: 'media', action: randomUUID(), limitCents: 100});
+  const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected provider request'));
+  const f = await fixture(t, {media: personalMedia(approval), automation,
+    recordEffect: async effect => { if (effect.status === 'pending') automation.revoke('media'); }});
+  await assert.rejects(f.call(image), /Kein weiterer Versand/);
+  assert.equal(provider.mock.callCount(), 0);
+  assert.equal(f.previews.size, 0);
+});
+
+test('native key management revokes a manually approved credential before provider dispatch', async t => {
+  const native = new AbortController();
+  const approval = {confirm: () => 'sk-' + randomUUID(), mediaSignal: () => native.signal};
+  const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected provider request'));
+  const f = await fixture(t, {media: personalMedia(approval),
+    recordEffect: async effect => { if (effect.status === 'pending') native.abort(); }});
+  const pending = f.call(image);
+  t.after(() => f.liveTurn.stop());
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert(proposal);
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  await assert.rejects(pending, /Kein weiterer Versand/);
+  assert.equal(provider.mock.callCount(), 0);
 });

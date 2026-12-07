@@ -7,23 +7,30 @@ import {kitRoot, packaged} from './host-layout.mjs';
 export function personalMedia(approval) {
   return {
     async approve(options) {
-      const {request, signal} = options;
+      const {request, signal, reservation, estimatedCents} = options;
+      const nativeSignal = approval?.mediaSignal?.();
+      const requestSignal = reservation?.signal ?? signal;
+      const cancellation = nativeSignal ? AbortSignal.any([requestSignal, nativeSignal]) : requestSignal;
+      cancellation.throwIfAborted();
       const speech = request.kind === 'speech' ? await import(packaged
         ? new URL('scripts/lesson-realtime.mjs', kitRoot) : '../../scripts/lesson-realtime.mjs') : undefined;
-      const {apiKey, maximumUsd} = await approveMedia({...options, approval});
+      const manual = reservation ? undefined : await approveMedia({...options, signal: cancellation, approval});
+      const maximumUsd = manual?.maximumUsd ?? estimatedCents / 100;
       let next = 0;
       const expires = performance.now() + 8 * 60_000;
       return {
         maximumUsd,
+        signal: cancellation,
         async send(index) {
-          signal.throwIfAborted();
+          cancellation.throwIfAborted();
           if (index !== next || index >= (speech ? request.segments.length : 1) || performance.now() >= expires) {
             throw Error('Medienfreigabe verbraucht oder abgelaufen.');
           }
           next++;
-          if (!speech) return generateImage({apiKey, signal, prompt: request.prompt, size: request.size});
+          const apiKey = reservation ? reservation.begin(index) : manual.apiKey;
+          if (!speech) return generateImage({apiKey, signal: cancellation, prompt: request.prompt, size: request.size});
           const text = request.segments[index];
-          const {wav, durationMs, usage, transcript} = await speech.synthesizeSpeech({apiKey, text, voice: request.voice, signal});
+          const {wav, durationMs, usage, transcript} = await speech.synthesizeSpeech({apiKey, text, voice: request.voice, signal: cancellation});
           return {wav, durationMs, usage, transcriptCheck: !transcript ? 'unavailable'
             : speech.speechTranscriptMatches(text, transcript) ? 'match' : 'review'};
         },

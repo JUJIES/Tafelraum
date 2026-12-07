@@ -1,6 +1,8 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {AutomationDecision, automationText} from './automation-grants.mjs';
+import {mediaUnitCents} from './media-approval.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
@@ -9,10 +11,10 @@ const tool = (name, description, properties) => ({
   name, description, inputSchema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false},
 });
 export const mediaTools = [
-  tool('generate_image', 'Request one low-quality OpenAI PNG for a teaching purpose. Describe the image in at most 1800 characters. One approved request per turn. Returns a relative workspace path. Never retry an uncertain charge.', {
+  tool('generate_image', 'Request one low-quality OpenAI PNG for a teaching purpose. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
     prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: sizes},
   }),
-  tool('synthesize_speech', 'Request one approved batch of 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. Check fidelity and disclose the AI voice. One batch per turn. Never retry an uncertain charge.', {
+  tool('synthesize_speech', 'Request one batch of 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
     voice: {type: 'string', enum: voices}, segments: {type: 'array', minItems: 1, maxItems: 6, items: {type: 'string', maxLength: 500}},
   }),
 ];
@@ -73,13 +75,12 @@ export async function generatedMediaFile(current, path) {
 
 // Instantiate once per accepted turn. The host injects a credential broker
 // and fixed providers. No argument from the model selects a transport.
-export function createMediaTurn({media, liveTurn, workspace, staging, previews, recordEffect, checkAccess, prior = []}) {
+export function createMediaTurn({media, liveTurn, workspace, staging, previews, recordEffect, checkAccess, prior = [], automation}) {
   const attempted = new Set();
   return async (name, args, cancellation) => {
     const request = validate(name, args);
-    if (attempted.has(request.kind)) throw Error('Für diesen Auftrag wurde diese Medienaktion schon angefragt. Nicht wiederholen.');
-    attempted.add(request.kind);
-    const signal = AbortSignal.any([cancellation, liveTurn.signal]);
+    let signal = AbortSignal.any([cancellation, liveTurn.signal]);
+    if (automation) signal = automation.requestSignal('media', signal);
     const checkWorkspace = await bindMaterialDirectory(workspace);
     const verify = async () => {
       signal.throwIfAborted();
@@ -92,52 +93,81 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
     const previousUncertainCents = prior.reduce((sum, item) =>
       item.status === 'uncertain' && item.requestDigest === requestDigest && Number.isSafeInteger(item.estimatedCents)
         && item.estimatedCents > 0 ? sum + item.estimatedCents : sum, 0);
-    const grant = await media.approve({liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents})
-      .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
-    if (!grant || !Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0 || typeof grant.send !== 'function') {
-      throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
-    }
     const image = request.kind === 'image';
-    const count = image ? 1 : request.segments.length;
-    const batchId = randomUUID();
-    const files = [];
-    for (let index = 0; index < count; index++) {
-      await verify();
-      const id = randomUUID();
-      const effect = {kind: 'media-' + request.kind, id, batchId, index, count, requestDigest,
-        estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
-        title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count,
-        ...(index === 0 && {reservedUsd: grant.maximumUsd})};
-      await recordEffect({...effect, status: 'pending'});
-      const start = performance.now();
-      try {
-        await verify();
-        const result = await grant.send(index);
-        await verify();
-        const bytes = image ? result.png : result.wav;
-        if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maxBytes) throw Error();
-        const path = 'media-' + id + (image ? '.png' : '.wav');
-        await withMaterialStaging('media-', async directory => {
-          await writeFile(join(directory, path), bytes, {mode: 0o600, flag: 'wx'});
-          await verify();
-          await publishMediaFile(directory, path, workspace, checkWorkspace, signal);
-        }, staging);
-        await verify();
-        const file = {path, sha256: sha256(bytes), type: image ? 'image/png' : 'audio/wav',
-          ...(image ? {width: result.width, height: result.height} : {
-            durationMs: result.durationMs, transcriptCheck: ['match', 'review'].includes(result.transcriptCheck) ? result.transcriptCheck : 'unavailable',
-          })};
-        await recordEffect({...effect, status: 'confirmed', sha256: file.sha256,
-          elapsedMs: Math.round(performance.now() - start), usage: counts(result.usage),
-          ...(image ? {} : {durationMs: file.durationMs, transcriptCheck: file.transcriptCheck})});
-        previews.set(id, file);
-        files.push(file);
-      } catch {
-        await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
-        throw Error('Medienauftrag unterbrochen. ' + files.length + ' von ' + count
-          + ' Dateien bestätigt. Kosten des letzten Schritts unklar. Nicht erneut senden.');
-      }
+    const units = image ? [JSON.stringify(['image', request.size, automationText(request.prompt)])]
+      : request.segments.map(text => JSON.stringify(['speech', request.voice, automationText(text)]));
+    const unitCost = mediaUnitCents(request.kind);
+    const reservation = automation?.reserve('media', units, unitCost, signal);
+    if (reservation && previousUncertainCents > 0) {
+      reservation.finish();
+      throw new AutomationDecision('Frühere Kosten für diese Medienanfrage sind unklar. Entscheide vor einer Wiederholung einzeln.');
     }
-    return {files};
+    if (!reservation) {
+      if (attempted.has(request.kind)) throw Error('Für diesen Auftrag wurde diese Medienaktion schon angefragt. Nicht wiederholen.');
+      attempted.add(request.kind);
+    } else {
+      signal = reservation.signal;
+    }
+    let uncertain = false;
+    try {
+      const grant = await media.approve({liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
+        reservation, estimatedCents: units.length * unitCost})
+        .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
+      if (!grant || !Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0 || typeof grant.send !== 'function') {
+        throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
+      }
+      if (grant.signal) signal = grant.signal;
+      const count = units.length;
+      const batchId = randomUUID();
+      const files = [];
+      for (let index = 0; index < count; index++) {
+        await verify();
+        const id = randomUUID();
+        const effect = {kind: 'media-' + request.kind, id, batchId, index, count, requestDigest,
+          estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
+          title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count,
+          ...(index === 0 && {reservedUsd: grant.maximumUsd})};
+        await recordEffect({...effect, status: 'pending'});
+        const start = performance.now();
+        let confirmed = false;
+        let sending = false;
+        try {
+          await verify();
+          sending = true;
+          if (!reservation) automation?.markSent('media', units[index]);
+          const result = await grant.send(index);
+          await verify();
+          const bytes = image ? result.png : result.wav;
+          if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maxBytes) throw Error();
+          const path = 'media-' + id + (image ? '.png' : '.wav');
+          await withMaterialStaging('media-', async directory => {
+            await writeFile(join(directory, path), bytes, {mode: 0o600, flag: 'wx'});
+            await verify();
+            await publishMediaFile(directory, path, workspace, checkWorkspace, signal);
+          }, staging);
+          await verify();
+          const file = {path, sha256: sha256(bytes), type: image ? 'image/png' : 'audio/wav',
+            ...(image ? {width: result.width, height: result.height} : {
+              durationMs: result.durationMs, transcriptCheck: ['match', 'review'].includes(result.transcriptCheck) ? result.transcriptCheck : 'unavailable',
+            })};
+          await recordEffect({...effect, status: 'confirmed', sha256: file.sha256,
+            elapsedMs: Math.round(performance.now() - start), usage: counts(result.usage),
+            ...(image ? {} : {durationMs: file.durationMs, transcriptCheck: file.transcriptCheck})});
+          confirmed = true;
+          signal.throwIfAborted();
+          previews.set(id, file);
+          files.push(file);
+        } catch {
+          uncertain = !confirmed && (reservation?.started(index) ?? sending);
+          if (!confirmed) await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
+          const completed = files.length + Number(confirmed);
+          throw Error('Medienauftrag unterbrochen. ' + completed + ' von ' + count + ' Dateien bestätigt.'
+            + (uncertain ? ' Kosten des letzten Schritts unklar. Nicht erneut senden.' : ' Kein weiterer Versand.'));
+        }
+      }
+      return {files};
+    } finally {
+      reservation?.finish(uncertain);
+    }
   };
 }

@@ -6,6 +6,7 @@ const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 // Local reservation estimates, never provider-enforced dollar limits.
 const imageCents = 7;
 const speechSegmentCents = 11;
+export const mediaUnitCents = kind => kind === 'image' ? imageCents : speechSegmentCents;
 const voices = ['marin', 'cedar'];
 
 function visibleText(value, limit) {
