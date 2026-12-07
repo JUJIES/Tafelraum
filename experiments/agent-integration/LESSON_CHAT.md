@@ -50,12 +50,41 @@ input need their own hardware check.
   turns. Browser navigation and collapse leave an accepted turn running. A
   server restart restores the file-backed conversation and context, with a new
   plan sign-in. In-progress turns do not survive a stopped host. Completed
-  Codex threads remain scoped to their lesson while connected; after reconnect
-  a fresh thread receives the recent exchanges and can retrieve older ones.
+  exchanges stay in the sending lesson. A result reference identifies the
+  confirmed destination independently. Opening another lesson returns no
+  previous exchanges. Fresh threads start without automatic history replay.
 - Artifact actions carry a lesson ID and a confirmed material path or clip ID.
   The host resolves material membership again on click. Teacher actions reuse
   the guarded lesson switch, archive preview and canvas focus or camera.
   The sidebar does not contribute fields to Room messages.
+
+## Personal host boundaries
+
+The visible catalogue is searchable. The sending lesson supplies the initial
+material, canvas and context scope. Other sources require a grant for the
+requested kind of content for this assignment. Reading stored dialogue
+requires a separate grant, including in the sending lesson, since old answers
+may quote unrelated sources. A search can have incomplete coverage.
+After navigation, **Freigabe prüfen** retrieves only the pending approval
+by its current ID. This keeps the selected destination open during review.
+
+The host checks tracked sources before forwarding model requests and tool
+replies. Losing visibility, removing tracked context or disconnecting retires
+the connection. A temporary grant expires at the end of the assignment.
+A new permission context gets a new native process, runtime home, shell
+directory and host staging directory. A consistent scope can retain a warm
+thread. An interrupted cleanup may leave private files on disk. New
+connections never adopt them. Startup attempts to remove orphan directories
+owned by exited hosts. These controls cannot retract completed transmissions.
+
+The optional Mac host requires a working `/usr/bin/python3` with POSIX
+descriptor-relative file operations. Keep `workspace_paths.py`,
+`private_lesson_store.py` and `workspace-copy.py` together in trusted
+resources. The private store binds the archive and parent directories,
+rejects links and uses atomic replacement. The shell gets its own scratch
+directory. Host tools process checked copies outside it. This assumes the
+OS protects the host and private directories from independent writers.
+Windows requires equivalent native file guarantees before enabling this host.
 
 References for the interface and transport are the [Codex desktop overview](https://openai.com/index/introducing-the-codex-app/)
 and [official App Server integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
@@ -86,13 +115,15 @@ In der Lehreransicht unter **Einstellungen → Verbindungen → ChatGPT
 verbinden** lässt sich die standardmäßig ausgeschaltete Vorschau einschalten.
 Eine Anmeldung erfolgt separat im Systembrowser. Ein Neustart erhält die
 Vorschau-Einstellung und verlangt eine neue Anmeldung. Das Ausschalten sperrt
-den Zugang und beendet eine bestehende Verbindung. Während eines Auftrags muss
-die Lehrkraft den Auftrag zuerst beenden oder im Chat stoppen.
+den Zugang und beendet eine bestehende Verbindung. Ein laufender Auftrag
+kann im Chat gestoppt werden.
 
-Mit ChatGPT verarbeitet der Dienst die Nachricht, den bisherigen Chat der
-geöffneten Stunde, Anhänge und abgerufene Unterrichtsinhalte. Inhalte aus
-anderen Stunden und Werkzeugänderungen an Archiv oder Canvas erfordern eine
-Bestätigung. Private Schülernotizen sind kein Chatwerkzeug. Bestätigte Chats
+Bei einer Modellanfrage erhält der Dienst die Nachricht, den laufenden
+Modellkontext, ausgewählte Anhänge und abgerufene Quellen. Die Navigation
+verändert die Lehreransicht. Freigaben für Inhalte und Änderungen prüft
+der Host getrennt. Der Auftrag bleibt im Chat der Ausgangsstunde. Ein
+erfolgreicher Import oder eine Platzierung verweist auf das tatsächliche Ziel.
+Private Schülernotizen sind kein Chatwerkzeug. Bestätigte Chats
 und Kontextdateien liegen unter `_private/lesson-agent` im aktiven Archiv.
 Das persönliche Profil schreibt keine Experiment-Laufprotokolle. Der
 Medien-API-Anschluss verwendet weiterhin seinen eigenen Zugang.

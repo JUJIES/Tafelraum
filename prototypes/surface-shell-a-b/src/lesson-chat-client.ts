@@ -16,7 +16,7 @@ export type ChatExchange = {
   references?: ChatReference[]; sources?: {lesson: string; title: string; lessonId: string; path?: string}[];
 };
 export type ActiveChatTurn = Pick<ChatExchange, 'question' | 'answer' | 'attachments'> & {
-  id: string; lessonId: string; progress: string; pending?: ChatRequest;
+  id: string; lessonId: string; progress: string; pending?: ChatRequest; pendingApprovalId?: string;
 };
 type ChatState = {
   lessonId: string; status: {phase: string; detail?: string; model?: string}; busy: boolean;
@@ -68,6 +68,7 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
 
 export function useLessonChat(lessonId: string) {
   const [snapshot, setSnapshot] = useState<ChatState>();
+  const [requestedApproval, setRequestedApproval] = useState<{lessonId: string; id: string}>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!lessonChatMode) return;
@@ -78,6 +79,7 @@ export function useLessonChat(lessonId: string) {
       let busy = false;
       try {
         const query = new URLSearchParams({lesson: lessonId, version: String(version)});
+        if (requestedApproval?.lessonId === lessonId) query.set('approval', requestedApproval.id);
         const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
           headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()}, signal: controller.signal,
         }));
@@ -104,11 +106,12 @@ export function useLessonChat(lessonId: string) {
     };
     void sync();
     return () => { controller.abort(); clearTimeout(next); };
-  }, [lessonId, revision]);
+  }, [lessonId, revision, requestedApproval]);
   return {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected',
-    busy: Boolean(snapshot?.busy), running: snapshot?.running,
+    busy: Boolean(snapshot?.busy), running: snapshot?.lessonId === lessonId ? snapshot.running : undefined,
+    requestApproval: (id: string) => setRequestedApproval({lessonId, id}),
     messages: snapshot?.lessonId === lessonId ? snapshot.messages ?? [] : [],
     context: snapshot?.lessonId === lessonId ? snapshot.context ?? [] : [],
     refresh: () => setRevision(value => value + 1),

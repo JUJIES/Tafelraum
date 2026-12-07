@@ -72,8 +72,9 @@ Verbindungen → ChatGPT verbinden**, use **Mit ChatGPT anmelden** and grant pla
 usage in the system browser. The
 local host checks the signed identity and the plan scope, requires the listed model `gpt-6.2-sol`,
 and runs a short streamed check before enabling the composer. It keeps both
-OAuth tokens in process memory and passes the access token to the standalone
-App Server. **ChatGPT trennen** ends the child process and attempts revocation.
+OAuth tokens in host memory. The standalone App Server uses a per-connection
+loopback capability for the Responses broker. **ChatGPT trennen** closes
+that capability, ends the child process and attempts revocation.
 The test session does not persist accounts or refresh tokens across restarts.
 
 While the signed-in teacher view is open, run the focused live check with the
@@ -108,7 +109,9 @@ and canvas commands. It supports lesson lookup, opening and creation, material
 lists, reading HTML entry text, PDF text or small images, copying listed
 materials, links, renaming, ordering, and validated canvas edits and clips.
 Only use synthetic data. Selected content is sent to the connected model.
-The adapter has no general shell or desktop access. A fresh connection can recover matching live-kit worksheet pairs
+The native shell can run scripts and edit files in its isolated working
+directory. The host keeps the archive and checked drafts outside it.
+A fresh connection can recover matching live-kit worksheet pairs
 from the active archive. With multiple pairs, select a source ID. Source checks
 cover the manifest, HTML and shared CSS before staging and placement. A revision receives new package IDs. Restarting the preview reopens its archive
 and requires a new sign-in. External Codex chats have access only when the
@@ -133,15 +136,14 @@ the teacher canvas without starting Room.
 
 ## Evaluating the studio
 
-The panel keeps drafts per lesson in the page. Each connection owns separate
-lesson histories and model threads. A confirmed agent-driven open can file its
-result in the destination lesson. A manual switch leaves the outstanding turn
-bound to its previous target and subsequent writes still use the standard
-archive and canvas guards. A new Codex thread rebuilds context from recent
-saved exchanges; the search tool can retrieve older exchanges. Retrieval
-uses the current archive catalogue, the same class and series or subject,
-up to five other lessons and three excerpts each. A source indicates access,
-not proof that a particular sentence affected the answer.
+The panel keeps drafts per lesson in the page. The host files each exchange
+with the lesson selected at submission, including after an agent-driven open.
+Confirmed operations carry their own target references. A manual switch
+invalidates operations that require the previous active teacher view.
+In the synthetic studio, retrieval can use the same class and series or
+subject, up to five lessons and three excerpts each. The personal preview
+checks source permissions separately and omits automatic dialogue replay
+on fresh threads. See the [host contract](LESSON_CHAT.md).
 
 Run `node experiments/agent-integration/report-runs.mjs RECORD_DIRECTORY`.
 The local `runs.jsonl` contains one row per attempted model turn, including
@@ -161,9 +163,9 @@ Each new lesson thread receives the active class, subject, series, lesson,
 local date and the four skill descriptions from the verified Kit. Full reads
 use `read_kit`. Use `search_kit` for path discovery and bounded excerpts of
 contracts, examples and the bundled CLI or protocol source. It cannot inspect
-arbitrary checkout files. Opening a target returns its recent exchanges as
-historical context. Search ranks other matching lessons by recent activity
-within this connection. Keep a single teacher view connected on a fresh
+arbitrary checkout files. Opening a target returns navigation context only.
+Search ranks accessible matching histories by recent activity.
+Keep a single teacher view connected on a fresh
 origin per profile. Reusing a browser origin can mix stale browser drafts and
 the synthetic catalogue. Never overwrite a conflicting board automatically.
 

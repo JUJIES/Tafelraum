@@ -50,7 +50,7 @@ function TurnQuestion({request, onAnswer}: {request: ChatRequest; onAnswer(value
   if (request.kind === 'approval') return <fieldset className="lesson-chat-request" disabled={submitted}>
     <legend>{request.text}</legend>
     <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
-    <button className="action-button" type="button" onClick={() => void answer(true)}>{t('Speichern')}</button>
+    <button className="action-button" type="button" onClick={() => void answer(true)}>{t('Zustimmen')}</button>
   </fieldset>;
   return <form className="lesson-chat-request" onSubmit={event => {
     event.preventDefault();
@@ -125,11 +125,13 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
   const editing = pending !== lessonId;
   const canSend = chat.connected && ready && !chat.busy && !pending && !!draft.text.trim();
   const active = chat.running?.lessonId === lessonId ? chat.running : undefined;
+  const request = chat.running?.pending;
+  const approvalId = chat.running?.pendingApprovalId;
   const saved = chat.context;
   useLayoutEffect(() => { stuckToEnd.current = true; }, [lessonId, open]);
   useLayoutEffect(() => {
     if (open && stuckToEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [open, chat.messages, active?.answer, active?.pending]);
+  }, [open, chat.messages, active?.answer, request]);
 
   function fail(reason: unknown) { setError({lessonId, message: (reason as Error).message}); }
   async function addFiles(files: FileList | File[]) {
@@ -208,7 +210,7 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
       title={t(open ? 'Stundenchat einklappen' : 'Stundenchat öffnen')}
       aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => onOpenChange(!open)}>
       <span>{t('Stundenchat')}</span>
-      {chat.running && <small role="status">{t(chat.running.pending ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
+      {chat.running && <small role="status">{t(request || approvalId ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
       {open && <small className="lesson-chat-collapse" aria-hidden="true">{t('Einklappen')}</small>}
     </button>
     <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
@@ -227,14 +229,18 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
             {chat.messages.map((exchange, index) => <ChatReply key={index} exchange={exchange} onOpen={reference => void openReference(reference)}/>)}
             {active && <ChatReply exchange={{question: active.question, answer: active.answer, attachments: active.attachments}} onOpen={reference => void openReference(reference)}/>}
           </ol>
-          {active?.pending && <TurnQuestion key={active.pending.id} request={active.pending}
-            onAnswer={value => action('answer', {turnId: active.id, requestId: active.pending?.id, value})}/>}
+          {request && <TurnQuestion key={request.id} request={request}
+            onAnswer={value => action('answer', {turnId: chat.running?.id, requestId: request.id, value})}/>}
           {active && <p className="lesson-chat-status" role="status">{active.progress}</p>}
         </div>
-        {chat.running && !active && <div className="lesson-chat-other-turn" role="status">
-          <button className="action-button" type="button" onClick={() => void openReference({kind: 'lesson', lessonId: chat.running!.lessonId, title: ''})}>
-            {t('Zum laufenden Auftrag')}
-          </button>
+        {chat.running && !active && !request && <div className="lesson-chat-other-turn" role="status">
+          {approvalId
+            ? <button className="action-button" type="button" onClick={() => chat.requestApproval(approvalId)}>
+                {t('Freigabe prüfen')}
+              </button>
+            : <button className="action-button" type="button" onClick={() => void openReference({kind: 'lesson', lessonId: chat.running!.lessonId, title: ''})}>
+                {t('Zum laufenden Auftrag')}
+              </button>}
         </div>}
         {!!saved.length && <details className="lesson-chat-context">
           <summary>{t('Gespeicherte Kontextdateien')} ({saved.length})</summary>

@@ -23,7 +23,7 @@ async function request(route, {data, allowMissing = false} = {}) {
       redirect: 'error',
       signal: AbortSignal.timeout(route === 'turn' ? 365_000 : 15_000),
       ...(data ? {method: 'POST', headers: {'Content-Type': 'application/json', Origin: address.origin},
-        body: JSON.stringify(data)} : {}),
+        body: JSON.stringify(data)} : {headers: {'X-Tafelraum-Agent': '1'}}),
     });
   } catch (error) {
     throw Error('Verbindung zur Vorschau bei ' + route + ' fehlgeschlagen: ' + error.message, {cause: error});
@@ -72,9 +72,9 @@ async function submit(lessonId, test, question) {
   assert.equal(turn.model, model, 'Protokoll: Das Turn-Modell weicht von der bestätigten Sitzung ab.');
   assert.ok(Array.isArray(turn.toolCalls), 'Protokoll: Werkzeugspur fehlt.');
   assert.ok(turn.destination && turn.destination === result.destination, 'Protokoll: Antwort und Protokoll nennen unterschiedliche Ziele.');
-  const after = await lessonChat();
-  assert.equal(after.id, turn.destination, 'Stundenchat: Das protokollierte Ziel ist nicht aktiv.');
-  assert.equal(after.messages.at(-1)?.question, question, 'Stundenchat: Der Auftrag fehlt im Verlauf der Zielstunde.');
+  assert.equal(turn.destination, lessonId, 'Stundenchat: Die Ablage hat das Startgespräch verlassen.');
+  const saved = await json('state?lesson=' + encodeURIComponent(lessonId));
+  assert.equal(saved.messages.at(-1)?.question, question, 'Stundenchat: Der Auftrag fehlt im Startgespräch.');
   return turn;
 }
 
@@ -192,7 +192,9 @@ async function run() {
   assert.equal(followUp.seriesId, initialLesson.seriesId, 'Archiv: Die Anschlussstunde liegt in einer anderen Reihe.');
   assert.deepEqual(teachingCatalog(updatedCatalogue).lessons.map(item => item.id).filter(id => !lessonIds.includes(id)), [followUp.id],
     'Archiv: Die Anlage muss genau eine neue Stunde ergeben.');
-  assert.equal(creation.destination, followUp.id, 'Stundenchat: Die neue Stunde wurde nicht geöffnet.');
+  const opened = await lessonChat();
+  assert.equal(opened.id, followUp.id, 'Stundenchat: Die neue Stunde wurde nicht geöffnet.');
+  assert.deepEqual(opened.messages, [], 'Stundenchat: Der Erstellungsauftrag wurde in die neue Stunde kopiert.');
   const [emptyMaterials, emptyBoard] = await Promise.all([materials(followUp.id), board(followUp.id, true)]);
   assert.deepEqual(emptyMaterials, [], 'Archiv: Die neue Stunde soll vor dem Arbeitsblatt leer sein.');
   assert.deepEqual(visible(emptyBoard), [], 'Canvas: Die neue Stunde soll vor dem Arbeitsblatt leer sein.');

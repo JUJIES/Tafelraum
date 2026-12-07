@@ -53,6 +53,15 @@ Choose its working directory and permissions deliberately, use invented names
 for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
+The optional [Mac lesson chat experiment](../experiments/agent-integration/LESSON_CHAT.md)
+stores local exchanges and saved context under `_private/lesson-agent/`.
+Full archive backups include both. A connected model can receive the prompt,
+attachments, ongoing model context and retrieved content. Changing the visible
+lesson does not grant access to its conversation. Ending access blocks future
+use of the retired connection. Previously transmitted content is subject to
+the provider's handling. Check institutional requirements before sharing
+personal data, including names in ordinary materials and images.
+
 The current development source includes separate built-in checks for approved
 sentence and translation tasks. On supported official Mac builds, the teacher
 confirms each request in the teacher view. The direct check sends the approved

@@ -902,6 +902,8 @@
   "Was möchtest du für diese Stunde vorbereiten?": "What would you like to prepare for this lesson?",
   "Gespräch": "Conversation",
   "Zum laufenden Auftrag": "Go to current task",
+  "Zustimmen": "Approve",
+  "Freigabe prüfen": "Review approval",
   "Gespeicherte Kontextdateien": "Saved context files",
   "{0} anhängen": "Attach {0}",
   "{0} aus dem Stundenkontext entfernen": "Remove {0} from lesson context",

@@ -63,7 +63,7 @@ try {
     await attach();
     const {response} = await send('Speichere die angehängte Kontextdatei für diese Stunde.');
     await panel.getByText(/Merksatz.txt.*als Kontext speichern/).waitFor();
-    await panel.getByRole('button', {name: 'Speichern', exact: true}).click();
+    await panel.getByRole('button', {name: 'Zustimmen', exact: true}).click();
     assert.equal((await response).status(), 200);
     await contextList.waitFor();
     await contextList.click();
