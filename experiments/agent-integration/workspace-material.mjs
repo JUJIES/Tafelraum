@@ -197,20 +197,23 @@ async function confirmActiveLesson(lessons, lesson, signal) {
   }
 }
 
+export async function checkDigitalPackage(kit, packageDirectory, signal) {
+  const checker = join(kit.root, 'scripts', 'check-interactive-material.mjs');
+  const {stdout} = await exec(kit.nodeBinary, [checker, '--source-dir', packageDirectory], {
+    signal, timeout: 15_000, env: {PATH: '/usr/bin:/bin'},
+  });
+  const checked = JSON.parse(stdout);
+  if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
+  if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
+}
+
 export async function importPackage({lessons, lesson, directory, workspace, signal}) {
   await confirmActiveLesson(lessons, lesson, signal);
   const checkWorkspace = await bindMaterialDirectory(workspace);
   return withMaterialStaging('tafelraum-package-import-', async staging => {
     await checkWorkspace();
     const packageDirectory = await snapshotPackage({workspace, directory, staging, signal});
-    const {kit} = lessons;
-    const checker = join(kit.root, 'scripts', 'check-interactive-material.mjs');
-    const {stdout} = await exec(kit.nodeBinary, [checker, '--source-dir', packageDirectory], {
-      signal, timeout: 15_000, env: {PATH: '/usr/bin:/bin'},
-    });
-    const checked = JSON.parse(stdout);
-    if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
-    if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
+    await checkDigitalPackage(lessons.kit, packageDirectory, signal);
 
     await checkWorkspace();
     await confirmActiveLesson(lessons, lesson, signal);

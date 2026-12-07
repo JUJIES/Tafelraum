@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
-import {join, posix, relative} from 'node:path';
+import {basename, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {archiveMaterialPath, bindMaterialDirectory, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
@@ -136,12 +136,13 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }};
   }
 
-  async function place({revision, external, authored, phase, signal, archiveOnly = false, position, expectedRevision, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
+  async function place({revision, external, authored, phase, signal, archiveOnly = false, position, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
     signal?.throwIfAborted();
-    const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas');
+    const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas', expectedLesson);
     const {lesson, session, workId, work} = order;
     const installed = [];
     async function checkPlacement() {
+      await verify?.();
       const currentSession = await canvasSession(lesson);
       if (currentSession !== session) throw Error('Die bestätigte Lehreransicht des Arbeitsblatts wurde gewechselt.');
       if (expectedRevision !== undefined) {
@@ -173,6 +174,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
           const kind = index === 0 ? 'worksheet' : 'solution';
           const path = 'interaktiv/' + validation.id;
           const result = await mutation({kind, lessonId: lesson, path, title: validation.title}, path, signal, async () => {
+            await beforeWrite?.();
             await checkPlacement();
             return teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', source, '--mode', 'worksheet', '--work-id', workId);
           }, result => {
@@ -347,22 +349,27 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   async function importContextFile(lesson, file, signal, stagingRoot, mutation = untrackedMutation) {
     const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'audio/wav': '.wav'}[file.type];
     if (!extension) throw Error('Für die Materialübernahme wird ein Bild, eine WAV-Datei oder ein PDF benötigt.');
+    return withMaterialStaging('tafelraum-context-material-', async folder => {
+      const safeName = file.name.replace(/\.[^.]+$/, '').replace(/[^\p{Letter}\p{Number} ._-]/gu, '_').slice(0, 100).trim();
+      const path = join(folder, (safeName || 'Kontextdatei') + extension);
+      await writeFile(path, Buffer.from(file.data, 'base64'), {flag: 'wx', mode: 0o600, signal});
+      return importMaterialFile(lesson, path, {signal, key: file.id, title: file.name}, mutation);
+    }, stagingRoot);
+  }
+
+  async function importMaterialFile(lesson, path, {signal, key, title = basename(path), verify, beforeWrite}, mutation = untrackedMutation) {
+    await verify?.();
     const phase = await beginWork(signal, 'archive', lesson);
     try {
-      return await withMaterialStaging('tafelraum-context-material-', async folder => {
-        const safeName = file.name.replace(/\.[^.]+$/, '').replace(/[^\p{Letter}\p{Number} ._-]/gu, '_').slice(0, 100).trim();
-        const path = join(folder, (safeName || 'Kontextdatei') + extension);
-        await writeFile(path, Buffer.from(file.data, 'base64'), {flag: 'wx', mode: 0o600, signal});
-        if ((await context()).id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
-        signal?.throwIfAborted();
-        const result = await mutation({kind: 'import', lessonId: lesson, title: file.name}, file.id, signal, async () => {
-          if ((await context({signal})).id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
-          return teachingWithSignal(signal, 'import', '--lesson', lesson, '--file', path, '--work-id', phase.workId);
-        }, result => materialProof(lesson, result));
-        const completed = await phase.work('finish');
-        if (!result.verified || !completed.persisted) throw Error('Die Archivierung konnte nicht bestätigt werden. Prüfe den Bestand.');
-        return result;
-      }, stagingRoot);
+      const result = await mutation({kind: 'import', lessonId: lesson, title}, key ?? path, signal, async () => {
+        await beforeWrite?.();
+        await verify?.();
+        if ((await context({signal})).id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
+        return teachingWithSignal(signal, 'import', '--lesson', lesson, '--file', path, '--work-id', phase.workId);
+      }, result => materialProof(lesson, result));
+      const completed = await phase.work('finish');
+      if (!result.verified || !completed.persisted) throw Error('Die Archivierung konnte nicht bestätigt werden. Prüfe den Bestand.');
+      return result;
     } catch (error) {
       await phase.close(true);
       throw error;
@@ -411,13 +418,15 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }, stagingRoot);
   }
 
-  async function installDigitalPackage({lesson, directory, signal}, mutation = untrackedMutation) {
+  async function installDigitalPackage({lesson, directory, signal, verify, beforeWrite}, mutation = untrackedMutation) {
     signal?.throwIfAborted();
     if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');
     const phase = await beginWork(signal, 'archive', lesson);
     try {
       const path = 'interaktiv/' + posix.basename(directory);
       const result = await mutation({kind: 'import', lessonId: lesson, path}, path, signal, async () => {
+        await beforeWrite?.();
+        await verify?.();
         const active = await context({signal});
         if (!active.ready || active.id !== lesson) throw Error('Die Zielstunde wurde gewechselt.');
         return teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', directory, '--mode', 'digital', '--work-id', phase.workId);
@@ -434,7 +443,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   }
 
   const lessons = {kit, seed: {previousID, targetID}, context, previousMaterial, authoringContext, beginWork, place,
-    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, installDigitalPackage};
+    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
   return {...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
     const mutation = effectRecorder(recordEffect);
     return {...lessons, stagingRoot,

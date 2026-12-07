@@ -206,6 +206,7 @@ export async function createConversations(files) {
       return record.id;
     }
     const record = get(conversationId);
+    if (!record && op === 'purge' && confirmed === true && records.get(conversationId)?.status === 'purged') return selectedId();
     if (!record) throw stale();
     if (op === 'select') {
       await select(record.id);
@@ -361,6 +362,7 @@ export async function createConversations(files) {
   }
 
   return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
+    purgedIds: () => [...records.values()].filter(record => record.status === 'purged').map(record => record.id),
     skippedLegacy, change, putTurn, search, searchCollection};
 }
 

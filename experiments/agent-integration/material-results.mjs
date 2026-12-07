@@ -1,0 +1,213 @@
+import {randomUUID} from 'node:crypto';
+import {mkdir, readFile, rm} from 'node:fs/promises';
+import {basename, extname, join} from 'node:path';
+import {inspectMaterial} from './material-browser.mjs';
+import {bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
+
+const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const previewLimit = 16 * 1024 * 1024;
+const fileLimit = 128 * 1024 * 1024;
+const fileTypes = new Map([
+  ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.webp', 'image/webp'],
+  ['.pdf', 'application/pdf'], ['.mp3', 'audio/mpeg'], ['.m4a', 'audio/mp4'], ['.aac', 'audio/aac'],
+  ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'], ['.oga', 'audio/ogg'], ['.opus', 'audio/ogg'],
+  ['.webm', 'audio/webm'], ['.flac', 'audio/flac'], ['.mp4', 'video/mp4'],
+]);
+
+function fileType(name) {
+  const type = fileTypes.get(extname(name).toLowerCase());
+  if (!type || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,127}$/u.test(name)) {
+    throw Error('Verwende eine unterstützte Materialdatei mit einem gültigen Namen.');
+  }
+  return type;
+}
+
+function sourceName(path) {
+  if (typeof path !== 'string' || path.length > 500 || path.includes('\\') || path.includes('\0')
+    || path.split('/').some(part => !part || part === '.' || part === '..')) {
+    throw Error('Verwende einen relativen Materialpfad im Arbeitsbereich.');
+  }
+  return basename(path);
+}
+
+function safeLink(value) {
+  const url = new URL(value);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.href.length > 1800) {
+    throw Error('Verwende einen öffentlichen HTTP- oder HTTPS-Link ohne Zugangsdaten.');
+  }
+  return url.href;
+}
+
+export function projectMaterialResult(artifact, available, inProgress = false) {
+  const {id, kind, title, adoption} = artifact;
+  if (!available) return {id, kind, title: 'Materialergebnis', status: 'unavailable'};
+  const status = adoption?.status === 'confirmed' ? 'confirmed' : inProgress ? 'pending' : adoption ? 'uncertain' : 'ready';
+  return {id, title, kind, status,
+    ...(adoption && {lessonId: adoption.lessonId}), ...(adoption?.references && {references: adoption.references}),
+    ...((artifact.preview || artifact.type?.startsWith('image/') || artifact.type?.startsWith('audio/')) && {preview: true})};
+}
+
+export async function createMaterialResults({archive, getKit, checkArchive}) {
+  const parent = join(archive, '_private', 'lesson-agent');
+  const checkParent = await bindMaterialDirectory(parent);
+  const root = join(parent, 'material-results');
+
+  async function folder(conversationId, id, create) {
+    if (!idPattern.test(conversationId) || !idPattern.test(id)) throw Error('Unbekanntes Materialergebnis.');
+    await checkArchive();
+    await checkParent();
+    if (create) await mkdir(root, {mode: 0o700}).catch(error => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    const checkRoot = await bindMaterialDirectory(root);
+    const conversation = join(root, conversationId);
+    if (create) await mkdir(conversation, {mode: 0o700}).catch(error => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    const checkConversation = await bindMaterialDirectory(conversation);
+    const directory = join(conversation, id);
+    if (create) await mkdir(directory, {mode: 0o700});
+    const checkDirectory = await bindMaterialDirectory(directory);
+    return {directory, async verify() {
+      await checkArchive();
+      await checkParent();
+      await checkRoot();
+      await checkConversation();
+      await checkDirectory();
+    }};
+  }
+
+  async function copy({sourceRoot, sourcePath, destinationRoot, packageFolder, signal}) {
+    const name = sourceName(sourcePath);
+    const version = await copyMaterialSource({sourceRoot, sourcePath, destinationRoot, packageFolder, signal,
+      timeout: 30_000, ...(packageFolder ? {} : {maxBytes: fileLimit})});
+    return {name, version, packageFolder};
+  }
+
+  async function offer(conversationId, request, signal) {
+    const title = request.title?.trim();
+    if (!title || title.length > 100 || /[\u0000-\u001f]/.test(title) || title.startsWith('--')) throw Error('Gib dem Material einen kurzen Titel.');
+    const id = randomUUID();
+    signal.throwIfAborted();
+    if (request.kind === 'link') return {id, title, kind: 'link', url: safeLink(request.url)};
+    const {directory, verify} = await folder(conversationId, id, true);
+    try {
+      const files = [];
+      let kind = request.kind;
+      let type;
+      for (const source of request.files) {
+        const name = sourceName(source.path);
+        if (!source.packageFolder) {
+          type = fileType(name);
+          kind = type === 'application/pdf' ? 'file' : type.split('/')[0];
+        }
+        await verify();
+        const file = await copy({sourceRoot: source.root, sourcePath: source.path, destinationRoot: directory,
+          packageFolder: source.packageFolder, signal});
+        if (source.version && source.version !== file.version) throw Error('Der geprüfte Materialstand wurde geändert.');
+        if (file.packageFolder && kind === 'interactive') {
+          await checkDigitalPackage(getKit(), join(directory, name), signal);
+        }
+        files.push(file);
+      }
+      let preview;
+      if (kind === 'interactive') {
+        const {results} = await inspectMaterial({workspace: directory, directory: files[0].name,
+          actions: [{type: 'screenshot'}], signal}).catch(() => ({results: []}));
+        const screenshot = results.find(item => item.type === 'screenshot');
+        if (screenshot) preview = await copy({sourceRoot: directory, sourcePath: screenshot.path, destinationRoot: '',
+          packageFolder: false, signal});
+      }
+      if (request.preview) {
+        preview = await copy({sourceRoot: request.preview.root, sourcePath: request.preview.path,
+          destinationRoot: directory, packageFolder: false, signal});
+      }
+      signal.throwIfAborted();
+      await verify();
+      return {id, title, kind, files, ...(type && {type}), ...(preview && {preview})};
+    } catch (error) {
+      if (await verify().then(() => true, () => false)) await rm(directory, {recursive: true, force: true});
+      throw error;
+    }
+  }
+
+  async function snapshot(conversationId, artifact, files, signal, use) {
+    const {directory, verify} = await folder(conversationId, artifact.id);
+    return withMaterialStaging('tafelraum-material-result-', async staging => {
+      await verify();
+      for (const file of files) {
+        if (sourceName(file.name) !== file.name) throw Error('Ungültiger Materialeintrag.');
+        const actual = await copy({sourceRoot: directory, sourcePath: file.name,
+          destinationRoot: staging, packageFolder: file.packageFolder, signal});
+        if (actual.version !== file.version) throw Error('Das Ergebnis wurde verändert. Erstelle es erneut.');
+      }
+      await verify();
+      signal?.throwIfAborted();
+      return use(staging);
+    });
+  }
+
+  return {
+    offer,
+    async discard(conversationId, artifact) {
+      if (!artifact.files) return;
+      const {directory, verify} = await folder(conversationId, artifact.id);
+      await verify();
+      await rm(directory, {recursive: true, force: true});
+    },
+    async purge(conversationId) {
+      if (!idPattern.test(conversationId)) throw Error('Unbekanntes Gespräch.');
+      await checkArchive();
+      await checkParent();
+      const conversation = join(root, conversationId);
+      try {
+        const verify = await bindMaterialDirectory(conversation);
+        await verify();
+        await rm(conversation, {recursive: true, force: true});
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    },
+    async preview(conversationId, artifact, signal) {
+      const file = artifact.preview ?? artifact.files?.[0];
+      if (!file || file.packageFolder) throw Error('Für dieses Ergebnis gibt es keine Vorschau.');
+      const type = fileType(file.name);
+      if (!type.startsWith('image/') && !type.startsWith('audio/')) throw Error('Für dieses Ergebnis gibt es keine Vorschau.');
+      return snapshot(conversationId, artifact, [file], signal, async staging => {
+        const path = join(staging, file.name);
+        const bytes = await readFile(path, {signal});
+        if (bytes.length > previewLimit) throw Error('Die Datei überschreitet das Vorschau-Limit.');
+        return {name: file.name, type, data: bytes.toString('base64')};
+      });
+    },
+    async adopt({conversationId, artifact, lessonId, lessons, signal, beforeWrite, verify}) {
+      const reference = result => {
+        const confirmed = materialWriteProof(result, lessonId);
+        if (!confirmed) throw Error('Materialbestand konnte nicht bestätigt werden.');
+        return confirmed;
+      };
+      if (artifact.kind === 'link') {
+        await beforeWrite();
+        await verify();
+        // The CLI's optional title also renames an existing link found by URL.
+        // The offered title belongs to the card. Adoption only adds the link.
+        return [reference(await lessons.archiveCommand('link', {lesson: lessonId, link: safeLink(artifact.url)}, signal))];
+      }
+      return snapshot(conversationId, artifact, artifact.files, signal, async staging => {
+        await verify();
+        const sources = artifact.files.map(file => join(staging, file.name));
+        if (artifact.kind === 'worksheet') {
+          const result = await lessons.place({authored: sources, archiveOnly: true, expectedLesson: lessonId, signal, verify, beforeWrite});
+          if (!result.persisted || result.lesson !== lessonId || result.installed.length !== 2) {
+            throw Error('Das Arbeitsblattpaar konnte nicht vollständig bestätigt werden.');
+          }
+          return result.installed.map(({path, validation}) => ({kind: 'material', lessonId, path, title: validation.title}));
+        }
+        if (artifact.kind === 'interactive') {
+          return [reference(await lessons.installDigitalPackage({lesson: lessonId, directory: sources[0], signal, verify, beforeWrite}))];
+        }
+        return [reference(await lessons.importMaterialFile(lessonId, sources[0], {signal, verify, beforeWrite}))];
+      });
+    },
+  };
+}

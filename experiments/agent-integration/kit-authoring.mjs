@@ -29,7 +29,7 @@ export const authoringTools = [
   tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. No rebuild.', {
     page: {type: 'string', enum: ['worksheet-screen', 'worksheet-print', 'solution-screen', 'solution-print']},
   }),
-  tool('begin_worksheet', 'Start the normal Tafelraum work phase only for a printable worksheet and solution pair. Standalone digital materials use import_package directly.'),
+  tool('begin_worksheet', 'Start a live Tafelraum work phase for an explicit worksheet archive and placement request. To draft a private result for later adoption, use stage_worksheet directly.'),
   tool('stage_worksheet', 'Save the full original authored HTML and CSS of the worksheet and matching solution. Run the existing Tafelraum checker and A4 printing. Returns the rendered pages for review, without changing the archive. For references, read the exact HTML or CSS files with read_kit in this turn. search_kit only locates candidate files.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     revision: {type: 'boolean'},
@@ -160,7 +160,7 @@ async function verifyEditableText(browser, checks) {
   }
 }
 
-export async function createKitAuthoring({kit, workspace, lessons, worksheetHistory = new Map(), navigation = false, trackMaterial}) {
+export async function createKitAuthoring({kit, workspace, lessons, worksheetHistory = new Map(), navigation = false, trackMaterial, allowPrivateDraft = false}) {
   const root = await realpath(kit.root);
   const index = await kitIndex(kit);
   // The host supplies the staging root for this access generation.
@@ -321,8 +321,8 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     const versions = navigation ? await Promise.all(sources.map(path => copyMaterialSource({
       sourceRoot: workspace, sourcePath: basename(path), destinationRoot: '', packageFolder: true, signal, timeout: 30_000,
     }))) : [];
-    current = {sources, assets, versions, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase.lesson};
-    return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Anschließend den bestätigten Entwurf archivieren und platzieren.'}, ...images];
+    current = {sources, assets, versions, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase?.lesson};
+    return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Biete den fertigen Entwurf mit offer_material an. Verwende place_worksheet, wenn die Lehrkraft Archivierung und Platzierung direkt beauftragt hat.'}, ...images];
   }
 
   return {
@@ -342,8 +342,10 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         case 'view_proof': {
           const active = await lessons.context();
           const lesson = active.id;
-          if (!active.ready || ('targetId' in lessons && lessons.targetId !== lesson)) throw Error('Stunde gewechselt.');
-          const proof = current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
+          const privateDraft = allowPrivateDraft && current && !current.placed
+            && (!current.lessonId || current.lessonId === lesson);
+          if (!privateDraft && (!active.ready || ('targetId' in lessons && lessons.targetId !== lesson))) throw Error('Stunde gewechselt.');
+          const proof = privateDraft || current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
           const match = /^(worksheet|solution)-(screen|print)$/.exec(args.page);
           if (!proof?.assets || proof.assets !== join(workspace, basename(proof.assets)) || !match) throw Error('Kein passendes Prüfbild dieser Stunde vorhanden.');
           const stem = basename(proof.assets).replace(/-proof$/, '');
@@ -360,9 +362,9 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
             throw Error('Die Arbeitsphase gehört zu einer anderen Stunde. Starte zuerst die neue Arbeitsphase.');
           }
           if (current && !current.placed && !current.source && isDeepStrictEqual(current.draft, args)) {
-            return [{type: 'inputText', text: 'Dieser identische Entwurf wurde bereits geprüft. Einzelne Prüfbilder sind über view_proof erneut verfügbar. Bei bestandenem Sichtcheck direkt place_worksheet verwenden.'}];
+            return [{type: 'inputText', text: 'Dieser identische Entwurf wurde bereits geprüft. Einzelne Prüfbilder sind über view_proof erneut verfügbar.'}];
           }
-          if (!phase) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
+          if (!phase && !allowPrivateDraft) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
           current = undefined;
           if (navigation && args.revision === true) throw Error('Verwende revise_worksheet für Änderungen an einem archivierten Arbeitsblatt.');
           return await stage(args, signal);
@@ -404,11 +406,11 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           if (!current || current.placed) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
           if (!phase) {
             const active = await lessons.context();
-            if (!active.ready || active.id !== current.lessonId) throw Error('Die Zielstunde wurde gewechselt.');
+            if (!active.ready || (current.lessonId && active.id !== current.lessonId)) throw Error('Die Zielstunde wurde gewechselt.');
             await begin(signal, progress);
           }
           const work = phase;
-          if (work.lesson !== current.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
+          if (current.lessonId && work.lesson !== current.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
           try {
             await checkStaging();
             if (current.source) await verifySource(current.source, signal);
@@ -430,6 +432,18 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         default:
           throw Error('Unbekanntes Werkzeug.');
       }
+    },
+    hasWorksheetDraft() {
+      return !!current && !current.placed;
+    },
+    async worksheetOffer() {
+      if (!current || current.placed || current.versions.length !== 2) return;
+      await checkStaging();
+      const names = current.sources.map(path => basename(path));
+      return {
+        files: names.map((path, index) => ({root: workspace, path, packageFolder: true, version: current.versions[index]})),
+        preview: {root: workspace, path: join(basename(current.assets), names[0] + '-print.png')},
+      };
     },
     async releaseEmptyWorksheet(lesson) {
       if (!phase || phase.lesson !== lesson) return;

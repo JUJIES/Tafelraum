@@ -35,6 +35,9 @@ export const studioTools = [
     target: {type: 'string', enum: ['workspace', 'canvas']}, path: string, actionsJson: string,
   }),
   tool('export_material', 'Copy a listed material into the local working directory, including all package files, scripts and styles. Returns relative paths. The original stays in the archive.', {lesson: string, path: string}),
+  tool('offer_material', 'Present a finished material in the reply for optional teacher archive adoption. Does not require an open lesson and changes no lesson. Use worksheet after reviewing the current staged print pair (omit path); interactive with a verified workspace package directory; file with a supported local image, audio, video or PDF path; link with an HTTP(S) URL. Share the result only after this tool succeeds.', {
+    kind: {type: 'string', enum: ['worksheet', 'interactive', 'file', 'link']}, title: string, path: string, url: string,
+  }, ['kind', 'title']),
   tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. Printable pairs use the worksheet tools.', {lesson: string, directory: string}),
   tool('copy_material', 'On request import an existing listed material from another lesson into the target lesson. Use lesson IDs and the exact listed relative path. Check materials before copying.', {from: string, path: string, target: string}),
   tool('inspect_canvas', 'Inspect objects, clips, viewport, revision and persistence of the open lesson by ID.', {lesson: string}),
@@ -567,6 +570,22 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         sources.set(result.source.lessonId + '/' + result.source.path, result.source);
         return input(result);
       }
+      case 'offer_material': {
+        if (!contextFiles?.offerMaterial) throw Error('Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
+        let request;
+        if (args.kind === 'worksheet') {
+          request = await author.worksheetOffer?.();
+          if (!request) throw Error('Prüfe zuerst ein vollständiges Arbeitsblattpaar.');
+        } else if (args.kind === 'interactive' || args.kind === 'file') {
+          request = {files: [{root: workspace, path: args.path, packageFolder: args.kind === 'interactive'}]};
+        } else if (args.kind === 'link') {
+          request = {url: args.url};
+        } else {
+          throw Error('Unbekannter Ergebnistyp.');
+        }
+        const {id, kind, title} = await contextFiles.offerMaterial({...request, kind: args.kind, title: args.title}, signal);
+        return input({id, kind, title, private: true});
+      }
       case 'import_package': {
         const target = await targetLesson(args.lesson, signal);
         const installingLessons = {
@@ -637,6 +656,9 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       case 'read_worksheet_source':
       case 'revise_worksheet':
       case 'view_proof': {
+        if (name === 'view_proof' && contextFiles?.offerMaterial && author.hasWorksheetDraft?.()) {
+          return author.call(name, args, signal, progress);
+        }
         const target = await targetLesson(undefined, signal);
         return await readSource(target.id, 'worksheet', `Arbeitsblattquelle oder Prüfbild ${args.sourceId ?? args.page ?? 'der Zielstunde'} verwenden`, signal, async id => {
           await targetLesson(id, signal);
@@ -673,7 +695,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         await targetLesson(undefined, signal);
         return await author.call(name, args, signal, progress);
       case 'stage_worksheet': {
-        await targetLesson(undefined, signal);
+        if (!contextFiles?.offerMaterial) await targetLesson(undefined, signal);
         const result = await author.call(name, args, signal, progress);
         draftLabel = `„${args.title}“ und „${args.solutionTitle}“`;
         return result;
@@ -714,7 +736,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress) {
-      const loggedArgs = isMediaTool(name) || name === 'search_web' ? {} : name === 'stage_worksheet' ? {title: args.title} : args;
+      const loggedArgs = isMediaTool(name) || name === 'search_web' ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = JSON.stringify([name, isMediaTool(name) ? {} : args]);
       const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);
