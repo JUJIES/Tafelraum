@@ -19,7 +19,7 @@ const worksheetPath = name => name.startsWith('docs/agent-references/') ||
   'prototypes/surface-shell-a-b/interactive-html-playback.mjs'].includes(name);
 const materialPath = name => worksheetPath(name) || name.startsWith('docs/agent-video/') ||
  name.startsWith('docs/agent-examples/starter-interactive/') || name === 'docs/agent-examples/MEDIEN.md' ||
- ['scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs'].includes(name);
+ ['scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','scripts/lesson-realtime.mjs'].includes(name);
 
 function fingerprint(files, select) {
  return digest(JSON.stringify([...files.keys()].filter(select).sort().map(name=>[name,digest(files.get(name))])));

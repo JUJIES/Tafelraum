@@ -6,6 +6,7 @@ export const agentKitFormat='tafelraum-agent-kit-v1';
 export const runtimePackage = 'prototypes/surface-shell-a-b/package.json';
 const generatedFiles = ['README.md', 'AGENTS.md', runtimePackage];
 const referenceIndex = 'docs/agent-references/files.json';
+const realtimeSpeech = 'scripts/lesson-realtime.mjs';
 const maxFiles = 256;
 const maxFileBytes = 2 * 1024 * 1024;
 const sha256 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -24,7 +25,7 @@ export function agentKitFilesFor(referenceFiles) {
  const files = [
   ...['README.md','LAYOUT.md','PROVENANCE.md','overview.png','files.json',...referenceFiles].map(name=>'docs/agent-references/'+name),
   'LICENSE',
-  'scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs',
+  'scripts/create-explanation.mjs','scripts/lesson-audio.mjs','scripts/lesson-speech.mjs',realtimeSpeech,
   ...['README.md','FORMAT.md','FALLKARTEN.md','examples/tauchgang.js','examples/diagramm.js',
      'player/index.html','player/player.css','player/player.js'].map(name=>'docs/agent-video/'+name),
     ...['README.md','wetter.js','lauf.js','flaeche.js','satz.js','faehre.js'].map(name=>'docs/agent-video/animationstechniken/'+name),
@@ -70,7 +71,7 @@ export function validateAgentKitManifest(manifest, referenceFiles, {replacement=
   const speech = ['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
   const animations = [...required].filter(name => name.startsWith('docs/agent-video/animationstechniken/'));
   const archivePaths = 'prototypes/surface-shell-a-b/archive-material-paths.mjs';
-  for (const group of [speech, animations, [archivePaths]]) {
+  for (const group of [[realtimeSpeech], speech, animations, [archivePaths]]) {
    if (!legacy && group.some(name => present.has(name))) break;
    for (const name of group) required.delete(name);
   }

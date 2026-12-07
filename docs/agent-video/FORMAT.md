@@ -15,9 +15,22 @@ Alle folgenden Kit-Befehle im eigenen beschreibbaren Arbeitsordner ausführen. D
 "$NODE" "$KIT/scripts/create-explanation.mjs" mein-film.js mein-film "Mein Thema" ./sprache
 ```
 
-Der erste Aufruf liefert Dateinamen und verbindliche Sprechtexte. Verwende eigene Aufnahmen oder einen ausdrücklich autorisierten Sprachdienst außerhalb des Materials. Keine automatischen Anbieteraufrufe. Bei synthetischer Stimme als KI-generiert kennzeichnen. Nur die nötigen Texte übermitteln. Bestehende Aufnahmen nur bei gleichem Text, Sprecher und gleicher Regie wiederverwenden.
+Der erste Aufruf liefert Dateinamen und verbindliche Sprechtexte. Verwende eigene Aufnahmen oder die [Medienwerkzeuge](../agent-examples/MEDIEN.md) nach bestätigter Freigabe. Die Ausgabe bleibt offline. Keine automatischen Anbieteraufrufe. Bei synthetischer Stimme als KI-generiert kennzeichnen. Nur die nötigen Texte übermitteln. Bestehende Aufnahmen nur bei gleichem Text, Sprecher und gleicher Regie wiederverwenden.
 
 Im separaten Sprachordner genau eine Mono-PCM16-WAV je Abschnitt, gleiche Samplerate (8 bis 96 kHz), 01.wav, 02.wav usw. Der zweite Aufruf misst die Samples, verbindet sie und ersetzt die Lesedauern. Der Abspielkopf der Tonspur steuert alle Szenen. Das ist abschnittsgenau, keine automatische Wortausrichtung. Bei präzisen Markierungen Abschnitte kürzen oder Einsätze in der Szene nach dem Anhören anpassen. Rohaufnahmen und Regie im geschützten Arbeitsordner behalten. Das selbstständig abspielbare Paket enthält nur die fertige Tonspur.
+
+For a targeted revision without the original scene WAVs, reuse the old mix
+only after confirming it is the generator's mono PCM16 concatenation. Read
+`timing.js` as data. For each original duration, verify that multiplying it by
+the WAV sample rate gives the original sample count to rounding precision.
+Sum those integer counts for consecutive sample boundaries. Require one count
+per original scene, positive counts and an exact match to the WAV data length
+(two bytes per sample). Extract each unchanged scene at those boundaries into
+its own PCM16 WAV. Check the first and last words at the cuts. Match the sample
+rate of the replacement before assembly with a verified local conversion if
+necessary. Review the narration, captions and animation after rebuilding.
+Unknown mixes or unverified boundaries require the original recordings or a
+new authorized recording.
 
 ## Timed captions and exercises
 

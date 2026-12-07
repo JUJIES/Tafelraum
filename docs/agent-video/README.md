@@ -21,6 +21,42 @@ node scripts/check-interactive-material.mjs --source-dir /tmp/tauchgang-demo
 
 On Windows choose a writable destination. The example runs offline without npm, an account, a speech service or a media server. The package contains editable visuals, captions, timing, the player and any supplied local audio. Generate revisions in a fresh destination. The checker validates the package format. For optional assets and voice, see [images and speech](../agent-examples/MEDIEN.md).
 
+## Add voice or revise an existing film
+
+For a voiced build, run `create-explanation.mjs --text SOURCE.js` first.
+Use its ordered filenames and exact narration. With `synthesize_speech`, submit
+the needed scenes as an ordered batch within the [tool limits](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).
+Copy the checked WAVs to the generator's numbered filenames in a clean audio
+directory. For a longer script, keep the full scene-to-file map and have each
+further batch authorized separately. Pass the audio directory and the selected
+images to the existing generator. Follow the [format contract](FORMAT.md#optionale-sprache)
+for sample rates, captions and animation cues.
+
+For a revision, export the authorized source material into the local working
+directory with `export_material` when available. Inspect `manifest.json`,
+`lesson.js`, `timing.js`, the mix and the referenced assets as source data.
+Keep the export intact and make a separately named working copy. Give the
+revision a fresh folder and matching manifest ID. Treat changes to an older
+external package according to that package's actual format.
+
+- **Visual or caption timing change with unchanged narration and scene order.**
+  Keep the existing mix and measured scene durations in the copied package.
+  Check the revised visuals and captions against that mix. Update the display
+  title in the manifest and in `timing.js` when the revision needs a new title.
+- **Changed narration.** Keep eligible original scene WAVs and replace the
+  affected clips. If only a canonical generated mix survives, the
+  [format contract](FORMAT.md#optionale-sprache) describes how to verify and
+  recover whole unaffected scenes. If the relevant boundary or original text
+  cannot be verified, obtain an authorized recording for that scene. Keep the
+  speaker and delivery consistent with adjacent scenes, or agree on a new
+  narration when a matching replacement is unavailable. Rebuild under the new
+  ID with the complete numbered audio directory and the required raster assets.
+  Realign changed captions and visual cues against the new audio.
+- **Handoff.** Check the revised package with the Kit checker and open both
+  versions. Compare the changed scene and neighbouring transitions. Archive
+  and place the revision only for a requested handoff. In the integrated
+  assistant use the confirmed import and canvas tools.
+
 ## Before handoff
 
 - Verify the content independently, including calculations and units where relevant. Check that the visible action and result match the explanation. Keep answers out of the picture and captions while learners should still be thinking.

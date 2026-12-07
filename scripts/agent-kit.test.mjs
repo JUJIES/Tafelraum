@@ -114,22 +114,25 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
  }finally{await rm(temp,{recursive:true,force:true});}
 });
 
-test('the shipped kit builds all five animation examples outside the checkout', async t => {
+test('the shipped kit builds the explanations and all five animation examples outside the checkout', async t => {
  const temp=await mkdtemp(path.join(tmpdir(),'tafelraum-kit-animation-'));
  t.after(()=>rm(temp,{recursive:true,force:true}));
  const kit=path.join(temp,'kit');
  await prepareAgentKit(repository,kit);
- const examples=path.join(kit,'docs/agent-video/animationstechniken');
+ const video=path.join(kit,'docs/agent-video');
+ const examples=path.join(video,'animationstechniken');
  assert.ok((await readFile(path.join(examples,'README.md'),'utf8')).trim());
  const cli=(name,...args)=>run(process.execPath,[path.join(kit,'scripts',name+'.mjs'),...args],{cwd:temp});
  assert.match(await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8'),/--send/);
- for (const provider of ['openai','elevenlabs']) {
-  const preview = JSON.parse((await cli('lesson-speech',provider,path.join(examples,'faehre.js'),path.join(temp,'voice'),'example')).stdout);
+ for (const [provider, voice] of [['openai','marin'],['elevenlabs','example']]) {
+  const preview = JSON.parse((await cli('lesson-speech',provider,path.join(examples,'faehre.js'),path.join(temp,'voice'),voice)).stdout);
   assert.equal(preview.sent,false);
   assert.equal(preview.scenes,1);
  }
- for(const id of ['wetter','lauf','flaeche','satz','faehre']){
-  const input=path.join(examples,id+'.js'),target=path.join(temp,id);
+ const sources = [...['tauchgang','diagramm'].map(id=>path.join(video,'examples',id+'.js')),
+  ...['wetter','lauf','flaeche','satz','faehre'].map(id=>path.join(examples,id+'.js'))];
+ for(const input of sources){
+  const id=path.basename(input,'.js'),target=path.join(temp,id);
   await cli('create-explanation',input,target,id);
   const checked=JSON.parse((await cli('check-interactive-material','--source-dir',target)).stdout);
   assert.equal(checked.ok,true,id);
@@ -253,7 +256,8 @@ test('only replacement accepts an intact pre-media v1 kit',async t=>{
  const old=JSON.parse(await readFile(marker));
  delete old.materialRevision;
  const added=['docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
-  'scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','prototypes/surface-shell-a-b/archive-material-paths.mjs'];
+  'scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','scripts/lesson-realtime.mjs',
+  'prototypes/surface-shell-a-b/archive-material-paths.mjs'];
  for(const name of added) await rm(path.join(target,name),{recursive:true});
  old.files=old.files.filter(file=>!added.some(name=>file.path===name||file.path.startsWith(name+'/')));
  old.revision=contentRevision(old.files);
@@ -269,6 +273,7 @@ test('replacement accepts complete earlier video kits only, with verified file c
  t.after(()=>rm(temp,{recursive:true,force:true}));
  const target=path.join(temp,'kit'),marker=path.join(target,'agent-kit.json');
  const build=()=>prepareAgentKit(repository,target);
+ const realtime='scripts/lesson-realtime.mjs';
  const speech=['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
  const animations='docs/agent-video/animationstechniken';
  const archivePaths='prototypes/surface-shell-a-b/archive-material-paths.mjs';
@@ -284,13 +289,20 @@ test('replacement accepts complete earlier video kits only, with verified file c
  await assert.rejects(build,/Unvollständig/);
  await omit(speech[1]);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await assert.rejects(build,/Unvollständig/);
+ await omit(realtime);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(...speech,animations+'/lauf.js');
+ await omit(realtime);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await verifyBuiltAgentKit(repository,target);
+ await omit(realtime,...speech,animations+'/lauf.js');
  await assert.rejects(build,/Unvollständig/);
  await omit(animations);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(...speech,animations,archivePaths);
+ await omit(realtime,...speech,animations,archivePaths);
  const player=path.join(target,'docs/agent-video/player/player.js'),original=await readFile(player);
  await writeFile(player,Buffer.alloc(original.length));
  await assert.rejects(build,/Veraltete/);
@@ -314,12 +326,20 @@ test('built comparison verifies bytes, permits profile differences and detects o
  }
  await change('README.md',Buffer.from('Profile-specific onboarding'));
  await compare();
- const name='.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md';
- const bytes=Buffer.concat([await readFile(path.join(right,name)),Buffer.from('\n')]);
- await writeFile(path.join(right,name),bytes);
- await assert.rejects(compare,/Veraltete/);
- await change(name,bytes);
- await assert.rejects(compare,/Abweichende gebaute Materialdatei.*unterrichtsmaterial/);
+ const changedFiles = [
+  '.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md',
+  'scripts/lesson-realtime.mjs',
+ ];
+ for (const name of changedFiles) {
+  const file=path.join(right,name),original=await readFile(file);
+  const bytes=Buffer.concat([original,Buffer.from('\n')]);
+  await writeFile(file,bytes);
+  await assert.rejects(compare,/Veraltete/);
+  await change(name,bytes);
+  await assert.rejects(compare,error=>error.message.includes('Abweichende gebaute Materialdatei: '+name));
+  await change(name,original);
+ }
+ await compare();
 });
 
 test('discovery binds Vite and standalone desktop servers to their own manifest', async () => {

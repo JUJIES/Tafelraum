@@ -19,7 +19,9 @@ before preparation. Keep it active through confirmed saving.
 For explanations and tutorials follow the [local guide](../../../docs/agent-video/README.md).
 For an unchanged timed player use its generator, package and playback rules,
 D-295 in [contract 04](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md)
-and the checker. Skip bridge internals unless debugging or changing the player.
+and the checker. For a revision, keep the source package intact and follow the
+[voice and revision guide](../../../docs/agent-video/README.md#add-voice-or-revise-an-existing-film).
+Skip bridge internals unless debugging or changing the player.
 
 For other packages, read applicable technical sections once (German).
 

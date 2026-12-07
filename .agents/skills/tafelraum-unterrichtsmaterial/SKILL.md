@@ -36,7 +36,9 @@ zum Gegenprüfen. Übertrage die hilfreiche Idee, wenn sie hier trägt.
 - **Erklärung oder Tutorial** — [lokaler Leitfaden](../../../docs/agent-video/README.md).
 - **Simulation, Lernspiel oder eigene Aktivität** — bei Bedarf
   [Interaktionsideen](../../../docs/agent-examples/README.md).
-- **Bild oder Ton** — nur den passenden [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
+- **Bild oder Ton** — den passenden [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md)
+  lesen. Registrierte Werkzeuge bei Bedarf nach Freigabe einsetzen und die
+  lokalen Ergebnisse prüfen.
 - **HTML** — für Paket, Fähigkeiten und Prüfung den [HTML-Skill](../tafelraum-interactive-html/SKILL.md)
   verwenden. Andere Formate mit geeigneten verfügbaren Werkzeugen prüfen.
 

@@ -38,7 +38,8 @@ Beim Ersetzen prüft der Build den bisherigen Bestand gegen sein eigenes Manifes
 Verlinkte oder unvollständige Marker, fremde Dateien und lokale Inhaltsänderungen
 stoppen den Austausch. Intakte frühere v1-Kits bleiben aktualisierbar.
 Bei Video-Kits dürfen nur ganze spätere Ergänzungen in ihrer damaligen Reihenfolge
-fehlen (Archivpfadhelfer, Animationstechniken, Sprach-CLI samt Medienanleitung).
+fehlen (Archivpfadhelfer, Animationstechniken, Sprach-CLI samt Medienanleitung,
+Realtime-Adapter).
 Die App verlangt weiterhin die vollständige aktuelle Auswahl.
 
 ## App-Laufzeiten
@@ -141,13 +142,24 @@ Zugriff noch Auftrag. Die ausführlichen Markdown-Anleitungen bleiben deutsch.
 
 Die optionalen [Animationstechniken](../agent-video/animationstechniken/README.md) ergänzen die didaktischen Fallkarten um fünf einzeln nutzbare SVG-Szenen mit Reviewhinweisen. Sie verwenden denselben Generator und Player. Der Kit-Test erzeugt und validiert alle fünf Pakete außerhalb des Checkouts.
 
-Vier Skills bleiben die Einstiege. Unterrichtsmaterial bestimmt die Lernhandlung, Interactive HTML den technischen Weg. Die [Erklärung](../agent-video/README.md) verwendet den bestehenden Pakettyp und `room-v1`. Das eigenständige Paket enthält die bearbeitbare Szenendatei und optional die fertige Sprachspur. Rohaufnahmen und Regie bleiben im Arbeitsprojekt. Keine zusätzliche Speicherung im Canvas, keine automatische Remote-Freigabe, keine MP4-Erstellung. Der optionale [Medienweg](../agent-examples/MEDIEN.md) übernimmt explizit ausgewählte Bilder und erzeugt außerhalb des Players auf Auftrag WAVs für Hörtexte oder Szenen. Standard ist die lokale Vorschau. Nur die separate Sprach-CLI verwendet mit `--send` einen externen Anbieter und dessen Prozessvariable. Der KI-Anschluss der App bleibt getrennt.
+Vier Skills bleiben die Einstiege. Unterrichtsmaterial bestimmt die Lernhandlung, Interactive HTML den technischen Weg. Die [Erklärung](../agent-video/README.md) verwendet den bestehenden Pakettyp und `room-v1`. Das eigenständige Paket enthält die bearbeitbare Szenendatei und optional die fertige Sprachspur. Rohaufnahmen und Regie bleiben im Arbeitsprojekt. Keine zusätzliche Speicherung im Canvas, keine automatische Remote-Freigabe, keine MP4-Erstellung. Der optionale [Medienweg](../agent-examples/MEDIEN.md) übernimmt explizit ausgewählte Bilder und erzeugt außerhalb des Players auf Auftrag WAVs für Hörtexte oder Szenen. Die separate Sprach-CLI verwendet standardmäßig die lokale Vorschau.
 
 - `docs/agent-kit/material.sha256` ersetzt den bisherigen reinen Arbeitsblatt-Pin. Der Build vergleicht die freigegebenen Quellen für Referenzen, Materialskills, gemeinsame Prüfer samt Laufzeitimporten, Installer und Erklärwerkzeuge. `worksheetRevision` bleibt als Teilinformation im Manifest. `materialRevision` gilt profilübergreifend, die komplette `revision` enthält auch Profildifferenzen.
 - Public und Kollegen verwenden dieselbe Quelle. Änderungen an den Materialdateien einzeln prüfen, dann den Pin bewusst aktualisieren. Kein automatisches Umschreiben beim Build. Bei zwei getrennten Quellkopien zusätzlich `node scripts/prepare-agent-kit.mjs --compare PFAD_ZUR_ANDEREN_QUELLE` in beiden Richtungen ausführen.
 - Nach dem Quellvergleich beide Kits bauen und jeweils mit der eigenen Quelle über `--verify` prüfen. Danach `node scripts/prepare-agent-kit.mjs --compare-built KIT_A KIT_B` ausführen. Der Befehl prüft beide Verzeichnisinhalte gegen ihre Manifeste und vergleicht die gemeinsamen Materialpfade und SHA-256-Werte nach der Markdown-Aufbereitung. Profilspezifische Dateien dürfen abweichen. Kein Code aus den Kits wird ausgeführt.
 - `agent-kit-contract.mjs` prüft dieselbe geschlossene Auswahl beim Erstellen und Öffnen. Grenzen sind 256 Dateien und 2 MiB pro Datei im Agentenpaket. Die separat erstellten Unterrichtsmaterialien behalten ihre eigenen Grenzen. Vite hält den Sollwert des Manifests im Speicher, der Desktop getrennt unter `server/agent-kit.sha256`. Bei Abweichung ist der Agenteneinstieg gesperrt. Die App bleibt nutzbar. Die Prüfung ersetzt keine Signatur.
 - `node scripts/prepare-agent-kit.mjs --verify PFAD_ZUM_AGENT_KIT` vergleicht mit der konkreten Buildquelle. Für Desktop-Ressourcen zusätzlich `--verify-desktop PFAD_ZU_DEN_RESSOURCEN` verwenden. Diese Prüfung umfasst Servermodule und den externen Sollwert. Tests mit `node --test scripts/agent-kit.test.mjs scripts/create-explanation.test.mjs scripts/lesson-audio.test.mjs scripts/lesson-speech.test.mjs`, dazu im App-Ordner `npm run test:browser:explanation`. Die Browserprobe verwendet ein temporäres Archiv und synthetische Töne. Native Ton-, Druck- und Windows-Abnahme getrennt dokumentieren.
+
+## Medienwerkzeuge im integrierten Assistenten · 07.12.2026
+
+Der integrierte Unterrichtsassistent kann registrierte Medienwerkzeuge nach
+Freigabe in der Lehreransicht verwenden. Für die separate Sprach-CLI bleibt
+`--send` der ausdrücklich autorisierte Aufruf aus einem geschützten
+Prozesskontext. Ihr lokaler Laufzeitimport `scripts/lesson-realtime.mjs` gehört
+zur gepinnten Materialauswahl. Der Player verarbeitet weiterhin ausschließlich
+lokale Dateien. Der [Erklärleitfaden](../agent-video/README.md#add-voice-or-revise-an-existing-film)
+beschreibt die additive Revision unter neuer Paket-ID und das Wiederverwenden
+geprüfter Sprachsegmente.
 
 ## Materialerstellung · Prüfbefund 05.12.2026
 
