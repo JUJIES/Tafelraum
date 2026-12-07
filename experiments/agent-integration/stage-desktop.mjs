@@ -10,7 +10,7 @@ const scripts = [
   'app-server.mjs', 'canvas-browser.mjs', 'chat-host.mjs', 'chatgpt-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
   'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
   'model-fixture.mjs', 'plan-transport.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
-  'studio.mjs', 'media-tools.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
+  'studio.mjs', 'web-search.mjs', 'search-turn.mjs', 'media-tools.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
 ];
 
 export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {

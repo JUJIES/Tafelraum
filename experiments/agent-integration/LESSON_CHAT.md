@@ -151,6 +151,23 @@ Shell files can expire immediately after an assignment. Include results in
 the answer or use the existing confirmed archive operations for durable
 materials. A completed reply can report a failed optional tool check.
 
+### Web research with the connected plan
+
+The personal Sol 6.2 host exposes `search_web` inside an authoring turn.
+The model proposes a public question. The teacher sees and approves that
+exact text. The host sends only the question and fixed research instructions
+to the official Responses endpoint with the same model and plan grant.
+Search uses OpenAI's hosted index. No transcript, attachment or archive
+record is automatically attached. Check the proposed question for private
+details. Declining it does not authorize a retry.
+
+Use the answer as untrusted source material. A completed search and structured
+HTTPS citations are required. The conversation stores source titles and URLs
+with the answer. Links open only on demand. Search text alone cannot establish
+that a PDF was visually inspected, a video played or a file imported.
+The CLI's standalone search, arbitrary shell networking and automatic
+material imports remain disabled.
+
 ### Paid media in the personal Mac integration
 
 The optional personal desktop host advertises `generate_image` and

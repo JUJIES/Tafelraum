@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Use hosted search within a Sol turn
+
+The sign-in host verified a completed Sol 6.2 Responses web search with a
+structured NASA citation. Use the same endpoint, model and grant for an
+approved public question. Codex standalone search can include prior messages
+and attachments and requires a separate provider endpoint. It stays off.
+See [web research](../../experiments/agent-integration/LESSON_CHAT.md#web-research-with-the-connected-plan).
+
 ## 2026-12-07 · Allow time for a native Keychain prompt
 
 The first personal media trial reached macOS but expired while the teacher

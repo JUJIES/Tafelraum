@@ -12,6 +12,7 @@ import {bindLesson, withStudioTools} from './studio.mjs';
 import {createKitAuthoring} from './kit-authoring.mjs';
 import {openLessonFiles, attachment, attachmentInput} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
+import {createSearchTurn} from './search-turn.mjs';
 import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 
@@ -892,7 +893,11 @@ export async function createLessonChatHost({
             return result;
           },
         };
+        const web = personal && navigation && authoring && current.login.chatgpt?.model === 'gpt-6.2-sol'
+          ? createSearchTurn({chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
+            checkAccess: () => checkAccess(current)}) : undefined;
         const contextFiles = {
+          searchWeb: web?.search,
           generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
           media: media && navigation && authoring ? createMediaTurn({media, liveTurn, workspace: current.agent.workspace,
             prior: conversation.messages.filter(item => item.recipient === startingLogin.recipient).flatMap(item => item.effects ?? []),
@@ -981,6 +986,7 @@ export async function createLessonChatHost({
         }
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
         const completed = {...exchange, answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
+          ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
           effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
           dependencies: sourceDependencies(current)};

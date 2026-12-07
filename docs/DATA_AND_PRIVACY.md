@@ -53,6 +53,13 @@ Choose its working directory and permissions deliberately, use invented names
 for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
+For optional web research the personal Mac assistant proposes a public
+question for teacher approval. OpenAI receives that question and fixed
+instructions through the connected ChatGPT plan. It can reformulate the
+question for search. Review the text for private details before agreeing.
+Search results return to the same assistant. Source titles and URLs are
+stored in the local conversation. Opening a source contacts its website.
+
 The personal Mac assistant can separately request a paid image or a batch
 of spoken passages from OpenAI. A teacher action covers only the displayed
 text, options and estimated cost. ChatGPT sign-in, archive read permission

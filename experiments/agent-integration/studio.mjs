@@ -486,6 +486,9 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
 
   async function dispatch(name, args, signal, progress) {
     switch (name) {
+      case 'search_web':
+        if (!contextFiles?.searchWeb) throw Error('Die Websuche ist nicht verfügbar.');
+        return input(await contextFiles.searchWeb(args, signal));
       case 'generate_image':
       case 'synthesize_speech':
         if (!contextFiles?.media) throw Error('Medienwerkzeuge sind in dieser Umgebung nicht verfügbar.');
@@ -708,7 +711,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress) {
-      const loggedArgs = isMediaTool(name) ? {} : name === 'stage_worksheet' ? {title: args.title} : args;
+      const loggedArgs = isMediaTool(name) || name === 'search_web' ? {} : name === 'stage_worksheet' ? {title: args.title} : args;
       const signature = JSON.stringify([name, isMediaTool(name) ? {} : args]);
       const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);
