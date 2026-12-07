@@ -1,10 +1,11 @@
 import {useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {ArrowLeft, ArrowUp, FileText, FolderOpen, History, Maximize, Minimize, PanelRightClose, Plus, Shield, ShieldCheck, Square, X} from 'lucide-react';
+import {ArrowLeft, ArrowUp, ExternalLink, FileText, FolderOpen, History, Maximize, Minimize, PanelRightClose, Plus, Shield, ShieldCheck, Square, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
-import {chatAction, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {GeneratedMedia} from './GeneratedMedia';
 import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown} from './lesson-chat-markdown';
+import {openExternalWebUrl} from './canvas/external-link';
 import './lesson-chat.css';
 
 const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp';
@@ -13,6 +14,28 @@ export const lessonChatWidth = {min: 280, max: 520, default: 364};
 function formatUsd(cents: number) {
   return new Intl.NumberFormat(uiLanguageTag(), {style: 'currency', currency: 'USD', currencyDisplay: 'code'})
     .format(cents / 100);
+}
+
+function WebSources({sources}: {sources: ChatExchange['webSources']}) {
+  const [failedUrl, setFailedUrl] = useState('');
+  const entries = chatWebSources(sources);
+  if (!entries.length) return null;
+  return <details className="lesson-chat-details lesson-chat-web-sources">
+    <summary>{t('Webquellen anzeigen')}</summary>
+    <ul>{entries.map(({title, url}) => <li key={url.href}>
+      <button className="action-button" type="button" title={url.href} onClick={() => {
+        setFailedUrl('');
+        void openExternalWebUrl(url.href).catch(() => {
+          // A browser may return null for a successfully opened noopener tab.
+          if ('__TAURI_INTERNALS__' in window) setFailedUrl(url.href);
+        });
+      }}>
+        <ExternalLink size={16} aria-hidden="true"/>
+        <span><bdi>{title}</bdi><small dir="ltr">{url.host}</small></span>
+      </button>
+      {failedUrl === url.href && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
+    </li>)}</ul>
+  </details>;
 }
 
 function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
@@ -29,6 +52,7 @@ function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
       <ul>{exchange.progress.map((text, index) => <li key={index}>{text}</li>)}</ul>
     </details>}
     {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={{__html: chatMarkdown(exchange.answer)}}/>}
+    <WebSources sources={exchange.webSources}/>
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
     {!!exchange.effects?.length && <ul className="lesson-chat-effects" aria-label={t('Teilergebnisse')}>
       {exchange.effects.map(effect => {

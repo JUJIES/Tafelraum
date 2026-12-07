@@ -18,11 +18,32 @@ export type ChatEffect = {
   estimatedCents?: number; index?: number; count?: number; transcriptCheck?: 'match' | 'review' | 'unavailable';
   id: string; kind: string; status: 'pending' | 'confirmed' | 'uncertain'; lessonId?: string; title?: string; path?: string;
 };
+type ChatWebSource = {title: string; url: string};
 export type ChatExchange = {
   turnId?: string; status?: 'running' | 'completed' | 'interrupted'; effects?: ChatEffect[];
   question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[];
+  webSources?: ChatWebSource[];
   references?: ChatReference[]; sources?: {lesson: string; title: string; lessonId: string; path?: string}[];
 };
+export function chatWebSources(value: unknown) {
+  const sources = new Map<string, {title: string; url: URL}>();
+  if (Array.isArray(value)) {
+    for (const source of value) {
+      if (typeof source?.title !== 'string' || typeof source.url !== 'string') continue;
+      const title = source.title.trim();
+      // Require an explicit authority and reject ambiguous input before URL normalization.
+      if (!title || !/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(source.url) || /[\u0000-\u0020\u007f\\]/.test(source.url)) continue;
+      try {
+        const url = new URL(source.url);
+        if (url.protocol !== 'https:' || url.username || url.password || sources.has(url.href)) continue;
+        sources.set(url.href, {title, url});
+      } catch {
+        // Ignore invalid source URLs from the response.
+      }
+    }
+  }
+  return [...sources.values()];
+}
 type ChatTurnIdentity = {id: string; conversationId: string; pendingRequestId?: string; pendingApprovalId?: string};
 export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 'answer' | 'attachments'> & {
   progress: string; pending?: ChatRequest;

@@ -225,6 +225,10 @@
 .lesson-chat-details { font-size: 13px; margin: 5px 0; }
 .lesson-chat-details > summary, .lesson-chat-context > summary { cursor: pointer; min-height: 48px; align-content: center; }
 .lesson-chat-details > ul { margin: 0; padding-inline-start: 16px; }
+.lesson-chat-web-sources > ul { list-style: none; padding-inline-start: 0; }
+.lesson-chat-web-sources .action-button { width: 100%; justify-content: flex-start; }
+.lesson-chat-web-sources .action-button > svg { flex: none; }
+.lesson-chat-web-sources .action-button small { display: block; color: var(--text-muted); }
 .lesson-chat-status { color: var(--text-muted); margin: 4px 0; }
 .lesson-chat-error { margin: 0 12px 6px; overflow-wrap: anywhere; }
 .lesson-chat-context { margin: 0 12px; border-top: 1px solid var(--line); }
