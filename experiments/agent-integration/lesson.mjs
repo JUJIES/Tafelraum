@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join, posix, relative} from 'node:path';
-import {promisify} from 'node:util';
+import {isDeepStrictEqual, promisify} from 'node:util';
 import {archiveMaterialPath, bindMaterialDirectory, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
 const exec = promisify(execFile);
@@ -71,12 +71,12 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return canvasWithSignal(undefined, ...args);
   }
 
-  async function context({open = false} = {}) {
-    let {context: active} = await teaching('context');
+  async function context({open = false, signal} = {}) {
+    let {context: active} = await teachingWithSignal(signal, 'context');
     if (!navigation && open && active.ready && active.lessonId === 'lesson-start') {
-      ({context: active} = await teaching('open', '--lesson', targetID));
+      ({context: active} = await teachingWithSignal(signal, 'open', '--lesson', targetID));
     }
-    const resolved = await teaching('resolve', '--lesson', active.lessonId);
+    const resolved = await teachingWithSignal(signal, 'resolve', '--lesson', active.lessonId);
     const {title, className, subjectName, seriesName, classId, subjectId, seriesId} = resolved.lesson;
     return {ready: active.ready, title, id: active.lessonId,
       ...(navigation ? {className, subjectName, seriesName, classId, subjectId, seriesId} : {})};
@@ -102,17 +102,22 @@ export async function connectLessons({origin, archive, workspace, navigation = f
 
   async function beginWork(signal, scope = 'canvas', expectedLesson) {
     signal?.throwIfAborted();
-    const active = await context();
+    const active = await context({signal});
     if (!active.ready) throw Error('Öffne eine Stunde und sende den Auftrag erneut.');
     if (expectedLesson && active.id !== expectedLesson) throw Error('Die bestätigte Zielstunde ist nicht mehr geöffnet.');
     const lesson = active.id;
-    const sessions = (await canvas('sessions')).filter(session => session.lessonId === lesson);
+    const sessions = (await canvasWithSignal(signal, 'sessions')).filter(session => session.lessonId === lesson);
     if (sessions.length !== 1) throw Error('Die Stunde braucht genau eine aktive Lehreransicht.');
     const session = sessions[0].id;
     const workId = randomUUID();
-    const work = (action) => teaching('work-' + action, '--lesson', lesson, '--work-id', workId, ...(action === 'start' && scope === 'archive' ? ['--work-scope', scope] : []));
+    const work = (action) => teachingWithSignal(action === 'cancel' ? undefined : signal, 'work-' + action, '--lesson', lesson, '--work-id', workId, ...(action === 'start' && scope === 'archive' ? ['--work-scope', scope] : []));
     signal?.throwIfAborted();
-    await work('start');
+    try {
+      await work('start');
+    } catch (error) {
+      if (signal?.aborted) await work('cancel').catch(() => {});
+      throw error;
+    }
     const heartbeat = setInterval(() => { void work('heartbeat').catch(() => {}); }, 12_000);
     let closed = false;
     return {lesson, session, workId, work, async close(cancel = false) {
@@ -224,7 +229,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     order: ['lesson', 'order'], refresh: [],
   };
 
-  async function archiveCommand(action, options = {}, stagingRoot, signal) {
+  async function archiveCommand(action, options = {}, signal, stagingRoot) {
     if (!Object.hasOwn(archiveOptions, action) || !options || typeof options !== 'object' || Array.isArray(options)) {
       throw Error('Unbekannter Archivauftrag.');
     }
@@ -235,51 +240,59 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       if (typeof value !== 'string' || value.length > 2000 || value.startsWith('--')) throw Error('Ungültige Archivoption: ' + key);
       args.push('--' + key, value);
     }
+    signal?.throwIfAborted();
     await checkArchive();
     if (action !== 'order') return await teachingWithSignal(signal, action, ...args);
     return withMaterialStaging('tafelraum-archive-order-', async folder => {
       const command = join(folder, 'order.json');
-      await writeFile(command, JSON.stringify(options.order));
-      return await teaching(action, ...args, '--file', command);
+      await writeFile(command, JSON.stringify(options.order), {flag: 'wx', mode: 0o600, signal});
+      return await teachingWithSignal(signal, action, ...args, '--file', command);
     }, stagingRoot);
   }
 
   async function locateMaterial(lesson, path, signal) {
     signal?.throwIfAborted();
-    const listing = await archiveCommand('materials', {lesson});
+    const listing = await archiveCommand('materials', {lesson}, signal);
     signal?.throwIfAborted();
     if (listing.lesson.id !== lesson) throw Error('Verwende die bestätigte Stunden-ID.');
     const material = listing.materials.find(entry => entry.path === path);
     if (!material) throw Error('Nutze einen Materialpfad aus der bestätigten Liste der Zielstunde.');
     const source = {lesson: listing.lesson.title, lessonId: listing.lesson.id, path: material.path, title: material.displayName ?? material.name};
     await checkArchive();
-    if (material.kind === 'link') return {source, material};
+    const binding = {source, material, lesson: listing.lesson, basis: listing.basis};
+    if (material.kind === 'link') return binding;
     const sourcePath = archiveMaterialPath(listing.basis.archivePath, material.path);
-    return {source, material, location: join(archive, sourcePath), sourceRoot: archive, sourcePath};
+    return {...binding, location: join(archive, sourcePath), sourceRoot: archive, sourcePath};
   }
 
-  async function copyMaterial(from, path, target, signal, stagingRoot) {
-    const {source, material, sourceRoot, sourcePath} = await locateMaterial(from, path, signal);
-    const {lesson} = await archiveCommand('resolve', {lesson: target});
-    if (lesson.id !== target || lesson.id === source.lessonId) throw Error('Wähle die konkrete andere Zielstunde.');
-    async function checkTarget() {
-      await archiveCommand('resolve', {lesson: from});
-      const active = await context();
+  async function copyMaterial(from, path, target, signal, confirm, stagingRoot) {
+    const {source, material, sourceRoot, sourcePath, lesson, basis} = await locateMaterial(from, path, signal);
+    const resolved = await archiveCommand('resolve', {lesson: target}, signal);
+    if (resolved.lesson.id !== target || target === source.lessonId) throw Error('Wähle die konkrete andere Zielstunde.');
+
+    // Approval describes the snapshot held by this operation. The fresh
+    // listing only checks access and membership, never supplies copy bytes.
+    async function install(snapshot) {
+      await confirm?.(source);
+      const current = await locateMaterial(from, path, signal);
+      if (!isDeepStrictEqual(lesson, current.lesson) || !isDeepStrictEqual(basis, current.basis)
+          || current.material.kind !== material.kind) {
+        throw Error('Die bestätigte Materialquelle wurde gewechselt.');
+      }
+      const active = await context({signal});
       signal?.throwIfAborted();
       if (!active.ready || active.id !== target) throw Error('Die Zielstunde wurde gewechselt.');
-    }
-    if (material.kind === 'link') {
-      await checkTarget();
-      return await archiveCommand('link', {lesson: target, link: material.url, title: source.title}, stagingRoot, signal);
-    }
-    const packageFolder = material.kind === 'interactive';
-    return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder, signal, stagingRoot}, async snapshot => {
-      await checkTarget();
-      if (packageFolder) {
+      if (material.kind === 'link') {
+        return await archiveCommand('link', {lesson: target, link: material.url, title: source.title}, signal, stagingRoot);
+      }
+      if (material.kind === 'interactive') {
         return await teachingWithSignal(signal, 'install-html', '--lesson', target, '--source-dir', snapshot, '--mode', material.print ? 'worksheet' : 'digital');
       }
       return await teachingWithSignal(signal, 'import', '--lesson', target, '--file', snapshot);
-    });
+    }
+
+    if (material.kind === 'link') return await install();
+    return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: material.kind === 'interactive', signal, stagingRoot}, install);
   }
 
   async function readMaterial(lesson, path, signal, page = 1, stagingRoot) {
@@ -396,8 +409,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       locateMaterial: async (lesson, path, signal) =>
         ({...await locateMaterial(lesson, path, signal), stagingRoot}),
       readMaterial: (lesson, path, signal, page) => readMaterial(lesson, path, signal, page, stagingRoot),
-      copyMaterial: (from, path, target, signal) => copyMaterial(from, path, target, signal, stagingRoot),
-      archiveCommand: (action, options) => archiveCommand(action, options, stagingRoot),
+      copyMaterial: (from, path, target, signal, confirm) => copyMaterial(from, path, target, signal, confirm, stagingRoot),
+      archiveCommand: (action, options, signal) => archiveCommand(action, options, signal, stagingRoot),
       place: options => place(options, stagingRoot),
       importContextFile: (lesson, file, signal) => importContextFile(lesson, file, signal, stagingRoot),
       editCanvas: (lesson, command, signal, requestId, session) =>

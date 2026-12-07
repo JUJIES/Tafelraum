@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {cp, link, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {cp, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, watch, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {test} from 'node:test';
@@ -7,6 +8,7 @@ import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {inspectEmbedded, openLabTeacher} from './canvas-browser.mjs';
 import {connectLessons} from './lesson.mjs';
+import {bindLesson, withStudioTools} from './studio.mjs';
 import {exportMaterial, importPackage} from './workspace-material.mjs';
 
 function pdf(text) {
@@ -68,7 +70,13 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   assert.deepEqual(await readFile(join(workspace, exported.file)), bytes);
   await rm(onDisk);
   await link(outside, onDisk);
-  await assert.rejects(lessons.readMaterial(source, path, signal), /Hardlinks/);
+  if (process.platform === 'darwin') {
+    const listing = await lessons.archiveCommand('materials', {lesson: source});
+    assert.ok(listing.materials.every(entry => entry.path !== path));
+    await assert.rejects(lessons.readMaterial(source, path, signal), /Materialpfad/);
+  } else {
+    await assert.rejects(lessons.readMaterial(source, path, signal), /Hardlinks/);
+  }
   await rm(onDisk);
   await symlink(outside, onDisk);
   await assert.rejects(lessons.readMaterial(source, path, signal));
@@ -76,8 +84,37 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   await writeFile(onDisk, bytes);
 
   await lessons.archiveCommand('open', {lesson: target});
-  assert.ok((await lessons.copyMaterial(source, path, target, signal)).verified);
+  const observations = [];
+  const approvals = [];
+  const adapter = withStudioTools({}, bindLesson(lessons, target), undefined, workspace, lab.page, {
+    personal: true,
+    trackMaterial(id, path) { observations.push([id, path]); },
+    liveTurn: {async ask(request) {
+      approvals.push(request.text);
+      if (approvals.length === 2) await writeFile(onDisk, injected);
+      return true;
+    }},
+  });
+  const requestCopy = async selectedPath => JSON.parse((await adapter.call('copy_material', {
+    from: source, target, path: selectedPath,
+  }, signal))[0].text);
+  assert.ok((await requestCopy(path)).verified);
+  assert.match(approvals[1], /Probe\.pdf.*vorliegenden Stand/);
+  assert.deepEqual(observations.slice(0, 2), [[source, path], [target, path]]);
+  assert.match((await lessons.readMaterial(source, path, signal)).text, /Fremde Testdatei/);
   assert.match((await lessons.readMaterial(target, path, signal)).text, new RegExp(marker));
+  const removable = 'Entfernbare Probe.pdf';
+  const removableFile = join(archive, initial.basis.archivePath, removable);
+  await writeFile(removableFile, bytes);
+  const deleting = withStudioTools({}, bindLesson(lessons, target), undefined, workspace, lab.page, {
+    personal: true,
+    liveTurn: {async ask(request) {
+      if (request.text.includes('vorliegenden Stand')) await rm(removableFile);
+      return true;
+    }},
+  });
+  await assert.rejects(deleting.call('copy_material', {from: source, target, path: removable}, signal), /Materialpfad/);
+  assert.ok((await lessons.archiveCommand('materials', {lesson: target})).materials.every(item => item.path !== removable));
   const card = initial.materials.find(material => material.kind === 'interactive');
   const exportedCard = await exportMaterial({lessons, lesson: source, path: card.path, workspace, signal});
   const copied = await importPackage({lessons, lesson: target, directory: exportedCard.directory, workspace, signal});
@@ -118,4 +155,55 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   // boundary even when a listing taken before the replacement is still held.
   const stale = {...request.lessons, locateMaterial: async () => stored};
   await assert.rejects(inspectEmbedded({...request, lessons: stale}), /Symbolische Links/);
+});
+
+test('aborting a running order tool reaches the scoped CLI and removes its staging', {timeout: 10_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-order-abort-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const staging = join(root, 'staging');
+  const scripts = join(root, 'scripts');
+  await Promise.all([mkdir(archive), mkdir(workspace), mkdir(staging), mkdir(scripts)]);
+  await writeFile(join(scripts, 'tafelraum-unterricht.mjs'), `
+    import {readFileSync, writeFileSync} from 'node:fs';
+    const action = process.argv[2];
+    const marker = ${JSON.stringify(join(root, 'phase'))};
+    if (action === 'status') console.log(JSON.stringify({archiveRoot: ${JSON.stringify(archive)}}));
+    else if (action === 'context') console.log(JSON.stringify({context: {lessonId: 'target', ready: true}}));
+    else if (action === 'resolve') console.log(JSON.stringify({lesson: {id: 'target'}}));
+    else if (action === 'materials') console.log(JSON.stringify({lesson: {id: 'target'}, lessonId: 'target',
+      basis: {scope: 'lesson'}, materials: [{path: 'A.pdf'}]}));
+    else if (action === 'order') {
+      const file = process.argv[process.argv.indexOf('--file') + 1];
+      process.on('SIGTERM', () => { writeFileSync(marker, 'aborted'); process.exit(0); });
+      writeFileSync(marker, readFileSync(file, 'utf8'));
+      setTimeout(() => { writeFileSync(marker, 'committed'); }, 5000);
+    }
+  `);
+  const server = createServer((request, response) => {
+    response.end(JSON.stringify({root, nodeBinary: process.execPath}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {server.close(); server.closeAllConnections();});
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const connected = await connectLessons({origin, archive, workspace, navigation: true, synthetic: false});
+  const bound = bindLesson(connected.withWorkspace(staging), 'target');
+  const adapter = withStudioTools({}, bound);
+  const controller = new AbortController();
+  const marker = join(root, 'phase');
+  const changes = watch(root, {signal: AbortSignal.timeout(8000)});
+  const order = {previousPaths: ['A.pdf'], paths: ['A.pdf']};
+  const pending = adapter.call('archive_request', {action: 'order',
+    optionsJson: JSON.stringify({lesson: 'target', order})}, controller.signal);
+  const rejected = assert.rejects(pending, {name: 'AbortError'});
+  for await (const event of changes) {
+    if (event.filename !== 'phase') continue;
+    const value = await readFile(marker, 'utf8');
+    if (value === JSON.stringify(order)) controller.abort();
+    if (value === 'aborted') break;
+  }
+  await rejected;
+  assert.equal(await readFile(marker, 'utf8'), 'aborted');
+  assert.deepEqual(await readdir(staging), []);
 });

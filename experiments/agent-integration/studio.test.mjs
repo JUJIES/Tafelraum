@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {createServer} from 'node:http';
 import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -345,4 +346,76 @@ test('archive mutations require the bound lesson and cannot be redirected by tit
   }
   await bound.archiveCommand('order', {lesson: 'Diese'});
   assert.deepEqual(calls, [['order', 'here']]);
+});
+
+test('canvas approval names positions, dimensions, transformations and the starting view', async t => {
+  const lesson = {id: 'room', title: 'Probe A'};
+  const server = createServer((request, response) => {
+    response.end(JSON.stringify({sessions: [{id: 'teacher', lessonId: lesson.id}]}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const approvals = [];
+  const committed = [];
+  const bound = bindLesson({
+    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    context: async () => ({ready: true, id: lesson.id}),
+    archiveCommand: async () => ({lesson}),
+    inspectCanvas: async () => ({state: {revision: 'r1', objects: [
+      {id: 'box', type: 'text', text: 'Merksatz', x: 10, y: 20},
+    ]}}),
+    async editCanvas(id, command, signal, requestId, session) {
+      assert.equal(session, 'teacher');
+      committed.push(command);
+      return {persisted: true};
+    },
+  }, lesson.id);
+  const adapter = withStudioTools({}, bound, undefined, undefined, undefined, {
+    personal: true,
+    liveTurn: {async ask(approval) { approvals.push(approval.text); return true; }},
+  });
+  async function edit(operations, viewport) {
+    await adapter.call('edit_canvas', {lesson: lesson.id,
+      commandJson: JSON.stringify({type: 'apply', expectedRevision: 'r1', operations, viewport})},
+    AbortSignal.timeout(5000), () => {});
+  }
+  for (const x of [25, 500]) {
+    await edit([{type: 'shape', shape: 'rectangle', key: 'shape', x, y: 80, width: 120, height: 75}]);
+  }
+  assert.notEqual(approvals[0], approvals[1]);
+  assert.match(approvals[0], /Rechteck.*x=25, y=80.*120 × 75/);
+  assert.match(approvals[1], /Rechteck.*x=500, y=80.*120 × 75/);
+  await edit([{type: 'transform', elementId: 'box', x: 42, y: 70, width: 200, height: 80, angle: Math.PI / 2}],
+    {scrollX: 15, scrollY: 30, zoom: 1.25});
+  assert.match(approvals[2], /Merksatz.*bisher x=10, y=20.*x=42, y=70.*200 × 80.*90°.*Startansicht.*x=15, y=30.*125 %/);
+  assert.deepEqual(committed.map(command => command.operations[0].x), [25, 500, 42]);
+});
+
+test('studio reports listed material and the archived files underlying worksheet and proof results before returning', async () => {
+  const lesson = {id: 'target', title: 'Probe'};
+  const worksheet = {path: 'interaktiv/live-kit-synthetic'};
+  const solution = {path: worksheet.path + '-loesung'};
+  const proof = {type: 'inputImage', imageUrl: 'data:image/png;base64,synthetic'};
+  const bound = bindLesson({
+    context: async () => ({ready: true, id: lesson.id}),
+    archiveCommand: async () => ({lesson, lessonId: lesson.id, materials: [worksheet, solution]}),
+  }, lesson.id);
+  const seen = [];
+  let checked = [];
+  const worksheetHistory = new Map([[lesson.id, {assets: 'cached-proof', installed: [worksheet, solution]}]]);
+  const adapter = withStudioTools({async call(name) {
+    if (name === 'view_proof') return [proof];
+    return [{type: 'inputText', text: JSON.stringify({lessonId: lesson.id, worksheet, solution})}];
+  }}, bound, undefined, undefined, undefined, {
+    personal: true, worksheetHistory,
+    trackMaterial(id, path) { seen.push([id, path]); },
+    checkAccess() { checked = [...seen]; return true; },
+  });
+  const signal = AbortSignal.timeout(5000);
+  await adapter.call('archive_request', {action: 'materials', optionsJson: JSON.stringify({lesson: lesson.id})}, signal);
+  assert.deepEqual(checked, [[lesson.id, worksheet.path], [lesson.id, solution.path]]);
+  await adapter.call('read_worksheet_source', {}, signal);
+  assert.deepEqual(checked.slice(2), [[lesson.id, worksheet.path], [lesson.id, solution.path]]);
+  assert.deepEqual(await adapter.call('view_proof', {page: 'solution-print'}, signal), [proof]);
+  assert.deepEqual(checked.slice(4), [[lesson.id, solution.path]]);
 });
