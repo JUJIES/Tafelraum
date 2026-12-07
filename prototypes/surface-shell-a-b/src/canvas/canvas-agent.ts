@@ -1,3 +1,4 @@
+import {flushSync} from 'react-dom';
 import {convertToExcalidrawElements,newElementWith,FONT_FAMILY,CaptureUpdateAction} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
@@ -108,6 +109,40 @@ function readSelection(elementIds:readonly string[], elements:readonly Excalidra
  }));
 }
 
+function requireRemovalTargets(
+ elements:readonly ExcalidrawElement[],
+ clips:readonly PresentationClip[],
+ mode:'erase'|'object',
+ ids:readonly string[],
+) {
+ const rules=inspectObjectRules(elements,clips);
+ const allowed=mode==='erase'?rules.erasable:rules.removable;
+ const byId=new Map(elements.map(element=>[element.id,element]));
+ for(const id of ids){
+  const element=byId.get(id);
+  if(!element||!allowed(element))throw new Error('Objekt kann in diesem Modus nicht entfernt werden: '+id);
+ }
+}
+
+async function observeSelection(api:ExcalidrawImperativeAPI, requested:readonly string[]) {
+ const exact=()=>{
+  const selected=api.getAppState().selectedElementIds;
+  return Object.values(selected).filter(Boolean).length===requested.length&&requested.every(id=>selected[id]);
+ };
+ if(exact())return;
+ // Some engine updates publish app state on a later React commit.
+ await new Promise<void>((resolve,reject)=>{
+  const finish=()=>{
+   clearTimeout(timeout);
+   unsubscribe();
+   if(exact())resolve();
+   else reject(new Error('Die gewünschte Canvas-Auswahl wurde nicht übernommen.'));
+  };
+  const unsubscribe=api.onChange(()=>{if(exact())finish();});
+  const timeout=window.setTimeout(finish,500);
+ });
+}
+
 /** Operates exclusively on the live engine; all mutation drafts are validated before one commit. */
 export function createCanvasAgent(o:Options){
  const generation=crypto.randomUUID();let revision=0,lastSignature='';
@@ -147,12 +182,22 @@ export function createCanvasAgent(o:Options){
     const engine=o.api.getSceneElementsIncludingDeleted();
     const canonical=withoutTemporaryEraserState(engine);
     const appState=readSelection(command.operations[0].elementIds,canonical);
-    o.api.setActiveTool({type:'selection'});
-    o.api.updateScene({...(engine!==canonical?{elements:canonical}:{}),appState,captureUpdate:CaptureUpdateAction.NEVER});
-    applied=true;
-    o.onSelectionTool();
-    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+    flushSync(()=>{
+     o.api.setActiveTool({type:'selection'});
+     o.api.updateScene({...(engine!==canonical?{elements:canonical}:{}),appState,captureUpdate:CaptureUpdateAction.NEVER});
+     applied=true;
+     o.onSelectionTool();
+    });
+    await observeSelection(o.api,command.operations[0].elementIds);
+    if(!o.active())throw new Error('Die Lehreransicht hat die Stunde gewechselt.');
     return {ok:true,applied,persisted:false,selectionOnly:true,state:inspect()};
+   }
+   if(command.type==='apply'){
+    const removals=command.operations.filter(op=>op.type==='remove');
+    if(removals.length){
+     const canonical=withoutTemporaryEraserState(o.api.getSceneElementsIncludingDeleted());
+     for(const op of removals)requireRemovalTargets(canonical,o.getClips(),op.mode,op.elementIds);
+    }
    }
    await document.fonts.ready;
    await document.fonts.load('28px "Nunito"');
@@ -183,14 +228,8 @@ export function createCanvasAgent(o:Options){
     if(op.type==='select'){
      selected=readSelection(op.elementIds,elements);
     }else if(op.type==='remove'){
-     const rules=inspectObjectRules(elements,o.getClips());
-     const allowed=op.mode==='erase'?rules.erasable:rules.removable;
-     const byId=new Map(elements.map(element=>[element.id,element]));
+     requireRemovalTargets(elements,o.getClips(),op.mode,op.elementIds);
      const ids=new Set(op.elementIds);
-     for(const id of ids){
-      const element=byId.get(id);
-      if(!element||!allowed(element))throw new Error('Objekt kann in diesem Modus nicht entfernt werden: '+id);
-     }
      elements=elements.map(element=>ids.has(element.id)?newElementWith(element,{isDeleted:true}):element);
     }else if(op.type==='transform'){
      const e=target(op.elementId);if(e.type==='text'&&(richTextOf(e)||e.containerId))throw new Error('Gebundenen oder formatierten Text über seinen Träger transformieren.');

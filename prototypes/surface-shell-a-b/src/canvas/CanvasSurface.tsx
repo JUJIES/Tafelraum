@@ -1915,13 +1915,16 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const port = useMemo<CanvasPort | null>(() => {
     if (!api || !toolCommands || !initialScene) return null;
 
-    const readCurrentSnapshot = (state = api.getAppState()): StoredCanvasSnapshot => ({
-      schemaVersion: 1,
-      elements: withoutInkPreview(api.getSceneElementsIncludingDeleted()),
-      clips: clipsRef.current,
-      interactiveHtmlStates: getStoredStates(),
-      viewport: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom },
-    });
+    const readCurrentSnapshot = (state = api.getAppState()): StoredCanvasSnapshot => {
+      const html = getStoredStates();
+      return {
+        schemaVersion: 1,
+        elements: withoutInkPreview(api.getSceneElementsIncludingDeleted()),
+        clips: clipsRef.current,
+        interactiveHtmlStates: Object.keys(html).length ? html : undefined,
+        viewport: { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom },
+      };
+    };
     const flushPersistence = async () => {
       if (persistenceTimer.current !== null) { window.clearTimeout(persistenceTimer.current); persistenceTimer.current = null; }
       const state = api.getAppState();
