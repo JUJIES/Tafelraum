@@ -423,9 +423,11 @@ export async function createLessonChatHost({
         throw Error('Die Verbindung oder das Gespräch wurde gewechselt.');
       }
       await checkChatSources([conversationId]);
+      if (dependencies.collection && (collectionChange || !await collectionGranted(account))) {
+        throw Error('Ein benötigter Quellenzugriff ist nicht mehr verfügbar.');
+      }
       const visible = await visibleCatalog();
-      if ((dependencies.collection && (collectionChange || !await collectionGranted(account)))
-        || !await verifyRecallSources(dependencies, visible) || account !== login || closing) {
+      if (!await verifyRecallSources(dependencies, visible) || account !== login || closing) {
         throw Error('Ein benötigter Quellenzugriff ist nicht mehr verfügbar.');
       }
       return visible;
@@ -439,6 +441,7 @@ export async function createLessonChatHost({
     }
     if (typeof lessonId !== 'string' || !lessonId || lessonId.length > 200) throw Error('Wähle die sichtbare Zielstunde.');
     if (artifact.adoption) {
+      await verifySources();
       if (artifact.adoption.lessonId !== lessonId) throw Error('Das Ergebnis ist bereits einer anderen Stunde zugeordnet.');
       return {artifact: projectMaterialResult(artifact, true), chatVersion};
     }
@@ -585,15 +588,15 @@ export async function createLessonChatHost({
         const account = login;
         const value = await readJson(req, 2048);
         if (account !== login) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        // A removal followed by a restore can complete while a preview
+        // A removal followed by a restore can complete while a result
         // verifies a different source. Check the epoch at response time.
         const version = accessVersion;
         const unavailable = () => account !== login || closing || version !== accessVersion ||
           collectionChange || contextRemoval || conversationChange || connectionStatus().phase !== 'connected';
         try {
-          if (action === 'artifact-preview' && unavailable()) throw Error('Der Quellenzugriff wird geändert.');
+          if (unavailable()) throw Error('Der Quellenzugriff wird geändert.');
           const result = await handleArtifact(action, value);
-          if (account !== login || closing || (action === 'artifact-preview' && unavailable())) {
+          if (unavailable()) {
             return json(409, {error: 'Der Quellenzugriff wurde geändert.'});
           }
           return json(200, result);

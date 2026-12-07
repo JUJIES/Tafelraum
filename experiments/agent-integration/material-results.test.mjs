@@ -248,7 +248,9 @@ test('revocation during the last source check blocks in-flight and subsequent pr
   const origin = 'http://127.0.0.1:' + server.address().port;
   const recipient = createHash('sha256').update(JSON.stringify(['fixture', origin])).digest('hex');
   await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
-    question: 'Prüfdatei?', answer: 'Liegt vor.', recipient, artifacts: [artifact],
+    question: 'Prüfdatei?', answer: 'Liegt vor.', recipient, artifacts: [
+      {...artifact, adoption: {status: 'confirmed', lessonId: lesson.id, references: []}},
+    ],
     dependencies: {contexts: [], materials: [['target', {archivePath: basis.archivePath,
       paths: [source.path], versions: [[source.path, await materialVersion(archive, basis.archivePath, source)]]}]],
       conversations: [], collection: true, shareable: true}});
@@ -280,4 +282,7 @@ test('revocation during the last source check blocks in-flight and subsequent pr
   assert.equal(response.status, 409);
   assert.equal((await response.json()).data, undefined);
   assert.equal((await post('artifact-preview', {conversationId, artifactId: artifact.id})).status, 409);
+  const replay = await post('artifact-adopt', {conversationId, artifactId: artifact.id, lessonId: lesson.id});
+  assert.equal(replay.status, 409);
+  assert.ok(!(await replay.text()).includes(artifact.title));
 });
