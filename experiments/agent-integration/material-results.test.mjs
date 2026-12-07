@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -11,6 +11,11 @@ import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-se
 import {openLabTeacher} from './canvas-browser.mjs';
 import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectLessons} from './lesson.mjs';
+
+import {createConversations} from './lesson-chats.mjs';
+import {openLessonFiles} from './lesson-files.mjs';
+import {materialVersion} from './workspace-material.mjs';
+import {createMaterialResults} from './material-results.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64');
 const wav = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');
@@ -198,4 +203,81 @@ test('private results survive generation and host replacement and adopt via the 
   await assert.rejects(readFile(privateImage), {code: 'ENOENT'});
   await success(await post('conversation', {op: 'purge', revision: trash.revision, confirmed: true}));
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 8);
+});
+
+test('revocation during the last source check blocks in-flight and subsequent previews', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-preview-revoke-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const files = await openLessonFiles(archive, workspace);
+  const conversations = await createConversations(files);
+  const conversationId = conversations.selectedId;
+  const results = await createMaterialResults({archive, checkArchive: async () => {}});
+  const fixture = png;
+  const filename = 'Synthetisch.png';
+  await writeFile(join(workspace, filename), fixture);
+  const artifact = await results.offer(conversationId, {kind: 'file', title: 'Synthetisches Bild',
+    files: [{root: workspace, path: filename, packageFolder: false}]}, new AbortController().signal);
+  let host;
+  const basis = {archivePath: 'faecher/s/reihen/r/material', archiveSeriesId: 'r', scope: 'series'};
+  const lesson = {id: 'target', title: 'Synthetische Stunde', classId: 'c', subjectId: 's', seriesId: 'r', materialBasis: basis};
+  const source = {path: 'Quelle.pdf', kind: 'pdf', name: 'Quelle.pdf', size: 12};
+  const catalog = {classes: [{id: 'c', label: 'Klasse'}], catalog: {
+    subjects: [{id: 's', classId: 'c', label: 'Fach'}],
+    series: [{id: 'r', subjectId: 's', label: 'Reihe'}], lessons: [lesson],
+  }};
+  let listings = 0;
+  const incoming = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    const json = body => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(body));
+    if (url.pathname === '/api/archive/status') return json({available: true, archiveRoot: archive});
+    if (url.pathname === '/api/archive') return json(catalog);
+    if (url.pathname === '/api/archive/lessons/target/materials') {
+      if (++listings === 2) {
+        incoming.resolve();
+        await gate.promise;
+      }
+      return json({basis, lessonId: 'target', materials: [source]});
+    }
+    await host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const recipient = createHash('sha256').update(JSON.stringify(['fixture', origin])).digest('hex');
+  await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
+    question: 'Prüfdatei?', answer: 'Liegt vor.', recipient, artifacts: [artifact],
+    dependencies: {contexts: [], materials: [['target', {archivePath: basis.archivePath,
+      paths: [source.path], versions: [[source.path, await materialVersion(archive, basis.archivePath, source)]]}]],
+      conversations: [], collection: true, shareable: true}});
+  const options = {archive, workspace, navigation: true, authoring: true, previewOrigin: origin, lessons: {kit: {appUrl: origin}}};
+  host = await createLessonChatHost(options);
+  await host.startFixture(origin);
+  const get = () => fetch(origin + lessonChatPrefix + 'state?conversationId=' + conversationId,
+    {headers: {'X-Tafelraum-Agent': '1'}});
+  t.after(async () => {
+    gate.resolve();
+    await host.close();
+    server.closeAllConnections();
+    server.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  const {connectionId} = await (await get()).json();
+  const post = (action, data) => fetch(origin + lessonChatPrefix + action, {method: 'POST',
+    signal: AbortSignal.timeout(8000), headers: {'Content-Type': 'application/json', Origin: origin,
+      'X-Tafelraum-Chat-Connection': connectionId}, body: JSON.stringify(data)});
+  assert.equal((await post('collection', {granted: true})).status, 200);
+  const first = post('artifact-preview', {conversationId, artifactId: artifact.id});
+  try {
+    await Promise.race([incoming.promise, first.then(async response => {
+      assert.fail('Erwartete zweite Materialprüfung, erhielt ' + response.status + ': ' + await response.clone().text());
+    })]);
+    assert.equal((await post('collection', {granted: false})).status, 200);
+  } finally { gate.resolve(); }
+  const response = await first;
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).data, undefined);
+  assert.equal((await post('artifact-preview', {conversationId, artifactId: artifact.id})).status, 409);
 });

@@ -20,7 +20,8 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
   const {connectionId, automation} = chat;
   useEffect(() => {
     const target = focus.current;
-    if (!target || target.enabled !== automation?.[target.kind].enabled) return;
+    if (!target || waiting || target.enabled !== automation?.[target.kind].enabled
+      || (target.enabled && automation[target.kind].needsDecision)) return;
     focus.current = null;
     if (document.activeElement === document.body) section.current?.querySelector<HTMLButtonElement>(
       '[data-grant="' + target.kind + '"] button:not(:disabled)')?.focus();
