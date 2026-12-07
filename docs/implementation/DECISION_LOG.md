@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Retry a rolled-back macOS Room fullscreen request
+
+When Room reopens immediately after a fullscreen window closes, AppKit can
+set and then clear the new window's fullscreen flag before the old Space
+disappears. A Space change wakes the pending entry only after that rollback.
+The window's own confirmation takes precedence. The existing single retry
+checks visibility, target and fullscreen state together on the main thread.
+The five-second deadline still covers transitions without a clear signal.
+
 ## 2026-12-06 · The Room waiting screen releases raster URLs
 
 When the teacher sends a waiting frame, the next presentation sends its full

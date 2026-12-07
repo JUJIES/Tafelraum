@@ -54,9 +54,74 @@ static CGError cancel(CGDisplayConfigRef config) { ++cancelled; return kCGErrorS
 #define CGCancelDisplayConfiguration cancel
 #import "room_displays.m"
 
+// Use the production wait and observer registration without opening an AppKit window.
+@interface SyntheticFullscreenWindow : NSObject
+@property NSWindowStyleMask styleMask;
+@property (getter=isVisible) BOOL visible;
+@property (weak) NSScreen *screen;
+@property (copy) void (^transition)(SyntheticFullscreenWindow *);
+@end
+@implementation SyntheticFullscreenWindow
+- (void)toggleFullScreen:(id)sender {
+    assert(self.transition); // Rejected retries must never reach AppKit.
+    self.styleMask = NSWindowStyleMaskFullScreen;
+    dispatch_async(dispatch_get_main_queue(), ^{ self.transition(self); });
+}
+@end
+
+static void postSpaceChange(void) {
+    // Deliver in this test process without performing a Space change.
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    [workspace.notificationCenter postNotificationName:NSWorkspaceActiveSpaceDidChangeNotification object:workspace];
+}
+
+static void postFullscreenConfirmation(SyntheticFullscreenWindow *window) {
+    [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidEnterFullScreenNotification object:window];
+}
+
+static void checkFullscreenWait(bool expected, void (^transition)(SyntheticFullscreenWindow *)) {
+    SyntheticFullscreenWindow *window = [SyntheticFullscreenWindow new];
+    window.transition = transition;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        assert(toggleFullscreen((NSWindow *)window, true, kCGNullDirectDisplay) == expected);
+        dispatch_semaphore_signal(done);
+    });
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 3;
+    while (dispatch_semaphore_wait(done, DISPATCH_TIME_NOW) != 0) {
+        assert(NSProcessInfo.processInfo.systemUptime < deadline);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
+    }
+}
+
 static void failed(char *error) { assert(error); free(error); }
 int main(void) {
     @autoreleasepool {
+        SyntheticFullscreenWindow *retry = [SyntheticFullscreenWindow new];
+        assert(!toggleFullscreen((NSWindow *)retry, true, target)); // Closed.
+        retry.visible = YES;
+        retry.styleMask = NSWindowStyleMaskFullScreen;
+        assert(!toggleFullscreen((NSWindow *)retry, true, target)); // Already entered.
+        retry.styleMask = 0;
+        assert(!toggleFullscreen((NSWindow *)retry, true, target)); // Lost its screen.
+
+        checkFullscreenWait(false, ^(SyntheticFullscreenWindow *window) {
+            window.styleMask = 0;
+            postSpaceChange();
+        });
+        checkFullscreenWait(true, ^(SyntheticFullscreenWindow *window) {
+            postSpaceChange(); // A change elsewhere must leave this attempt waiting.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                postFullscreenConfirmation(window);
+            });
+        });
+        checkFullscreenWait(true, ^(SyntheticFullscreenWindow *window) {
+            window.styleMask = 0;
+            postSpaceChange();
+            postFullscreenConfirmation(window); // Confirmation before observer cleanup wins.
+        });
+        puts("Vollbild: Rückfall, fremder Space-Wechsel und Vorrang für DidEnter geprüft.");
+
         RoomDisplays pair = {source,target,source,identity(source).hash,identity(target).hash,false,false,false};
         RoomDisplays candidate;
         NSString *pairKey = preferenceKey(identity(source),identity(target));

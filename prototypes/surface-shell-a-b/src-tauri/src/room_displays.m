@@ -205,24 +205,48 @@ static void positionWindow(NSWindow *window, NSScreen *screen) {
 }
 
 // A fullscreen request starts an asynchronous Spaces transition.
-static bool toggleFullscreen(NSWindow *window, bool enter) {
+static bool toggleFullscreen(NSWindow *window, bool enter, CGDirectDisplayID retryTarget) {
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
-    __block id observer;
+    __block id observer, spaceObserver;
+    __block NSNotificationCenter *workspaceNotifications;
+    __block bool didComplete = false, startedEntering = false;
     onMain(^{
+        if (retryTarget && (!window.visible || (window.styleMask & NSWindowStyleMaskFullScreen) ||
+                screenID(window.screen) != retryTarget || !screenFor(retryTarget))) return;
         NSString *name = enter ? NSWindowDidEnterFullScreenNotification : NSWindowDidExitFullScreenNotification;
-        observer = [NSNotificationCenter.defaultCenter addObserverForName:name object:window queue:nil
-            usingBlock:^(NSNotification *event) { dispatch_semaphore_signal(finished); }];
+        observer = [NSNotificationCenter.defaultCenter addObserverForName:name object:window queue:NSOperationQueue.mainQueue
+            usingBlock:^(NSNotification *event) {
+                didComplete = true;
+                dispatch_semaphore_signal(finished);
+            }];
+        if (enter) {
+            workspaceNotifications = NSWorkspace.sharedWorkspace.notificationCenter;
+            spaceObserver = [workspaceNotifications addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
+                object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *event) {
+                    // A Space change alone says nothing about this window. A lost
+                    // fullscreen bit after the request indicates it rolled back.
+                    if (startedEntering && !didComplete && !(window.styleMask & NSWindowStyleMaskFullScreen))
+                        dispatch_semaphore_signal(finished);
+                }];
+        }
         [window toggleFullScreen:nil];
+        startedEntering = enter && (window.styleMask & NSWindowStyleMaskFullScreen);
     });
-    bool completed = dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 5*NSEC_PER_SEC)) == 0;
-    onMain(^{ [NSNotificationCenter.defaultCenter removeObserver:observer]; });
-    return completed;
+    if (!observer) return false;
+    bool signalled = dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 5*NSEC_PER_SEC)) == 0;
+    __block bool confirmed;
+    onMain(^{
+        confirmed = didComplete;
+        [NSNotificationCenter.defaultCenter removeObserver:observer];
+        if (spaceObserver) [workspaceNotifications removeObserver:spaceObserver];
+    });
+    return signalled && confirmed;
 }
 
 void room_finish_fullscreen(NSWindow *room) {
     __block bool active;
     onMain(^{ active = room.visible && (room.styleMask & NSWindowStyleMaskFullScreen); });
-    if (active) toggleFullscreen(room, false);
+    if (active) toggleFullscreen(room, false, kCGNullDirectDisplay);
 }
 
 // macOS can reserve the camera housing even in a native fullscreen Space.
@@ -262,7 +286,7 @@ static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscr
     onMain(read);
     if (!ready) return strdup("Der Zielbildschirm ist nicht mehr verfügbar.");
     if (!onTarget && inFull) {
-        if (!toggleFullscreen(window, false))
+        if (!toggleFullscreen(window, false, kCGNullDirectDisplay))
             return strdup("Das Vollbild konnte nicht verlassen werden.");
     }
     onMain(^{
@@ -276,12 +300,10 @@ static char *moveWindow(NSWindow *window, CGDirectDisplayID target, bool fullscr
         return strdup("Das Fenster wurde auf dem Zielbildschirm nicht bestätigt.");
     if (fullscreen && !inFull) {
         // Window destruction and Space removal are separate AppKit transitions.
-        // On a rapid restart macOS can ignore the first request. Re-read the
-        // actual state before ever sending another toggle.
-        if (!toggleFullscreen(window, true)) {
-            onMain(read);
-            if (ready && onTarget && !inFull) toggleFullscreen(window, true);
-        }
+        // On a rapid restart macOS can roll back the first request. Retry
+        // once, rechecking the target and window on Main before toggling.
+        if (!toggleFullscreen(window, true, kCGNullDirectDisplay))
+            toggleFullscreen(window, true, target);
     }
     if (fullscreen && !waitUntil(5, ^bool{
         __block bool fits;
