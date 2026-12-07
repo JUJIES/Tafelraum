@@ -272,21 +272,37 @@ try {
   const added = await apply([{type: 'text', key: 'previous', x: 380, y: 680, fontSize: 24, text: 'Vorige Aktion'}]);
   assertSaved(added);
   const [previousId] = added.created.previous;
+  await until('Previous edit is fully saved', inspect, state => !state.persistence.pending);
   const before = await board();
   const beforeSelectWrites = writes;
   const roomTool = button(room, 'Hand');
   assert.equal(await roomTool.getAttribute('aria-pressed'), 'true');
+  async function expectNoSelectionWrite(action) {
+    // CanvasSurface debounces saves for 160 ms. Give WebKit time to publish
+    // its scene update and attempt any resulting save before checking the counter.
+    await delay(600);
+    assert.equal(writes, beforeSelectWrites, `${action} sent a delayed board PUT`);
+    assert.deepEqual(await board(), before, `${action} changed the board or ETag`);
+  }
   await button(page, 'Radierer').click();
-  const eraser = await inspect();
-  expectObject(eraser, 'free-one', {locked: false, removable: true});
-  expectObject(eraser, 'bound-ink', {erasable: true, annotationTargetIds: ['sheet-target']});
-  const selection = await apply([select('free-one', 'bound-ink')], eraser.revision);
-  expectOnlySelect(selection, ['free-one', 'bound-ink'], eraser);
-  assert.equal(await button(page, 'Auswahl').getAttribute('aria-pressed'), 'true');
-  expectOnlySelect(await apply([select()], eraser.revision), [], eraser);
-  assert.equal(writes, beforeSelectWrites, 'Selecting and clearing sent no board PUT');
-  assert.deepEqual(await board(), before);
-  assert.equal((await inspect()).revision, eraser.revision);
+  await expectNoSelectionWrite('Activating the eraser alone');
+  for (let cycle = 1; cycle <= 3; cycle++) {
+    const eraser = await inspect();
+    expectObject(eraser, 'free-one', {locked: false, removable: true});
+    expectObject(eraser, 'bound-ink', {erasable: true, annotationTargetIds: ['sheet-target']});
+    const selection = await apply([select('free-one', 'bound-ink')], eraser.revision);
+    expectOnlySelect(selection, ['free-one', 'bound-ink'], eraser);
+    assert.equal(await button(page, 'Auswahl').getAttribute('aria-pressed'), 'true');
+    await expectNoSelectionWrite(`Selection ${cycle}`);
+    expectOnlySelect(await apply([select()], eraser.revision), [], eraser);
+    await expectNoSelectionWrite(`Clearing selection ${cycle}`);
+    const cleared = await inspect();
+    assert.equal(cleared.revision, eraser.revision);
+    assert.deepEqual(cleared.selectedIds, []);
+    assert.equal(cleared.persistence.pending, false);
+    if (cycle < 3) await button(page, 'Radierer').click();
+  }
+  console.log(`${engine}: three confirmed selection cycles left the archive unchanged beyond the save debounce`);
   assert.equal(await roomTool.getAttribute('aria-pressed'), 'true');
   assert.equal(await roomUndo.isDisabled(), true);
   assert.equal(await roomRedo.isDisabled(), true);
