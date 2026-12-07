@@ -1,14 +1,22 @@
-import {useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent} from 'react';
+import {useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {ArrowLeft, ArrowUp, FileText, FolderOpen, History, Maximize, Minimize, PanelRightClose, Plus, Shield, ShieldCheck, Square, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {chatAction, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {GeneratedMedia} from './GeneratedMedia';
+import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown} from './lesson-chat-markdown';
 import './lesson-chat.css';
 
 const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp';
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
-function ChatReply({exchange, onOpen, recall, anchor}: {
+function formatUsd(cents: number) {
+  return new Intl.NumberFormat(uiLanguageTag(), {style: 'currency', currency: 'USD', currencyDisplay: 'code'})
+    .format(cents / 100);
+}
+
+function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
+  mediaPreview?: {connectionId: string; conversationId: string};
   anchor?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void; recall?: {checked: boolean; disabled: boolean; toggle(): void};
 }) {
   return <li className="lesson-chat-exchange" data-exchange={anchor}>
@@ -23,15 +31,33 @@ function ChatReply({exchange, onOpen, recall, anchor}: {
     {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={{__html: chatMarkdown(exchange.answer)}}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
     {!!exchange.effects?.length && <ul className="lesson-chat-effects" aria-label={t('Teilergebnisse')}>
-      {exchange.effects.map(effect => <li key={effect.id}>
-        {effect.status === 'confirmed' && effect.lessonId && effect.path
-          ? <button className="action-button" type="button" onClick={() => onOpen({
-            kind: 'material', lessonId: effect.lessonId!, path: effect.path!, title: effect.title ?? effect.path!,
-          })}>{t('Gespeichert: {0}', effect.title ?? effect.path)}</button>
-          : <span>{t(effect.status === 'confirmed' ? 'Gespeichert: {0}'
-              : effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}',
-            effect.title ?? effect.path ?? t('Archivaktion'))}</span>}
-      </li>)}
+      {exchange.effects.map(effect => {
+        const media = effect.kind === 'media-image' || effect.kind === 'media-speech';
+        const title = effect.kind === 'media-image' ? t('Bild') : effect.kind === 'media-speech'
+          ? (effect.index !== undefined && effect.count !== undefined ? t('Sprachabschnitt {0}/{1}', effect.index + 1, effect.count) : t('Sprachaufnahme'))
+          : effect.title ?? effect.path ?? t('Archivaktion');
+        if (media && effect.status === 'confirmed') return <li key={effect.id}>
+          <span>{t('Erzeugt: {0}', title)}</span>
+          {effect.kind === 'media-speech' && effect.transcriptCheck === 'review' &&
+            <small>{t('Der erkannte Text weicht ab. Bitte Aufnahme anhören.')}</small>}
+          {effect.kind === 'media-speech' && effect.transcriptCheck === 'unavailable' &&
+            <small>{t('Der Textabgleich fehlt. Bitte Aufnahme anhören.')}</small>}
+          {mediaPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
+        </li>;
+        if (media && effect.status === 'uncertain' && effect.estimatedCents !== undefined) return <li key={effect.id}>
+          <span>{t('Ausgang unklar: {0}', title)}</span>
+          <small>{t('Mögliche Abrechnung, geschätzt bis {0}', formatUsd(effect.estimatedCents))}</small>
+        </li>;
+        return <li key={effect.id}>
+          {effect.status === 'confirmed' && effect.lessonId && effect.path
+            ? <button className="action-button" type="button" onClick={() => onOpen({
+              kind: 'material', lessonId: effect.lessonId!, path: effect.path!, title: effect.title ?? effect.path!,
+            })}>{t('Gespeichert: {0}', effect.title ?? effect.path)}</button>
+            : <span>{t(effect.status === 'confirmed' ? 'Gespeichert: {0}'
+                : effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}',
+              title)}</span>}
+        </li>;
+      })}
     </ul>}
     {recall && <label className="lesson-chat-recall">
       <input type="checkbox" checked={recall.checked} disabled={recall.disabled} onChange={recall.toggle}/>
@@ -57,12 +83,52 @@ function ChatReply({exchange, onOpen, recall, anchor}: {
   </li>;
 }
 
-function TurnQuestion({request, onAnswer}: {request: ChatRequest; onAnswer(value: object | boolean): Promise<void>}) {
+function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
+  request: ChatRequest; turnId: string; isCurrent(): boolean; onAnswer(value: object | boolean): Promise<void>;
+}) {
   const [submitted, setSubmitted] = useState(false);
+  const [approvalError, setApprovalError] = useState(false);
   async function answer(value: object | boolean) {
     setSubmitted(true);
     try { await onAnswer(value); }
     catch { setSubmitted(false); }
+  }
+  if (request.kind === 'approval' && request.media) {
+    const media = request.media;
+    const cost = formatUsd(media.estimatedCents);
+    async function send(event: MouseEvent<HTMLButtonElement>) {
+      if (!event.isTrusted || submitted) return;
+      setSubmitted(true);
+      setApprovalError(false);
+      try {
+        await withTeacherAiAction(event.nativeEvent, {
+          protocol: 'media-v1', scope: JSON.stringify(['media-v1', turnId, media]),
+          current: isCurrent,
+        }, mediaAction => onAnswer({mediaAction}));
+      } catch {
+        setApprovalError(true);
+        setSubmitted(false);
+      }
+    }
+    return <fieldset className="lesson-chat-request lesson-chat-media-request" disabled={submitted}>
+      <legend>{t(request.text)}</legend>
+      <p>{media.kind === 'image' ? t('1 Bild · {0} px', media.size.replace('x', ' × '))
+        : media.segments.length === 1 ? t('1 Sprachabschnitt · Stimme {0}', media.voice)
+          : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
+      <p>{t('Geschätztes Maximum {0} für diesen Auftrag', cost)}</p>
+      {!!media.previousUncertainCents && <p>
+        {t('Für frühere Versuche könnte zusätzlich bis zu {0} anfallen (Schätzung).', formatUsd(media.previousUncertainCents))}
+      </p>}
+      <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Text für OpenAI')}>
+        {media.kind === 'image' ? <p dir="auto">{media.prompt}</p>
+          : <ol>{media.segments.map((text, index) => <li key={index}><p dir="auto">{text}</p></li>)}</ol>}
+      </div>
+      {approvalError && <p role="alert">{t('Die Medienfreigabe konnte nicht bestätigt werden.')}</p>}
+      <div className="lesson-chat-approval-actions">
+        <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
+        <button className="action-button" type="button" onClick={event => void send(event)}>{t('Einmal an OpenAI senden')}</button>
+      </div>
+    </fieldset>;
   }
   if (request.kind === 'approval') return <fieldset className="lesson-chat-request" disabled={submitted}>
     <legend>{request.text}</legend>
@@ -217,6 +283,8 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     && reading !== conversationId && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const request = active?.pending;
+  const mediaPreview = chat.connected && chat.connectionId && conversationId
+    ? {connectionId: chat.connectionId, conversationId} : undefined;
   const saved = chat.context;
   const canManage = Boolean(!draft.clientTurnId && conversation && !chat.changing && chat.running?.conversationId !== conversationId && chat.pending !== conversationId
     && reading !== conversationId && !chat.draftError);
@@ -513,7 +581,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
         }}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
             {chat.messages.map((exchange, index) => <ChatReply key={exchange.turnId ?? index} anchor={exchange.turnId ?? String(index)}
-              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer} : exchange}
+              mediaPreview={mediaPreview} exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer} : exchange}
               onOpen={reference => void openReference(reference)}
               recall={editing && chat.connected && exchange.question && exchange.answer && !exchange.interrupted
                 && (!exchange.status || exchange.status === 'completed') ? {
@@ -522,9 +590,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                   toggle: () => chat.toggleRecall(index),
                 } : undefined}/>)}
             {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply exchange={{question: active.question, answer: active.answer, attachments: active.attachments}} onOpen={reference => void openReference(reference)}/>}
+              <ChatReply mediaPreview={mediaPreview} exchange={{question: active.question, answer: active.answer, attachments: active.attachments}} onOpen={reference => void openReference(reference)}/>}
           </ol>
-          {request && active && <TurnQuestion key={active.id + request.id} request={request}
+          {request && active && <TurnQuestion key={active.id + request.id} request={request} turnId={active.id}
+            isCurrent={() => chat.isCurrent(active.conversationId, chat.connectionId)}
             onAnswer={value => action('answer', {conversationId: active.conversationId, turnId: active.id, requestId: request.id, value})}/>}
           {active && <p className="lesson-chat-status" role="status">{t(active.progress)}</p>}
         </div>

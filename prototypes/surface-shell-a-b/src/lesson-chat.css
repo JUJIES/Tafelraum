@@ -250,6 +250,23 @@
 .lesson-chat-request fieldset { border: 0; padding: 0; }
 .lesson-chat-request label { display: grid; gap: 4px; margin-bottom: 8px; }
 .lesson-chat-request :is(input, select) { min-width: 0; padding: 6px; min-height: 40px; font: inherit; }
+.lesson-chat-media-request { min-inline-size: 0; }
+.lesson-chat-media-request > p { margin: 0 0 6px; }
+.lesson-chat-media-text {
+  max-block-size: min(32vh, 220px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-block-end: 8px;
+}
+.lesson-chat-media-text p { margin: 0; }
+.lesson-chat-media-text ol { margin: 0; padding-inline-start: 1.6em; }
+.lesson-chat-media-text li + li { margin-block-start: 8px; }
+.lesson-chat-media-request .action-button { min-height: 48px; }
+
 
 .lesson-chat-lab-settings { max-width: 380px; margin: 70px auto; padding: 18px; }
 
@@ -272,4 +289,5 @@
 }
 .lesson-chat-recall { display: flex; align-items: center; gap: 6px; min-height: 48px; font-size: 13px; }
 .lesson-chat-effects { padding-inline-start: 16px; }
+.lesson-chat-effects small { display: block; }
 .lesson-chat-effects button { white-space: normal; text-align: start; }

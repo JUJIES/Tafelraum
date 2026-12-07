@@ -18,6 +18,15 @@ fn lane(release: &DesktopRelease) -> Option<bool> {
     }
 }
 
+#[cfg(any(not(debug_assertions), test))]
+fn allows_protocol(release: &DesktopRelease, protocol: Option<&str>) -> bool {
+    match protocol {
+        Some("lesson-chat-v1" | "media-v1") => lane(release) == Some(true) && !release.updates_enabled,
+        Some("tafelraum-v1" | "video-lab-v1") => lane(release).is_some(),
+        _ => false,
+    }
+}
+
 fn alive(child: &mut Child, pid: u32) -> bool {
     child.id() == pid && matches!(child.try_wait(), Ok(None))
 }
@@ -125,8 +134,9 @@ pub(super) fn answer(
     let Some(colleagues) = lane(&release) else {
         return;
     };
-    let lesson_chat = line.split_whitespace().last() == Some("lesson-chat-v1");
-    if lesson_chat && (release.channel != "colleagues" || release.updates_enabled) {
+    let protocol = line.split_whitespace().last();
+    let lesson_chat = protocol == Some("lesson-chat-v1");
+    if !allows_protocol(&release, protocol) {
         return;
     }
     let Some((challenge, script, direct)) = super::teacher_ai_query(line, release.port) else {
@@ -187,7 +197,15 @@ mod tests {
             ("qa-macos", 49321, None),
         ] {
             for updates_enabled in [false, true] {
-                assert_eq!(lane(&DesktopRelease { channel, port, updates_enabled }), expected);
+                let release = DesktopRelease { channel, port, updates_enabled };
+                assert_eq!(lane(&release), expected);
+                for protocol in ["media-v1", "lesson-chat-v1"] {
+                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true) && !updates_enabled);
+                }
+                for protocol in ["tafelraum-v1", "video-lab-v1"] {
+                    assert_eq!(allows_protocol(&release, Some(protocol)), expected.is_some());
+                }
+                assert!(!allows_protocol(&release, Some("unknown")));
             }
         }
     }

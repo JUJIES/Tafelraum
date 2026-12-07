@@ -10,8 +10,12 @@ export type ChatReference = {lessonId: string; title: string} & (
 export type ContextFile = {id: string; name: string; type: string; size: number};
 export type PreviewFile = Pick<ContextFile, 'name' | 'type'> & {data: string};
 type Question = {id: string; question: string; isOther: boolean; options: {label: string; description: string}[] | null};
-export type ChatRequest = {id: string} & ({kind: 'approval'; text: string} | {kind: 'questions'; questions: Question[]});
+type ChatMediaApproval = {scopeId: string; estimatedCents: number; previousUncertainCents?: number} & (
+  {kind: 'image'; size: string; prompt: string} | {kind: 'speech'; voice: string; segments: string[]}
+);
+export type ChatRequest = {id: string} & ({kind: 'approval'; text: string; media?: ChatMediaApproval} | {kind: 'questions'; questions: Question[]});
 export type ChatEffect = {
+  estimatedCents?: number; index?: number; count?: number; transcriptCheck?: 'match' | 'review' | 'unavailable';
   id: string; kind: string; status: 'pending' | 'confirmed' | 'uncertain'; lessonId?: string; title?: string; path?: string;
 };
 export type ChatExchange = {

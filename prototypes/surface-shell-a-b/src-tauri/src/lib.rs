@@ -502,6 +502,19 @@ mod tests {
         let (challenge, script, direct) = super::teacher_ai_query(&line, 49318).unwrap();
         assert!(direct);
         assert!(!super::teacher_ai_query(&line.replace("tafelraum-v1","video-lab-v1"),49318).unwrap().2);
+        let (_, media_script, media_direct) =
+            super::teacher_ai_query(&line.replace("tafelraum-v1", "media-v1"), 49317).unwrap();
+        assert!(media_direct);
+        assert!(media_script.contains("http://127.0.0.1:49317"));
+        assert!(media_script.contains("document.hasFocus()"));
+        assert!(media_script.contains("navigator.userActivation"));
+        assert!(media_script.contains(&format!(
+            "tafelraumConsumeTeacherAiAction?.('{id}', '{}', 'media-v1')", "f".repeat(64)
+        )));
+        let (_, chat_script, chat_direct) =
+            super::teacher_ai_query(&line.replace("tafelraum-v1", "lesson-chat-v1"), 49317).unwrap();
+        assert!(!chat_direct);
+        assert!(chat_script.contains("tafelraumConsumeLessonChatAccess"));
         assert!(super::teacher_ai_query(&line.replace("tafelraum-v1","other"),49318).is_none());
         assert_eq!(challenge, id);
         assert!(script.contains("http://127.0.0.1:49318"));
@@ -577,7 +590,7 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
     let action = fields.next()?;
     let digest = fields.next()?;
     let protocol = fields.next()?;
-    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1") { return None; }
+    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1" | "media-v1") { return None; }
     let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     if !is_id(challenge) || !is_id(action) || digest.len() != 64
         || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || fields.next().is_some() {
@@ -597,7 +610,7 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
             !navigator.userActivation?.isActive) return false;
         return window.tafelraumConsumeTeacherAiAction?.('{action}', '{digest}', '{protocol}') === true;
     }})()"#);
-    Some((challenge, script, protocol == "tafelraum-v1"))
+    Some((challenge, script, matches!(protocol, "tafelraum-v1" | "media-v1")))
 }
 
 #[cfg(not(debug_assertions))]
