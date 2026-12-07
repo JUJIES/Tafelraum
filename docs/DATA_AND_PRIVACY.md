@@ -61,6 +61,9 @@ lesson folders. The teacher can read local records without a model login.
 Permanent deletion leaves a reimport marker and preserves the original V1
 recovery files and independent teaching materials. [Recovery details](../experiments/agent-integration/LESSON_CHAT.md#local-records-and-recovery).
 New exchanges carry a local recipient fingerprint and known source dependencies.
+For material dependencies the host compares the archive basis and path and a
+fingerprint of the listed kind, ID, size and modification time. A replacement
+that preserves all these attributes cannot be distinguished by this check.
 Selecting earlier exchanges for a new request sends their questions and answers
 after host checks. A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible

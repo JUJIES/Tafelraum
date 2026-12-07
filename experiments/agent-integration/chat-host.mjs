@@ -31,7 +31,8 @@ function turnResponse(conversationId, exchange, chatVersion) {
 function sourceDependencies(current) {
   return {
     contexts: [...current.sources].map(([id, known]) => [id, [...known]]),
-    materials: [...current.materials].map(([id, {archivePath, paths}]) => [id, {archivePath, paths: [...paths]}]),
+    materials: [...current.materials].map(([id, {archivePath, paths}]) => [id, {archivePath, paths: [...paths],
+      versions: [...paths].map(path => [path, current.materialVersions.get(archivePath)?.get(path)])}]),
     conversations: [...current.chatSources],
   };
 }
@@ -97,8 +98,9 @@ export async function createLessonChatHost({
     return new Map(visible.map(lesson => [lesson.id, lesson]));
   }
 
-  async function checkMaterials(observed, visible) {
-    if (!observed.length) return;
+  async function checkMaterials(observed, visible, expected) {
+    const versions = new Map();
+    if (!observed.length) return versions;
     await checkArchive();
     const groups = new Map();
     for (const [id, {archivePath, paths}] of observed) {
@@ -114,10 +116,21 @@ export async function createLessonChatHost({
       // The archive route resolves the shared basis and applies its removal log.
       const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials');
       if (listing.lessonId !== id || listing.basis?.archivePath !== archivePath) throw Error('Die Materialbasis wurde gewechselt.');
-      const available = new Set(listing.materials.map(material => material.path));
-      if ([...paths].some(path => !available.has(path))) throw Error('Ein verwendetes Material wurde entfernt.');
+      const available = new Map(listing.materials.map(item => [item.path, item]));
+      const checked = new Map();
+      for (const path of paths) {
+        const item = available.get(path);
+        if (!item) throw Error('Ein verwendetes Material wurde entfernt.');
+        // Use the archive's own version metadata. A path can be reused after deletion.
+        const version = digest([item.kind, item.id, item.size, item.modifiedAt]);
+        const prior = expected.get(archivePath)?.get(path);
+        if (prior && prior !== version) throw Error('Eine frühere Materialquelle wurde ersetzt.');
+        checked.set(path, version);
+      }
+      versions.set(archivePath, checked);
     }));
     await checkArchive();
+    return versions;
   }
 
   async function resolveVisible(id) {
@@ -167,7 +180,9 @@ export async function createLessonChatHost({
         const {contexts, materials, conversations} = sourceDependencies(current);
         const visible = snapshot ?? await visibleCatalog();
         snapshot = undefined;
-        await Promise.all([checkMaterials(materials, visible), checkContextSources(contexts, visible)]);
+        const [versions] = await Promise.all([
+          checkMaterials(materials, visible, current.recalledVersions), checkContextSources(contexts, visible),
+        ]);
         checkChatSources(conversations);
         if (current !== connection || current.login !== login || closing) return false;
         if (version !== current.rightsVersion) continue;
@@ -179,6 +194,7 @@ export async function createLessonChatHost({
             current.rightsVersion++;
           }
         }
+        current.materialVersions = versions;
         current.visible = visible;
         return true;
       }
@@ -198,7 +214,7 @@ export async function createLessonChatHost({
       if (closing || !login || contextRemoval) throw Error('Der Stundenchat ist nicht verbunden.');
       const current = {
         conversationId, originId, login, sources: new Map(navigation && originId ? [[originId, new Set()]] : []),
-        chatSources: new Set(),
+        chatSources: new Set(), materialVersions: new Map(), recalledVersions: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(),
       };
       connection = current;
@@ -514,6 +530,7 @@ export async function createLessonChatHost({
         const recalled = [];
         const recallContexts = new Map();
         const recallMaterials = new Map();
+        const recalledVersions = new Map();
         const recallConversations = new Set();
         for (const index of recall) {
           const earlier = conversation.messages[index];
@@ -543,7 +560,17 @@ export async function createLessonChatHost({
             for (const file of files) known.add(file);
             recallContexts.set(id, known);
           }
-          for (const [id, {archivePath, paths}] of earlier.dependencies?.materials ?? []) {
+          for (const [id, {archivePath, paths, versions}] of earlier.dependencies?.materials ?? []) {
+            const expected = recalledVersions.get(archivePath) ?? new Map();
+            const recorded = new Map(versions);
+            for (const path of paths) {
+              const version = recorded.get(path);
+              if (!version || (expected.has(path) && expected.get(path) !== version)) {
+                return respond(409, {error: 'Die frühere Materialversion ist nicht eindeutig.'});
+              }
+              expected.set(path, version);
+            }
+            recalledVersions.set(archivePath, expected);
             const known = recallMaterials.get(id) ?? {archivePath, paths: new Set()};
             if (known.archivePath !== archivePath) return respond(409, {error: 'Eine frühere Materialbasis wurde geändert.'});
             for (const path of paths) known.paths.add(path);
@@ -571,6 +598,7 @@ export async function createLessonChatHost({
         current.turnFinished = turnSettled;
         if (startingLogin !== current.login) return respond(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
         current.temporaryRights ||= recall.length > 0;
+        current.recalledVersions = recalledVersions;
         for (const [id, files] of recallContexts) {
           const known = current.sources.get(id) ?? new Set();
           for (const file of files) known.add(file);

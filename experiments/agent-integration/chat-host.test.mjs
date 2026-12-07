@@ -324,6 +324,10 @@ test('native model requests follow the host connection and current source rights
     assert.equal(rec.messages[index].recipient, undefined);
     await chat.startFixture(origin + '/model');
     const requestCount = requests.length;
+    const replacedIndex = rec.messages.findIndex(message => message.question === 'read retained material');
+    assert.ok(replacedIndex >= 0);
+    assert.equal((await turn('recall replaced material', {recall: [replacedIndex], revision: rec.revision})).status, 409);
+    assert.equal(requests.length, requestCount);
     const replay = await turn('SYNTHETIC_RECALL_AFTER_RESTART', {clientTurnId});
     assert.equal(replay.status, 200);
     assert.equal((await replay.json()).turnId, clientTurnId);
