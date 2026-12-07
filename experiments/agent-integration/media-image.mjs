@@ -8,6 +8,8 @@ const maxPngBytes = 16 * 1024 * 1024;
 const maxBase64Length = Math.ceil(maxPngBytes / 3) * 4;
 const maxResponseBytes = maxBase64Length + 64 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const maxProvenanceBytes = 2 * 1024 * 1024;
+const c2paStoreType = Buffer.from('6332706100110010800000aa00389b71', 'hex');
 
 const colorTypes = new Map([
   [0, {channels: 1, bitDepths: [1, 2, 4, 8, 16]}],
@@ -83,6 +85,54 @@ function validateImageData(compressed, image, paletteSize) {
   }
 }
 
+// Only inspect the C2PA store envelope. Raster consumers do not open its manifests.
+function validateProvenance(data) {
+  requirePng(data.length >= 46 && data.length <= maxProvenanceBytes);
+  requirePng(data.readUInt32BE(0) === data.length && data.toString('latin1', 4, 8) === 'jumb');
+  const descriptionEnd = 8 + data.readUInt32BE(8);
+  requirePng(descriptionEnd >= 38 && descriptionEnd + 8 <= data.length);
+  requirePng(data.toString('latin1', 12, 16) === 'jumd' && data.subarray(16, 32).equals(c2paStoreType));
+  requirePng(data.toString('latin1', 33, 38) === 'c2pa\0');
+  let hasManifestBox = false;
+  for (let offset = descriptionEnd; offset < data.length;) {
+    requirePng(offset + 8 <= data.length);
+    const length = data.readUInt32BE(offset);
+    requirePng(length >= 8 && offset + length <= data.length);
+    if (data.toString('latin1', offset + 4, offset + 8) === 'jumb') hasManifestBox = true;
+    offset += length;
+  }
+  requirePng(hasManifestBox);
+  // Do not decompress, inspect or rewrite the embedded manifests and signatures.
+}
+
+function validateMetadata(type, data, paletteSize) {
+  switch (type) {
+    case 'cHRM':
+      requirePng(!paletteSize && data.length === 32);
+      for (let offset = 0; offset < data.length; offset += 8) {
+        const x = data.readUInt32BE(offset);
+        const y = data.readUInt32BE(offset + 4);
+        requirePng(x + y <= 100_000);
+      }
+      break;
+    case 'gAMA':
+      requirePng(!paletteSize && data.length === 4 && data.readUInt32BE(0) > 0);
+      break;
+    case 'pHYs':
+      requirePng(data.length === 9 && data.readUInt32BE(0) > 0 && data.readUInt32BE(4) > 0 && data[8] <= 1);
+      break;
+    case 'sRGB':
+      requirePng(!paletteSize && data.length === 1 && data[0] <= 3);
+      break;
+    case 'caBX':
+      validateProvenance(data);
+      break;
+    default:
+      // Reject compressed PNG metadata, animation and unrecognized payloads.
+      requirePng(false);
+  }
+}
+
 function validatePng(png, width, height) {
   requirePng(png.subarray(0, pngSignature.length).equals(pngSignature));
   let compressed;
@@ -90,6 +140,7 @@ function validatePng(png, width, height) {
   let image;
   let paletteSize = 0;
   let transparency = false;
+  const metadata = new Set();
   let imageDataEnded = false;
   for (let offset = pngSignature.length; offset + 12 <= png.length;) {
     const length = png.readUInt32BE(offset);
@@ -145,8 +196,9 @@ function validatePng(png, width, height) {
         validateImageData(compressed.subarray(0, compressedLength), image, paletteSize);
         return;
       default:
-        // Keep ancillary metadata (including provenance). Reject unknown critical chunks and animation.
-        requirePng(/^[a-z]/.test(type) && !['acTL', 'fcTL', 'fdAT'].includes(type));
+        requirePng(!compressed && !metadata.has(type));
+        validateMetadata(type, data, paletteSize);
+        metadata.add(type);
     }
     offset = end + 4;
   }
