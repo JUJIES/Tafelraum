@@ -93,7 +93,10 @@ board before deciding what still needs doing. Never replay an uncertain write.
 
 ## Personal host boundaries
 
-The visible catalogue is searchable without an open lesson. With collection
+The visible catalogue is searchable without an open lesson. Each returned
+lesson is tracked for continued visibility, including titles from catalogue
+searches, references and status. This does not grant file access. Removing
+one of these lessons can invalidate the whole exchange. With collection
 access off, the selected start view supplies the existing material and canvas
 scope. Additional sources require the corresponding per-turn permission.
 With **Archivzugriff** enabled, the assistant can read visible lessons,
@@ -119,7 +122,8 @@ A native generation owns one ephemeral thread for one conversation and
 authorization context. Browsing another conversation does not redirect it.
 Sending from another context retires it. A cold thread receives no automatic
 transcript. The teacher may select up to four complete exchanges in the current
-conversation for a single request. The host checks the revision, recipient and
+conversation for a single request. This explicit recall starts a fresh native
+generation so unselected warm history is not silently carried over. The host checks the revision, recipient and
 known dependencies before sending either question or answer. The combined
 limit is 16,000 characters. Earlier tool calls and approvals are never executed
 from the selection. Native persistent resume is confined to isolated probes.
