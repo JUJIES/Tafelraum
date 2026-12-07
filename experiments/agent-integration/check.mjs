@@ -11,7 +11,7 @@ const browser = await engine.launch();
 try {
   const browserContext = await browser.newContext({viewport: {width: 1480, height: 980}});
   const page = await browserContext.newPage();
-  await page.route('**/*', route => {
+  await browserContext.route('**/*', route => {
     const url = new URL(route.request().url());
     return url.origin === origin || url.protocol === 'data:' || url.protocol === 'blob:'
       ? route.continue() : route.abort();
@@ -46,10 +46,10 @@ try {
   const before = (await canvas.boundingBox()).width;
   await toggle.press('Enter');
   const collapse = panel.getByRole('button', {name: 'Assistent einklappen'});
-  assert.equal(await collapse.evaluate(button => button === document.activeElement), true);
-  const picker = panel.getByRole('combobox', {name: 'Gespräch wählen'});
-  await picker.locator('option:checked:not([disabled])').waitFor({state: 'attached'});
-  const conversationId = await picker.inputValue();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('lesson-chat-history'));
+  const selected = panel.locator('.lesson-chat-row[aria-current="true"]');
+  await selected.waitFor({state: 'attached'});
+  const conversationId = await selected.getAttribute('data-conversation-id');
   assert.ok(conversationId);
   // The teacher layout reserves space for the panel and offers keyboard resize.
   const separator = panel.getByRole('separator');
@@ -61,9 +61,6 @@ try {
     const canvas = document.querySelector('.workspace').getBoundingClientRect();
     return Math.abs(panel.left - canvas.right) < 1;
   });
-  assert.equal(await collapse.locator('svg').count(), 0);
-  const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
-  const lesson = (await context.json()).id;
   const teacher = page;
   const prompt = page.getByRole('textbox', {name: 'Nachricht'});
   const send = page.getByRole('button', {name: 'Senden'});
@@ -86,6 +83,9 @@ try {
   await panel.locator('input[type=file]').setInputFiles(attachment);
   await panel.getByRole('checkbox', {name: 'Zur Stunde speichern'}).check();
   assert.match(await submit(), /Satzmuster für begründete Entscheidungen/);
+  const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
+  const lesson = (await context.json()).id;
+  assert.ok(lesson, 'the preview provides the active lesson after the first canvas operation');
   const original = teacher.frameLocator('iframe[title="Zwei Wege zur Bücherei"]').locator('#observation');
   const assetCount = async () => {
     const response = await page.request.get(origin + '/api/archive/lessons/' + lesson + '/board');
@@ -109,17 +109,30 @@ try {
   await capture(page, engine.name() + '-chat-edge.png');
   await page.reload();
   await toggle.click();
-  await page.waitForFunction(id => document.querySelector('.lesson-chat-switch select')?.value === id, conversationId);
-  assert.equal(await picker.inputValue(), conversationId);
+  await page.waitForFunction(id => document.querySelector('.lesson-chat-row[aria-current="true"]')?.dataset.conversationId === id, conversationId);
   await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei', exact: true}).waitFor();
-  await panel.getByText('Gespeicherte Kontextdateien').click();
+  await panel.locator('summary').filter({hasText: 'Gespeicherte Kontextdateien'}).click();
   await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
   await panel.getByText('Synthetische Kontextdatei').waitFor();
   await panel.getByRole('button', {name: 'Dateivorschau schließen'}).click();
-  const room = await page.context().newPage();
-  await room.goto(origin + '/room.html');
+  const openedRoom = page.waitForEvent('popup');
+  await page.getByRole('button', {name: 'Raumansicht starten', exact: true}).click();
+  const room = await openedRoom;
+  await room.locator('.room-view').waitFor();
+  await page.getByRole('button', {name: /^Room Canvas,/}).click();
+  await page.getByRole('button', {name: 'Tafelfläche live zeigen'}).click();
+  await page.getByRole('region', {name: 'Präsentieren'}).getByRole('button', {name: 'Schließen'}).click();
+  const projection = room.locator('[data-room-material-id]').first();
+  await projection.waitFor();
+  await panel.getByRole('button', {name: 'Arbeitsbereich öffnen'}).click();
+  const workspace = page.getByRole('dialog', {name: 'Unterrichtsassistent'});
+  await workspace.waitFor();
+  await projection.waitFor();
   assert.equal(await room.locator('#lesson-chat-panel').count(), 0);
+  await workspace.getByRole('button', {name: 'Zur Seitenleiste'}).click();
+  await projection.waitFor();
   await room.close();
+  console.log(engine.name() + ' · Raumprojektion bleibt beim Öffnen und Schließen des Assistenten sichtbar.');
   await revised.getByText('Satzanfang:', {exact: false}).waitFor();
   assert.match(await original.inputValue(), /mehr Querungen/);
   const denied = await page.request.post(preview + 'turn', {

@@ -71,49 +71,114 @@
   line-height: 1.55;
 }
 .lesson-chat-panel[data-dragging] { box-shadow: inset 0 0 0 2px var(--text); }
+.lesson-chat-teacher-shell { display: contents; }
+.lesson-chat-panel[data-workspace] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: auto;
+  border: 0;
+}
 .lesson-chat-edge {
   display: flex;
+  flex: 1;
   align-items: center;
-  justify-content: space-between;
-  min-height: 48px;
+  justify-content: center;
   width: 100%;
   gap: 8px;
-  padding: 0 16px;
+  padding: 0;
   border: 0;
   color: var(--text);
   background: transparent;
-  font-size: 14px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font: inherit;
+  font-size: 13px;
   font-weight: 650;
   cursor: pointer;
-  text-align: start;
 }
 .lesson-chat-edge:is(:hover, :focus-visible) {
   outline: none;
   background: var(--button-hover-bg, var(--toolbar-strong));
 }
-.lesson-chat-panel[data-open="false"] .lesson-chat-edge {
-  flex: 1;
-  justify-content: center;
-  padding: 0;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-size: 13px;
-}
 .lesson-chat-edge small { color: var(--text-muted); font-size: 12px; font-weight: 500; }
-.lesson-chat-edge .lesson-chat-collapse { margin-inline-start: auto; }
-.lesson-chat-content, .lesson-chat-conversation { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.lesson-chat-content[hidden], .lesson-chat-conversation[hidden] { display: none; }
+.lesson-chat-content, .lesson-chat-conversation { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.lesson-chat-panel [hidden] { display: none; }
+.lesson-chat-header {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.lesson-chat-header > .icon-only { padding-inline: 0; width: 48px; }
+.lesson-chat-header h2 {
+  flex: 1;
+  margin: 0 12px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.lesson-chat-panel .lesson-chat-history {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+  justify-content: flex-start;
+}
+.lesson-chat-history svg { flex: 0 0 auto; }
+.lesson-chat-history span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lesson-chat-layout { display: flex; flex: 1; min-height: 0; }
+.lesson-chat-overview { min-width: 0; flex: 1; padding: 8px; overflow: auto; overscroll-behavior: contain; }
+.lesson-chat-overview h3 { margin: 4px 8px 8px; font-size: 14px; }
+.lesson-chat-panel[data-workspace] .lesson-chat-overview {
+  flex: 0 0 clamp(210px, 30vw, 310px);
+  border-inline-end: 1px solid var(--line);
+  background: var(--app-bg);
+}
+.lesson-chat-list { margin: 0; padding: 0; list-style: none; }
+.lesson-chat-list li + li { margin-top: 3px; }
+.lesson-chat-panel .lesson-chat-row {
+  display: grid;
+  align-content: center;
+  justify-content: stretch;
+  gap: 0;
+  width: 100%;
+  padding: 5px 8px;
+  border-inline-start: 2px solid transparent;
+  text-align: start;
+}
+.lesson-chat-panel .lesson-chat-row[aria-current="true"] { border-inline-start-color: var(--accent); background: var(--toolbar-strong); }
+.lesson-chat-panel .lesson-chat-row[aria-current="true"]:focus-visible { background: var(--button-hover-bg); }
+.lesson-chat-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lesson-chat-row-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-muted); font-size: 12px; }
+.lesson-chat-trash > summary { min-height: 48px; align-content: center; padding-inline: 8px; cursor: pointer; }
 .lesson-chat-title {
   margin: 0;
-  padding: 0 16px 10px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 570;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 7px 16px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
+.lesson-chat-panel[data-workspace] .lesson-chat-conversation > :not(.lesson-chat-scroll) {
+  width: min(100% - 24px, 760px);
+  align-self: center;
+  box-sizing: border-box;
+}
+.lesson-chat-panel[data-workspace] .lesson-chat-title { padding-inline: 4px; font-size: 17px; }
+.lesson-chat-panel[data-workspace] .lesson-chat-scroll {
+  padding-inline: max(16px, calc((100% - 760px) / 2));
+}
+.lesson-chat-access {
+  width: min(480px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+.lesson-chat-access::backdrop { background: rgb(0 0 0 / 35%); }
+.lesson-chat-access h2 { margin: 0; font-size: 17px; }
+.lesson-chat-approval-actions, .lesson-chat-access-actions { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .lesson-chat-connection { padding: 16px; }
 .lesson-chat-connection p { margin: 0 0 8px; color: var(--text-muted); }
 .lesson-chat-resize {
@@ -136,7 +201,7 @@
 .lesson-chat-resize:is(:hover, :focus-visible) { outline: none; background: var(--button-hover-bg, var(--toolbar-strong)); }
 .lesson-chat-resize:is(:hover, :focus-visible)::before { background: var(--text-muted); }
 .lesson-chat-panel .action-button { min-height: 48px; min-width: 48px; flex-shrink: 0; }
-.lesson-chat-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 15px 16px 10px; }
+.lesson-chat-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 15px 16px 10px; }
 .lesson-chat-messages, .lesson-chat-context ul, .lesson-chat-references, .lesson-chat-attachments { list-style: none; padding: 0; margin: 0; }
 .lesson-chat-exchange { margin-bottom: 22px; overflow-wrap: anywhere; }
 .lesson-chat-question {
@@ -188,14 +253,13 @@
 
 .lesson-chat-lab-settings { max-width: 380px; margin: 70px auto; padding: 18px; }
 
-.lesson-chat-switch, .lesson-chat-management, .lesson-chat-rename {
+.lesson-chat-management, .lesson-chat-rename {
   display: flex;
   gap: 4px;
   min-width: 0;
 }
-.lesson-chat-switch { padding: 0 12px 4px; }
 .lesson-chat-management { flex-wrap: wrap; }
-.lesson-chat-switch select, .lesson-chat-rename input {
+.lesson-chat-rename input {
   flex: 1;
   min-width: 0;
   min-height: 48px;

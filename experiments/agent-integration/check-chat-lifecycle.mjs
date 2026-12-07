@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
+import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
@@ -36,7 +37,13 @@ async function stop() {
 const browser = await engine.launch();
 try {
   const started = await start(true);
-  const context = await browser.newContext({viewport: {width: 1320, height: 900}});
+  const compact = process.argv.includes('--compact');
+  const dark = process.argv.includes('--dark');
+  const context = await browser.newContext({
+    viewport: compact ? {width: 960, height: 640} : {width: 1320, height: 900},
+    colorScheme: dark ? 'dark' : 'light',
+    reducedMotion: compact ? 'reduce' : 'no-preference',
+  });
   await context.route('**/*', route => /^(data|blob):/.test(route.request().url()) || route.request().url().startsWith(origin + '/')
     ? route.continue() : route.abort());
   const page = await context.newPage();
@@ -45,9 +52,26 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.type() === 'confirm' ? dialog.accept() : dialog.dismiss());
   const toggle = page.getByRole('button', {name: 'Assistent öffnen', exact: true});
-  const panel = page.getByRole('complementary', {name: 'Unterrichtsassistent'});
+  const panel = page.locator('.lesson-chat-panel');
   const prompt = panel.getByRole('textbox', {name: 'Nachricht', exact: true});
-  const chooser = panel.getByRole('combobox', {name: 'Gespräch wählen'});
+  const history = panel.getByRole('button', {name: 'Gespräche öffnen'});
+  const backToConversation = panel.getByRole('button', {name: 'Zum Gespräch'});
+  const overview = panel.locator('#lesson-chat-overview');
+  const expand = panel.getByRole('button', {name: 'Arbeitsbereich öffnen'});
+  const shrink = panel.getByRole('button', {name: 'Zur Seitenleiste'});
+  const selected = panel.locator('.lesson-chat-row[aria-current="true"]');
+  const selectedId = async () => selected.getAttribute('data-conversation-id');
+  const row = id => overview.locator(`[data-conversation-id="${id}"]`);
+  const screenshots = process.env.TAFELRAUM_CHAT_SCREENSHOT_DIR;
+  const captureView = async view => {
+    if (screenshots) await page.screenshot({path: join(screenshots, `${engine.name()}-${compact ? '960' : '1320'}${dark ? '-dark' : ''}-${view}.png`)});
+  };
+  const choose = async id => {
+    await history.click();
+    await row(id).click();
+    await history.waitFor();
+    await row(id).and(selected).waitFor({state: 'attached'});
+  };
   const file = {name: 'Merksatz.txt', mimeType: 'text/plain', buffer: Buffer.from('Zuerst beobachten.')};
   const attach = () => panel.locator('input[type="file"]').setInputFiles(file);
   const sent = page.getByRole('button', {name: 'Senden', exact: true});
@@ -66,7 +90,7 @@ try {
       && response.request().postDataJSON().op === 'create');
     await panel.getByRole('button', {name: 'Neues Gespräch', exact: true}).click();
     const {conversationId} = await (await created).json();
-    await chooser.locator('option:checked').and(page.locator(`[value="${conversationId}"]`)).waitFor({state: 'attached'});
+    await row(conversationId).and(selected).waitFor({state: 'attached'});
     return conversationId;
   };
   const target = 'Zwei Wege zur Bücherei';
@@ -83,7 +107,7 @@ try {
     assert.equal(state.title, title);
     return state.id;
   };
-  const contextList = panel.getByText('Gespeicherte Kontextdateien');
+  const contextList = panel.locator('summary').filter({hasText: 'Gespeicherte Kontextdateien'});
   const streamQuestion = panel.locator('.lesson-chat-question').filter({hasText: streamPrompt});
 
   // Hold the first canvas load so the no-lesson send exercises the ordinary
@@ -94,9 +118,10 @@ try {
   if (!approval) await page.route(board, async route => { await boardHeld; await route.continue().catch(() => undefined); });
 
   await page.goto(started.teacherUrl);
+  if (approval) await captureView('eingeklappt');
   await toggle.click();
   await prompt.waitFor();
-  const original = await chooser.inputValue();
+  const original = await selectedId();
 
   if (approval) {
     await openLesson(target);
@@ -104,13 +129,48 @@ try {
     const {response} = await send('Speichere die angehängte Kontextdatei für diese Stunde.');
     const approvalText = panel.getByText(/Merksatz.txt.*als Kontext speichern/);
     await approvalText.waitFor();
+    await captureView('seitenleiste');
+    await history.click();
+    await overview.waitFor();
+    assert.equal(await selected.evaluate(node => document.activeElement === node), true);
+    await selected.getByText('Antwort nötig', {exact: true}).waitFor();
+    assert.ok(await selected.locator('time').count(), 'chronology includes dates for new conversations');
+    await captureView('uebersicht');
+    await expand.click();
+    await shrink.waitFor();
+    await approvalText.waitFor();
+    assert.equal(await page.locator('.lesson-chat-teacher-shell').evaluate(node => node.inert), true);
+    assert.equal(await shrink.evaluate(node => document.activeElement === node), true);
+    const toolbarButton = page.locator('.toolbar .drag-handle');
+    await toolbarButton.evaluate(node => node.focus());
+    assert.equal(await shrink.evaluate(node => document.activeElement === node), true, 'toolbar focus is blocked');
+    await page.keyboard.press('Tab');
+    assert.equal(await panel.evaluate(node => node.contains(document.activeElement)), true);
+    await captureView('arbeitsbereich');
+    await page.keyboard.press('Escape');
+    await backToConversation.waitFor();
+    assert.equal(await expand.evaluate(node => document.activeElement === node), true);
+    await page.keyboard.press('Escape');
+    await history.waitFor();
+    await approvalText.waitFor();
+    await page.keyboard.press('Escape');
+    await toggle.waitFor();
+    assert.equal(await toggle.evaluate(node => document.activeElement === node), true);
+    await toggle.click();
+    await approvalText.waitFor();
     const second = await create();
     await prompt.fill('Entwurf im zweiten Gespräch');
+    await attach();
+    await expand.click();
+    await shrink.waitFor();
+    assert.equal(await prompt.inputValue(), 'Entwurf im zweiten Gespräch');
+    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    await shrink.click();
     assert.equal(await approvalText.count(), 0);
     assert.equal(await panel.getByRole('button', {name: 'Zustimmen'}).count(), 0);
     await panel.getByRole('button', {name: 'Zum laufenden Auftrag'}).click();
     await approvalText.waitFor();
-    assert.equal(await chooser.inputValue(), original);
+    assert.equal(await selectedId(), original);
     const answer = page.waitForRequest(item => item.url().endsWith('/_agent-experiment/answer'));
     await panel.getByRole('button', {name: 'Zustimmen', exact: true}).click();
     const body = (await answer).postDataJSON();
@@ -122,9 +182,31 @@ try {
     await contextList.click();
     await panel.getByRole('button', {name: 'Merksatz.txt', exact: true}).click();
     await panel.getByText('Zuerst beobachten.').waitFor();
-    await chooser.selectOption(second);
+    await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Entwurf im zweiten Gespräch');
+    await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
+    const archiveAccess = panel.getByRole('button', {name: 'Archivzugriff', exact: true});
+    await archiveAccess.click();
+    const scope = panel.getByRole('dialog', {name: 'Archivzugriff'});
+    await scope.getByText(/an ChatGPT übermitteln/).waitFor();
+    await scope.getByText(/bis zum Widerruf, auch nach einem Neustart/).waitFor();
+    await captureView('archivzugriff');
+    await scope.getByRole('button', {name: 'Lesezugriff erlauben'}).click();
+    const granted = panel.getByRole('button', {name: 'Archivzugriff: erlaubt', exact: true});
+    await granted.waitFor();
+    await granted.click();
+    await page.keyboard.press('Escape');
+    await scope.waitFor({state: 'hidden'});
+    assert.equal(await granted.evaluate(node => document.activeElement === node), true);
+    const held = await send('Speichere die angehängte Kontextdatei für diese Stunde.');
+    await approvalText.waitFor();
+    await granted.click();
+    await scope.getByRole('button', {name: 'Zugriff widerrufen'}).click();
+    assert.equal((await held.response).status(), 409);
+    await approvalText.waitFor({state: 'hidden'});
+    await archiveAccess.waitFor();
     assert.deepEqual(errors, []);
+    console.log(engine.name() + ' · Ansichten, Fokus und Sammlungsfreigabe bestätigt.');
     console.log(engine.name() + ' · Freigabe und Antwort bleiben im Ursprung, fremder Entwurf bleibt erhalten.');
   } else {
     const free = await send('Hilf mir, eine Unterrichtsreihe zum Thema Energie zu planen.');
@@ -155,7 +237,7 @@ try {
     const {response} = await send(streamPrompt);
     await panel.getByRole('heading', {name: 'Laufender Vergleich'}).waitFor();
     await openLesson(previous);
-    assert.equal(await chooser.inputValue(), original);
+    assert.equal(await selectedId(), original);
     assert.equal(await streamQuestion.count(), 1);
     const second = await create();
     await prompt.fill('Dieser Entwurf bleibt im zweiten Gespräch.');
@@ -168,12 +250,12 @@ try {
     assert.equal(body.conversationId, original);
     assert.equal(body.contextLessonId, targetID);
     assert.equal((await completed.json()).turnId, body.clientTurnId);
-    assert.equal(await chooser.inputValue(), second);
+    assert.equal(await selectedId(), second);
     assert.equal(await streamQuestion.count(), 0);
     assert.equal(await prompt.inputValue(), 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
 
-    await chooser.selectOption(original);
+    await choose(original);
     await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
     assert.equal(await panel.locator('.lesson-chat-answer img, .lesson-chat-answer script').count(), 0);
     assert.equal(await prompt.inputValue(), '');
@@ -190,7 +272,7 @@ try {
       const state = await response.json();
       await route.fulfill({response, json: {...state, status: {phase: 'disconnected'}, running: undefined, context: undefined}});
     };
-    await chooser.selectOption(second);
+    await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await panel.getByText('Entwurf wird gespeichert …').waitFor({state: 'hidden'});
     await stop();
@@ -201,9 +283,9 @@ try {
     await toggle.click();
     await panel.getByText('Verbinde ChatGPT, um Nachrichten zu senden.').waitFor();
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
-    assert.equal(await chooser.inputValue(), second);
+    assert.equal(await selectedId(), second);
     await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
-    await chooser.selectOption(original);
+    await choose(original);
     await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
     await panel.getByText('Auftrag abgebrochen.').waitFor();
     assert.equal(await sent.isEnabled(), false);
@@ -219,19 +301,19 @@ try {
     await panel.getByRole('button', {name: 'Merksatz.txt aus dem Stundenkontext entfernen'}).click();
     assert.equal((await running.response).status(), 409);
     await contextList.waitFor({state: 'hidden'});
-    await chooser.selectOption(second);
+    await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await panel.getByText('Gespräch verwalten').click();
     await panel.getByRole('button', {name: 'Umbenennen'}).click();
     await panel.getByRole('textbox', {name: 'Gesprächstitel'}).fill('Energieplanung');
     await panel.getByRole('button', {name: 'Speichern', exact: true}).click();
-    await chooser.getByRole('option', {name: 'Energieplanung'}).waitFor({state: 'attached'});
+    await row(second).filter({hasText: 'Energieplanung'}).waitFor({state: 'attached'});
     await panel.getByRole('button', {name: 'Archivieren', exact: true}).click();
-    await chooser.locator('optgroup[label="Archivierte Gespräche"]').getByRole('option', {name: 'Energieplanung'}).waitFor({state: 'attached'});
+    await row(second).and(overview.locator('[data-status="archived"]')).waitFor({state: 'attached'});
     await panel.getByRole('button', {name: 'In den Papierkorb', exact: true}).click();
-    await chooser.locator('optgroup[label="Papierkorb"]').getByRole('option', {name: 'Energieplanung'}).waitFor({state: 'attached'});
+    await row(second).and(overview.locator('[data-status="trash"]')).waitFor({state: 'attached'});
     await panel.getByRole('button', {name: 'Wiederherstellen', exact: true}).click();
-    await chooser.locator('optgroup[label="Archivierte Gespräche"]').getByRole('option', {name: 'Energieplanung'}).waitFor({state: 'attached'});
+    await row(second).and(overview.locator('[data-status="archived"]')).waitFor({state: 'attached'});
     await panel.getByRole('button', {name: 'Wiederherstellen', exact: true}).click();
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();

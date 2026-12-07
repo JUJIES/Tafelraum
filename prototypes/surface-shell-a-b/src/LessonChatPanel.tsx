@@ -1,6 +1,6 @@
 import {useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent} from 'react';
-import {ArrowUp, FileText, FolderOpen, Plus, Square, X} from 'lucide-react';
-import {t} from './i18n';
+import {ArrowLeft, ArrowUp, FileText, FolderOpen, History, Maximize, Minimize, PanelRightClose, Plus, Shield, ShieldCheck, Square, X} from 'lucide-react';
+import {t, uiLanguageTag} from './i18n';
 import {chatAction, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {chatMarkdown} from './lesson-chat-markdown';
 import './lesson-chat.css';
@@ -8,10 +8,10 @@ import './lesson-chat.css';
 const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp';
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
-function ChatReply({exchange, onOpen, recall}: {
-  exchange: ChatExchange; onOpen(ref: ChatReference): void; recall?: {checked: boolean; disabled: boolean; toggle(): void};
+function ChatReply({exchange, onOpen, recall, anchor}: {
+  anchor?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void; recall?: {checked: boolean; disabled: boolean; toggle(): void};
 }) {
-  return <li className="lesson-chat-exchange">
+  return <li className="lesson-chat-exchange" data-exchange={anchor}>
     <div className="lesson-chat-question">
       {exchange.question}
       {!!exchange.attachments?.length && <small>{exchange.attachments.join(' · ')}</small>}
@@ -66,8 +66,10 @@ function TurnQuestion({request, onAnswer}: {request: ChatRequest; onAnswer(value
   }
   if (request.kind === 'approval') return <fieldset className="lesson-chat-request" disabled={submitted}>
     <legend>{request.text}</legend>
-    <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
-    <button className="action-button" type="button" onClick={() => void answer(true)}>{t('Zustimmen')}</button>
+    <div className="lesson-chat-approval-actions">
+      <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
+      <button className="action-button" type="button" onClick={() => void answer(true)}>{t('Zustimmen')}</button>
+    </div>
   </fieldset>;
   return <form className="lesson-chat-request" onSubmit={event => {
     event.preventDefault();
@@ -127,10 +129,66 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
     }}/>;
 }
 
-export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResize, onOpenChange, onSettings, onFollow}: {
-  chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; width: number;
-  onOpenChange(open: boolean): void; onSettings(): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
+function CollectionAccess({chat}: {chat: LessonChat}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const granted = chat.collection === true;
+  const account = chat.status?.accounts?.find(candidate => candidate.id === chat.status?.activeAccountId);
+  const recipient = account?.email ?? (account ? t('Konto {0}', account.number) : t('Verbundenes ChatGPT-Konto'));
+  const label = t(granted ? 'Archivzugriff: erlaubt' : 'Archivzugriff');
+
+  async function save() {
+    if (saving || !chat.connected || chat.collection === undefined || !chat.connectionId) return;
+    setSaving(true);
+    setError('');
+    try {
+      await chatAction('collection', {granted: !granted}, chat.connectionId);
+      dialog.current?.close();
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      chat.refresh();
+      setSaving(false);
+    }
+  }
+
+  return <>
+    <button ref={button} className="action-button icon-only" type="button" aria-label={label} title={label}
+      aria-haspopup="dialog" onClick={() => { setError(''); dialog.current?.showModal(); }}>
+      {granted ? <ShieldCheck size={19} aria-hidden="true"/> : <Shield size={19} aria-hidden="true"/>}
+    </button>
+    <dialog ref={dialog} className="lesson-chat-access" aria-labelledby="lesson-chat-access-heading"
+      onClose={() => button.current?.focus()} onKeyDown={event => event.stopPropagation()}>
+      <h2 id="lesson-chat-access-heading">{t('Archivzugriff')}</h2>
+      <p>{t('Empfänger: {0}', recipient)}</p>
+      <p>{t('Der Assistent darf das gesamte lokale Archiv durchsuchen und relevante Inhalte an ChatGPT übermitteln. Das umfasst Fächer, Reihen, Stunden, Materialien, Canvas, gespeicherte Kontextdateien und freigegebene Beiträge dieses Kontos, auch aus archivierten Gesprächen.')}</p>
+      <p>{t('Alte importierte Beiträge, der Papierkorb und private Schülernotizen sind ausgenommen. Änderungen benötigen weiterhin eine eigene Freigabe.')}</p>
+      <p>{t('Der Zugriff gilt für dieses Archiv und Konto bis zum Widerruf, auch nach einem Neustart. Archivkopien übernehmen die Freigabe nicht.')}</p>
+      {granted && <p>{t('Widerruf stoppt den Zugriff auch während eines Auftrags. Bereits übermittelte Inhalte bleiben beim Empfänger.')}</p>}
+      {error && <p role="alert">{t(error)}</p>}
+      <div className="lesson-chat-access-actions">
+        <button type="button" className="action-button" autoFocus onClick={() => dialog.current?.close()}>{t('Schließen')}</button>
+        <button type="button" className="action-button" disabled={saving} onClick={() => void save()}>
+          {t(granted ? 'Zugriff widerrufen' : 'Lesezugriff erlauben')}
+        </button>
+      </div>
+    </dialog>
+  </>;
+}
+
+export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onSettings, onFollow}: {
+  chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; workspace: boolean; width: number;
+  onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onSettings(): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
 }) {
+  const [overview, setOverview] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const workspaceButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const focusNext = useRef<'edge' | 'history' | 'workspace' | 'back' | 'list'>(undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{conversationId: string; lessonId?: string; file: DraftFile}>();
   const [rename, setRename] = useState<{id: string; revision: number; title: string}>();
@@ -140,9 +198,13 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const fileInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const stuckToEnd = useRef(true);
+  const scrollPositions = useRef(new Map<string, {top: number; anchor?: string; offset: number; end: boolean}>());
+  const followEnd = useRef(true);
   const {conversation, draft, activeTurn: active} = chat;
   const conversationId = conversation?.id;
+  const showList = open && (overview || workspace);
+  const showConversation = open && (!overview || workspace);
+  const runningNeedsAnswer = Boolean(active?.pending || chat.running?.pendingRequestId || chat.running?.pendingApprovalId);
   const errorKey = conversationId ?? '';
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
   const editing = draftReady && !draft.clientTurnId;
@@ -165,10 +227,49 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   useLayoutEffect(() => {
     setPreview(undefined);
   }, [conversationId, chat.connectionId]);
-  useLayoutEffect(() => { stuckToEnd.current = true; }, [conversationId, open]);
   useLayoutEffect(() => {
-    if (open && stuckToEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [open, chat.messages, active?.answer, request]);
+    const node = scroll.current;
+    if (!node || !showConversation || !conversationId) return;
+    const position = scrollPositions.current.get(conversationId);
+    followEnd.current = position?.end ?? true;
+    if (followEnd.current) {
+      node.scrollTop = node.scrollHeight;
+    } else if (position) {
+      const anchor = node.querySelector<HTMLElement>(`[data-exchange="${CSS.escape(position.anchor ?? '')}"]`);
+      node.scrollTop = anchor ? anchor.offsetTop + position.offset : position.top;
+    }
+  }, [showConversation, conversationId, workspace]);
+  useLayoutEffect(() => {
+    if (showConversation && followEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [showConversation, chat.messages, active?.answer, request]);
+
+  useLayoutEffect(() => {
+    const target = focusNext.current;
+    focusNext.current = undefined;
+    if (target === 'edge') toggle.current?.focus();
+    if (target === 'history') historyButton.current?.focus();
+    if (target === 'workspace') workspaceButton.current?.focus();
+    if (target === 'back') backButton.current?.focus();
+    if (target === 'list') {
+      const current = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
+      (current?.getClientRects().length ? current : list.current)?.focus();
+    }
+  }, [open, overview, workspace]);
+
+  function showOverview(show: boolean) {
+    focusNext.current = show ? 'list' : 'history';
+    setOverview(show);
+  }
+
+  function showWorkspace(show: boolean) {
+    focusNext.current = show ? 'back' : 'workspace';
+    onWorkspaceChange(show);
+  }
+
+  function showPanel(show: boolean) {
+    focusNext.current = show ? (overview ? 'list' : 'history') : 'edge';
+    onOpenChange(show);
+  }
 
   function clearError() { setErrors(current => ({...current, [errorKey]: ''})); }
   function fail(reason: unknown) { setErrors(current => ({...current, [errorKey]: (reason as Error).message})); }
@@ -199,7 +300,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     if (!canSend || readingRef.current === conversationId) return;
     clearError();
     setPreview(undefined);
-    stuckToEnd.current = true;
+    followEnd.current = true;
     try { await chat.send(); }
     catch (reason) { fail(reason); }
   }
@@ -214,7 +315,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     clearError();
     try {
       const current = await chatAction<ChatReference>('reference', reference, chat.connectionId);
-      if (chat.isCurrent(conversationId, chat.connectionId)) await onFollow(current);
+      if (chat.isCurrent(conversationId, chat.connectionId)) {
+        await onFollow(current);
+        if (chat.isCurrent(conversationId, chat.connectionId) && panel.current?.dataset.workspace) showWorkspace(false);
+      }
     }
     catch (reason) { fail(reason); }
   }
@@ -247,9 +351,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     void action('interrupt', {conversationId: turn.conversationId, turnId: turn.id}).catch(() => undefined);
   }
 
-  function change(change: Parameters<LessonChat['changeConversation']>[0]) {
+  function change(change: Parameters<LessonChat['changeConversation']>[0], openConversation = false) {
     clearError();
-    void chat.changeConversation(change).catch(fail);
+    void chat.changeConversation(change).then(() => {
+      if (openConversation && overview && !workspace) showOverview(false);
+    }, fail);
   }
 
   function manage(op: 'archive' | 'restore' | 'trash' | 'purge') {
@@ -259,86 +365,154 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     change({op, conversationId: conversation.id, revision: conversation.revision, confirmed});
   }
 
-  return <aside className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
+  function conversationRows(items: LessonChat['conversations']) {
+    return <ul className="lesson-chat-list">
+      {items.map(item => {
+        const running = chat.running?.conversationId === item.id;
+        const date = item.updatedAt && new Date(item.updatedAt);
+        return <li key={item.id}>
+          <button type="button" className="action-button lesson-chat-row" aria-current={item.id === conversationId || undefined}
+            data-conversation-id={item.id} data-status={item.status} aria-disabled={chat.changing || undefined}
+            title={item.title} onClick={() => {
+              if (!chat.changing) change({op: 'select', conversationId: item.id}, true);
+            }}>
+            <span className="lesson-chat-row-title">{item.title}</span>
+            <span className="lesson-chat-row-meta">
+              {date && Number.isFinite(date.getTime()) && <time dateTime={item.updatedAt ?? undefined}>
+                {date.toLocaleDateString(uiLanguageTag(), {dateStyle: 'medium'})}
+              </time>}
+              {item.status === 'archived' && <span>{t('Archiviert')}</span>}
+              {running && <span role="status">{t(runningNeedsAnswer ? 'Antwort nötig' : 'Auftrag läuft …')}</span>}
+            </span>
+          </button>
+        </li>;
+      })}
+    </ul>;
+  }
+
+  return <aside ref={panel} className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
+    data-workspace={workspace || undefined} role={workspace ? 'dialog' : undefined} aria-modal={workspace || undefined}
     data-dragging={dragging || undefined} onDragOver={event => {
-      if (open && editing && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); }
+      if (showConversation && editing && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); }
     }} onDragLeave={event => {
       if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
     }} onDrop={event => {
-      if (!open || !editing || !event.dataTransfer.files.length) return;
+      if (!showConversation || !editing || !event.dataTransfer.files.length) return;
       event.preventDefault();
       setDragging(false);
       void addFiles(event.dataTransfer.files);
     }} onKeyDown={event => {
-      if (open && event.key === 'Escape' && !event.defaultPrevented) {
-        event.stopPropagation();
-        onOpenChange(false);
-        toggle.current?.focus();
+      if (!open || event.defaultPrevented) return;
+      if (workspace && event.key === 'Tab') {
+        const controls = [...(panel.current?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), textarea, input:not(:disabled), select:not(:disabled), a[href], summary, [tabindex="0"]',
+        ) ?? [])].filter(item => item.getClientRects().length > 0);
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (event.shiftKey ? event.target === first : event.target === last) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
       }
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      const details = (event.target as HTMLElement).closest<HTMLDetailsElement>('details[open]');
+      if (details) {
+        details.open = false;
+        details.querySelector('summary')?.focus();
+      } else if (workspace) showWorkspace(false);
+      else if (overview) showOverview(false);
+      else showPanel(false);
     }}>
-    {open && <ResizeChat width={width} onResize={onResize}/>}
-    <button className="lesson-chat-edge" ref={toggle} type="button"
-      aria-label={t(open ? 'Assistent einklappen' : 'Assistent öffnen')}
-      title={t(open ? 'Assistent einklappen' : 'Assistent öffnen')}
-      aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => onOpenChange(!open)}>
+    {open && !workspace && <ResizeChat width={width} onResize={onResize}/>}
+    <button className="lesson-chat-edge" ref={toggle} type="button" hidden={open}
+      aria-label={t('Assistent öffnen')} title={t('Assistent öffnen')}
+      aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => showPanel(true)}>
       <span>{t('Unterrichtsassistent')}</span>
-      {chat.running && <small role="status">{t(request || chat.running.pendingRequestId || chat.running.pendingApprovalId ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
-      {open && <small className="lesson-chat-collapse" aria-hidden="true">{t('Einklappen')}</small>}
+      {chat.running && <small role="status">{t(runningNeedsAnswer ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
     </button>
     <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
-      <div className="lesson-chat-switch">
-        <select aria-label={t('Gespräch wählen')} value={conversationId ?? ''} disabled={chat.changing || !chat.conversations.length}
-          onChange={event => change({op: 'select', conversationId: event.target.value})}>
-          {!conversationId && <option value="" disabled>{t('Gespräch wählen')}</option>}
-          {(['active', 'archived', 'trash'] as const).map((status, index) => {
-            const group = chat.conversations.filter(item => item.status === status);
-            return group.length > 0 && <optgroup key={status} label={t(['Aktive Gespräche', 'Archivierte Gespräche', 'Papierkorb'][index])}>
-              {group.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-            </optgroup>;
-          })}
-        </select>
+      <header className="lesson-chat-header">
+        {workspace
+          ? <h2>{t('Unterrichtsassistent')}</h2>
+          : <button ref={historyButton} type="button" className="action-button lesson-chat-history"
+            aria-label={t(overview ? 'Zum Gespräch' : 'Gespräche öffnen')} aria-expanded={overview}
+            aria-controls="lesson-chat-overview" title={t(overview ? 'Zum Gespräch' : 'Gespräche öffnen')}
+            onClick={() => showOverview(!overview)}>
+            {overview ? <ArrowLeft size={18} aria-hidden="true"/> : <History size={18} aria-hidden="true"/>}
+            <span>{overview ? t('Zum Gespräch') : conversation?.title ?? t('Gespräche')}</span>
+          </button>}
         <button type="button" className="action-button icon-only" aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
-          disabled={chat.changing || !chat.status || chat.status.phase === 'unavailable'} onClick={() => change({op: 'create'})}>
-          <Plus size={22} aria-hidden="true"/>
+          disabled={chat.changing || !chat.status || chat.status.phase === 'unavailable'} onClick={() => change({op: 'create'}, true)}>
+          <Plus size={21} aria-hidden="true"/>
         </button>
-      </div>
-      {chat.skippedLegacy > 0 && <p className="lesson-chat-error" role="status">
-        {t('Übersprungene alte Gespräche: {0}', chat.skippedLegacy)}
-      </p>}
-      {conversation && <details className="lesson-chat-context">
-        <summary>{t('Gespräch verwalten')}</summary>
-        <div className="lesson-chat-management">
-          {conversation.status !== 'trash' && <button className="action-button" type="button" disabled={!canManage}
-            onClick={() => setRename({id: conversation.id, revision: conversation.revision, title: conversation.title})}>{t('Umbenennen')}</button>}
-          {conversation.status === 'active'
-            ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('archive')}>{t('Archivieren')}</button>
-            : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>{t('Wiederherstellen')}</button>}
-          {conversation.status === 'trash'
-            ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('purge')}>{t('Endgültig löschen')}</button>
-            : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('trash')}>{t('In den Papierkorb')}</button>}
-        </div>
-        {rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
-          event.preventDefault();
-          clearError();
-          void chat.changeConversation({op: 'rename', conversationId: conversation.id, revision: rename.revision, title: rename.title.trim()})
-            .then(() => setRename(undefined), fail);
-        }}>
-          <input aria-label={t('Gesprächstitel')} value={rename.title} required
-            onChange={event => setRename({...rename, title: event.target.value})}/>
-          <button type="submit" className="action-button" disabled={!canManage || !rename.title.trim()}>{t('Speichern')}</button>
-        </form>}
-      </details>}
-      {!chat.connected && <div className="lesson-chat-connection">
-        <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT, um Nachrichten zu senden.')}</p>
-        <button type="button" className="action-button" onClick={onSettings}>{t('Zu den KI-Einstellungen')}</button>
-      </div>}
-      <div className="lesson-chat-conversation">
+        {chat.collection !== undefined && chat.connectionId && <CollectionAccess key={chat.connectionId} chat={chat}/>}
+        {workspace
+          ? <button ref={backButton} type="button" className="action-button lesson-chat-back" onClick={() => showWorkspace(false)}>
+            <Minimize size={18} aria-hidden="true"/>{t('Zur Seitenleiste')}
+          </button>
+          : <>
+            <button ref={workspaceButton} type="button" className="action-button icon-only" aria-label={t('Arbeitsbereich öffnen')}
+              title={t('Arbeitsbereich öffnen')} onClick={() => showWorkspace(true)}><Maximize size={18} aria-hidden="true"/></button>
+            <button type="button" className="action-button icon-only" aria-label={t('Assistent einklappen')}
+              title={t('Assistent einklappen')} onClick={() => showPanel(false)}><PanelRightClose size={20} aria-hidden="true"/></button>
+          </>}
+      </header>
+      <div className="lesson-chat-layout">
+        <section ref={list} id="lesson-chat-overview" className="lesson-chat-overview" aria-label={t('Gespräche')}
+          hidden={!showList} tabIndex={-1}>
+          {workspace && <h3>{t('Gespräche')}</h3>}
+          {conversationRows(chat.conversations.filter(item => item.status !== 'trash'))}
+          {chat.conversations.some(item => item.status === 'trash') && <details className="lesson-chat-trash">
+            <summary>{t('Papierkorb')}</summary>
+            {conversationRows(chat.conversations.filter(item => item.status === 'trash'))}
+          </details>}
+          {chat.skippedLegacy > 0 && <p className="lesson-chat-error" role="status">
+            {t('Übersprungene alte Gespräche: {0}', chat.skippedLegacy)}
+          </p>}
+          {showList && !workspace && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
+        </section>
+        <div className="lesson-chat-conversation" hidden={!showConversation}>
+          <h3 className="lesson-chat-title">{conversation?.title ?? t('Gespräch')}</h3>
+        {conversation && <details className="lesson-chat-context">
+          <summary>{t('Gespräch verwalten')}</summary>
+          <div className="lesson-chat-management">
+            {conversation.status !== 'trash' && <button className="action-button" type="button" disabled={!canManage}
+              onClick={() => setRename({id: conversation.id, revision: conversation.revision, title: conversation.title})}>{t('Umbenennen')}</button>}
+            {conversation.status === 'active'
+              ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('archive')}>{t('Archivieren')}</button>
+              : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>{t('Wiederherstellen')}</button>}
+            {conversation.status === 'trash'
+              ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('purge')}>{t('Endgültig löschen')}</button>
+              : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('trash')}>{t('In den Papierkorb')}</button>}
+          </div>
+          {rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
+            event.preventDefault();
+            clearError();
+            void chat.changeConversation({op: 'rename', conversationId: conversation.id, revision: rename.revision, title: rename.title.trim()})
+              .then(() => setRename(undefined), fail);
+          }}>
+            <input aria-label={t('Gesprächstitel')} value={rename.title} required
+              onChange={event => setRename({...rename, title: event.target.value})}/>
+            <button type="submit" className="action-button" disabled={!canManage || !rename.title.trim()}>{t('Speichern')}</button>
+          </form>}
+        </details>}
+        {!chat.connected && <div className="lesson-chat-connection">
+          <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT, um Nachrichten zu senden.')}</p>
+          <button type="button" className="action-button" onClick={() => { onWorkspaceChange(false); onSettings(); }}>{t('Zu den KI-Einstellungen')}</button>
+        </div>}
         <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
-          stuckToEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop < 36;
+          if (!conversationId || !showConversation || !node.clientHeight) return;
+          followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop < 36;
+          const anchor = [...node.querySelectorAll<HTMLElement>('[data-exchange]')]
+            .find(item => item.offsetTop + item.offsetHeight > node.scrollTop);
+          scrollPositions.current.set(conversationId, {
+            top: node.scrollTop, end: followEnd.current, anchor: anchor?.dataset.exchange, offset: node.scrollTop - (anchor?.offsetTop ?? 0),
+          });
         }}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-            {chat.messages.map((exchange, index) => <ChatReply key={exchange.turnId ?? index}
+            {chat.messages.map((exchange, index) => <ChatReply key={exchange.turnId ?? index} anchor={exchange.turnId ?? String(index)}
               exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer} : exchange}
               onOpen={reference => void openReference(reference)}
               recall={editing && chat.connected && exchange.question && exchange.answer && !exchange.interrupted
@@ -381,7 +555,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             onClick={() => setPreview(undefined)}><X size={18}/></button></div>
           <FilePreview file={preview.file}/>
         </div>}
-        {errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
+        {showConversation && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         {conversation?.status === 'active' && <form className="lesson-chat-composer" onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
             onClick={() => {
@@ -442,6 +616,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                 title={t('Senden')}><ArrowUp size={21}/></button>}
           </div>
         </form>}
+        </div>
       </div>
     </div>
   </aside>;

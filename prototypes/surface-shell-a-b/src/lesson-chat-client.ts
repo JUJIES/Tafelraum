@@ -24,7 +24,7 @@ export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 
   progress: string; pending?: ChatRequest;
 };
 export type Conversation = {
-  id: string; title: string; revision: number; status: 'active' | 'archived' | 'trash';
+  id: string; title: string; revision: number; status: 'active' | 'archived' | 'trash'; updatedAt?: string | null;
 };
 export type DraftFile = Omit<PreviewFile, 'type'> & {type?: string};
 export type ChatDraft = {
@@ -43,7 +43,7 @@ type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: 
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
   lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
-  chatVersion: number; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
+  chatVersion: number; collection?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[];
 };
@@ -356,6 +356,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   return {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
+    collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],

@@ -596,6 +596,7 @@ export function App() {
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
   const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatWorkspace, setChatWorkspace] = useState(false);
   const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
   const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
@@ -603,6 +604,10 @@ export function App() {
   const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
     ? activeLesson.id : undefined;
   const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
+  const chatWorkspaceVisible = lessonChat.enabled && chatWorkspace;
+  useEffect(() => {
+    if (!lessonChat.enabled) setChatWorkspace(false);
+  }, [lessonChat.enabled]);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
   const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
   const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
@@ -871,6 +876,7 @@ export function App() {
 
   useEffect(() => {
     const handleDesktopShortcut = (event: globalThis.KeyboardEvent) => {
+      if (chatWorkspaceVisible || (event.target instanceof Element && event.target.closest('.lesson-chat-panel'))) return;
       if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
         && /^[1-9]$/.test(event.key) && !isToolShortcutTextTarget(event.target)
         && !isToolShortcutTextTarget(document.activeElement) && !document.querySelector("dialog[open]")
@@ -961,7 +967,18 @@ export function App() {
 
     window.addEventListener("keydown", handleDesktopShortcut, true);
     return () => window.removeEventListener("keydown", handleDesktopShortcut, true);
-  }, [canvasPort, toolContext, isToolbarDragging, toolbarVisible]);
+  }, [canvasPort, toolContext, isToolbarDragging, toolbarVisible, chatWorkspaceVisible]);
+
+  useLayoutEffect(() => {
+    const protectCanvasSelection = (event: globalThis.KeyboardEvent) => {
+      // Canvas also listens on window and may handle Backspace for selected annotations.
+      if (event.key === "Backspace" && event.target instanceof Element
+        && event.target.closest(".lesson-chat-panel")
+        && !event.target.closest("input, textarea, [contenteditable='true']")) event.preventDefault();
+    };
+    window.addEventListener("keydown", protectCanvasSelection, true);
+    return () => window.removeEventListener("keydown", protectCanvasSelection, true);
+  }, []);
 
   const persistLessonTitle = (lesson: TestLesson, title: string) => {
     const replacement: TestLesson = { ...lesson, title, metadata: { ...lesson.metadata }, seed: { ...lesson.seed } };
@@ -2123,6 +2140,7 @@ export function App() {
       style={lessonChat.enabled ? {"--lesson-chat-width": chatOpen
         ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - 260px)))`
         : "48px"} as CSSProperties : undefined}>
+      <div className="lesson-chat-teacher-shell" inert={chatWorkspaceVisible}>
       <DesktopPersistenceGuard flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2496,11 +2514,6 @@ export function App() {
         {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
       </section>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} width={chatWidth}
-        lessonName={id => findVisibleLesson(id, lessonClasses)?.title}
-        onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
-        onOpenChange={setChatOpen} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
-
       <nav
         ref={toolbarRef}
         className={`toolbar${dragPoint ? " is-dragging" : ""}${!toolbarVisible ? " is-concealed" : ""}${toolbarHasToggled ? " has-summon-motion" : ""}${!dragPoint && (openColorTool || activeTool === "shape" || insertMenu) ? " has-context-options" : ""}`}
@@ -2670,6 +2683,13 @@ export function App() {
           startFilePlacement(files);
         }}
       />
+
+      </div>
+
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+        lessonName={id => findVisibleLesson(id, lessonClasses)?.title}
+        onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
+        onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
 
     </main>
   );
