@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import {previewConnection} from './preview-connection.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {resolveTeachingLesson, teachingCatalog} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 
+let connection = {};
 const record = process.argv[2];
 const followUpTitle = 'Datenwerkstatt · Messwerte begründen';
 const starter = 'Ich denke, dass …, weil …';
@@ -22,7 +24,7 @@ async function request(route, {data, allowMissing = false} = {}) {
     response = await fetch(url, {
       redirect: 'error',
       signal: AbortSignal.timeout(route === 'turn' ? 365_000 : 15_000),
-      ...(data ? {method: 'POST', headers: {'Content-Type': 'application/json', Origin: address.origin},
+      ...(data ? {method: 'POST', headers: {...connection, 'Content-Type': 'application/json', Origin: address.origin},
         body: JSON.stringify(data)} : {headers: {'X-Tafelraum-Agent': '1'}}),
     });
   } catch (error) {
@@ -150,6 +152,7 @@ async function run() {
   assert.ok(plan.terminalEvent === 'response.completed' && plan.markerMatched && plan.model === session.model,
     'Der Modellnachweis passt nicht zur verbundenen Vorschau.');
   model = session.model;
+  connection = await previewConnection(address);
   assert.equal((await json('/api/archive/status')).archiveRoot, preview.archive, 'Die Vorschau nutzt ein anderes Archiv.');
 
   const initial = await lessonChat();

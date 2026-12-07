@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import {previewConnection} from './preview-connection.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 
+let connection = {};
 const record = process.argv[2];
 if (!record) throw Error('Pass the record directory of the running authoring preview.');
 const preview = JSON.parse(await readFile(join(record, 'preview.json'), 'utf8'));
@@ -13,7 +15,7 @@ const live = preview.mode === 'chatgpt-plan';
 async function call(action, data) {
   const response = await fetch(new URL(action, address), data ? {
     method: 'POST',
-    headers: {'Content-Type': 'application/json', Origin: address.origin},
+    headers: {...connection, 'Content-Type': 'application/json', Origin: address.origin},
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(365_000),
   } : {});
@@ -29,6 +31,7 @@ if (live) {
   assert.equal(plan.markerMatched, true);
   assert.equal(session.phase, 'connected');
   assert.equal(session.model, plan.model);
+  connection = await previewConnection(address);
 }
 const lesson = await call('lesson', {});
 assert.equal(lesson.ready, true, 'Keep one teacher view open for the synthetic lesson.');

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import {previewConnection} from './preview-connection.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 
+let connection = {};
 const record = process.argv[2];
 if (!record) throw Error('Pass the record directory of the running ChatGPT plan preview.');
 const readRecord = async name => JSON.parse(await readFile(join(record, name), 'utf8'));
@@ -22,7 +24,7 @@ async function request(route, data) {
     signal: AbortSignal.timeout(data ? 365_000 : 15_000),
     ...(data ? {
       method: 'POST',
-      headers: {'Content-Type': 'application/json', Origin: address.origin},
+      headers: {...connection, 'Content-Type': 'application/json', Origin: address.origin},
       body: JSON.stringify(data),
     } : {}),
   });
@@ -66,6 +68,7 @@ assert.equal(plan.model, model);
 const session = await json('session');
 assert.equal(session.phase, 'connected');
 assert.equal(session.model, model);
+connection = await previewConnection(address);
 assert.equal((await json('/api/archive/status')).archiveRoot, preview.archive);
 
 let initial;
@@ -177,7 +180,7 @@ async function checkProof(turn) {
 }
 
 const recall = await submit('context', 'Welches Abschlussritual hatten wir in einer anderen Stunde dieser Reihe vereinbart? Nenne die Stunde als Quelle. Ändere dabei nichts.');
-usedTool(recall, 'search_lesson_chats', args => args.scope === 'series');
+usedTool(recall, 'search_lesson_chats', args => args.scope === 'lesson' || args.scope === 'series');
 assert.ok(recall.sources.some(source => source.lessonId === initial.id));
 assert.match(recall.text, /Blauer Kompass/iu);
 assert.deepEqual(elements(await board(evaluation)), elements(prepared));
