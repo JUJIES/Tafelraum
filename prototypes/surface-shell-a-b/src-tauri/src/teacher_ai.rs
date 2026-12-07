@@ -3,17 +3,34 @@
 use super::{DesktopRelease, ServerProcess};
 use std::process::Child;
 #[cfg(any(not(debug_assertions), test))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-#[cfg(any(not(debug_assertions), test))]
+#[cfg(not(debug_assertions))]
 const APPROVAL_WINDOW: Duration = Duration::from_secs(3);
-#[cfg(any(not(debug_assertions), test))]
+#[cfg(any(all(target_os = "macos", not(debug_assertions)), test))]
 const MEDIA_KEYCHAIN_WINDOW: Duration = Duration::from_secs(90);
+#[cfg(any(all(target_os = "macos", not(debug_assertions)), test))]
+const MEDIA_FOCUS_GRACE: Duration = Duration::from_secs(2);
 
-#[cfg(any(not(debug_assertions), test))]
-fn media_keychain_current(elapsed: Duration, child_current: bool, teacher_current: bool) -> bool {
-    elapsed < MEDIA_KEYCHAIN_WINDOW && child_current && teacher_current
+#[cfg(any(all(target_os = "macos", not(debug_assertions)), test))]
+fn media_focus_deadline(keychain_start: Instant, keychain_returned: Instant) -> Instant {
+    (keychain_start + MEDIA_KEYCHAIN_WINDOW).min(keychain_returned + MEDIA_FOCUS_GRACE)
+}
+
+// None means the trusted window or child is gone. Only missing focus may recover.
+#[cfg(any(all(target_os = "macos", not(debug_assertions)), test))]
+fn wait_for_media_focus(deadline: Instant, mut current: impl FnMut() -> Option<bool>) -> bool {
+    while Instant::now() < deadline {
+        match current() {
+            Some(true) => return current() == Some(true) && Instant::now() < deadline,
+            Some(false) => std::thread::sleep(
+                deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(40)),
+            ),
+            None => return false,
+        }
+    }
+    false
 }
 
 #[cfg(target_os = "macos")]
@@ -52,13 +69,27 @@ fn owns_child(app: &AppHandle, pid: u32) -> bool {
     })
 }
 
+fn teacher_origin(window: &WebviewWindow, port: u16) -> bool {
+    window.url().is_ok_and(|url| {
+        url.origin().ascii_serialization() == format!("http://127.0.0.1:{port}")
+            && matches!(url.path(), "/" | "/index.html")
+    })
+}
+
 fn teacher(window: &WebviewWindow, port: u16) -> bool {
     window.label() == "main"
         && window.is_focused().unwrap_or(false)
-        && window.url().is_ok_and(|url| {
-            url.origin().ascii_serialization() == format!("http://127.0.0.1:{port}")
-                && matches!(url.path(), "/" | "/index.html")
-        })
+        && teacher_origin(window, port)
+}
+
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
+fn media_teacher_focus(app: &AppHandle, pid: u32, port: u16) -> Option<bool> {
+    let window = app.get_webview_window("main")?;
+    if !teacher_origin(&window, port) {
+        return None;
+    }
+    let focused = window.is_focused().ok()?;
+    owns_child(app, pid).then_some(focused)
 }
 
 #[tauri::command]
@@ -138,7 +169,7 @@ pub(super) fn answer(
     line: &str,
     input: &mut std::process::ChildStdin,
 ) {
-    use std::{io::Write, time::Instant};
+    use std::io::Write;
     let release = handle.state::<DesktopRelease>();
     let Some(colleagues) = lane(&release) else {
         return;
@@ -183,12 +214,10 @@ pub(super) fn answer(
             let length = unsafe { teacher_ai_read(colleagues, bytes.as_mut_ptr(), bytes.len()) };
             let sent = length > 0
                 && match keychain_start {
-                    Some(start) => {
-                        let teacher_current = handle.get_webview_window("main")
-                            .is_some_and(|window| teacher(&window, release.port));
-                        let child_current = owns_child(handle, pid);
-                        media_keychain_current(start.elapsed(), child_current, teacher_current)
-                    }
+                    Some(start) => wait_for_media_focus(
+                        media_focus_deadline(start, Instant::now()),
+                        || media_teacher_focus(handle, pid, release.port),
+                    ),
                     None => valid(),
                 }
                 && write!(input, "TAFELRAUM_AI_REPLY {challenge} key ").is_ok()
@@ -214,12 +243,36 @@ pub(super) fn answer(
 mod tests {
     use super::*;
     #[test]
-    fn media_keychain_deadline_also_requires_the_current_child_and_teacher() {
-        assert!(media_keychain_current(APPROVAL_WINDOW, true, true));
-        assert!(media_keychain_current(MEDIA_KEYCHAIN_WINDOW - Duration::from_millis(1), true, true));
-        assert!(!media_keychain_current(MEDIA_KEYCHAIN_WINDOW, true, true));
-        assert!(!media_keychain_current(Duration::ZERO, false, true));
-        assert!(!media_keychain_current(Duration::ZERO, true, false));
+    fn focus_grace_is_capped_by_the_remaining_keychain_window() {
+        let start = Instant::now();
+        let returned_early = start + Duration::from_secs(5);
+        assert_eq!(media_focus_deadline(start, returned_early), returned_early + MEDIA_FOCUS_GRACE);
+        let returned_late = start + Duration::from_secs(89);
+        assert_eq!(media_focus_deadline(start, returned_late), start + MEDIA_KEYCHAIN_WINDOW);
+        let returned_after_limit = start + MEDIA_KEYCHAIN_WINDOW + Duration::from_millis(1);
+        assert!(media_focus_deadline(start, returned_after_limit) < returned_after_limit);
+    }
+
+    #[test]
+    fn media_focus_can_return_only_with_a_final_valid_snapshot() {
+        let deadline = Instant::now() + MEDIA_FOCUS_GRACE;
+        let mut focus = [Some(false), Some(true), Some(true)].into_iter();
+        assert!(wait_for_media_focus(deadline, || focus.next().flatten()));
+        assert!(focus.next().is_none());
+
+        // Losing the child or origin ends the wait, even if a later check would pass.
+        let mut focus = [Some(false), None, Some(true)].into_iter();
+        assert!(!wait_for_media_focus(deadline, || focus.next().flatten()));
+        assert_eq!(focus.next(), Some(Some(true)));
+
+        for final_state in [Some(false), None] {
+            let mut focus = [Some(true), final_state, Some(true)].into_iter();
+            assert!(!wait_for_media_focus(deadline, || focus.next().flatten()));
+            assert_eq!(focus.next(), Some(Some(true)));
+        }
+        let deadline = Instant::now() + Duration::from_millis(10);
+        assert!(!wait_for_media_focus(deadline, || Some(false)));
+        assert!(!wait_for_media_focus(deadline, || panic!("Expired focus wait was retried")));
     }
 
     #[test]
