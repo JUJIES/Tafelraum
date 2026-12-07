@@ -357,13 +357,46 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('Changed replay', {clientTurnId})).status, 409);
     assert.equal(requests.length, requestCount);
     assert.equal((await turn('fresh after restart')).status, 200);
-    assert.ok(!requests.find(item => item.prompt === 'fresh after restart').body.includes('SYNTHETIC_RECALL_AFTER_RESTART'));
+    const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
+    assert.match(coldRequest.body, /SYNTHETIC_RECALL_AFTER_RESTART/);
+    assert.doesNotMatch(coldRequest.body, /read retained material/);
+    const coldStage = staged.at(-1);
+    assert.equal((await turn('warm after restart')).status, 200);
+    assert.equal(staged.at(-1), coldStage);
+    const warmRequest = JSON.parse(requests.find(item => item.prompt === 'warm after restart').body);
+    const currentInput = warmRequest.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
+    assert.doesNotMatch(JSON.stringify(currentInput), /SYNTHETIC_RECALL_AFTER_RESTART/);
     assert.equal((await turn('stale recall', {recall: [index], revision: rec.revision})).status, 409);
     const refreshed = await get('', conversationId);
     assert.equal((await turn('explicit recall after restart', {recall: [index], revision: refreshed.revision})).status, 200);
     assert.ok(requests.find(item => item.prompt === 'explicit recall after restart').body.includes('SYNTHETIC_RECALL_AFTER_RESTART'));
     assert.equal((await turn('recall expired')).status, 200);
-    assert.ok(!requests.find(item => item.prompt === 'recall expired').body.includes('SYNTHETIC_RECALL_AFTER_RESTART'));
+    assert.notEqual(staged.at(-1), coldStage);
+    assert.doesNotMatch(requests.find(item => item.prompt === 'recall expired').body, /explicit recall after restart/);
+    const changeStatus = async op => {
+      const {revision} = await get('', conversationId);
+      assert.equal((await post('conversation', {op, revision, conversationId})).status, 200);
+    };
+    const warmStage = staged.at(-1);
+    await changeStatus('archive');
+    assert.equal((await turn('follow-up while archived')).status, 200);
+    assert.equal(staged.at(-1), warmStage);
+    await changeStatus('trash');
+    assert.equal((await turn('follow-up while trashed')).status, 409);
+    assert.ok(!requests.some(item => item.prompt === 'follow-up while trashed'));
+    await changeStatus('restore');
+    assert.equal((await turn('follow-up after restore')).status, 200);
+    assert.notEqual(staged.at(-1), warmStage);
+    assert.match(requests.find(item => item.prompt === 'follow-up after restore').body, /follow-up while archived/);
+    const temporaryUpload = {name: 'Synthetische Datei.txt', type: 'text/plain',
+      data: Buffer.from('SYNTHETIC_TEMPORARY_UPLOAD').toString('base64')};
+    assert.equal((await turn('with temporary upload', {attachments: [temporaryUpload]})).status, 200);
+    const uploadStage = staged.at(-1);
+    assert.match(requests.find(item => item.prompt === 'with temporary upload').body, /SYNTHETIC_TEMPORARY_UPLOAD/);
+    assert.equal((await turn('after temporary upload')).status, 200);
+    assert.notEqual(staged.at(-1), uploadStage);
+    assert.doesNotMatch(requests.find(item => item.prompt === 'after temporary upload').body,
+      /SYNTHETIC_TEMPORARY_UPLOAD|with temporary upload/);
     active = a;
 
     await rename(archive, join(root, 'displaced-archive'));
@@ -496,7 +529,14 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
           const {recall, ...rest} = context;
           if (text === 'legacy with consent') {
             assert.deepEqual(recall, [{question: oldChatMarker, answer: 'Gespeicherter Altverlauf'}]);
-          } else assert.equal(recall, undefined);
+          } else {
+            const recalled = JSON.stringify(recall ?? []);
+            assert.doesNotMatch(recalled, new RegExp(oldChatMarker + '|' + attachmentMarker));
+            if (text === 'search A') assert.match(recalled, /SYNTHETIC_TURN_OF_A/);
+            if (['search B', 'search B with permission', 'collection lookup B', 'search after restart'].includes(text)) {
+              assert.doesNotMatch(recalled, /SYNTHETIC_TURN_OF_A/);
+            }
+          }
           assert.doesNotMatch(JSON.stringify({rest, attachments}), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|' + attachmentMarker));
           acceptedTurns++;
           if (text === 'context awaiting revocation') {
@@ -621,6 +661,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection']) {
     assert.equal((await post(action, staleApproval, first.connectionId)).status, 409, action);
   }
+  assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
   const searchB = turn(second.connectionId, 'search B');
   assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
   assert.equal((await searchB).status, 200);
@@ -745,6 +786,10 @@ test('material proofs stay independent across recall, collection search and rena
         workspace: scratch,
         async close() {},
         async turn({text, context, liveTurn, author}) {
+          if (text === 'Automatic recall after source change') {
+            assert.deepEqual(context.recall.map(item => item.question), [listing]);
+            return {text: 'Nur die weiterhin gültige Liste'};
+          }
           if (text === recall) {
             assert.deepEqual(context.recall.map(item => item.question), [listing, source]);
             return {text: 'Beide Beiträge sind abrufbar'};
@@ -796,6 +841,7 @@ test('material proofs stay independent across recall, collection search and rena
   assert.equal(after.size, before.size);
   assert.equal(after.mtimeMs, before.mtimeMs);
   assert.equal((await send(sourceId, recall, await recallSelection())).status, 409);
+  await turn(sourceId, 'Automatic recall after source change');
 
   const searchId = await create();
   const findSource = 'Search: ' + source;
