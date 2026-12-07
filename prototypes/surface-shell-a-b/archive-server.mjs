@@ -8,6 +8,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   realpath,
@@ -371,10 +372,38 @@ const materialOrderFileName = ".material-order.json";
 const validMaterialPaths = paths => Array.isArray(paths) && paths.length <= 10000
   && paths.every(item => typeof item === "string" && item.length > 0 && item.length <= 4096)
   && new Set(paths).size === paths.length;
-async function readMaterialOrder(materialRoot) {
+// Material listings also reach the agent. Read metadata from the checked
+// handle. On macOS O_NOFOLLOW_ANY (Darwin sys/fcntl.h) covers every segment
+// below the canonical archive, including a directory replaced during listing.
+async function readMaterialText(file) {
+  const flags = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW ?? 0;
+  const before = await lstat(file, {bigint: true});
+  if (!before.isFile() || before.nlink !== 1n) throw new Error("Ungültige Materialmetadaten.");
+  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | flags);
+  try {
+    const verify = async () => {
+      const current = await handle.stat({bigint: true});
+      if (current.dev !== before.dev || current.ino !== before.ino || current.nlink !== 1n ||
+          current.ctimeNs !== before.ctimeNs || current.size !== before.size || !current.isFile()) {
+        throw new Error("Materialmetadaten wurden während des Lesens geändert.");
+      }
+    };
+    await verify();
+    const text = await handle.readFile("utf8");
+    await verify();
+    return text;
+  } finally { await handle.close(); }
+}
+
+async function readMaterialJson(archiveRoot, file) {
+  const canonical = path.join(await realpath(archiveRoot), path.relative(archiveRoot, file));
+  return JSON.parse(await readMaterialText(canonical));
+}
+
+async function readMaterialOrder(archiveRoot, materialRoot) {
   const file = path.join(materialRoot, materialOrderFileName);
   if (!(await exists(file))) return [];
-  const document = await readJson(file);
+  const document = await readMaterialJson(archiveRoot, file);
   if (document.schemaVersion !== 1 || !validMaterialPaths(document.paths)) {
     throw new Error("Materialreihenfolge im Archiv ist ungültig.");
   }
@@ -386,10 +415,10 @@ function validMaterialDisplayName(value) {
     && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
-async function readMaterialNames(materialRoot) {
+async function readMaterialNames(archiveRoot, materialRoot) {
   const file = path.join(materialRoot, materialNamesFileName);
   if (!(await exists(file))) return { schemaVersion: 1, names: {} };
-  const document = await readJson(file);
+  const document = await readMaterialJson(archiveRoot, file);
   if (document.schemaVersion !== 1 || !document.names || typeof document.names !== "object"
       || Array.isArray(document.names) || Object.values(document.names).some(value => !validMaterialDisplayName(value))) {
     throw new Error("Materialnamen im Archiv sind ungültig.");
@@ -407,6 +436,9 @@ async function interactivePackageRoot(archiveRoot, basis, materialId) {
 
 async function listLessonMaterials(archiveRoot, materialRoot) {
   if (!(await archiveDirectoryAvailable(archiveRoot, materialRoot))) return [];
+  const basisPath = path.relative(archiveRoot, materialRoot);
+  archiveRoot = await realpath(archiveRoot);
+  materialRoot = path.join(archiveRoot, basisPath);
   const materials = [];
 
   async function visit(currentRoot, relativeRoot = "") {
@@ -422,7 +454,7 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
         const packageSegments = portablePath.split("/");
         if (packageSegments.length === 2 && packageSegments[0] === interactiveMaterialFolderName) {
           try {
-            const interactive = await readInteractiveMaterialPackage(absolutePath, portablePath);
+            const interactive = await readInteractiveMaterialPackage(absolutePath, portablePath, {readText: readMaterialText});
             materials.push({
               path: interactive.path,
               name: interactive.title,
@@ -463,9 +495,9 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
   }
 
   await visit(materialRoot);
-  const { names } = await readMaterialNames(materialRoot);
-  const order = new Map((await readMaterialOrder(materialRoot)).map((item, index) => [item, index]));
-  return [...materials, ...await listLessonMaterialLinks(materialRoot)].map(material => ({
+  const { names } = await readMaterialNames(archiveRoot, materialRoot);
+  const order = new Map((await readMaterialOrder(archiveRoot, materialRoot)).map((item, index) => [item, index]));
+  return [...materials, ...await listLessonMaterialLinks(archiveRoot, materialRoot)].map(material => ({
     ...material,
     ...(Object.hasOwn(names, material.path) ? { displayName: names[material.path] } : {}),
   })).sort((left, right) => (order.get(left.path) ?? Infinity) - (order.get(right.path) ?? Infinity));
@@ -909,10 +941,10 @@ function webLinkTitle(value) {
   return leaf ? `${host} · ${leaf.slice(0, 64)}` : host;
 }
 
-async function readLessonMaterialLinkDocument(materialRoot) {
+async function readLessonMaterialLinkDocument(archiveRoot, materialRoot) {
   const filePath = path.join(materialRoot, lessonMaterialLinksFileName);
   if (!(await exists(filePath))) return { schemaVersion: 1, links: [] };
-  const document = await readJson(filePath);
+  const document = await readMaterialJson(archiveRoot, filePath);
   if (document?.schemaVersion !== 1 || !Array.isArray(document.links)) {
     throw new Error("Unbekanntes Materiallink-Format.");
   }
@@ -934,15 +966,15 @@ function lessonMaterialLinkEntry(link) {
   };
 }
 
-async function listLessonMaterialLinks(materialRoot) {
-  const document = await readLessonMaterialLinkDocument(materialRoot);
+async function listLessonMaterialLinks(archiveRoot, materialRoot) {
+  const document = await readLessonMaterialLinkDocument(archiveRoot, materialRoot);
   return document.links.map(lessonMaterialLinkEntry);
 }
 
-async function saveLessonMaterialLink(materialRoot, value) {
+async function saveLessonMaterialLink(archiveRoot, materialRoot, value) {
   const normalized = normalizedMaterialLink(value);
   await mkdir(materialRoot, { recursive: true });
-  const current = await readLessonMaterialLinkDocument(materialRoot);
+  const current = await readLessonMaterialLinkDocument(archiveRoot, materialRoot);
   const existing = current.links.find((link) => (
     link.provider === normalized.provider
     && (normalized.provider === "youtube"
@@ -1555,13 +1587,13 @@ async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId)
       await mkdir(path.dirname(targetFile), { recursive: true });
       await copyFile(sourceFile, targetFile, constants.COPYFILE_EXCL);
     }
-    const { links } = await readLessonMaterialLinkDocument(basis.root);
+    const { links } = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
     const copiedLinks = links.filter(link => paths.has(`@links/${link.id}`));
     if (copiedLinks.length) await writeAtomicJson(path.join(temporary, lessonMaterialLinksFileName),
       { schemaVersion: 1, links: copiedLinks });
-    const order = (await readMaterialOrder(basis.root)).filter(item => paths.has(item));
+    const order = (await readMaterialOrder(archiveRoot, basis.root)).filter(item => paths.has(item));
     if (order.length) await writeAtomicJson(path.join(temporary, materialOrderFileName), { schemaVersion: 1, paths: order });
-    const { names } = await readMaterialNames(basis.root);
+    const { names } = await readMaterialNames(archiveRoot, basis.root);
     const copiedNames = Object.entries(names).filter(([item]) => paths.has(item));
     if (copiedNames.length) await writeAtomicJson(path.join(temporary, materialNamesFileName),
       { schemaVersion: 1, names: Object.fromEntries(copiedNames) });
@@ -1871,7 +1903,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
             throw new ArchiveHttpError(409, "material-name-conflict", "Der Materialname wurde inzwischen geändert. Bitte abbrechen und Material neu laden.");
           }
           if (body.displayName.trim() === (material.displayName ?? material.name)) return { material };
-          const document = await readMaterialNames(basis.root);
+          const document = await readMaterialNames(archiveRoot, basis.root);
           const names = { ...document.names };
           const displayName = body.displayName.trim();
           if (displayName === material.name) delete names[material.path];
@@ -1918,7 +1950,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           await writeMaterialRemovals(archiveRoot, removals);
           try {
             if (material.kind === "link") {
-              const document = await readLessonMaterialLinkDocument(basis.root);
+              const document = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
               await writeAtomicJson(path.join(basis.root, lessonMaterialLinksFileName), {
                 ...document, links: document.links.filter(link => `@links/${link.id}` !== material.path),
               }, {historyRoot: path.join(basis.root, "_history", "links")});
@@ -2100,7 +2132,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         }
         const body = await readRequestJson(request);
         const resultPromise = queueMaterialWrite(async () => {
-          const result = await saveLessonMaterialLink(basis.root, body.url);
+          const result = await saveLessonMaterialLink(archiveRoot, basis.root, body.url);
           await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.material.path));
           return result;
         });

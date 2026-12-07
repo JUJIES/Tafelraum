@@ -268,10 +268,10 @@ async function checkRoomScripts(packageRoot, manifest, files) {
   }
 }
 
-export async function readInteractiveMaterialPackage(packageRoot, relativePath, { requirePrint = false, checkRoom = false } = {}) {
+export async function readInteractiveMaterialPackage(packageRoot, relativePath, { requirePrint = false, checkRoom = false, readText = readFile } = {}) {
   const manifestPath = path.join(packageRoot, interactiveMaterialManifestName);
   const manifest = parseInteractiveMaterialManifest(
-    JSON.parse(await readFile(manifestPath, "utf8")),
+    JSON.parse(await readText(manifestPath, "utf8")),
     path.basename(packageRoot),
   );
   if (requirePrint && !manifest.print) {
@@ -285,7 +285,7 @@ export async function readInteractiveMaterialPackage(packageRoot, relativePath, 
   if (requirePrint && manifest.print.layout !== "shared-pages") {
     throw new Error("Neue Arbeitsblätter benötigen gemeinsame A4-Seiten (print.layout: shared-pages). Eine reine Druckvorlage reicht für --require-print nicht aus; Altmaterial vor dem Import gezielt umstellen.");
   }
-  if (manifest.print?.layout === "shared-pages" && !/\bdata-tafelraum-page(?:\s|=|>)/.test(await readFile(entryPath,"utf8"))) {
+  if (manifest.print?.layout === "shared-pages" && !/\bdata-tafelraum-page(?:\s|=|>)/.test(await readText(entryPath,"utf8"))) {
     throw new Error("Gemeinsame A4-Seiten benötigen explizite data-tafelraum-page-Seiten.");
   }
   const { files, size, modifiedAt } = await packageInventory(packageRoot);

@@ -1,6 +1,6 @@
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -932,6 +932,22 @@ test("material display names persist by source path for every kind without chang
     const originalBoard = await (await fetch(boardUrl)).text();
     const original = await list();
     assert.equal(original.length, 7);
+    if (process.platform !== "win32") {
+      for (const key of ["links.json", "interaktiv/test/manifest.json"]) {
+        const file = path.join(materialRoot, key);
+        const other = path.join(archiveRoot, "foreign.json");
+        await rename(file, other);
+        for (const connect of [symlink, link]) {
+          await connect(other, file);
+          const filtered = await list();
+          if (key === "links.json") assert.equal(filtered, undefined);
+          else assert.ok(!filtered.some(item => item.kind === "interactive"));
+          await unlink(file);
+        }
+        await rename(other, file);
+      }
+      assert.deepEqual(await list(), original);
+    }
     // Independent concurrent renames share the existing serialized material-write path.
     const responses = await Promise.all(original.map(item => renameMaterial(item.path, "  Start  ", item.name)));
     assert.ok(responses.every(response => response.status === 200));
