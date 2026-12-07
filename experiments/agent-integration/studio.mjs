@@ -192,6 +192,11 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
   const seen = new Set();
   let draftLabel;
   const canReadMaterials = id => collection || !personal || authorized.get('materials').has(id);
+  // Visible titles are provenance, never a grant to read the lesson's files.
+  function observedEntry(lesson) {
+    contextFiles?.trackCatalog?.(lesson.id);
+    return catalogEntry(lesson);
+  }
 
   async function checkAccess(signal) {
     signal.throwIfAborted();
@@ -308,11 +313,11 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     switch (action) {
       case 'find': {
         const {lessons: entries} = await lessons.archiveCommand(action, options, signal);
-        return input({lessons: entries.map(catalogEntry)});
+        return input({lessons: entries.map(observedEntry)});
       }
       case 'resolve': {
         const {lesson} = await lessons.archiveCommand(action, options, signal);
-        return input({lesson: catalogEntry(lesson)});
+        return input({lesson: observedEntry(lesson)});
       }
       case 'open': {
         const {id, title} = await resolveLesson(options.lesson, signal);
@@ -320,6 +325,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           () => lessons.archiveCommand(action, {...options, lesson: id}, signal),
           result => result.opened && result.context?.ready && result.context.lessonId === id ? {} : undefined,
           {repeatable: true});
+        if (context?.lessonId) contextFiles?.trackCatalog?.(context.lessonId);
         return input({opened, context: {lessonId: context?.lessonId, ready: context?.ready}});
       }
       case 'refresh': {
@@ -368,7 +374,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
             return lessons.archiveCommand(action, options, signal);
           },
           result => result.persisted && result.lesson?.id ? {lessonId: result.lesson.id, title: result.lesson.title} : undefined);
-        const entry = catalogEntry(lesson);
+        const entry = observedEntry(lesson);
         if (persisted) references.push({kind: 'lesson', lessonId: entry.id, title: entry.title});
         return input({created, persisted, lesson: entry});
       }
@@ -503,6 +509,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           reference.title = 'Clip ' + clip.number;
         }
         await resolveLesson(reference.lessonId, signal);
+        contextFiles?.trackCatalog?.(reference.lessonId);
         if (reference.kind === 'material') await trackMaterials(reference.lessonId, [reference]);
         references.push(reference);
         return input(reference);
@@ -596,6 +603,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       case 'lesson_status':
         if (personal) {
           const {active, canvasSessions} = await lessons.authoringContext();
+          if (active?.id) contextFiles?.trackCatalog?.(active.id);
           return input({archive: 'unterrichtsarchiv', active, canvasSessions, originId: lessons.originId, targetId: lessons.targetId});
         }
         return await author.call(name, args, signal, progress);

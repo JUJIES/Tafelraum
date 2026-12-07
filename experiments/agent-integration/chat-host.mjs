@@ -865,6 +865,7 @@ export async function createLessonChatHost({
             if (!lesson) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
             trackMaterialVersion(id, resolveLessonMaterialBasis(lesson).archivePath, path, proof);
           },
+          trackCatalog: trackLesson,
           authorizeSource(id, {collection = false} = {}) {
             if (collection && !current.collection) throw Error('Die Sammlungsfreigabe fehlt.');
             if (!collection) current.temporaryRights = true;
