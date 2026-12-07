@@ -1,6 +1,6 @@
 # Lokaler Canvas-Agent – D-301
 
-Stand: 29.10.2026; lokal in 0.1.82 installiert. Versionierter lokaler Vorbereitungsslice. Der Agent steuert
+Stand: 08.12.2026. Der Agent steuert
 **eine geöffnete Lehreransicht**. Servertransport hält nur flüchtige Aufträge;
 Canvas-Port, Engine und bestehende Archivschreibqueue bleiben kanonisch.
 Kein zweites Canvas-/Material-/Planungsmodell, kein Remote- oder Room-Agent.
@@ -39,6 +39,10 @@ node scripts/tafelraum-canvas-agent.mjs job --url "$APP_URL" --session SESSION -
 `--url` ist für Appzugriffe erforderlich. Hilfe und `validate` funktionieren offline.
 `inspect` liefert lebende Revision, Objekte inkl. IDs/Bounds/Text/Materialpfad,
 Auswahl, Kamera, Clips, Busy-/Speicherstatus und verfügbare Archivmaterialien.
+Objekte zeigen mit `erasable` und `removable`, welche der beiden
+Löschoperationen zulässig ist. `annotationTargetIds` beschreibt tatsächliche
+Annotationsbindungen aus der Szene. Geometrische Überlappung allein bindet kein
+Objekt.
 HTML-Antworten gehören nicht in diese lesende Agentprojektion, fließen aber in
 die Konflikterkennung ein. `persistence.pending` berücksichtigt beide Saveebenen;
 `archiveRevision` stammt aus der normalen ETag-Verwaltung.
@@ -66,6 +70,16 @@ werden vorerst abgewiesen statt ihre Formatierung zu beschädigen. Für Umbruch
 bestehende Textgriffe verwenden. Neue Texte verwenden Nunito und warten vor der
 Messung auf die geladene Schrift. Keine Antwortfeld-/Arbeitsblattgenerierung.
 
+`select {elementIds}` setzt die Auswahl in der Lehreransicht und aktiviert das
+Auswahlinstrument. Es ist einmal am Ende eines `apply`-Auftrags möglich und
+akzeptiert bis zu 500 eindeutige IDs. Eine leere Liste hebt die Auswahl auf.
+`remove {mode,elementIds}` entfernt ausschließlich die angegebenen Elemente.
+`erase` verwendet die Tafelraum-Radierregel für radierbare Tinte, einschließlich
+gebundener Striche. `object` entfernt freie ungebundene Objekte. Materialplatzierungen
+sind geschützt. Die Löschmenge umfasst höchstens 500 eindeutige IDs im ganzen
+Auftrag. Entfernte IDs können im selben Auftrag weder bearbeitet noch ausgewählt
+werden. Ein ungültiges Ziel weist den gesamten Auftrag ab.
+
 Clips sind ein eigenständiger Befehl über den bestehenden ClipLayer-Verlauf:
 
 ```json
@@ -87,14 +101,31 @@ geprüft. Alle Operationen werden zuerst in einem Entwurf validiert; anschließe
 wird einmal mit `CaptureUpdateAction.IMMEDIATELY` übernommen. Eine reine
 Kameraänderung erzeugt keinen Objekt-Verlaufsschritt.
 
-Vor dem Commit wird die bestehende Speicherung vollständig geflusht. Ein externer
-Board-PUT mit neuer ETag führt dadurch zum Fehler **vor** der Agentänderung.
+Vor einem speichernden Commit wird die bestehende Speicherung vollständig
+geflusht. Ein externer Board-PUT mit neuer ETag führt dadurch zum Fehler
+**vor** der Agentänderung.
 Nach dem Commit wird der aktuelle Enginezustand inkl. Clips/HTML-State über die
 bestehende IndexedDB-Outbox und If-Match-Archivqueue gespeichert. Fehlgeschlagene
 Archivwrites bleiben pending; ein fehlender Server darf keine Erfolgsmeldung
 liefern. `ok:true, applied:true, persisted:true` ist der bestätigte Abschluss.
 Ein Fehler nach Commit liefert `applied:true, persisted:false`; niemals blind
 nochmals neue Objekte hinzufügen. Kein automatisches Überschreiben/Neuladen.
+
+Ein Auftrag mit ausschließlich `select` führt keine Kameraoption.
+`ok:true, applied:true, selectionOnly:true, persisted:false` bestätigt die
+flüchtige Auswahl. Sie ändert weder Inhalts- noch Archivrevision und erzeugt
+keinen Speicherlauf, Undo-Schritt oder Auswahlzustand in Room. Ein gemischter
+Inhaltsauftrag mit abschließender Auswahl übernimmt beides gemeinsam. Undo kann
+dabei die Auswahl mitändern.
+
+Im persönlichen Stundenchat gelten Quellenzugriff und Canvas-Schreibfreigabe
+getrennt. Eine reine Auswahl benötigt die Autorisierung der Canvasquelle. Eine
+ausdrückliche Freigabe am Chat-Eingabefeld erlaubt für diesen Turn einen Batch
+aus Auswählen, Entfernen, Transformieren, Textänderung sowie neuen Formen und
+Texten. Studio prüft Zielstunde, Lehreransicht, Revision und Zugriff und
+verbraucht die Freigabe direkt vor dem Aufruf. Platzierungen, Clips, Änderungen
+der Startansicht und weitere Schreibaufträge folgen der jeweiligen
+Einzelbestätigung im persönlichen Stundenchat.
 
 Transport: Hosts pollen mit 20s-Longpoll, 45s-Lease; Aufträge dürfen vor Ausführung
 höchstens 30s alt sein. Eine requestId pro Sitzung bezeichnet unveränderlich genau

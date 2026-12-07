@@ -34,7 +34,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const workspace = join(folder, 'workspace');
   const webRoot = join(folder, 'web');
   await mkdir(workspace);
-  await symlink(resolve('prototypes/surface-shell-a-b/dist'), webRoot, 'dir');
+  await symlink(resolve(process.env.TAFELRAUM_STUDIO_TEST_WEB_ROOT ?? 'prototypes/surface-shell-a-b/dist'), webRoot, 'dir');
   await prepareAgentKit(resolve('.'), join(folder, 'agent-kit'));
   const server = await createDesktopServer({archiveRoot: archive, webRoot});
   t.after(() => { server.close(); server.closeAllConnections(); });
@@ -102,6 +102,17 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal((await call('reference_lesson_object', {kind: 'lesson', lesson, locator: ''})).lessonId, lesson);
   assert.equal(board.clips.length, 1);
   assert.equal(board.elements.filter(item => !item.isDeleted).length, 2);
+  const selectable = saved.created.title[0];
+  const selectionRevision = (await inspect()).revision;
+  for (const elementIds of [[selectable], []]) {
+    const selection = await edit({type: 'apply', expectedRevision: selectionRevision,
+      operations: [{type: 'select', elementIds}]});
+    assert.equal(selection.selectionOnly, true);
+    assert.equal(selection.persisted, false);
+    assert.deepEqual(selection.state.selectedIds, elementIds);
+    assert.equal(selection.state.revision, selectionRevision);
+  }
+  assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), board);
 
   const readFrame = path => call('browser', {target: 'canvas', path, actionsJson: '[{"type":"read"}]'});
   assert.match((await readFrame(card.path)).results[0].text, /Auffälligkeit/);
@@ -562,6 +573,105 @@ test('canvas approval names positions, dimensions, transformations and the start
     {scrollX: 15, scrollY: 30, zoom: 1.25});
   assert.match(approvals[2], /Merksatz.*bisher x=10, y=20.*x=42, y=70.*200 × 80.*90°.*Startansicht.*x=15, y=30.*125 %/);
   assert.deepEqual(committed.map(command => command.operations[0].x), [25, 500, 42]);
+});
+
+test('studio leaves selection transient and spends a reversible canvas grant once on its bound turn', async t => {
+  const lesson = {id: 'room', title: 'Synthetische Tafel'};
+  const other = {id: 'other', title: 'Andere Tafel'};
+  let active = lesson.id;
+  let session = 'teacher';
+  let revision = 'r1';
+  let access = true;
+  let nextInspect;
+  const server = createServer((request, response) => {
+    response.end(JSON.stringify({sessions: [{id: session, lessonId: active}]}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+
+  const approvals = [];
+  const dispatched = [];
+  const progress = [];
+  const adapter = (id = lesson.id, options = {}) => withStudioTools({}, bindLesson({
+    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    context: async () => ({ready: true, id: active}),
+    archiveCommand: async action => {
+      const target = active === lesson.id ? lesson : other;
+      if (action === 'materials') return {lesson: target, lessonId: active, materials: [{path: 'Bild.png'}]};
+      return {lesson: target};
+    },
+    inspectCanvas: async () => {
+      const objects = [{id: 'note', type: 'text', text: 'Merksatz', x: 10, y: 20}];
+      nextInspect?.();
+      return {state: {revision, objects}};
+    },
+    async editCanvas(id, command, signal, requestId, expectedSession) {
+      assert.equal(id, active);
+      assert.equal(expectedSession, session);
+      dispatched.push(command);
+      const selectionOnly = command.operations?.length === 1 && command.operations[0].type === 'select';
+      return {ok: true, applied: true, persisted: !selectionOnly, ...(selectionOnly ? {selectionOnly} : {})};
+    },
+  }, id), undefined, undefined, undefined, {
+    personal: true,
+    canvasGrant: {lessonId: lesson.id, revision: 'r1'},
+    checkAccess: async () => access,
+    liveTurn: {async ask(approval) { approvals.push(approval.text); return false; }},
+    ...options,
+  });
+  const edit = async (studio, command) => {
+    const [item] = await studio.call('edit_canvas', {lesson: active,
+      commandJson: JSON.stringify({expectedRevision: revision, ...command})},
+    AbortSignal.timeout(5000), message => progress.push(message));
+    return item.text.startsWith('{') ? JSON.parse(item.text) : item.text;
+  };
+  const apply = (...operations) => ({type: 'apply', operations});
+  const select = (...elementIds) => ({type: 'select', elementIds});
+  const remove = (mode, ...elementIds) => ({type: 'remove', mode, elementIds});
+  const change = apply(remove('object', 'note'), select('box'));
+  const studio = adapter();
+  for (const command of [apply(select('note')), apply(select())]) {
+    assert.deepEqual(await edit(studio, command), {ok: true, applied: true, selectionOnly: true, persisted: false});
+  }
+  assert.equal(approvals.length, 0);
+  assert.deepEqual(progress, ['Canvasauswahl aktualisiert.', 'Canvasauswahl aktualisiert.']);
+
+  const clip = {type: 'clip', number: 1, elementId: 'box'};
+  assert.match(await edit(studio, clip), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Clip 1 anlegen/);
+  assert.match(await edit(studio, {...change, viewport: {scrollX: 0, scrollY: 0, zoom: 1}}), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Startansicht/);
+  assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', x: 10, y: 10})), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Material Bild\.png .*platzieren/);
+
+  revision = 'r2';
+  assert.match(await edit(studio, change), /nicht zugestimmt/);
+  await assert.rejects(edit(studio, {...change, expectedRevision: 'r1'}), /aktuellen Stand erneut/);
+  revision = 'r1';
+  active = other.id;
+  assert.match(await edit(adapter(other.id), change), /nicht zugestimmt/);
+  active = lesson.id;
+  assert.equal(dispatched.length, 2);
+
+  nextInspect = () => { session = 'teacher-replacement'; nextInspect = undefined; };
+  await assert.rejects(edit(studio, change), /bestätigte Ziel oder sein Stand wurde geändert/);
+  nextInspect = () => { access = false; nextInspect = undefined; };
+  await assert.rejects(edit(studio, change), /Quellenzugriff wurde widerrufen/);
+  access = true;
+  const [first, second] = await Promise.all([
+    edit(studio, change),
+    edit(studio, apply(remove('erase', 'stroke'))),
+  ]);
+  assert.equal([first, second].filter(result => result.persisted).length, 1);
+  assert.equal([first, second].filter(result => typeof result === 'string').length, 1);
+  assert.equal(dispatched.length, 3);
+  assert.match(await edit(studio, change), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Merksatz.*entfernen.*box.*auswählen/);
+  assert.match(await edit(studio, apply(remove('erase', 'stroke'))), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /stroke.*radieren/);
+
+  assert.match(await edit(adapter(lesson.id, {canvasGrant: undefined}), change), /nicht zugestimmt/);
+  assert.equal(dispatched.length, 3);
 });
 
 test('a fresh approval rebinds the checked worksheet to the replacement teacher session before writing', async t => {

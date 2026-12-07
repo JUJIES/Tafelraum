@@ -23,8 +23,10 @@ Adresse bei jedem Appzugriff als `--url` angeben.
   Lehreransichten die passende `--session` wählen. Titel und `lessonId`
   gegen die gewünschte Stunde prüfen.
 - Mit `inspect` die lebenden Objekte, Auswahl, Kamera, Clips, Materialpfade,
-  Revision und Speicherstatus lesen. IDs aus dieser Antwort verwenden. Eine
-  Datei auf der Festplatte beschreibt nicht zuverlässig die offene Szene.
+  Revision und Speicherstatus lesen. IDs aus dieser Antwort verwenden.
+  `erasable` kennzeichnet radierbare Tinte, `removable` frei entfernbare
+  Objekte und `annotationTargetIds` die tatsächlich gebundenen Träger.
+  Eine Datei auf der Festplatte beschreibt nicht zuverlässig die offene Szene.
 - Die Zielstunde kann aus jedem Chat genannt werden. Aktueller ausdrücklicher
   Auftrag vor eindeutigem Gesprächsziel; die offene App-Stunde ersetzt beides
   nicht. Für Suche, Anlage und sicheres Öffnen den lokalen Skill
@@ -63,6 +65,7 @@ Bei beauftragter Canvasänderung die
 [sichtbare Arbeitsphase](../tafelraum-unterricht-organisieren/SKILL.md#sichtbare-arbeitsphase-in-tafelraum)
 vor der eigentlichen Vorbereitung starten und bis zur bestätigten Speicherung
 führen. Eine bereits gestartete Phase aus der Materialvorbereitung weiterführen.
+Eine reine Auswahl bleibt flüchtig und braucht keine Archivarbeitsphase.
 
 1. JSON-Auftrag im Arbeitsordner erstellen. Die zuletzt gelesene
    `expectedRevision` mitsenden. Befehle/Beispiele:
@@ -72,14 +75,23 @@ führen. Eine bereits gestartete Phase aus der Materialvorbereitung weiterführe
    `apply --file <auftrag.json> --session <id> --request-id <id>` ausführen.
    Ein `apply` bündelt native Objektänderungen in einem Undo-Schritt. Clips
    sind eigene Befehle mit der vorhandenen separaten Clip-Rücknahme.
-4. Nur `ok: true` und `persisted: true` bestätigen die abgeschlossene Änderung.
+4. `ok: true` und `persisted: true` bestätigen die gespeicherte Änderung.
+   Für eine reine Auswahl bestätigen `ok: true, applied: true, selectionOnly: true`
+   und `persisted: false` den erfolgreichen Wechsel in der Lehreransicht.
    `created` ordnet eigene Schlüsselnamen echten Objekt-IDs zu. Wiederholungen
    mit derselben requestId und identischem Auftrag erzeugen keine Duplikate.
 
+`select` setzt einmal am Ende des Auftrags genau die angegebenen
+`elementIds`. `[]` hebt die Auswahl auf. Für eine reine Auswahl die Kameraoption
+weglassen. Für beauftragtes Entfernen `remove` mit `mode: "erase"` für
+radierbare Tinte oder `mode: "object"` für freie Objekte verwenden. Nur die
+genannten IDs werden entfernt. Materialplatzierungen, gebundene Objekte und
+Clipziele bleiben beim Objektlöschen geschützt.
+
 Bei `busy` die laufende Eingabe abwarten, erneut lesen und weiterarbeiten. Bei
 veralteter Revision erneut lesen und die beabsichtigte Änderung auf den aktuellen
-Stand beziehen. Bei `applied: true, persisted: false` sind Objekte bereits in der
-App: Speicherproblem klären und **nicht erneut hinzufügen**. Bei Zeitüberschreitung
+Stand beziehen. Bei einem speichernden Auftrag mit `applied: true, persisted: false`
+das Speicherproblem klären und **nicht erneut hinzufügen**. Bei Zeitüberschreitung
 zuerst `job --session <id> --request-id <id>` prüfen; eine verlorene Bestätigung ist
 kein Beweis, dass nichts ausgeführt wurde. Keine neue ID als blinden Retry verwenden.
 Bei Sitzungswechsel ist die alte Revision ungültig.
@@ -99,7 +111,8 @@ Bleiben Lehrerhinweise und noch verdeckte Lösungen auch an den Rändern privat?
 Sind Eingaben und geöffnete Menüs aus der vorgesehenen Entfernung lesbar?
 Betroffene Interaktionen im echten UI ausprobieren. Geräte- und Raumtests
 als offen kennzeichnen, wenn nur ein Bildschirm zur Verfügung stand.
-Erneutes `inspect` muss Objekte und plausiblen Speicherstatus zeigen. Erst dann
-als eingerichtet melden. Tests/Replays nur in einer isolierten Teststunde.
+Mit erneutem `inspect` die beauftragten Änderungen und den Speicherstatus
+prüfen. Bei reiner Auswahl die zurückgegebenen `selectedIds` prüfen.
+Tests/Replays nur in einer isolierten Teststunde.
 Vorhandene vereinbarte Unterrichtsdokumentation bei einer Ablaufänderung knapp aktualisieren; keine zusätzlichen
 Planungsmodelle oder Kopien der Canvasgeometrie in Dokumentation anlegen.

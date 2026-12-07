@@ -36,6 +36,10 @@ the work phase with the organisation skill before preparing materials.
 | Illustrations, ImageGen, audio or speech | `docs/agent-examples/MEDIEN.md`. External providers are optional. |
 | Prepare a canvas or clips | After resolving the lesson, use `.agents/skills/tafelraum-canvas-vorbereiten/SKILL.md` (German) |
 
+For canvas work, inspect the open lesson to get object IDs, removal capabilities
+and the current revision. Selection alone changes the teacher view for the
+current session. Canvas edits need confirmed saving.
+
 Examples are optional. Use the [reference guide](docs/agent-examples/README.md#adding-a-reference) only when considering a new example.
 
 Use local Room Canvas for presentation. Remote Canvas is historical.

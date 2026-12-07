@@ -9,7 +9,7 @@ import {kitIndex} from './kit-index.mjs';
 import {isMediaTool} from './media-tools.mjs';
 import {serverModule} from './host-layout.mjs';
 
-const {readCanvasAgentCommand} = await import(serverModule('canvas-agent-protocol.mjs'));
+const {isSelectionOnly, readCanvasAgentCommand} = await import(serverModule('canvas-agent-protocol.mjs'));
 const {resolveTeachingSeries, teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs'));
 const string = {type: 'string'};
 const tool = (name, description, properties, required = Object.keys(properties)) => ({
@@ -40,12 +40,12 @@ export const studioTools = [
   }, ['kind', 'title']),
   tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. Printable pairs use the worksheet tools.', {lesson: string, directory: string}),
   tool('copy_material', 'On request import an existing listed material from another lesson into the target lesson. Use lesson IDs and the exact listed relative path. Check materials before copying.', {from: string, path: string, target: string}),
-  tool('inspect_canvas', 'Inspect objects, clips, viewport, revision and persistence of the open lesson by ID.', {lesson: string}),
-  tool('edit_canvas', 'Validate and save a canonical canvas command for the open lesson ID. commandJson is a JSON object string with type apply or clip, expectedRevision from inspect_canvas, and operations or clip target. Follow the Kit canvas skill and contract 45. Reinspect after every write. Never start presentation.', {lesson: string, commandJson: string}),
+  tool('inspect_canvas', 'Inspect objects, selection, clips, viewport, revision and persistence of the open lesson by ID. Objects report erasable, removable and annotationTargetIds.', {lesson: string}),
+  tool('edit_canvas', 'Apply a canonical canvas command to the open lesson by ID. commandJson is a JSON object string with type apply or clip, expectedRevision from inspect_canvas, and operations or clip target. For select, give explicit elementIds once at the end; [] clears selection. Only select without viewport is transient. For remove, give explicit elementIds and mode erase for erasable ink or object for removable free objects. Material placements are protected. Follow the Kit canvas skill and contract 45. Reinspect after every write. Never start presentation.', {lesson: string, commandJson: string}),
 ];
 
 // The optional start lesson anchors source grants. Only an explicit open
-// changes the operational target. Each write requires its own confirmation.
+// changes the operational target.
 export function bindLesson(lessons, initialLesson) {
   let target = initialLesson;
   let switched = false;
@@ -132,14 +132,16 @@ const catalogEntry = ({materialBasis, ...entry}) => entry;
 class Declined extends Error {}
 
 const canvasObjectNames = {rectangle: 'Rechteck', ellipse: 'Ellipse', diamond: 'Raute', text: 'Text'};
+const grantedCanvasOperations = new Set(['remove', 'select', 'transform', 'setText', 'shape', 'text']);
 const formatNumber = new Intl.NumberFormat('de-DE', {maximumFractionDigits: 2, useGrouping: false});
 const coordinate = value => formatNumber.format(value);
 const position = ({x, y}) => `x=${coordinate(x)}, y=${coordinate(y)}`;
 const area = ({width, height}) => `${coordinate(width)} × ${coordinate(height)}`;
 const excerpt = text => text.length > 100 ? text.slice(0, 100) + '…' : text;
 function describeCanvas(command, objects = []) {
+  const objectsById = new Map(objects.map(object => [object.id, object]));
   function objectName(id) {
-    const object = objects.find(item => item.id === id);
+    const object = objectsById.get(id);
     if (!object) return `Objekt ${id}`;
     const name = object.materialPath ? `Material „${basename(object.materialPath)}“`
       : object.text ? `Text „${excerpt(object.text)}“` : canvasObjectNames[object.type] ?? `Objekt ${id}`;
@@ -152,6 +154,14 @@ function describeCanvas(command, objects = []) {
     return `Clip ${command.number} ${command.replace ? 'ersetzen' : 'anlegen'} für ${target}`;
   }
   const operations = command.operations.map(op => {
+    if (op.type === 'select' || op.type === 'remove') {
+      const {elementIds} = op;
+      if (!elementIds.length) return 'Auswahl aufheben';
+      const names = elementIds.slice(0, 3).map(objectName).join(', ');
+      const targets = `${elementIds.length} ${elementIds.length === 1 ? 'Objekt' : 'Objekte'} (${names}${elementIds.length > 3 ? ', …' : ''})`;
+      if (op.type === 'select') return `${targets} auswählen`;
+      return `${targets} ${op.mode === 'erase' ? 'radieren' : 'entfernen'}`;
+    }
     if (op.type === 'transform') {
       const angle = op.angle === undefined ? '' : `, Drehung ${coordinate(op.angle * 180 / Math.PI)}°`;
       return `${objectName(op.elementId)} auf ${position(op)} und Größe ${area(op)} setzen${angle}`;
@@ -178,6 +188,7 @@ async function localData(lessons, route, signal) {
 
 export function withStudioTools(author, lessons, chats, workspace, teacherPage, contextFiles) {
   const personal = contextFiles?.personal === true;
+  let canvasGrant = personal ? contextFiles.canvasGrant : undefined;
   const collection = contextFiles?.collection === true;
   const accountSession = contextFiles?.accountSession === true;
   const mutation = effectRecorder(contextFiles?.recordEffect);
@@ -625,6 +636,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         await authorize(target, 'canvas', 'Canvas für die beauftragte Änderung verwenden', signal);
         const command = readCanvasAgentCommand(JSON.parse(args.commandJson));
         if (command.type === 'inspect') throw Error('Verwende inspect_canvas für den Canvasstand.');
+        const selectionOnly = isSelectionOnly(command);
         const paths = command.operations?.filter(op => op.type === 'material').map(op => op.path);
         const bindCanvas = async () => {
           const canvas = await canvasBinding(target.id, signal, command);
@@ -634,15 +646,28 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           if (selected.some(item => !item)) throw Error('Ein Material für die Canvasänderung ist nicht mehr verfügbar.');
           return {...canvas, basis, materials: selected};
         };
-        const binding = personal ? await bindCanvas() : undefined;
+        const binding = personal || selectionOnly ? await bindCanvas() : undefined;
         if (binding && binding.revision !== command.expectedRevision) {
           throw Error('Der Canvas wurde geändert. Lies den aktuellen Stand erneut.');
         }
-        await confirmChange(target, binding?.description, signal, binding, bindCanvas);
+        const canUseCanvasGrant = () => canvasGrant?.lessonId === target.id &&
+          canvasGrant.revision === command.expectedRevision && command.type === 'apply' &&
+          !command.viewport && command.operations.every(op => grantedCanvasOperations.has(op.type));
+        if (selectionOnly) {
+          await verifyChange(target, signal);
+        } else if (canUseCanvasGrant()) {
+          await verifyChange(target, signal, binding, bindCanvas);
+          // A concurrent call can use the grant while the binding is rechecked.
+          if (canUseCanvasGrant()) canvasGrant = undefined;
+          else await confirmChange(target, binding.description, signal, binding, bindCanvas);
+        } else {
+          await confirmChange(target, binding?.description, signal, binding, bindCanvas);
+        }
         const result = await lessons.editCanvas(target.id, command, signal, undefined, binding?.session);
         const clip = command.type === 'clip' && result.state?.clips.find(clip => clip.number === command.number);
         if (result.persisted && clip) references.push({kind: 'clip', lessonId: target.id, clipId: clip.id, title: 'Clip ' + clip.number});
-        if (result.persisted) progress('Canvasänderung gespeichert.');
+        if (result.selectionOnly && result.ok) progress('Canvasauswahl aktualisiert.');
+        else if (result.persisted) progress('Canvasänderung gespeichert.');
         await resolveLesson(target.id, signal);
         return input(result);
       }
