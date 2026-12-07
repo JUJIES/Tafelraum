@@ -316,8 +316,52 @@ export async function createConversations(files) {
     return {scope, limited: allowed.length !== candidates.length, matches: results};
   }
 
+  async function searchCollection(query, canRead) {
+    if (typeof query !== 'string' || query.length > 200) throw Error('Gib einen Suchtext mit bis zu 200 Zeichen ein.');
+    if (typeof canRead !== 'function') throw Error('Für die Sammlungssuche fehlt die Quellenprüfung.');
+
+    const needle = query.trim().toLocaleLowerCase('de');
+    // Read through the private store so a deletion by a peer wins over our
+    // cached record. The startup scan also cleans temporary writes.
+    const knownIds = [...records.keys()];
+    const candidates = (knownIds.length ? await files.readConversations(knownIds) : [])
+      .map(([id, record]) => checkedRecord(id, record))
+      .filter(record => record.status === 'active' || record.status === 'archived')
+      .sort(byActivity('updatedAt'));
+    const matches = [];
+    let remaining = 16000;
+    for (const record of candidates) {
+      const excerpts = [];
+      for (let index = record.messages.length - 1; index >= (record.legacyMessageCount ?? 0); index--) {
+        const message = record.messages[index];
+        const {question, answer} = message;
+        const length = question.length + answer.length;
+        if (!message.turnId || message.status !== 'completed' || message.interrupted
+          || length > remaining || !question.trim() || !answer.trim()) continue;
+        if (![question, answer].some(text => text.toLocaleLowerCase('de').includes(needle))) continue;
+        if (await canRead(record, message, index) !== true) continue;
+        excerpts.push({index, question, answer});
+        remaining -= length;
+        if (excerpts.length === 3 || remaining === 0) break;
+      }
+      if (excerpts.length) matches.push({id: record.id, revision: record.revision, excerpts});
+      if (matches.length === 5 || remaining === 0) break;
+    }
+
+    if (matches.length) {
+      const latest = new Map(await files.readConversations(matches.map(({id}) => id)));
+      for (const {id, revision} of matches) {
+        const record = latest.has(id) && checkedRecord(id, latest.get(id));
+        if (!record || record.revision !== revision || record.status === 'trash' || record.status === 'purged') {
+          throw Error('Eine Gesprächsquelle wurde während der Suche geändert.');
+        }
+      }
+    }
+    return {scope: 'collection', matches};
+  }
+
   return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
-    skippedLegacy, change, putTurn, search};
+    skippedLegacy, change, putTurn, search, searchCollection};
 }
 
 function questionTitle(question) {

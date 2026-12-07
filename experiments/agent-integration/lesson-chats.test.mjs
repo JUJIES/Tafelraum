@@ -222,6 +222,57 @@ test('legacy search requires approved visible origins and omits new exchanges, t
   assert.deepEqual((await search('messwerte')).matches, []);
 });
 
+test('collection search returns only complete authorized V2 exchanges from active and archived conversations', async t => {
+  const {files, seed, reopen} = await fixture(t);
+  await seed('legacy', {messages: [{question: 'Spule V1', answer: 'Ungeklärte Herkunft'}]});
+  const chats = await createConversations(files);
+  const archived = chats.selectedId;
+  const active = await chats.change({op: 'create', title: 'Nicht offengelegter Titel'});
+  const trash = await chats.change({op: 'create'});
+  const purged = await chats.change({op: 'create'});
+  const searchWord = 'Spule';
+  const complete = turn('complete', {
+    question: 'Ergebnis zur ' + searchWord,
+    answer: 'Die Messung ist vollständig. '.repeat(60),
+    attachments: ['privater-dateiname'],
+  });
+  await chats.putTurn(archived, complete);
+  await chats.putTurn(active, turn('denied', {question: searchWord, answer: 'Kontowechsel'}));
+  await chats.putTurn(active, turn('incomplete', {question: searchWord, answer: '  '}));
+  await chats.putTurn(active, turn('interrupted', {question: searchWord, status: 'interrupted'}));
+  await chats.putTurn(active, turn('oversized', {question: searchWord, answer: 'x'.repeat(16000)}));
+  await chats.putTurn(active, turn('active', {answer: searchWord}));
+  await chats.putTurn(active, turn('running', {question: searchWord, status: 'running'}));
+  for (const id of [trash, purged]) {
+    await chats.putTurn(id, complete);
+    await chats.change({op: 'trash', conversationId: id, revision: chats.get(id).revision});
+  }
+  await chats.change({op: 'purge', conversationId: purged, revision: chats.get(purged).revision, confirmed: true});
+
+  const checked = [];
+  const result = await chats.searchCollection(' SPULE ', async (record, message, index) => {
+    checked.push(message.turnId);
+    assert.deepEqual(message, record.messages[index]);
+    await Promise.resolve();
+    return message.turnId !== 'denied';
+  });
+  assert.equal(result.scope, 'collection');
+  assert.deepEqual(checked.sort(), ['active', 'complete', 'denied']);
+  assert.deepEqual(result.matches.sort((a, b) => a.id.localeCompare(b.id)), [
+    {id: active, revision: chats.get(active).revision, excerpts: [{index: 4, question: 'Neuer Auftrag', answer: searchWord}]},
+    {id: archived, revision: chats.get(archived).revision, excerpts: [{index: 1, question: complete.question, answer: complete.answer}]},
+  ].sort((a, b) => a.id.localeCompare(b.id)));
+  await assert.rejects(chats.searchCollection(searchWord), /Quellenprüfung/);
+
+  const peer = await reopen();
+  await assert.rejects(chats.searchCollection(searchWord, async record => {
+    if (record.id !== archived) return false;
+    await peer.change({op: 'trash', conversationId: archived, revision: record.revision});
+    return true;
+  }), /während der Suche geändert/);
+  assert.deepEqual((await chats.searchCollection(searchWord, async record => record.id !== active)).matches, []);
+});
+
 test('V2 leaf links, selection links and swapped private directory are rejected', async t => {
   const {root, files, folder, reopen} = await fixture(t);
   const chats = await createConversations(files);

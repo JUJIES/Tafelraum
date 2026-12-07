@@ -362,6 +362,73 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   assert.equal(adapter.sources.size, usedSources);
 });
 
+test('collection grants allow visible reads and global chat search without granting writes', async () => {
+  const signal = AbortSignal.timeout(10000);
+  const visible = {id: 'physics', title: 'Sichtbare Stunde'};
+  const observed = [];
+  let active;
+  let valid = true;
+  const lessons = bindLesson({
+    context: async () => ({ready: Boolean(active), id: active}),
+    async archiveCommand(action, options) {
+      if (options.lesson !== visible.id) throw Error('Stunde nicht gefunden.');
+      if (action === 'resolve') return {lesson: visible};
+      if (action === 'open') {
+        active = visible.id;
+        return {opened: true, context: {ready: true, lessonId: active}};
+      }
+      throw Error('Unerwartete Archivoperation.');
+    },
+    async readMaterial(lessonId, path) {
+      return {source: {lessonId, path}, text: 'Synthetisches Material', materialVersion: 'interner Nachweis'};
+    },
+  });
+  const result = {scope: 'collection', matches: [
+    {id: 'free', revision: 1, excerpts: [{index: 0, question: 'Versuch?', answer: 'Mit einer Spule.'}]},
+  ]};
+  const chats = {
+    async searchCollection(query) {
+      observed.push(['search', query]);
+      if (query === 'Widerruf') valid = false;
+      return result;
+    },
+  };
+  const attached = [{id: 'attachment', name: 'Anhang.txt'}];
+  const contextFiles = {
+    personal: true, accountSession: true, attached,
+    files: {async listContext() { return [{name: 'Synthetische Kontextdatei'}]; }},
+    liveTurn: {async ask({text}) { observed.push(['approval', text]); return false; }},
+    authorizeSource(id, grant) { observed.push(['source', id, grant]); },
+    trackMaterial(id, path, proof) { observed.push(['material', id, path, proof]); },
+    checkAccess: async () => valid,
+  };
+  const makeCall = collection => {
+    const adapter = withStudioTools(undefined, lessons, chats, undefined, undefined, {...contextFiles, collection});
+    return async (name, args) => (await adapter.call(name, args, signal, () => {}))[0].text;
+  };
+  const call = makeCall(true);
+  await assert.rejects(makeCall(false)('search_lesson_chats', {scope: 'collection', query: 'Spule'}), /Lesefreigabe/);
+  assert.deepEqual(JSON.parse(await call('search_lesson_chats', {scope: 'collection', query: 'Spule'})), result);
+  await assert.rejects(call('search_lesson_chats', {scope: 'collection', query: 'Spule', lesson: 'physics'}), /konkrete Quelle/);
+  assert.match(await call('lesson_context', {action: 'list', lesson: 'physics'}), /Kontextdatei/);
+  const material = await call('read_material', {lesson: 'physics', path: 'material.md'});
+  assert.match(material, /Synthetisches Material/);
+  assert.doesNotMatch(material, /interner Nachweis/);
+  await assert.rejects(call('read_material', {lesson: 'hidden', path: 'material.md'}), /nicht gefunden/);
+  assert.deepEqual(observed, [
+    ['search', 'Spule'], ['source', 'physics', {collection: true}], ['source', 'physics', {collection: true}],
+    ['material', 'physics', 'material.md', 'interner Nachweis'],
+  ]);
+
+  await assert.rejects(call('lesson_context', {action: 'save', lesson: 'physics', id: 'attachment'}), /Zielstunde/);
+  await call('archive_request', {action: 'open', optionsJson: '{"lesson":"physics"}'});
+  assert.match(await call('lesson_context', {action: 'save', lesson: 'physics', id: 'attachment'}), /nicht zugestimmt/);
+  assert.match(observed.at(-1)[1], /Anhang.txt.*Sichtbare Stunde/);
+  assert.match(await call('search_lesson_chats', {scope: 'lesson', query: 'Spule', lesson: 'physics'}), /nicht zugestimmt/);
+  assert.match(observed.at(-1)[1], /Gespeicherte Gesprächsauszüge/);
+  await assert.rejects(call('search_lesson_chats', {scope: 'collection', query: 'Widerruf'}), /widerrufen/);
+});
+
 test('an empty lesson context resolves only explicit targets and retains confirmed effects when a later acknowledgement is lost', async () => {
   const calls = [];
   const writes = [];
