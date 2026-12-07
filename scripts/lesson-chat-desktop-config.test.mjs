@@ -12,13 +12,16 @@ test('lesson chat QA has a distinct macOS origin, identity and no updater or nat
   const select = value => desktopReleaseIdentity('public', value, channels, {platform: 'darwin'});
   const release = select(config);
   assert.equal(release.channel, 'qa-lesson-chat');
-  assert.equal(release.port, 49323);
+  assert.equal(release.port, 49324);
+  assert.equal(release.chatgptPort, 49325);
   const capability = config.app.security.capabilities[0];
-  assert.deepEqual(capability.remote.urls, ['http://127.0.0.1:49323/*']);
+  assert.deepEqual(capability.remote.urls, ['http://127.0.0.1:49324/*', 'http://127.0.0.1:49325/*']);
   assert.ok(!capability.permissions.includes('allow-manage-ai-connection'));
   for (const change of [
     value => { value.identifier = channels.personal.identifier; },
     value => { value.plugins['tafelraum-qa'].port = channels.personal.port; },
+    value => { value.plugins['tafelraum-qa'].chatgptPort = value.plugins['tafelraum-qa'].port; },
+    value => { value.app.security.capabilities[0].remote.urls.pop(); },
     value => { value.plugins.updater = {}; },
     value => { value.bundle.createUpdaterArtifacts = true; },
     value => { value.app.security.capabilities[0].remote.urls.push('http://127.0.0.1:49317/*'); },

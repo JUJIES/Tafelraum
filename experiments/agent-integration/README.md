@@ -191,8 +191,10 @@ CARGO_TARGET_DIR=/absolute/path/to/lesson-chat-test-cache \
 ```
 
 Open **Tafelraum Stundenchat Test.app** from the build output. Its identity
-`app.jujies.tafelraum.qa.lessonchat`, loopback port `49323`, WebKit data, logs
-and Application Support directory are dedicated to this bundle. The app
+`app.jujies.tafelraum.qa.lessonchat`, WebKit data, logs and Application Support
+directory are dedicated to this bundle. The default fixture uses port `49324`
+and `--chatgpt` uses port `49325`. Each mode has a distinct WebView origin and
+opens its existing archive profile. The app
 writes only to its own synthetic profile and has no updater or teacher API
 key permission. The native process starts its bundled Node, Codex App Server,
 web build and Agent Kit. The regular app can stay open.

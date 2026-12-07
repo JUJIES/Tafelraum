@@ -17,7 +17,8 @@
           ],
           "remote": {
             "urls": [
-              "http://127.0.0.1:49323/*"
+              "http://127.0.0.1:49324/*",
+              "http://127.0.0.1:49325/*"
             ]
           },
           "permissions": [
@@ -67,8 +68,9 @@
   "plugins": {
     "tafelraum-qa": {
       "platform": "macos",
-      "port": 49323,
-      "experiment": "lesson-chat"
+      "port": 49324,
+      "experiment": "lesson-chat",
+      "chatgptPort": 49325
     }
   },
   "mainBinaryName": "Tafelraum-Stundenchat-Test"

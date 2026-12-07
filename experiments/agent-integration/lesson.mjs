@@ -72,16 +72,15 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   }
 
   async function previousMaterial() {
-    const {lessons} = await teaching('find', '--series', 'series-start', '--query', priorTitle);
-    if (lessons.length !== 1 || lessons[0].id !== previousID) throw Error('Frühere synthetische Stunde nicht eindeutig.');
-    const {materials, basis} = await teaching('materials', '--lesson', previousID);
+    const {lesson, materials, basis} = await teaching('materials', '--lesson', previousID);
+    if (lesson.id !== previousID) throw Error('Frühere synthetische Stunde fehlt.');
     const material = materials.find(item => item.kind === 'interactive' && item.path.endsWith('/satzmuster'));
     if (!material) throw Error('Früheres Material fehlt.');
     const file = resolve(archive, basis.archivePath, material.path, 'index.html');
     if (!file.startsWith(archive + sep)) throw Error('Unerwarteter Archivpfad.');
     const reference = /<p>([^<]+)<\/p>/.exec(await readFile(file, 'utf8'))?.[1];
     if (!reference) throw Error('Satzmuster fehlt.');
-    return {lesson: lessons[0].title, material: material.path, reference};
+    return {lesson: lesson.title, material: material.path, reference};
   }
 
   async function authoringContext() {

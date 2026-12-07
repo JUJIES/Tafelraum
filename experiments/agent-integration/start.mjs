@@ -19,7 +19,7 @@ import {previewProfile} from './preview-profile.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 
-import {kitRoot, packaged, root, serverModule, vendor, webRoot} from './host-layout.mjs';
+import {desktopPorts, kitRoot, packaged, root, serverModule, vendor, webRoot} from './host-layout.mjs';
 
 const {createDesktopServer} = await import(serverModule('desktop-server.mjs'));
 const args = process.argv.slice(2);
@@ -50,7 +50,7 @@ const labMode = navigation && process.argv.includes('--lab');
 const profileMode = live ? 'chatgpt-plan' : navigation ? 'studio-fixture' : authoring ? 'authoring-fixture' : 'fixture';
 const clientName = 'Tafelraum';
 const port = Number(desktop ? option('--port') : process.env.TAFELRAUM_EXPERIMENT_PORT ?? (live ? 18764 : 18746));
-if (desktop && (port !== 49323 || labMode || process.argv.includes('--resume'))) throw Error('Ungültiger Desktop-Testmodus.');
+if (desktop && (port !== (live ? desktopPorts.live : desktopPorts.fixture) || labMode || process.argv.includes('--resume'))) throw Error('Ungültiger Desktop-Testmodus.');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Ungültiger Vorschauport.');
 const previewOrigin = 'http://127.0.0.1:' + port;
 const prefix = '/_agent-experiment/';
@@ -64,7 +64,10 @@ if (desktop) {
   await verifyBuiltAgentKit(root, fileURLToPath(kitRoot));
 }
 const resumeIndex = process.argv.indexOf('--resume');
-const launch = await previewProfile(runtimeRoot, resumeIndex === -1 ? undefined : process.argv[resumeIndex + 1] ?? '', profileMode, port, process.argv.includes('--fresh'));
+// The two native modes keep their existing separate archive profiles. The
+// original port remains their on-disk lookup key, outside the WebView origin.
+const profileKey = desktop ? 49323 : port;
+const launch = await previewProfile(runtimeRoot, resumeIndex === -1 ? undefined : process.argv[resumeIndex + 1] ?? '', profileMode, profileKey, process.argv.includes('--fresh'));
 const {profile} = launch;
 const home = join(profile, 'codex');
 const workspace = join(profile, 'workspace');

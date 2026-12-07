@@ -635,7 +635,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     if lesson_chat_qa {
         command.arg("--desktop-profile").arg(data_root.join("experiment"));
         command.env("PATH", "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin");
-        if std::env::args_os().any(|arg| arg == "--chatgpt") { command.arg("--chatgpt"); }
+        if local_port == desktop_release::LESSON_CHAT_LIVE_PORT { command.arg("--chatgpt"); }
     } else {
         command.arg("--web-root").arg(web_root)
             .arg("--archive-root").arg(archive_root)
@@ -723,7 +723,8 @@ fn stop_local_server(app: &AppHandle) {
 
 pub fn run() {
     let context = tauri::generate_context!();
-    let release = DesktopRelease::from_config(context.config()).expect("Invalid desktop delivery configuration");
+    let mut release = DesktopRelease::from_config(context.config()).expect("Invalid desktop delivery configuration");
+    release.lesson_chat_start_mode(std::env::args_os().any(|arg| arg == "--chatgpt"));
     let updates_enabled = release.updates_enabled();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {

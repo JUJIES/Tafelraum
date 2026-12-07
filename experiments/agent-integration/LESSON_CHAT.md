@@ -68,7 +68,8 @@ The existing Tauri delivery guard permits only this isolated pairing. The
 experiment uses the regular staged web build, server and Agent Kit, and adds
 its own host and runtime only when selected by the native test configuration.
 The compiled print host comes from the same source as the browser experiment.
-The bundle runs an offline fixture by default. `--chatgpt` selects its own
-synthetic profile and opens the OAuth browser without replacing the teacher
-WebView. The standard desktop keychain and updater routes are outside the
+The offline fixture and `--chatgpt` use distinct loopback origins to keep
+WebKit archive caches scoped to their respective synthetic profiles. Existing
+archives retain their original profile lookup key. ChatGPT consent opens in
+the system browser and returns control to the teacher WebView. The standard desktop keychain and updater routes are outside the
 capability of the test app. [Build and launch instructions](README.md#macos-desktop-test-bundle)
