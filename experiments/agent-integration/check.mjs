@@ -31,8 +31,8 @@ try {
   }
   await page.goto(preview);
   const settings = page.getByRole('button', {name: 'Einstellungen', exact: true});
-  const toggle = page.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
-  const panel = page.getByRole('complementary', {name: 'Stundenchat'});
+  const toggle = page.getByRole('button', {name: 'Assistent öffnen', exact: true});
+  const panel = page.getByRole('complementary', {name: 'Unterrichtsassistent'});
   await toggle.waitFor();
   assert.equal(await page.locator('.topbar .lesson-chat-edge, .topbar .lesson-chat-toggle').count(), 0);
   assert.equal((await toggle.boundingBox()).width, 47); // The rail includes its one-pixel divider.
@@ -45,10 +45,12 @@ try {
   const canvas = page.locator('.workspace');
   const before = (await canvas.boundingBox()).width;
   await toggle.press('Enter');
-  const collapse = panel.getByRole('button', {name: 'Stundenchat einklappen'});
+  const collapse = panel.getByRole('button', {name: 'Assistent einklappen'});
   assert.equal(await collapse.evaluate(button => button === document.activeElement), true);
-  const title = panel.getByRole('heading', {name: 'Zwei Wege zur Bücherei', exact: true});
-  await title.waitFor();
+  const picker = panel.getByRole('combobox', {name: 'Gespräch wählen'});
+  await picker.locator('option:checked:not([disabled])').waitFor({state: 'attached'});
+  const conversationId = await picker.inputValue();
+  assert.ok(conversationId);
   // The teacher layout reserves space for the panel and offers keyboard resize.
   const separator = panel.getByRole('separator');
   await separator.press('ArrowLeft');
@@ -63,7 +65,7 @@ try {
   const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
   const lesson = (await context.json()).id;
   const teacher = page;
-  const prompt = page.getByRole('textbox', {name: 'Nachricht zur Stunde'});
+  const prompt = page.getByRole('textbox', {name: 'Nachricht'});
   const send = page.getByRole('button', {name: 'Senden'});
   async function submit() {
     const pending = page.waitForResponse(response => response.url() === preview + 'turn');
@@ -107,7 +109,8 @@ try {
   await capture(page, engine.name() + '-chat-edge.png');
   await page.reload();
   await toggle.click();
-  await title.waitFor();
+  await page.waitForFunction(id => document.querySelector('.lesson-chat-switch select')?.value === id, conversationId);
+  assert.equal(await picker.inputValue(), conversationId);
   await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei', exact: true}).waitFor();
   await panel.getByText('Gespeicherte Kontextdateien').click();
   await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
@@ -124,12 +127,25 @@ try {
   });
   assert.equal(denied.status(), 403);
   if (process.argv.includes('--external')) {
-    const result = await page.request.post(preview + 'external-check', {
-      headers: {Origin: origin}, data: {text: 'Externe Gegenprobe'},
+    const external = {conversationId, lessonId: lesson, clientTurnId: crypto.randomUUID(), text: 'Externe Gegenprobe'};
+    // Discard the successful response body. Recovery must work from the
+    // durable turn alone, including individual material and canvas receipts.
+    const result = await fetch(preview + 'external-check', {
+      method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json'}, body: JSON.stringify(external),
     });
-    const data = await result.json();
-    assert.equal(result.status(), 200, JSON.stringify(data));
-    assert.match(data.text, /archiviert und platziert/);
+    assert.equal(result.status, 200);
+    await result.body.cancel();
+    const receipts = async () => {
+      const response = await page.request.get(preview + 'state?conversationId=' + conversationId,
+        {headers: {'X-Tafelraum-Agent': '1'}});
+      const matches = (await response.json()).messages.filter(item => item.turnId === external.clientTurnId);
+      assert.equal(matches.length, 1);
+      assert.equal(matches[0].status, 'completed');
+      return matches[0].effects;
+    };
+    const confirmed = await receipts();
+    assert.equal(confirmed.length, 3);
+    assert.ok(confirmed.every(item => item.status === 'confirmed' && item.lessonId === lesson));
     const archiveRoute = origin + '/api/archive/lessons/' + lesson;
     const get = async suffix => (await page.request.get(archiveRoute + suffix)).json();
     const paths = (await get('/materials')).materials.map(item => item.path);
@@ -140,9 +156,17 @@ try {
     );
     assert.equal((await externalOnBoard()).length, 1);
     const repeated = await page.request.post(preview + 'external-check', {
-      headers: {Origin: origin}, data: {text: 'Externe Gegenprobe'},
+      headers: {Origin: origin}, data: external,
     });
     assert.equal(repeated.status(), 200);
+    const data = await repeated.json();
+    assert.equal(data.turnId, external.clientTurnId);
+    assert.match(data.text, /archiviert und platziert/);
+    assert.deepEqual(await receipts(), confirmed);
+    const independent = await page.request.post(preview + 'external-check', {
+      headers: {Origin: origin}, data: {...external, clientTurnId: crypto.randomUUID()},
+    });
+    assert.equal(independent.status(), 200);
     assert.equal((await externalOnBoard()).length, 1);
   }
   await page.close();
@@ -161,7 +185,7 @@ try {
         return route.fulfill({response, body: html});
       }
       if (address.pathname === '/_agent-experiment/state') return route.fulfill({json: {
-        lessonId: address.searchParams.get('lesson'), status: {phase: connected ? 'connected' : 'disconnected'}, busy: false, chatVersion: Number(connected), messages: [], context: [],
+        lessonId: address.searchParams.get('lesson'), conversations: [], status: {phase: connected ? 'connected' : 'disconnected'}, busy: false, chatVersion: Number(connected), messages: [], context: [],
       }});
       if (address.pathname === '/_agent-experiment/logout') {
         connected = false;
@@ -170,7 +194,7 @@ try {
       return route.continue();
     });
     await ui.goto(origin);
-    const openEdge = ui.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
+    const openEdge = ui.getByRole('button', {name: 'Assistent öffnen', exact: true});
     await openEdge.click();
     await ui.getByRole('button', {name: 'Zu den KI-Einstellungen'}).click();
     const signIn = ui.getByRole('button', {name: 'Mit ChatGPT anmelden', exact: true});
@@ -188,7 +212,7 @@ try {
     await disconnect.click();
     await signIn.waitFor();
     await ui.getByRole('button', {name: 'Einstellungen', exact: true}).click();
-    await ui.getByRole('button', {name: 'Stundenchat einklappen', exact: true}).press('Escape');
+    await ui.getByRole('button', {name: 'Assistent einklappen', exact: true}).press('Escape');
     assert.equal(await openEdge.evaluate(button => button === document.activeElement), true);
     await capture(ui, 'chromium-chat-edge-dark.png');
   }
