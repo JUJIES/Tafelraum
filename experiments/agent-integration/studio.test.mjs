@@ -362,6 +362,29 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   assert.equal(adapter.sources.size, usedSources);
 });
 
+test('catalog results register every visible source before returning without granting file access', async () => {
+  const entries = [{id: 'a', title: 'A'}, {id: 'b', title: 'B'}];
+  const observed = [];
+  let visible = true;
+  const adapter = withStudioTools(undefined, {
+    archiveCommand: async action => action === 'find' ? {lessons: entries} : {lesson: entries[1]},
+    authoringContext: async () => ({active: entries[0], canvasSessions: 1}),
+  }, undefined, undefined, undefined, {
+    personal: true,
+    authorizeSource: () => assert.fail('catalog data must not grant file access'),
+    trackCatalog: id => observed.push(id),
+    checkAccess: () => visible || observed.length < 5,
+  });
+  const signal = AbortSignal.timeout(5000);
+  const request = action => adapter.call('archive_request', {action, optionsJson: '{}'}, signal);
+  await request('find');
+  await request('resolve');
+  await adapter.call('lesson_status', {}, signal);
+  assert.deepEqual(observed, ['a', 'b', 'b', 'a']);
+  visible = false;
+  await assert.rejects(request('find'), /widerrufen/);
+});
+
 test('collection grants allow visible reads and global chat search without granting writes', async () => {
   const signal = AbortSignal.timeout(10000);
   const visible = {id: 'physics', title: 'Sichtbare Stunde'};
