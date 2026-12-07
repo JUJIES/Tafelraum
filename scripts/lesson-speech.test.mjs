@@ -21,25 +21,26 @@ test('speech preview, invalid options, missing credentials and existing targets 
   const {input,dir,voice} = await fixture(t);
   let calls = 0;
   const send = async()=>{ calls++; return audio(); };
-  const args = ['openai',input,voice,'alloy'];
+  t.mock.method(globalThis, 'WebSocket', send);
+  const args = ['openai',input,voice,'marin'];
   assert.equal((await synthesize(args,env,send)).sent,false);
   assert.deepEqual(await readdir(dir),['input.js']);
-  for (const invalid of [[...args,'--yes'],['other',...args.slice(1)],['elevenlabs',input,voice,'../bad','--send'],['openai',input,dir,'alloy','--send']])
+  for (const invalid of [[...args,'--yes'],['other',...args.slice(1)],['elevenlabs',input,voice,'../bad','--send'],['openai',input,dir,'marin','--send'],['openai',input,voice,'alloy','--send']])
     await assert.rejects(synthesize(invalid,env,send));
   await assert.rejects(synthesize([...args,'--send'],{},send),/OPENAI_API_KEY/);
   assert.equal(calls,0);
 });
 
-for (const name of ['openai','elevenlabs']) test(name+' passes only scene text and creates synchronized offline audio',async t=>{
+test('ElevenLabs passes only scene text and creates synchronized offline audio',async t=>{
   const {input,dir,voice} = await fixture(t);
   const texts = [];
-  await synthesize([name,input,voice,'exampleID','--send'],env,async(url,options)=>{
+  await synthesize(['elevenlabs',input,voice,'exampleID','--send'],env,async(url,options)=>{
     assert.equal(options.redirect,'error');
-    assert.equal(url,name==='openai'?'https://api.openai.com/v1/audio/speech':'https://api.elevenlabs.io/v1/text-to-speech/exampleID?output_format=pcm_24000');
-    assert.equal(options.headers.Authorization ?? options.headers['xi-api-key'],name==='openai'?'Bearer test-openai':'test-eleven');
+    assert.equal(url,'https://api.elevenlabs.io/v1/text-to-speech/exampleID?output_format=pcm_24000');
+    assert.equal(options.headers['xi-api-key'],'test-eleven');
     const body=JSON.parse(options.body);
     assert.doesNotMatch(options.body,/Szenentitel|test-openai|test-eleven|window/);
-    texts.push(body.input ?? body.text);
+    texts.push(body.text);
     return audio(texts.length*48000);
   });
   assert.deepEqual(texts,['Erster Satz.','Zweiter Satz.']);
@@ -52,12 +53,12 @@ for (const name of ['openai','elevenlabs']) test(name+' passes only scene text a
 
 test('bad responses stop without exposing credentials, retrying or replacing finished speech',async t=>{
   const {input,voice} = await fixture(t);
-  const failures = [()=>new Response('private',{status:429}),()=>Response.json({message:'private'}),...['audio/l16','audio/pcm; rate=44100','audio/pcm; channels=2'].map(type=>()=>new Response(Buffer.alloc(480),{headers:{'content-type':type}})),()=>audio(481),()=>audio(0),()=>{throw Error('test-openai')}];
+  const failures = [()=>new Response('private',{status:429}),()=>Response.json({message:'private'}),...['audio/l16','audio/pcm; rate=44100','audio/pcm; channels=2'].map(type=>()=>new Response(Buffer.alloc(480),{headers:{'content-type':type}})),()=>audio(481),()=>audio(0),()=>{throw Error('test-eleven')}];
   for (const [index,fail] of failures.entries()) {
     let calls=0;
     const target=voice+index;
-    await assert.rejects(synthesize(['openai',input,target,'alloy','--send'],env,async()=>++calls===1?audio():fail()),
-      e=>/Szene 2/.test(e.message)&&!/private|test-openai/.test(e.message));
+    await assert.rejects(synthesize(['elevenlabs',input,target,'exampleID','--send'],env,async()=>++calls===1?audio():fail()),
+      e=>/Szene 2/.test(e.message)&&!/private|test-eleven/.test(e.message));
     assert.equal(calls,2);
     assert.deepEqual(await readdir(target),['01.wav']);
   }
@@ -66,7 +67,7 @@ test('bad responses stop without exposing credentials, retrying or replacing fin
 test('standalone listening tasks use only nonempty lines and bound input before sending',async t=>{
   const {dir,voice}=await fixture(t);
   const input=path.join(dir,'listening.txt');
-  const args=['openai',input,voice,'alloy','--send'];
+  const args=['elevenlabs',input,voice,'exampleID','--send'];
   let calls=0;
   const request=async()=>{ calls++; return audio(); };
   for(const invalid of ['  ', 'a'.repeat(211), 'a\n'.repeat(201)]) {
@@ -92,18 +93,18 @@ test('preview and send reject invalid UTF-8 and NUL before creating output, incl
   ]) {
     await writeFile(file,bytes);
     for (const flags of [[],['--send']])
-      await assert.rejects(synthesize(['openai',file,voice,'alloy',...flags],env,request),/UTF-8|Nullzeichen/);
+      await assert.rejects(synthesize(['elevenlabs',file,voice,'exampleID',...flags],env,request),/UTF-8|Nullzeichen/);
     await assert.rejects(readdir(voice),{code:'ENOENT'});
   }
   assert.equal(calls,0);
   await writeFile(txt,'\uFEFFGrüße!');
-  await synthesize(['openai',txt,voice,'alloy','--send'],env,async(_,options)=>{
-    assert.equal(JSON.parse(options.body).input,'Grüße!');
+  await synthesize(['elevenlabs',txt,voice,'exampleID','--send'],env,async(_,options)=>{
+    assert.equal(JSON.parse(options.body).text,'Grüße!');
     return audio();
   });
 });
 
-for (const name of ['openai','elevenlabs']) test(name+' stops at disguised errors and preserves earlier PCM byte for byte',async t=>{
+test('ElevenLabs stops at disguised errors and preserves earlier PCM byte for byte',async t=>{
   const {dir,voice}=await fixture(t);
   const input=path.join(dir,'three.txt');
   await writeFile(input,'Eins\nZwei\nDrei');
@@ -115,7 +116,7 @@ for (const name of ['openai','elevenlabs']) test(name+' stops at disguised error
     const good=Buffer.alloc(480);
     good[0]=[0x7b,0x5b,0x3c][i%3];
     let calls=0;
-    await assert.rejects(synthesize([name,input,target,'exampleID','--send'],env,async()=>{
+    await assert.rejects(synthesize(['elevenlabs',input,target,'exampleID','--send'],env,async()=>{
       const body=++calls===1?good:failure;
       return new Response(body,{headers:{'content-type':i%2?'application/octet-stream':'audio/pcm'}});
     }),e=>/Szene 2/.test(e.message)&&!/private|busy/.test(e.message));
@@ -123,4 +124,69 @@ for (const name of ['openai','elevenlabs']) test(name+' stops at disguised error
     assert.deepEqual(await readdir(target),['01.wav']);
     assert.deepEqual((await readFile(path.join(target,'01.wav'))).subarray(44),good);
   }
+});
+
+function realtimeSpeech(t, {failAt = Infinity} = {}) {
+  const spoken = [];
+  t.mock.method(globalThis, 'WebSocket', function() {
+    const socket = new EventTarget();
+    const emit = event => socket.dispatchEvent(new MessageEvent('message', {data: JSON.stringify(event)}));
+    socket.close = () => {};
+    socket.send = payload => {
+      const {response} = JSON.parse(payload);
+      assert.doesNotMatch(payload, /Szenentitel|test-openai|window/);
+      const text = response.input[0].content[0].text;
+      spoken.push(text);
+      queueMicrotask(() => {
+        if (spoken.length === failAt) {
+          emit({type: 'error', error: {message: 'test-openai private'}});
+          return;
+        }
+        const pcm = Buffer.alloc(48000 * spoken.length, spoken.length);
+        const binding = {item_id: 'test_item', response_id: 'test_response', content_index: 0, output_index: 0};
+        emit({type: 'response.created', response: {id: binding.response_id}});
+        emit({type: 'response.output_audio.delta', ...binding, delta: pcm.toString('base64')});
+        emit({type: 'response.output_audio.done', ...binding});
+        emit({type: 'response.done', response: {
+          id: binding.response_id, status: 'completed', audio: response.audio,
+          output: [{
+            id: binding.item_id, type: 'message', role: 'assistant', status: 'completed',
+            content: [{type: 'output_audio', transcript: spoken.length === 2 ? 'Geänderte Wörter.' : text}],
+          }],
+        }});
+      });
+    };
+    queueMicrotask(() => emit({type: 'session.created'}));
+    return socket;
+  });
+  return spoken;
+}
+
+test('migrated OpenAI CLI creates an offline explanation, flags changed words and writes no transcript file', async t => {
+  const {input,dir,voice} = await fixture(t);
+  const spoken = realtimeSpeech(t);
+  const summary = await synthesize(['openai',input,voice,'cedar','--send'],env);
+  assert.deepEqual(spoken,['Erster Satz.','Zweiter Satz.']);
+  assert.deepEqual(summary.transcriptReview,[2]);
+  const target = path.join(dir,'lesson');
+  await createExplanation(input,target,'Demo',voice);
+  assert.match(await readFile(path.join(target,'timing.js'),'utf8'),/"durations":\[1,2\]/);
+  const wav = await readFile(path.join(target,'narration.wav'));
+  assert.equal(wav.readUInt32LE(24),24000);
+  assert.equal(wav.length,144044);
+  assert.deepEqual(wav.subarray(44,48044),Buffer.alloc(48000,1));
+  assert.deepEqual(wav.subarray(48044),Buffer.alloc(96000,2));
+  assert.deepEqual((await readdir(voice)).sort(),['01.wav','02.wav']);
+});
+
+test('migrated OpenAI CLI retains complete WAVs after a Realtime failure with zero retries', async t => {
+  const {dir,voice} = await fixture(t);
+  const input = path.join(dir,'listening.txt');
+  await writeFile(input,'Eins\nZwei\nDrei');
+  const spoken = realtimeSpeech(t,{failAt:2});
+  await assert.rejects(synthesize(['openai',input,voice,'marin','--send'],env),
+    error => /Szene 2/.test(error.message) && !/private|test-openai/.test(error.message));
+  assert.deepEqual(spoken,['Eins','Zwei']);
+  assert.deepEqual(await readdir(voice),['01.wav']);
+  assert.deepEqual((await readFile(path.join(voice,'01.wav'))).subarray(44),Buffer.alloc(48000,1));
 });

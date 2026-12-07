@@ -4,17 +4,14 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readScenes} from './create-explanation.mjs';
 import {waveHeader} from './lesson-audio.mjs';
+import {speechTranscriptMatches, speechVoices, synthesizeSpeech} from './lesson-realtime.mjs';
 import {interactiveMaterialMaxMediaBytes} from '../prototypes/surface-shell-a-b/interactive-material.mjs';
 
 const usage = 'node scripts/lesson-speech.mjs openai|elevenlabs QUELLE.js|TEXT.txt NEUER_SPRACHORDNER STIMME [--send]';
+const voiceHelp = 'OpenAI-Stimmen: ' + speechVoices.join(', ') + '. ElevenLabs: Anbieter-Stimm-ID.';
 const rate = 24000;
 const providers = new Map([
-  ['openai', {
-    key: 'OPENAI_API_KEY',
-    url: () => 'https://api.openai.com/v1/audio/speech',
-    headers: key => ({Authorization: 'Bearer ' + key}),
-    body: (voice, input) => ({model:'gpt-4o-mini-tts', voice, input, response_format:'pcm'}),
-  }],
+  ['openai', {key: 'OPENAI_API_KEY'}],
   ['elevenlabs', {
     key: 'ELEVENLABS_API_KEY',
     url: voice => 'https://api.elevenlabs.io/v1/text-to-speech/' + voice + '?output_format=pcm_24000',
@@ -66,6 +63,7 @@ export async function synthesize(args, env = process.env, request = fetch) {
   const provider = providers.get(name);
   if (!provider || !input || !output || !/^[A-Za-z0-9_-]{1,128}$/.test(voice ?? '') ||
       !(args.length === 4 || (args.length === 5 && send === '--send'))) throw Error(usage);
+  if (name === 'openai' && !speechVoices.includes(voice)) throw Error(voiceHelp + ' Kein Versand.');
   const bytes = await readFile(input);
   let source;
   try { source = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
@@ -83,16 +81,24 @@ export async function synthesize(args, env = process.env, request = fetch) {
   if (!key) throw Error(provider.key + ' fehlt. Kein Versand.');
   await mkdir(output);
   let budget = interactiveMaterialMaxMediaBytes;
+  const transcriptReview = [];
   for (const [i, scene] of scenes.entries()) {
     const file = String(i+1).padStart(2,'0') + '.wav';
     let audio;
     try {
-      const response = await request(provider.url(voice), {
-        method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
-        headers:{'Content-Type':'application/json', ...provider.headers(key)},
-        body:JSON.stringify(provider.body(voice,scene.text)),
-      });
-      audio = await pcm(response,budget-44);
+      if (name === 'openai') {
+        const {wav, transcript} = await synthesizeSpeech({apiKey:key, text:scene.text, voice});
+        if (wav.length > budget) throw Error('Audiobudget überschritten');
+        if (!speechTranscriptMatches(scene.text, transcript)) transcriptReview.push(i + 1);
+        audio = wav;
+      } else {
+        const response = await request(provider.url(voice), {
+          method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
+          headers:{'Content-Type':'application/json', ...provider.headers(key)},
+          body:JSON.stringify(provider.body(voice,scene.text)),
+        });
+        audio = await pcm(response,budget-44);
+      }
     } catch (error) {
       // Provider bodies, headers and transport exceptions may contain sensitive information.
       const reason = /^HTTP [0-9]{3}$/.test(error?.message) ? error.message : 'Übertragung oder PCM-Format prüfen';
@@ -101,12 +107,12 @@ export async function synthesize(args, env = process.env, request = fetch) {
     await writeFile(path.join(output,file),audio,{flag:'wx'});
     budget -= audio.length;
   }
-  return {...summary, sent:true};
+  return {...summary, sent:true, ...(transcriptReview.length && {transcriptReview})};
 }
 
 if (import.meta.main ?? (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url)) {
   try {
-    if (process.argv[2] === '--help') console.log(usage + '\nOhne --send nur lokale Vorschau. --send überträgt Sprechertexte kostenpflichtig.');
+    if (process.argv[2] === '--help') console.log(usage + '\n' + voiceHelp + '\nOhne --send nur lokale Vorschau. --send überträgt Sprechertexte kostenpflichtig.');
     else console.log(JSON.stringify(await synthesize(process.argv.slice(2))));
   } catch (error) {
     console.error(error.message);
