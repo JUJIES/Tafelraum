@@ -600,7 +600,9 @@ export function App() {
   const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [chatPreferences, showChatPreferences] = useState(0);
-  const lessonChat = useLessonChat(activeLesson.id);
+  const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
+    ? activeLesson.id : undefined;
+  const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
   const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
   const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
@@ -2494,8 +2496,8 @@ export function App() {
         {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
       </section>
 
-      {lessonChat.enabled && <LessonChatPanel key={lessonChat.connectionId} chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
-        ready={Boolean(canvasPort?.initialScene.ready)} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} width={chatWidth}
+        lessonName={id => findVisibleLesson(id, lessonClasses)?.title}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
 

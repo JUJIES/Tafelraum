@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 
 export const lessonChatMode = typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>('meta[name="tafelraum-lesson-chat"]')?.content;
 export const lessonChatSettingsReturn = lessonChatMode === 'chatgpt' && new URLSearchParams(location.search).has('agent-settings');
@@ -11,17 +11,41 @@ export type ContextFile = {id: string; name: string; type: string; size: number}
 export type PreviewFile = Pick<ContextFile, 'name' | 'type'> & {data: string};
 type Question = {id: string; question: string; isOther: boolean; options: {label: string; description: string}[] | null};
 export type ChatRequest = {id: string} & ({kind: 'approval'; text: string} | {kind: 'questions'; questions: Question[]});
+export type ChatEffect = {
+  id: string; kind: string; status: 'pending' | 'confirmed' | 'uncertain'; lessonId?: string; title?: string; path?: string;
+};
 export type ChatExchange = {
+  turnId?: string; status?: 'running' | 'completed' | 'interrupted'; effects?: ChatEffect[];
   question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[];
   references?: ChatReference[]; sources?: {lesson: string; title: string; lessonId: string; path?: string}[];
 };
-export type ActiveChatTurn = Pick<ChatExchange, 'question' | 'answer' | 'attachments'> & {
-  id: string; lessonId: string; progress: string; pending?: ChatRequest; pendingApprovalId?: string;
+type ChatTurnIdentity = {id: string; conversationId: string; pendingRequestId?: string; pendingApprovalId?: string};
+export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 'answer' | 'attachments'> & {
+  progress: string; pending?: ChatRequest;
 };
+export type Conversation = {
+  id: string; title: string; revision: number; status: 'active' | 'archived' | 'trash';
+};
+export type DraftFile = Omit<PreviewFile, 'type'> & {type?: string};
+export type ChatDraft = {
+  text: string; attachments: DraftFile[]; saved: string[]; keep: boolean; contextLessonId?: string; clientTurnId?: string;
+};
+export const emptyDraft: ChatDraft = {text: '', attachments: [], saved: [], keep: false};
+type DraftEdit = {value: ChatDraft; version: number; saved?: ChatDraft; writing?: Promise<void>; error?: string};
+type ConversationChange =
+  | {op: 'create'}
+  | {op: 'select'; conversationId: string}
+  | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
+type SendAttempt = {
+  draft: ChatDraft; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
+};
+type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
   lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
-  chatVersion: number; connectionId?: string; bootstrap?: boolean; running?: ActiveChatTurn; messages?: ChatExchange[]; context?: ContextFile[];
+  chatVersion: number; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
+  conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
+  messages?: ChatExchange[]; context?: ContextFile[];
 };
 
 async function parsed<T>(response: Response) {
@@ -68,10 +92,22 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
   }));
 }
 
-export function useLessonChat(lessonId: string) {
+export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const [snapshot, setSnapshot] = useState<ChatState>();
-  const [requestedApproval, setRequestedApproval] = useState<{lessonId: string; id: string; connectionId?: string}>();
-  const [revision, setRevision] = useState(0);
+  const [selection, setSelection] = useState<string>();
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [changing, setChanging] = useState(false);
+  const changingRef = useRef(false);
+  const [pending, setPending] = useState<string>();
+  const pendingRef = useRef<string>(undefined);
+  const [, renderDraft] = useState(0);
+  const edits = useRef(new Map<string, DraftEdit>());
+  const attempts = useRef(new Map<string, SendAttempt>());
+  const conversationWrites = useRef(Promise.resolve());
+  const [recallSelection, setRecallSelection] = useState<{conversationId: string; connectionId?: string; revision?: number; indices: number[]}>();
+  const refresh = () => setRefreshVersion(value => value + 1);
+  const notifyDraft = () => renderDraft(value => value + 1);
+
   useEffect(() => {
     if (!lessonChatMode) return;
     const controller = new AbortController();
@@ -80,46 +116,256 @@ export function useLessonChat(lessonId: string) {
     const sync = async () => {
       let busy = false;
       try {
-        const query = new URLSearchParams({lesson: lessonId, version: String(version)});
-        const approval = requestedApproval?.lessonId === lessonId ? requestedApproval : undefined;
-        if (approval) query.set('approval', approval.id);
-        const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
-          headers: {'X-Tafelraum-Agent': '1', ...(approval?.connectionId ? {'X-Tafelraum-Chat-Connection': approval.connectionId} : {}),
-            ...await chatHeaders()}, signal: controller.signal,
-        }));
+        const query = new URLSearchParams({lesson: viewLessonId ?? '', version: String(version)});
+        if (selection) query.set('conversationId', selection);
+        const response = await fetch(endpoint + 'state?' + query, {
+          headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()}, signal: controller.signal,
+        });
+        if (selection && response.status === 404 && !controller.signal.aborted) {
+          setSnapshot(undefined);
+          setSelection(undefined);
+          return;
+        }
+        const fresh = await parsed<ChatState>(response);
         if (controller.signal.aborted) return;
         busy = fresh.busy;
-        version = fresh.status.phase === 'connected' ? fresh.chatVersion : -1;
+        const full = version !== fresh.chatVersion;
+        version = fresh.chatVersion;
+        const id = fresh.conversationId;
+        if (id && full && fresh.draftVersion !== undefined) {
+          const edit = edits.current.get(id);
+          if (!edit || (edit.saved === edit.value && !edit.writing && fresh.draftVersion > edit.version)) {
+            const value = fresh.draft ?? emptyDraft;
+            edits.current.set(id, {value, saved: value, version: fresh.draftVersion});
+          }
+          // The host stores a turn before starting work. This also acknowledges a
+          // send whose HTTP response was lost or interrupted by a reload.
+          const current = edits.current.get(id);
+          if (current?.value.clientTurnId && fresh.messages?.some(message => message.turnId === current.value.clientTurnId)) {
+            attempts.current.delete(current.value.clientTurnId);
+            updateDraft(id, emptyDraft);
+          }
+        }
         setSnapshot(previous => {
-          const sameScope = previous?.lessonId === lessonId && previous.connectionId === fresh.connectionId;
-          if (sameScope && !fresh.messages && previous.busy === fresh.busy && previous.chatVersion === fresh.chatVersion
-              && JSON.stringify(previous.status) === JSON.stringify(fresh.status)
-              && JSON.stringify(previous.running) === JSON.stringify(fresh.running)) return previous;
+          const sameConversation = previous?.conversationId === fresh.conversationId;
+          const sameContext = previous?.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
+            && fresh.status.phase === 'connected';
           return {...fresh,
-            messages: fresh.messages ?? (sameScope ? previous.messages : undefined),
-            context: fresh.context ?? (sameScope ? previous.context : undefined),
+            conversations: fresh.conversations ?? previous?.conversations,
+            skippedLegacy: fresh.skippedLegacy ?? previous?.skippedLegacy,
+            messages: fresh.messages ?? (sameConversation ? previous?.messages : undefined),
+            context: full ? fresh.context : sameContext ? previous?.context : undefined,
           };
         });
         // The original offline fixture opens its start lesson once the canvas is ready.
         if (fresh.bootstrap && lessonId === 'lesson-start' && !busy) await chatAction('lesson');
       } catch {
-        if (!controller.signal.aborted) setSnapshot(undefined);
+        if (!controller.signal.aborted) {
+          version = -1;
+          setSnapshot(previous => previous && {...previous, status: {phase: 'unavailable'}, running: undefined, context: undefined});
+        }
       } finally {
         if (!controller.signal.aborted) next = window.setTimeout(sync, busy && !document.hidden ? 250 : 1600);
       }
     };
     void sync();
     return () => { controller.abort(); clearTimeout(next); };
-  }, [lessonId, revision, requestedApproval]);
+  }, [lessonId, viewLessonId, refreshVersion, selection]);
+
+  const selected = !selection || snapshot?.conversationId === selection ? snapshot?.conversationId : undefined;
+  const conversation = snapshot?.conversations?.find(item => item.id === selected);
+  const recipient = useRef<{id?: string; connectionId?: string; lessonId?: string}>(undefined);
+  recipient.current = {id: selected, connectionId: snapshot?.connectionId, lessonId: viewLessonId};
+  const edit = selected ? edits.current.get(selected) : undefined;
+  const draft = edit?.value ?? emptyDraft;
+  const recall = recallSelection && recallSelection.conversationId === selected
+    && recallSelection.revision === snapshot?.revision && recallSelection.connectionId === snapshot?.connectionId
+    && snapshot?.status.phase === 'connected' ? recallSelection.indices : [];
+  useEffect(() => { setRecallSelection(undefined); }, [selected, snapshot?.connectionId, snapshot?.status.phase]);
+
+  function postConversation(change: ConversationChange | {op: 'draft'; conversationId: string; draftVersion: number; draft: ChatDraft | null}) {
+    const request = conversationWrites.current.then(() => chatAction<ChangeResult>('conversation', change));
+    conversationWrites.current = request.then(() => undefined, () => undefined);
+    return request;
+  }
+
+  function flushDraft(id: string, item: DraftEdit): Promise<void> {
+    if (item.writing) return item.writing;
+    item.writing = (async () => {
+      while (item.saved !== item.value) {
+        const value = item.value;
+        const hasDraft = value.text || value.attachments.length || value.saved.length;
+        const result = await postConversation({
+          op: 'draft', conversationId: id, draftVersion: item.version, draft: hasDraft ? value : null,
+        });
+        if (result.conversationId !== id || result.draftVersion === undefined) throw Error('Der Entwurf konnte nicht gespeichert werden.');
+        item.version = result.draftVersion;
+        item.saved = value;
+      }
+    })().catch(error => {
+      item.error = (error as Error).message;
+      throw error;
+    }).finally(() => {
+      item.writing = undefined;
+      notifyDraft();
+    });
+    return item.writing;
+  }
+
+  function updateDraft(id: string, value: ChatDraft) {
+    const item = edits.current.get(id);
+    if (!item) return;
+    item.value = value;
+    notifyDraft();
+    if (!item.error) void flushDraft(id, item).catch(() => undefined);
+  }
+
+  async function readConversation(id: string) {
+    const query = new URLSearchParams({conversationId: id, version: '-1'});
+    const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
+      headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()},
+    }));
+    if (fresh.conversationId !== id || fresh.draftVersion === undefined) throw Error('Dieses Gespräch ist nicht verfügbar.');
+    return fresh;
+  }
+
+  async function retryDraft(id: string) {
+    const item = edits.current.get(id);
+    if (!item || item.writing) return;
+    // Explicit retry after a stale revision (e.g. another teacher window).
+    const fresh = await readConversation(id);
+    item.version = fresh.draftVersion!;
+    item.error = undefined;
+    await flushDraft(id, item);
+  }
+
+  async function changeConversation(change: ConversationChange) {
+    if (changingRef.current) return;
+    changingRef.current = true;
+    setChanging(true);
+    try {
+      const current = selected ? edits.current.get(selected) : undefined;
+      // Preserve the draft before an explicit switch. In-flight model work is
+      // independent and can continue while another conversation is selected.
+      if (selected && current && !current.error) await flushDraft(selected, current);
+      const result = await postConversation(change);
+      if (change.op === 'select' || change.op === 'create' || change.op === 'purge') {
+        setRecallSelection(undefined);
+        setSelection(result.conversationId);
+      }
+      if (change.op === 'purge') edits.current.delete(change.conversationId);
+    } finally {
+      changingRef.current = false;
+      setChanging(false);
+      refresh();
+    }
+  }
+
+  async function reconcileSend(id: string, item: DraftEdit, clientTurnId: string) {
+    const fresh = await readConversation(id);
+    if (item.value.clientTurnId !== clientTurnId || fresh.messages?.some(message => message.turnId === clientTurnId)) {
+      attempts.current.delete(clientTurnId);
+      if (item.value.clientTurnId === clientTurnId) updateDraft(id, emptyDraft);
+      return;
+    }
+    return fresh;
+  }
+
+  async function resetSend() {
+    const id = selected;
+    const clientTurnId = draft.clientTurnId;
+    if (!id || !edit || !clientTurnId || pendingRef.current) return;
+    pendingRef.current = id;
+    setPending(id);
+    try {
+      const fresh = await reconcileSend(id, edit, clientTurnId);
+      if (!fresh) return;
+      if (fresh.busy) throw Error('Warte, bis der laufende Auftrag beendet ist.');
+      attempts.current.delete(clientTurnId);
+      updateDraft(id, {...draft, clientTurnId: undefined});
+      setRecallSelection(undefined);
+      await flushDraft(id, edit);
+    } finally {
+      pendingRef.current = undefined;
+      setPending(undefined);
+      refresh();
+    }
+  }
+
+  async function send() {
+    const id = selected;
+    if (!id || !edit || pendingRef.current || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
+    const connectionId = snapshot.connectionId;
+    const revision = recall.length ? snapshot.revision : undefined;
+    const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
+    const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
+    const {text, attachments, saved, keep, contextLessonId} = turnDraft;
+    const hasLessonContext = saved.length > 0 || keep;
+    pendingRef.current = id;
+    setPending(id);
+    try {
+      if (draft.clientTurnId) {
+        const fresh = await reconcileSend(id, edit, clientTurnId);
+        if (!fresh) return;
+        const previous = attempts.current.get(clientTurnId);
+        if (!previous || previous.draft !== turnDraft || previous.connectionId !== connectionId
+          || fresh.connectionId !== connectionId || fresh.status.phase !== 'connected' || previous.lessonId !== viewLessonId
+          || previous.revision !== revision || (recall.length && revision !== fresh.revision)
+          || previous.recall.join(',') !== recall.join(',')) {
+          throw Error('Setze den Sendeversuch zurück und prüfe den Entwurf vor dem erneuten Senden.');
+        }
+        if (fresh.busy) throw Error('Warte, bis der laufende Auftrag beendet ist.');
+      } else {
+        updateDraft(id, turnDraft);
+      }
+      if (edit.error) throw Error(edit.error);
+      await flushDraft(id, edit);
+      if (recipient.current?.connectionId !== connectionId) throw Error('Die ChatGPT-Verbindung wurde geändert.');
+      if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
+      attempts.current.set(clientTurnId, {draft: turnDraft, connectionId, lessonId: viewLessonId, recall, revision});
+      const request = chatAction<{conversationId: string; turnId: string}>('turn', {
+        conversationId: id, text: text.trim(), clientTurnId, lessonId: viewLessonId, attachments, saved, keep,
+        ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
+      }, connectionId);
+      refresh();
+      const result = await request;
+      if (result.conversationId !== id || result.turnId !== clientTurnId) throw Error('Die Antwort konnte dem Auftrag nicht zugeordnet werden.');
+      attempts.current.delete(clientTurnId);
+      if (edit.value.clientTurnId === clientTurnId) {
+        updateDraft(id, emptyDraft);
+        await flushDraft(id, edit);
+      }
+      setRecallSelection(current => current?.conversationId === id && current.indices === recall ? undefined : current);
+    } finally {
+      pendingRef.current = undefined;
+      setPending(undefined);
+      refresh();
+    }
+  }
+
+  function toggleRecall(index: number) {
+    if (!selected || !snapshot || pendingRef.current === selected) return;
+    const indices = recall.includes(index) ? recall.filter(value => value !== index) : [...recall, index];
+    setRecallSelection({conversationId: selected, connectionId: snapshot.connectionId, revision: snapshot.revision, indices});
+  }
+
+  const running = snapshot?.running;
   return {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
-    status: snapshot?.status, connected: snapshot?.status.phase === 'connected',
-    connectionId: snapshot?.connectionId,
-    busy: Boolean(snapshot?.busy), running: snapshot?.lessonId === lessonId ? snapshot.running : undefined,
-    requestApproval: (id: string) => setRequestedApproval({lessonId, id, connectionId: snapshot?.connectionId}),
-    messages: snapshot?.lessonId === lessonId ? snapshot.messages ?? [] : [],
-    context: snapshot?.lessonId === lessonId ? snapshot.context ?? [] : [],
-    refresh: () => setRevision(value => value + 1),
+    status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
+    busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
+    conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
+    messages: selected ? snapshot?.messages ?? [] : [],
+    context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
+    draft, draftError: edit?.error, savingDraft: Boolean(edit?.writing), pending, recall, toggleRecall,
+    editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
+      const item = edits.current.get(id);
+      if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});
+    },
+    retryDraft, resetSend, send, refresh,
+    isCurrent: (id: string | undefined, connectionId: string | undefined, sourceLesson?: string) =>
+      recipient.current?.id === id && recipient.current?.connectionId === connectionId
+      && (sourceLesson === undefined || recipient.current?.lessonId === sourceLesson),
   };
 }
 
