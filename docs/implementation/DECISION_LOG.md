@@ -2,6 +2,17 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Protect source access across navigation and account changes
+
+The [optional Mac lesson chat](../../experiments/agent-integration/LESSON_CHAT.md)
+keeps the sending conversation separate from the active teacher view and
+the confirmed destination. A new login or revoked source retires the native
+connection and its private workspace. The archive signals removals when
+committed so an immediate restore cannot preserve the old thread. Shared
+material listings check metadata handles. Host tools process protected
+snapshots and keep private records outside the shell. The archive format
+and public delivery profile stay unchanged.
+
 ## 2026-12-07 · Keep board input scoped to the Room window
 
 AppKit sends display notifications when the teacher leaves fullscreen.
