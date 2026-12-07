@@ -59,7 +59,7 @@ export async function checkSandbox({binary, kit}) {
       });
     `);
     agent = await connectAppServer({binary, home, workspace, kit, modelEndpoint, authoring: true, navigation: true});
-    await agent.turn({text: 'Isolationstest', context: {active: {id: 'synthetic'}},
+    await agent.turn({conversationId: randomUUID(), text: 'Isolationstest', context: {active: {id: 'synthetic'}},
       author: {toolCalls: [], evidence() {}, close() {}}});
     if (escaped || calls !== 2 || await readFile(join(workspace, 'verified'), 'utf8') !== 'seatbelt') {
       throw Error('Sandbox-Gegenprobe fehlgeschlagen.');
