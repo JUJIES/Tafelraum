@@ -232,8 +232,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   async function retryDraft(id: string) {
     const item = edits.current.get(id);
     if (!item || item.writing) return;
+    const version = item.version;
     // Explicit retry after a stale revision (e.g. another teacher window).
     const fresh = await readConversation(id);
+    if (edits.current.get(id) !== item || item.writing || item.version !== version || !item.error) return;
     item.version = fresh.draftVersion!;
     item.error = undefined;
     await flushDraft(id, item);

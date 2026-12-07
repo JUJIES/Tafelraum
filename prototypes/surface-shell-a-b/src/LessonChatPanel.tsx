@@ -184,8 +184,8 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
       chat.editDraft(conversationId, latest => {
         if (latest.attachments.length + latest.saved.length + attachments.length > 4) throw Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.'));
         const combined = [...latest.attachments, ...attachments];
-        if (combined.reduce((size, file) => size + file.data.length, 0) > 12 * 1024 * 1024 - 8192) {
-          throw Error(t('Wähle insgesamt höchstens 9 MB an Anhängen.'));
+        if (combined.reduce((size, file) => size + atob(file.data).length, 0) > 8 * 1024 * 1024) {
+          throw Error(t('Wähle insgesamt höchstens 8 MB an Anhängen.'));
         }
         return {attachments: combined};
       });
@@ -233,9 +233,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     edit({saved: [...draft.saved, file.id], contextLessonId: lessonId});
   }
 
-  function detachSaved(id: string) {
+  function detachSaved(id: string, sourceLesson = draft.contextLessonId) {
     if (!conversationId) return;
     chat.editDraft(conversationId, latest => {
+      if (latest.contextLessonId !== sourceLesson || !latest.saved.includes(id)) return {};
       const next = latest.saved.filter(item => item !== id);
       return {saved: next, contextLessonId: next.length || latest.keep ? latest.contextLessonId : undefined};
     });
@@ -368,7 +369,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                 if (!window.confirm(t('„{0}“ aus dem Stundenkontext entfernen?', file.name)
                   + (chat.busy ? '\n' + t('Der laufende Auftrag kann dadurch abgebrochen werden.') : ''))) return;
                 void action('context-remove', {lessonId, id: file.id}).then(() => {
-                  if (draft.contextLessonId === lessonId) detachSaved(file.id);
+                  detachSaved(file.id, lessonId);
                   if (chat.isCurrent(conversationId, chat.connectionId, lessonId)) setPreview(undefined);
                 }).catch(() => undefined);
               }}><X size={18}/></button>
