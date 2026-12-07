@@ -47,6 +47,46 @@ test('private challenges expire, abort, cannot cross sessions and never carry pl
   other.close();
 });
 
+test('search challenges bind the action digest to a one-use boolean with no Keychain phase', async () => {
+  const input = new PassThrough(), output = new PassThrough();
+  const pipe = createTeacherApprovalPipe(input, output, 100, 1000);
+  const scope = ['search-v1', randomUUID(), {scopeId: randomUUID(), query: 'Where is the synthetic station?'}];
+  const hash = digest(scope);
+  const start = () => {
+    const action = randomUUID();
+    const result = pipe.confirm(action, hash, undefined, 'search-v1');
+    const line = output.read().toString();
+    const challenge = line.split(' ')[1];
+    assert.match(challenge, /^[a-f0-9-]{36}$/);
+    assert.equal(line, `TAFELRAUM_AI_CHECK ${challenge} ${action} ${hash} search-v1\n`);
+    return {action, challenge, result};
+  };
+  const reply = (challenge, value) => input.write(`TAFELRAUM_AI_REPLY ${challenge} ${value}\n`);
+  try {
+    assert.equal(pipe.confirm(randomUUID(), 'bad-digest', undefined, 'search-v1'), false);
+    assert.equal(output.read(), null);
+    const accepted = start();
+    reply(accepted.challenge, 'yes');
+    assert.equal(await accepted.result, true);
+    assert.equal(pipe.confirm(accepted.action, hash, undefined, 'search-v1'), false);
+
+    for (const value of ['no', 'key sk-synthetic_native_search_test_key', 'approved']) {
+      const current = start();
+      reply(current.challenge, value);
+      reply(current.challenge, 'yes');
+      assert.equal(await current.result, false);
+    }
+
+    const expired = start();
+    reply(accepted.challenge, 'yes');
+    assert.equal(await expired.result, false);
+    reply(expired.challenge, 'yes');
+    assert.equal(pipe.confirm(expired.action, hash, undefined, 'search-v1'), false);
+  } finally {
+    pipe.close();
+  }
+});
+
 test('unverified native identity and ordinary CLI processes have no AI services', async () => {
   assert.equal(await nativeAiSession({parentPid:process.ppid, port:49318, channel:'public'}), undefined);
   for (const release of [undefined, {...nativeRelease,channel:'manual'}, {...nativeRelease,port:49317}]) {

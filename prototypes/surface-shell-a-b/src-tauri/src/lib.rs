@@ -515,6 +515,19 @@ mod tests {
             super::teacher_ai_query(&line.replace("tafelraum-v1", "lesson-chat-v1"), 49317).unwrap();
         assert!(!chat_direct);
         assert!(chat_script.contains("tafelraumConsumeLessonChatAccess"));
+        let search_line = line.replace("tafelraum-v1", "search-v1");
+        let (search_challenge, search_script, search_direct) =
+            super::teacher_ai_query(&search_line, 49317).unwrap();
+        assert_eq!(search_challenge, id);
+        assert!(!search_direct);
+        for guard in ["window !== window.top", "http://127.0.0.1:49317", "document.hasFocus()", "navigator.userActivation"] {
+            assert!(search_script.contains(guard));
+        }
+        assert!(search_script.contains(&format!(
+            "tafelraumConsumeTeacherAiAction?.('{id}', '{}', 'search-v1')", "f".repeat(64)
+        )));
+        assert!(super::teacher_ai_query(&search_line.replace(&"f".repeat(64), "bad-hash"), 49317).is_none());
+
         assert!(super::teacher_ai_query(&line.replace("tafelraum-v1","other"),49318).is_none());
         assert_eq!(challenge, id);
         assert!(script.contains("http://127.0.0.1:49318"));
@@ -590,7 +603,9 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
     let action = fields.next()?;
     let digest = fields.next()?;
     let protocol = fields.next()?;
-    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1" | "media-v1") { return None; }
+    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1" | "media-v1" | "search-v1") {
+        return None;
+    }
     let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     if !is_id(challenge) || !is_id(action) || digest.len() != 64
         || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || fields.next().is_some() {

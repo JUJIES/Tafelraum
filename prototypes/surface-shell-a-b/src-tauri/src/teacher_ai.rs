@@ -50,7 +50,9 @@ fn lane(release: &DesktopRelease) -> Option<bool> {
 #[cfg(any(not(debug_assertions), test))]
 fn allows_protocol(release: &DesktopRelease, protocol: Option<&str>) -> bool {
     match protocol {
-        Some("lesson-chat-v1" | "media-v1") => lane(release) == Some(true) && !release.updates_enabled,
+        Some("lesson-chat-v1" | "media-v1" | "search-v1") => {
+            lane(release) == Some(true) && !release.updates_enabled
+        }
         Some("tafelraum-v1" | "video-lab-v1") => lane(release).is_some(),
         _ => false,
     }
@@ -196,8 +198,14 @@ pub(super) fn answer(
                 .is_ok()
                 && rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
         });
-    let valid = || approved && start.elapsed() < APPROVAL_WINDOW && owns_child(handle, pid);
-    if valid() && direct {
+    let valid = || {
+        approved
+            && (protocol != Some("search-v1") || handle.get_webview_window("main")
+                .is_some_and(|window| teacher(&window, release.port)))
+            && start.elapsed() < APPROVAL_WINDOW
+            && owns_child(handle, pid)
+    };
+    if direct && valid() {
         #[cfg(target_os = "macos")]
         {
             let keychain_start = if protocol == Some("media-v1") {
@@ -288,7 +296,7 @@ mod tests {
             for updates_enabled in [false, true] {
                 let release = DesktopRelease { channel, port, updates_enabled };
                 assert_eq!(lane(&release), expected);
-                for protocol in ["media-v1", "lesson-chat-v1"] {
+                for protocol in ["media-v1", "lesson-chat-v1", "search-v1"] {
                     assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true) && !updates_enabled);
                 }
                 for protocol in ["tafelraum-v1", "video-lab-v1"] {
