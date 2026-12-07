@@ -15,7 +15,9 @@ references keep their existing behavior. Room keeps its separate entry point.
 
 **Einstellungen → Verbindungen** has separate rows for **Lokalen Agenten
 verbinden**, **ChatGPT verbinden** and **KI-Anschluss**. The first opens the
-existing starter prompt. The second has a single status and connection action.
+existing starter prompt. The second shows the active ChatGPT account and the
+disconnect action. After disconnect, the same row offers a saved registration
+or a sign-in with a different account.
 The last owns the media API key and displays its availability in the test app.
 
 The synthetic acceptance flow opens the chat, runs an assignment, collapses it,
@@ -46,13 +48,13 @@ input need their own hardware check.
   integrated agent uses `lesson_context` and the normal visible-lesson lookup.
   The material index does not enumerate those records. The existing material
   operation only sees a context file when the teacher approves its import.
-- The browser stores unsent drafts for the current page. The host owns running
+- The browser stores unsent drafts for the current chat connection. The host owns running
   turns. Browser navigation and collapse leave an accepted turn running. A
   server restart restores the file-backed conversation and context, with a new
   plan sign-in. In-progress turns do not survive a stopped host. Completed
   exchanges stay in the sending lesson. A result reference identifies the
-  confirmed destination independently. Opening another lesson returns no
-  previous exchanges. Fresh threads start without automatic history replay.
+  confirmed destination independently. Fresh threads start without automatic
+  history replay.
 - Artifact actions carry a lesson ID and a confirmed material path or clip ID.
   The host resolves material membership again on click. Teacher actions reuse
   the guarded lesson switch, archive preview and canvas focus or camera.
@@ -61,9 +63,10 @@ input need their own hardware check.
 ## Personal host boundaries
 
 The visible catalogue is searchable. The sending lesson supplies the initial
-material, canvas and context scope. Other sources require a grant for the
-requested kind of content for this assignment. Reading stored dialogue
-requires a separate grant, including in the sending lesson, since old answers
+material and canvas scope. Saved context goes to ChatGPT through an explicit
+attachment selection or a confirmed tool source for that assignment, including
+in the sending lesson. Other sources require a grant for the requested kind of
+content. Reading stored dialogue requires its own grant since earlier answers
 may quote unrelated sources. A search can have incomplete coverage.
 After navigation, **Freigabe prüfen** retrieves only the pending approval
 by its current ID. This keeps the selected destination open during review.
@@ -76,6 +79,37 @@ directory and host staging directory. A consistent scope can retain a warm
 thread. An interrupted cleanup may leave private files on disk. New
 connections never adopt them. Startup attempts to remove orphan directories
 owned by exited hosts. These controls cannot retract completed transmissions.
+
+### ChatGPT account continuity
+
+Disconnect stops the current assignment and clears its pending approvals.
+The host waits for that assignment and the retired runtime and working
+directory to settle before it accepts another sign-in. It attempts OAuth
+revocation and reports an unconfirmed remote revocation in settings. Each
+successful sign-in creates a new connection. Requests from an earlier
+connection, including answers and context selections, expire with it.
+
+The disconnected account picker lists registrations learned in this host
+process. Each has a stable number and, when available, the verified email.
+This keeps registrations with identical emails distinguishable. Signing in
+again uses only the chosen registration's issued client ID and this host's
+ID. The host verifies the new subject against that registration. Choosing a
+different account starts dynamic registration without a saved login hint.
+The signed identity, plan scope and successful model probe must all pass
+before the account becomes active.
+
+The optional preview keeps credentials and registration metadata separately in
+memory. It keeps no ID token for browser hints and performs no automatic
+refresh. A stopped host or a disabled preview ends that account list and
+requires fresh registration on the next sign-in. Each new connection gets a
+fresh native thread and private working directories. Local exchanges and
+saved files remain in the archive for the teacher. A chat search, including
+for older exchanges, needs a grant for the concrete source during the current
+assignment. Series and subject searches only include sources already approved
+for that assignment. Sources and grants expire with the assignment. The archive
+format requires no migration or account attribution of earlier exchanges.
+Live behavior with two real accounts remains to be verified.
+[OpenAI accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
 The optional Mac host requires a working `/usr/bin/python3` with POSIX
 descriptor-relative file operations. Keep `workspace_paths.py`,

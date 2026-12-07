@@ -122,12 +122,17 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
   const scroll = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const stuckToEnd = useRef(true);
+  const mounted = useRef(false);
   const editing = pending !== lessonId;
   const canSend = chat.connected && ready && !chat.busy && !pending && !!draft.text.trim();
   const active = chat.running?.lessonId === lessonId ? chat.running : undefined;
   const request = chat.running?.pending;
   const approvalId = chat.running?.pendingApprovalId;
   const saved = chat.context;
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useLayoutEffect(() => { stuckToEnd.current = true; }, [lessonId, open]);
   useLayoutEffect(() => {
     if (open && stuckToEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -154,7 +159,7 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
     stuckToEnd.current = true;
     try {
       const request = chatAction('turn', {text: draft.text.trim(), lessonId, clientTurnId: crypto.randomUUID(),
-        attachments: draft.attachments, saved: draft.saved.map(file => file.id), keep: draft.keep});
+        attachments: draft.attachments, saved: draft.saved.map(file => file.id), keep: draft.keep}, chat.connectionId);
       chat.refresh();
       await request;
       update(emptyDraft);
@@ -164,19 +169,22 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
 
   async function action(name: string, value: object) {
     setError(undefined);
-    try { await chatAction(name, value); chat.refresh(); }
+    try { await chatAction(name, value, chat.connectionId); chat.refresh(); }
     catch (reason) { fail(reason); throw reason; }
   }
 
   async function openReference(reference: ChatReference) {
     setError(undefined);
-    try { await onFollow(await chatAction<ChatReference>('reference', reference)); }
+    try {
+      const current = await chatAction<ChatReference>('reference', reference, chat.connectionId);
+      if (mounted.current) await onFollow(current);
+    }
     catch (reason) { fail(reason); }
   }
 
   async function viewContext(file: ContextFile) {
     setError(undefined);
-    try { setPreview({lessonId, file: await chatAction<PreviewFile>('context-read', {lessonId, id: file.id})}); }
+    try { setPreview({lessonId, file: await chatAction<PreviewFile>('context-read', {lessonId, id: file.id}, chat.connectionId)}); }
     catch (reason) { fail(reason); }
   }
 

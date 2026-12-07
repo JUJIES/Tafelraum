@@ -18,9 +18,10 @@ export type ChatExchange = {
 export type ActiveChatTurn = Pick<ChatExchange, 'question' | 'answer' | 'attachments'> & {
   id: string; lessonId: string; progress: string; pending?: ChatRequest; pendingApprovalId?: string;
 };
+export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
-  lessonId: string; status: {phase: string; detail?: string; model?: string}; busy: boolean;
-  chatVersion: number; bootstrap?: boolean; running?: ActiveChatTurn; messages?: ChatExchange[]; context?: ContextFile[];
+  lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string}; busy: boolean;
+  chatVersion: number; connectionId?: string; bootstrap?: boolean; running?: ActiveChatTurn; messages?: ChatExchange[]; context?: ContextFile[];
 };
 
 async function parsed<T>(response: Response) {
@@ -60,15 +61,16 @@ async function chatHeaders(): Promise<Record<string, string>> {
   return {'X-Tafelraum-Lesson-Chat': await personalAccess};
 }
 
-export async function chatAction<T = unknown>(action: string, value: object = {}) {
+export async function chatAction<T = unknown>(action: string, value: object = {}, connectionId?: string) {
   return parsed<T>(await fetch(endpoint + action, {
-    method: 'POST', headers: {'Content-Type': 'application/json', ...await chatHeaders()}, body: JSON.stringify(value),
+    method: 'POST', headers: {'Content-Type': 'application/json',
+      ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {}), ...await chatHeaders()}, body: JSON.stringify(value),
   }));
 }
 
 export function useLessonChat(lessonId: string) {
   const [snapshot, setSnapshot] = useState<ChatState>();
-  const [requestedApproval, setRequestedApproval] = useState<{lessonId: string; id: string}>();
+  const [requestedApproval, setRequestedApproval] = useState<{lessonId: string; id: string; connectionId?: string}>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!lessonChatMode) return;
@@ -79,21 +81,23 @@ export function useLessonChat(lessonId: string) {
       let busy = false;
       try {
         const query = new URLSearchParams({lesson: lessonId, version: String(version)});
-        if (requestedApproval?.lessonId === lessonId) query.set('approval', requestedApproval.id);
+        const approval = requestedApproval?.lessonId === lessonId ? requestedApproval : undefined;
+        if (approval) query.set('approval', approval.id);
         const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
-          headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()}, signal: controller.signal,
+          headers: {'X-Tafelraum-Agent': '1', ...(approval?.connectionId ? {'X-Tafelraum-Chat-Connection': approval.connectionId} : {}),
+            ...await chatHeaders()}, signal: controller.signal,
         }));
         if (controller.signal.aborted) return;
         busy = fresh.busy;
         version = fresh.status.phase === 'connected' ? fresh.chatVersion : -1;
         setSnapshot(previous => {
-          if (previous?.lessonId === lessonId && !fresh.messages && previous.busy === fresh.busy
-              && previous.status.phase === fresh.status.phase && previous.status.detail === fresh.status.detail
-              && previous.status.model === fresh.status.model
+          const sameScope = previous?.lessonId === lessonId && previous.connectionId === fresh.connectionId;
+          if (sameScope && !fresh.messages && previous.busy === fresh.busy && previous.chatVersion === fresh.chatVersion
+              && JSON.stringify(previous.status) === JSON.stringify(fresh.status)
               && JSON.stringify(previous.running) === JSON.stringify(fresh.running)) return previous;
           return {...fresh,
-            messages: fresh.messages ?? (previous?.lessonId === lessonId ? previous.messages : undefined),
-            context: fresh.context ?? (previous?.lessonId === lessonId ? previous.context : undefined),
+            messages: fresh.messages ?? (sameScope ? previous.messages : undefined),
+            context: fresh.context ?? (sameScope ? previous.context : undefined),
           };
         });
         // The original offline fixture opens its start lesson once the canvas is ready.
@@ -110,8 +114,9 @@ export function useLessonChat(lessonId: string) {
   return {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected',
+    connectionId: snapshot?.connectionId,
     busy: Boolean(snapshot?.busy), running: snapshot?.lessonId === lessonId ? snapshot.running : undefined,
-    requestApproval: (id: string) => setRequestedApproval({lessonId, id}),
+    requestApproval: (id: string) => setRequestedApproval({lessonId, id, connectionId: snapshot?.connectionId}),
     messages: snapshot?.lessonId === lessonId ? snapshot.messages ?? [] : [],
     context: snapshot?.lessonId === lessonId ? snapshot.context ?? [] : [],
     refresh: () => setRevision(value => value + 1),

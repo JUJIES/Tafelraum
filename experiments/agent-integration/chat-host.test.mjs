@@ -275,3 +275,216 @@ test('native model requests follow the host connection and current source rights
     await rm(root, {recursive: true, force: true});
   }
 });
+
+test('OAuth replacement drains the old connection and requires fresh approval for archived context', {timeout: 30_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-accounts-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  let host;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname === '/api/archive/status') return res.end(JSON.stringify({available: true, archiveRoot: archive}));
+    if (url.pathname === '/api/archive') return res.end(JSON.stringify({
+      classes: [archiveClass], catalog: {subjects: [subject], series: [series], lessons: [a], trash: []},
+    }));
+    return host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  let releaseClose;
+  t.after(async () => {
+    releaseClose?.();
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const state = () => fetch(origin + prefix + 'state?lesson=' + a.id, {
+    headers: {'X-Tafelraum-Agent': '1'},
+  }).then(response => response.json());
+  const post = (action, data = {}, connectionId) => fetch(origin + prefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json',
+      ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {})}, body: JSON.stringify(data),
+  });
+  const begin = async accountId => {
+    const response = await post('login', {accountId});
+    assert.equal(response.status, 200);
+    return new URL((await response.json()).authorizationUrl);
+  };
+  const keys = new Map();
+  function callback(url, clientId, sub) {
+    const code = randomUUID();
+    keys.set(code, {clientId, sub, nonce: url.searchParams.get('nonce')});
+    assert.equal(host.acceptLogin(new URLSearchParams({code, client_id: clientId, state: url.searchParams.get('state')})), true);
+  }
+  const waitForPhase = phase => until(async () => {
+    const value = await state();
+    return value.status.phase === phase ? value : undefined;
+  });
+  const turn = (connectionId, text, data) => post('turn', {lessonId: a.id, text, ...data}, connectionId);
+  const nextApproval = async () => until(async () => {
+    const {running} = await state();
+    if (running?.pending) return {turnId: running.id, requestId: running.pending.id, value: true};
+  });
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const files = await openLessonFiles(archive);
+  await files.saveHistory(a.id, [{question: oldChatMarker, answer: 'Gespeicherter Altverlauf'}]);
+  const saved = attachment({name: 'Synthetische Altdatei.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
+  await files.saveContext(a.id, saved);
+  const revoked = [];
+  const agents = [];
+  const results = new Map();
+  let closingGate;
+  const lessons = {
+    kit: {appUrl: origin},
+    context: async () => ({...a, ready: true}),
+    archiveCommand: async (action, options) => {
+      assert.equal(action, 'resolve');
+      assert.equal(options.lesson, a.id);
+      return {lesson: a};
+    },
+  };
+  const hostOptions = {
+    previewOrigin: origin, archive, workspace, lessons, live: true, navigation: true, personal: true,
+    oauth: {
+      async verifyIdToken(code, audience) {
+        const {clientId, sub, nonce} = keys.get(code);
+        assert.equal(audience, clientId);
+        return {sub, nonce};
+      },
+      async fetchRequest(url, options) {
+        if (url.endsWith('/oauth/token')) {
+          const code = options.body.get('code');
+          const {clientId, sub} = keys.get(code);
+          assert.equal(options.body.get('client_id'), clientId);
+          return Response.json({access_token: sub, refresh_token: code, id_token: code,
+            token_type: 'Bearer', scope: 'resource.invoke chatgpt.tokens.use.direct'});
+        }
+        if (url.endsWith('/oauth/revoke')) {
+          assert.equal(options.body.get('client_id'), keys.get(options.body.get('token')).clientId);
+          revoked.push(options.body.get('client_id'));
+          return new Response('');
+        }
+        if (url.endsWith('/models')) return Response.json({models: [{slug: 'gpt-6.2-sol', visibility: 'list'}]});
+        assert.ok(url.endsWith('/responses'));
+        const marker = JSON.parse(options.body).input[0].content.match(/TAFELRAUM-\S+/)[0];
+        return new Response('data: ' + JSON.stringify({type: 'response.output_text.delta', delta: marker})
+          + '\n\ndata: {"type":"response.completed"}\n\n');
+      },
+    },
+    async openAgent({workspace: scratch, home, checkAccess, chatgpt}) {
+      const agent = {
+        scratch, home, checkAccess, stopped: false, workspace: scratch,
+        async close() {
+          agent.stopped = true;
+          await closingGate;
+        },
+        async turn({text, context, attachments, liveTurn, author}) {
+          assert.doesNotMatch(JSON.stringify({context, attachments}), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|' + attachmentMarker));
+          const query = text === 'search after restart' ? 'SYNTHETIC_TURN_OF_A' : '';
+          const config = text.startsWith('search') ? ['search_lesson_chats', {scope: 'lesson', query}]
+            : text.startsWith('context') ? ['lesson_context', {action: 'read', id: saved.id}] : undefined;
+          try {
+            if (config) results.set(text, await author.call(...config, liveTurn.signal, () => {}));
+            return {text: 'Synthetische Antwort für ' + chatgpt.accessToken};
+          } finally {
+            await author.close?.();
+          }
+        },
+      };
+      agents.push(agent);
+      return agent;
+    },
+  };
+  host = await createLessonChatHost(hostOptions);
+
+  const firstUrl = await begin();
+  assert.equal(firstUrl.searchParams.get('client_id'), 'dynamic_agent_client');
+  callback(firstUrl, 'fixture-a', 'Account A');
+  const first = await waitForPhase('connected');
+  const accountA = first.status.activeAccountId;
+  assert.ok(accountA);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A')).status, 200);
+  const oldAgent = agents[0];
+  await writeFile(join(oldAgent.scratch, 'old-access.txt'), oldChatMarker);
+
+  const active = turn(first.connectionId, 'context awaiting revocation');
+  const staleApproval = await nextApproval();
+  assert.equal((await post('login')).status, 409);
+  closingGate = new Promise(resolve => { releaseClose = resolve; });
+  const logout = post('logout', {}, first.connectionId);
+  const draining = await waitForPhase('disconnecting');
+  assert.equal(draining.connectionId, undefined);
+  assert.equal(draining.running, undefined);
+  assert.equal(await oldAgent.checkAccess(), false);
+  assert.equal((await post('answer', staleApproval, first.connectionId)).status, 409);
+  assert.equal((await post('login')).status, 409);
+  assert.equal((await active).status, 409);
+  assert.doesNotMatch(JSON.stringify(results.get('context awaiting revocation') ?? []), new RegExp(attachmentMarker));
+  assert.deepEqual(revoked, []);
+  releaseClose();
+  assert.equal((await logout).status, 200);
+  await assert.rejects(stat(oldAgent.scratch), {code: 'ENOENT'});
+  await assert.rejects(stat(oldAgent.home), {code: 'ENOENT'});
+  assert.deepEqual(revoked, ['fixture-a']);
+
+  const wrongUrl = await begin(accountA);
+  assert.equal(wrongUrl.searchParams.get('client_id'), 'fixture-a');
+  callback(wrongUrl, 'fixture-a', 'Unexpected account');
+  const failed = await waitForPhase('error');
+  assert.equal(failed.connectionId, undefined);
+  assert.equal(failed.status.activeAccountId, undefined);
+  assert.deepEqual(failed.status.accounts.map(({id}) => id), [accountA]);
+
+  callback(await begin(accountA), 'fixture-a', 'Account A');
+  const repeated = await waitForPhase('connected');
+  assert.equal(repeated.status.activeAccountId, accountA);
+  assert.notEqual(repeated.connectionId, first.connectionId);
+  const searchA = turn(repeated.connectionId, 'search A');
+  assert.equal((await post('answer', await nextApproval(), repeated.connectionId)).status, 200);
+  assert.equal((await searchA).status, 200);
+  assert.match(JSON.stringify(results.get('search A')), /SYNTHETIC_TURN_OF_A/);
+  assert.match(JSON.stringify(results.get('search A')), new RegExp(oldChatMarker));
+  assert.equal((await post('logout', {}, repeated.connectionId)).status, 200);
+
+  const otherUrl = await begin();
+  assert.equal(otherUrl.searchParams.get('client_id'), 'dynamic_agent_client');
+  assert.equal(otherUrl.searchParams.get('ext_agent_host_id'), firstUrl.searchParams.get('ext_agent_host_id'));
+  callback(otherUrl, 'fixture-b', 'Account B');
+  const second = await waitForPhase('connected');
+  assert.notEqual(second.status.activeAccountId, accountA);
+  assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
+  assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
+  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference']) {
+    assert.equal((await post(action, staleApproval, first.connectionId)).status, 409, action);
+  }
+  const searchB = turn(second.connectionId, 'search B');
+  assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
+  assert.equal((await searchB).status, 200);
+  assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
+  assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
+
+  const approvedSearchB = turn(second.connectionId, 'search B with permission');
+  assert.equal((await post('answer', await nextApproval(), second.connectionId)).status, 200);
+  assert.equal((await approvedSearchB).status, 200);
+  assert.match(JSON.stringify(results.get('search B with permission')), /SYNTHETIC_TURN_OF_A/);
+
+  const contextB = turn(second.connectionId, 'context without consent');
+  assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
+  assert.equal((await contextB).status, 200);
+  assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
+  assert.deepEqual((await files.histories())[0].messages[0], {question: oldChatMarker, answer: 'Gespeicherter Altverlauf'});
+  await host.close();
+  assert.deepEqual(await readdir(workspace), []);
+
+  host = await createLessonChatHost(hostOptions);
+  const restarted = await state();
+  assert.deepEqual(restarted.status.accounts, []);
+  callback(await begin(), 'fixture-after-restart', 'Account B');
+  const reopened = await waitForPhase('connected');
+  assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
+  const afterRestart = turn(reopened.connectionId, 'search after restart');
+  assert.equal((await post('answer', await nextApproval(), reopened.connectionId)).status, 200);
+  assert.equal((await afterRestart).status, 200);
+  assert.match(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
+});

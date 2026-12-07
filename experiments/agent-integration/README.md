@@ -75,7 +75,10 @@ and runs a short streamed check before enabling the composer. It keeps both
 OAuth tokens in host memory. The standalone App Server uses a per-connection
 loopback capability for the Responses broker. **ChatGPT trennen** closes
 that capability, ends the child process and attempts revocation.
-The test session does not persist accounts or refresh tokens across restarts.
+After disconnect, choose a registration to sign in again or choose a different
+account to start a new registration. Settings identify the verified active
+account. The test session does not persist accounts or refresh tokens across
+restarts. [Account and context boundaries](LESSON_CHAT.md#chatgpt-account-continuity)
 
 While the signed-in teacher view is open, run the focused live check with the
 record directory printed by the launcher:
@@ -84,7 +87,8 @@ record directory printed by the launcher:
 node experiments/agent-integration/check-studio.mjs RECORD_DIRECTORY
 ```
 
-Run this once in a fresh profile with one teacher window. Optionally append
+Run this once in a fresh profile with one teacher window and review the
+requested source approvals there. Optionally append
 `--wait-for-login` to wait up to 30 minutes before starting. Five plan turns
 exercise a series agreement, archive discovery and canvas preparation, recall
 from the other lesson, a freely themed worksheet and a targeted follow-up.
