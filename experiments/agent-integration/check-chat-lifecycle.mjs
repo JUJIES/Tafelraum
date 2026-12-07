@@ -273,9 +273,39 @@ try {
     assert.equal(attempts[1].conversationId, retryConversation);
     assert.notEqual(attempts[1].clientTurnId, attempts[0].clientTurnId);
     assert.equal(await panel.locator('.lesson-chat-question').getByText(retryText, {exact: true}).count(), 1);
+    const sameText = 'Synthetische Prüfung einer unveränderten Wiederholung.';
+    await page.route(turnURL, route => route.abort(), {times: 1});
+    await prompt.fill(sameText);
+    await sent.click();
+    await reset.waitFor();
+    assert.equal(attempts.length, 3);
+    const retry = page.waitForResponse(item => item.url() === turnURL);
+    await sent.click();
+    const accepted = await retry;
+    assert.equal(accepted.status(), 200, await accepted.text());
+    assert.equal(attempts.length, 4);
+    assert.deepEqual(attempts[3], attempts[2]);
+
+    // The local fixture has no external identity. Change the connection ID on
+    // the state response to check the client-facing receiver boundary.
+    const receiver = async route => {
+      const response = await route.fetch();
+      const state = await response.json();
+      await route.fulfill({response, json: {...state, connectionId: 'synthetic-receiver-b'}});
+    };
+    const recall = panel.getByRole('checkbox', {name: 'Für die nächste Nachricht mitgeben'}).first();
+    await recall.check();
+    await prompt.fill('Entwurf beim Kontowechsel.');
+    await page.route(states, receiver);
+    await page.waitForFunction(() => {
+      const control = document.querySelector('.lesson-chat-recall input');
+      return control && !control.checked;
+    });
+    assert.equal(await prompt.inputValue(), 'Entwurf beim Kontowechsel.');
+    assert.equal(attempts.length, 4, 'recipient changes must not send a draft');
     page.off('request', capture);
     assert.deepEqual(errors, []);
-    console.log(engine.name() + ' · Einstieg ohne Stunde, Gesprächs- und Stundenwechsel, verzögerter Empfang, Entwurf mit Anhang, Offline-Verlauf, Neustart und Archivierung bestätigt.');
+    console.log(engine.name() + ' · Einstieg ohne Stunde, Gesprächs- und Stundenwechsel, verzögerter und verlorener Empfang, Wiederholung, Entwurf mit Anhang, Offline-Verlauf, Neustart, Archivierung und Empfängerwechsel bestätigt.');
   }
 } finally {
   for (const context of browser.contexts()) {
