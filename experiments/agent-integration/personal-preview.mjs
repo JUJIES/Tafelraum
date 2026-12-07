@@ -42,15 +42,12 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
     const local = join(dirname(archive), 'lesson-chat');
     await mkdir(local, {recursive: true, mode: 0o700});
     if (await realpath(local) !== local) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
-    const home = join(local, 'codex');
     const workspace = join(local, 'workspace');
-    for (const directory of [home, workspace]) {
-      await mkdir(directory, {recursive: true, mode: 0o700});
-      if (await realpath(directory) !== directory) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
-    }
+    await mkdir(workspace, {recursive: true, mode: 0o700});
+    if (await realpath(workspace) !== workspace) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
     const lessons = await connectLessons({origin: previewOrigin, archive, workspace, navigation: true, synthetic: false});
     await checkSandbox({binary, kit: lessons.kit});
-    return createLessonChatHost({previewOrigin, archive, home, workspace, binary, lessons,
+    return createLessonChatHost({previewOrigin, archive, workspace, binary, lessons,
       live: true, navigation: true, authoring: true, personal: true});
   }
 
@@ -97,7 +94,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
           return json(403, {error: 'Diese Aktion ist nur aus der lokalen Lehreransicht möglich.'});
         }
         if (action === 'enable' || action === 'disable') {
-          if (changing || opening || chat?.busy) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+          if (changing || opening || (action === 'enable' && chat?.busy)) return json(409, {error: 'Ein Vorgang läuft bereits.'});
           changing = true;
           try {
             await readJson(req, 2048);

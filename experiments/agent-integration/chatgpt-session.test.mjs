@@ -7,11 +7,12 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
   const origin = 'http://127.0.0.1:18764';
   const calls = [];
   let loginUrl;
+  let subject = 'synthetic';
   const session = createChatgptSession({
     origin, requestedModel, clientName: 'Tafelraum', hostId: 'urn:uuid:example',
     verifyIdToken: async (_, audience) => {
       assert.equal(audience, 'oaiapp_fixture');
-      return {sub: 'synthetic', nonce: wrongNonce ? 'wrong' : loginUrl.searchParams.get('nonce')};
+      return {sub: subject, nonce: wrongNonce ? 'wrong' : loginUrl.searchParams.get('nonce')};
     },
     fetchRequest: async (url, options) => {
       calls.push(new URL(url).pathname);
@@ -41,10 +42,13 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
     onProbe: async proof => assert.deepEqual(proof, {model: 'gpt-6.1-sol', markerMatched: true, terminalEvent: 'response.completed'}),
     connect: async grant => assert.deepEqual(grant, {accessToken: 'oauth-access', model: 'gpt-6.1-sol'}),
   });
-  loginUrl = new URL(session.begin());
-  const state = loginUrl.searchParams.get('state');
-  const callback = new URLSearchParams({state, code: 'one-time-code', client_id: 'oaiapp_fixture'});
-  return {session, loginUrl, callback, calls};
+  function login(as = 'synthetic') {
+    subject = as;
+    loginUrl = new URL(session.begin());
+    const state = loginUrl.searchParams.get('state');
+    return {loginUrl, callback: new URLSearchParams({state, code: 'one-time-code', client_id: 'oaiapp_fixture'})};
+  }
+  return {session, ...login(), calls, login};
 }
 
 test('loopback OAuth checks state, exchanges once, proves plan usage and revokes on disconnect', async () => {
@@ -87,4 +91,19 @@ test('explicit Sol selection rejects silent model fallback', async () => {
   assert.equal(session.status().phase, 'error');
   assert.match(session.status().detail, /gpt-6\.2-sol/);
   assert.ok(!calls.includes('/v1/responses'));
+});
+
+test('a different verified account can connect after explicit revocation', async () => {
+  const {session, callback, calls, login} = example();
+  assert.equal(session.accept(callback), true);
+  await flush();
+  assert.equal(session.status().phase, 'connected');
+  assert.throws(() => login('another-account'), /bereits aktiv/);
+  await session.disconnect();
+  assert.equal(session.accept(login('another-account').callback), true);
+  await flush();
+  assert.equal(session.status().phase, 'connected');
+  assert.equal(calls.filter(path => path === '/v1/responses').length, 2);
+  assert.equal(calls.filter(path => path === '/api/accounts/oauth/revoke').length, 1);
+  await session.close();
 });

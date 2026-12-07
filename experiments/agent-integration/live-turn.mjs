@@ -4,16 +4,30 @@ export function createLiveTurn(lessonId, question, attachments, id = randomUUID(
   const messages = new Map();
   const controller = new AbortController();
   let pending;
+  let revoked = false;
   let progress = 'Auftrag läuft …';
   return {
-    id,
+    id, lessonId,
     signal: controller.signal,
+    get revoked() { return revoked; },
+    revoke() {
+      revoked = true;
+      controller.abort();
+      messages.clear();
+    },
     stop() { controller.abort(); },
-    report(text) { progress = text; },
+    report(text) { if (!revoked) progress = text; },
     message(itemId, text, complete = false) {
+      if (revoked) return;
       messages.set(itemId, complete ? text : (messages.get(itemId) ?? '') + text);
     },
-    snapshot() {
+    snapshot(forLesson = lessonId, requestedApprovalId) {
+      if (revoked) return undefined;
+      if (forLesson !== lessonId) {
+        const approval = pending?.request.kind === 'approval' ? pending.request : undefined;
+        return {id, lessonId, ...(approval ? {pendingApprovalId: approval.id} : {}),
+          ...(approval && requestedApprovalId === approval.id ? {pending: approval} : {})};
+      }
       return {id, lessonId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
         answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request};
     },
@@ -33,7 +47,7 @@ export function createLiveTurn(lessonId, question, attachments, id = randomUUID(
       }
     },
     answer(id, value) {
-      if (!pending || pending.request.id !== id) return false;
+      if (controller.signal.aborted || !pending || pending.request.id !== id) return false;
       pending.finish(value);
       return true;
     },

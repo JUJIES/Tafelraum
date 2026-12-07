@@ -25,3 +25,42 @@ test('plan grant stays on fixed upstream and loopback requires a fresh capabilit
   assert.equal(await (await post('/responses', auth)).text(), JSON.stringify(payload));
   assert.equal(count, 1);
 });
+
+test('each request is checked again after parsing before it leaves the broker', async t => {
+  let allowed = true;
+  let forwarded = 0;
+  let entered;
+  let unblock;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const blocked = new Promise(resolve => { unblock = resolve; });
+  const broker = await planTransport({
+    accessToken: 'synthetic-grant',
+    model: 'fixture',
+    async checkAccess() {
+      if (forwarded > 0) {
+        entered();
+        await blocked;
+      }
+      return allowed;
+    },
+  }, (_url, _options, respond) => {
+    forwarded++;
+    const stream = new PassThrough();
+    respond(Object.assign(stream, {statusCode: 200, headers: {}}));
+    return stream;
+  });
+  t.after(() => broker.close());
+  function send(text) {
+    return fetch(broker.endpoint + '/responses', {
+      method: 'POST', headers: {authorization: 'Bearer ' + broker.key},
+      body: JSON.stringify({model: 'fixture', stream: true, store: false, input: [text]}),
+    });
+  }
+  assert.equal((await send('first request')).status, 200);
+  const second = send('synthetic revoked marker');
+  await waiting;
+  allowed = false;
+  unblock();
+  assert.equal((await second).status, 403);
+  assert.equal(forwarded, 1);
+});

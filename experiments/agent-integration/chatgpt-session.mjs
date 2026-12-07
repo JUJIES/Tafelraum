@@ -110,10 +110,10 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
         throw Error('OpenAI-ID-Token konnte nicht bestätigt werden.');
       }
       if (!sameSecret(identity.nonce, pending.nonce) || (identity.azp && identity.azp !== clientId)
-        || (registration && registration.subject !== identity.sub)) {
+        || typeof identity.sub !== 'string' || !identity.sub) {
         throw Error('Die OpenAI-Identität passt nicht zur Anmeldung.');
       }
-      registration = {clientId, subject: identity.sub};
+      registration = {clientId};
       const granted = typeof token.scope === 'string' ? token.scope.split(/\s+/) : [];
       if (!granted.includes(consentScope) || !granted.includes('resource.invoke')) {
         throw Error('Der ChatGPT-Plan wurde für diese Anwendung nicht freigegeben.');

@@ -1,7 +1,8 @@
+import {request as fixtureRequest} from 'node:http';
 import {planTransport} from './plan-transport.mjs';
 import {kitIndex} from './kit-index.mjs';
 import {spawn} from 'node:child_process';
-import {EventEmitter, once} from 'node:events';
+import {EventEmitter} from 'node:events';
 import {createInterface} from 'node:readline';
 import {dirname, join} from 'node:path';
 import {readFile, writeFile} from 'node:fs/promises';
@@ -16,7 +17,7 @@ const skills = [
   'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
 ];
 
-export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false}) {
+export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, checkAccess}) {
   const skillIndex = navigation ? await (await kitIndex(kit)).skills() : [];
   const instructions = authoring ? '' : (await Promise.all([
     join(kit.root, 'README.md'), ...skills.map(name => join(kit.root, '.agents/skills', name, 'SKILL.md')),
@@ -40,7 +41,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
   if (navigation && (process.platform !== 'darwin' || process.arch !== 'arm64')) {
     throw Error('Diese Experimentfreigabe wurde nur für den geprüften Mac mit /usr/local/bin/node eingerichtet.');
   }
-  const transport = chatgpt ? await planTransport(chatgpt) : undefined;
+  const transport = chatgpt ? await planTransport({...chatgpt, checkAccess}, chatgpt.send)
+    : checkAccess ? await planTransport({model: 'gpt-6.1-sol', accessToken: 'fixture', checkAccess},
+      (_, options, respond) => fixtureRequest(modelEndpoint + '/responses', options, respond)) : undefined;
   const provider = chatgpt ? 'openai_chatgpt_plan' : 'tafelraum_fixture';
   const config = (key, value) => ['-c', 'model_providers.' + provider + '.' + key + '=' + JSON.stringify(value)];
   const child = spawn(binary, [
@@ -51,29 +54,34 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     ...config('wire_api', 'responses'),
     ...config('request_max_retries', 0),
     ...config('stream_max_retries', 0),
-    ...(chatgpt ? [
+    ...(transport ? [
       ...config('env_key', 'TAFELRAUM_CONNECTION'),
       ...config('requires_openai_auth', false),
       ...config('supports_websockets', false),
     ] : []),
     '-c', 'features.shell_tool=' + navigation,
     '-c', 'features.multi_agent=false',
+    '-c', 'features.plugins=false',
     '-c', 'web_search="disabled"',
   ], {
     cwd: workspace,
+    detached: navigation,
     env: {
       HOME: home, CODEX_HOME: home, PATH: '/usr/bin:/bin', TMPDIR: home,
-      ...(chatgpt ? {TAFELRAUM_CONNECTION: transport.key} : {}),
+      ...(transport ? {TAFELRAUM_CONNECTION: transport.key} : {}),
     },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   const pending = new Map();
   const events = new EventEmitter();
   let stopped = false;
+  const closed = new Promise(resolve => child.once('close', resolve));
+  let shutdown;
   let nextId = 0;
   let activeTurn;
 
   function send(value) {
+    if (stopped) return;
     child.stdin.write(JSON.stringify(value) + '\n');
   }
 
@@ -101,6 +109,30 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     for (const complete of pending.values()) complete({});
     pending.clear();
     events.emit('closed');
+  }
+
+  function close() {
+    if (!shutdown) {
+      stop();
+      // Shell processes belong to this isolated process group.
+      killGroup('SIGTERM');
+      const terminate = setTimeout(() => killGroup('SIGKILL'), 2500);
+      shutdown = closed.finally(() => {
+        clearTimeout(terminate);
+        killGroup('SIGKILL');
+      });
+    }
+    return shutdown;
+  }
+
+  function killGroup(signal) {
+    if (!child.pid) return;
+    try {
+      if (navigation) process.kill(-child.pid, signal);
+      else child.kill(signal);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
   }
 
   child.on('error', stop);
@@ -143,16 +175,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     let initialThread = (await startThread()).thread;
     const lessonThreads = new Map();
     const usageByThread = new WeakMap();
-    return {turn, workspace, forgetLesson(id) { lessonThreads.delete(navigation ? id : 'fixture'); }, get stopped() { return stopped; }, async close() {
-      if (stopped) return;
-      const closed = once(child, 'close');
-      child.stdin.end();
-      const terminate = setTimeout(() => child.kill('SIGKILL'), 2500);
-      await closed;
-      clearTimeout(terminate);
-    }};
+    return {turn, workspace, forgetLesson(id) { lessonThreads.delete(navigation ? id : 'fixture'); }, get stopped() { return stopped; }, close};
 
-    async function turn({text, context, place, author, progress, log, history = [], liveTurn, attachments = []}) {
+    async function turn({text, context, place, author, progress, log, liveTurn, attachments = []}) {
       if (activeTurn) throw Error('Ein Auftrag läuft bereits.');
       const lessonId = navigation ? context.active.id : 'fixture';
       let thread = lessonThreads.get(lessonId);
@@ -160,10 +185,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         thread = initialThread ?? (await startThread()).thread;
         initialThread = undefined;
         lessonThreads.set(lessonId, thread);
-        if (navigation) {
-          context.skills = skillIndex;
-          context.history = history.filter(item => !item.interrupted).slice(-16).map(({question, answer}) => ({question, answer: answer.slice(0, 4000)}));
-        }
+        if (navigation) context.skills = skillIndex;
       }
       if (liveTurn?.signal.aborted) {
         await author?.close();
@@ -187,7 +209,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         done({status: 'closed'});
       };
       const onItem = ({threadId, turnId: itemTurn, item}) => {
-        if (threadId !== thread.id || itemTurn !== turnId) return;
+        if (cancellation.signal.aborted || threadId !== thread.id || itemTurn !== turnId) return;
         if (item.type === 'agentMessage') {
           reply = item.text;
           liveTurn?.message(item.id, item.text, true);
@@ -195,7 +217,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       };
       const onStarted = ({threadId, turn}) => { if (threadId === thread.id) turnId = turn.id; };
       const onDelta = ({threadId, turnId: id, itemId, delta}) => {
-        if (threadId === thread.id && id === turnId) liveTurn?.message(itemId, delta);
+        if (!cancellation.signal.aborted && threadId === thread.id && id === turnId) liveTurn?.message(itemId, delta);
       };
       let interruptionSent = false;
       const interrupt = () => {
@@ -205,7 +227,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         void request('turn/interrupt', {threadId: thread.id, turnId}).catch(() => child.kill());
       };
       const onPlan = ({threadId, turnId: id, plan}) => {
-        if (threadId !== thread.id || id !== turnId) return;
+        if (cancellation.signal.aborted || threadId !== thread.id || id !== turnId) return;
         const step = plan.find(item => item.status === 'inProgress');
         if (step) progress?.(step.step);
       };
@@ -224,6 +246,10 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       liveTurn?.signal.addEventListener('abort', interrupt, {once: true});
       events.on('rpc:item/completed', onItem);
       events.on('rpc:turn/completed', onCompleted);
+      async function sendToolResult(id, result) {
+        if (!stopped && (!checkAccess || await checkAccess()) && !stopped) send({id, result});
+      }
+
       activeTurn = async ({id, method, params}) => {
         if (method === 'item/tool/requestUserInput') {
           if (cancellation.signal.aborted || params.threadId !== thread.id || params.turnId !== turnId || !liveTurn) {
@@ -238,9 +264,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
               return typeof answer === 'string' && answer.trim() && (question.isOther || !question.options?.length || question.options.some(option => option.label === answer))
                 ? [[question.id, {answers: [answer.slice(0, 2000)]}]] : [];
             }));
-            if (!stopped) send({id, result: {answers}});
+            await sendToolResult(id, {answers});
           } catch {
-            if (!stopped) send({id, result: {answers: {}}});
+            await sendToolResult(id, {answers: {}});
           }
           return;
         }
@@ -252,6 +278,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         toolUsed = true;
         toolWork = toolWork.then(async () => {
           try {
+            if (checkAccess && !await checkAccess()) return;
             cancellation.signal.throwIfAborted();
             let contentItems;
             if (authoring) {
@@ -261,16 +288,17 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
               contentItems = [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Frühere Stunde: ' + applied.earlier.lesson}];
             }
             failure = undefined;
-            if (!stopped) send({id, result: {success: true, contentItems}});
+            await sendToolResult(id, {success: true, contentItems});
           } catch (error) {
             failure = error;
-            if (!stopped) send({id, result: {success: false, contentItems: [
+            await sendToolResult(id, {success: false, contentItems: [
               {type: 'inputText', text: ('Werkzeug fehlgeschlagen: ' + (error.stdout?.trim() || error.stderr?.trim() || error.message)).slice(0, 900)},
-            ]}});
+            ]});
           }
         });
       };
       try {
+        if (checkAccess && !await checkAccess()) throw Error('Der Quellenzugriff wurde widerrufen.');
         const started = await request('turn/start', {
           threadId: thread.id,
           ...(chatgpt && navigation ? {effort: 'medium'} : {}),
@@ -301,14 +329,14 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         if (completed.status === 'timeout') {
           // A fresh start is required after timing out. Never admit a new turn
           // while an older provider or tool operation might still be running.
-          child.kill();
+          void close();
         }
         await toolWork;
         const evidence = authoring ? author.evidence() : undefined;
         applied ??= evidence?.applied;
         if (liveTurn?.signal.aborted && completed.status !== 'completed') {
           lessonThreads.delete(lessonId);
-          return {text: liveTurn.snapshot().answer, applied, interrupted: true};
+          return {text: liveTurn.snapshot()?.answer ?? '', applied, interrupted: true};
         }
         if (applied && completed.status !== 'completed') {
           return {text: 'Canvas gespeichert. Der Agentenlauf endete vor der Antwort.', applied};
@@ -348,7 +376,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       }
     }
   } catch (error) {
-    child.kill();
+    await close();
     throw error;
   }
 }
