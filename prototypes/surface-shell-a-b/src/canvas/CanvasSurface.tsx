@@ -2065,6 +2065,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       redo: () => dispatchHistoryShortcut(rootRef.current, true),
       ...canvasCameraCommands(api, rootRef),
       hasArchiveMaterial: (path, legacyFileName) => archiveMaterialElements(api.getSceneElements(), path, legacyFileName).length > 0,
+      focusMaterialElement: id => {
+        if (!api.getSceneElements().some(element => element.id === id && !element.isDeleted)) return false;
+        focusMaterial(id);
+        return true;
+      },
       focusArchiveMaterial: (path, legacyFileName) => {
         const target = nextArchiveMaterialElement(archiveMaterialElements(api.getSceneElements(), path, legacyFileName), focusedElementIds.current[0] ?? null);
         if (!target) return false;

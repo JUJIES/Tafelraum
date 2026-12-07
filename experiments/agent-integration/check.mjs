@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
+
+const origin = 'http://127.0.0.1:' + (process.env.TAFELRAUM_EXPERIMENT_PORT ?? 18746);
+const preview = origin + '/_agent-experiment/';
+const engine = process.argv[2] === 'webkit' ? webkit : chromium;
+const output = new URL('../../output/agent-experiment/browser/', import.meta.url);
+await mkdir(output, {recursive: true});
+const browser = await engine.launch();
+try {
+  const browserContext = await browser.newContext({viewport: {width: 1480, height: 980}});
+  const page = await browserContext.newPage();
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return url.origin === origin || url.protocol === 'data:' || url.protocol === 'blob:'
+      ? route.continue() : route.abort();
+  });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  async function capture(target, name, checkWorkspace = true) {
+    if (checkWorkspace) await target.waitForFunction(() => {
+      const workspace = document.querySelector('.workspace').getBoundingClientRect();
+      const rail = document.querySelector('.lesson-chat-panel').getBoundingClientRect();
+      const history = document.querySelector('.canvas-history-actions').getBoundingClientRect();
+      return Math.abs(workspace.right - rail.left) < 1
+        && history.left >= workspace.left - 1 && history.right <= workspace.right + 1;
+    });
+    await target.waitForFunction(() => !document.getAnimations().some(animation => animation instanceof CSSTransition));
+    await target.screenshot({path: new URL(name, output).pathname, animations: 'disabled'});
+  }
+  await page.goto(preview);
+  const settings = page.getByRole('button', {name: 'Einstellungen', exact: true});
+  const toggle = page.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
+  const panel = page.getByRole('complementary', {name: 'Stundenchat'});
+  await toggle.waitFor();
+  assert.equal(await page.locator('.topbar .lesson-chat-edge, .topbar .lesson-chat-toggle').count(), 0);
+  assert.equal((await toggle.boundingBox()).width, 47); // The rail includes its one-pixel divider.
+  await settings.click();
+  await page.getByRole('button', {name: 'ChatGPT verbinden'}).click();
+  await page.getByText('Testmodell · Mit synthetischem Archiv verbunden').waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Lokalen Agenten verbinden', exact: true}).count(), 1);
+  assert.equal(await page.getByRole('button', {name: /^KI-Anschluss/}).isDisabled(), true);
+  await settings.click();
+  const canvas = page.locator('.workspace');
+  const before = (await canvas.boundingBox()).width;
+  await toggle.press('Enter');
+  const collapse = panel.getByRole('button', {name: 'Stundenchat einklappen'});
+  assert.equal(await collapse.evaluate(button => button === document.activeElement), true);
+  const title = panel.getByRole('heading', {name: 'Zwei Wege zur Bücherei', exact: true});
+  await title.waitFor();
+  // The teacher layout reserves space for the panel and offers keyboard resize.
+  const separator = panel.getByRole('separator');
+  await separator.press('ArrowLeft');
+  assert.equal(await separator.getAttribute('aria-valuenow'), '388');
+  await page.waitForFunction(width => document.querySelector('.workspace').getBoundingClientRect().width < width, before);
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.lesson-chat-panel').getBoundingClientRect();
+    const canvas = document.querySelector('.workspace').getBoundingClientRect();
+    return Math.abs(panel.left - canvas.right) < 1;
+  });
+  assert.equal(await collapse.locator('svg').count(), 0);
+  const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
+  const lesson = (await context.json()).id;
+  const teacher = page;
+  const prompt = page.getByRole('textbox', {name: 'Nachricht zur Stunde'});
+  const send = page.getByRole('button', {name: 'Senden'});
+  async function submit() {
+    const pending = page.waitForResponse(response => response.url() === preview + 'turn');
+    await send.click();
+    const response = await pending;
+    const body = await response.json();
+    assert.equal(response.status(), 200, JSON.stringify(body));
+    return body.text;
+  }
+
+  await prompt.fill('Erstelle ein Arbeitsblatt und platziere es auf dem Canvas.');
+  const attachment = {name: 'Konzept.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetische Kontextdatei')};
+  await panel.locator('input[type=file]').setInputFiles(attachment);
+  await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
+  await panel.getByText('Synthetische Kontextdatei').waitFor();
+  await panel.getByRole('button', {name: 'Dateivorschau schließen'}).click();
+  await panel.getByRole('button', {name: 'Anhang Konzept.txt entfernen'}).click();
+  await panel.locator('input[type=file]').setInputFiles(attachment);
+  await panel.getByRole('checkbox', {name: 'Zur Stunde speichern'}).check();
+  assert.match(await submit(), /Satzmuster für begründete Entscheidungen/);
+  const original = teacher.frameLocator('iframe[title="Zwei Wege zur Bücherei"]').locator('#observation');
+  const assetCount = async () => {
+    const response = await page.request.get(origin + '/api/archive/lessons/' + lesson + '/board');
+    return (await response.json()).elements.filter(element => !element.isDeleted).map(element => element.id);
+  };
+  const idsBeforeReference = await assetCount();
+  await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei', exact: true}).click();
+  const solution = panel.getByRole('button', {name: /Musterlösung|Lösung/}).first();
+  await solution.click();
+  await page.locator('.lesson-material-item:focus').waitFor();
+  assert.deepEqual(await assetCount(), idsBeforeReference);
+  await original.fill('Weg A hat mehr Querungen als Weg B.');
+  assert.match(await original.inputValue(), /mehr Querungen/);
+  await prompt.fill('Überarbeite Aufgabe 2 und ergänze für die Begründung einen Satzanfang.');
+  assert.match(await submit(), /Canvas sichtbar/);
+  const revised = teacher.frameLocator('iframe[title="Zwei Wege zur Bücherei · Satzhilfe"]');
+  await revised.getByText('Satzanfang:', {exact: false}).waitFor();
+  assert.match(await original.inputValue(), /mehr Querungen/);
+  await capture(page, engine.name() + '-preview.png');
+  await collapse.click();
+  await capture(page, engine.name() + '-chat-edge.png');
+  await page.reload();
+  await toggle.click();
+  await title.waitFor();
+  await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei', exact: true}).waitFor();
+  await panel.getByText('Gespeicherte Kontextdateien').click();
+  await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
+  await panel.getByText('Synthetische Kontextdatei').waitFor();
+  await panel.getByRole('button', {name: 'Dateivorschau schließen'}).click();
+  const room = await page.context().newPage();
+  await room.goto(origin + '/room.html');
+  assert.equal(await room.locator('#lesson-chat-panel').count(), 0);
+  await room.close();
+  await revised.getByText('Satzanfang:', {exact: false}).waitFor();
+  assert.match(await original.inputValue(), /mehr Querungen/);
+  const denied = await page.request.post(preview + 'turn', {
+    headers: {Origin: 'http://127.0.0.1:19000'}, data: {text: 'Arbeitsblatt'},
+  });
+  assert.equal(denied.status(), 403);
+  if (process.argv.includes('--external')) {
+    const result = await page.request.post(preview + 'external-check', {
+      headers: {Origin: origin}, data: {text: 'Externe Gegenprobe'},
+    });
+    const data = await result.json();
+    assert.equal(result.status(), 200, JSON.stringify(data));
+    assert.match(data.text, /archiviert und platziert/);
+    const archiveRoute = origin + '/api/archive/lessons/' + lesson;
+    const get = async suffix => (await page.request.get(archiveRoute + suffix)).json();
+    const paths = (await get('/materials')).materials.map(item => item.path);
+    assert.ok(paths.includes('interaktiv/extern-wege'));
+    assert.ok(paths.includes('interaktiv/extern-wege-loesung'));
+    const externalOnBoard = async () => (await get('/board')).elements.filter(
+      item => !item.isDeleted && item.customData?.sourceLessonId === lesson && item.customData?.interactiveHtmlId === 'extern-wege',
+    );
+    assert.equal((await externalOnBoard()).length, 1);
+    const repeated = await page.request.post(preview + 'external-check', {
+      headers: {Origin: origin}, data: {text: 'Externe Gegenprobe'},
+    });
+    assert.equal(repeated.status(), 200);
+    assert.equal((await externalOnBoard()).length, 1);
+  }
+  await page.close();
+  if (engine === chromium) {
+    // Exercise both provider states against the shipped web UI with a local,
+    // deterministic connection response. This never performs OAuth.
+    const ui = await browserContext.newPage();
+    await ui.setViewportSize({width: 960, height: 720});
+    let connected = false;
+    await ui.route('**/*', async route => {
+      const address = new URL(route.request().url());
+      if (address.origin !== origin) return ['data:', 'blob:'].includes(address.protocol) ? route.continue() : route.abort();
+      if (address.pathname === '/') {
+        const response = await route.fetch();
+        const html = (await response.text()).replace('name="tafelraum-lesson-chat" content="fixture"', 'name="tafelraum-lesson-chat" content="chatgpt"');
+        return route.fulfill({response, body: html});
+      }
+      if (address.pathname === '/_agent-experiment/state') return route.fulfill({json: {
+        lessonId: address.searchParams.get('lesson'), status: {phase: connected ? 'connected' : 'disconnected'}, busy: false, chatVersion: Number(connected), messages: [], context: [],
+      }});
+      if (address.pathname === '/_agent-experiment/logout') {
+        connected = false;
+        return route.fulfill({json: {phase: 'disconnected'}});
+      }
+      return route.continue();
+    });
+    await ui.goto(origin);
+    const openEdge = ui.getByRole('button', {name: 'Stundenchat öffnen', exact: true});
+    await openEdge.click();
+    await ui.getByRole('button', {name: 'Zu den KI-Einstellungen'}).click();
+    const signIn = ui.getByRole('button', {name: 'Mit ChatGPT anmelden', exact: true});
+    await signIn.waitFor();
+    connected = true;
+    const disconnect = ui.getByRole('button', {name: 'ChatGPT trennen', exact: true});
+    await disconnect.waitFor();
+    const group = ui.getByRole('group', {name: 'Einstellungen', exact: true});
+    const positions = await Promise.all([group.boundingBox(), disconnect.boundingBox()]);
+    assert.ok(positions[1].height >= 48);
+    assert.ok(positions[0].x < positions[1].x && positions[1].x + positions[1].width <= positions[0].x + positions[0].width);
+    const themeSwitch = group.getByRole('switch');
+    if (await themeSwitch.getAttribute('aria-checked') === 'false') await themeSwitch.click();
+    await capture(ui, 'chromium-chat-settings-dark.png');
+    await disconnect.click();
+    await signIn.waitFor();
+    await ui.getByRole('button', {name: 'Einstellungen', exact: true}).click();
+    await ui.getByRole('button', {name: 'Stundenchat einklappen', exact: true}).press('Escape');
+    assert.equal(await openEdge.evaluate(button => button === document.activeElement), true);
+    await capture(ui, 'chromium-chat-edge-dark.png');
+  }
+  assert.deepEqual(errors, []);
+  console.log(engine.name() + ' · Kontext, Codex-Werkzeugaufrufe, Archiv, Canvas, Revision und Wiederöffnung bestätigt.');
+} finally {
+  await browser.close();
+}

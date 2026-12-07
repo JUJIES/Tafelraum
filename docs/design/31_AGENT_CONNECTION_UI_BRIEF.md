@@ -3,10 +3,10 @@
 30.10.2026. Gemeinsamer Einstieg in persönlicher und öffentlicher Distribution.
 
 - Handlung: Lehrkraft findet in `Einstellungen` die sekundäre Aktion
-  `Agent verbinden` und kopiert einen Startauftrag in ihren eigenen Agenten.
+  `Lokalen Agenten verbinden` und kopiert einen Startauftrag in ihren eigenen Agenten.
 - Bestehendes Dialogmuster verwenden. Kein KI-Key, Anbieterpicker, globaler
   Skillinstaller oder automatischer Archiv-/Canvasauftrag.
-- Dialog `Agent verbinden`, schließbar mit X/Escape. Er nennt knapp den nötigen
+- Dialog `Lokalen Agenten verbinden`, schließbar mit X/Escape. Er nennt knapp den nötigen
   lokalen Datei-/Werkzeugzugriff und das mitgelieferte Paket.
 - Nach Öffnen liest die App `/api/agent-kit` mit bestehender lokaler Agentengrenze.
   Lade-/Fehlerzustand sichtbar; kopierbarer schreibgeschützter Startauftrag und

@@ -125,13 +125,17 @@ pub(super) fn answer(
     let Some(colleagues) = lane(&release) else {
         return;
     };
+    let lesson_chat = line.split_whitespace().last() == Some("lesson-chat-v1");
+    if lesson_chat && (release.channel != "colleagues" || release.updates_enabled) {
+        return;
+    }
     let Some((challenge, script, direct)) = super::teacher_ai_query(line, release.port) else {
         return;
     };
     let start = Instant::now();
     let approved = owns_child(handle, pid)
         && handle.get_webview_window("main").is_some_and(|window| {
-            if !teacher(&window, release.port) {
+            if !lesson_chat && !teacher(&window, release.port) {
                 return false;
             }
             let (tx, rx) = std::sync::mpsc::channel();

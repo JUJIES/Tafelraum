@@ -1,0 +1,77 @@
+{
+  "productName": "Tafelraum Stundenchat Test",
+  "identifier": "app.jujies.tafelraum.qa.lessonchat",
+  "build": {
+    "beforeBuildCommand": "npm run prepare:desktop"
+  },
+  "app": {
+    "security": {
+      "capabilities": [
+        {
+          "$schema": "../gen/schemas/desktop-schema.json",
+          "identifier": "lesson-chat-macos-qa",
+          "description": "Isolated synthetic lesson chat test",
+          "windows": [
+            "main",
+            "room-canvas"
+          ],
+          "remote": {
+            "urls": [
+              "http://127.0.0.1:49324/*",
+              "http://127.0.0.1:49325/*"
+            ]
+          },
+          "permissions": [
+            "core:default",
+            "core:window:allow-is-fullscreen",
+            "core:window:allow-set-fullscreen",
+            "allow-desktop-update-overview",
+            "allow-request-desktop-update-check",
+            "allow-print-desktop-webview",
+            "allow-open-external-web-url",
+            "allow-room-display-inventory",
+            "allow-room-display-transition",
+            "allow-open-room-canvas",
+            "allow-close-room-canvas",
+            "allow-confirm-desktop-persistence",
+            "allow-set-ui-language"
+          ]
+        }
+      ]
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "Tafelraum · Stundenchat-Test",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
+        "resizable": true,
+        "maximizable": true,
+        "minimizable": true,
+        "closable": true,
+        "decorations": true,
+        "fullscreen": false,
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": false,
+    "targets": [
+      "app"
+    ]
+  },
+  "plugins": {
+    "tafelraum-qa": {
+      "platform": "macos",
+      "port": 49324,
+      "experiment": "lesson-chat",
+      "chatgptPort": 49325
+    }
+  },
+  "mainBinaryName": "Tafelraum-Stundenchat-Test"
+}

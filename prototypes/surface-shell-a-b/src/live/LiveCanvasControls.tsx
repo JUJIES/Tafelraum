@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t, useUiLocale } from "../i18n";
 import { isTimerWidget } from '../widgets/timer';
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import { FluentToolbarIcon } from "../icons/FluentToolbarIcon";
@@ -28,6 +28,15 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
   useEffect(() => {const closing=()=>room.stop();window.addEventListener('beforeunload',closing);
     return()=>window.removeEventListener('beforeunload',closing);},[room]);
   const {active, ready, target} = roomState;
+  const focusArea = useCallback((bounds: Viewport) => {
+      if (!api) return;
+      const appState = api.getAppState();
+      if (!appState.width || !appState.height) return;
+      api.updateScene({
+        appState: boundedCamera(appState, bounds, true, 64, 3) as Pick<typeof appState,"scrollX"|"scrollY"|"zoom">,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+  }, [api]);
   return {
     previewOpen, setPreviewOpen, room, roomState, presenting: active,
     open, setOpen, pendingLesson, creatingClip, setCreatingClip,
@@ -46,15 +55,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
         change:(elementId:string,active:boolean)=>room.setMediaFullscreen(elementId,active)},
       playback:(elementId:string,playing:boolean,position:number,volume?:number)=>room.playMedia(elementId,playing,position,volume),
     },
-    focusArea(bounds: Viewport) {
-      if (!api) return;
-      const appState = api.getAppState();
-      if (!appState.width || !appState.height) return;
-      api.updateScene({
-        appState: boundedCamera(appState, bounds, true, 64, 3) as Pick<typeof appState,"scrollX"|"scrollY"|"zoom">,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-    },
+    focusArea,
     clipControls: {
       creating: creatingClip, finish: () => setCreatingClip(false),
       created: () => undefined,

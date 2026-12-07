@@ -1,6 +1,8 @@
 // Build configuration selects delivery; lesson/profile preferences cannot change it.
 use serde_json::Value;
 
+pub const LESSON_CHAT_LIVE_PORT: u16 = 49325;
+
 #[derive(Clone, Debug)]
 pub struct DesktopRelease {
     pub channel: &'static str,
@@ -14,6 +16,12 @@ impl DesktopRelease {
         Self::validate(distribution["profile"].as_str().unwrap_or(""), &serde_json::to_value(config).map_err(|e| e.to_string())?)
     }
 
+    pub fn lesson_chat_start_mode(&mut self, chatgpt: bool) {
+        if self.channel == "qa-lesson-chat" && chatgpt {
+            self.port = LESSON_CHAT_LIVE_PORT;
+        }
+    }
+
     fn validate(profile: &str, config: &Value) -> Result<Self, String> {
         let release = Self::select_delivery(profile, config)?;
         let capabilities = &config["app"]["security"]["capabilities"];
@@ -25,9 +33,13 @@ impl DesktopRelease {
             return Ok(release);
         }
         let origin = format!("http://127.0.0.1:{}/*", release.port);
+        let mut origins = vec![origin];
+        if release.channel == "qa-lesson-chat" {
+            origins.push(format!("http://127.0.0.1:{LESSON_CHAT_LIVE_PORT}/*"));
+        }
         let ai_override = release.channel == "colleagues";
         if capabilities.as_array().map(Vec::len) != Some(if ai_override { 2 } else { 1 })
-            || capabilities[0]["remote"]["urls"] != serde_json::json!([origin])
+            || capabilities[0]["remote"]["urls"] != serde_json::json!(origins)
         {
             return Err("Desktop capability does not match its channel origin".into());
         }
@@ -105,6 +117,16 @@ impl DesktopRelease {
                 return Err("Invalid isolated Windows update QA configuration".into());
             }
             return Ok(Self {channel:"qa-update",port:49321,updates_enabled:true});
+        }
+        if config["identifier"] == "app.jujies.tafelraum.qa.lessonchat" {
+            if !cfg!(target_os = "macos") || profile != "public"
+                || config["plugins"]["tafelraum-qa"] != serde_json::json!({"platform":"macos","port":49324,"chatgptPort":LESSON_CHAT_LIVE_PORT,"experiment":"lesson-chat"})
+                || !config["plugins"]["updater"].is_null()
+                || config["bundle"]["active"] != true
+                || config["mainBinaryName"] != "Tafelraum-Stundenchat-Test" {
+                return Err("Invalid isolated lesson chat configuration".into());
+            }
+            return Ok(Self {channel:"qa-lesson-chat",port:49324,updates_enabled:false});
         }
         if config["identifier"] == "app.jujies.tafelraum.public.qa.macos" {
             if !cfg!(target_os = "macos") || profile != "public"
@@ -346,6 +368,10 @@ mod tests {
         if context.config().identifier == "app.jujies.tafelraum" {
             assert_eq!((release.channel, release.port), ("colleagues", 49317));
             assert_eq!(release.updates_enabled(), selected["plugins"]["tafelraum-personal"].is_null());
+        }
+        if context.config().identifier == "app.jujies.tafelraum.qa.lessonchat" {
+            assert_eq!((release.channel, release.port), ("qa-lesson-chat", 49324));
+            assert!(!release.updates_enabled());
         }
         if context.config().identifier == "app.jujies.tafelraum.public.qa.macos" {
             assert_eq!((release.channel, release.port), ("qa-macos", 49321));

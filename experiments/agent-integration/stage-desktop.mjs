@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {compilePrintHost} from '../../scripts/worksheet-print-browser-host.mjs';
+
+const qaRuntime = new URL('../../local-data/agent-experiment/runtime/node_modules/', import.meta.url);
+const dependencies = new URL('../../prototypes/surface-shell-a-b/node_modules/', import.meta.url);
+const scripts = [
+  'app-server.mjs', 'canvas-browser.mjs', 'chat-host.mjs', 'chatgpt-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
+  'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
+  'model-fixture.mjs', 'plan-transport.mjs', 'run-log.mjs', 'sandbox-check.mjs',
+  'studio.mjs', 'workspace-copy.py', 'workspace-material.mjs',
+];
+
+export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
+  const runtime = runtimeDir ? pathToFileURL(join(runtimeDir, 'node_modules') + '/') : qaRuntime;
+  const experiment = join(resources, 'experiments', 'agent-integration');
+  const modules = join(experiment, 'runtime', 'node_modules');
+  await mkdir(join(modules, '@openai'), {recursive: true});
+  await mkdir(join(resources, 'scripts'));
+  const entries = runtimeDir ? ['personal-preview.mjs'] : ['preview-profile.mjs', 'start.mjs'];
+  for (const script of [...scripts, ...entries]) await copyFile(new URL(script, import.meta.url), join(experiment, script));
+  if (!runtimeDir) await cp(new URL('fixtures/', import.meta.url), join(experiment, 'fixtures'), {recursive: true});
+  await copyFile(new URL('../../scripts/worksheet-print-browser-host.mjs', import.meta.url), join(resources, 'scripts', 'worksheet-print-browser-host.mjs'));
+  await writeFile(join(experiment, 'worksheet-print.browser.js'), await compilePrintHost(), {flag: 'wx'});
+  for (const [source, name, version] of [
+    [runtime, '@openai/codex-darwin-arm64', '0.174.0-darwin-arm64'], [runtime, 'jose', '6.3.0'],
+    [dependencies, 'playwright', '1.64.1'], [dependencies, 'playwright-core', '1.64.1'],
+  ]) {
+    const manifest = JSON.parse(await readFile(new URL(`${name}/package.json`, source), 'utf8'));
+    assert.equal(manifest.version, version, `Unexpected lesson chat runtime version for ${name}`);
+    await cp(new URL(name + '/', source), join(modules, name), {recursive: true});
+  }
+}

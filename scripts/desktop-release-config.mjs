@@ -39,7 +39,8 @@ export function desktopReleaseIdentity(profile, config, catalog, {platform} = {}
     'Expected isolated desktop capabilities for the selected origin');
   if (colleagues) checkTeacherAi(capabilities[1], release.port);
   const [capability] = capabilities;
-  assert.deepEqual(capability?.remote?.urls, [`http://127.0.0.1:${release.port}/*`],
+  const ports = release.chatgptPort === undefined ? [release.port] : [release.port, release.chatgptPort];
+  assert.deepEqual(capability?.remote?.urls, ports.map(port => `http://127.0.0.1:${port}/*`),
     'Desktop capability belongs to another origin');
   assertExactEntries(capability.windows, defaultCapability.windows,
     'Desktop capability does not match the main and Room Canvas windows');
@@ -89,6 +90,17 @@ function selectDelivery(profile, config, catalog, platform) {
     assert.equal(config.bundle.windows?.nsis?.installerHooks, 'windows/installer-qa-hooks.nsh');
     assert.equal(config.mainBinaryName, 'Tafelraum-Update-QA');
     return {schemaVersion:1,profile,channel:'qa-update',identifier:config.identifier,port:49321,version:config.version};
+  }
+  if (config.identifier === 'app.jujies.tafelraum.qa.lessonchat') {
+    assert.equal(profile, 'public');
+    assert.ok(platform === undefined || platform === 'darwin');
+    assert.deepEqual(config.plugins?.['tafelraum-qa'], {platform:'macos',port:49324,chatgptPort:49325,experiment:'lesson-chat'});
+    assert.ok(config.plugins?.updater == null);
+    assert.equal(config.bundle.active, true);
+    assert.equal(config.bundle.createUpdaterArtifacts, false);
+    assert.deepEqual(config.bundle.targets, ['app']);
+    assert.equal(config.mainBinaryName, 'Tafelraum-Stundenchat-Test');
+    return {schemaVersion:1,profile,channel:'qa-lesson-chat',identifier:config.identifier,port:49324,chatgptPort:49325,version:config.version};
   }
   if(config.identifier==='app.jujies.tafelraum.public.qa.macos'){
     assert.equal(profile,'public');

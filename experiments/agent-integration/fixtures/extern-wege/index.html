@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zwei Wege zur Bücherei</title>
+  <style>
+/* A4 page geometry shared by screen and native print. Typography remains package-owned. */
+@page {size:A4 portrait;margin:10mm 13mm}
+html,body{margin:0;padding:0;min-height:0;width:210mm;background:#fff}
+[data-tafelraum-page]{box-sizing:border-box;padding:10mm 13mm;width:210mm;min-height:297mm;height:auto;margin:0;flex-shrink:0;break-inside:avoid;break-after:page;overflow:visible;background:#fff}
+[data-tafelraum-page]:last-child{break-after:auto}
+@media screen{html{overflow-x:hidden}[data-tafelraum-page]{margin-bottom:16px}[data-tafelraum-page]:last-child{margin-bottom:0}}
+/* Print uses the same 10 mm vertical and 13 mm horizontal inset as the screen box, supplied by the page margin.
+   Let the fragment height flow; a 297 mm element includes the margin twice. */
+@media print{html,body{width:184mm;height:auto;overflow:visible}
+ [data-tafelraum-page]{width:184mm;height:auto;min-height:0;padding:0}}
+
+    * { box-sizing: border-box; }
+
+    body {
+      color: #172729;
+      font: 12pt / 1.5 system-ui, sans-serif;
+    }
+
+    h1, h2, p { margin: 0; }
+
+    .subject {
+      color: #355457;
+      font-size: 11pt;
+      font-weight: 600;
+    }
+
+    h1 {
+      margin: 2mm 0 5mm;
+      font-size: 25pt;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+
+    .source {
+      display: grid;
+      gap: 2mm;
+      padding: 4mm 0;
+      border-top: 1px solid #87999a;
+      border-bottom: 1px solid #87999a;
+    }
+
+    .source p, .instruction { max-width: 64ch; }
+
+    .task { margin-top: 8mm; }
+
+    .task h2 {
+      margin-bottom: 1.5mm;
+      font-size: 14pt;
+      line-height: 1.25;
+    }
+
+    .answer {
+      display: block;
+      width: 100%;
+      min-height: 38mm;
+      margin: 3mm 0 0;
+      padding: 3mm;
+      border: 1px solid #6b7b7c;
+      border-radius: 0;
+      color: inherit;
+      background: #fff;
+      font: inherit;
+    }
+
+    textarea.answer {
+      height: 38mm;
+      resize: vertical;
+    }
+
+    textarea.answer:focus-visible {
+      outline: 2px solid #2a666a;
+      outline-offset: -2px;
+    }
+
+    .answer.print-blank { display: none; }
+
+    @media print {
+      textarea.answer { display: none; }
+      .answer.print-blank { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <main data-tafelraum-page>
+    <header>
+      <p class="subject">Deutsch · Klasse 6 · Sachtexte</p>
+      <h1>Zwei Wege zur Bücherei</h1>
+    </header>
+    <div class="source">
+      <p>Von der Schule führen zwei Wege zur Bücherei.</p>
+      <p>Weg A ist 600 m lang und hat zwei Straßenquerungen. Weg B ist 800 m lang und hat eine Straßenquerung.</p>
+    </div>
+    <section class="task">
+      <h2><label for="beobachtung">1. Beobachtung festhalten</label></h2>
+      <p class="instruction" id="beobachtung-auftrag">Vergleiche die beiden Wege in ein bis zwei Sätzen. Nenne für jeden Weg die Länge und die Anzahl der Straßenquerungen.</p>
+      <textarea class="answer" id="beobachtung" name="beobachtung" aria-describedby="beobachtung-auftrag"></textarea>
+      <div class="answer print-blank" aria-hidden="true"></div>
+    </section>
+    <section class="task">
+      <h2><label for="entscheidung">2. Entscheidung begründen</label></h2>
+      <p class="instruction" id="entscheidung-auftrag">Welchen Weg wählst du, wenn du möglichst wenige Straßen überqueren möchtest? Begründe deine Entscheidung mit „weil“ und nenne die Anzahl der Querungen für beide Wege.</p>
+      <textarea class="answer" id="entscheidung" name="entscheidung" aria-describedby="entscheidung-auftrag"></textarea>
+      <div class="answer print-blank" aria-hidden="true"></div>
+    </section>
+  </main>
+</body>
+</html>

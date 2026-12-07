@@ -113,6 +113,7 @@ export interface CanvasPort {
   resetZoom(): void;
   fitToContent(): void;
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
+  focusMaterialElement(elementId: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   getUnsavedInteractiveHtmlChangeCount(): number;
   getInkInputState(): { active: boolean; commitRevision: number };

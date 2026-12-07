@@ -101,8 +101,8 @@ try {
    const menu=await page.locator('.settings-popover').boundingBox();assert.ok(menu.x>=0&&menu.y+menu.height<=height);
    if(height===320)assert.ok(await page.locator('.settings-popover').evaluate(el=>el.scrollHeight>el.clientHeight),'short viewport must scroll within settings');
    if(width>320&&height>320){
-    await page.getByRole('button',{name:'Agent verbinden',exact:true}).click();
-    const connection=page.getByRole('dialog',{name:'Agent verbinden',exact:true});
+    await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).click();
+    const connection=page.getByRole('dialog',{name:'Lokalen Agenten verbinden',exact:true});
     const close=connection.getByRole('button',{name:'Agentenverbindung schließen',exact:true});
     await connection.getByRole('textbox',{name:'Startauftrag für deinen Agenten',exact:true}).waitFor();
     assert.equal(await close.evaluate(el=>getComputedStyle(el).outlineStyle),'none','modal autofocus has no outer ring');

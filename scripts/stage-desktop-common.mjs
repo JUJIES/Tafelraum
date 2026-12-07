@@ -43,3 +43,10 @@ for (const relative of files) {
 }
 await copyFile(path.join(repository, 'shared/mobile-capture/protocol.mjs'),
   path.join(server, 'mobile-capture-protocol.mjs'));
+
+const personalLessonChat = delivery.channel === 'colleagues' && delivery.updatesEnabled === false
+  && process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR;
+if (delivery.channel === 'qa-lesson-chat' || personalLessonChat) {
+  const {stageLessonChatDesktop} = await import('../experiments/agent-integration/stage-desktop.mjs');
+  await stageLessonChatDesktop(resources, personalLessonChat ? {runtimeDir: personalLessonChat} : undefined);
+}

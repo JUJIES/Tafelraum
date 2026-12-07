@@ -1,3 +1,6 @@
+import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
+import {LessonChatSettings} from './LessonChatSettings';
+import {lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatReference, type LessonChat} from './lesson-chat-client';
 import { useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
@@ -322,7 +325,9 @@ function ActionButton({ icon, fluentIcon, label, shortLabel, shortcut, iconOnly 
   );
 }
 
-function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting }: {
+function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, chatPreferences }: {
+  lessonChat: LessonChat;
+  chatPreferences: number;
   presenting: boolean;
   onTheme(theme: Theme): void;
   onThemeVariant(variant: ThemeVariant): void;
@@ -330,12 +335,13 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
   themeVariant: ThemeVariant;
 }) {
   useUiLocale();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(lessonChatSettingsReturn);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const update = useDesktopUpdate(presenting);
   const availableUpdate = update.updatesEnabled ? update.overview.availableVersion : null;
   useEffect(() => { if (update.open) setOpen(false); }, [update.open]);
+  useEffect(() => { if (chatPreferences) setOpen(true); }, [chatPreferences]);
 
   useEffect(() => {
     if (!open) return;
@@ -394,7 +400,8 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
           <section className="settings-section" aria-labelledby="settings-connections-title">
             <h2 id="settings-connections-title">{t("Verbindungen")}</h2>
             <AgentConnectionSettings/>
-            <DistributionSettings/>
+            <LessonChatSettings chat={lessonChat} focusRequest={chatPreferences}/>
+            <DistributionSettings showUnavailable={Boolean(lessonChatMode && lessonChatMode !== 'personal')}/>
           </section>
           <div className="settings-section">
             <ShortcutHelp/>
@@ -588,6 +595,12 @@ export function App() {
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
   const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
+  const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
+  const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
+  const [chatPreferences, showChatPreferences] = useState(0);
+  const lessonChat = useLessonChat(activeLesson.id);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
   const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
   const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
@@ -1574,6 +1587,53 @@ export function App() {
     }
   };
 
+  async function followChatReference(reference: ChatReference) {
+    const lesson = findVisibleLesson(reference.lessonId, currentClasses());
+    if (!lesson || !await openLesson(lesson)) throw Error(t("Stundenwechsel wurde nicht ausgeführt."));
+    if (reference.kind === 'lesson') return;
+    await new Promise<void>((resolve, reject) => {
+      setChatReference(current => {
+        current?.reject(Error(t('Ein neuer Verweis wurde geöffnet.')));
+        return {reference, resolve, reject};
+      });
+    });
+  }
+
+  const focusChatClip = liveCanvas.focusArea;
+  useEffect(() => {
+    if (!chatReference) return;
+    const {reference, resolve, reject} = chatReference;
+    if (activeLesson.id !== reference.lessonId) {
+      reject(Error(t('Die Stunde wurde gewechselt.')));
+      setChatReference(undefined);
+      return;
+    }
+    if (!canvasPort) return;
+    let current = true;
+    void canvasPort.initialScene.waitUntilReady(8000).then(ready => {
+      if (!current) return;
+      try {
+        if (!ready) throw Error(t('Die Fläche ist noch nicht bereit.'));
+        if (reference.kind === 'material' && reference.archivePath) {
+          if (!canvasPort.focusArchiveMaterial(reference.archivePath, reference.legacyFileName)) {
+            setNotesAnchor(null);
+            setRequestedMaterial({lessonId: reference.lessonId, path: reference.path});
+            setMaterialPanelOpen(true);
+          }
+        } else if (reference.kind === 'clip') {
+          const clip = canvasPort.inspectAgentCanvas().clips.find(item => item.id === reference.clipId);
+          if (!clip) throw Error(t('Dieser Clip ist nicht mehr verfügbar.'));
+          if ('elementId' in clip) {
+            if (!canvasPort.focusMaterialElement(clip.elementId)) throw Error(t('Dieses Clipmaterial ist nicht mehr verfügbar.'));
+          } else focusChatClip(clip);
+        }
+        resolve();
+      } catch (reason) { reject(reason as Error); }
+      finally { setChatReference(undefined); }
+    });
+    return () => { current = false; };
+  }, [activeLesson.id, canvasPort, chatReference, focusChatClip]);
+
   // Read current app state after every asynchronous step; another user action wins.
   const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
   teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial};
@@ -2057,7 +2117,10 @@ export function App() {
   const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
+      style={lessonChat.enabled ? {"--lesson-chat-width": chatOpen
+        ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - 260px)))`
+        : "48px"} as CSSProperties : undefined}>
       <DesktopPersistenceGuard flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2119,6 +2182,8 @@ export function App() {
           <span className="topbar-utility-divider" aria-hidden="true"/>
           <div className="topbar-utility-group">
             <SettingsMenu
+              lessonChat={lessonChat}
+              chatPreferences={chatPreferences}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
               onThemeVariant={(variant) => setThemeVariants((current) => ({ ...current, [theme]: variant }))}
@@ -2332,6 +2397,7 @@ export function App() {
               setMaterialRefreshRevision(revision => revision + 1);
             }}
             onLocate={(path, legacyFileName) => { canvasPort?.focusArchiveMaterial(path, legacyFileName); }}
+            requestedMaterial={requestedMaterial?.lessonId === activeLesson.id ? requestedMaterial : undefined}
             focusedMaterialUsage={focusedMaterialUsage}
             materialUsage={canvasMaterialUsage}
             refreshRevision={materialRefreshRevision}
@@ -2427,6 +2493,11 @@ export function App() {
         )}
         {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
       </section>
+
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
+        ready={Boolean(canvasPort?.initialScene.ready)} width={chatWidth}
+        onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
+        onOpenChange={setChatOpen} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
 
       <nav
         ref={toolbarRef}
