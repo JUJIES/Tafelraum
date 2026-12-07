@@ -22,7 +22,7 @@ export const lessonChatPrefix = '/_agent-experiment/';
 
 export async function createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring,
-  record, lab, external, initialLesson = false, personal = false,
+  record, lab, external, initialLesson = false, personal = false, oauth, openAgent = connectAppServer,
 }) {
   const archiveRoot = await realpath(archive);
   const checkArchiveRoot = await bindMaterialDirectory(archiveRoot);
@@ -37,10 +37,10 @@ export async function createLessonChatHost({
   let connection;
   let login;
   let turnSettled;
-  let removingContext = false;
+  let contextRemoval;
   const retired = new Set();
 
-  if (navigation) {
+  if (navigation || live) {
     // A prior crash can leave private directories behind. Only reap our own
     // names whose host process has exited. Every new connection uses mkdtemp.
     for (const entry of await readdir(workspace, {withFileTypes: true})) {
@@ -168,7 +168,7 @@ export async function createLessonChatHost({
       if (closing || !login) throw Error('Der Stundenchat wurde getrennt.');
     }
     if (!connection) {
-      if (closing || !login || removingContext) throw Error('Der Stundenchat ist nicht verbunden.');
+      if (closing || !login || contextRemoval) throw Error('Der Stundenchat ist nicht verbunden.');
       const current = {
         originId, login, sources: new Map(navigation ? [[originId, new Set()]] : []),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(),
@@ -178,7 +178,7 @@ export async function createLessonChatHost({
         let scratch = workspace;
         let runtimeHome = home;
         current.staging = workspace;
-        if (navigation) {
+        if (navigation || live) {
           current.directory = await realpath(await mkdtemp(join(workspace, 'connection-' + process.pid + '-')));
           scratch = join(current.directory, 'scratch');
           current.staging = join(current.directory, 'staging');
@@ -186,9 +186,11 @@ export async function createLessonChatHost({
           await Promise.all([scratch, current.staging, runtimeHome].map(path => mkdir(path, {mode: 0o700})));
         }
         if (current !== connection) throw Error('Der Stundenchat wurde getrennt.');
-        current.agent = await connectAppServer({
+        current.agent = await openAgent({
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
-          ...current.login, checkAccess: navigation ? () => checkAccess(current) : undefined,
+          chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
+          checkAccess: navigation ? () => checkAccess(current)
+            : live ? () => current === connection && current.login === login && !closing : undefined,
         });
         if (current !== connection) throw Error('Der Stundenchat wurde getrennt.');
         return current.agent;
@@ -205,22 +207,27 @@ export async function createLessonChatHost({
   }
   let session;
   if (live) {
-    const {createRemoteJWKSet, jwtVerify} = await import(vendor('node_modules/jose/dist/webapi/index.js'));
-    const jwks = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'));
+    let verifyIdToken = oauth?.verifyIdToken;
+    if (!verifyIdToken) {
+      const {createRemoteJWKSet, jwtVerify} = await import(vendor('node_modules/jose/dist/webapi/index.js'));
+      const jwks = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'));
+      verifyIdToken = async (token, audience) => (await jwtVerify(token, jwks, {
+        issuer: 'https://auth.openai.com', audience, algorithms: ['RS256'], requiredClaims: ['exp', 'sub', 'nonce'],
+      })).payload;
+    }
     const hostId = 'urn:uuid:' + randomUUID();
     session = createChatgptSession({
       origin: previewOrigin,
       hostId,
       requestedModel: 'gpt-6.2-sol',
       clientName,
-      verifyIdToken: async (token, audience) => (await jwtVerify(token, jwks, {
-        issuer: 'https://auth.openai.com', audience, algorithms: ['RS256'], requiredClaims: ['exp', 'sub', 'nonce'],
-      })).payload,
+      verifyIdToken,
+      fetchRequest: oauth?.fetchRequest,
       onProbe: proof => record && writeFile(join(record, 'plan-proof.json'), JSON.stringify(proof, null, 2), {mode: 0o600}),
       connect: async grant => {
         if (closing) throw Error('Die Vorschau wird beendet.');
-        retire(connection);
-        login = {chatgpt: {...grant, clientName}};
+        login = {chatgpt: {...grant, clientName}, id: randomUUID()};
+        chatVersion++;
       },
     });
   }
@@ -237,13 +244,16 @@ export async function createLessonChatHost({
     try {
       const action = url.pathname.slice(lessonChatPrefix.length);
       if (session && req.method === 'GET' && action === 'session') {
-        return json(200, {...connectionStatus(), busy, chatVersion});
+        const {phase, detail, model} = connectionStatus();
+        return json(200, {phase, detail, model, busy, chatVersion});
       }
       if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
         const lessonId = url.searchParams.get('lesson') ?? '';
         if (lessonId.length > 200) return json(400, {error: 'Ungültige Stunde.'});
-        const fresh = url.searchParams.get('version') !== String(chatVersion);
-        const requestedApprovalId = url.searchParams.get('approval');
+        const stateVersion = chatVersion;
+        const fresh = url.searchParams.get('version') !== String(stateVersion);
+        const requestedApprovalId = session && req.headers['x-tafelraum-chat-connection'] !== login?.id
+          ? null : url.searchParams.get('approval');
         const running = liveTurn;
         const startLogin = login;
         let visible = connectionStatus().phase === 'connected' && lessonId
@@ -258,7 +268,7 @@ export async function createLessonChatHost({
         }
         const status = connectionStatus();
         const disclose = visible && visible.has(lessonId) && startLogin === login && status.phase === 'connected';
-        return json(200, {lessonId, status, busy, chatVersion, bootstrap: needsInitialLesson,
+        return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, bootstrap: needsInitialLesson,
           running: disclose && running === liveTurn && visible.has(running?.lessonId) ? running.snapshot(lessonId, requestedApprovalId) : undefined,
           ...(fresh && disclose ? {messages: chats.messages(lessonId), context} : {})});
       }
@@ -266,11 +276,17 @@ export async function createLessonChatHost({
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
+      if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
+      if (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)
+        && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
+        return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      }
       if (action === 'interrupt' || action === 'answer') {
+        const running = liveTurn;
         const value = await readJson(req, 12 * 1024);
-        if (!liveTurn || value.turnId !== liveTurn.id) return json(409, {error: 'Dieser Auftrag ist bereits beendet.'});
-        if (action === 'interrupt') liveTurn.stop();
-        else if (!liveTurn.answer(value.requestId, value.value)) return json(409, {error: 'Diese Rückfrage ist bereits beantwortet.'});
+        if (!running || running !== liveTurn || value.turnId !== running.id) return json(409, {error: 'Dieser Auftrag ist bereits beendet.'});
+        if (action === 'interrupt') running.stop();
+        else if (!running.answer(value.requestId, value.value)) return json(409, {error: 'Diese Rückfrage ist bereits beantwortet.'});
         return json(200, {ok: true});
       }
       if (['reference', 'context-read', 'context-remove'].includes(action)) {
@@ -293,27 +309,34 @@ export async function createLessonChatHost({
             return json(200, file);
           }
           if (typeof value.id !== 'string' || !/^[a-f0-9]{64}$/.test(value.id)) return json(400, {error: 'Unbekannte Kontextdatei.'});
-          if (removingContext) return json(409, {error: 'Der Stundenkontext wird geändert.'});
-          removingContext = true;
+          if (contextRemoval) return json(409, {error: 'Der Stundenkontext wird geändert.'});
+          let settled;
+          contextRemoval = new Promise(resolve => { settled = resolve; });
           try {
             if (connection?.sources.has(lesson.id) || !navigation) retire(connection);
             await files.removeContext(lesson.id, value.id);
             chatVersion++;
             return json(200, {ok: true});
           } finally {
-            removingContext = false;
+            settled();
+            contextRemoval = undefined;
           }
         } catch (error) { return json(404, {error: error.message}); }
       }
       if (action === 'login' || action === 'logout') {
         if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
         try {
-          if (action === 'login') return json(200, {authorizationUrl: session.begin()});
-          if (['verifying', 'disconnecting'].includes(session.status().phase)) return json(409, {error: 'Die Verbindung wird geändert.'});
-          retire(connection);
-          login = undefined;
-          chatVersion++;
-          return json(200, await session.disconnect());
+          if (action === 'login') {
+            const {accountId} = await readJson(req, 2048);
+            if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
+            return json(200, {authorizationUrl: session.begin(accountId)});
+          }
+          return json(200, await session.disconnect(async () => {
+            login = undefined;
+            retire(connection);
+            chatVersion++;
+            await Promise.all([turnSettled, contextRemoval, ...retired]);
+          }));
         } catch (error) {
           return json(409, {error: error.message});
         }
@@ -329,7 +352,9 @@ export async function createLessonChatHost({
         }
       }
       if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
-      if (closing || busy || removingContext || !login) return json(409, {error: 'Ein Auftrag läuft bereits oder der Agent startet.'});
+      if (busy || contextRemoval || !login || connectionStatus().phase !== 'connected') {
+        return json(409, {error: 'Ein Auftrag läuft bereits oder der Agent startet.'});
+      }
       busy = true;
       let settle;
       turnSettled = new Promise(resolve => { settle = resolve; });
@@ -345,7 +370,7 @@ export async function createLessonChatHost({
         if (!Array.isArray(attachments) || !Array.isArray(saved) || attachments.length + saved.length > 4) {
           return json(400, {error: 'Wähle bis zu vier Kontextdateien pro Nachricht.'});
         }
-        if (startingLogin !== login || removingContext) return json(409, {error: 'Der Stundenchat wurde getrennt.'});
+        if (startingLogin !== login || contextRemoval) return json(409, {error: 'Der Stundenchat wurde getrennt.'});
         current = await connectAgent(navigation ? active.id : undefined);
         current.turnFinished = turnSettled;
         function trackContext(id, ids) {
@@ -382,7 +407,6 @@ export async function createLessonChatHost({
         const target = navigation ? bindLesson(scopedLessons, active.id) : lessons;
         const contextFiles = {
           files: {
-            ...files,
             async listContext(id) {
               const list = await files.listContext(id);
               trackContext(id, list.map(file => file.id));
@@ -400,6 +424,7 @@ export async function createLessonChatHost({
             },
           },
           attached, liveTurn, personal, worksheetHistory: current.worksheetHistory,
+          accountSession: live,
           async trackMaterial(id, path) {
             if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
             let observed = current.materials.get(id);
@@ -508,7 +533,7 @@ export async function createLessonChatHost({
   return {
     handle,
     get busy() { return busy || ['verifying', 'disconnecting'].includes(session?.status().phase); },
-    acceptLogin: params => session?.accept(params),
+    acceptLogin: params => !closing && session?.accept(params),
     async startFixture(modelEndpoint) {
       retire(connection);
       login = {modelEndpoint};
@@ -518,7 +543,7 @@ export async function createLessonChatHost({
       closing = true;
       retire(connection);
       login = undefined;
-      await Promise.all([turnSettled, ...retired, session?.close()]);
+      await Promise.all([turnSettled, contextRemoval, ...retired, session?.close()]);
     },
   };
 }

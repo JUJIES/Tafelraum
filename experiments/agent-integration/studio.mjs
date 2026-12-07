@@ -133,13 +133,15 @@ async function localData(lessons, route, signal) {
 
 export function withStudioTools(author, lessons, chats, workspace, teacherPage, contextFiles) {
   const personal = contextFiles?.personal === true;
+  const accountSession = contextFiles?.accountSession === true;
   const sourceTypes = {
     materials: 'Materialliste und Materialinhalte einschließlich lokaler Arbeitskopien',
     context: 'Liste und Inhalte der Kontextdateien',
     canvas: 'Canvas, Clips und die eingebettete Materialvorschau',
     worksheet: 'archivierte Arbeitsblattpaare und Prüfbilder',
   };
-  const authorized = new Map(Object.keys(sourceTypes).map(type => [type, new Set([lessons.originId])]));
+  const authorized = new Map(Object.keys(sourceTypes).map(type => [type,
+    new Set(type === 'context' && accountSession ? [] : [lessons.originId])]));
   const authorizedChats = new Set();
   const sources = new Map();
   const references = [];
@@ -176,8 +178,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     if (accepted !== true) throw new Declined('Die Lehrkraft hat nicht zugestimmt.');
   }
 
-  async function grant(lesson, description, grants, signal) {
-    if (!personal || grants.has(lesson.id)) return;
+  async function grant(lesson, description, grants, signal, required = personal) {
+    if (!required || grants.has(lesson.id)) return;
     await approve(description, signal);
     const current = await resolveLesson(lesson.id);
     if (!isDeepStrictEqual(lesson, current)) throw Error('Die Quelle wurde seit der Rückfrage geändert.');
@@ -189,7 +191,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
 
   const authorize = (lesson, type, purpose, signal) => grant(lesson,
     `„${label(lesson)}“ für diesen Auftrag als Quelle für ${sourceTypes[type]} freigeben (${purpose})?`,
-    authorized.get(type), signal);
+    authorized.get(type), signal, personal || (type === 'context' && accountSession));
 
   async function readSource(selector, type, purpose, signal, read) {
     const lesson = await resolveLesson(selector);
@@ -371,15 +373,16 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         if (!chats) throw Error('Stundenchats sind nicht erreichbar.');
         if (args.lesson && args.scope !== 'lesson') throw Error('Wähle den Suchraum Stunde für eine konkrete Quelle.');
         const selector = args.lesson || lessons.originId;
+        const needsApproval = personal || accountSession;
         if (args.scope === 'lesson') {
           const lesson = await resolveLesson(selector);
           await grant(lesson,
             `Gespeicherte Gesprächsauszüge aus „${label(lesson)}“ für diesen Auftrag an ChatGPT übermitteln? Die Herkunft von Zitaten aus anderen Quellen ist bei diesen Auszügen nicht nachweisbar.`,
-            authorizedChats, signal);
+            authorizedChats, signal, needsApproval);
         }
         const anchor = (await resolveLesson(selector)).id;
         const result = await chats.search(lessons, anchor, args.scope, args.query,
-          id => !personal || authorizedChats.has(id));
+          id => !needsApproval || authorizedChats.has(id));
         for (const item of result.matches) {
           await resolveLesson(item.id);
           sources.set(item.id, {lessonId: item.id, lesson: item.title, title: 'Stundenchat'});

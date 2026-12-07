@@ -57,8 +57,12 @@ The optional [Mac lesson chat experiment](../experiments/agent-integration/LESSO
 stores local exchanges and saved context under `_private/lesson-agent/`.
 Full archive backups include both. A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
-lesson does not grant access to its conversation. Ending access blocks future
-use of the retired connection. Previously transmitted content is subject to
+lesson does not grant access to its conversation. A new ChatGPT connection starts
+a fresh native conversation. Dialogue search, including earlier exchanges,
+requires approval for the concrete source in the current assignment.
+Earlier archive records stay available locally. Saved context reaches the model
+through attachment selection or a tool source approval. Ending access blocks
+future use of the retired connection. Previously transmitted content is subject to
 the provider's handling. Check institutional requirements before sharing
 personal data, including names in ordinary materials and images.
 

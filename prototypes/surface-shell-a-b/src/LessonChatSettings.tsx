@@ -1,8 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
 import {ChevronDown} from 'lucide-react';
-import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type LessonChat} from './lesson-chat-client';
+import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatAccount, type LessonChat} from './lesson-chat-client';
 import {t} from './i18n';
 import {openExternalWebUrl} from './canvas/external-link';
+
+function accountLabel(account: ChatAccount) {
+  const label = t('Konto {0}', account.number);
+  return account.email ? label + ' · ' + account.email : label;
+}
 
 export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn, focusRequest = 0}: {
   chat: LessonChat; initialOpen?: boolean; focusRequest?: number;
@@ -10,6 +15,7 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
   const [open, setOpen] = useState(initialOpen || Boolean(focusRequest));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  const [accountId, setAccountId] = useState<string>();
   const entry = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!focusRequest) return;
@@ -21,6 +27,9 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
   const personal = lessonChatMode === 'personal';
   const canConnect = !personal || chat.enabled;
   const phase = chat.status?.phase;
+  const accounts = chat.status?.accounts ?? [];
+  const active = accounts.find(account => account.id === chat.status?.activeAccountId);
+  const selected = accounts.find(account => account.id === (accountId ?? accounts[0]?.id));
   const status = fixture ? t('Testmodell · Mit synthetischem Archiv verbunden') : t(chat.status?.detail || (
     phase === 'disconnecting' || (working && chat.connected) ? 'Verbindung wird getrennt …' : chat.connected ? 'ChatGPT ist verbunden.'
       : phase === 'verifying' ? 'ChatGPT-Plan wird geprüft …' : phase === 'authorizing' ? 'Warte auf Zustimmung …'
@@ -33,9 +42,12 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
     setError('');
     try {
       if (action !== 'connect') await chatAction(action);
-      else if (chat.connected) await chatAction('logout');
+      else if (chat.connected) {
+        await chatAction('logout', {}, chat.connectionId);
+        setAccountId(active?.id);
+      }
       else {
-        const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login');
+        const {authorizationUrl} = await chatAction<{authorizationUrl: string}>('login', {accountId: selected?.id});
         if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
         else location.assign(authorizationUrl);
       }
@@ -49,11 +61,21 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
       <ChevronDown size={20} aria-hidden="true"/>
     </button>
     <div id="lesson-chat-providers" className="lesson-chat-provider" hidden={!open}>
-      <p role="status">{status}</p>
+      <p role="status">{active && chat.connected && !working ? t('ChatGPT verbunden mit {0}', accountLabel(active)) : status}</p>
       {personal && <p>{t('Nach der Anmeldung kann ChatGPT Nachrichten, angehängte Dateien und für deinen Auftrag abgerufene Unterrichtsinhalte verarbeiten.')}</p>}
+      {!chat.connected && canConnect && accounts.length > 0 && <label className="settings-select-row lesson-chat-account-select">
+        <span>{t('ChatGPT-Konto')}</span>
+        <span className="settings-select-control">
+          <select value={selected?.id ?? ''} disabled={blocked} onChange={event => setAccountId(event.target.value)}>
+            {accounts.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+            <option value="">{t('Anderes ChatGPT-Konto')}</option>
+          </select>
+          <ChevronDown aria-hidden="true"/>
+        </span>
+      </label>}
       {!fixture && canConnect && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={blocked} onClick={() => void change('connect')}>
-        {chat.connected ? t('ChatGPT trennen') : t('Mit ChatGPT anmelden')}
+        {chat.connected ? t('ChatGPT trennen') : t(selected ? 'Erneut anmelden' : 'Mit ChatGPT anmelden')}
       </button>}
       {personal && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={blocked || !phase} onClick={() => void change(chat.enabled ? 'disable' : 'enable')}>

@@ -23,9 +23,10 @@ function serviceError(label, status, value) {
 export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel}) {
   const redirectUri = origin + '/auth/callback';
   let attempt;
-  let registration;
+  const registrations = new Map();
   let credentials;
   let activating;
+  let disconnecting;
   let phase = 'disconnected';
   let detail = '';
   let model;
@@ -36,18 +37,22 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       phase = 'disconnected';
       detail = 'Die Anmeldung ist abgelaufen. Starte sie erneut.';
     }
-    return {phase, detail, model};
+    const accounts = [...registrations.values()].map(({id, number, email}) => ({id, number, email}));
+    return {phase, detail, model, accounts, activeAccountId: credentials?.accountId};
   }
 
-  function begin() {
+  function begin(accountId) {
     if (['verifying', 'connected', 'disconnecting'].includes(phase)) throw Error('Eine ChatGPT-Sitzung ist bereits aktiv.');
-    attempt = {state: secret(), nonce: secret(), verifier: secret(), expires: Date.now() + 10 * 60_000};
+    const registration = accountId === undefined ? undefined : registrations.get(accountId);
+    if (accountId !== undefined && !registration) throw Error('Das gewählte ChatGPT-Konto ist nicht mehr verfügbar.');
+    attempt = {registration, state: secret(), nonce: secret(), verifier: secret(), expires: Date.now() + 10 * 60_000};
     phase = 'authorizing';
     detail = '';
     const url = new URL(issuer + '/api/accounts/authorize');
     url.search = new URLSearchParams({
       client_id: registration?.clientId ?? initialClient,
       ...(!registration ? {agent_name_hint: clientName} : {}),
+      ...(registration?.email ? {login_hint: registration.email} : {}),
       ext_agent_host_id: hostId,
       response_type: 'code',
       redirect_uri: redirectUri,
@@ -72,9 +77,10 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     }
     const code = params.get('code');
     const callbackClient = params.get('client_id');
-    const clientId = registration?.clientId ?? callbackClient;
+    const clientId = pending.registration?.clientId ?? callbackClient;
     if (!code || !clientId || !/^[a-zA-Z0-9._-]{1,200}$/.test(clientId) || clientId === initialClient
-      || (callbackClient && callbackClient !== clientId)) {
+      || (callbackClient !== null && callbackClient !== clientId)
+      || (!pending.registration && [...registrations.values()].some(entry => entry.clientId === clientId))) {
       phase = 'error';
       detail = 'OpenAI hat keine gültige Client-Registrierung zurückgegeben.';
       return true;
@@ -109,11 +115,15 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       } catch {
         throw Error('OpenAI-ID-Token konnte nicht bestätigt werden.');
       }
-      if (!sameSecret(identity.nonce, pending.nonce) || (identity.azp && identity.azp !== clientId)
-        || typeof identity.sub !== 'string' || !identity.sub) {
+      if (!sameSecret(identity.nonce, pending.nonce) || (identity.azp !== undefined && identity.azp !== clientId)
+        || typeof identity.sub !== 'string' || !identity.sub
+        || (pending.registration && identity.sub !== pending.registration.subject)) {
         throw Error('Die OpenAI-Identität passt nicht zur Anmeldung.');
       }
-      registration = {clientId};
+      const email = identity.email_verified === true && typeof identity.email === 'string'
+        && /^[^\s\p{C}]{1,254}$/u.test(identity.email) ? identity.email : undefined;
+      const registration = {...(pending.registration ?? {id: randomUUID(), number: registrations.size + 1}),
+        clientId, subject: identity.sub, email};
       const granted = typeof token.scope === 'string' ? token.scope.split(/\s+/) : [];
       if (!granted.includes(consentScope) || !granted.includes('resource.invoke')) {
         throw Error('Der ChatGPT-Plan wurde für diese Anwendung nicht freigegeben.');
@@ -121,7 +131,8 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       const proof = await verifyPlan(candidate.accessToken, fetchRequest, requestedModel);
       await onProbe(proof);
       await connect({accessToken: candidate.accessToken, model: proof.model});
-      credentials = candidate;
+      registrations.set(registration.id, registration);
+      credentials = {...candidate, accountId: registration.id};
       model = proof.model;
       phase = 'connected';
     } catch (error) {
@@ -143,7 +154,24 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     if (!response.ok) throw Error('OpenAI hat den Widerruf nicht bestätigt.');
   }
 
-  async function disconnect() {
+  async function finishDisconnect(current, stopLocal) {
+    try {
+      await stopLocal?.();
+    } finally {
+      try {
+        if (current) await revoke(current);
+      } catch {
+        detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
+      } finally {
+        phase = 'disconnected';
+        disconnecting = undefined;
+      }
+    }
+    return status();
+  }
+
+  function disconnect(stopLocal) {
+    if (disconnecting) return disconnecting;
     if (phase === 'verifying') throw Error('Die Anmeldung wird noch geprüft.');
     const current = credentials;
     attempt = undefined;
@@ -151,14 +179,8 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     model = undefined;
     phase = 'disconnecting';
     detail = '';
-    try {
-      if (current) await revoke(current);
-    } catch {
-      detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
-    } finally {
-      phase = 'disconnected';
-    }
-    return status();
+    disconnecting = finishDisconnect(current, stopLocal);
+    return disconnecting;
   }
 
   return {status, begin, accept, disconnect, async close() {

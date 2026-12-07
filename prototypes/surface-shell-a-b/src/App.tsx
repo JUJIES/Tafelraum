@@ -2494,7 +2494,7 @@ export function App() {
         {pendingDock && <div className="dock-preview" data-side={pendingDock} aria-hidden="true"/>}
       </section>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
+      {lessonChat.enabled && <LessonChatPanel key={lessonChat.connectionId} chat={lessonChat} title={lessonTitle} lessonId={activeLesson.id} open={chatOpen}
         ready={Boolean(canvasPort?.initialScene.ready)} width={chatWidth}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}

@@ -54,6 +54,7 @@
 }
 .lesson-chat-provider p { margin: 3px 4px; color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
 .lesson-chat-provider .lesson-chat-provider-action { padding-inline: 8px; line-height: 1.35; }
+.lesson-chat-provider .lesson-chat-account-select { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px; }
 .lesson-chat-provider-action:disabled { opacity: .65; cursor: default; }
 .lesson-chat-panel {
   position: absolute;
