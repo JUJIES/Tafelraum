@@ -1,4 +1,7 @@
 {
+  "0.1.133": [
+    "The assistant can select board elements and remove eligible ink, text and shapes in a single undoable edit."
+  ],
   "0.1.132": [
     "The personal Mac assistant can work across conversations, offer materials for a chosen lesson and use optional web search and media budgets."
   ],
