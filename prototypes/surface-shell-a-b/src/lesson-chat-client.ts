@@ -23,8 +23,13 @@ export type ChatExchange = {
   turnId?: string; status?: 'running' | 'completed' | 'interrupted'; effects?: ChatEffect[];
   question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[];
   webSources?: ChatWebSource[];
+  artifacts?: import('./ChatArtifacts').ChatArtifact[];
   references?: ChatReference[]; sources?: {lesson: string; title: string; lessonId: string; path?: string}[];
 };
+export function isLegacyChatExchange(exchange?: ChatExchange) {
+  return Boolean(exchange && !exchange.turnId && !exchange.interrupted
+    && (!exchange.status || exchange.status === 'completed') && exchange.question.trim() && exchange.answer.trim());
+}
 export function chatWebSources(value: unknown) {
   const sources = new Map<string, {title: string; url: URL}>();
   if (Array.isArray(value)) {
@@ -70,7 +75,7 @@ type ChatState = {
   lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
   chatVersion: number; collection?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
-  messages?: ChatExchange[]; context?: ContextFile[];
+  messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
 };
 
 async function parsed<T>(response: Response) {
@@ -353,7 +358,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       const request = chatAction<{conversationId: string; turnId: string}>('turn', {
         conversationId: id, text: text.trim(), clientTurnId, lessonId: viewLessonId, attachments, saved, keep,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
-        ...(recall.some(index => !snapshot.messages?.[index]?.turnId) ? {legacyRecallConfirmed: true} : {}),
+        ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);
       refresh();
       const result = await request;
@@ -372,7 +377,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   }
 
   function toggleRecall(index: number) {
-    if (!selected || !snapshot || pendingRef.current === selected) return;
+    if (!selected || !snapshot || pendingRef.current === selected || !isLegacyChatExchange(snapshot.messages?.[index])) return;
     const indices = recall.includes(index) ? recall.filter(value => value !== index) : [...recall, index];
     setRecallSelection({conversationId: selected, connectionId: snapshot.connectionId, revision: snapshot.revision, indices});
   }
@@ -381,6 +386,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   return {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
+    automation: snapshot?.automation,
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,

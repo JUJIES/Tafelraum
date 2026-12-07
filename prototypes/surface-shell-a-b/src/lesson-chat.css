@@ -151,6 +151,15 @@
 .lesson-chat-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lesson-chat-row-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-muted); font-size: 12px; }
 .lesson-chat-trash > summary { min-height: 48px; align-content: center; padding-inline: 8px; cursor: pointer; }
+.lesson-chat-conversation-heading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding-inline-end: 5px;
+  border-bottom: 1px solid var(--line);
+}
 .lesson-chat-title {
   margin: 0;
   padding: 7px 16px;
@@ -274,12 +283,29 @@
 
 .lesson-chat-lab-settings { max-width: 380px; margin: 70px auto; padding: 18px; }
 
-.lesson-chat-management, .lesson-chat-rename {
+.lesson-chat-management { flex: 0 0 auto; }
+.lesson-chat-management > button[aria-expanded="true"] { background: var(--toolbar-strong); }
+.lesson-chat-menu {
+  z-index: 1;
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 5px;
+  width: min(224px, calc(100% - 10px));
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--toolbar);
+  box-shadow: var(--shadow);
+}
+.lesson-chat-menu .action-button { width: 100%; justify-content: flex-start; text-align: start; white-space: normal; }
+.lesson-chat-menu .lesson-chat-destructive { color: var(--danger); }
+.lesson-chat-menu .lesson-chat-destructive:not(:first-child) { border-top: 1px solid var(--line); }
+.lesson-chat-rename {
   display: flex;
   gap: 4px;
   min-width: 0;
+  padding: 4px 12px;
 }
-.lesson-chat-management { flex-wrap: wrap; }
 .lesson-chat-rename input {
   flex: 1;
   min-width: 0;
@@ -291,7 +317,21 @@
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.lesson-chat-recall { display: flex; align-items: center; gap: 6px; min-height: 48px; font-size: 13px; }
+.lesson-chat-copy { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+.lesson-chat-copy .icon-only { margin-inline-start: -8px; }
+.lesson-chat-legacy { font-size: 13px; }
+.lesson-chat-legacy p { margin: 0 0 6px; }
+.lesson-chat-legacy ul { overflow-wrap: anywhere; }
+.lesson-chat-legacy label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding-block: 8px;
+  cursor: pointer;
+}
+.lesson-chat-legacy li + li { border-top: 1px solid var(--line); }
 .lesson-chat-effects { padding-inline-start: 16px; }
 .lesson-chat-effects small { display: block; }
 .lesson-chat-effects button { white-space: normal; text-align: start; }

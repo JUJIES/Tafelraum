@@ -1,8 +1,9 @@
-import {useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {ArrowLeft, ArrowUp, ExternalLink, FileText, FolderOpen, History, Maximize, Minimize, PanelRightClose, Plus, Shield, ShieldCheck, Square, X} from 'lucide-react';
+import {useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {Archive, ArrowLeft, ArrowUp, Check, Copy, Ellipsis, ExternalLink, FileText, FolderOpen, History, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Shield, ShieldCheck, Square, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
-import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {GeneratedMedia} from './GeneratedMedia';
+import {ChatArtifacts} from './ChatArtifacts';
 import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown} from './lesson-chat-markdown';
 import {openExternalWebUrl} from './canvas/external-link';
@@ -38,10 +39,38 @@ function WebSources({sources}: {sources: ChatExchange['webSources']}) {
   </details>;
 }
 
-function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
+function ReplyCopy({text}: {text: string}) {
+  const [result, setResult] = useState<'copied' | 'error'>();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult('copied');
+    } catch {
+      setResult('error');
+    }
+  }
+  useEffect(() => {
+    if (result !== 'copied') return;
+    const timeout = window.setTimeout(() => setResult(undefined), 1800);
+    return () => window.clearTimeout(timeout);
+  }, [result]);
+  return <div className="lesson-chat-copy">
+    <button className="action-button icon-only" type="button" aria-label={t('Antwort kopieren')}
+      title={t('Antwort kopieren')} onClick={() => void copy()}>
+      {result === 'copied' ? <Check size={17} aria-hidden="true"/> : <Copy size={17} aria-hidden="true"/>}
+    </button>
+    <small role="status">{result === 'copied' ? t('Kopiert') : ''}</small>
+    {result === 'error' && <small role="alert">{t('Die Antwort konnte nicht kopiert werden.')}</small>}
+  </div>;
+}
+
+function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, lessonName}: {
   mediaPreview?: {connectionId: string; conversationId: string};
-  anchor?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void; recall?: {checked: boolean; disabled: boolean; toggle(): void};
+  anchor?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void;
+  chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
 }) {
+  const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
+  const artifacts = complete ? exchange.artifacts ?? [] : [];
   return <li className="lesson-chat-exchange" data-exchange={anchor}>
     <div className="lesson-chat-question">
       {exchange.question}
@@ -54,19 +83,22 @@ function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
     {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={{__html: chatMarkdown(exchange.answer)}}/>}
     <WebSources sources={exchange.webSources}/>
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
+    {!!artifacts.length && <ChatArtifacts items={artifacts} chat={chat} lessonId={lessonId} lessonName={lessonName} onOpen={onOpen}/>}
     {!!exchange.effects?.length && <ul className="lesson-chat-effects" aria-label={t('Teilergebnisse')}>
       {exchange.effects.map(effect => {
         const media = effect.kind === 'media-image' || effect.kind === 'media-speech';
         const title = effect.kind === 'media-image' ? t('Bild') : effect.kind === 'media-speech'
           ? (effect.index !== undefined && effect.count !== undefined ? t('Sprachabschnitt {0}/{1}', effect.index + 1, effect.count) : t('Sprachaufnahme'))
           : effect.title ?? effect.path ?? t('Archivaktion');
+        const hasOfferedPreview = artifacts.some(item => item.preview && item.status !== 'unavailable'
+          && item.kind === (effect.kind === 'media-image' ? 'image' : 'audio'));
         if (media && effect.status === 'confirmed') return <li key={effect.id}>
           <span>{t('Erzeugt: {0}', title)}</span>
           {effect.kind === 'media-speech' && effect.transcriptCheck === 'review' &&
             <small>{t('Der erkannte Text weicht ab. Bitte Aufnahme anhören.')}</small>}
           {effect.kind === 'media-speech' && effect.transcriptCheck === 'unavailable' &&
             <small>{t('Der Textabgleich fehlt. Bitte Aufnahme anhören.')}</small>}
-          {mediaPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
+          {mediaPreview && !hasOfferedPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
         </li>;
         if (media && effect.status === 'uncertain' && effect.estimatedCents !== undefined) return <li key={effect.id}>
           <span>{t('Ausgang unklar: {0}', title)}</span>
@@ -83,11 +115,6 @@ function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
         </li>;
       })}
     </ul>}
-    {recall && <label className="lesson-chat-recall">
-      <input type="checkbox" checked={recall.checked} disabled={recall.disabled} onChange={recall.toggle}/>
-      {exchange.turnId ? t('Für die nächste Nachricht mitgeben')
-        : t('Diesen alten Beitrag an das aktuell verbundene ChatGPT-Konto senden. Früherer Empfänger und Herkunft von Zitaten sind unbekannt.')}
-    </label>}
     {!!exchange.references?.length && <ul className="lesson-chat-references">
       {exchange.references.map(reference => <li key={JSON.stringify(reference)}>
         <button type="button" className="action-button" onClick={() => onOpen(reference)}>
@@ -104,6 +131,7 @@ function ChatReply({exchange, onOpen, recall, anchor, mediaPreview}: {
           : {kind: 'lesson', lessonId: source.lessonId, title: source.lesson})}>{source.title} · {source.lesson}</button>
       </li>)}</ul>
     </details>}
+    {complete && !!exchange.answer.trim() && <ReplyCopy text={exchange.answer}/>}
   </li>;
 }
 
@@ -225,14 +253,17 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
     }}/>;
 }
 
+function chatRecipient(chat: LessonChat) {
+  const account = chat.status?.accounts?.find(candidate => candidate.id === chat.status?.activeAccountId);
+  return account?.email ?? (account ? t('Konto {0}', account.number) : t('Verbundenes ChatGPT-Konto'));
+}
+
 function CollectionAccess({chat}: {chat: LessonChat}) {
   const button = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const granted = chat.collection === true;
-  const account = chat.status?.accounts?.find(candidate => candidate.id === chat.status?.activeAccountId);
-  const recipient = account?.email ?? (account ? t('Konto {0}', account.number) : t('Verbundenes ChatGPT-Konto'));
   const label = t(granted ? 'Archivzugriff: erlaubt' : 'Archivzugriff');
 
   async function save() {
@@ -258,7 +289,7 @@ function CollectionAccess({chat}: {chat: LessonChat}) {
     <dialog ref={dialog} className="lesson-chat-access" aria-labelledby="lesson-chat-access-heading"
       onClose={() => button.current?.focus()} onKeyDown={event => event.stopPropagation()}>
       <h2 id="lesson-chat-access-heading">{t('Archivzugriff')}</h2>
-      <p>{t('Empfänger: {0}', recipient)}</p>
+      <p>{t('Empfänger: {0}', chatRecipient(chat))}</p>
       <p>{t('Der Assistent darf das gesamte lokale Archiv durchsuchen und relevante Inhalte an ChatGPT übermitteln. Das umfasst Fächer, Reihen, Stunden, Materialien, Canvas, gespeicherte Kontextdateien und freigegebene Beiträge dieses Kontos, auch aus archivierten Gesprächen.')}</p>
       <p>{t('Alte importierte Beiträge, der Papierkorb und private Schülernotizen sind ausgenommen. Änderungen benötigen weiterhin eine eigene Freigabe.')}</p>
       <p>{t('Der Zugriff gilt für dieses Archiv und Konto bis zum Widerruf, auch nach einem Neustart. Archivkopien übernehmen die Freigabe nicht.')}</p>
@@ -288,6 +319,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{conversationId: string; lessonId?: string; file: DraftFile}>();
   const [rename, setRename] = useState<{id: string; revision: number; title: string}>();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const conversationTitle = useRef<HTMLHeadingElement>(null);
   const [reading, setReading] = useState<string>();
   const readingRef = useRef<string>(undefined);
   const [dragging, setDragging] = useState(false);
@@ -305,6 +340,9 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
   const editing = draftReady && !draft.clientTurnId;
   const contextBound = draft.saved.length > 0 || draft.keep;
+  const legacyExchanges = editing && chat.connected
+    ? chat.messages.flatMap((exchange, index) => isLegacyChatExchange(exchange) ? [{exchange, index}] : [])
+    : [];
   const recallSize = chat.recall.reduce((length, index) => {
     const exchange = chat.messages[index];
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
@@ -324,7 +362,20 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
 
   useLayoutEffect(() => {
     setPreview(undefined);
+    setRename(undefined);
+    setMenuOpen(false);
   }, [conversationId, chat.connectionId]);
+  useLayoutEffect(() => {
+    if (menuOpen) menu.current?.querySelector<HTMLButtonElement>('.lesson-chat-menu button:not(:disabled)')?.focus();
+  }, [menuOpen]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [menuOpen]);
   useLayoutEffect(() => {
     const node = scroll.current;
     if (!node || !showConversation || !conversationId) return;
@@ -456,10 +507,22 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     }, fail);
   }
 
+  function closeMenu() {
+    setMenuOpen(false);
+    menuButton.current?.focus();
+  }
+
+  function closeRename() {
+    setRename(undefined);
+    menuButton.current?.focus();
+  }
+
   function manage(op: 'archive' | 'restore' | 'trash' | 'purge') {
     if (!conversation) return;
+    closeMenu();
     const confirmed = op === 'purge' && window.confirm(t('„{0}“ endgültig löschen?', conversation.title));
     if (op === 'purge' && !confirmed) return;
+    if (op === 'purge') conversationTitle.current?.focus();
     change({op, conversationId: conversation.id, revision: conversation.revision, confirmed});
   }
 
@@ -514,6 +577,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
       }
       if (event.key !== 'Escape') return;
       event.stopPropagation();
+      if (menuOpen) {
+        closeMenu();
+        return;
+      }
       const details = (event.target as HTMLElement).closest<HTMLDetailsElement>('details[open]');
       if (details) {
         details.open = false;
@@ -571,30 +638,60 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           {showList && !workspace && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         </section>
         <div className="lesson-chat-conversation" hidden={!showConversation}>
-          <h3 className="lesson-chat-title">{conversation?.title ?? t('Gespräch')}</h3>
-        {conversation && <details className="lesson-chat-context">
-          <summary>{t('Gespräch verwalten')}</summary>
-          <div className="lesson-chat-management">
-            {conversation.status !== 'trash' && <button className="action-button" type="button" disabled={!canManage}
-              onClick={() => setRename({id: conversation.id, revision: conversation.revision, title: conversation.title})}>{t('Umbenennen')}</button>}
-            {conversation.status === 'active'
-              ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('archive')}>{t('Archivieren')}</button>
-              : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>{t('Wiederherstellen')}</button>}
-            {conversation.status === 'trash'
-              ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('purge')}>{t('Endgültig löschen')}</button>
-              : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('trash')}>{t('In den Papierkorb')}</button>}
+          <div className="lesson-chat-conversation-heading">
+            <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1}>{conversation?.title ?? t('Gespräch')}</h3>
+            {conversation && <div ref={menu} className="lesson-chat-management" onBlur={event => {
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+            }} onKeyDown={event => {
+              if (!menuOpen || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.lesson-chat-menu button:not(:disabled)'));
+              if (!buttons.length) return;
+              event.preventDefault();
+              const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              const step = event.key === 'ArrowUp' ? -1 : 1;
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+                : (current + step + buttons.length) % buttons.length;
+              buttons[next]?.focus();
+            }}>
+              <button ref={menuButton} className="action-button icon-only" type="button" aria-label={t('Gespräch verwalten')}
+                title={t('Gespräch verwalten')} aria-expanded={menuOpen} aria-controls="lesson-chat-management-actions"
+                onClick={() => setMenuOpen(!menuOpen)}><Ellipsis size={20} aria-hidden="true"/></button>
+              <div id="lesson-chat-management-actions" className="lesson-chat-menu" role="group" aria-label={t('Gespräch verwalten')} hidden={!menuOpen}>
+                {conversation.status !== 'trash' && <button className="action-button" type="button" disabled={!canManage}
+                  onClick={() => {
+                    closeMenu();
+                    setRename({id: conversation.id, revision: conversation.revision, title: conversation.title});
+                  }}><Pencil size={17} aria-hidden="true"/>{t('Umbenennen')}</button>}
+                {conversation.status === 'active'
+                  ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('archive')}>
+                    <Archive size={17} aria-hidden="true"/>{t('Archivieren')}</button>
+                  : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>
+                    <RotateCcw size={17} aria-hidden="true"/>{t('Wiederherstellen')}</button>}
+                <button className="action-button lesson-chat-destructive" type="button" disabled={!canManage}
+                  onClick={() => manage(conversation.status === 'trash' ? 'purge' : 'trash')}>
+                  <Trash2 size={17} aria-hidden="true"/>
+                  {t(conversation.status === 'trash' ? 'Endgültig löschen' : 'In den Papierkorb')}
+                </button>
+              </div>
+            </div>}
           </div>
-          {rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
+          {conversation && rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
             event.preventDefault();
+            if (!canManage || !rename.title.trim()) return;
             clearError();
             void chat.changeConversation({op: 'rename', conversationId: conversation.id, revision: rename.revision, title: rename.title.trim()})
-              .then(() => setRename(undefined), fail);
+              .then(() => { if (chat.isCurrent(conversation.id, chat.connectionId)) closeRename(); }, fail);
+          }} onKeyDown={event => {
+            if (event.key !== 'Escape' || menuOpen) return;
+            event.stopPropagation();
+            closeRename();
           }}>
-            <input aria-label={t('Gesprächstitel')} value={rename.title} required
+            <input aria-label={t('Gesprächstitel')} value={rename.title} required autoFocus
               onChange={event => setRename({...rename, title: event.target.value})}/>
             <button type="submit" className="action-button" disabled={!canManage || !rename.title.trim()}>{t('Speichern')}</button>
+            <button type="button" className="action-button icon-only" aria-label={t('Abbrechen')} title={t('Abbrechen')}
+              onClick={closeRename}><X size={18} aria-hidden="true"/></button>
           </form>}
-        </details>}
         {!chat.connected && <div className="lesson-chat-connection">
           <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT, um Nachrichten zu senden.')}</p>
           <button type="button" className="action-button" onClick={() => { onWorkspaceChange(false); onSettings(); }}>{t('Zu den KI-Einstellungen')}</button>
@@ -610,17 +707,14 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           });
         }}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-            {chat.messages.map((exchange, index) => <ChatReply key={exchange.turnId ?? index} anchor={exchange.turnId ?? String(index)}
-              mediaPreview={mediaPreview} exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer} : exchange}
-              onOpen={reference => void openReference(reference)}
-              recall={editing && chat.connected && exchange.question && exchange.answer && !exchange.interrupted
-                && (!exchange.status || exchange.status === 'completed') ? {
-                  checked: chat.recall.includes(index), disabled: !chat.recall.includes(index) &&
-                    (chat.recall.length >= 4 || recallSize + exchange.question.length + exchange.answer.length > 16000),
-                  toggle: () => chat.toggleRecall(index),
-                } : undefined}/>)}
+            {chat.messages.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+              anchor={exchange.turnId ?? String(index)} mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
+              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer} : exchange}
+              onOpen={reference => void openReference(reference)}/>)}
             {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply mediaPreview={mediaPreview} exchange={{question: active.question, answer: active.answer, attachments: active.attachments}} onOpen={reference => void openReference(reference)}/>}
+              <ChatReply mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
+                exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running'}}
+                onOpen={reference => void openReference(reference)}/>}
           </ol>
           {request && active && <TurnQuestion key={active.id + request.id} request={request} turnId={active.id}
             isCurrent={() => chat.isCurrent(active.conversationId, chat.connectionId)}
@@ -632,6 +726,21 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             if (chat.running) change({op: 'select', conversationId: chat.running.conversationId});
           }}>{t('Zum laufenden Auftrag')}</button>
         </div>}
+        {!!legacyExchanges.length && <details key={conversationId + ':' + chat.connectionId} className="lesson-chat-context lesson-chat-legacy">
+          <summary>{chat.recall.length
+            ? t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)
+            : t('Alte Beiträge freigeben')}</summary>
+          <p>{t('Ausgewählte Fragen und Antworten werden mit der nächsten Nachricht gesendet. Der frühere Empfänger und die Herkunft von Zitaten sind unbekannt.')}</p>
+          <p>{t('Empfänger: {0}', chatRecipient(chat))}</p>
+          <ul>{legacyExchanges.map(({exchange, index}) => {
+            const checked = chat.recall.includes(index);
+            return <li key={index}><label>
+              <input type="checkbox" checked={checked} onChange={() => chat.toggleRecall(index)}
+                disabled={!checked && (chat.recall.length >= 4 || recallSize + exchange.question.length + exchange.answer.length > 16000)}/>
+              <span><strong>{exchange.question}</strong><br/>{exchange.answer}</span>
+            </label></li>;
+          })}</ul>
+        </details>}
         {!!saved.length && lessonId && <details className="lesson-chat-context">
           <summary>{t('Gespeicherte Kontextdateien')} ({saved.length})</summary>
           <ul>{saved.map(file => <li key={file.id}>
