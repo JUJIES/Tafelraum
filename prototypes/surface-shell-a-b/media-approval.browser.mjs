@@ -12,6 +12,7 @@ import {fileURLToPath} from 'node:url';
 import react from '@vitejs/plugin-react';
 import {chromium, webkit} from 'playwright';
 import {build} from 'vite';
+import {waveHeader} from '../../scripts/lesson-audio.mjs';
 import {createLiveTurn} from '../../experiments/agent-integration/live-turn.mjs';
 import {approveMedia} from '../../experiments/agent-integration/media-approval.mjs';
 import {createTeacherApprovalPipe} from './ai-settings-extension.mjs';
@@ -27,6 +28,9 @@ const connectionId = randomUUID();
 const previewId = randomUUID();
 const speechId = randomUUID();
 const uncertainId = randomUUID();
+const samples = Buffer.alloc(2400);
+const wav = Buffer.concat([waveHeader(24000, samples.length), samples]).toString('base64');
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ioAAAAASUVORK5CYII=';
 const image = {kind: 'image', size: '1536x1024', prompt: 'Ein Blatt.\nZeige <em>die Adern</em> und den Schatten.'};
 const speech = {kind: 'speech', voice: 'marin', segments: [
   'Erster Abschnitt.\nDanach folgt die Gegenprobe.', 'Prüfe  zwei Leerzeichen.', 'Dritter Abschnitt.',
@@ -91,15 +95,17 @@ const server = createServer(async (req, res) => {
         return json({ok: accepted}, accepted ? 200 : 409);
       }
       if (url.pathname === '/_agent-experiment/media-preview') {
-        assert.deepEqual(value, {id: previewId, conversationId});
+        const {id, ...scope} = value;
+        assert.deepEqual(scope, {conversationId});
         assert.equal(req.headers['x-tafelraum-chat-connection'], connectionId);
+        assert.ok([previewId, speechId].includes(id));
         previewRequests++;
-        return json({type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=='});
+        return id === previewId ? json({type: 'image/png', data: png}) : json({type: 'audio/wav', data: wav});
       }
     }
     if (url.pathname === '/') {
       res.writeHead(200, {'Content-Type': 'text/html',
-        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"});
+        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:"});
       return res.end(`<!doctype html><html lang="de"><head><meta charset="utf-8">
         <meta name="tafelraum-lesson-chat" content="fixture">
         <link rel="stylesheet" href="/fixture.css"></head>
@@ -156,7 +162,8 @@ try {
         opened.setDefaultTimeout(5000);
         opened.on('pageerror', error => errors.push('Browser: ' + error.message));
         opened.on('request', request => {
-          if (!request.url().startsWith(origin + '/') && !request.url().startsWith('data:')) errors.push('Request outside fixture');
+          const url = new URL(request.url());
+          if (url.origin !== origin && url.protocol !== 'data:') errors.push('Request outside fixture');
         });
         await opened.addInitScript(() => {
           window.isTauri = true;
@@ -205,8 +212,11 @@ try {
       const before = previewRequests;
       const preview = page.getByText('Erzeugt: Bild', {exact: true}).locator('..').getByRole('button', {name: 'Vorschau ansehen'});
       await preview.click();
-      await page.getByRole('img', {name: 'Vorschau', exact: true}).waitFor();
-      assert.equal(previewRequests, before + 1);
+      await page.waitForFunction(() => document.querySelector('.lesson-chat-effects img')?.naturalWidth === 1);
+      await page.getByText('Erzeugt: Sprachabschnitt 1/2', {exact: true}).locator('..')
+        .getByRole('button', {name: 'Vorschau ansehen'}).click();
+      await page.waitForFunction(() => document.querySelector('.lesson-chat-effects audio')?.duration === 0.05);
+      assert.equal(previewRequests, before + 2);
 
       const speechBox = await propose(speech, {language: 'en', previousUncertainCents: 11});
       assert.deepEqual(await speechBox.locator('ol li p').allTextContents(), speech.segments);
@@ -224,7 +234,7 @@ try {
       assert.match(await outcome, /native Medienfreigabe/);
       assert.equal(credentialReplies, firstReplies + 1);
       assert.deepEqual(errors, []);
-      console.log(engine.name() + ': exact image and speech proposals, trusted click, delayed native check, denial, changed digest and media preview verified');
+      console.log(engine.name() + ': exact image and speech proposals, trusted click, delayed native check, denial, changed digest and PNG/WAV previews verified');
     } finally { await browser.close(); }
   }
 } finally {
