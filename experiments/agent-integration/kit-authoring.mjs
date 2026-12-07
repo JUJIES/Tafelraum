@@ -29,7 +29,7 @@ export const authoringTools = [
   tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. No rebuild.', {
     page: {type: 'string', enum: ['worksheet-screen', 'worksheet-print', 'solution-screen', 'solution-print']},
   }),
-  tool('begin_worksheet', 'Start the normal Tafelraum work phase before preparing a requested worksheet for archive and canvas.'),
+  tool('begin_worksheet', 'Start the normal Tafelraum work phase only for a printable worksheet and solution pair. Standalone digital materials use import_package directly.'),
   tool('stage_worksheet', 'Save the full original authored HTML and CSS of the worksheet and matching solution. Run the existing Tafelraum checker and A4 printing. Returns the rendered pages for review, without changing the archive. For references, read the exact HTML or CSS files with read_kit in this turn. search_kit only locates candidate files.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     revision: {type: 'boolean'},
@@ -430,6 +430,13 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
         default:
           throw Error('Unbekanntes Werkzeug.');
       }
+    },
+    async releaseEmptyWorksheet(lesson) {
+      if (!phase || phase.lesson !== lesson) return;
+      if (current) throw Error('Ein geprüfter Arbeitsblattentwurf ist noch offen. Schließe die Arbeitsblattarbeit vor dem digitalen Import ab.');
+      const empty = phase;
+      phase = undefined;
+      await empty.close(true);
     },
     evidence() {
       return {filesRead: [...loaded], ...(current ? {references: current.references, proof: current.assets} : {}), applied: result};

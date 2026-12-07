@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {createKitAuthoring} from './kit-authoring.mjs';
 import {openLabTeacher} from './canvas-browser.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {connectLessons} from './lesson.mjs';
@@ -46,7 +47,9 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const scratch = join(folder, 'scratch');
   await mkdir(scratch);
   const receipts = [];
-  const adapter = withStudioTools({}, bound, undefined, scratch, page, {
+  const author = await createKitAuthoring({kit: lessons.kit, workspace, lessons: bound, navigation: true});
+  t.after(() => author.close());
+  const adapter = withStudioTools(author, bound, undefined, scratch, page, {
     async recordEffect(effect) { receipts.push(effect); },
   });
   const call = async (name, args) => {
@@ -120,6 +123,9 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
       applyState(s) { if (typeof s?.text === 'string') output.textContent = s.text; }
     };`);
   await assert.rejects(call('import_package', {lesson: source, directory: 'testkarte'}));
+  await author.call('begin_worksheet', {});
+  await author.releaseEmptyWorksheet(source);
+  await assert.rejects(author.call('begin_worksheet', {}), /bereits geöffnet/);
   const installed = await call('import_package', {lesson, directory: 'testkarte'});
   assert.ok(installed.persisted && installed.verified);
   assert.ok(installed.materials.some(m => m.id === 'testkarte'));

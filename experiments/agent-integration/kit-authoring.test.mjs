@@ -108,6 +108,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
     references: [{path: reference, adaptation: 'Beschriftete Eingabefelder.'}],
   };
   const initialProof = await first.call('stage_worksheet', initialDraft);
+  await assert.rejects(first.releaseEmptyWorksheet(active.id), /Arbeitsblattentwurf/);
   assert.deepEqual(await first.call('view_proof', {page: 'solution-print'}), [initialProof[4]]);
   const repeated = await first.call('stage_worksheet', initialDraft);
   assert.match(repeated[0].text, /bereits geprüft/);

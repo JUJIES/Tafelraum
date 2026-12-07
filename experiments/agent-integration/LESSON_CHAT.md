@@ -168,6 +168,12 @@ that a PDF was visually inspected, a video played or a file imported.
 The CLI's standalone search, arbitrary shell networking and automatic
 material imports remain disabled.
 
+Standalone HTML uses `import_package` without `begin_worksheet`. An approved,
+validated import needs its own archive work phase. If the same turn opened
+an empty worksheet phase for that lesson, the host releases it first. It
+never cancels another lesson's work or discards a staged worksheet pair.
+Finish the pair before importing a separate digital package.
+
 ### Paid media in the personal Mac integration
 
 The optional personal desktop host advertises `generate_image` and

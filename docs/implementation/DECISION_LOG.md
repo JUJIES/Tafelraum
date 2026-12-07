@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Keep digital imports separate from printable pairs
+
+A live research card passed the Kit checks but failed to start its archive
+phase because the turn had already opened a worksheet phase. After import
+approval, release only that turn's empty worksheet phase for the same lesson.
+Keep checked pairs intact and retain the normal archive confirmation and
+persistence checks.
+
 ## 2026-12-07 · Use hosted search within a Sol turn
 
 The sign-in host verified a completed Sol 6.2 Responses web search with a

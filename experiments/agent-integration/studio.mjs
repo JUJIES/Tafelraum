@@ -575,6 +575,9 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
             if (request.lesson !== target.id) throw Error('Die Zielstunde wurde gewechselt.');
             // The import helper already holds the validated, protected package copy.
             await confirmChange(target, `Geprüftes HTML-Paket „${args.directory}“ archivieren`, signal);
+            // A standalone import acquires its own archive phase. Never discard a staged pair.
+            signal?.throwIfAborted();
+            await author?.releaseEmptyWorksheet?.(target.id);
             return lessons.installDigitalPackage(request);
           },
         };
