@@ -86,7 +86,8 @@ board before deciding what still needs doing. Never replay an uncertain write.
 
 ## Personal host boundaries
 
-The visible catalogue is searchable. An explicitly supplied initial view can provide\nmaterial and canvas scope. A general request needs no lesson. Saved context goes to ChatGPT through an explicit
+The visible catalogue is searchable. An explicitly supplied initial view can provide
+material and canvas scope. A general request needs no lesson. Saved context goes to ChatGPT through an explicit
 attachment selection or a confirmed tool source for that assignment, including
 in the initial view. Other sources require a grant for the requested kind of
 content. Reading stored dialogue requires its own grant since earlier answers
@@ -200,6 +201,8 @@ Modellkontext, ausgewählte Anhänge und abgerufene Quellen. Die Navigation
 verändert die Lehreransicht. Freigaben für Inhalte und Änderungen prüft
 der Host getrennt. Der Auftrag bleibt im ursprünglichen Gespräch. Ein
 erfolgreicher Import oder eine Platzierung verweist auf das tatsächliche Ziel.
-Private Schülernotizen sind kein Chatwerkzeug. Gespräche und Entwürfe liegen unter\n`_private/lesson-agent/conversations`. Gespeicherte Kontextdateien bleiben\nbei der jeweiligen Stunde.
+Private Schülernotizen sind kein Chatwerkzeug. Gespräche und Entwürfe liegen unter
+`_private/lesson-agent/conversations`. Gespeicherte Kontextdateien bleiben
+bei der jeweiligen Stunde.
 Das persönliche Profil schreibt keine Experiment-Laufprotokolle. Der
 Medien-API-Anschluss verwendet weiterhin seinen eigenen Zugang.

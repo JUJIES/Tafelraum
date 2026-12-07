@@ -144,7 +144,9 @@ Signed-in QA runs bind to the initial connection. Keep the teacher view
 available for source approvals, including explicit retrieval of prior
 exchanges. Restart the check after a change of account.
 
-The private archive holds drafts and exchanges per conversation. The tests bind\nto the selected conversation and verify the turn ID across lesson changes.\nConfirmed operations carry their own target references. A manual switch
+The private archive holds drafts and exchanges per conversation. The tests bind
+to the selected conversation and verify the turn ID across lesson changes.
+Confirmed operations carry their own target references. A manual switch
 invalidates operations that require the previous active teacher view.
 In the synthetic studio, retrieval can use the same class and series or
 subject, up to five lessons and three excerpts each. The personal preview
