@@ -123,10 +123,17 @@ authorization context. Browsing another conversation does not redirect it.
 Sending from another context retires it. A cold thread receives no automatic
 transcript. The teacher may select up to four complete exchanges in the current
 conversation for a single request. This explicit recall starts a fresh native
-generation so unselected warm history is not silently carried over. The host checks the revision, recipient and
+generation so unselected warm history is not silently carried over. The host
+checks the revision, recipient and
 known dependencies before sending either question or answer. The combined
 limit is 16,000 characters. Earlier tool calls and approvals are never executed
 from the selection. Native persistent resume is confined to isolated probes.
+
+Saved worksheet previews retain the content digest of the corresponding
+rendered draft. The host verifies it against the installed package on placement
+and reuse. A saved preview without a digest cannot be reused. A confirmed
+rename advances only the matching display name in a listing proof. It never
+replaces the digest of the file itself.
 
 The host checks tracked sources before forwarding model requests and tool
 replies. Losing visibility, removing tracked material or context, or

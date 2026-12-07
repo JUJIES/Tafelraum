@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createKitAuthoring} from './kit-authoring.mjs';
+import {materialVersion} from './workspace-material.mjs';
 
 test('reads only indexed Kit documents and checks their bytes before giving them to the agent', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tafelraum-kit-read-'));
@@ -116,6 +117,12 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   await first.call('place_worksheet', {});
 
   const next = await createKitAuthoring(options);
+  const [sheet, solution] = worksheetHistory.get(active.id).installed;
+  assert.match(sheet.materialVersion, /^h:[a-f0-9]{64}$/);
+  assert.notEqual(sheet.materialVersion, solution.materialVersion);
+  for (const [index, proof] of [sheet, solution].entries()) {
+    assert.equal(proof.materialVersion, await materialVersion(archiveRoot, basis.archivePath, materials[index], true));
+  }
   assert.deepEqual(await next.call('view_proof', {page: 'worksheet-screen'}), [initialProof[1]]);
   await assert.rejects(next.call('view_proof', {page: '../other'}));
   const readSource = async () => JSON.parse((await next.call('read_worksheet_source', {}))[0].text);

@@ -5,7 +5,7 @@ import {lstat, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/prom
 import {basename, isAbsolute, join} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {packaged, packagedPrint, playwrightModule, printHostModule, serverModule} from './host-layout.mjs';
-import {archiveMaterialPath, bindMaterialDirectory, withMaterialSnapshot} from './workspace-material.mjs';
+import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialSnapshot} from './workspace-material.mjs';
 
 const {interactiveMaterialFolderName} = await import(serverModule('interactive-material.mjs'));
 const {chromium} = await import(playwrightModule);
@@ -316,7 +316,12 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
     }
     await checkStaging();
     signal?.throwIfAborted();
-    current = {sources, assets, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase.lesson};
+    // Bind the rendered pages to the drafts here. A later archive read could
+    // already see a different package under the same name.
+    const versions = navigation ? await Promise.all(sources.map(path => copyMaterialSource({
+      sourceRoot: workspace, sourcePath: basename(path), destinationRoot: '', packageFolder: true, signal, timeout: 30_000,
+    }))) : [];
+    current = {sources, assets, versions, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase.lesson};
     return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Anschließend den bestätigten Entwurf archivieren und platzieren.'}, ...images];
   }
 
@@ -416,7 +421,10 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
           }
           current.placed = true;
           selected = undefined;
-          if (navigation) worksheetHistory.set(work.lesson, {assets: current.assets, references: current.references, installed: result.installed});
+          if (navigation) worksheetHistory.set(work.lesson, {
+            assets: current.assets, references: current.references,
+            installed: result.installed.map((item, index) => ({...item, materialVersion: current.versions[index]})),
+          });
           return [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Arbeitsblatt: ' + result.installed[0].path}];
         }
         default:

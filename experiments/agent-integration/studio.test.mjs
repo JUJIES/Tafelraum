@@ -627,13 +627,14 @@ test('studio reports listed material and the archived files underlying worksheet
   }, lesson.id);
   const seen = [];
   let checked = [];
-  const worksheetHistory = new Map([[lesson.id, {assets: 'cached-proof', installed: [worksheet, solution]}]]);
+  const version = 'h:' + 'a'.repeat(64);
+  const worksheetHistory = new Map([[lesson.id, {assets: 'cached-proof', installed: [worksheet, {...solution, materialVersion: version}]}]]);
   const adapter = withStudioTools({async call(name) {
     if (name === 'view_proof') return [proof];
     return [{type: 'inputText', text: JSON.stringify({lessonId: lesson.id, worksheet, solution})}];
   }}, bound, undefined, undefined, undefined, {
     personal: true, worksheetHistory,
-    trackMaterial(id, path) { seen.push([id, path]); },
+    trackMaterial(id, path, proof) { seen.push(proof === version ? [id, path, proof] : [id, path]); },
     checkAccess() { checked = [...seen]; return true; },
   });
   const signal = AbortSignal.timeout(5000);
@@ -642,5 +643,6 @@ test('studio reports listed material and the archived files underlying worksheet
   await adapter.call('read_worksheet_source', {}, signal);
   assert.deepEqual(checked.slice(2), [[lesson.id, worksheet.path], [lesson.id, solution.path]]);
   assert.deepEqual(await adapter.call('view_proof', {page: 'solution-print'}, signal), [proof]);
-  assert.deepEqual(checked.slice(4), [[lesson.id, solution.path]]);
+  assert.deepEqual(checked.slice(4), [[lesson.id, solution.path, version]]);
+  await assert.rejects(adapter.call('view_proof', {page: 'worksheet-screen'}, signal), /ohne Inhaltsbeleg/);
 });

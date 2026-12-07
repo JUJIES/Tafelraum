@@ -633,11 +633,13 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           } else if (name === 'revise_worksheet') {
             paths = [{path: args.sourceId}, {path: args.sourceId + '-loesung'}];
           } else {
-            const proof = author.evidence?.()?.proof;
+            const draft = author.evidence?.()?.proof;
             const saved = contextFiles?.worksheetHistory?.get(id);
-            if (saved && (!proof || proof === saved.assets)) {
+            if (saved && (!draft || draft === saved.assets)) {
               const displayed = saved.installed[args.page.startsWith('solution-') ? 1 : 0];
-              if (displayed) paths = [displayed];
+              if (!displayed?.materialVersion) throw Error('Prüfbild ohne Inhaltsbeleg. Prüfe das Arbeitsblatt erneut.');
+              paths = [displayed];
+              proof = displayed.materialVersion;
             }
           }
           await trackMaterials(id, paths, proof);
@@ -658,7 +660,13 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         const place = async () => {
           const result = await author.call(name, args, signal, progress);
           const applied = author.evidence?.()?.applied;
-          if (applied?.persisted && applied.lesson === target.id) await trackMaterials(target.id, applied.installed);
+          if (applied?.persisted && applied.lesson === target.id) {
+            const saved = contextFiles?.worksheetHistory?.get(target.id);
+            for (const item of applied.installed) {
+              const source = saved?.installed.find(entry => entry.path === item.path);
+              await trackMaterials(target.id, [item], source?.materialVersion);
+            }
+          }
           return result;
         };
         if (!personal) return place();
