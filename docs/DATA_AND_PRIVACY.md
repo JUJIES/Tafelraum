@@ -53,21 +53,31 @@ Choose its working directory and permissions deliberately, use invented names
 for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
-For optional web research the personal Mac assistant proposes a public
-question for teacher approval. OpenAI receives that question and fixed
+Optional web research uses individual approval by default. The teacher can
+authorize up to 12 assistant-written queries across conversations in the
+current ChatGPT connection. Disable automation to review each question.
+Assistant-written search queries, image prompts and narration can contain
+personal information from instructions, attachments, archive files and prior
+messages. Automatic mode does not classify or redact sensitive information.
+Only enable it for material cleared for this processing. OpenAI receives that question and fixed
 instructions through the connected ChatGPT plan. It can reformulate the
 question for search. Review the text for private details before agreeing.
 Search results return to the same assistant. Source titles and URLs are
 stored in the local conversation. Opening a source contacts its website.
 
 The personal Mac assistant can separately request a paid image or a batch
-of spoken passages from OpenAI. A teacher action covers only the displayed
-text, options and estimated cost. ChatGPT sign-in, archive read permission
+of spoken passages from OpenAI. The default is individual approval.
+Alternatively, a teacher can enable automatic submission of image prompts
+and speech texts with an estimated spending limit across conversations.
+The host reserves estimated amounts before dispatch. Actual billing can
+differ. Automatic grants end on revocation, disconnection or restart.
+ChatGPT sign-in, archive read permission
 and sentence checking do not authorize these requests. The host passes a
 credential to the fixed provider adapter in memory only. The model receives
-relative file names and results. Generated files and verified previews
-expire with the active runtime unless the teacher authorizes separate
-archiving. Local conversation receipts retain request and output digests,
+relative file names and results. Files expire with the runtime unless offered
+as a private conversation result or archived. Private offers stay in the
+archive under `_private/lesson-agent` until purged with their conversation.
+Local conversation receipts retain request and output digests,
 estimates, status, timing and available usage counters. Media tool argument
 text and raw provider responses are excluded from tool diagnostics.
 Questions and answers can still contain the same words.
@@ -84,8 +94,9 @@ On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.
 A listing alone records metadata and does not open each listed file. Automatic
 conversation search excludes old exchanges without verified sharing provenance.
-Selecting earlier exchanges for a new request sends their questions and answers
-after host checks. For imported V1 text the selection explicitly identifies
+A fresh assistant session can automatically receive up to four recent
+verified question and answer pairs from the current conversation.
+For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.
 A connected model can receive the prompt,

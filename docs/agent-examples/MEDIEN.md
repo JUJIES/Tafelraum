@@ -5,9 +5,8 @@ Use the section relevant to the task. Local files are enough. Keep the agent kit
 ## Media tools in the Tafelraum assistant
 
 Use these tools when they are listed for the current conversation and the
-requested material benefits from a generated image or voice. The teacher
-reviews the exact external request and its estimated maximum cost in Tafelraum
-before it is sent.
+requested material benefits from a generated image or voice. The teacher authorizes specific requests or enables
+a shared estimated budget for this connection. Check remaining capacity.
 Keep student data and private recordings out of tool inputs. Use only material
 cleared for external processing. Never ask for a key or call a provider from
 the assistant shell.
@@ -19,14 +18,16 @@ the assistant shell.
 
 Use the returned `files[].path` relative to the writable working directory.
 Keep the files local and review the result before including it in a package.
-The assistant’s media previews are temporary. For a requested archive handoff
+Use `offer_material` for a durable result with an adoption button.
+For a requested archive handoff
 of an HTML material, include the selected files in the local package and use
 the confirmed package import. For a separate generated PNG or WAV in the
 integrated assistant, use `archive_request` with action `import_media`.
 Pass `optionsJson` with the open lesson ID as `lesson`, the exact returned
 `path` and a descriptive `name` without extension. Only unchanged files
 from the current runtime qualify. The teacher confirms each archival write.
-The host can accept one charge per media type per turn. Submit the intended
+Individual approval allows one batch per media type per turn. Automatic
+approval allows distinct revisions within the remaining budget. Submit the intended
 segments together, with the exact words to speak. A dialogue can use approved
 local recordings or separate voice batches when needed. After a denial,
 failure or unclear result, disclose which files are available and leave any new

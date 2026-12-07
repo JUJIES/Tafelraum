@@ -2687,7 +2687,14 @@ export function App() {
       </div>
 
       {lessonChat.enabled && <LessonChatPanel chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
-        lessonName={id => findVisibleLesson(id, lessonClasses)?.title}
+        lessonName={id => {
+          const lesson = findVisibleLesson(id, lessonClasses);
+          if (!lesson) return;
+          const group = lessonClasses.find(item => item.id === lesson.classId);
+          const subject = group?.subjects.find(item => item.id === lesson.subjectId);
+          const series = subject?.series.find(item => item.id === lesson.seriesId);
+          return [group?.label, subject?.label, series?.label, lesson.title].filter(Boolean).join(' · ');
+        }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
 

@@ -1,3 +1,4 @@
+import {ChatAutomation} from './ChatAutomation';
 import {useEffect, useRef, useState} from 'react';
 import {ChevronDown} from 'lucide-react';
 import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatAccount, type LessonChat} from './lesson-chat-client';
@@ -82,6 +83,7 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
           <ChevronDown aria-hidden="true"/>
         </span>
       </label>}
+      {personal && chat.connected && chat.automation && <ChatAutomation key={chat.connectionId} chat={chat}/>}
       {!fixture && canConnect && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={blocked} onClick={() => void change('connect')}>
         {chat.connected ? t('ChatGPT trennen') : t(retryId ? 'Neue Anmeldung starten' : selected ? 'Erneut anmelden' : 'Mit ChatGPT anmelden')}

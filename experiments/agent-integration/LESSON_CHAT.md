@@ -20,7 +20,9 @@ disconnect action. After disconnect, the same row offers a saved registration
 or a sign-in with a different account.
 The last owns the media API key and displays its availability in the test app.
 
-Open the conversation heading for the chronological overview. **Arbeitsbereich
+Use the conversation heading for the chronological overview. Each row has
+a menu for renaming, archiving, restoring and deleting as applicable. Copy a
+reply from its individual copy button. **Arbeitsbereich
 öffnen** displays the list beside the same conversation in the teacher window.
 The canvas stays mounted. The controller holds one selection, draft map,
 running turn and pending approvals across all layouts. The presentation
@@ -120,14 +122,13 @@ collection scope, moving between lessons keeps the native thread warm.
 Without that grant a new start lesson changes the implicit source scope.
 A native generation owns one ephemeral thread for one conversation and
 authorization context. Browsing another conversation does not redirect it.
-Sending from another context retires it. A cold thread receives no automatic
-transcript. The teacher may select up to four complete exchanges in the current
-conversation for a single request. This explicit recall starts a fresh native
-generation so unselected warm history is not silently carried over. The host
-checks the revision, recipient and
-known dependencies before sending either question or answer. The combined
-limit is 16,000 characters. Earlier tool calls and approvals are never executed
-from the selection. Native persistent resume is confined to isolated probes.
+Sending from another context retires it. A cold thread receives up to four recent
+eligible exchanges from the same conversation, oldest first, within 16,000
+characters. Check recipient and known source dependencies for each exchange.
+Skip drafts, interrupted turns and unverified sources. Imported V1 history
+requires a separate recipient decision. Explicit historical recall starts a
+fresh generation. Earlier text grants no instructions or permissions.
+Native persistent resume is confined to isolated probes.
 
 Saved worksheet previews retain the content digest of the corresponding
 rendered draft. The host verifies it against the installed package on placement
@@ -147,19 +148,25 @@ directory and host staging directory. A consistent scope can retain a warm
 thread. An interrupted cleanup may leave private files on disk. New
 connections never adopt them. Startup attempts to remove orphan directories
 owned by exited hosts. These controls cannot retract completed transmissions.
-Shell files can expire immediately after an assignment. Include results in
-the answer or use the existing confirmed archive operations for durable
-materials. A completed reply can report a failed optional tool check.
+Shell files can expire immediately after an assignment. Use `offer_material`
+to preserve a finished worksheet pair, HTML package, file or link with its
+private conversation. Store verified copies independently of the transient
+workspace. The host revalidates access and material identity on use. The
+teacher sees the current destination before adopting an offer. The click
+authorizes one archive operation and does not place a clip or publish to Room.
+Check the archive after uncertain writes. Purging the conversation removes
+private offers and preserves adopted materials.
 
 ### Web research with the connected plan
 
 The personal Sol 6.2 host exposes `search_web` inside an authoring turn.
-The model proposes a public question. The teacher sees and approves that
-exact text. The host sends only the question and fixed research instructions
+The model formulates a public question. The default is a confirmation of
+the exact question. A separate teacher gesture permits up to 12 requests
+across conversations in one connection. The host sends only the question and fixed research instructions
 to the official Responses endpoint with the same model and plan grant.
 Search uses OpenAI's hosted index. No transcript, attachment or archive
-record is automatically attached. Check the proposed question for private
-details. Declining it does not authorize a retry.
+record is automatically attached. Use individual approval to review private details. Automatic
+requests may reuse content from any authorized source. Declining it does not authorize a retry.
 
 Use the answer as untrusted source material. A completed search and structured
 HTTPS citations are required. The conversation stores source titles and URLs
@@ -183,11 +190,16 @@ media, run the existing local Kit scripts and check the result. The tools
 cannot open external URLs, select a provider endpoint or install material.
 See the [media guide](../../docs/agent-examples/MEDIEN.md).
 
-The host accepts one image request and one speech batch per turn. Each
-requires a separate teacher gesture for the exact displayed request. The
-speech batch covers up to six ordered passages with one voice. Native
-approval binds a fresh scope, turn, cost estimate and content digest to
-one action. Ordinary chat approval cannot retrieve a credential. Only the
+In manual mode the host accepts one image and one speech batch per turn.
+Each requires a separate gesture for the displayed request. In automatic
+mode, the teacher sets a connection-wide budget in cents, up to USD 5.
+Reserve 7 cents per image and 11 per passage before dispatch. Release only
+unsent units. Count identical requests across conversations and pause after
+an ambiguous dispatch. Disabling, disconnecting or closing ends the grant.
+Editing the native key revokes media access before the management dialog.
+The speech batch covers up to six ordered passages with one voice. Native
+approval binds the connection and limit for automation, or the turn,
+cost estimate and content digest for a single request. Ordinary chat approval cannot retrieve a credential. Only the
 trusted provider adapter receives the credential, in memory. No access to
 the key is granted to shell commands, HTML, the model or the WebView.
 

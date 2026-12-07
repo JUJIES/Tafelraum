@@ -708,6 +708,38 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('answer', await nextApproval(), reopened.connectionId)).status, 200);
   assert.equal((await afterRestart).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
+
+  // Personal startup opens local history before loading the signed kit at login.
+  await host.close();
+  let revoke;
+  const proof = 'sk-' + randomUUID();
+  const searchApproval = {
+    onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
+    async confirm(_id, hash, _signal, protocol) {
+      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, 'automation-v1',
+        connected.connectionId, protocol === 'search-v1' ? 12 : 50])).digest('hex'));
+      return protocol === 'search-v1' ? true : proof;
+    },
+  };
+  host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
+    prepareRuntime: async () => ({lessons})});
+  assert.equal((await state()).automation, undefined);
+  callback(await begin(), 'fixture-automation', 'Account B');
+  const connected = await waitForPhase('connected');
+  const enable = {enabled: true, kind: 'media', limitCents: 50, action: randomUUID()};
+  assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
+  assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
+  assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
+  assert.equal((await state()).automation.media.remaining, 50);
+  assert.ok(!JSON.stringify(await state()).includes(proof));
+  revoke();
+  assert.equal((await state()).automation.media.enabled, false);
+  assert.equal((await post('automation', {enabled: true, kind: 'search', action: randomUUID()}, connected.connectionId)).status, 200);
+  assert.equal((await state()).automation.search.remaining, 12);
+  assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
+  assert.equal(revoke, undefined);
+  callback(await begin(), 'fixture-other', 'Account C');
+  assert.equal((await waitForPhase('connected')).automation.search.enabled, false);
 });
 
 test('material proofs stay independent across recall, collection search and renaming', {timeout: 45_000}, async t => {

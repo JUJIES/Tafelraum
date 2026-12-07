@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Personal assistant permissions and results
+
+Keep automatic media and hosted search opt-in and connection-scoped. Native
+gestures bind the requested limits. Only the host reserves units and handles
+credentials. Archive reading remains a separate, recipient-bound decision.
+Reuse verified exchanges automatically and retain offered results privately
+until the teacher chooses a destination. See the [conversation contract](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-07 · Keep digital imports separate from printable pairs
 
 A live research card passed the Kit checks but failed to start its archive

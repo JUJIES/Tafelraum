@@ -1,0 +1,81 @@
+import {useEffect, useRef, useState} from 'react';
+import {chatAction, type LessonChat, type ChatReference} from './lesson-chat-client';
+import {t} from './i18n';
+import './chat-results.css';
+
+const labels = {worksheet: 'Arbeitsblatt und Lösung', interactive: 'Interaktives Material', image: 'Bild',
+  audio: 'Audio', video: 'Video', file: 'Datei', link: 'Link'};
+export type ChatArtifact = {
+  id: string; title: string; kind: keyof typeof labels; preview?: boolean;
+  status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
+  lessonId?: string; references?: ChatReference[];
+};
+type Props = {chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
+
+function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatArtifact}) {
+  const card = useRef<HTMLDivElement>(null);
+  const adopting = useRef(false);
+  useEffect(() => {
+    if (!adopting.current || item.status === 'ready' || item.status === 'pending') return;
+    adopting.current = false;
+    if (document.activeElement === document.body) {
+      const result = card.current;
+      (result?.querySelector('button') ?? result)?.focus();
+    }
+  }, [item.status]);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState('');
+  const conversationId = chat.conversation?.id;
+  const target = item.lessonId ?? lessonId;
+  const name = target && lessonName(target);
+  const ready = item.status === 'ready' && chat.connected && !!conversationId;
+  async function submit(adopt: boolean) {
+    if (!ready || working || !chat.isCurrent(conversationId, chat.connectionId, adopt ? lessonId : undefined)) return;
+    if (!adopt && preview) return setPreview('');
+    setWorking(true);
+    setError('');
+    try {
+      const body = {conversationId, artifactId: item.id};
+      if (adopt) {
+        adopting.current = true;
+        await chatAction('artifact-adopt', {...body, lessonId}, chat.connectionId);
+        chat.refresh();
+        return;
+      }
+      const {type, data} = await chatAction<{type: string; data: string}>('artifact-preview', body, chat.connectionId);
+      if (!/^(image\/(png|webp|jpeg)|audio\/(mpeg|mp4|aac|wav|ogg|webm|flac))$/.test(type)) throw Error();
+      setPreview('data:' + type + ';base64,' + data);
+    } catch {
+      adopting.current = false;
+      setError(adopt ? t('Übernahme nicht bestätigt. Prüfe zuerst die Zielstunde.') : t('Vorschau nicht verfügbar'));
+      chat.refresh();
+    }
+    setWorking(false);
+  }
+  return <div ref={card} tabIndex={-1} className="chat-result">
+    <small>{t(labels[item.kind])}</small>
+    <strong><bdi>{item.title}</bdi></strong>
+    {ready && item.preview && <button className="action-button" type="button" disabled={working}
+      aria-expanded={!!preview} onClick={() => void submit(false)}>{preview ? t('Schließen') : t('Vorschau ansehen')}</button>}
+    {ready && preview && (preview.startsWith('data:image/') ? <img alt={item.title} src={preview}/> : <audio controls aria-label={item.title} src={preview}/>)}
+    {ready && (name && lessonId ? <>
+      <span>{t('Zielstunde')} · <bdi>{name}</bdi></span>
+      <button type="button" className="action-button" disabled={working || chat.busy}
+        onClick={() => void submit(true)}>{t('In diese Stunde übernehmen')}</button>
+    </> : <span>{t('Öffne zur Übernahme eine Stunde.')}</span>)}
+    {item.status === 'confirmed' && <>
+      <span>{t('Übernommen')}{name && ' · ' + name}</span>
+      {item.references?.map((ref, index) => <button key={index} className="action-button" type="button"
+        onClick={() => onOpen(ref)}>{ref.title}</button>)}
+    </>}
+    {item.status === 'unavailable' && <span>{t('Ergebnis nicht verfügbar')}</span>}
+    {item.status === 'pending' && <span role="status">{t('Übernahme läuft…')}</span>}
+    {item.status === 'uncertain' && <span role="alert">{t('Übernahme unklar. Bitte prüfe die Stunde.')}{name && ' · ' + name}</span>}
+    {error && <small role="alert">{error}</small>}
+  </div>;
+}
+
+export function ChatArtifacts({items, ...props}: Props & {items: ChatArtifact[]}) {
+  return <>{items.map(item => <Result {...props} item={item} key={[props.chat.connectionId, item.id, item.status === 'unavailable'].join('/')}/>)}</>;
+}
