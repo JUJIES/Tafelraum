@@ -172,3 +172,90 @@ test('only a timely media acknowledgement opens the separate deadline', {timeout
     });
   }
 });
+
+test('the private media lock aborts manual and automatic approvals before acknowledgement', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const pipe = createTeacherApprovalPipe(input, output);
+  const traffic = [];
+  output.on('data', bytes => traffic.push(bytes.toString().trimEnd()));
+  const digest = '0'.repeat(64);
+  const request = protocol => pipe.confirm(randomUUID(), digest, undefined, protocol);
+  const challenge = () => traffic.at(-1).split(' ')[1];
+  const control = (type, generation) => input.write(`TAFELRAUM_AI_MEDIA_${type} ${generation}\n`);
+  const reply = (id, value) => input.write(`TAFELRAUM_AI_REPLY ${id} ${value}\n`);
+  try {
+    const manualSignal = pipe.mediaSignal();
+    const automatic = request('media-v1');
+    const automaticId = challenge();
+    reply(automaticId, 'approved');
+    const manual = request('media-v1');
+    const manualId = challenge();
+    const search = request('search-v1');
+    const searchId = challenge();
+    let revoked = 0;
+    const unsubscribe = pipe.onMediaRevoke(() => {
+      assert.equal(manualSignal.aborted, true);
+      assert.equal(request('media-v1'), false);
+      assert.ok(!traffic.some(line => line.startsWith('TAFELRAUM_AI_MEDIA_LOCKED')));
+      revoked++;
+    });
+    const unregister = pipe.onMediaRevoke(() => assert.fail('Unsubscribed callback'));
+    unregister();
+
+    control('LOCK', 1);
+    assert.equal(revoked, 1);
+    assert.equal(traffic.at(-1), 'TAFELRAUM_AI_MEDIA_LOCKED 1');
+    reply(automaticId, 'key ' + syntheticKey);
+    reply(manualId, 'approved');
+    reply(manualId, 'key ' + syntheticKey);
+    assert.deepEqual(await Promise.all([automatic, manual]), [false, false]);
+    reply(searchId, 'yes');
+    assert.equal(await search, true);
+
+    control('UNLOCK', 2);
+    assert.equal(pipe.mediaSignal().aborted, true);
+    assert.equal(request('media-v1'), false);
+    control('UNLOCK', 1);
+    const freshSignal = pipe.mediaSignal();
+    assert.ok(!freshSignal.aborted);
+    control('UNLOCK', 1);
+    control('LOCK', 1);
+    assert.equal(pipe.mediaSignal(), freshSignal);
+
+    const fresh = request('media-v1');
+    const freshId = challenge();
+    reply(freshId, 'approved');
+    reply(freshId, 'key ' + syntheticKey);
+    assert.equal(await fresh, syntheticKey);
+
+    unsubscribe();
+    const onClose = pipe.onMediaRevoke(() => revoked++);
+    pipe.close();
+    onClose();
+    assert.equal(freshSignal.aborted, true);
+    assert.equal(revoked, 2);
+    assert.equal(request('media-v1'), false);
+  } finally {
+    pipe.close();
+  }
+});
+
+test('a failed revocation callback prevents the native lock acknowledgement', () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const pipe = createTeacherApprovalPipe(input, output);
+  const traffic = [];
+  output.on('data', bytes => traffic.push(bytes.toString()));
+  let called = false;
+  pipe.onMediaRevoke(() => { throw Error('Synthetic callback failure'); });
+  pipe.onMediaRevoke(() => { called = true; });
+  try {
+    input.write('TAFELRAUM_AI_MEDIA_LOCK 1\n');
+    assert.equal(called, true);
+    assert.equal(pipe.mediaSignal().aborted, true);
+    assert.deepEqual(traffic, []);
+  } finally {
+    pipe.close();
+  }
+});

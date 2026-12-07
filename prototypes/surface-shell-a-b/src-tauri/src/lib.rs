@@ -42,7 +42,13 @@ fn official_updates_enabled(app: &AppHandle) -> bool {
     app.state::<DesktopRelease>().updates_enabled()
 }
 
-struct ServerProcess(Mutex<Option<Child>>);
+struct ServerProcess(Mutex<Option<RunningServer>>);
+
+struct RunningServer {
+    child: Child,
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    approval: Option<std::sync::Arc<teacher_ai::ApprovalPipe>>,
+}
 struct UpdateMenuItem(MenuItem<Wry>);
 
 const UPDATE_IDLE: u8 = 0;
@@ -682,16 +688,27 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         .stdout(Stdio::piped())
         .stderr(Stdio::from(stderr))
         .spawn()?;
+    #[cfg(target_os = "macos")]
     let ai_pid = child.id();
-    let ai_pipe = if native_ai { child.stdin.take() } else { None };
+    #[cfg(target_os = "macos")]
+    let approval = if native_ai {
+        child.stdin.take().map(teacher_ai::ApprovalPipe::new).map(std::sync::Arc::new)
+    } else {
+        None
+    };
     let stdout = child
         .stdout
         .take()
         .ok_or("Lokaler Server liefert keinen Startstatus.")?;
-    if let Some(server) = app.try_state::<ServerProcess>() {
-        *server.0.lock().map_err(|_| "Lokaler Dienst nicht verfügbar")? = Some(child);
+    let server = RunningServer {
+        child,
+        #[cfg(target_os = "macos")]
+        approval: approval.clone(),
+    };
+    if let Some(slot) = app.try_state::<ServerProcess>() {
+        *slot.0.lock().map_err(|_| "Lokaler Dienst nicht verfügbar")? = Some(server);
     } else {
-        app.manage(ServerProcess(Mutex::new(Some(child))));
+        app.manage(ServerProcess(Mutex::new(Some(server))));
     }
 
     std::thread::spawn(move || {
@@ -700,6 +717,10 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         let ready = reader.read_line(&mut line).is_ok()
             && line.trim() == format!("TAFELRAUM_READY {local_port}");
         if !ready {
+            #[cfg(target_os = "macos")]
+            if let Some(pipe) = &approval {
+                pipe.disconnect();
+            }
             show_message(
                 &handle,
                 "Tafelraum konnte nicht starten",
@@ -721,14 +742,34 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 }
             }
         });
-        if let Some(mut input) = ai_pipe {
+        #[cfg(target_os = "macos")]
+        if let Some(pipe) = approval {
+            // Keychain may block the approval worker. Keep reading the same
+            // child's revocation acknowledgement independently of it.
+            let (queries, pending) = std::sync::mpsc::sync_channel::<(String, Option<u64>)>(4);
+            let approval = pipe.clone();
+            std::thread::spawn(move || {
+                for (line, generation) in pending {
+                    teacher_ai::answer(&handle, ai_pid, &line, &approval, generation);
+                }
+            });
             loop {
                 line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => teacher_ai::answer(&handle, ai_pid, &line, &mut input),
+                if !matches!(reader.read_line(&mut line), Ok(n) if n > 0) {
+                    break;
                 }
+                if pipe.acknowledge(&line) || !line.starts_with("TAFELRAUM_AI_CHECK ") {
+                    continue;
+                }
+                let generation = if line.split_whitespace().last() == Some("media-v1") {
+                    let Some(generation) = pipe.media_generation() else { continue; };
+                    Some(generation)
+                } else {
+                    None
+                };
+                let _ = queries.try_send((std::mem::take(&mut line), generation));
             }
+            pipe.disconnect();
         }
     });
     Ok(())
@@ -742,7 +783,12 @@ fn start_local_server(_app: &AppHandle) -> Result<(), Box<dyn std::error::Error>
 fn stop_local_server(app: &AppHandle) {
     if let Some(server) = app.try_state::<ServerProcess>() {
         if let Ok(mut child) = server.0.lock() {
-            if let Some(mut child) = child.take() {
+            if let Some(server) = child.take() {
+                #[cfg(all(target_os = "macos", not(debug_assertions)))]
+                if let Some(approval) = server.approval {
+                    approval.disconnect();
+                }
+                let mut child = server.child;
                 if app.state::<DesktopRelease>().channel == "qa-lesson-chat" {
                     drop(child.stdin.take());
                     for _ in 0..80 {

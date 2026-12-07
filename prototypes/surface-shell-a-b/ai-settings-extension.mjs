@@ -19,27 +19,60 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
   const replies = createInterface({input});
   const pending = new Map();
   const used = new Map();
+  const mediaRevokers = new Set();
+  let media = new AbortController();
+  let mediaGeneration = 0n;
   let closed = false;
+
+  function revokeMedia() {
+    media.abort();
+    for (const request of pending.values()) if (request.media) request.cancel();
+    let revoked = true;
+    for (const callback of [...mediaRevokers]) {
+      try { callback(); }
+      catch { revoked = false; }
+    }
+    return revoked;
+  }
+
   replies.on('line', line => {
+    const control = /^TAFELRAUM_AI_MEDIA_(LOCK|UNLOCK) ([1-9][0-9]{0,19})$/.exec(line);
+    if (control) {
+      const generation = BigInt(control[2]);
+      if (control[1] === 'LOCK' && generation > mediaGeneration) {
+        mediaGeneration = generation;
+        if (revokeMedia()) output.write(`TAFELRAUM_AI_MEDIA_LOCKED ${generation}\n`);
+      } else if (control[1] === 'UNLOCK' && generation === mediaGeneration && media.signal.aborted) {
+        media = new AbortController();
+      }
+      return;
+    }
     const match = /^TAFELRAUM_AI_REPLY ([a-f0-9-]{36}) (approved|yes|no|key (sk-[a-zA-Z0-9_-]{16,509}))$/.exec(line);
     if (match) pending.get(match[1])?.receive(match[3] ?? match[2]);
   });
   replies.on('close', () => {
     closed = true;
+    revokeMedia();
+    mediaRevokers.clear();
     for (const {cancel} of pending.values()) cancel();
   });
   return {
     close: () => replies.close(),
+    mediaSignal: () => media.signal,
+    onMediaRevoke(callback) {
+      if (!closed) mediaRevokers.add(callback);
+      return () => { mediaRevokers.delete(callback); };
+    },
     confirm(action, digest, signal, protocol) {
+      const isMedia = protocol === 'media-v1';
       const now = performance.now();
       for (const [id, expiry] of used) if (expiry <= now) used.delete(id);
-      if (closed || signal?.aborted || !['tafelraum-v1','video-lab-v1','lesson-chat-v1','media-v1','search-v1'].includes(protocol)
+      if (closed || signal?.aborted || (isMedia && media.signal.aborted) || !['tafelraum-v1','video-lab-v1','lesson-chat-v1','media-v1','search-v1'].includes(protocol)
         || !uuid.test(action) || !/^[0-9a-f]{64}$/.test(digest)
         || used.has(action) || pending.size >= 4 || used.size >= 256) return false;
       used.set(action, now + 60000);
       const challenge = randomUUID();
       return new Promise(resolve => {
-        const media = protocol === 'media-v1';
         let expires = now + timeoutMs;
         let waitingForKey = false;
         const cancel = () => finish(false);
@@ -55,7 +88,7 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
           if (signal?.aborted || time >= expires) return cancel();
           if (protocol === 'search-v1') return finish(reply === 'yes');
           if (reply === 'approved') {
-            if (!media) return;
+            if (!isMedia) return;
             if (waitingForKey) return cancel();
             // The native parent has already consumed the short-lived click.
             waitingForKey = true;
@@ -65,10 +98,10 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
             timer = setTimeout(cancel, mediaKeychainTimeoutMs);
             return;
           }
-          if (media && (!waitingForKey || !reply.startsWith('sk-'))) return cancel();
+          if (isMedia && (!waitingForKey || !reply.startsWith('sk-'))) return cancel();
           finish(reply.startsWith('sk-') ? reply : reply === 'yes');
         }
-        pending.set(challenge, {receive, cancel});
+        pending.set(challenge, {receive, cancel, media: isMedia});
         signal?.addEventListener('abort', cancel, {once:true});
         output.write(`TAFELRAUM_AI_CHECK ${challenge} ${action} ${digest} ${protocol}\n`);
       });

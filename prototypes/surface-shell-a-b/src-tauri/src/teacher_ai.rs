@@ -2,6 +2,12 @@
 // Neither a local HTTP route nor a child-supplied path is a credential authority.
 use super::{DesktopRelease, ServerProcess};
 use std::process::Child;
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+use std::{
+    io::{self, Write},
+    process::ChildStdin,
+    sync::{mpsc, Arc, Mutex},
+};
 #[cfg(any(not(debug_assertions), test))]
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -58,6 +64,111 @@ fn allows_protocol(release: &DesktopRelease, protocol: Option<&str>) -> bool {
     }
 }
 
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+struct PipeState {
+    input: Option<ChildStdin>,
+    generation: u64,
+    change: Option<MediaChangeAck>,
+}
+
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+enum MediaChangeAck {
+    Pending(mpsc::Sender<()>),
+    Received,
+}
+
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+impl PipeState {
+    fn media_generation(&self) -> Option<u64> {
+        (self.change.is_none() && self.input.is_some()).then_some(self.generation)
+    }
+}
+
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+pub(super) struct ApprovalPipe(Mutex<PipeState>);
+
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+impl ApprovalPipe {
+    pub(super) fn new(input: ChildStdin) -> Self {
+        Self(Mutex::new(PipeState { input: Some(input), generation: 0, change: None }))
+    }
+
+    pub(super) fn media_generation(&self) -> Option<u64> {
+        self.0.lock().ok()?.media_generation()
+    }
+
+    // The generation check and the complete reply share the lock used by a
+    // change. An older reader cannot send a key across that boundary.
+    fn send(
+        &self,
+        generation: Option<u64>,
+        send: impl FnOnce(&mut ChildStdin) -> io::Result<()>,
+    ) -> bool {
+        self.0.lock().is_ok_and(|mut state| {
+            if generation.is_some() && generation != state.media_generation() {
+                return false;
+            }
+            state.input.as_mut().is_some_and(|input| send(input).is_ok())
+        })
+    }
+
+    fn begin_change(self: &Arc<Self>) -> Result<(MediaChange, mpsc::Receiver<()>), ()> {
+        let mut state = self.0.lock().map_err(|_| ())?;
+        let generation = state.media_generation().and_then(|current| current.checked_add(1)).ok_or(())?;
+        let (ack, wait) = mpsc::channel();
+        writeln!(state.input.as_mut().ok_or(())?, "TAFELRAUM_AI_MEDIA_LOCK {generation}")
+            .map_err(|_| ())?;
+        state.generation = generation;
+        state.change = Some(MediaChangeAck::Pending(ack));
+        Ok((MediaChange { pipe: self.clone(), generation }, wait))
+    }
+
+    pub(super) fn acknowledge(&self, line: &str) -> bool {
+        let Some(generation) = line.trim_end().strip_prefix("TAFELRAUM_AI_MEDIA_LOCKED ") else {
+            return false;
+        };
+        if let Ok(mut state) = self.0.lock() {
+            if generation.parse::<u64>() == Ok(state.generation) {
+                if let Some(change) = state.change.as_mut() {
+                    if let MediaChangeAck::Pending(ack) = std::mem::replace(change, MediaChangeAck::Received) {
+                        let _ = ack.send(());
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub(super) fn disconnect(&self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.input.take();
+            state.change.take();
+        }
+    }
+}
+
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+struct MediaChange {
+    pipe: Arc<ApprovalPipe>,
+    generation: u64,
+}
+
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
+impl Drop for MediaChange {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.pipe.0.lock() {
+            if state.change.take().is_none() {
+                return;
+            }
+            if state.input.as_mut().is_some_and(|input| {
+                writeln!(input, "TAFELRAUM_AI_MEDIA_UNLOCK {}", self.generation).is_err()
+            }) {
+                state.input.take();
+            }
+        }
+    }
+}
+
 fn alive(child: &mut Child, pid: u32) -> bool {
     child.id() == pid && matches!(child.try_wait(), Ok(None))
 }
@@ -67,7 +178,7 @@ fn owns_child(app: &AppHandle, pid: u32) -> bool {
         server
             .0
             .lock()
-            .is_ok_and(|mut slot| slot.as_mut().is_some_and(|child| alive(child, pid)))
+            .is_ok_and(|mut slot| slot.as_mut().is_some_and(|server| alive(&mut server.child, pid)))
     })
 }
 
@@ -106,7 +217,7 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
         }
         let pid = app
             .try_state::<ServerProcess>()
-            .and_then(|server| server.0.lock().ok()?.as_ref().map(Child::id))
+            .and_then(|server| server.0.lock().ok()?.as_ref().map(|server| server.child.id()))
             .ok_or(())?;
         if !owns_child(&app, pid) {
             return Err(());
@@ -129,6 +240,23 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
         if !active {
             return Err(());
         }
+        #[cfg(not(debug_assertions))]
+        let media_change = if allows_protocol(&release, Some("media-v1")) {
+            let pipe = app.state::<ServerProcess>().0.lock().map_err(|_| ())?.as_ref()
+                .filter(|server| server.child.id() == pid)
+                .and_then(|server| server.approval.clone())
+                .ok_or(())?;
+            let (change, ack) = pipe.begin_change()?;
+            let change = tauri::async_runtime::spawn_blocking(move || {
+                ack.recv_timeout(APPROVAL_WINDOW).map_err(|_| ())?;
+                Ok::<_, ()>(change)
+            })
+            .await
+            .map_err(|_| ())??;
+            Some(change)
+        } else {
+            None
+        };
         let (finished, wait) = std::sync::mpsc::channel();
         window
             .clone()
@@ -149,6 +277,8 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
                 unsafe {
                     teacher_ai_manage(colleagues, english);
                 }
+                #[cfg(not(debug_assertions))]
+                drop(media_change);
                 BUSY.store(false, Ordering::Release);
                 let _ = finished.send(Ok(()));
             })
@@ -164,14 +294,14 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
 pub(super) fn answer(
     handle: &AppHandle,
     pid: u32,
     line: &str,
-    input: &mut std::process::ChildStdin,
+    pipe: &ApprovalPipe,
+    media_generation: Option<u64>,
 ) {
-    use std::io::Write;
     let release = handle.state::<DesktopRelease>();
     let Some(colleagues) = lane(&release) else {
         return;
@@ -184,6 +314,11 @@ pub(super) fn answer(
     let Some((challenge, script, direct)) = super::teacher_ai_query(line, release.port) else {
         return;
     };
+    let current_media = || protocol != Some("media-v1")
+        || media_generation.is_some_and(|generation| pipe.media_generation() == Some(generation));
+    if !current_media() {
+        return;
+    }
     let start = Instant::now();
     let approved = owns_child(handle, pid)
         && handle.get_webview_window("main").is_some_and(|window| {
@@ -206,45 +341,46 @@ pub(super) fn answer(
             && owns_child(handle, pid)
     };
     if direct && valid() {
-        #[cfg(target_os = "macos")]
-        {
-            let keychain_start = if protocol == Some("media-v1") {
-                // Receipt of this phase changes only the pipe's Keychain deadline.
-                let start = Instant::now();
-                if writeln!(input, "TAFELRAUM_AI_REPLY {challenge} approved").is_err() {
-                    return;
-                }
-                Some(start)
-            } else {
-                None
-            };
-            let mut bytes = [0u8; 512];
-            let length = unsafe { teacher_ai_read(colleagues, bytes.as_mut_ptr(), bytes.len()) };
-            let sent = length > 0
-                && match keychain_start {
-                    Some(start) => wait_for_media_focus(
-                        media_focus_deadline(start, Instant::now()),
-                        || media_teacher_focus(handle, pid, release.port),
-                    ),
-                    None => valid(),
-                }
-                && write!(input, "TAFELRAUM_AI_REPLY {challenge} key ").is_ok()
-                && input.write_all(&bytes[..length]).is_ok()
-                && input.write_all(b"\n").is_ok();
-            for byte in &mut bytes {
-                unsafe {
-                    std::ptr::write_volatile(byte, 0);
-                }
-            }
-            if sent {
+        let keychain_start = if protocol == Some("media-v1") {
+            // Receipt of this phase changes only the pipe's Keychain deadline.
+            let start = Instant::now();
+            if !pipe.send(media_generation, |input| {
+                writeln!(input, "TAFELRAUM_AI_REPLY {challenge} approved")
+            }) {
                 return;
             }
+            Some(start)
+        } else {
+            None
+        };
+        let mut bytes = [0u8; 512];
+        let length = unsafe { teacher_ai_read(colleagues, bytes.as_mut_ptr(), bytes.len()) };
+        let sent = length > 0
+            && match keychain_start {
+                Some(start) => wait_for_media_focus(
+                    media_focus_deadline(start, Instant::now()),
+                    || current_media().then(|| media_teacher_focus(handle, pid, release.port)).flatten(),
+                ),
+                None => valid(),
+            }
+            && pipe.send(media_generation, |input| {
+                write!(input, "TAFELRAUM_AI_REPLY {challenge} key ")?;
+                input.write_all(&bytes[..length])?;
+                input.write_all(b"\n")
+            });
+        for byte in &mut bytes {
+            unsafe {
+                std::ptr::write_volatile(byte, 0);
+            }
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = colleagues;
+        if sent {
+            return;
+        }
     }
     let result = if !direct && valid() { "yes" } else { "no" };
-    let _ = writeln!(input, "TAFELRAUM_AI_REPLY {challenge} {result}");
+    pipe.send(media_generation, |input| {
+        writeln!(input, "TAFELRAUM_AI_REPLY {challenge} {result}")
+    });
 }
 
 #[cfg(test)]
@@ -306,6 +442,49 @@ mod tests {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn media_change_requires_current_ack_and_discards_old_generation() {
+        let mut peer = std::process::Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pipe = Arc::new(ApprovalPipe::new(peer.stdin.take().unwrap()));
+        let stale = pipe.media_generation();
+        assert_eq!(stale, Some(0));
+
+        let (change, ack) = pipe.begin_change().unwrap();
+        assert!(pipe.begin_change().is_err());
+        assert_eq!(pipe.media_generation(), None);
+        assert!(pipe.acknowledge("TAFELRAUM_AI_MEDIA_LOCKED 99"));
+        assert_eq!(ack.try_recv(), Err(mpsc::TryRecvError::Empty));
+        assert!(pipe.acknowledge("TAFELRAUM_AI_MEDIA_LOCKED 1\n"));
+        assert_eq!(ack.try_recv(), Ok(()));
+        assert!(!pipe.send(stale, |_| panic!("Stale media reply during change")));
+        assert!(pipe.send(None, |input| writeln!(input, "unrelated reply")));
+        drop(change);
+        assert!(!pipe.send(stale, |_| panic!("Stale media reply after change")));
+        assert!(pipe.send(pipe.media_generation(), |input| writeln!(input, "fresh media reply")));
+
+        let (change, ack) = pipe.begin_change().unwrap();
+        assert!(pipe.acknowledge("TAFELRAUM_AI_MEDIA_LOCKED 1"));
+        assert_eq!(ack.try_recv(), Err(mpsc::TryRecvError::Empty));
+        pipe.disconnect();
+        assert_eq!(ack.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+        drop(change);
+        assert_eq!(pipe.media_generation(), None);
+        let output = peer.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), concat!(
+            "TAFELRAUM_AI_MEDIA_LOCK 1\n",
+            "unrelated reply\n",
+            "TAFELRAUM_AI_MEDIA_UNLOCK 1\n",
+            "fresh media reply\n",
+            "TAFELRAUM_AI_MEDIA_LOCK 2\n",
+        ));
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_unrelated_or_exited_child_never_authorizes_a_transfer() {
