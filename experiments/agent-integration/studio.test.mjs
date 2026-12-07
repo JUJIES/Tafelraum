@@ -632,6 +632,7 @@ test('studio leaves selection transient and spends a reversible canvas grant onc
   const studio = adapter();
   for (const command of [apply(select('note')), apply(select())]) {
     assert.deepEqual(await edit(studio, command), {ok: true, applied: true, selectionOnly: true, persisted: false});
+    assert.equal(studio.toolCalls.at(-1).selectionOnly, true);
   }
   assert.equal(approvals.length, 0);
   assert.deepEqual(progress, ['Canvasauswahl aktualisiert.', 'Canvasauswahl aktualisiert.']);

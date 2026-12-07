@@ -498,7 +498,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     return input(result ?? {confirmed: false});
   }
 
-  async function dispatch(name, args, signal, progress) {
+  async function dispatch(name, args, signal, progress, record) {
     switch (name) {
       case 'search_web':
         if (!contextFiles?.searchWeb) throw Error('Die Websuche ist nicht verfügbar.');
@@ -637,6 +637,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         const command = readCanvasAgentCommand(JSON.parse(args.commandJson));
         if (command.type === 'inspect') throw Error('Verwende inspect_canvas für den Canvasstand.');
         const selectionOnly = isSelectionOnly(command);
+        if (selectionOnly) record.selectionOnly = true;
         const paths = command.operations?.filter(op => op.type === 'material').map(op => op.path);
         const bindCanvas = async () => {
           const canvas = await canvasBinding(target.id, signal, command);
@@ -769,7 +770,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       const start = performance.now();
       try {
         await checkAccess(signal);
-        const items = await dispatch(name, args, signal, progress);
+        const items = await dispatch(name, args, signal, progress, record);
         await checkAccess(signal);
         if (name === 'browser') {
           record.browser = {target: args.target, actions: JSON.parse(args.actionsJson).map(step => step.type)};

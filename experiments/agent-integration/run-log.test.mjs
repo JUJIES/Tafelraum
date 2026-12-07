@@ -29,3 +29,15 @@ test('failure record omits tool arguments and synthetic usage', async t => {
   assert.equal(JSON.parse(line).tokens, null);
   assert.equal(JSON.parse(line).outcome, 'failed');
 });
+
+test('only committed canvas operations count as writes alongside transient selections', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'selection-log-'));
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const log = startLog(dir, {model: 'fixture'});
+  const toolCalls = [{ok: true}, {ok: true, selectionOnly: true}, {ok: false, selectionOnly: true}]
+    .map(call => ({name: 'edit_canvas', args: {}, ...call}));
+  await log.finish({toolCalls, evidence: () => ({filesRead: []})}, {}, 'lesson');
+  const run = JSON.parse(await readFile(join(dir, 'runs.jsonl'), 'utf8'));
+  assert.equal(run.canvasWrites, 1);
+  assert.equal(run.canvasSelections, 1);
+});
