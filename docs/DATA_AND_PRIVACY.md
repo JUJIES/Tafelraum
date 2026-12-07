@@ -54,8 +54,15 @@ for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
 The optional [Mac lesson chat experiment](../experiments/agent-integration/LESSON_CHAT.md)
-stores local exchanges and saved context under `_private/lesson-agent/`.
-Full archive backups include both. A connected model can receive the prompt,
+keeps conversations, unfinished drafts including attachment bytes, selection
+and operation receipts under `_private/lesson-agent/conversations/`. Complete
+backups also retain the original lesson histories and saved context in sibling
+lesson folders. The teacher can read local records without a model login.
+Permanent deletion leaves a reimport marker and preserves the original V1
+recovery files and independent teaching materials. [Recovery details](../experiments/agent-integration/LESSON_CHAT.md#local-records-and-recovery).
+New exchanges carry a local recipient fingerprint and known source dependencies.
+Selecting earlier exchanges for a new request sends their questions and answers
+after host checks. A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to its conversation. A new ChatGPT connection starts
 a fresh native conversation. Dialogue search, including earlier exchanges,

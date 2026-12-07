@@ -1,6 +1,6 @@
 # Tafelraum agent integration experiment
 
-Local source preview based on 0.1.126. Use a disposable synthetic archive.
+Local source preview with independent conversations. Use a disposable synthetic archive.
 The ordinary teacher view enables the lesson chat when the experimental
 loopback host marks its page. The Room entry point and standard launchers
 use their usual surfaces. [Interface brief and decisions](LESSON_CHAT.md)
@@ -91,7 +91,7 @@ Run this once in a fresh profile with one teacher window and review the
 requested source approvals there. Optionally append
 `--wait-for-login` to wait up to 30 minutes before starting. Five plan turns
 exercise a series agreement, archive discovery and canvas preparation, recall
-from the other lesson, a freely themed worksheet and a targeted follow-up.
+from a selected earlier exchange, a freely themed worksheet and a targeted follow-up.
 The check compares the saved board, both pairs of packages and tool traces.
 The previous single-assignment check remains available as `check-live.mjs`
 for the authoring fixture.
@@ -127,7 +127,7 @@ Use **Kontextdatei anhängen** or drop a file on the chat, then preview or remov
 it before sending. A turn accepts up to four text, PDF or image files. The host
 limits each file to 3 MB and the combined size to 8 MB. PDFs contribute text from
 up to eight pages and text inputs contribute up to 12,000 characters per file.
-Scanned PDFs need an image. The full selected file is saved only when requested.
+Scanned PDFs need an image. An unsent draft may retain the upload locally.
 **Zur Stunde speichern** saves it directly. Agent requests to save or import a
 file require confirmation in the chat. The saved files can be previewed, reused
 or removed under **Gespeicherte Kontextdateien**. Import through the existing
@@ -144,9 +144,7 @@ Signed-in QA runs bind to the initial connection. Keep the teacher view
 available for source approvals, including explicit retrieval of prior
 exchanges. Restart the check after a change of account.
 
-The panel keeps drafts per lesson in the page. The host files each exchange
-with the lesson selected at submission, including after an agent-driven open.
-Confirmed operations carry their own target references. A manual switch
+The private archive holds drafts and exchanges per conversation. The tests bind\nto the selected conversation and verify the turn ID across lesson changes.\nConfirmed operations carry their own target references. A manual switch
 invalidates operations that require the previous active teacher view.
 In the synthetic studio, retrieval can use the same class and series or
 subject, up to five lessons and three excerpts each. The personal preview
@@ -172,12 +170,12 @@ local date and the four skill descriptions from the verified Kit. Full reads
 use `read_kit`. Use `search_kit` for path discovery and bounded excerpts of
 contracts, examples and the bundled CLI or protocol source. It cannot inspect
 arbitrary checkout files. Opening a target returns navigation context only.
-Search ranks accessible matching histories by recent activity.
+Legacy search ranks authorized imported histories by recent activity.
 Keep a single teacher view connected on a fresh
 origin per profile. Reusing a browser origin can mix stale browser drafts and
 the synthetic catalogue. Never overwrite a conflicting board automatically.
 
-After login, with a fresh synthetic profile and empty lesson chat, run
+After login, with a fresh synthetic profile and empty conversation, run
 `node experiments/agent-integration/check-natural.mjs RECORD_DIRECTORY`.
 This separate seven-request trial checks recall, creation, worksheet authoring,
 material clipping, archive order, a targeted revision and swapping both frames in a shared clip. The comparison

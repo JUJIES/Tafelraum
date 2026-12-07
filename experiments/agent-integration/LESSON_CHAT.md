@@ -1,7 +1,7 @@
-# Teacher lesson chat
+# Teacher conversations
 
-The teacher plans the open lesson while keeping its canvas visible. The right edge
-below the top bar stays visible as one 48 px wide button labelled **Stundenchat**.
+The teacher can plan across lessons or start without a teaching target. The right edge
+below the top bar stays visible as one 48 px wide button labelled **Unterrichtsassistent**.
 The whole edge opens the chat. The same button becomes the header of the open
 panel and displays the text action **Einklappen**. Escape returns focus to the edge. The open panel starts
 at 364 px and supports resizing. The canvas and its docked toolbar take the
@@ -21,7 +21,7 @@ or a sign-in with a different account.
 The last owns the media API key and displays its availability in the test app.
 
 The synthetic acceptance flow opens the chat, runs an assignment, collapses it,
-switches lessons, reopens the original chat, and follows a confirmed material to
+switches lessons without leaving the conversation, opens another conversation, and follows a confirmed material to
 its canvas or archive location. Verify the same behavior on reload, and test the
 settings placement, context lifecycle, Markdown, stop and Room isolation.
 Desktop browser evidence covers keyboard and layout. Smartboard reach and pen
@@ -39,37 +39,66 @@ input need their own hardware check.
   requests. The stop button calls `turn/interrupt` and cancels pending local
   work. The native sandbox and approval policy remain in effect. Saved context
   mutations requested by a tool get a teacher confirmation in the chat.
-- A preview profile owns its synthetic archive. Under
-  `_private/lesson-agent/<sha256(lesson ID)>`, `chat.json` identifies the
-  lesson and records completed or interrupted exchanges. `context-<sha256(file
-  bytes)>.json` stores name, MIME type, size and Base64 data once per lesson.
-  This is archive metadata and travels with complete archive backups. An
-  authorised local agent can read this directory with filesystem access; the
-  integrated agent uses `lesson_context` and the normal visible-lesson lookup.
-  The material index does not enumerate those records. The existing material
-  operation only sees a context file when the teacher approves its import.
-- The browser stores unsent drafts for the current chat connection. The host owns running
-  turns. Browser navigation and collapse leave an accepted turn running. A
-  server restart restores the file-backed conversation and context, with a new
-  plan sign-in. In-progress turns do not survive a stopped host. Completed
-  exchanges stay in the sending lesson. A result reference identifies the
-  confirmed destination independently. Fresh threads start without automatic
-  history replay.
+- One teacher-level controller owns the selection, drafts, status polling and
+  pending send. The sidebar can switch conversations while one assignment is
+  running. Another conversation receives only a pointer to the running request.
+  Return to its conversation to answer. Collapse and navigation preserve work.
 - Artifact actions carry a lesson ID and a confirmed material path or clip ID.
   The host resolves material membership again on click. Teacher actions reuse
   the guarded lesson switch, archive preview and canvas focus or camera.
   The sidebar does not contribute fields to Room messages.
 
+## Local records and recovery
+
+The enabled preview opens the local store after teacher authorization, even
+while disconnected. Each `_private/lesson-agent/conversations/<id>.json`
+record uses schema 2 and holds an independent ID, title, status, creation and
+activity times, ordered exchanges and a draft. The draft can contain uploaded
+bytes and lesson-qualified references. A separate draft version prevents a
+delayed save from replacing a newer draft. `selection.json` remembers the last
+choice. The UI orders conversations by activity within each status.
+
+The store reads V1 `<sha256(lesson ID)>/chat.json` histories additively.
+Each valid nonempty history gets a stable migration ID. Preserve the original
+order and known update time. Unknown creation and message times stay unknown.
+Imported conversations start archived. The former lesson ID records where a
+file was found and cannot establish the true origin of an old quote. Existing
+V2 records and deletion markers win on every retry. A damaged neighbor is
+reported separately. Only the original imported portion participates in the
+legacy lesson search, subject to visibility and authorization. V1 context
+files remain in their lesson folders and keep their content addresses.
+
+Trash is reversible. Permanent deletion from trash requires confirmation and
+replaces the conversation with a minimal marker. It leaves independent lesson
+files, the V1 recovery source and backups intact. For a rollback stop the host,
+preserve a complete copy of both stores and reopen the original archive snapshot
+with its matching build. V1 cannot display new V2 turns. If both copies have
+diverged, reconcile them before resuming writes. Never alternate writers or
+remove tombstones to force an import. Use disposable synthetic archives in QA.
+
+The host accepts one assignment at a time. Record its conversation, client
+turn ID and request fingerprint before execution. Repeating the same request
+returns its recorded state. A conflicting body is rejected. Streaming,
+questions and answers belong to that assignment. Record separate receipts for
+material and canvas changes. On restart, unfinished turns become interrupted
+and unconfirmed effects remain uncertain. Inspect the canonical archive and
+board before deciding what still needs doing. Never replay an uncertain write.
+
 ## Personal host boundaries
 
-The visible catalogue is searchable. The sending lesson supplies the initial
-material and canvas scope. Saved context goes to ChatGPT through an explicit
+The visible catalogue is searchable. An explicitly supplied initial view can provide\nmaterial and canvas scope. A general request needs no lesson. Saved context goes to ChatGPT through an explicit
 attachment selection or a confirmed tool source for that assignment, including
-in the sending lesson. Other sources require a grant for the requested kind of
+in the initial view. Other sources require a grant for the requested kind of
 content. Reading stored dialogue requires its own grant since earlier answers
 may quote unrelated sources. A search can have incomplete coverage.
-After navigation, **Freigabe prüfen** retrieves only the pending approval
-by its current ID. This keeps the selected destination open during review.
+A native generation owns one ephemeral thread for one conversation and
+authorization context. Browsing another conversation does not redirect it.
+Sending from another context retires it. A cold thread receives no automatic
+transcript. The teacher may select up to four complete exchanges in the current
+conversation for a single request. The host checks the revision, recipient and
+known dependencies before sending either question or answer. The combined
+limit is 16,000 characters. Earlier tool calls and approvals are never executed
+from the selection. Native persistent resume is confined to isolated probes.
 
 The host checks tracked sources before forwarding model requests and tool
 replies. Losing visibility, removing tracked material or context, or
@@ -120,8 +149,7 @@ fresh native thread and private working directories. Local exchanges and
 saved files remain in the archive for the teacher. A chat search, including
 for older exchanges, needs a grant for the concrete source during the current
 assignment. Series and subject searches only include sources already approved
-for that assignment. Sources and grants expire with the assignment. The archive
-format requires no migration or account attribution of earlier exchanges.
+for that assignment. Sources and grants expire with the assignment. V1 records have no verified account attribution.
 Live behavior with two real accounts remains to be verified.
 [OpenAI accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
@@ -170,9 +198,8 @@ und das Entfernen von Kontext möglich. Der Entzug beendet betroffene Aufträge.
 Bei einer Modellanfrage erhält der Dienst die Nachricht, den laufenden
 Modellkontext, ausgewählte Anhänge und abgerufene Quellen. Die Navigation
 verändert die Lehreransicht. Freigaben für Inhalte und Änderungen prüft
-der Host getrennt. Der Auftrag bleibt im Chat der Ausgangsstunde. Ein
+der Host getrennt. Der Auftrag bleibt im ursprünglichen Gespräch. Ein
 erfolgreicher Import oder eine Platzierung verweist auf das tatsächliche Ziel.
-Private Schülernotizen sind kein Chatwerkzeug. Bestätigte Chats
-und Kontextdateien liegen unter `_private/lesson-agent` im aktiven Archiv.
+Private Schülernotizen sind kein Chatwerkzeug. Gespräche und Entwürfe liegen unter\n`_private/lesson-agent/conversations`. Gespeicherte Kontextdateien bleiben\nbei der jeweiligen Stunde.
 Das persönliche Profil schreibt keine Experiment-Laufprotokolle. Der
 Medien-API-Anschluss verwendet weiterhin seinen eigenen Zugang.

@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-07 · Give teacher conversations their own identity
+
+The [optional teacher assistant](../../experiments/agent-integration/LESSON_CHAT.md)
+stores conversations, drafts and turn receipts locally. V1 import is additive.
+A view change cannot redirect a turn. An operation resolves its own target.
+A teacher can select earlier exchanges when a new ephemeral thread needs them.
+Native resume would also replay earlier sources, so it remains experimental.
+The standard public and colleague delivery profiles remain unchanged.
+
 ## 2026-12-07 · Protect source access across navigation and account changes
 
 The [optional Mac lesson chat](../../experiments/agent-integration/LESSON_CHAT.md)
