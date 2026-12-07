@@ -298,7 +298,7 @@ export async function createLessonChatHost({
         const disclose = startLogin === login && status.phase === 'connected';
         const stateVersion = chatVersion;
         const fresh = url.searchParams.get('version') !== String(stateVersion);
-        const detail = chats.get(id);
+        const detail = fresh ? chats.get(id) : chats.version(id);
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
         const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, ...message}) => message) : undefined;
         return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, bootstrap: needsInitialLesson,

@@ -169,6 +169,12 @@ export async function createConversations(files) {
     return record?.status === 'purged' ? undefined : record;
   }
 
+  // Polling an unchanged conversation must not clone its history or attachment bytes.
+  function version(id) {
+    const record = get(id);
+    if (record) return {id, revision: record.revision, draftVersion: record.draftVersion};
+  }
+
   function list() {
     return [...records.values()].filter(record => statuses.includes(record.status)).sort(byActivity('updatedAt'))
       .map(({id, title, revision, status, createdAt, updatedAt, legacyLessonId}) =>
@@ -310,7 +316,7 @@ export async function createConversations(files) {
     return {scope, limited: allowed.length !== candidates.length, matches: results};
   }
 
-  return {list, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
+  return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
     skippedLegacy, change, putTurn, search};
 }
 
