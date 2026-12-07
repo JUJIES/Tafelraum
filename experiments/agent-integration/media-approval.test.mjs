@@ -4,6 +4,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createTeacherApprovalPipe} from '../../prototypes/surface-shell-a-b/ai-settings-extension.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {approveMedia} from './media-approval.mjs';
@@ -110,6 +111,7 @@ test('private process pipe requires a matching challenge and credential, then re
         if (mode === 'stale') reply(crypto.randomUUID(), 'key ' + key);
         else if (mode === 'yes') reply(challenge, 'yes');
         else {
+          reply(challenge, 'approved');
           reply(challenge, 'key ' + key);
           reply(challenge, 'key ' + key);
         }
@@ -126,5 +128,47 @@ test('private process pipe requires a matching challenge and credential, then re
     approval.close();
     output.end();
     assert.equal((await closed)[0], 0);
+  }
+});
+
+
+test('only a timely media acknowledgement opens the separate deadline', {timeout: 5000}, async t => {
+  const cases = [
+    {name: 'credential after the click window', wait: 180, acknowledge: true, expected: syntheticKey},
+    {name: 'credential without acknowledgement', expected: false},
+    {name: 'late acknowledgement', before: 180, acknowledge: true, expected: false},
+    {name: 'late credential', wait: 520, acknowledge: true, expected: false},
+    {name: 'aborted while waiting for Keychain', acknowledge: true, cancel: true, expected: false},
+    {name: 'wrong acknowledgement challenge', acknowledge: true, wrongChallenge: true, expected: false},
+    {name: 'duplicate acknowledgement', acknowledge: true, duplicate: true, expected: false},
+    {name: 'sentence check retains its deadline', protocol: 'tafelraum-v1', wait: 180, acknowledge: true, expected: false},
+  ];
+  for (const scenario of cases) {
+    await t.test(scenario.name, async () => {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const pipe = createTeacherApprovalPipe(input, output, 120, 450);
+      const controller = new AbortController();
+      try {
+        const challengeLine = once(output, 'data');
+        const action = randomUUID();
+        const digest = '0'.repeat(64);
+        const protocol = scenario.protocol ?? 'media-v1';
+        const result = pipe.confirm(action, digest, controller.signal, protocol);
+        const [bytes] = await challengeLine;
+        const [, challenge] = bytes.toString().split(' ');
+        const reply = (value, id = challenge) => input.write('TAFELRAUM_AI_REPLY ' + id + ' ' + value + '\n');
+        if (scenario.before) await delay(scenario.before);
+        if (scenario.acknowledge) reply('approved', scenario.wrongChallenge ? randomUUID() : challenge);
+        if (scenario.duplicate) reply('approved');
+        if (scenario.cancel) controller.abort();
+        if (scenario.wait) await delay(scenario.wait);
+        reply('key ' + syntheticKey);
+        assert.equal(await result, scenario.expected);
+        assert.equal(pipe.confirm(action, digest, controller.signal, protocol), false);
+      } finally {
+        pipe.close();
+      }
+    });
   }
 });

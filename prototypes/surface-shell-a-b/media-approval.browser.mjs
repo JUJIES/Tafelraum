@@ -54,8 +54,17 @@ output.on('data', async value => {
       if (consume?.(id, digest, protocol) === true) throw Error('Repeated approval');
       return accepted;
     }, {id, digest, protocol});
-    if (valid) credentialReplies++;
-    input.write('TAFELRAUM_AI_REPLY ' + challenge + (valid ? ' key ' + syntheticKey : ' no') + '\n');
+    if (valid) {
+      input.write('TAFELRAUM_AI_REPLY ' + challenge + ' approved\n');
+      // Keychain can take longer than the action slot after the click was consumed.
+      await new Promise(resolve => setTimeout(resolve, 3200));
+      if (await page.evaluate(() => document.hasFocus())) {
+        credentialReplies++;
+        input.write('TAFELRAUM_AI_REPLY ' + challenge + ' key ' + syntheticKey + '\n');
+        return;
+      }
+    }
+    input.write('TAFELRAUM_AI_REPLY ' + challenge + ' no\n');
   } catch (error) {
     errors.push('Native fixture: ' + error.message);
     input.write('TAFELRAUM_AI_REPLY ' + challenge + ' no\n');

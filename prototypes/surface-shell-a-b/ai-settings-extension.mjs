@@ -15,18 +15,18 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 
 // No public approval endpoint. Each private child pipe is a fresh desktop session.
 // Neither the learner response nor a settings value is written to stdout.
-export function createTeacherApprovalPipe(input, output, timeoutMs = 3000) {
+export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, mediaKeychainTimeoutMs = 90_000) {
   const replies = createInterface({input});
   const pending = new Map();
   const used = new Map();
   let closed = false;
   replies.on('line', line => {
-    const match = /^TAFELRAUM_AI_REPLY ([a-f0-9-]{36}) (yes|no|key (sk-[a-zA-Z0-9_-]{16,509}))$/.exec(line);
-    if (match) pending.get(match[1])?.(match[3] ?? (match[2] === 'yes'));
+    const match = /^TAFELRAUM_AI_REPLY ([a-f0-9-]{36}) (approved|yes|no|key (sk-[a-zA-Z0-9_-]{16,509}))$/.exec(line);
+    if (match) pending.get(match[1])?.receive(match[3] ?? match[2]);
   });
   replies.on('close', () => {
     closed = true;
-    for (const finish of pending.values()) finish(false);
+    for (const {cancel} of pending.values()) cancel();
   });
   return {
     close: () => replies.close(),
@@ -39,15 +39,35 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000) {
       used.set(action, now + 60000);
       const challenge = randomUUID();
       return new Promise(resolve => {
+        const media = protocol === 'media-v1';
+        let expires = now + timeoutMs;
+        let waitingForKey = false;
         const cancel = () => finish(false);
-        const timer = setTimeout(cancel, timeoutMs);
+        let timer = setTimeout(cancel, timeoutMs);
         function finish(accepted) {
           if (!pending.delete(challenge)) return;
           clearTimeout(timer);
           signal?.removeEventListener('abort', cancel);
-          resolve(performance.now() - now < timeoutMs ? accepted : false);
+          resolve(accepted);
         }
-        pending.set(challenge, finish);
+        function receive(reply) {
+          const time = performance.now();
+          if (signal?.aborted || time >= expires) return cancel();
+          if (reply === 'approved') {
+            if (!media) return;
+            if (waitingForKey) return cancel();
+            // The native parent has already consumed the short-lived click.
+            waitingForKey = true;
+            expires = time + mediaKeychainTimeoutMs;
+            used.set(action, expires + 60_000);
+            clearTimeout(timer);
+            timer = setTimeout(cancel, mediaKeychainTimeoutMs);
+            return;
+          }
+          if (media && (!waitingForKey || !reply.startsWith('sk-'))) return cancel();
+          finish(reply.startsWith('sk-') ? reply : reply === 'yes');
+        }
+        pending.set(challenge, {receive, cancel});
         signal?.addEventListener('abort', cancel, {once:true});
         output.write(`TAFELRAUM_AI_CHECK ${challenge} ${action} ${digest} ${protocol}\n`);
       });

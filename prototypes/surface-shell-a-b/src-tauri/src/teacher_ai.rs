@@ -2,7 +2,19 @@
 // Neither a local HTTP route nor a child-supplied path is a credential authority.
 use super::{DesktopRelease, ServerProcess};
 use std::process::Child;
+#[cfg(any(not(debug_assertions), test))]
+use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow};
+
+#[cfg(any(not(debug_assertions), test))]
+const APPROVAL_WINDOW: Duration = Duration::from_secs(3);
+#[cfg(any(not(debug_assertions), test))]
+const MEDIA_KEYCHAIN_WINDOW: Duration = Duration::from_secs(90);
+
+#[cfg(any(not(debug_assertions), test))]
+fn media_keychain_current(elapsed: Duration, child_current: bool, teacher_current: bool) -> bool {
+    elapsed < MEDIA_KEYCHAIN_WINDOW && child_current && teacher_current
+}
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -126,10 +138,7 @@ pub(super) fn answer(
     line: &str,
     input: &mut std::process::ChildStdin,
 ) {
-    use std::{
-        io::Write,
-        time::{Duration, Instant},
-    };
+    use std::{io::Write, time::Instant};
     let release = handle.state::<DesktopRelease>();
     let Some(colleagues) = lane(&release) else {
         return;
@@ -156,14 +165,32 @@ pub(super) fn answer(
                 .is_ok()
                 && rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
         });
-    let valid = || approved && start.elapsed() < Duration::from_secs(3) && owns_child(handle, pid);
+    let valid = || approved && start.elapsed() < APPROVAL_WINDOW && owns_child(handle, pid);
     if valid() && direct {
         #[cfg(target_os = "macos")]
         {
+            let keychain_start = if protocol == Some("media-v1") {
+                // Receipt of this phase changes only the pipe's Keychain deadline.
+                let start = Instant::now();
+                if writeln!(input, "TAFELRAUM_AI_REPLY {challenge} approved").is_err() {
+                    return;
+                }
+                Some(start)
+            } else {
+                None
+            };
             let mut bytes = [0u8; 512];
             let length = unsafe { teacher_ai_read(colleagues, bytes.as_mut_ptr(), bytes.len()) };
             let sent = length > 0
-                && valid()
+                && match keychain_start {
+                    Some(start) => {
+                        let teacher_current = handle.get_webview_window("main")
+                            .is_some_and(|window| teacher(&window, release.port));
+                        let child_current = owns_child(handle, pid);
+                        media_keychain_current(start.elapsed(), child_current, teacher_current)
+                    }
+                    None => valid(),
+                }
                 && write!(input, "TAFELRAUM_AI_REPLY {challenge} key ").is_ok()
                 && input.write_all(&bytes[..length]).is_ok()
                 && input.write_all(b"\n").is_ok();
@@ -186,6 +213,15 @@ pub(super) fn answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn media_keychain_deadline_also_requires_the_current_child_and_teacher() {
+        assert!(media_keychain_current(APPROVAL_WINDOW, true, true));
+        assert!(media_keychain_current(MEDIA_KEYCHAIN_WINDOW - Duration::from_millis(1), true, true));
+        assert!(!media_keychain_current(MEDIA_KEYCHAIN_WINDOW, true, true));
+        assert!(!media_keychain_current(Duration::ZERO, false, true));
+        assert!(!media_keychain_current(Duration::ZERO, true, false));
+    }
+
     #[test]
     fn only_fixed_desktop_lanes_select_a_keychain_identity() {
         for (channel, port, expected) in [
