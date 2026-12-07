@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,6 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createArchiveMiddleware} from '../../prototypes/surface-shell-a-b/archive-server.mjs';
 import {createLessonChatHost, lessonChatPrefix as prefix} from './chat-host.mjs';
 import {kitRoot, vendor} from './host-layout.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
@@ -18,7 +19,13 @@ const runtime = vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-a
 const archiveClass = {id: 'group', label: 'Synthetische Klasse'};
 const subject = {id: 'subject', classId: archiveClass.id, label: 'Synthetisches Fach'};
 const series = {id: 'series', subjectId: subject.id, label: 'Synthetische Reihe'};
-const a = {id: 'lesson-a', title: 'Synthetische Stunde A', classId: archiveClass.id, subjectId: subject.id, seriesId: series.id};
+const archivePath = 'faecher/subject/reihen/series/material';
+const materialBasis = {archivePath, archiveSeriesId: series.id, scope: 'series'};
+const removedPath = 'input.pdf';
+const retainedPath = 'retained.pdf';
+const exportedMarker = 'SYNTHETIC_EXPORTED_0319';
+const retainedMarker = 'SYNTHETIC_RETAINED_0851';
+const a = {materialBasis, id: 'lesson-a', title: 'Synthetische Stunde A', classId: archiveClass.id, subjectId: subject.id, seriesId: series.id};
 const b = {...a, id: 'lesson-b', title: 'Synthetische Stunde B', seriesId: 'other-series'};
 const sourceMarker = 'SYNTHETIC_FOREIGN_CONTENT_3755';
 const attachmentMarker = 'SYNTHETIC_REMOVABLE_CONTEXT_1185';
@@ -50,6 +57,11 @@ test('native model requests follow the host connection and current source rights
   const workspace = join(root, 'workspace');
   const home = join(root, 'old-home');
   const trash = [];
+  const archiveMiddleware = createArchiveMiddleware(archive);
+  const persistCatalog = () => writeFile(join(archive, 'archive.json'), JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series, {...series, id: b.seriesId}], lessons: [a, b], trash},
+  }));
   const requests = [];
   let active = a;
   let holdTool;
@@ -58,17 +70,15 @@ test('native model requests follow the host connection and current source rights
   let chat;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin);
-    const json = data => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data)); };
-    if (url.pathname === '/api/archive/status') return json({available: true, archiveRoot: archive});
-    if (url.pathname === '/api/archive') return json({
-      classes: [archiveClass],
-      catalog: {subjects: [subject], series: [series, {...series, id: b.seriesId}], lessons: [a, b], trash},
-    });
+    if (url.pathname.startsWith('/api/archive')) return archiveMiddleware(req, res, () => res.writeHead(404).end());
     if (url.pathname !== '/model/responses') return chat.handle(req, res, url);
     const body = await readJson(req, 2 * 1024 * 1024);
     const user = body.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
     const prompt = user.content.find(item => item.text?.includes('Auftrag:')).text.split('\nAuftrag: ').at(-1);
-    const toolResult = body.input.slice(body.input.lastIndexOf(user) + 1).some(item => item.type === 'function_call_output');
+    const toolResults = body.input.slice(body.input.lastIndexOf(user) + 1).filter(item => item.type === 'function_call_output');
+    const toolResult = toolResults.length > 0;
+    const call = (name, args) => ({type: 'function_call', call_id: randomUUID(), name, arguments: JSON.stringify(args)});
+    const shell = script => call('exec_command', {cmd: "node -e '" + script + "'", login: false, yield_time_ms: 5000});
     requests.push({prompt, body: JSON.stringify(body)});
     if (prompt.startsWith('stream until ')) {
       heldResponse = res;
@@ -79,10 +89,17 @@ test('native model requests follow the host connection and current source rights
     const id = randomUUID();
     let item = {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Synthetische Antwort'}]};
     if (!toolResult && prompt.startsWith('read foreign')) {
-      item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'example.html'})};
+      item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'foreign.pdf'})};
     } else if (!toolResult && prompt.startsWith('search old chat')) {
       item = {type: 'function_call', call_id: id, name: 'search_lesson_chats',
         arguments: JSON.stringify({scope: 'lesson', query: 'Alter vertraulicher Verlauf'})};
+    } else if (prompt === 'export and read own material' && toolResults.length < 2) {
+      item = !toolResult ? call('export_material', {lesson: a.id, path: removedPath})
+        : shell('const fs=require("node:fs"); for (const dir of fs.readdirSync(".")) if (dir.startsWith("material-export-")) process.stdout.write(fs.readFileSync(dir + "/input.pdf"));');
+    } else if (!toolResult && prompt === 'probe new scratch after material removal') {
+      item = shell('const fs=require("node:fs"); if (fs.readdirSync(".").some(dir=>dir.startsWith("material-export-"))) process.exit(8); console.log("scratch " + "empty");');
+    } else if (!toolResult && prompt === 'read retained material') {
+      item = call('read_material', {lesson: a.id, path: retainedPath});
     }
     modelReply(res, item);
   }).listen(0, '127.0.0.1');
@@ -101,6 +118,11 @@ test('native model requests follow the host connection and current source rights
   });
   try {
     await Promise.all([archive, workspace, home].map(directory => mkdir(directory)));
+    await persistCatalog();
+    await mkdir(join(archive, archivePath), {recursive: true});
+    await writeFile(join(archive, archivePath, removedPath), exportedMarker);
+    await writeFile(join(archive, archivePath, retainedPath), retainedMarker);
+    await writeFile(join(archive, archivePath, 'foreign.pdf'), sourceMarker);
     const files = await openLessonFiles(archive);
     await files.saveHistory(a.id, [{question: oldChatMarker, answer: 'Alter vertraulicher Verlauf'}]);
     const file = attachment({name: 'Synthetische Anlage.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
@@ -117,7 +139,13 @@ test('native model requests follow the host connection and current source rights
         if (!lesson) throw Error('Stunde fehlt.');
         return {lesson};
       },
+      async locateMaterial(lesson, path) {
+        return {source: {lessonId: lesson, path, title: 'Synthetischer Export'}, material: {kind: 'file'},
+          sourceRoot: archive, sourcePath: archivePath + '/' + path};
+      },
       async readMaterial(lesson, path) {
+        if (lesson === a.id) return {source: {lessonId: lesson, path, title: 'Verbleibende Quelle'},
+          text: await readFile(join(archive, archivePath, path), 'utf8')};
         assert.equal(lesson, b.id);
         toolStarted?.();
         await holdTool;
@@ -162,6 +190,7 @@ test('native model requests follow the host connection and current source rights
       assert.equal((await post('answer', await approval())).status, 200);
       await reading;
       trash.push({kind: 'series', id: b.seriesId});
+      await persistCatalog();
       assert.equal((await get(b.id)).messages, undefined);
     } finally { releaseTool(); }
     assert.equal((await revoked).status, 409);
@@ -178,6 +207,7 @@ test('native model requests follow the host connection and current source rights
     assert.ok(!requests.find(item => item.prompt === 'after removal').body.includes(attachmentMarker));
 
     trash.length = 0;
+    await persistCatalog();
     active = b;
     assert.equal((await turn('switch to B')).status, 200);
     active = a;
@@ -206,6 +236,36 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await post('answer', {...await approval(), value: false})).status, 200);
     assert.equal((await afterSearch).status, 200);
     assert.ok(!requests.some(item => item.prompt === 'search old chat after expiration' && item.body.includes(oldChatMarker)));
+    assert.equal((await turn('export and read own material')).status, 200);
+    const exportedRequests = requests.filter(item => item.prompt === 'export and read own material');
+    assert.equal(exportedRequests.length, 3);
+    assert.ok(exportedRequests[2].body.includes(exportedMarker));
+    const exportStage = staged.at(-1);
+    const exportScratch = join(exportStage, '..', 'scratch');
+    assert.ok((await readdir(exportScratch)).some(dir => dir.startsWith('material-export-')));
+    assert.equal((await turn('warm exported follow-up')).status, 200);
+    assert.equal(staged.at(-1), exportStage);
+    assert.ok(requests.find(item => item.prompt === 'warm exported follow-up').body.includes(exportedMarker));
+    const remove = await fetch(origin + '/api/archive/lessons/' + b.id + '/materials', {
+      method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: removedPath}),
+    });
+    assert.equal(remove.status, 200, await remove.text());
+    assert.equal((await turn('probe new scratch after material removal')).status, 200);
+    const afterRemoval = requests.filter(item => item.prompt === 'probe new scratch after material removal');
+    assert.equal(afterRemoval.length, 2);
+    assert.ok(afterRemoval[1].body.includes('scratch empty'));
+    assert.ok(!afterRemoval.some(item => item.body.includes(exportedMarker)));
+    assert.notEqual(staged.at(-1), exportStage);
+    await until(async () => stat(exportScratch).then(() => false, error => error.code === 'ENOENT'));
+    assert.equal((await turn('read retained material')).status, 200);
+    assert.ok(requests.some(item => item.prompt === 'read retained material' && item.body.includes(retainedMarker)));
+
+    await rename(archive, join(root, 'displaced-archive'));
+    await mkdir(archive);
+    await persistCatalog();
+    assert.equal((await turn('archive root was replaced')).status, 409);
+    assert.ok(!requests.some(item => item.prompt === 'archive root was replaced'));
+
     await chat.close();
     assert.deepEqual(await readdir(workspace), []);
   } finally {

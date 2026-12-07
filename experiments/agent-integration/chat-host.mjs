@@ -13,6 +13,9 @@ import {openLessonFiles, attachment, attachmentInput} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 
+import {bindMaterialDirectory} from './workspace-material.mjs';
+
+const {resolveLessonMaterialBasis} = await import(serverModule('archive-material-paths.mjs'));
 const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs'));
 
 export const lessonChatPrefix = '/_agent-experiment/';
@@ -21,7 +24,13 @@ export async function createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring,
   record, lab, external, initialLesson = false, personal = false,
 }) {
-  const files = await openLessonFiles(archive);
+  const archiveRoot = await realpath(archive);
+  const checkArchiveRoot = await bindMaterialDirectory(archiveRoot);
+  async function checkArchive() {
+    await checkArchiveRoot();
+    if (await realpath(archive) !== archiveRoot) throw Error('Die Archivwurzel wurde ausgetauscht.');
+  }
+  const files = await openLessonFiles(archiveRoot);
   const chats = await createLessonChats(files);
   const clientName = 'Tafelraum';
   let chatVersion = 0;
@@ -50,19 +59,46 @@ export async function createLessonChatHost({
   let liveTurn;
   let closing = false;
   let run = 0;
-  async function visibleCatalog() {
+  async function readArchiveRoute(route) {
     const origin = lessons.kit.appUrl;
     if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) throw Error('Unerwartete Archivverbindung.');
-    async function read(route) {
-      const response = await fetch(origin + route, {
-        headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error', signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw Error('Der Archivstand konnte nicht geprüft werden.');
-      return response.json();
-    }
-    const status = await read('/api/archive/status');
+    const response = await fetch(origin + route, {
+      headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw Error('Der Archivstand konnte nicht geprüft werden.');
+    return response.json();
+  }
+
+  async function visibleCatalog() {
+    await checkArchive();
+    const status = await readArchiveRoute('/api/archive/status');
     if (!status.available || status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
-    return new Map(teachingCatalog(await read('/api/archive')).lessons.map(lesson => [lesson.id, lesson]));
+    const {lessons: visible} = teachingCatalog(await readArchiveRoute('/api/archive'));
+    await checkArchive();
+    return new Map(visible.map(lesson => [lesson.id, lesson]));
+  }
+
+  async function checkMaterials(observed, visible) {
+    if (!observed.length) return;
+    await checkArchive();
+    const groups = new Map();
+    for (const [id, {archivePath, paths}] of observed) {
+      const lesson = visible.get(id);
+      if (!lesson || resolveLessonMaterialBasis(lesson).archivePath !== archivePath) {
+        throw Error('Eine Materialquelle ist nicht mehr sichtbar.');
+      }
+      if (!groups.has(archivePath)) groups.set(archivePath, {id, paths: new Set()});
+      const group = groups.get(archivePath);
+      for (const path of paths) group.paths.add(path);
+    }
+    await Promise.all([...groups].map(async ([archivePath, {id, paths}]) => {
+      // The archive route resolves the shared basis and applies its removal log.
+      const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials');
+      if (listing.lessonId !== id || listing.basis?.archivePath !== archivePath) throw Error('Die Materialbasis wurde gewechselt.');
+      const available = new Set(listing.materials.map(material => material.path));
+      if ([...paths].some(path => !available.has(path))) throw Error('Ein verwendetes Material wurde entfernt.');
+    }));
+    await checkArchive();
   }
 
   async function resolveVisible(id) {
@@ -94,14 +130,18 @@ export async function createLessonChatHost({
       while (current === connection && current.login === login && !closing) {
         const version = current.rightsVersion;
         const sources = [...current.sources].map(([id, known]) => [id, [...known]]);
+        const observed = [...current.materials].map(([id, {archivePath, paths}]) => [id, {archivePath, paths: [...paths]}]);
         const visible = snapshot ?? await visibleCatalog();
         snapshot = undefined;
-        await Promise.all(sources.map(async ([id, known]) => {
-          if (!visible.has(id)) throw Error('Eine Quelle ist nicht mehr sichtbar.');
-          if (!known.length) return;
-          const available = new Set((await files.listContext(id)).map(file => file.id));
-          if (known.some(fileId => !available.has(fileId))) throw Error('Der Stundenkontext wurde entfernt.');
-        }));
+        await Promise.all([
+          checkMaterials(observed, visible),
+          ...sources.map(async ([id, known]) => {
+            if (!visible.has(id)) throw Error('Eine Quelle ist nicht mehr sichtbar.');
+            if (!known.length) return;
+            const available = new Set((await files.listContext(id)).map(file => file.id));
+            if (known.some(fileId => !available.has(fileId))) throw Error('Der Stundenkontext wurde entfernt.');
+          }),
+        ]);
         if (current !== connection || current.login !== login || closing) return false;
         if (version !== current.rightsVersion) continue;
         if (!personal) {
@@ -112,6 +152,7 @@ export async function createLessonChatHost({
             current.rightsVersion++;
           }
         }
+        current.visible = visible;
         return true;
       }
     } catch {
@@ -130,7 +171,7 @@ export async function createLessonChatHost({
       if (closing || !login || removingContext) throw Error('Der Stundenchat ist nicht verbunden.');
       const current = {
         originId, login, sources: new Map(navigation ? [[originId, new Set()]] : []),
-        rightsVersion: 0, worksheetHistory: new Map(),
+        rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(),
       };
       connection = current;
       current.opening = (async () => {
@@ -358,7 +399,24 @@ export async function createLessonChatHost({
               return savedFile;
             },
           },
-          attached, liveTurn, personal,
+          attached, liveTurn, personal, worksheetHistory: current.worksheetHistory,
+          async trackMaterial(id, path) {
+            if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+            let observed = current.materials.get(id);
+            if (!observed) {
+              // Confirmed write targets can be observed without gaining read rights.
+              const lesson = current.visible?.get(id) ?? (await visibleCatalog()).get(id);
+              if (!lesson || current !== connection) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
+              observed = current.materials.get(id);
+              if (!observed) {
+                observed = {archivePath: resolveLessonMaterialBasis(lesson).archivePath, paths: new Set()};
+                current.materials.set(id, observed);
+              }
+            }
+            if (observed.paths.has(path)) return;
+            observed.paths.add(path);
+            current.rightsVersion++;
+          },
           authorizeSource(id) {
             if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
             current.temporaryRights = true;
