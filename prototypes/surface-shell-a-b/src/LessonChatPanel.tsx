@@ -248,9 +248,10 @@ export function LessonChatPanel({chat, lessonId, title, open, ready, width, onRe
             <button className="action-button" type="button" onClick={() => void viewContext(file)}>{file.name}</button>
             <button className="action-button icon-only" type="button" disabled={!editing || draft.saved.some(item => item.id === file.id)}
               aria-label={t('{0} anhängen', file.name)} title={t('{0} anhängen', file.name)} onClick={() => attachSaved(file)}><Plus size={18}/></button>
-            <button className="action-button icon-only" type="button" disabled={chat.busy} aria-label={t('{0} aus dem Stundenkontext entfernen', file.name)}
+            <button className="action-button icon-only" type="button" aria-label={t('{0} aus dem Stundenkontext entfernen', file.name)}
               title={t('Aus dem Stundenkontext entfernen')} onClick={() => {
-                if (!window.confirm(t('„{0}“ aus dem Stundenkontext entfernen?', file.name))) return;
+                if (!window.confirm(t('„{0}“ aus dem Stundenkontext entfernen?', file.name)
+                  + (chat.busy ? '\n' + t('Der laufende Auftrag kann dadurch abgebrochen werden.') : ''))) return;
                 void action('context-remove', {lessonId, id: file.id}).then(() => {
                   update({saved: draft.saved.filter(item => item.id !== file.id)});
                   setPreview(undefined);

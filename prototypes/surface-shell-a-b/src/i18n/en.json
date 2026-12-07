@@ -903,6 +903,7 @@
   "Gespräch": "Conversation",
   "Zum laufenden Auftrag": "Go to current task",
   "Zustimmen": "Approve",
+  "Der laufende Auftrag kann dadurch abgebrochen werden.": "This may interrupt the current task.",
   "Freigabe prüfen": "Review approval",
   "Gespeicherte Kontextdateien": "Saved context files",
   "{0} anhängen": "Attach {0}",

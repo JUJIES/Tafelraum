@@ -26,7 +26,7 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
       : phase === 'verifying' ? 'ChatGPT-Plan wird geprüft …' : phase === 'authorizing' ? 'Warte auf Zustimmung …'
       : personal ? (chat.enabled ? 'Stundenchat-Vorschau ist eingeschaltet.' : 'Stundenchat-Vorschau ist ausgeschaltet.')
       : 'Synthetische Inhalte werden über deinen ChatGPT-Plan verarbeitet.'));
-  const blocked = working || chat.busy || phase === 'verifying' || phase === 'disconnecting';
+  const blocked = working || (chat.busy && !chat.connected) || phase === 'verifying' || phase === 'disconnecting';
 
   async function change(action: 'connect' | 'enable' | 'disable') {
     setWorking(true);

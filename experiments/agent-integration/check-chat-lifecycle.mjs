@@ -119,7 +119,10 @@ try {
     const {id} = await materials.json();
     const actual = await (await page.request.get(origin + '/api/archive/lessons/' + id + '/materials')).json();
     assert.ok(actual.materials.every(material => !material.name.includes('Merksatz')));
+    const running = await send(streamPrompt);
+    await panel.getByRole('button', {name: 'Auftrag abbrechen'}).waitFor();
     await panel.getByRole('button', {name: 'Merksatz.txt aus dem Stundenkontext entfernen'}).click();
+    assert.equal((await running.response).status(), 409);
     await contextList.waitFor({state: 'hidden'});
     assert.deepEqual(errors, []);
     console.log(engine.name() + ' · Streaming, manuelle Navigation, Abbruch, Profilneustart und Kontextverwaltung bestätigt.');

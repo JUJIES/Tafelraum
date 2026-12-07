@@ -116,7 +116,8 @@ verbinden** lässt sich die standardmäßig ausgeschaltete Vorschau einschalten.
 Eine Anmeldung erfolgt separat im Systembrowser. Ein Neustart erhält die
 Vorschau-Einstellung und verlangt eine neue Anmeldung. Das Ausschalten sperrt
 den Zugang und beendet eine bestehende Verbindung. Ein laufender Auftrag
-kann im Chat gestoppt werden.
+kann im Chat gestoppt werden. Auch während des Auftrags bleiben Trennen
+und das Entfernen von Kontext möglich. Der Entzug beendet betroffene Aufträge.
 
 Bei einer Modellanfrage erhält der Dienst die Nachricht, den laufenden
 Modellkontext, ausgewählte Anhänge und abgerufene Quellen. Die Navigation
