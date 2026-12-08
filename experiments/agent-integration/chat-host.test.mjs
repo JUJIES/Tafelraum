@@ -1143,3 +1143,97 @@ test('native media tools bind one approved batch to its turn, preview and non-re
   assert.deepEqual(calls, [0, 1]);
   assert.equal(wire.length, 2);
 });
+
+test('steering binds hints to the running conversation and persists native acceptance once', {timeout: 30_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-steering-host-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const finish = Promise.withResolvers();
+  const confirm = Promise.withResolvers();
+  const lateConfirmation = Promise.withResolvers();
+  let host;
+  const server = createServer((req, res) => host.handle(req, res, new URL(req.url, origin))).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    confirm.resolve();
+    lateConfirmation.resolve();
+    finish.resolve();
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const calls = [];
+  let recordEffect;
+  host = await createLessonChatHost({previewOrigin: origin, archive, workspace,
+    lessons: {async context() { throw Error('Keine Lehreransicht'); },
+      withWorkspace(_path, options) { recordEffect = options.recordEffect; return this; }},
+    async openAgent() {
+      return {async close() { finish.resolve(); }, async turn({liveTurn}) {
+        liveTurn.setSteering(async ({id, text}) => {
+          calls.push({id, text});
+          if (text === 'Unklare Übermittlung') throw Object.assign(Error('Keine Bestätigung'), {steeringUncertain: true});
+          if (text === 'Letzter Hinweis') return lateConfirmation.promise;
+          await confirm.promise;
+          await recordEffect({id: 'placed', kind: 'place', lessonId: 'target', status: 'confirmed'});
+        });
+        await finish.promise;
+        return {text: 'Synthetische Antwort'};
+      }};
+    },
+  });
+  await host.startFixture('synthetic');
+  const state = id => fetch(origin + prefix + 'state' + (id ? '?conversationId=' + id : ''), {
+    headers: {'X-Tafelraum-Agent': '1'},
+  }).then(response => response.json());
+  const {conversationId, connectionId} = await state();
+  const post = (action, data, connection = connectionId) => fetch(origin + prefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json', 'X-Tafelraum-Chat-Connection': connection},
+    body: JSON.stringify(data),
+  });
+  const other = await (await post('conversation', {op: 'create'})).json();
+  const turnId = randomUUID();
+  const turn = post('turn', {conversationId, clientTurnId: turnId, text: 'Synthetischer Auftrag'});
+  await until(async () => (await state(conversationId)).running?.steerable);
+  const input = {conversationId, turnId, clientMessageId: randomUUID(), text: 'Aufgabe kürzen'};
+  const steer = (change = {}, connection) => post('steer', {...input, ...change}, connection);
+  assert.equal((await steer({}, 'wrong-connection')).status, 409);
+  assert.equal((await steer({conversationId: other.conversationId})).status, 409);
+  assert.equal((await steer({turnId: randomUUID()})).status, 409);
+  assert.equal((await steer({text: '   '})).status, 400);
+  const pending = steer();
+  await until(() => calls.length === 1);
+  assert.deepEqual((await state(conversationId)).running.steering, [{id: input.clientMessageId, text: input.text, status: 'pending'}]);
+  assert.equal((await state(other.conversationId)).running.steering, undefined);
+  const duplicate = steer();
+  assert.equal((await steer({text: 'Abweichender Text'})).status, 409);
+  confirm.resolve();
+  for (const result of await Promise.all([pending, duplicate, steer()])) {
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), {ok: true});
+  }
+  assert.equal(calls.length, 1);
+  const uncertain = {clientMessageId: randomUUID(), text: 'Unklare Übermittlung'};
+  assert.equal((await steer(uncertain)).status, 409);
+  assert.equal((await steer(uncertain)).status, 409);
+  assert.equal(calls.length, 2);
+  const late = {clientMessageId: randomUUID(), text: 'Letzter Hinweis'};
+  const lateRequest = steer(late);
+  await until(() => calls.length === 3);
+  finish.resolve();
+  await until(async () => (await state(conversationId)).running?.steerable === false);
+  assert.equal((await steer({clientMessageId: randomUUID()})).status, 409);
+  lateConfirmation.resolve();
+  assert.equal((await lateRequest).status, 200);
+  assert.equal((await turn).status, 200);
+  assert.equal((await steer()).status, 409);
+  const final = (await state(conversationId)).messages.find(message => message.turnId === turnId);
+  assert.deepEqual(final.steering, [
+    {id: input.clientMessageId, text: input.text, status: 'accepted'},
+    {id: uncertain.clientMessageId, text: uncertain.text, status: 'uncertain'},
+    {id: late.clientMessageId, text: late.text, status: 'accepted'},
+  ]);
+  assert.equal(final.effects[0].status, 'confirmed');
+});

@@ -561,7 +561,7 @@ export async function createLessonChatHost({
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -595,7 +595,7 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((['collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((['collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt', 'steer'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
       }
@@ -721,6 +721,25 @@ export async function createLessonChatHost({
           if (!await collectionChange) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
           return json(200, {collection: granted});
         } finally { collectionChange = undefined; }
+      }
+      if (action === 'steer') {
+        const current = connection;
+        const running = liveTurn;
+        const startLogin = login;
+        const {conversationId, turnId, clientMessageId, text} = await readJson(req, 12 * 1024);
+        if (typeof clientMessageId !== 'string' || !uuid.test(clientMessageId) || typeof text !== 'string'
+          || text.length > 2000 || !text.trim()) {
+          return json(400, {error: 'Gib einen Hinweis mit bis zu 2000 Zeichen ein.'});
+        }
+        if (!running || current !== connection || current?.turn !== running || startLogin !== login || running !== liveTurn
+          || running.signal.aborted || conversationId !== running.conversationId || turnId !== running.id || !current.steer) {
+          return json(409, {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'});
+        }
+        const result = await current.steer(clientMessageId.toLowerCase(), text.trim());
+        if (current !== connection || startLogin !== login || running.revoked || closing) {
+          return json(409, {error: 'Die ChatGPT-Verbindung oder der Quellenzugriff wurde geändert.'});
+        }
+        return json(result.error ? 409 : 200, result);
       }
       if (action === 'interrupt' || action === 'answer') {
         const running = liveTurn;
@@ -880,20 +899,34 @@ export async function createLessonChatHost({
       let watch;
       let exchange;
       let accepted = false;
-      let effectsWritten = Promise.resolve();
+      let turnWritten = Promise.resolve();
+      let steeringRequest;
+      let activeTurn;
       let response;
       const respond = (status, data) => { response = {status, data}; };
       const effects = new Map();
       const artifacts = [];
       const progress = [];
-      const recordEffect = effect => {
-        effectsWritten = effectsWritten.then(async () => {
-          effects.set(effect.id, effect);
-          await chats.putTurn(conversationId, {...exchange, effects: [...effects.values()]});
+      const steeringFields = () => {
+        const steering = activeTurn?.steeringEntries();
+        return steering?.length ? {steering} : {};
+      };
+      const writeTurnUpdate = update => {
+        turnWritten = turnWritten.then(async () => {
+          update();
+          await chats.putTurn(conversationId, {...exchange, effects: [...effects.values()], ...steeringFields()});
           chatVersion++;
         });
-        return effectsWritten;
+        return turnWritten;
       };
+      const recordEffect = effect => writeTurnUpdate(() => effects.set(effect.id, effect));
+      async function stopSteering() {
+        if (current && current.turn === activeTurn) {
+          current.steer = undefined;
+          activeTurn?.setSteering(undefined);
+        }
+        await steeringRequest?.result;
+      }
       try {
         let workMode;
         if (usesWorkModes) {
@@ -1091,7 +1124,7 @@ export async function createLessonChatHost({
         accepted = true;
         settleAcceptance(exchange);
         chatVersion++;
-        const activeTurn = liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId);
+        activeTurn = liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId);
         async function checkWorkMode(signal) {
           signal?.throwIfAborted();
           activeTurn.signal.throwIfAborted();
@@ -1106,6 +1139,42 @@ export async function createLessonChatHost({
           activeTurn.signal.throwIfAborted();
         }
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+        const steeringUnavailable = {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'};
+        current.steer = (id, text) => {
+          const previous = activeTurn.steering(id);
+          if (previous && previous.text !== text) return {error: 'Diese Hinweis-ID gehört zu einem anderen Text.'};
+          if (steeringRequest?.id === id) return steeringRequest.text === text ? steeringRequest.result
+            : {error: 'Diese Hinweis-ID gehört zu einem anderen Text.'};
+          if (previous?.status === 'accepted') return {ok: true};
+          if (previous) return {error: 'Der Eingang dieses Hinweises konnte nicht bestätigt werden.'};
+          if (steeringRequest || !activeTurn.steerable) return steeringUnavailable;
+          const result = sendSteering(id, text).finally(() => { steeringRequest = undefined; });
+          steeringRequest = {id, text, result};
+          return result;
+        };
+        async function sendSteering(id, text) {
+          const entry = {id, text, status: 'pending'};
+          const remember = record => writeTurnUpdate(() => activeTurn.recordSteering(id, record));
+          try {
+            await checkWorkMode(activeTurn.signal);
+            const allowed = navigation ? await checkAccess(current) : await checkArchive().then(() => true, () => false);
+            if (!allowed || current !== connection || !activeTurn.steerable) return steeringUnavailable;
+            await remember(entry);
+            try {
+              await checkWorkMode(activeTurn.signal);
+              await activeTurn.steer(entry);
+            } catch (error) {
+              await remember(error.steeringUncertain ? {...entry, status: 'uncertain'} : undefined);
+              return {error: error.steeringUncertain ? 'Der Eingang dieses Hinweises konnte nicht bestätigt werden.'
+                : 'Dieser Auftrag konnte den Hinweis nicht annehmen.'};
+            }
+            await remember({...entry, status: 'accepted'});
+            return {ok: true};
+          } catch {
+            if (current === connection && activeTurn.steerable) activeTurn.stop();
+            return {error: 'Der Hinweis konnte nicht sicher gespeichert oder gesendet werden.'};
+          }
+        }
         if (keep && attached.length) {
           for (const file of attached) {
             const effect = {id: randomUUID(), kind: 'context', lessonId: contextLessonId, title: file.name};
@@ -1256,6 +1325,7 @@ export async function createLessonChatHost({
         } catch (error) {
           if (current === connection) throw error;
         } finally {
+          await stopSteering();
           if (current === connection) await log.finish(author, result, active.id).catch(() => progress.push('Laufprotokoll konnte nicht gespeichert werden.'));
         }
         if (current !== connection || (navigation && !await checkAccess(current))) {
@@ -1267,12 +1337,12 @@ export async function createLessonChatHost({
         const unique = [...new Map(references.map(reference => [
           JSON.stringify([reference.kind, reference.lessonId, reference.path ?? reference.clipId]), reference,
         ])).values()];
-        await effectsWritten;
+        await turnWritten;
         if (current !== connection || (navigation && !await checkAccess(current))) {
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
-        const completed = {...exchange, answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
+        const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
           ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
           ...(artifacts.length && !interrupted ? {artifacts} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
@@ -1293,8 +1363,9 @@ export async function createLessonChatHost({
         clearInterval(watch);
         try {
           if (accepted && exchange.status === 'running') {
-            await effectsWritten.catch(() => {});
-            await chats.putTurn(conversationId, {...exchange, status: 'interrupted', interrupted: true,
+            await stopSteering();
+            await turnWritten.catch(() => {});
+            await chats.putTurn(conversationId, {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true,
               effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect)});
           }
         } finally {
