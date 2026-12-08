@@ -84,7 +84,7 @@ besprochenen Materials. „Bereite den Canvas vor“ und „clippe die Materiali
 autorisieren die entsprechenden Schritte für das bekannte Ziel. Mehrere Stufen
 können im selben Auftrag beauftragt sein; bekannte Angaben oder Freigaben nicht
 wiederholt abfragen. Materialerstellung allein bleibt Stufe 1. Inhalt, Gestaltung,
-HTML-/Room-Prüfung und Druckfreigabe bleiben vollständig in der bisherigen Pipeline.
+HTML-/Room-Prüfung und Druckstatus folgen den Regeln unten.
 
 Der Agentstandard bindet Anlage und Import an den laufenden Archivserver, ohne
 stille Dateifallbacks. Der ältere Archivbefehl unten bleibt für explizite
@@ -114,7 +114,24 @@ Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` umfasst gru
 
 Für HTML-Arbeitsblätter sind `check-interactive-material.mjs --require-print` und bei freigegebener Übernahme `install-interactive-material.mjs --require-print` verbindlich. Der gemeinsame Paketleser bricht bei fehlender Druckfähigkeit ab und prüft deklarierte A4-Einstellungen sowie die lokale Einstiegsdatei. Der bisherige Basischeck bleibt für digitale Tools und ausdrücklich digitale Arbeitsblätter nutzbar; sein Erfolg allein belegt keine Arbeitsblattfreigabe. Keine Titel-/Ordnerheuristik und keine neue Materialkategorie im Manifest.
 
-Die technische Prüfung bestätigt keine brauchbaren Seitenumbrüche oder ausreichenden Schreibraum. Dafür gilt weiterhin die Druckfreigabe aus dem tatsächlichen Ziel-Druckdialog und dessen vollständig gesichteter Prüf-PDF. Ist dieser Test in der freigegebenen Stufe nicht erreichbar, bleibt der Bogen ein vorgeprüfter Entwurf mit offener Druckfreigabe; keine automatische Installation oder Canvasplatzierung.
+Zur Vorprüfung gehören technische Paket- und A4-Checks sowie die agentische
+Qualitätskontrolle der aktuellen Fassung. Bei neuen oder druckrelevant
+geänderten Arbeitsblättern alle betroffenen gerenderten Druckseiten beider
+Fassungen und die relevanten digitalen Zustände ansehen. Inhalt, Lesefluss,
+Seitenumbrüche und Schreibraum anhand des Auftrags beurteilen. Technische
+Fehler vor der Übergabe beheben. Automatisch erzeugte Prüf-PDFs sind
+vorübergehende Hilfsmittel. Archiviert werden die beiden HTML-Fassungen.
+Ein eigenständiges PDF kann ausdrücklich beauftragt werden.
+
+**Übergabe bei offener nativer Druckfreigabe (8. Dezember 2026).** Im
+autorisierten selbstständigen Arbeitsmodus darf ein Arbeitsblatt nach
+erfolgreicher technischer Vorprüfung und agentischer Qualitätskontrolle
+archiviert und auf dem Canvas platziert werden. Die beauftragten Stufen
+bestimmen die erlaubten Änderungen. Liegt die native Druckabnahme noch
+nicht vor, den Stand als „technisch vorgeprüft, native Druckfreigabe offen“
+melden. Der offene native Druckstatus allein erfordert keine zusätzliche
+Bestätigung. Die Lösungsfassung bleibt separat erreichbar. Auf den Canvas
+kommt regulär die Schülerfassung.
 
 ## Standard für neue hybride HTML-Arbeitsblätter (D-259)
 
@@ -125,7 +142,7 @@ Die Nutzerentscheidung vom 14. Oktober 2026 gilt standardmäßig für neue Hybri
 - Zugehörige Lösungsblätter, ausgefüllte Fassungen und Musterantworten übernehmen diesen Modus automatisch: ebenfalls gemeinsame A4-Seiten, dieselbe Orientierung, korrespondierendes Grundlayout und gleiche Aufgabenbezüge. Keine gesonderte responsive Lösungsansicht. Falls längere Musterantworten mehr Platz brauchen, Fortsetzungsseiten bewusst planen und druckprüfen, statt Inhalte abzuschneiden oder kleinzuskalieren. Lösungen zu ausdrücklich digitalen Tools bleiben im passenden digitalen Modus.
 - Der äußere Blattträger wird proportional am Eckgriff skaliert. Digitale Antwortfelder dürfen anschließend manuell nach unten wachsen und innen scrollen. Folgeaufgaben dürfen dadurch digital nach unten rücken; Papier-Schreibraum, Druckseiten und frische leere Vorlage bleiben unverändert. Mehr digitaler Platz ersetzt keine ausreichende Handschriftkapazität im Ausdruck.
 - Farben, Typografie, Aufgabenformen, Seitenzahl und Randgestaltung bleiben materialabhängig. Die Referenz-CSS ist ein technisches Beispiel, keine fachübergreifende Designvorlage. Ein ausdrücklich rein digitales Tool oder anderes Ausgabeformat erhält seinen passenden Vertrag.
-- `--require-print` und die tatsächliche Ziel-Druckabnahme bleiben verbindlich. Nach freigegebener Archivinstallation den **installierten** Manifeststand prüfen; nach freigegebener Canvasplatzierung das echte Archiv-Einfügen prüfen: komplette erste Seite, proportionaler Eckgriff, keine alte Inhaltszoomleiste. Ein Output-Entwurf oder ein Appupdate allein aktiviert keine Materialvorlage. Ohne produktive Platzierungsfreigabe in einer getrennten QA-Basis testen und den produktiven Einfügecheck offen dokumentieren.
+- `--require-print` gilt für Vorprüfung und Übernahme. Die formale Druckfreigabe erfordert die separate Ziel-Druckabnahme. Nach freigegebener Archivinstallation den **installierten** Manifeststand prüfen; nach freigegebener Canvasplatzierung das echte Archiv-Einfügen prüfen: komplette erste Seite, proportionaler Eckgriff, keine alte Inhaltszoomleiste. Ein Output-Entwurf oder ein Appupdate allein aktiviert keine Materialvorlage. Ohne produktive Platzierungsfreigabe in einer getrennten QA-Basis testen und den produktiven Einfügecheck offen dokumentieren.
 - Bestehende responsive Pakete bleiben lesbar. Ihre Umstellung benötigt eine eigene Materialrevision und gegebenenfalls Sicherung; gespeicherte Altinstanzen werden nicht still neu gesetzt. App-Unterstützung besteht seit 0.1.50; neue hybride Pakete erst in einer unterstützenden installierten App aktivieren. Native Querformatdruckorientierung benötigt weiterhin eine eigene Ziel-Druckabnahme.
 
 ## Erprobte Best Practices für hybride Arbeitsblätter
@@ -151,13 +168,17 @@ Diese Regel gilt fachübergreifend für druckbare Materialien, insbesondere für
 5. Bei Abweichungen Layout korrigieren und erneut durch denselben Ziel-Druckdialog ausgeben. Nach der letzten druckrelevanten Änderung muss die aktuelle Fassung geprüft sein; eine PDF einer früheren Version genügt nicht.
 6. In der Materialnotiz kurz Ziel-App/Version, Druckeinstellungen, Soll-/Ist-Seitenzahl, Pfad der tatsächlich erzeugten Prüf-PDF und Ergebnis der Seitensichtung festhalten. Nur diesen belegten Stand als „druckgeprüft“ melden; physischer Ausdruck und Unterrichtserprobung bleiben getrennte Nachweise.
 
-Die Autorisierungsstufen bleiben erhalten. Wenn der Zielweg ohne noch nicht freigegebene Archivinstallation oder Canvasplatzierung nicht erreichbar ist, darf der Entwurf weiter vorbereitet und vorgeprüft werden; die abschließende Druckfreigabe bleibt ausdrücklich offen. Nicht still installieren, neue Stunden anlegen oder produktive Flächen verändern, um einen Test zu ermöglichen. Technische Paketvalidierung bestätigt keine visuelle Druckfreigabe.
+Ist der Ziel-Druckdialog noch nicht erreichbar, den offenen Druckstatus
+ausweisen. Für eine Übergabe gilt die Regel zur
+[offenen nativen Druckfreigabe](#verbindliche-druckbarkeit-von-arbeitsblättern).
+Tests außerhalb der beauftragten Stufen in einer getrennten QA-Basis durchführen.
 
 ## Gestaltungsbeispiele als Orientierung
 
-Beispiele nach Lernhandlung, Gestaltungsproblem oder Technik auswählen, wenn
-sie den Entwurf oder seine Prüfung weiterbringen. Keine Mindestzahl, kein
-Standardlayout. Eine [Aufnahme](../agent-examples/README.md#adding-a-reference)
+Bei Bedarf Beispiele nach Lernhandlung, Gestaltungsproblem oder Technik
+auswählen. Der [Kit-Index](../agent-references/README.md), eine gezielt
+freigegebene Archivquelle oder die gewählte Ausgangsfassung können den
+Entwurf oder seine Prüfung unterstützen. Eine [Aufnahme](../agent-examples/README.md#adding-a-reference)
 ist eine eigene Entscheidung.
 
 ## Neue Verbindung zur Anwendung

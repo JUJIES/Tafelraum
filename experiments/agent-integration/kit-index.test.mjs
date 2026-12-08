@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {kitIndex} from './kit-index.mjs';
 
 test('Kit lookup provides bounded protocol excerpts and rejects unrelated or modified files', async t => {
@@ -23,4 +23,52 @@ test('Kit lookup provides bounded protocol excerpts and rejects unrelated or mod
   await assert.rejects(index.read('../other.mjs'), /Auswahl/);
   await writeFile(join(root, path), 'changed');
   await assert.rejects(index.read(path), /verändert/);
+});
+
+test('Kit lookup finds teaching purposes and links only to selected Kit files', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-index-references-'));
+  t.after(() => rm(root, {force: true, recursive: true}));
+  const indexPath = 'docs/agent-references/README.md';
+  const worksheet = 'docs/agent-references/demo/worksheet.html';
+  const solution = 'docs/agent-references/demo/solution.html';
+  const audioGuide = 'docs/agent-examples/sample-audio.md';
+  const sources = {
+    [indexPath]: [
+      '# Examples',
+      '| Reference | Use |',
+      '| --- | --- |',
+      '| [Task](demo/worksheet.html) and [key](demo/solution.html) | Prepare a Kurzvortrag. |',
+      '| [Audio notes](../agent-examples/sample-audio.md#part-two) | Compare sounds. |',
+      '| [Unlisted](hidden.html) and [External](https://example.test/) | Restricted example. |',
+    ].join('\n'),
+    [worksheet]: '<p>Worksheet</p>',
+    [solution]: '<p>Solution</p>',
+    [audioGuide]: '# Audio notes',
+  };
+  const manifest = {revision: 'demo', files: []};
+  for (const [path, content] of Object.entries(sources)) {
+    const target = join(root, path);
+    await mkdir(dirname(target), {recursive: true});
+    await writeFile(target, content);
+    manifest.files.push({path, sha256: createHash('sha256').update(content).digest('hex')});
+  }
+  await writeFile(join(root, 'agent-kit.json'), JSON.stringify(manifest));
+
+  const index = await kitIndex({root, revision: 'demo'});
+  const search = (query, line = 1) => index.lookup({path: '', query, line});
+  assert.equal((await search('')).referenceIndex, indexPath);
+  const design = await search('KURZVORTRAG');
+  assert.equal(design.total, 0);
+  assert.deepEqual(design.paths, []);
+  assert.equal(design.referenceTotal, 1);
+  assert.deepEqual(design.references, [{
+    line: 4, paths: [worksheet, solution], summary: 'Task and key · Prepare a Kurzvortrag.',
+  }]);
+  assert.deepEqual((await search('kurzvortrag', 2)).references, []);
+  assert.deepEqual((await search('compare sounds')).references[0].paths, [audioGuide]);
+  assert.deepEqual((await search('restricted')).references, []);
+  assert.equal(await index.read(worksheet), sources[worksheet]);
+  await assert.rejects(index.read('docs/agent-references/hidden.html'), /Auswahl/);
+  await writeFile(join(root, indexPath), '| [Changed](demo/worksheet.html) | Kurzvortrag |');
+  await assert.rejects(search('kurzvortrag'), /verändert/);
 });

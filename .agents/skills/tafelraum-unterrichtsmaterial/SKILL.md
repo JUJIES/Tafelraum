@@ -26,8 +26,12 @@ Teile diesen Kontext über alle Materialien. Bei einer Einzelkorrektur genügt
 der betroffene Zusammenhang.
 
 Wähle Darstellung, Medium und Interaktion eigenständig. Auch eine neue Kombination
-oder eine einzige Skizze kann das Ziel treffen. Beispiele sind optional, auch
-zum Gegenprüfen. Übertrage die hilfreiche Idee, wenn sie hier trägt.
+oder eine einzige Skizze kann das Ziel treffen. Wähle Beispiele nach Lernhandlung
+und Gestaltungsfrage. Der [Kit-Index](../../../docs/agent-references/README.md)
+und gezielt freigegebenes Archivmaterial sind mögliche Quellen. Bei einer
+Revision kann die gewählte Ausgangsfassung genügen. Entscheide, ob Quelltext,
+gerenderte Ansicht oder beides hilft. Auch ein freier Entwurf und ein
+gezielter visueller Abschlussvergleich sind möglich.
 
 ## Nur den passenden Weg hinzunehmen
 
@@ -46,8 +50,10 @@ zum Gegenprüfen. Übertrage die hilfreiche Idee, wenn sie hier trägt.
 
 Prüfe fachliche Aussagen, Quellen und Lösungen. Spiele die Lernhandlung durch.
 Lässt sich die entscheidende Leistung durch Abschreiben oder ein Muster umgehen?
-Passen Hilfen, Arbeitsfläche und Rückmeldung zur Nutzung? Prüfe druckbare Ausgaben
-im [Zieldruckweg](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
+Passen Hilfen, Arbeitsfläche und Rückmeldung zur Nutzung? Werte bei neuen oder
+druckrelevant geänderten Arbeitsblättern die betroffenen gerenderten
+Druckseiten von Schülerblatt und Lösung aus. Berichte offene Ansichten und
+den [Status im Zieldruckweg](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
 
 Nach beauftragtem Import ohne Platzierung stoppen. Für die
 [Canvasvorbereitung](../tafelraum-canvas-vorbereiten/SKILL.md) aktuelle Sitzung und

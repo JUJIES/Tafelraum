@@ -95,11 +95,14 @@ migration on a compatible app. The sample CSS is optional.
    node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
    ```
 
-2. For every printable template complete the [print acceptance procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
-   Inspect every page from the actual target dialog. For regular A4 rerun the
-   checker with `--require-print --print-pdf "$PDF" --pages "$EXPECTED"`.
-   If blocked, report a prechecked draft and the open checks. Never change
-   a lesson for QA.
+2. For new or print-relevant changes, review all affected rendered print pages
+   of both roles and the relevant digital states. Inspect the blank worksheet,
+   test representative short and longer answers in an isolated copy, and
+   report any open checks. Formal print acceptance follows the
+   [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
+   When that check is pending, report it as pending. Authorised independent
+   archiving and placement may proceed after successful technical preflight
+   and agent quality review. Use isolated QA for writes outside the request.
 3. Only on request, use [lesson organisation](../tafelraum-unterricht-organisieren/SKILL.md)
    and its confirmed target, work ID and backup rules. Install additively via
    `scripts/tafelraum-unterricht.mjs install-html --lesson ID --source-dir PACKAGE --mode worksheet --url APP_URL --archive-root ROOT`.

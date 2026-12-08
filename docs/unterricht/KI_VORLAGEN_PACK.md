@@ -6,7 +6,7 @@
 
 Dieser Text dokumentiert einen historischen lokalen Export. Seine `output/`-
 Dateien werden nicht mit dem öffentlichen Quellstand verteilt. Der heutige
-mitgelieferte Weg sind die [13 Layoutreferenzen](../agent-references/README.md)
+mitgelieferte Weg sind die [kuratierten Layoutreferenzen](../agent-references/README.md)
 und das [lokale Agentenpaket](../agent-kit/START.md). Neue Arbeiten verwenden
 deren aktuellen Shared-Pages-Vertrag; die alten getrennten Bildschirm-/Print-
 Entries dieses Packs sind kein technischer Standard für neue Arbeitsblätter.

@@ -1,42 +1,60 @@
-# Layoutreferenzen für Arbeitsblätter
+# Kuratierte Unterrichtsreferenzen
 
-18 vollständige HTML-Pakete aus zwölf ausgewählten Unterrichtsfällen. Diese
-Referenzen gehören zur gemeinsamen lokalen Tafelraum-Pipeline und werden im
-Agentenpaket mitgeliefert. Die zwei technischen Beispiele unter
-`docs/agent-examples/` erklären ergänzend die minimale Integration.
+Die Sammlung enthält 18 vollständige HTML-Pakete aus zwölf Unterrichtsfällen.
+Zusammengehörige Teile stehen in einer Zeile. Die zwei
+[technischen Starter](../agent-examples/README.md) zeigen die minimale
+Integration. [Erklärbeispiele](../agent-video/FALLKARTEN.md) zeigen Entscheidungen
+für Animation und Sprache.
 
 ![Historische Auswahl von 19 Referenzseiten ohne die späteren Ergänzungen](overview.png)
 
-Die Sammlung gibt dem Modell Beispiele zur Orientierung. Welche Idee sich übertragen lässt, entscheidet der konkrete Unterrichtsauftrag. Beim Kreuzworträtsel kann etwa die Pfeilnavigation passen, während Thema, Rätselaufbau und Seitengestaltung neu entstehen.
+Suche nach der Lernhandlung oder Gestaltungsfrage. Im Stundenchat findet
+`search_kit` mit leerem `path` sowohl Kit-Dateipfade als auch passende Zeilen
+dieser Tabelle. `referenceIndex` nennt die Übersicht. Jeder Treffer in
+`references` nennt Zeile, Kurzbeschreibung und freigegebene Kit-Pfade.
+`read_kit` öffnet die konkrete Textquelle. Außerhalb des Chats lässt sich
+die Tabelle direkt durchsuchen. Wähle eine passende Perspektive
+aus [LAYOUT](LAYOUT.md) oder entwirf frei.
 
-Bei Bedarf hilft die [Layoutorientierung](LAYOUT.md). Für Inspiration oder
-Endkontrolle gezielt nach Lernhandlung oder Gestaltungsproblem auswählen.
-Auch ohne Referenz frei entwerfen. Eigene Pakete außerhalb dieses Ordners
-mit neuer ID und nur benötigten lokalen Assets erstellen.
-[Eine Referenz vorschlagen](../agent-examples/README.md#adding-a-reference).
+## Beispiele nach Lernhandlung
 
-| Referenz | Orientierung und Grenze |
-| --- | --- |
-| Englisch-Leistungskontrolle: [Listening](english-assessment-listening/pages.html) und [schriftlicher Teil](english-assessment-written/pages.html) | Ein dreiseitiger Test mit Vokabeln, Wortfamilien und Übersetzung. Durchgehende Seitenzahlen, Name auf jedem Blatt und Datum nur auf Seite 1. Das Hörvideo gehört separat zum Unterrichtsmaterial. |
-| [Transport Announcements](transport-announcements-listening/pages.html) | Nummerierte Hauptaufträge, Vorbereitung und zwei Hörtasks; Hörgrundlage separat, kein Audio enthalten. |
-| [A seaside bike tour](hamburg-city-bikes-listening/pages.html) | Ein hervorgehobener Gesamtauftrag und kurze Antwortfelder; für längere Erklärungen mehr Platz einplanen. |
-| [Opioide](bio-opioide-einstieg/pages.html) | Eigenständig ausgebbare Lese-/Aufgabenteile, eigene Seitenzählung; historische Statistik, fachliche Aktualität neu prüfen. |
-| [Immer Richtung Süden](immer-richtung-sueden-lesebegleitung/pages.html) | Gemeinsames Lesen und selbstständiges Weiterlesen; Buch separat erforderlich, keine Buchauszüge enthalten. |
-| [Ottomotor: Bauteile](ottomotor-bauteile-funktionen/pages.html) und [vier Takte](ottomotor-vier-takte/pages.html) | Bild und Eingabe verbinden; Begriffe und Prozess aufeinander aufbauen. Bildlizenzen erhalten. |
-| [Drug Harm: Lesetext](english-drug-harm-reading/pages.html), [Aufgaben](english-drug-harm-comprehension/pages.html), [Lösungen](english-drug-harm-comprehension-solutions/pages.html) | Lesetext, Aufgaben und Lösungen getrennt; vorausgesetztes Diagramm nicht enthalten. |
-| [Madeira: Reading to Speaking](unusual-transport-madeira-reading-to-speaking/pages.html) | Text/Bild, Auswahl von Informationen und vier Planungsfelder für einen Vortrag. |
-| [Translation Bridge 1](transport-language-bridge-1/pages.html) und [2](transport-language-bridge-2/pages.html) | Satzbreite, klare Sozialformen, Entwurfs-/Endfassungsflächen. |
-| [Kreuzworträtsel zur Synapse](bio-synapse-kreuzwortraetsel-zellmembran/index.html) | Für Kreuzworträtsel und räumliche Eingaberaster. Ein Feld je Kreuzung, Pfeiltasten in vier Richtungen, eigenes Lösungswort und gemeinsame A4-Seite. [Tastatursteuerung und Prüfschritte](LAYOUT.md#tastatursteuerung-für-ein-kreuzworträtsel). |
-| [Physik · Einheiten umrechnen](physik-einheiten/index.html) | Vom einzelnen Umrechnen über die Wahl des Rechenzeichens zum Vergleich in derselben Einheit. |
-| [Physik · Vorhang und Tauchroboter](physik-fahrzeit/index.html) | Zwei illustrierte Sachaufgaben mit kariertem Rechenfeld. Die Strecke aus der Skizze erschließen, dann Einheiten angleichen. [Hinweise zu Rechenwegen](LAYOUT.md#rechnen-mit-größen). |
-| [Filmbeobachtung](on-her-own-nordkap-vorbereitung/pages.html) | Wenige offene Beobachtungsfragen und großzügige Notizflächen; Film separat. |
+| Referenz | Materialart und Lernhandlung | Übertragbare Gestaltung, relevante Teile und Grenzen |
+| --- | --- | --- |
+| Englisch-Leistungskontrolle: [Listening](english-assessment-listening/pages.html) und [schriftlicher Teil](english-assessment-written/pages.html) | Test · zuhören, Informationen entnehmen, Wortschatz anwenden und übersetzen | Durchgehende Seitenzahlen und Name auf jedem Blatt, Datum nur auf Seite 1. Hörvideo separat. |
+| [Transport Announcements](transport-announcements-listening/pages.html) | Hörverstehen · Informationen aus Durchsagen heraushören und zuordnen | Nummerierte Hauptaufträge, Vorbereitung und zwei klar getrennte Höraufgaben. Audio separat. |
+| [A seaside bike tour](hamburg-city-bikes-listening/pages.html) | Hörverstehen · kurze Antworten aus einer Radtour ableiten | Hervorgehobener Gesamtauftrag und kompakte Antwortfelder. Für Erklärungen mehr Platz einplanen, Hörquelle separat. |
+| [Opioide](bio-opioide-einstieg/pages.html) | Fachtext · Lesetext auswerten und Aufgaben bearbeiten | Lese- und Aufgabenteile getrennt ausgebbar, jeweils mit eigener Seitenzählung. Aktualität der historischen Statistik prüfen. |
+| [Immer Richtung Süden](immer-richtung-sueden-lesebegleitung/pages.html) | Lesebegleitung · gemeinsam lesen und selbstständig weiterlesen | Arbeitsaufträge für die beiden Lesephasen. Buch erforderlich, Auszüge nicht enthalten. |
+| [Ottomotor: Bauteile](ottomotor-bauteile-funktionen/pages.html) und [vier Takte](ottomotor-vier-takte/pages.html) | Bildgestütztes Arbeitsblatt · Teile benennen und den Ablauf erklären | Beschriftung am Bild und darauf aufbauende Prozessaufgaben. Bildlizenzen bei Übernahme erhalten. |
+| [Drug Harm: Lesetext](english-drug-harm-reading/pages.html), [Aufgaben](english-drug-harm-comprehension/pages.html), [Lösungen](english-drug-harm-comprehension-solutions/pages.html) | Leseverstehen · Lesetext und Diagramm auswerten | Getrennte Ausgabe für Lesetext, Aufgaben und korrespondierenden Lösungsschlüssel. Diagramm separat, Quellen und Sachstand prüfen. |
+| [Madeira: Reading to Speaking](unusual-transport-madeira-reading-to-speaking/pages.html) | Leseverstehen · Informationen auswählen und einen Kurzvortrag vorbereiten | Lesetext und Bild führen zu vier Stichwortfeldern für den Vortrag. Das Bild erklärt das Fahrzeug. Längere Texte und Aufträge brauchen ggf. eine weitere Seite. |
+| [Translation Bridge 1](transport-language-bridge-1/pages.html) und [2](transport-language-bridge-2/pages.html) | Sprachmittlung · Sätze entwerfen, besprechen und überarbeiten | Erkennbare Sozialformen und ausreichend breite Flächen für Entwurf und Endfassung. |
+| [Kreuzworträtsel zur Synapse](bio-synapse-kreuzwortraetsel-zellmembran/index.html) | Interaktives Arbeitsblatt · Fachbegriffe abrufen und Buchstaben prüfen | Ein Eingabefeld je Kreuzung, Pfeilnavigation und eigenes Lösungswort. Für räumliche Raster geeignet. [Tastaturprüfung](LAYOUT.md#tastatursteuerung-für-ein-kreuzworträtsel). |
+| [Physik · Einheiten umrechnen](physik-einheiten/index.html) | Rechnen · Einheiten umrechnen und Werte vergleichen | Gestufte Hilfen vom einzelnen Umrechnen über die Wahl des Rechenzeichens bis zum Vergleich in derselben Einheit. |
+| [Physik · Vorhang und Tauchroboter](physik-fahrzeit/index.html) | Rechnen · Strecke aus einer Skizze erschließen, Einheiten angleichen und den Rechenweg zeigen | Illustrierte Sachaufgaben mit nahem kariertem Rechenfeld. Hilfsfelder an den Fall anpassen. [Rechnen mit Größen](LAYOUT.md#rechnen-mit-größen). |
+| [Filmbeobachtung](on-her-own-nordkap-vorbereitung/pages.html) | Beobachtungsbogen · Film gezielt beobachten und Notizen formulieren | Wenige offene Beobachtungsfragen mit großzügiger Notizfläche. Film separat. |
 
-Jeder Paketordner enthält `manifest.json`; der dort angegebene Einstieg gilt für Bildschirm und Druck mit `shared-pages`. Die Pakete dienen als Gestaltungsreferenzen,
-nicht als vollständiger Lehrgang oder automatisch fachlich passende Aufgaben.
-Eine übernommene Gestaltung muss mit neuem Inhalt erneut geprüft werden.
-Technische Prüfung: `node scripts/check-interactive-material.mjs --source-dir
-docs/agent-references/PAKET --require-print` vom Checkout-/Agentenpaket-Root.
-Tatsächliche Druckfreigabe bleibt eine gesonderte Prüfung im Ziel-Druckdialog.
+## Auswahl pflegen
 
-[Herkunft, Rechte und Pflege](PROVENANCE.md). Die Auswahl wird über `files.json`
-begrenzt; neue Dateien müssen bewusst dort aufgenommen und geprüft werden.
+Ergänze bei einer bewusst ausgewählten Referenz die Tabellenzeile um
+Materialart, Lernhandlung und einen kurzen Hinweis, was im Einsatz
+funktioniert. Nenne übertragbare Entscheidungen, relevante Seiten oder
+Bestandteile und Grenzen. Persönliche Unterrichtsnotizen bleiben im
+eigenen Bestand. Öffentliche Kommentare und Beispiele brauchen eine
+eigene Freigabe und geklärte Rechte. Die Felder passen auch zu Audio,
+Erklärvideos, interaktiven Aktivitäten, Simulationen, Lernspielen,
+Tafelbildern, Diagrammen und Illustrationen. Verlinke die jeweils
+relevante Quelle oder ihre Begleitdokumentation im Kit.
+
+Eine Zeile lässt sich bei Bedarf ändern, ersetzen oder entfernen. Die
+entsprechende Änderung an der Auslieferung wird separat in
+[`files.json`](files.json) nachvollzogen. Das Archiv ist unabhängig von
+dieser Auswahl. Neu erstellte Materialien werden nur durch eine
+bewusste Ergänzung zu Referenzen. [Herkunft, Rechte und Pflege](PROVENANCE.md).
+
+Für eigene Ableitungen einen separaten Arbeitsordner, eine neue Paket-ID
+und nur benötigte lokale Assets verwenden. Bei HTML gibt das Manifest
+den Einstieg an. Die aktuell gelisteten Arbeitsblätter verwenden für
+Bildschirm und Druck `shared-pages`. Prüfe neue Fassungen mit ihrem Inhalt
+erneut, etwa mit `node scripts/check-interactive-material.mjs --source-dir PAKET --require-print`.
+Die formale Druckfreigabe folgt dem tatsächlichen Ziel-Druckdialog.

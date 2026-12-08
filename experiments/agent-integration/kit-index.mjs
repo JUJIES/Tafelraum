@@ -1,6 +1,27 @@
 import {createHash} from 'node:crypto';
 import {readFile, realpath} from 'node:fs/promises';
-import {join, sep} from 'node:path';
+import {join, posix, sep} from 'node:path';
+
+const referenceIndex = 'docs/agent-references/README.md';
+
+function findReferences(markdown, needle, files) {
+  const matches = [];
+  for (const [index, row] of markdown.split('\n').entries()) {
+    if (!row.startsWith('|') || !row.toLowerCase().includes(needle)) continue;
+    const paths = new Set();
+    const text = row.replace(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]*)?\)/g, (_, label, link) => {
+      if (/^(?:\w+:|\/)/.test(link)) return label;
+      const path = posix.join(posix.dirname(referenceIndex), link);
+      if (files.has(path)) paths.add(path);
+      return label;
+    });
+    if (paths.size) {
+      const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).join(' · ');
+      matches.push({line: index + 1, paths: [...paths], summary: summary.slice(0, 480)});
+    }
+  }
+  return matches;
+}
 
 export async function kitIndex(kit) {
   const root = await realpath(kit.root);
@@ -27,7 +48,13 @@ export async function kitIndex(kit) {
     const needle = query.trim().toLowerCase();
     if (!path) {
       const matches = [...files.keys()].filter(key => key.toLowerCase().includes(needle));
-      return {total: matches.length, paths: matches.slice(line - 1, line + 29)};
+      const result = {total: matches.length, paths: matches.slice(line - 1, line + 29)};
+      if (!files.has(referenceIndex)) return result;
+      if (!needle) return {...result, referenceIndex};
+      const references = findReferences(await read(referenceIndex), needle, files);
+      return {
+        ...result, referenceIndex, referenceTotal: references.length, references: references.slice(line - 1, line + 29),
+      };
     }
     const lines = (await read(path)).split('\n');
     const excerpts = [];

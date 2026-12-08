@@ -28,10 +28,17 @@ wird, können eine andere Aufteilung oder eine weitere Seite helfen. Plane
 Lösungen mit passenden Aufgabenbezügen und bei längeren Musterantworten mit
 genügend Platz ein.
 
-Für offene Gestaltungsfragen bietet der [Index](README.md) Anschauung.
-Eine vorhandene Seite kann etwa zeigen, wie Bild, Auftrag und Antwortfläche
-zusammenwirken. Bei kleinen Revisionen genügt oft das vorhandene Blatt.
-Prüfe den eigenen Entwurf visuell auf Lesefluss, Bildbezug und Schreibraum.
+Ordne Material, Aufgabe und Antwortfläche so, dass ihr Zusammenhang sichtbar
+bleibt. Bilder helfen beim Verstehen, Beobachten oder Begründen. Gliedere
+längere Materialien in sinnvolle Abschnitte und halte zusammengehörige Schritte
+und Antwortflächen zusammen. Behalte Vertrautes, wenn es der Lerngruppe hilft.
+Passe die Gestaltung an, wenn die nächste Lernhandlung davon profitiert.
+
+Für offene Gestaltungsfragen bietet der [Index](README.md) Anschauung. Bei
+einer kleinen Revision genügt häufig die gewählte Ausgangsfassung. Nutze den
+Quellcode für Struktur oder genaue Stilwerte und bei visuellen Fragen eine
+gerenderte Ansicht. Prüfe den eigenen Entwurf auf Lesefluss, Bildbezug und
+Schreibraum. Bei Bedarf vergleiche ihn mit einer passenden Referenz.
 Hybridstandard und Druckabnahme stehen im
 [Unterrichtsworkflow](../unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern).
 Paket-, Feld- und Lösungsvorgaben beschreibt der
