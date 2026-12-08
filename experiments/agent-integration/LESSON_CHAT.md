@@ -294,7 +294,9 @@ rendering. Older archive materials remain readable without conversion.
 
 The product print host creates a temporary PDF per role. The checker compares
 its actual pages with the planned sections and checks A4 dimensions, blank
-pages and margins. Browser probes run on isolated copies. A separate digital
+pages and margins. Browser probes run on isolated copies. Screen geometry is
+measured after the document and its stylesheets load. A stylesheet load
+failure stops the check before it produces screen proofs. A separate digital
 view exercises controls, leaving the printable original untouched. Inspect
 the numbered screen and print images of both roles for content, layout and
 usable writing space. A local warning can be intentional. The check cannot

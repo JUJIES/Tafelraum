@@ -16,7 +16,7 @@ const marker = '[data-tafelraum-page]';
 const operationTimeout = 5_000;
 const maxImageEdge = 8192;
 
-async function openScreen(context, directory, manifest) {
+export async function openScreen(context, directory, manifest) {
   const page = context.pages()[0];
   const entry = prefix + manifest.entry.split('/').map(encodeURIComponent).join('/');
   const files = new Map(manifest.files.map(file => [file.path, file]));
@@ -34,7 +34,17 @@ async function openScreen(context, directory, manifest) {
   });
   const errors = [];
   page.on('pageerror', () => { if (!errors.length) errors.push('Das Bildschirm-JavaScript hat einen unbehandelten Fehler gemeldet.'); });
-  await page.goto(origin + entry, {waitUntil: 'domcontentloaded'});
+  let failedStylesheet = false;
+  page.on('requestfailed', request => {
+    if (request.resourceType() === 'stylesheet') failedStylesheet = true;
+  });
+  // An external stylesheet can arrive after DOMContentLoaded and change the
+  // page boundaries between the geometry survey and the screenshot.
+  await page.goto(origin + entry, {waitUntil: 'load'});
+  const missingStylesheet = await page.evaluate(() => [...document.querySelectorAll('link[rel]')].some(link =>
+    link.relList.contains('stylesheet') && !link.relList.contains('alternate') && !link.disabled
+    && (!link.media || matchMedia(link.media).matches) && !link.sheet));
+  if (failedStylesheet || missingStylesheet) throw Error('Bildschirm: Ein Stylesheet konnte nicht geladen werden.');
   return {page, errors};
 }
 

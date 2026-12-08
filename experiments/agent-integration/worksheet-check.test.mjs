@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {playwrightModule} from './host-layout.mjs';
-import {checkWorksheet} from './worksheet-check.mjs';
+import {checkWorksheet, openScreen} from './worksheet-check.mjs';
 import {compilePrintHost} from '../../scripts/worksheet-print-browser-host.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -50,6 +50,42 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     ]);
     return {path, assets, browser, printScript, root, nodeBinary: process.execPath, role: 'worksheet'};
   }
+
+  await t.test('measures styled screen pages when CSS arrives after DOMContentLoaded', async () => {
+    const {path} = await fixture('late-screen-css', section(task) + section(continuation));
+    const context = await browser.newContext({viewport: {width: 794, height: 1123}});
+    try {
+      const page = await context.newPage();
+      const manifest = {entry: 'pages/worksheet.html', files: [
+        {path: 'pages/worksheet.html', mimeType: 'text/html'}, {path: 'styles.css', mimeType: 'text/css'},
+      ]};
+      let releaseCss;
+      const cssGate = new Promise(resolve => { releaseCss = resolve; });
+      await page.route('**/styles.css', async route => {
+        await cssGate;
+        await route.fallback();
+      });
+      const parsed = page.waitForEvent('domcontentloaded');
+      let cssReleased = false;
+      let openedBeforeCss;
+      const opened = openScreen(context, path, manifest).then(() => { openedBeforeCss = !cssReleased; });
+      try {
+        await parsed;
+        assert.equal(await page.evaluate(() => document.styleSheets.length), 0);
+      } finally {
+        cssReleased = true;
+        releaseCss();
+        await opened;
+      }
+      assert.equal(openedBeforeCss, false, 'Screen opened before the stylesheet was released');
+      const top = await page.locator('[data-tafelraum-page]').nth(1).evaluate(element => element.getBoundingClientRect().top);
+      assert.ok(top > 1120, 'Page 2 must start after the entire styled first A4 section');
+
+      await page.unroute('**/styles.css');
+      await assert.rejects(openScreen(context, path, {...manifest, files: manifest.files.slice(0, 1)}),
+        /Bildschirm: Ein Stylesheet konnte nicht geladen werden/);
+    } finally { await context.close(); }
+  });
 
   await t.test('renders all pages independently, keeps filled evidence separate, leaves source unchanged', async () => {
     const options = await fixture('two-pages', section(task + '<img alt="Strecke" src="../figure.svg" loading="lazy">' + '<p id="status"></p>') + section(continuation), {
