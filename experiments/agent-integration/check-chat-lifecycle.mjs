@@ -306,15 +306,48 @@ browserCheck: try {
         const node = document.querySelector('.lesson-chat-scroll');
         return node && node.scrollTop > 2 && node.scrollHeight - node.clientHeight - node.scrollTop > 20;
       });
-      const previousPosition = await readPosition();
-      const widgets = page.getByRole('button', {name: 'Widgets', exact: true});
-      await widgets.click();
-      await widgets.click();
-      const currentPosition = await readPosition();
-      assert.ok(Math.abs(currentPosition - previousPosition) <= 2,
-        'toolbox changed chat scroll from ' + previousPosition + ' to ' + currentPosition);
+      const content = await chatScroll.locator('.lesson-chat-answer').first().evaluateHandle(node => node.firstChild);
+      for (const name of ['Stift', 'Marker', 'Radierer', 'Hand', 'Widgets', 'Widgets', 'Material hinzufügen', 'Material hinzufügen']) {
+        const previousPosition = await readPosition();
+        const toolbar = page.getByRole('navigation', {name: 'Werkzeuge'});
+        await toolbar.getByRole('button', {name, exact: true}).click();
+        const currentPosition = await readPosition();
+        assert.ok(Math.abs(currentPosition - previousPosition) <= 2,
+          name + ' changed chat scroll from ' + previousPosition + ' to ' + currentPosition);
+        assert.equal(await content.evaluate(node => node.isConnected), true, name + ' replaced an unchanged reply');
+      }
+      const poll = page.waitForResponse(response => response.url().startsWith(origin + '/_agent-experiment/state?'));
+      const beforePoll = await readPosition();
+      await poll;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(Math.abs(await readPosition() - beforePoll) <= 2, 'state polling preserved the reading position');
+      assert.equal(await content.evaluate(node => node.isConnected), true, 'state polling preserved the reply');
+      await content.dispose();
 
-      console.log(engine.name() + ' · Werkzeugmenü und verzögertes Speichern ohne Chatsprung oder Speicherhinweis geprüft.');
+      const firstVisible = () => chatScroll.evaluate(node => {
+        const top = node.getBoundingClientRect().top;
+        return [...node.querySelectorAll('[data-exchange]')].find(item => item.getBoundingClientRect().bottom > top)?.dataset.exchange;
+      });
+      const anchor = await firstVisible();
+      assert.ok(anchor);
+      await panel.getByRole('separator', {name: 'Chatbreite ändern'}).press('ArrowLeft');
+      assert.equal(await firstVisible(), anchor, 'resizing must keep the same reply visible');
+      await expand.click();
+      await shrink.click();
+      assert.equal(await firstVisible(), anchor, 'workspace round trip must keep the same reply visible');
+      await panel.getByRole('button', {name: 'Assistent einklappen'}).click();
+      await toggle.click();
+      assert.equal(await firstVisible(), anchor, 'closing and reopening the sidebar must restore the reply');
+
+      await chatScroll.evaluate(node => { node.scrollTop = node.scrollHeight; });
+      const bottomMessage = await send('Neue Nachricht am Gesprächsende.');
+      assert.equal((await bottomMessage.response).status(), 200);
+      await page.waitForFunction(() => {
+        const node = document.querySelector('.lesson-chat-scroll');
+        return node && node.scrollHeight - node.clientHeight - node.scrollTop <= 2;
+      });
+
+      console.log(engine.name() + ' · Werkzeuge, Polling, Entwurf, Größenwechsel und Rückkehr zum Chat mit stabiler Leseposition geprüft.');
       assert.deepEqual(errors, []);
       break browserCheck;
     }

@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, ArrowLeft, ArrowUp, Ellipsis, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
@@ -58,6 +58,9 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   anchor?: string; undoHintEffectId?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void;
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
 }) {
+  // Keep the text nodes stable when canvas actions or polling rerender the
+  // panel. Replacing identical HTML invalidates the browser's scroll anchor.
+  const answerHtml = useMemo(() => ({__html: chatMarkdown(exchange.answer)}), [exchange.answer]);
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
   const artifacts = complete || exchange.status === 'interrupted' ? exchange.artifacts ?? [] : [];
   const references = exchange.references ?? [];
@@ -77,7 +80,7 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
       {!!exchange.attachments?.length && <small>{exchange.attachments.join(' · ')}</small>}
     </div>
     <ChatSteeringHistory entries={exchange.steering}/>
-    {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={{__html: chatMarkdown(exchange.answer)}}/>}
+    {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     <WebSources sources={exchange.webSources}/>
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
     {!!artifacts.length && <ChatArtifacts items={artifacts} warningFor={item =>
@@ -290,6 +293,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const toggle = useRef<HTMLButtonElement>(null);
   const scrollPositions = useRef(new Map<string, {top: number; anchor?: string; offset: number; end: boolean}>());
   const followEnd = useRef(true);
+  const scrollLayout = useRef<{height: number; viewport: number} | null>(null);
   const requestCard = useRef<HTMLDivElement>(null);
   const requestStart = useRef<HTMLSpanElement>(null);
   const [visibleRequest, setVisibleRequest] = useState<string>();
@@ -371,6 +375,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     const messages = node?.querySelector('.lesson-chat-messages');
     if (!showConversation || request || !node || !messages) return;
     const keepEndVisible = () => {
+      scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
       if (followEnd.current) node.scrollTop = node.scrollHeight;
     };
     keepEndVisible();
@@ -754,6 +759,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
         <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
           if (!conversationId || !showConversation || !node.clientHeight) return;
+          // WebKit can dispatch a scroll caused by geometry changes before
+          // ResizeObserver runs. Let the observer keep an already pinned end.
+          const layout = scrollLayout.current;
+          if (!request && followEnd.current && layout
+            && (layout.height !== node.scrollHeight || layout.viewport !== node.clientHeight)) return;
           const top = node.getBoundingClientRect().top;
           followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 2;
           const anchor = [...node.querySelectorAll<HTMLElement>('[data-exchange]')]

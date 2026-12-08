@@ -10,7 +10,10 @@ title row and focus the collapse button when the history button is absent. While
 
 Use the Tafelraum surfaces, typography and 48 px controls. The sidebar has a
 quiet border, the conversation scrolls independently and the composer stays at
-the bottom. Enter sends and Shift+Enter adds a line. Attachments and result
+the bottom. Keep existing reply text nodes when the teacher changes tools or
+the client polls. Preserve the reading position on layout changes and follow
+new replies at the end when the teacher is already there.
+Enter sends and Shift+Enter adds a line. Attachments and result
 references keep their existing behavior. Room keeps its separate entry point.
 
 The composer groups attachments, the permissions shortcut, account models,
