@@ -190,12 +190,13 @@ try {
     const allow = scope.getByRole('button', {name: 'Lesezugriff erlauben'});
     const revoke = scope.getByRole('button', {name: 'Zugriff widerrufen'});
     await archiveAccess.click();
+    await scope.getByText(/gesamte lokale Archiv.*früherer freigegebener Gespräche.*gespeicherter Kontextdateien.*an ChatGPT übermitteln.*bis zum Widerruf/).waitFor();
     await scope.getByText('Umfang des Archivzugriffs').click();
-    await scope.getByText(/an ChatGPT übermitteln/).waitFor();
-    await scope.getByText(/bis zum Widerruf, auch nach einem Neustart/).waitFor();
+    await scope.getByText(/für dieses Archiv und Konto, auch nach einem Neustart/).waitFor();
     await captureView('archivzugriff');
-    await allow.click();
+    await allow.press('Enter');
     await revoke.waitFor();
+    assert.equal(await revoke.evaluate(node => document.activeElement === node), true);
     await page.keyboard.press('Escape');
     await scope.waitFor({state: 'hidden'});
     assert.equal(await archiveAccess.evaluate(node => document.activeElement === node), true);

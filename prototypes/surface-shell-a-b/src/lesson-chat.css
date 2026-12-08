@@ -376,6 +376,7 @@
   background: color-mix(in srgb, var(--mode-accent, var(--line-strong)) 12%, var(--surface));
 }
 .agent-rights-confirm, .agent-rights-knowledge { padding: 8px 0; border-top: 1px solid var(--line); }
+.agent-rights-knowledge .action-button[aria-disabled="true"] { opacity: .55; }
 .agent-rights-entry small { display: block; color: var(--text-muted); }
 [data-mode="draft"] { --mode-accent: var(--success); }
 [data-mode="confirm"] { --mode-accent: #86720f; }

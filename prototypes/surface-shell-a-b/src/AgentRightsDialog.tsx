@@ -120,14 +120,15 @@ function Rights({chat}: {chat: LessonChat}) {
       <section className="agent-rights-knowledge">
         <h3>{t('Wissensraum')}</h3>
         <p>{t(collection ? 'Freigegebenes Unterrichtsarchiv' : 'Aktuelle Stunde und mitgegebene Inhalte')}</p>
+        <p>{t('Der Assistent darf das gesamte lokale Archiv einschließlich früherer freigegebener Gespräche und gespeicherter Kontextdateien durchsuchen und relevante Inhalte an ChatGPT übermitteln. Die Freigabe gilt bis zum Widerruf.')}</p>
         <details>
           <summary>{t('Umfang des Archivzugriffs')}</summary>
-          <p>{t('Der Assistent darf das gesamte lokale Archiv durchsuchen und relevante Inhalte an ChatGPT übermitteln. Das umfasst Fächer, Reihen, Stunden, Materialien, Canvas, gespeicherte Kontextdateien und freigegebene Beiträge dieses Kontos, auch aus archivierten Gesprächen.')}</p>
+          <p>{t('Zum Archiv gehören Fächer, Reihen, Stunden, Materialien und Tafelbilder. Die Freigabe gilt für dieses Archiv und Konto, auch nach einem Neustart.')}</p>
           <p>{t('Alte importierte Beiträge, der Papierkorb und private Schülernotizen sind ausgenommen.')}</p>
-          <p>{t('Der Zugriff gilt für dieses Archiv und Konto bis zum Widerruf, auch nach einem Neustart. Archivkopien übernehmen die Freigabe nicht.')}</p>
+          <p>{t('Archivkopien übernehmen die Freigabe nicht.')}</p>
           {collection && <p>{t('Widerruf stoppt den Zugriff auch während eines Auftrags. Bereits übermittelte Inhalte bleiben beim Empfänger.')}</p>}
         </details>
-        {collection !== undefined && <button type="button" className="action-button" disabled={!!saving}
+        {collection !== undefined && <button type="button" className="action-button" aria-disabled={!!saving}
           onClick={() => void changeCollection()}>{t(collection ? 'Zugriff widerrufen' : 'Lesezugriff erlauben')}</button>}
       </section>
       {chat.automation && <ChatAutomation chat={chat}/>}

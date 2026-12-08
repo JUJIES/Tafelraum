@@ -1100,5 +1100,8 @@
   "Diese Hinweis-ID gehört zu einem anderen Text.": "This guidance ID belongs to another message.",
   "Der Eingang dieses Hinweises konnte nicht bestätigt werden.": "Delivery of this guidance could not be confirmed.",
   "Dieser Auftrag konnte den Hinweis nicht annehmen.": "This task could not accept the guidance.",
-  "Der Hinweis konnte nicht sicher gespeichert oder gesendet werden.": "The guidance could not be saved or sent securely."
+  "Der Hinweis konnte nicht sicher gespeichert oder gesendet werden.": "The guidance could not be saved or sent securely.",
+  "Der Assistent darf das gesamte lokale Archiv einschließlich früherer freigegebener Gespräche und gespeicherter Kontextdateien durchsuchen und relevante Inhalte an ChatGPT übermitteln. Die Freigabe gilt bis zum Widerruf.": "The assistant can search the entire local archive, including previously shared conversations and saved context files, and send relevant content to ChatGPT. Access lasts until you revoke it.",
+  "Zum Archiv gehören Fächer, Reihen, Stunden, Materialien und Tafelbilder. Die Freigabe gilt für dieses Archiv und Konto, auch nach einem Neustart.": "The archive contains subjects, units, lessons, materials and boards. Access applies to this archive and account, including after a restart.",
+  "Archivkopien übernehmen die Freigabe nicht.": "Archive copies do not inherit this permission."
 }
