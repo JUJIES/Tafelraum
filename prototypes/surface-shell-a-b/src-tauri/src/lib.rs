@@ -42,6 +42,28 @@ fn official_updates_enabled(app: &AppHandle) -> bool {
     app.state::<DesktopRelease>().updates_enabled()
 }
 
+#[cfg(target_os = "macos")]
+fn install_chat_dictation(app: &tauri::App) -> tauri::Result<()> {
+    let release = app.state::<DesktopRelease>();
+    if release.channel != "colleagues" || release.port != 49317 || release.updates_enabled() {
+        return Ok(());
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    extern "C" {
+        fn tafelraum_install_chat_dictation(
+            view: *mut std::ffi::c_void,
+            script: *const std::ffi::c_char,
+        );
+    }
+    window.with_webview(|webview| {
+        // Wry supplies a live WKWebView on the main thread.
+        let script = concat!(include_str!("chat_dictation.js"), "\0");
+        unsafe { tafelraum_install_chat_dictation(webview.inner(), script.as_ptr().cast()) };
+    })
+}
+
 struct ServerProcess(Mutex<Option<RunningServer>>);
 
 struct RunningServer {
@@ -849,7 +871,10 @@ pub fn run() {
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            macos_termination::install(app.handle())?;
+            {
+                macos_termination::install(app.handle())?;
+                install_chat_dictation(app)?;
+            }
             install_menu(app)?;
             start_local_server(app.handle()).map_err(|error| error.to_string())?;
             Ok(())
