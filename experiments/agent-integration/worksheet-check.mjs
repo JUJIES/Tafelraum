@@ -1,0 +1,341 @@
+import {execFile} from 'node:child_process';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import {materialCheckModule, printHostModule} from './host-layout.mjs';
+import {serveSnapshotAsset} from './material-browser.mjs';
+
+const {checkPrintedPdf} = await import(materialCheckModule);
+const {printHost} = await import(printHostModule);
+const exec = promisify(execFile);
+const toolEnv = {...process.env, PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'};
+const origin = 'http://worksheet.tafelraum.invalid';
+const prefix = '/package/';
+const marker = '[data-tafelraum-page]';
+const operationTimeout = 5_000;
+const maxImageEdge = 8192;
+
+async function openScreen(context, directory, manifest) {
+  const page = await context.newPage();
+  const entry = prefix + manifest.entry.split('/').map(encodeURIComponent).join('/');
+  const files = new Map(manifest.files.map(file => [file.path, file]));
+  await page.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin || request.method() !== 'GET' || !url.pathname.startsWith(prefix)
+      || (request.isNavigationRequest() && (url.pathname !== entry || request.frame() !== page.mainFrame()))) {
+      return route.abort();
+    }
+    let file;
+    try { file = files.get(decodeURIComponent(url.pathname.slice(prefix.length))); }
+    catch { return route.abort(); }
+    return file ? serveSnapshotAsset(route, directory, file) : route.abort();
+  });
+  const errors = [];
+  page.on('pageerror', () => { if (!errors.length) errors.push('Das Bildschirm-JavaScript hat einen unbehandelten Fehler gemeldet.'); });
+  await page.goto(origin + entry, {waitUntil: 'domcontentloaded'});
+  return {page, errors};
+}
+
+// Use the mounted product DOM for print geometry. The screen survey uses the
+// same checks inside the original document, where interactive changes can run.
+async function survey(page, print) {
+  return page.evaluate(async ({marker, print}) => {
+    const sections = [...document.querySelectorAll(marker)];
+    const visible = element => element instanceof Element && element.checkVisibility({
+      checkOpacity: true, checkVisibilityCSS: true,
+    });
+    const inPage = element => sections.indexOf(element.closest(marker)) + 1;
+    const rect = element => {
+      const {top, left, bottom, right, width, height} = element.getBoundingClientRect();
+      return {top: top + scrollY, bottom: bottom + scrollY, left: left + scrollX, right: right + scrollX, width, height};
+    };
+    const identify = element => {
+      const label = element.id ? '#' + element.id : element.localName;
+      return label.slice(0, 100);
+    };
+    const images = [...document.images].filter(visible);
+    // Offscreen pages are part of the proof even when their images are lazy.
+    for (const image of images) image.loading = 'eager';
+    const [loaded] = await Promise.all([
+      Promise.all(images.map(image => image.decode().then(() => true, () => false))),
+      document.fonts.ready,
+    ]);
+    const clipped = new Map();
+    function checkBounds(element, rectangles, includeElement = false) {
+      const number = inPage(element);
+      if (clipped.has(number)) return;
+      for (let ancestor = includeElement ? element : element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        const {overflowX, overflowY, display} = getComputedStyle(ancestor);
+        const clips = value => value === 'hidden' || value === 'clip' || (print && (value === 'scroll' || value === 'auto'));
+        if (display === 'inline' || (!clips(overflowX) && !clips(overflowY))) continue;
+        const bounds = ancestor.getBoundingClientRect();
+        // Compare transformed boxes in the same CSS coordinate space.
+        const scaleX = bounds.width / (ancestor.offsetWidth || bounds.width || 1);
+        const scaleY = bounds.height / (ancestor.offsetHeight || bounds.height || 1);
+        const left = bounds.left + ancestor.clientLeft * scaleX;
+        const top = bounds.top + ancestor.clientTop * scaleY;
+        const right = left + ancestor.clientWidth * scaleX;
+        const bottom = top + ancestor.clientHeight * scaleY;
+        if ([...rectangles].some(box => box.width > 0 && box.height > 0 && (
+          (clips(overflowX) && (box.left < left - 1.5 || box.right > right + 1.5)) ||
+          (clips(overflowY) && (box.top < top - 1.5 || box.bottom > bottom + 1.5))
+        ))) {
+          clipped.set(number, identify(ancestor));
+          return;
+        }
+      }
+    }
+    const text = sections.map(() => []);
+    const bodyContent = sections.map(() => false);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const element = node.parentElement;
+      const value = node.textContent.trim();
+      if (!value || !visible(element) || element.closest('script, style, textarea, select, option, svg')) continue;
+      range.selectNodeContents(node);
+      const boxes = range.getClientRects();
+      if (boxes.length === 0) continue;
+      const number = inPage(element);
+      if (number) {
+        text[number - 1].push(value.replace(/\s+/g, ' '));
+        if (!element.closest('header, footer, h1, h2, h3, h4, h5, h6')) bodyContent[number - 1] = true;
+      }
+      checkBounds(element, boxes, true);
+    }
+    const fields = [...document.querySelectorAll('textarea,input,select,[contenteditable]')].filter(visible);
+    const content = [...fields, ...images, ...document.querySelectorAll('svg,canvas,video')].filter(visible);
+    for (const element of content) {
+      checkBounds(element, [element.getBoundingClientRect()]);
+      const number = inPage(element);
+      if (number && !element.closest('header, footer')) bodyContent[number - 1] = true;
+    }
+    return {
+      sections: sections.map((section, index) => ({
+        ...rect(section), visible: visible(section), nested: Boolean(section.parentElement.closest(marker)),
+        text: text[index],
+        hasBodyContent: bodyContent[index],
+      })),
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+      clipped: [...clipped],
+      brokenImages: images.filter((_, index) => !loaded[index]).map(image => [inPage(image), identify(image)]),
+      defaults: print ? fields.flatMap(element => {
+        if (element.isContentEditable && element.innerText.trim()) return [identify(element)];
+        if (element.matches('input[type=radio],input[type=checkbox]')) return element.checked ? [identify(element)] : [];
+        if (element.matches('textarea,select,input:not([type]),input[type=text],input[type=number],input[type=email],input[type=url],input[type=tel],input[type=search],input[type=password],input[type=date],input[type=time],input[type=datetime-local],input[type=month],input[type=week]')) {
+          return String(element.value).trim() ? [identify(element)] : [];
+        }
+        return [];
+      }) : [],
+    };
+  }, {marker, print});
+}
+
+function verifySections(view, mode, expected) {
+  if (!view.sections.length) throw Error(`${mode}: Keine gerenderten data-tafelraum-page-Seiten gefunden.`);
+  if (expected !== undefined && view.sections.length !== expected) {
+    throw Error(`${mode}: ${view.sections.length} Seitenabschnitte statt ${expected} wie in der Druckvorlage.`);
+  }
+  for (const [index, section] of view.sections.entries()) {
+    if (!section.visible || !section.width || !section.height || section.nested) {
+      throw Error(`${mode} Seite ${index + 1}: Der Seitenabschnitt muss sichtbar und eigenständig sein.`);
+    }
+  }
+  const [broken] = view.brokenImages;
+  if (broken) throw Error(`${mode} Seite ${broken[0] || '?'}: Bild ${broken[1]} konnte nicht geladen werden.`);
+  const [clipped] = view.clipped;
+  if (clipped) throw Error(`${mode} Seite ${clipped[0] || '?'}: Inhalt wird bei ${clipped[1]} abgeschnitten. Prüfe Höhe, Breite und overflow.`);
+}
+
+function proofFile(id, kind, page) {
+  return `${id}-${kind}${page === 1 ? '' : '-' + page}.png`;
+}
+
+async function screenProofs(page, view, kind, context) {
+  // Shared pages normally run down the document. Include surrounding content
+  // and gaps in their captures. For a side-by-side screen layout use section bounds.
+  const stacked = view.sections.every((section, index) => !index || section.top >= view.sections[index - 1].bottom - 1);
+  if (!stacked && kind === 'screen') context.notes.push('Bildschirm: Seiten stehen nebeneinander oder überlappen sich. Die Bilder zeigen die einzelnen Seitenabschnitte.');
+  for (const [index, section] of view.sections.entries()) {
+    const x = stacked ? 0 : Math.max(0, Math.floor(section.left));
+    const y = index || !stacked ? Math.max(0, Math.floor(section.top)) : 0;
+    const width = stacked ? view.width : Math.ceil(section.right) - x;
+    const bottom = stacked ? view.sections[index + 1]?.top ?? view.height : section.bottom;
+    const height = Math.ceil(bottom) - y;
+    if (width > maxImageEdge || height > maxImageEdge || width < 1 || height < 1) {
+      throw Error(`Bildschirm Seite ${index + 1}: Der Bildausschnitt liegt außerhalb des Renderbudgets (${width} × ${height} Pixel).`);
+    }
+    await context.image(kind, index + 1, path => page.screenshot({
+      path, fullPage: true, clip: {x, y, width, height}, animations: 'disabled', timeout: operationTimeout,
+    }));
+  }
+}
+
+const formFields = 'textarea,input,select,[contenteditable]:not([contenteditable=false])';
+const sampleByType = {
+  color: '#236fa1', date: '2026-01-15', 'datetime-local': '2026-01-15T12:30', email: 'probe@example.invalid',
+  month: '2026-01', tel: '+49 123 456789', time: '12:30', url: 'https://example.invalid/', week: '2026-W03',
+};
+const excludedTypes = new Set(['button', 'submit', 'reset', 'image', 'hidden', 'file']);
+const shortAnswer = 'Kurze Probeantwort';
+const longAnswer = 'Eine längere Probeantwort mit mehreren Wörtern und einem vollständigen Satz. Weitere Details ergänzen diese Antwort.';
+
+async function exerciseFields(page, notes) {
+  const fields = await page.locator(formFields).all();
+  let filled = 0;
+  let locked = 0;
+  for (const field of fields) {
+    const meta = await field.evaluate(element => ({
+      type: element.localName === 'input' ? element.type : element.localName,
+      label: (element.getAttribute('aria-label') || element.id || element.getAttribute('name') || element.localName).slice(0, 100),
+      required: element.required || element.getAttribute('aria-required') === 'true',
+      maxLength: element.maxLength,
+      numeric: Number(element.min || (element.max !== '' && Number(element.max) < 0 ? element.max : 0)),
+      // Assign a locator for actual rendered controls without relying on HTML ids.
+      editable: element.isContentEditable,
+      page: [...document.querySelectorAll('[data-tafelraum-page]')].indexOf(element.closest('[data-tafelraum-page]')) + 1,
+    }));
+    if (excludedTypes.has(meta.type) || !(await field.isVisible()) && !meta.required) continue;
+    const timeout = {timeout: 1_500};
+    try {
+      if (!(await field.isVisible()) || !(await field.isEditable())) {
+        if (meta.required) throw Error('Pflichtfeld ist verborgen, deaktiviert oder schreibgeschützt.');
+        locked++;
+        continue;
+      }
+      await field.click({...timeout, trial: true});
+      if (meta.type === 'checkbox' || meta.type === 'radio') {
+        const checked = meta.type === 'radio' || !(await field.isChecked());
+        await field.setChecked(checked, timeout);
+        if (await field.isChecked() !== checked) throw Error('Die Auswahl wurde nicht übernommen.');
+      } else if (meta.type === 'select') {
+        const option = await field.locator('option:not(:disabled)').evaluateAll(options => (
+          options.find(option => !option.selected)?.index ?? options[0]?.index
+        ));
+        if (option === undefined || !(await field.selectOption({index: option}, timeout)).length) {
+          throw Error('Kein Eintrag lässt sich auswählen.');
+        }
+      } else {
+        const text = meta.type === 'textarea' || meta.editable || ['text', 'search', 'password'].includes(meta.type);
+        const samples = text ? [shortAnswer, longAnswer] : [sampleByType[meta.type] ?? String(meta.numeric)];
+        for (const sample of samples) {
+          const value = meta.maxLength >= 0 ? sample.slice(0, meta.maxLength) : sample;
+          if (!value) throw Error('Das Feld erlaubt keine Eingabe.');
+          if (meta.type === 'range') {
+            await field.focus(timeout);
+            const before = await field.inputValue(timeout);
+            await field.press('End', timeout);
+            if (await field.inputValue(timeout) === before) await field.press('Home', timeout);
+            if (await field.inputValue(timeout) === before) throw Error('Der Regler hat keinen veränderbaren Wert.');
+          } else {
+            await field.fill(value, timeout);
+            await field.blur(timeout);
+            const result = await field.evaluate(element => element.isContentEditable ? element.innerText : element.value);
+            if (!result) throw Error('Die Testantwort wurde nicht übernommen.');
+            if (text && result.trim() !== value.trim()) throw Error('Die Testantwort blieb nicht vollständig im Feld erhalten.');
+          }
+        }
+      }
+      filled++;
+    } catch (error) {
+      const reason = error.name === 'TimeoutError' ? 'Das Feld ist verdeckt oder konnte nicht bedient werden.' : error.message.split('\n')[0];
+      throw Error(`Bildschirm Seite ${meta.page || '?'}: Feld „${meta.label}“: ${reason}`, {cause: error});
+    }
+  }
+  if (locked) notes.push(`${locked} sichtbare optionale Felder sind deaktiviert oder schreibgeschützt.`);
+  return filled;
+}
+
+export async function checkWorksheet({browser, printScript, root, nodeBinary, path, assets, role, signal}) {
+  if (role !== 'worksheet' && role !== 'solution') throw Error('Ungültige Rolle für die Arbeitsblattprüfung.');
+  const deadline = AbortSignal.timeout(90_000);
+  const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const command = {env: toolEnv, signal: active, timeout: 15_000};
+  const notes = [];
+  const images = [];
+  const created = new Set();
+  const temporary = await mkdtemp(join(tmpdir(), 'tafelraum-worksheet-'));
+  let context;
+  let printer;
+  let succeeded = false;
+  const close = () => Promise.allSettled([context?.close(), printer?.page.close()]);
+  const report = {notes, async image(kind, number, render) {
+    active.throwIfAborted();
+    const file = proofFile(manifest.id, kind, number);
+    const target = join(assets, file);
+    created.add(target);
+    await render(target);
+    images.push({file, kind, page: number});
+  }};
+  let manifest;
+  active.addEventListener('abort', close, {once: true});
+  try {
+    active.throwIfAborted();
+    const {stdout} = await exec(nodeBinary, [
+      join(root, 'scripts/check-interactive-material.mjs'), '--source-dir', path, '--require-print', '--list-files',
+    ], command);
+    manifest = JSON.parse(stdout);
+    active.throwIfAborted();
+    printer = await printHost(browser, printScript);
+    printer.page.setDefaultTimeout(operationTimeout);
+    await printer.page.emulateMedia({media: 'print'});
+    await printer.mount(path, manifest, false, manifest.files);
+    const print = await survey(printer.page, true);
+    verifySections(print, 'Druck');
+    const plannedPages = print.sections.length;
+    for (const [index, section] of print.sections.entries()) {
+      if (!section.hasBodyContent) notes.push(`Druck Seite ${index + 1}: Kein Aufgabentext, sichtbares Feld oder Medieninhalt erfasst. Prüfe, ob die Seite so gewollt ist.`);
+    }
+    if (role === 'worksheet' && print.defaults.length) {
+      throw Error(`Druck: Vorgefüllte Antwortfelder in der leeren Fassung (${print.defaults.join(', ')}).`);
+    }
+
+    const pdf = join(temporary, 'proof.pdf');
+    await printer.render(pdf);
+    const margins = await checkPrintedPdf(pdf, plannedPages, manifest.print.orientation, command);
+    for (let number = 1; number <= margins.length; number++) {
+      await report.image('print', number, path => exec('pdftoppm', [
+        '-f', String(number), '-l', String(number), '-r', '90', '-singlefile', '-png', pdf, path.slice(0, -4),
+      ], command));
+    }
+
+    context = await browser.newContext({
+      viewport: manifest.defaultViewport, serviceWorkers: 'block', acceptDownloads: false,
+    });
+    context.setDefaultTimeout(operationTimeout);
+    const {page, errors} = await openScreen(context, path, manifest);
+    const screen = await survey(page, false);
+    verifySections(screen, 'Bildschirm', plannedPages);
+    for (const [index, section] of screen.sections.entries()) {
+      const printed = new Set(print.sections[index].text);
+      if (section.text.some(text => !printed.has(text))) {
+        notes.push(`Seite ${index + 1}: Bildschirmtext fehlt in der Druckansicht. Prüfe die beiden Bilder auf beabsichtigte Unterschiede.`);
+      }
+    }
+    await screenProofs(page, screen, 'screen', report);
+    if (await exerciseFields(page, notes)) {
+      const filled = await survey(page, false);
+      verifySections(filled, 'Bildschirm mit Testantwort', plannedPages);
+      await screenProofs(page, filled, 'filled', report);
+    } else notes.push('Im geöffneten Bildschirmzustand war kein Feld für Testantworten bedienbar.');
+    if (errors.length) throw Error(errors[0]);
+    active.throwIfAborted();
+    succeeded = true;
+    return {plannedPages, actualPages: margins.length, images, notes};
+  } catch (error) {
+    if (signal?.aborted) signal.throwIfAborted();
+    const label = role === 'worksheet' ? 'Arbeitsblatt' : 'Lösung';
+    const reason = deadline.aborted ? 'Zeitbudget für die technische Prüfung überschritten.' :
+      error.stderr?.match(/^Error: (.*)$/m)?.[1] || error.message;
+    throw Error(`${label}: ${reason}`, {cause: error});
+  } finally {
+    active.removeEventListener('abort', close);
+    await close();
+    if (!succeeded) await Promise.all([...created].map(path => rm(path, {force: true})));
+    await rm(temporary, {recursive: true, force: true});
+  }
+}

@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import {cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {playwrightModule} from './host-layout.mjs';
+import {checkWorksheet} from './worksheet-check.mjs';
+import {compilePrintHost} from '../../scripts/worksheet-print-browser-host.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const css = `
+@page{size:A4;margin:10mm 13mm}
+html,body{margin:0}
+.sheet{box-sizing:border-box;width:210mm;min-height:297mm;padding:10mm 13mm}
+h1{margin-top:0}
+textarea{display:block;width:100%;height:100px;box-sizing:border-box}
+@media print{
+  .sheet{width:184mm;min-height:0;padding:0;break-after:page}
+  .sheet:last-child{break-after:auto}
+}`;
+
+const section = inner => '<main class="sheet" data-tafelraum-page>' + inner + '</main>';
+const task = '<h1>Beobachten</h1><label for="observation">Deine Beobachtung</label><textarea id="observation" required></textarea>';
+const continuation = '<h1>Auswerten</h1><p>Begründe das Ergebnis mit zwei Kriterien.</p>';
+
+test('worksheet check uses the real kit CLI, product print host and Poppler', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'worksheet-check-test-'));
+  t.after(() => rm(temp, {recursive: true, force: true}));
+  const {chromium} = await import(playwrightModule);
+  const browser = await chromium.launch({chromiumSandbox: true});
+  t.after(() => browser.close());
+  const printScript = await compilePrintHost();
+
+  async function fixture(id, body, {style = '', orientation = 'portrait', script, assets: resources = {}} = {}) {
+    const path = join(temp, id);
+    const assets = join(temp, id + '-proof');
+    await Promise.all([mkdir(join(path, 'pages'), {recursive: true}), mkdir(assets)]);
+    await Promise.all([
+      writeFile(join(path, 'manifest.json'), JSON.stringify({
+        format: 'tafelraum-interactive-html', schemaVersion: 1, id, title: id, entry: 'pages/worksheet.html',
+        defaultViewport: {width: 794, height: 1123},
+        print: {entry: 'pages/worksheet.html', mode: 'template', page: 'A4', layout: 'shared-pages', orientation},
+      })),
+      writeFile(join(path, 'pages/worksheet.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../styles.css">'
+        + (script ? '<script defer src="../behavior.js"></script>' : '') + '<body>' + body + '</body>'),
+      writeFile(join(path, 'styles.css'), css + style),
+      ...Object.entries(resources).map(([name, value]) => writeFile(join(path, name), value)),
+      ...(script ? [writeFile(join(path, 'behavior.js'), 'window.tafelraumLive = {getState() {}, applyState() {}};\n' + script)] : []),
+    ]);
+    return {path, assets, browser, printScript, root, nodeBinary: process.execPath, role: 'worksheet'};
+  }
+
+  await t.test('renders all pages independently, keeps filled evidence separate, leaves source unchanged', async () => {
+    const options = await fixture('two-pages', section(task + '<img alt="Strecke" src="../figure.svg" loading="lazy">' + '<p id="status"></p>') + section(continuation), {
+      script: 'document.querySelector("textarea").addEventListener("input", event => { document.querySelector("#status").textContent = event.currentTarget.value.length; });',
+      assets: {'figure.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="30"><path d="M2 25h45v-20" fill="none" stroke="black"/></svg>'},
+    });
+    const source = join(options.path, 'pages/worksheet.html');
+    const before = await readFile(source);
+    const report = await checkWorksheet(options);
+    assert.equal(report.plannedPages, 2);
+    assert.equal(report.actualPages, 2);
+    assert.deepEqual(report.images.map(({kind, page}) => [kind, page]), [
+      ['print', 1], ['print', 2], ['screen', 1], ['screen', 2], ['filled', 1], ['filled', 2],
+    ]);
+    assert.deepEqual(await readdir(options.assets), [
+      'two-pages-filled-2.png', 'two-pages-filled.png', 'two-pages-print-2.png',
+      'two-pages-print.png', 'two-pages-screen-2.png', 'two-pages-screen.png',
+    ]);
+    assert.notDeepEqual(await readFile(join(options.assets, 'two-pages-screen.png')), await readFile(join(options.assets, 'two-pages-filled.png')));
+    assert.deepEqual(await readFile(source), before);
+
+    const solution = await fixture('one-page', section('<h1>Lösung</h1><textarea readonly>Eine Musterantwort</textarea>'));
+    const key = await checkWorksheet({...solution, role: 'solution'});
+    assert.equal(key.plannedPages, 1);
+    assert.equal(key.actualPages, 1);
+    assert.deepEqual(key.images.map(({kind, page}) => [kind, page]), [['print', 1], ['screen', 1]]);
+    const evidence = process.env.TAFELRAUM_WORKSHEET_TEST_EVIDENCE;
+    if (evidence) {
+      await cp(options.assets, evidence, {recursive: true});
+      await cp(solution.assets, evidence, {recursive: true});
+      await writeFile(join(evidence, 'reports.json'), JSON.stringify({worksheet: report, solution: key}, null, 2) + '\n');
+    }
+  });
+
+  await t.test('accepts a field-free worksheet and checks landscape dimensions', async () => {
+    const options = await fixture('landscape', section(continuation), {
+      orientation: 'landscape',
+      style: '@page{size:A4 landscape;margin:10mm 13mm}.sheet{width:297mm;min-height:210mm}@media print{.sheet{width:271mm;min-height:0}}',
+    });
+    assert.equal((await checkWorksheet(options)).actualPages, 1);
+  });
+
+  await t.test('notes print-only loss with unchanged count and supplies the affected images', async () => {
+    const options = await fixture('hidden-task', section(task) + section('<h1>Auswerten</h1><p class="task">Begründe deine Wahl.</p>'), {
+      style: '@media print{.task{display:none}}',
+    });
+    const report = await checkWorksheet(options);
+    assert.equal(report.actualPages, 2);
+    assert.match(report.notes.join('\n'), /Seite 2: Bildschirmtext fehlt/);
+    assert.ok(report.images.some(image => image.kind === 'print' && image.page === 2));
+  });
+
+  await t.test('operates optional native selection fields without carrying the test values to print', async () => {
+    const options = await fixture('choices', section('<h1>Wähle passende Aussagen</h1>'
+      + '<label><input type="checkbox">Erste Aussage</label>'
+      + '<label><input type="radio" name="choice">Zweite Aussage</label>'
+      + '<label>Eintrag<select><option value="">Wählen</option><option value="yes">Ja</option></select></label>'));
+    const report = await checkWorksheet(options);
+    assert.ok(report.images.some(image => image.kind === 'filled' && image.page === 1));
+    assert.deepEqual(report.notes, []);
+  });
+
+  const failureCases = [
+    ['unplanned-break', section(task + '<p style="break-before:page">Isolierte Fortsetzung</p>'), {}, /2 statt 1 Seiten/],
+    ['blank-page', section(task) + section(''), {style: '@media print{.sheet{min-height:30mm}}'}, /page-2: Leere Seite/],
+    ['clipped-text', section('<h1>Aufgabe</h1><div id="crop" style="height:4px;overflow:hidden">Abgeschnittener Auftrag</div>'), {}, /Druck Seite 1: Inhalt wird bei #crop abgeschnitten/],
+    ['prefilled', section(task.replace('required>', 'required>Musterantwort')), {}, /Vorgefüllte Antwortfelder/],
+    ['blocked-field', section(task.replace(' required', ' required disabled')), {}, /Pflichtfeld.*deaktiviert/],
+    ['covered-field', section(task + '<div style="position:fixed;inset:0"></div>'), {}, /Feld .*verdeckt/],
+    ['dropped-input', section(task), {script: 'document.querySelector("textarea").addEventListener("input", event => { event.currentTarget.value = ""; });'}, /Testantwort wurde nicht übernommen/],
+    ['missing-asset', section(task + '<img src="absent.png">'), {}, /Bild img konnte nicht geladen werden/],
+    ['wrong-paper', section(continuation), {
+      style: '@page{size:letter !important}',
+    }, /Papierformat weicht von A4 ab/],
+  ];
+  for (const [id, body, config, reason] of failureCases) {
+    await t.test(id, async () => {
+      const fixtureOptions = await fixture(id, body, config);
+      await assert.rejects(checkWorksheet(fixtureOptions), reason);
+      assert.deepEqual(await readdir(fixtureOptions.assets), []);
+    });
+  }
+
+  await t.test('aborted check keeps the reason and creates no proof files', async () => {
+    const options = await fixture('aborted', section(task));
+    await assert.rejects(checkWorksheet({...options, signal: AbortSignal.abort(Error('Cancelled check'))}), /Cancelled check/);
+    assert.deepEqual(await readdir(options.assets), []);
+  });
+});

@@ -17,34 +17,43 @@ export async function compilePrintHost() {
 
 export async function printHost(browser, module) {
   module ??= await compilePrintHost();
-  const page = await browser.newPage();
+  const page = await browser.newPage({serviceWorkers:'block', acceptDownloads:false});
   const origin = 'http://print.test';
   let folder;
+  let inventory;
   await page.route('**/*',async route=>{
-    const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin || request.method() !== 'GET') return route.abort();
     if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:
       '<!doctype html><html lang="de" data-theme="light"><head><title>Host</title></head><body class="host" data-print-id="host"><div>Canvas</div></body></html>'});
     if (url.pathname === '/print.js') return route.fulfill({contentType:'text/javascript',body:module});
-    const file = path.resolve(folder,decodeURIComponent(url.pathname.slice(1)));
+    if (!folder || request.isNavigationRequest() || !url.pathname.startsWith('/package/')) return route.abort();
+    let name;
+    try { name = decodeURIComponent(url.pathname.slice('/package/'.length)); }
+    catch { return route.abort(); }
+    if (inventory && !inventory.has(name)) return route.abort();
+    const file = path.resolve(folder,name);
     if (!file.startsWith(folder+path.sep)) return route.abort();
-    return route.fulfill({path:file});
+    return route.fulfill({path:file,contentType:inventory?.get(name)});
   });
   await page.goto(origin);
   await page.evaluate(async()=>{
     const {openInteractiveHtmlPrintDialog} = await import('/print.js');
     window.runPrint = (entry,orientation,abort) => {
       window.print = () => { if (abort) throw Error('Dialog cancelled'); };
-      return openInteractiveHtmlPrintDialog('/'+entry,'Proof',orientation,'Version/18.6 Safari/605.1.15');
+      return openInteractiveHtmlPrintDialog('/package/'+entry,'Proof',orientation,'Version/18.6 Safari/605.1.15');
     };
   });
   const snapshot = () => page.evaluate(()=>document.documentElement.outerHTML);
   const original = await snapshot();
   return {
     page,
-    async mount(directory,manifest,abort=false) {
+    async mount(directory,manifest,abort=false,files) {
       folder = directory;
-      await page.evaluate(args=>window.runPrint(...args),[manifest.print.entry,manifest.print.orientation,abort]);
+      inventory = files && new Map(files.map(file => [file.path,file.mimeType]));
+      const entry = manifest.print.entry.split('/').map(encodeURIComponent).join('/');
+      await page.evaluate(args=>window.runPrint(...args),[entry,manifest.print.orientation,abort]);
     },
     async cleaned() {
       assert.equal(await snapshot(),original);
