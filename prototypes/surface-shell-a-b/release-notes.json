@@ -1,4 +1,7 @@
 {
+  "0.1.137": [
+    "Create fillable worksheets with separate answer keys and as many pages as the lesson needs. Reopen saved results for revision and preview standalone PDFs in the chat."
+  ],
   "0.1.136": [
     "The assistant has a simpler permissions panel, model selection and Mac dictation. Preview images, worksheets and activities in the chat and add results to a lesson. Move the material panel to keep the board clear."
   ],

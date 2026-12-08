@@ -7,7 +7,7 @@
     "email": "mail@jujies.app",
     "url": "https://github.com/JUJIES"
   },
-  "version": "0.1.136",
+  "version": "0.1.137",
   "type": "module",
   "scripts": {
     "pretest": "node ../../scripts/check-distribution.mjs",
