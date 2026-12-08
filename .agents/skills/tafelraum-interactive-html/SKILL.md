@@ -79,7 +79,10 @@ format. Record the exception and its source.
 
 For hybrid sheets use one entry with `print.layout = shared-pages` and `data-tafelraum-page`
 sections. Keep blank A4 breaks stable as digital fields grow. Set paper and
-field colours explicitly. Exclude current answers, annotations and app chrome from
+field colours explicitly. Leave room for native print rounding. A screen-sized
+minimum height carried into print can push a footer onto an extra page in
+macOS WebKit even when Chromium fits. Prefer content height in print and use
+explicit breaks between planned sections. Exclude current answers, annotations and app chrome from
 the blank printout. Separate solutions inherit mode, orientation, task references
 and corresponding layout. Preserve legacy instances and styles until deliberate
 migration on a compatible app. The sample CSS is optional.

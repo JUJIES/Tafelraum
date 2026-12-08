@@ -124,6 +124,7 @@ async function survey(page, print) {
     return {
       sections: sections.map((section, index) => ({
         ...rect(section), visible: visible(section), nested: Boolean(section.parentElement.closest(marker)),
+        minHeight: parseFloat(getComputedStyle(section).minHeight) || 0,
         text: text[index],
         hasBodyContent: bodyContent[index],
       })),
@@ -307,6 +308,11 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
     verifySections(print, 'Druck');
     for (const n of print.displaced) notes.push(`Druck Seite ${n}: Inhalt liegt seitlich außerhalb des Seitenabschnitts. Prüfe, ob er auf dem Druckbild fehlt.`);
     const plannedPages = print.sections.length;
+    // A tall minimum can move a footer onto a separate page in native WebKit
+    // even when the Chromium PDF matches the planned page count.
+    const paperHeight = (manifest.print.orientation === 'landscape' ? 210 : 297) * 96 / 25.4;
+    const tall = print.sections.flatMap((section, i) => section.minHeight >= paperHeight * 0.9 ? [i + 1] : []);
+    if (tall.length) notes.push(`Druck Seite ${tall.join(', ')}: Die Mindesthöhe füllt fast die ganze Seite. Prüfe den Umbruch auf dem Mac und lasse bei Bedarf die Höhe im Druckstil vom Inhalt bestimmen.`);
     for (const [index, section] of print.sections.entries()) {
       if (!section.hasBodyContent) notes.push(`Druck Seite ${index + 1}: Kein Aufgabentext, sichtbares Feld oder Medieninhalt erfasst. Prüfe, ob die Seite so gewollt ist.`);
     }

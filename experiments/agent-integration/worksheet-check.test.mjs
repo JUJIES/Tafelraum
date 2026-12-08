@@ -136,6 +136,14 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     assert.ok(notes.some(note => note.includes('Druck Seite 2') && note.includes('außerhalb')));
   });
 
+  await t.test('warns about a near-full print minimum without imposing a page limit', async () => {
+    const report = await checkWorksheet(await fixture('tall', section(task) + section(continuation), {
+      style: '@media print{.sheet{min-height:275mm}}',
+    }));
+    assert.equal(report.actualPages, 2);
+    assert.ok(report.notes.some(note => note.includes('Mindesthöhe')));
+  });
+
   const failureCases = [
     ['unplanned-break', section(task + '<p style="break-before:page">Isolierte Fortsetzung</p>'), {}, /2 statt 1 Seiten/],
     ['blank-page', section(task) + section(''), {style: '@media print{.sheet{min-height:30mm}}'}, /page-2: Leere Seite/],
