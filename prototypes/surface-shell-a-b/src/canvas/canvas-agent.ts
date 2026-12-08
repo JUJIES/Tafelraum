@@ -195,12 +195,12 @@ export function createCanvasAgent(o:Options){
   if(o.busy())throw new Error('Canvas wird gerade bearbeitet. Nach Abschluss erneut lesen.');
   if(readRevision()!==command.expectedRevision)throw new Error('Canvas wurde inzwischen verändert. Aktuellen Stand lesen und Auftrag neu planen.');
  };
- async function finishCommit(expectedSignature:string, onSaving?:()=>void, inverse?:CanvasInverse, afterFrame=false):Promise<AgentCanvasResult>{
+ async function finishCommit(expectedSignature:string, onSaving?:()=>void, inverse?:CanvasInverse):Promise<AgentCanvasResult>{
   // Capture the engine transition before awaiting any archive acknowledgement.
   const atCommit=readRevision();
   const commitRevision=lastSignature===expectedSignature?atCommit:undefined;
   onSaving?.();
-  if(afterFrame)await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+  // Persistence reads the committed engine state directly, independent of paint.
   await o.flush();
   const state=inspect();
   if(inverse&&o.active()&&commitRevision===state.revision){
@@ -268,7 +268,7 @@ export function createCanvasAgent(o:Options){
      applied=true;
      return signatureOf(next,clips);
     });
-    return await finishCommit(expected,onSaving,undefined,true);
+    return await finishCommit(expected,onSaving);
    }
    if(command.type==='clip'){
     const current=o.getClips(),occupied=current.find(c=>c.number===command.number);
@@ -360,7 +360,7 @@ export function createCanvasAgent(o:Options){
     const addedIds=new Set(Object.values(created).flat());
     if(addedIds.size)o.revealCreated?.(elements.filter(element=>addedIds.has(element.id)));
     onSaving?.();
-   },inverse,true);
+   },inverse);
    return {...result,created};
   }catch(e){return {ok:false,applied,persisted:false,error:e instanceof Error?e.message:String(e),state:inspect()};}
  };

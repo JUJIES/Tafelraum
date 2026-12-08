@@ -43,21 +43,51 @@ for (const engine of ['chromium', 'webkit']) {
     await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&inlineRoom');
     const ready = () => page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
     await ready();
-    const run = command => page.evaluate(command => {
+    const run = (command, blockPaint = false) => page.evaluate(async ({command, blockPaint}) => {
       const {port} = window.clipFixture;
-      return port.executeAgentCommand({expectedRevision: port.inspectAgentCanvas().revision, ...command});
-    }, command);
+      const requestFrame = window.requestAnimationFrame;
+      let timeout;
+      let paintBlocked = false;
+      const result = port.executeAgentCommand({expectedRevision: port.inspectAgentCanvas().revision, ...command},
+        undefined, undefined, blockPaint ? () => {
+          paintBlocked = true;
+          window.requestAnimationFrame = () => -1;
+        } : undefined);
+      if (!blockPaint) return result;
+      try {
+        const confirmed = await Promise.race([result, new Promise((_, reject) => {
+          timeout = window.setTimeout(() => reject(new Error('Speicherbestätigung wartet auf einen Frame.')), 5000);
+        })]);
+        return {...confirmed, paintBlocked};
+      } finally {
+        window.clearTimeout(timeout);
+        window.requestAnimationFrame = requestFrame;
+      }
+    }, {command, blockPaint});
     const apply = (...operations) => run({type: 'apply', operations});
-    const undo = ({undo}) => run({type: 'undo', expectedRevision: undo.revision, undoId: undo.id});
+    const undo = ({undo}, blockPaint = false) => run({type: 'undo', expectedRevision: undo.revision, undoId: undo.id}, blockPaint);
+    const boardPath = origin + '/api/archive/lessons/lesson-start/board';
 
-    const added = await apply({type: 'text', key: 'note', text: 'Synthetische Notiz', x: 200, y: 180});
+    const note = {type: 'text', key: 'note', text: 'Synthetische Notiz', x: 200, y: 180};
+    const viewport = {scrollX: 8, scrollY: 4, zoom: 1};
+    const added = await run({type: 'apply', operations: [note], viewport}, true);
+    assert.ok(added.paintBlocked);
+    assert.ok(added.persisted, added.error);
+    assert.equal(added.state.persistence.state, 'saved');
+    assert.equal(added.state.persistence.pending, false);
     assert.ok(added.undo, added.error);
     const [elementId] = added.created.note;
+    const savedWithoutPaint = await page.request.get(boardPath);
+    assert.ok(savedWithoutPaint.ok());
+    const savedSnapshot = await savedWithoutPaint.json();
+    assert.equal(savedSnapshot.elements.find(element => element.id === elementId)?.text, note.text);
+    assert.deepEqual(savedSnapshot.viewport, {...viewport, zoom: {value: viewport.zoom}});
     const edited = await apply({type: 'setText', elementId, text: 'Überarbeitete Notiz'});
     assert.ok(edited.undo, edited.error);
     const selection = await apply({type: 'select', elementIds: [elementId]});
     assert.equal(selection.undo, undefined);
-    const revertedEdit = await undo(edited);
+    const revertedEdit = await undo(edited, true);
+    assert.ok(revertedEdit.paintBlocked);
     assert.ok(revertedEdit.persisted, revertedEdit.error);
     assert.equal(revertedEdit.state.objects.find(element => element.id === elementId)?.text, 'Synthetische Notiz');
     assert.equal(revertedEdit.undo, undefined);
@@ -127,13 +157,15 @@ for (const engine of ['chromium', 'webkit']) {
     await page.reload();
     await ready();
     const loaded = await run({type: 'inspect'});
-    assert.equal(loaded.state.objects.find(element => element.id === elementId)?.x, 340);
+    const restored = loaded.state.objects.find(element => element.id === elementId);
+    assert.equal(restored?.text, note.text);
+    assert.equal(restored?.x, 340);
+    assert.ok(loaded.state.objects.some(element => element.text === 'Agenten-Notiz'));
     assert.deepEqual(loaded.state.clips, clip.state.clips);
     assert.ok(loaded.state.objects.some(element => element.type === 'freedraw'));
 
     const externalCandidate = await apply({type: 'setText', elementId, text: 'Vor dem externen Schreiben'});
     assert.ok(externalCandidate.undo, externalCandidate.error);
-    const boardPath = origin + '/api/archive/lessons/lesson-start/board';
     const saved = await page.request.get(boardPath);
     assert.ok(saved.ok());
     const snapshot = await saved.json();
