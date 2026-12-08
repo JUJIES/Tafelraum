@@ -121,6 +121,7 @@ function Rights({chat}: {chat: LessonChat}) {
         <h3>{t('Wissensraum')}</h3>
         <p>{t(collection ? 'Freigegebenes Unterrichtsarchiv' : 'Aktuelle Stunde und mitgegebene Inhalte')}</p>
         <p>{t('Der Assistent darf das gesamte lokale Archiv einschließlich früherer freigegebener Gespräche und gespeicherter Kontextdateien durchsuchen und relevante Inhalte an ChatGPT übermitteln. Die Freigabe gilt bis zum Widerruf.')}</p>
+        {workMode === 'prepare' && <p>{t('Mit Archivzugriff darf der Assistent auch andere eindeutig beauftragte Stunden selbst auswählen und bearbeiten.')}</p>}
         <details>
           <summary>{t('Umfang des Archivzugriffs')}</summary>
           <p>{t('Zum Archiv gehören Fächer, Reihen, Stunden, Materialien und Tafelbilder. Die Freigabe gilt für dieses Archiv und Konto, auch nach einem Neustart.')}</p>
