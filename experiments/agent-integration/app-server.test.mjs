@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {test} from 'node:test';
+import {connectAppServer} from './app-server.mjs';
+import {createLiveTurn} from './live-turn.mjs';
+
+const server = `import assert from 'node:assert/strict';
+import {createInterface} from 'node:readline';
+const threadId = 'synthetic-thread';
+const turnId = 'native-turn';
+const send = packet => process.stdout.write(JSON.stringify(packet) + '\\n');
+const event = (method, params) => send({method, params: {threadId, ...params}});
+const question = {id: 'topic', question: 'Welches Thema?', isOther: true};
+function ask(id, isBlocking) {
+  send({id, method: 'item/tool/requestUserInput',
+    params: {threadId, turnId, itemId: 'question-' + id, isBlocking,
+      questions: [question, {id: 'secret', question: 'Keine Anzeige', isSecret: true}]}});
+}
+for await (const line of createInterface({input: process.stdin})) {
+  const packet = JSON.parse(line);
+  const {id, method, params} = packet;
+  if (method === 'initialize') send({id, result: {}});
+  if (method === 'thread/start') send({id, result: {thread: {id: threadId}}});
+  if (method === 'turn/start') {
+    send({id, result: {turn: {id: turnId}}});
+    event('turn/started', {turn: {id: turnId}});
+    event('item/completed', {turnId, item: {type: 'agentMessage', id: 'notice',
+      delivery: 'async', questions: [{title: 'Nebenfrage zum Arbeitsblatt'}], text: ''}});
+    ask('optional', false);
+  }
+  if (id === 'optional') {
+    assert.deepEqual(packet.result, {answers: {}});
+    ask('blocking', true);
+  }
+  if (id === 'blocking') {
+    assert.deepEqual(packet.result, {answers: {}});
+    event('item/completed', {turnId, item: {type: 'agentMessage', id: 'work', text: 'Bearbeitung läuft'}});
+  }
+  if (method === 'turn/steer') {
+    assert.equal(params.threadId, threadId);
+    assert.equal(params.expectedTurnId, turnId);
+    assert.match(params.clientUserMessageId, /^[a-f0-9-]{36}$/);
+    if (params.input[0].text === 'Ablehnen') {
+      send({id, error: {code: -32600, message: 'native rejection'}});
+      continue;
+    }
+    assert.deepEqual(params.input, [{type: 'text', text: 'Aufgabe kürzen'}]);
+    send({id, result: {turnId}});
+    event('item/completed', {turnId, item: {type: 'agentMessage', id: 'answer', text: 'Aufgabe gekürzt'}});
+    event('item/completed', {turnId, item: {type: 'agentMessage', id: 'late',
+      delivery: 'async', text: 'Späte Rückfrage'}});
+    event('turn/completed', {turn: {id: turnId, status: 'completed'}});
+  }
+}`;
+
+async function until(get) {
+  for (let i = 0; i < 200; i++) {
+    const value = get();
+    if (value) return value;
+    await delay(10);
+  }
+  assert.fail('Kein erwarteter Zustand vom synthetischen App Server');
+}
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'tafelraum-app-server-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const binary = join(root, 'server.mjs');
+  await writeFile(binary, '#!' + process.execPath + '\n' + server, {mode: 0o700});
+  const agent = await connectAppServer({binary, home: root, workspace: root, kit: {root}, authoring: true});
+  t.after(() => agent.close());
+  return agent;
+}
+
+test('native questions and steering stay in one turn, with the proper final answer', async t => {
+  const agent = await fixture(t);
+  const liveTurn = createLiveTurn('conversation', 'Anfang', []);
+  const author = {evidence() {}, close() {}};
+  const turn = agent.turn({conversationId: 'conversation', text: 'Anfang', author, liveTurn, context: {}});
+  const pending = await until(() => liveTurn.snapshot('conversation').pending);
+  assert.deepEqual(pending.questions.map(item => item.id), ['topic']);
+  assert.match(liveTurn.snapshot('conversation').answer, /Nebenfrage zum Arbeitsblatt.*Welches Thema/s);
+  assert.doesNotMatch(liveTurn.snapshot('conversation').answer, /Keine Anzeige/);
+  assert.equal(liveTurn.answer(pending.id, false), true);
+  assert.equal(liveTurn.answer(pending.id, 'Zu spät'), false);
+  await until(() => liveTurn.snapshot('conversation').answer.includes('Bearbeitung läuft'));
+  await assert.rejects(liveTurn.steer({id: randomUUID(), text: 'Ablehnen'}), {steeringUncertain: false});
+  await liveTurn.steer({id: randomUUID(), text: 'Aufgabe kürzen'});
+  assert.equal((await turn).text, 'Aufgabe gekürzt');
+  assert.equal(liveTurn.snapshot('conversation').steerable, false);
+  assert.throws(() => liveTurn.steer({id: randomUUID(), text: 'Zu spät'}), /keine Hinweise mehr/);
+});
+
+test('native question expiry and cleanup do not act on separate approvals', async () => {
+  const liveTurn = createLiveTurn('conversation', 'Anfang', []);
+  const question = {kind: 'questions', questions: [{id: 'topic', question: 'Welches Thema?'}]};
+  const expiring = liveTurn.ask(question, {timeout: 1, nativeRequestId: 'expiry'});
+  assert.equal(await expiring, null);
+  const old = liveTurn.ask(question, {nativeRequestId: 'resolved'});
+  assert.equal(liveTurn.snapshot('conversation').pending.kind, 'questions');
+  liveTurn.dismissNativeQuestion('resolved');
+  const approval = liveTurn.ask({kind: 'approval', text: 'Speichern?'});
+  liveTurn.dismissNativeQuestion('resolved');
+  assert.equal(await old, null);
+  assert.equal(liveTurn.snapshot('conversation').pending.kind, 'approval');
+  liveTurn.stop();
+  assert.equal(await approval, null);
+});
+
+
+test('the turn deadline stops local waits and retains confirmed work as interrupted', async t => {
+  const agent = await fixture(t);
+  const liveTurn = createLiveTurn('conversation', 'Anfang', []);
+  const ready = Promise.withResolvers();
+  const setSteering = liveTurn.setSteering;
+  liveTurn.setSteering = send => {
+    setSteering(send);
+    if (send) ready.resolve();
+  };
+  const applied = {statusNote: 'Tafel gespeichert.'};
+  const author = {evidence: () => ({applied}), close() {}};
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const turn = agent.turn({conversationId: 'conversation', text: 'Anfang', author, liveTurn, context: {}});
+  await ready.promise;
+  t.mock.timers.tick(360_000);
+  const result = await turn;
+  assert.equal(result.interrupted, true);
+  assert.match(result.text, /Zeitgrenze des Auftrags erreicht/);
+  assert.equal(result.applied, applied);
+  assert.equal(agent.stopped, true);
+  assert.equal(liveTurn.snapshot('conversation').pending, undefined);
+});

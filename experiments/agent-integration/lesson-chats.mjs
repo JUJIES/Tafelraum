@@ -18,7 +18,11 @@ function newConversation(id, now = new Date().toISOString()) {
 }
 
 function isExchange(message) {
-  return typeof message?.question === 'string' && typeof message?.answer === 'string';
+  return isText(message?.question) && isText(message.answer) && validList(message.steering, entry =>
+    isText(entry?.id) && uuid.test(entry.id)
+    && isText(entry.text) && entry.text.length <= 2000 && Boolean(entry.text.trim())
+    && ['pending', 'accepted', 'uncertain'].includes(entry.status))
+    && (!message.steering || new Set(message.steering.map(entry => entry.id)).size === message.steering.length);
 }
 
 function validList(value, validate) {
@@ -31,7 +35,7 @@ const isReference = value => hasSource(value) && (value.kind === 'lesson'
   || (value.kind === 'material' && isText(value.path)) || (value.kind === 'clip' && isText(value.clipId)));
 
 function isLegacyExchange(message) {
-  return isExchange(message) && ['turnId', 'requestHash', 'recipient', 'dependencies', 'effects', 'status']
+  return isExchange(message) && ['turnId', 'requestHash', 'recipient', 'dependencies', 'effects', 'status', 'steering']
     .every(field => !Object.hasOwn(message, field))
     && validList(message.attachments, isText) && validList(message.progress, isText)
     && validList(message.references, isReference)
@@ -107,7 +111,12 @@ function checkedDraft(draft) {
 function interrupted(exchange) {
   return {...exchange, status: 'interrupted', interrupted: true,
     ...(exchange.effects && {effects: exchange.effects.map(effect => effect.status === 'pending'
-      ? {...effect, status: 'uncertain'} : effect)})};
+      ? {...effect, status: 'uncertain'} : effect)}),
+    ...(exchange.steering && {steering: finalizeSteering(exchange.steering)})};
+}
+
+function finalizeSteering(steering) {
+  return steering.map(entry => entry.status === 'pending' ? {...entry, status: 'uncertain'} : entry);
 }
 
 export async function createConversations(files) {
@@ -273,6 +282,7 @@ export async function createConversations(files) {
         || (previous.status !== 'running' && exchange.status === 'running'))) throw stale();
     const messages = [...record.messages];
     const next = structuredClone(exchange.status === 'interrupted' ? interrupted(exchange) : exchange);
+    if (next.status === 'completed' && next.steering) next.steering = finalizeSteering(next.steering);
     if (index < 0) messages.push(next);
     else messages[index] = next;
     const nextRecord = {...record, messages, revision: record.revision + 1, updatedAt: new Date().toISOString()};

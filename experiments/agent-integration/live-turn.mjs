@@ -3,6 +3,8 @@ import {randomUUID} from 'node:crypto';
 export function createLiveTurn(conversationId, question, attachments, id = randomUUID()) {
   const messages = new Map();
   const controller = new AbortController();
+  const steering = new Map();
+  let sendSteering;
   let pending;
   let revoked = false;
   let progress = 'Auftrag läuft …';
@@ -10,6 +12,18 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
     id, conversationId,
     signal: controller.signal,
     get revoked() { return revoked; },
+    get steerable() { return Boolean(sendSteering && !controller.signal.aborted); },
+    setSteering(send) { sendSteering = send; },
+    steer(message) {
+      if (!this.steerable) throw Error('Dieser Auftrag nimmt keine Hinweise mehr an.');
+      return sendSteering(message);
+    },
+    steering(id) { return steering.get(id); },
+    recordSteering(id, entry) {
+      if (entry) steering.set(id, entry);
+      else steering.delete(id);
+    },
+    steeringEntries() { return [...steering.values()]; },
     revoke() {
       revoked = true;
       controller.abort();
@@ -29,28 +43,38 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
           ...(pending?.request.kind === 'approval' ? {pendingApprovalId: pending.request.id} : {})};
       }
       return {id, conversationId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
-        answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request};
+        answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request,
+        steerable: this.steerable, steering: this.steeringEntries()};
     },
-    async ask(request) {
+    async ask(request, {timeout = 120_000, nativeRequestId, signal} = {}) {
       controller.signal.throwIfAborted();
+      signal?.throwIfAborted();
       if (pending) throw Error('Eine Rückfrage ist bereits offen.');
       const listener = new AbortController();
       try {
         return await new Promise(resolve => {
-          const timer = setTimeout(() => resolve(null), 120_000);
-          pending = {request: {...request, id: randomUUID()}, finish: value => { clearTimeout(timer); resolve(value); }};
-          controller.signal.addEventListener('abort', () => pending?.finish(null), {once: true, signal: listener.signal});
+          const timer = setTimeout(() => finish(null), timeout);
+          const finish = value => {
+            if (pending?.finish !== finish) return;
+            pending = undefined;
+            clearTimeout(timer);
+            resolve(value);
+          };
+          pending = {request: {...request, id: randomUUID()}, nativeRequestId, finish};
+          const cancel = () => finish(null);
+          controller.signal.addEventListener('abort', cancel, {once: true, signal: listener.signal});
+          signal?.addEventListener('abort', cancel, {once: true, signal: listener.signal});
         });
       } finally {
         listener.abort();
-        pending = undefined;
       }
+    },
+    dismissNativeQuestion(id) {
+      if (pending?.nativeRequestId === id) pending?.finish(null);
     },
     answer(id, value) {
       if (controller.signal.aborted || !pending || pending.request.id !== id) return false;
-      const {finish} = pending;
-      pending = undefined;
-      finish(value);
+      pending.finish(value);
       return true;
     },
   };

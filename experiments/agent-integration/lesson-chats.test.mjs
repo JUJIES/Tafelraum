@@ -158,6 +158,8 @@ test('turns keep their position and private metadata and recovery cannot interru
   const id = chats.selectedId;
   const effects = [{id: 'stored', kind: 'install', status: 'confirmed', lessonId: 'lesson:B', path: 'file.txt'},
     {id: 'unknown', kind: 'place', status: 'pending', lessonId: 'lesson:B'}];
+  const steering = [{id: randomUUID(), text: 'Synthetischer Hinweis', status: 'accepted'},
+    {id: randomUUID(), text: 'Möglicherweise übermittelt', status: 'pending'}];
   await chats.putTurn(id, turn('first', {status: 'running', question: '  Wie viele\n Messwerte? ', effects}));
   assert.equal(chats.get(id).title, 'Wie viele Messwerte?');
   const independent = await reopen();
@@ -184,13 +186,14 @@ const chats = await createConversations(await openLessonFiles(process.argv[1]));
 await chats.putTurn(chats.selectedId, JSON.parse(process.argv[2]));
 process.kill(process.pid, 'SIGKILL');`;
   await assert.rejects(promisify(execFile)(process.execPath, ['--input-type=module', '-e', child, archive,
-    JSON.stringify(turn('third', {status: 'running', effects}))], {cwd}), {signal: 'SIGKILL'});
+    JSON.stringify(turn('third', {status: 'running', effects, steering}))], {cwd}), {signal: 'SIGKILL'});
   const recovered = await reopen();
   const last = recovered.get(id).messages.at(-1);
   assert.equal(last.turnId, 'third');
   assert.equal(last.status, 'interrupted');
   assert.equal(last.interrupted, true);
   assert.deepEqual(last.effects, [effects[0], {...effects[1], status: 'uncertain'}]);
+  assert.deepEqual(last.steering, [steering[0], {...steering[1], status: 'uncertain'}]);
   await assert.rejects(recovered.putTurn(id, turn('third', {status: 'running', effects})), /inzwischen geändert/);
   assert.deepEqual((await reopen()).get(id), recovered.get(id));
 });
