@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
-import {cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createKitAuthoring} from './kit-authoring.mjs';
-import {materialVersion} from './workspace-material.mjs';
+import {authoringTools, createKitAuthoring} from './kit-authoring.mjs';
+import {copyMaterialSource, materialVersion} from './workspace-material.mjs';
+
+function packageVersion(path) {
+  return copyMaterialSource({sourceRoot: dirname(path), sourcePath: basename(path), destinationRoot: '', packageFolder: true});
+}
 
 test('reads only indexed Kit documents and checks their bytes before giving them to the agent', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tafelraum-kit-read-'));
@@ -69,7 +73,8 @@ test('revises only unique text of the latest confirmed pair in the active lesson
       return {lessonId: active.id, basis, materials: active.id === 'synthetic-lesson' ? materials : []};
     },
     beginWork: async () => ({lesson: active.id, close: async () => {}}),
-    async place({authored, phase, revision}) {
+    async place({authored, versions, phase, revision}) {
+      assert.deepEqual(versions, await Promise.all(authored.map(path => packageVersion(path))));
       assert.equal(phase.lesson, active.id);
       const installed = authored.map(source => ({path: 'interaktiv/' + basename(source)}));
       for (const [index, {path}] of installed.entries()) {
@@ -94,25 +99,27 @@ test('revises only unique text of the latest confirmed pair in the active lesson
     + '</title><link rel="stylesheet" href="style.css"></head><body><main data-tafelraum-page><h1>' + title
     + '</h1><p>Vergleiche die Messwerte.</p><p>Wiederholung</p><p>Wiederholung</p><p>Ort &amp; Zeit</p>'
     + body + '</main></body></html>';
-  const worksheetHtml = page('<label for="observation">Beobachtung</label><textarea id="observation" name="observation"></textarea>'
-    + '<label for="reason">Begründung</label><textarea id="reason" name="reason"></textarea>');
+  const worksheetHtml = page('<label for="reason">Begründung</label><textarea id="reason" name="reason"></textarea>');
   const solutionHtml = page('<p>Der Asphalt war am wärmsten.</p>');
   const css = '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}'
     + 'main{padding:15mm;min-height:297mm;box-sizing:border-box}'
     + 'textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}}';
   await assert.rejects(() => first.call('read_worksheet_source', {}), /kein vollständiges/);
-  await first.call('read_kit', {paths: [reference]});
   await first.call('begin_worksheet', {});
   const initialDraft = {
     title, solutionTitle: 'Lösung · ' + title, worksheetHtml, solutionHtml, css, revision: false,
-    references: [{path: reference, adaptation: 'Beschriftete Eingabefelder.'}],
   };
+  await assert.rejects(first.call('stage_worksheet', {...initialDraft,
+    references: [{path: reference, adaptation: 'Beschriftete Eingabefelder.'}],
+  }), /read_kit/);
+  assert.equal(await first.worksheetOffer(), undefined);
+  const inlineTool = authoringTools.find(item => item.name === 'stage_worksheet');
+  assert.ok(!inlineTool.inputSchema.required.includes('references'));
   const initialProof = await first.call('stage_worksheet', initialDraft);
+  assert.match(initialProof[0].text, /native Druckabnahme.*steht aus/);
+  assert.deepEqual(first.evidence().filesRead, []);
   await assert.rejects(first.releaseEmptyWorksheet(active.id), /Arbeitsblattentwurf/);
   assert.deepEqual(await first.call('view_proof', {page: 'solution-print'}), [initialProof[4]]);
-  const repeated = await first.call('stage_worksheet', initialDraft);
-  assert.match(repeated[0].text, /bereits geprüft/);
-  assert.equal(repeated.length, 1);
   assert.equal(initialProof.filter(item => item.type === 'inputImage').length, 4);
   assert.equal(worksheetHistory.size, 0);
   await first.call('place_worksheet', {});
@@ -152,6 +159,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   await assert.rejects(() => revise(edit('name="reason"', 'Neu')), /Textknotens/);
   await assert.rejects(() => revise(edit('amp;', 'Neu')), /Textknotens/);
   await assert.rejects(() => next.call('place_worksheet', {}), /kein geprüfter Entwurf/);
+  await next.call('read_kit', {paths: [reference]});
   const proof = await revise(
     edit('Vergleiche die Messwerte.', 'Prüfe, ob 18 < 29 & begründe.'),
     edit('Der Asphalt war am wärmsten.', 'Der Asphalt hatte den höchsten Messwert.', 'solution'),
@@ -185,7 +193,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
     solutionHtml.replace('Der Asphalt war am wärmsten.', 'Der Asphalt hatte den höchsten Messwert.'));
   for (const path of revised.authored) assert.equal(await readFile(join(path, 'style.css'), 'utf8'), css);
   assert.equal((await readSource()).sourceId, revised.installed[0].path);
-  await assert.rejects(() => revise(edit('Beobachtung', 'Text')), /zuletzt bestätigte/);
+  await assert.rejects(() => revise(edit('Begründung', 'Text')), /zuletzt bestätigte/);
   const choices = await recoveredSource();
   assert.deepEqual(new Set(choices.candidates.map(item => item.sourceId)), new Set([source.sourceId, revised.installed[0].path]));
   assert.deepEqual(await recoveredSource({sourceId: source.sourceId}), source);
@@ -207,4 +215,128 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   await assert.rejects(readSource, /nicht mehr vollständig/);
   await first.close();
   await next.close();
+});
+
+test('stages complete local packages as a versioned pair and checks their full content again before placement', {timeout: 60_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-kit-pair-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const sourceWorkspace = join(root, 'agent');
+  const workspace = join(root, 'protected');
+  const worksheetPath = 'worksheet/package';
+  const solutionPath = 'solution/package';
+  await Promise.all([
+    mkdir(join(root, 'scripts')),
+    mkdir(workspace),
+    writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []})),
+  ]);
+  const checker = fileURLToPath(new URL('../../scripts/check-interactive-material.mjs', import.meta.url));
+  await symlink(checker, join(root, 'scripts/check-interactive-material.mjs'));
+
+  const css = '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}'
+    + 'main{padding:15mm;min-height:297mm;box-sizing:border-box}'
+    + 'textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}main+main{break-before:page}}';
+  const main = (title, body) => '<main data-tafelraum-page><h1>' + title + '</h1>' + body + '</main>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><rect width="50" height="50" fill="#222"/></svg>';
+  const script = 'window.tafelraumLive = {getState(){return {}},applyState(){}};';
+  const answer = '<label for="reason">Begründung</label><textarea id="reason" name="reason"></textarea>';
+  const graphic = '<p><img src="../assets/square.svg" alt="Quadrat"></p>';
+  async function writePackage(path, title, content) {
+    const directory = join(sourceWorkspace, path);
+    await mkdir(join(directory, 'content'), {recursive: true});
+    await mkdir(join(directory, 'assets'));
+    await Promise.all([
+      writeFile(join(directory, 'manifest.json'), JSON.stringify({
+        format: 'tafelraum-interactive-html', schemaVersion: 1, title, id: 'package', entry: 'content/page.html',
+        live: {state: 'v1'}, print: {entry: 'content/page.html', page: 'A4', orientation: 'portrait', mode: 'template', layout: 'shared-pages'},
+      })),
+      writeFile(join(directory, 'content/page.html'), '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>' + title
+        + '</title><link rel="stylesheet" href="../styles.css"></head><body>' + content + '<script src="../run.js"></script></body></html>'),
+      writeFile(join(directory, 'styles.css'), css),
+      writeFile(join(directory, 'run.js'), script),
+      writeFile(join(directory, 'assets/square.svg'), svg),
+    ]);
+  }
+  await writePackage(worksheetPath, 'Quadrate vergleichen', main('Erste Seite', graphic + answer) + main('Zweite Seite', '<p>Beispiel und Kontrolle.</p>'));
+  await writePackage(solutionPath, 'Lösung', main('Lösung', '<p>Das Quadrat hat vier gleich lange Seiten.</p>'));
+
+  const active = {ready: true, id: 'synthetic-lesson'};
+  const archiveRoot = join(root, 'archive');
+  const basis = {archivePath: 'lesson/material', scope: 'lesson'};
+  await mkdir(join(archiveRoot, basis.archivePath, 'interaktiv'), {recursive: true});
+  const materials = [];
+  const placements = [];
+  const lessons = {
+    context: async () => ({...active}),
+    beginWork: async () => ({lesson: active.id, close: async () => {}}),
+    archiveCommand: async action => action === 'resolve'
+      ? {archiveRoot, lesson: {id: active.id}} : {lessonId: active.id, basis, materials},
+    async place({authored, versions, revision}) {
+      const installed = [];
+      assert.deepEqual(versions, await Promise.all(authored.map(packageVersion)));
+      for (const source of authored) {
+        const path = 'interaktiv/' + basename(source);
+        await cp(source, join(archiveRoot, basis.archivePath, path), {recursive: true});
+        materials.push({kind: 'interactive', path});
+        installed.push({path});
+      }
+      placements.push({authored, revision, installed});
+      return {installed, persisted: true};
+    },
+  };
+  const author = await createKitAuthoring({kit: {root, revision: 'synthetic', nodeBinary: process.execPath}, workspace,
+    sourceWorkspace, lessons, allowPrivateDraft: true, navigation: true});
+  const args = {worksheetPath, solutionPath, revision: false};
+  await assert.rejects(author.call('stage_worksheet_pair', {...args, worksheetPath: '../protected'}), /relative Paketunterordner/);
+  await symlink(join(sourceWorkspace, worksheetPath), join(sourceWorkspace, 'linked'));
+  await assert.rejects(author.call('stage_worksheet_pair', {...args, worksheetPath: 'linked'}), /Links/);
+  const source = join(sourceWorkspace, worksheetPath);
+  const originalVersion = await packageVersion(source);
+  const manifestPath = join(source, 'manifest.json');
+  const originalManifest = await readFile(manifestPath, 'utf8');
+  const reply = await author.call('stage_worksheet_pair', args);
+  assert.match(reply[0].text, /Arbeitsblatt.*geplante A4-Seiten 2, gerenderte A4-Seiten 2/);
+  assert.match(reply[0].text, /Lösung.*geplante A4-Seiten 1, gerenderte A4-Seiten 1/);
+  const [pageTwo] = await author.call('view_proof', {page: 'worksheet-print', number: 2});
+  assert.equal(pageTwo.type, 'inputImage');
+  await assert.rejects(author.call('view_proof', {page: 'solution-print', number: 2}), /kein Prüfbild/);
+  assert.equal(author.evidence().title, 'Quadrate vergleichen');
+  const offer = await author.worksheetOffer();
+  const [sheet, solution] = offer.files;
+  const staged = join(sheet.root, sheet.path);
+  assert.equal(solution.path, sheet.path + '-loesung');
+  assert.equal(sheet.version, await packageVersion(staged));
+  assert.equal(offer.preview.root, workspace);
+  assert.match(offer.preview.version, /^h:[0-9a-f]{64}$/);
+  assert.equal((await readdir(dirname(join(offer.preview.root, offer.preview.path)))).some(name => name.endsWith('.pdf')), false);
+  assert.equal(await readFile(join(staged, 'run.js'), 'utf8'), script);
+  assert.equal(await readFile(join(staged, 'assets/square.svg'), 'utf8'), svg);
+  assert.equal(await packageVersion(source), originalVersion);
+  // A new attempt that fails structural validation no longer offers the previous pair.
+  await writeFile(manifestPath, JSON.stringify({...JSON.parse(originalManifest), id: 'wrong'}));
+  await assert.rejects(author.call('stage_worksheet_pair', args), /Material-ID/);
+  assert.equal(author.hasWorksheetDraft(), false);
+  assert.equal(await author.worksheetOffer(), undefined);
+  assert.equal(await packageVersion(staged), sheet.version);
+
+  await writeFile(manifestPath, originalManifest);
+  await author.call('stage_worksheet_pair', args);
+  const changed = (await author.worksheetOffer()).files[0];
+  await writeFile(join(changed.root, changed.path, 'assets/square.svg'), svg.replace('#222', '#999'));
+  await assert.rejects(author.call('place_worksheet', {}), /Arbeitsblattstand wurde geändert/);
+  assert.equal(await author.worksheetOffer(), undefined);
+  assert.equal(placements.length, 0);
+
+  await author.call('stage_worksheet_pair', args);
+  await author.call('place_worksheet', {});
+  const {sourceId, worksheet} = JSON.parse((await author.call('read_worksheet_source', {}))[0].text);
+  assert.match(worksheet.html, /Zweite Seite/);
+  await author.call('revise_worksheet', {sourceId, edits: [{target: 'worksheet', find: 'Zweite Seite', replace: 'Kontrollseite'}]});
+  await author.call('place_worksheet', {});
+  assert.equal(placements.at(-1).revision, true);
+  const revised = placements.at(-1).authored[0];
+  assert.match(await readFile(join(revised, 'content/page.html'), 'utf8'), /Kontrollseite/);
+  assert.equal(await readFile(join(revised, 'assets/square.svg'), 'utf8'), svg);
+  assert.equal(await readFile(join(revised, 'run.js'), 'utf8'), script);
+  assert.equal(await readFile(join(archiveRoot, basis.archivePath, sourceId, 'content/page.html'), 'utf8'), worksheet.html);
+  await author.close();
 });
