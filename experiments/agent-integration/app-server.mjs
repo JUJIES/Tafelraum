@@ -438,7 +438,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             applied, interrupted: true};
         }
         if (completed.status !== 'completed' && transport?.oversizedRequests > oversizedBefore) {
-          return {text: 'Die Modellanfrage war zu groß. Die Prüfung ist unvollständig. Setze die Arbeit mit weniger Bildern auf einmal fort.',
+          return {text: 'Die Modellanfrage war zu groß. Die Prüfung ist unvollständig. Temporäre Arbeitsdateien und Prüfbilder verfallen. Öffne gespeicherte Angebote erneut oder erstelle den Entwurf neu und prüfe weniger Bilder auf einmal.',
             applied, interrupted: true};
         }
         if (applied && completed.status !== 'completed') {

@@ -142,7 +142,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }};
   }
 
-  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
+  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation, confirmedParts) {
     signal?.throwIfAborted();
     const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas', expectedLesson);
     const {lesson, session, workId, work} = order;
@@ -194,8 +194,21 @@ export async function connectLessons({origin, archive, workspace, navigation = f
           await checkPlacement();
           const kind = index === 0 ? 'worksheet' : 'solution';
           const path = 'interaktiv/' + validation.id;
+          const part = JSON.stringify([lesson, kind, path]);
+          if (authored && confirmedParts?.has(part)) {
+            const {sourceRoot, sourcePath} = await locateMaterial(lesson, path, signal);
+            if (confirmedParts.get(part) !== versions[index] || !sourcePath ||
+                await copyMaterialSource({sourceRoot, sourcePath, destinationRoot: '', packageFolder: true,
+                  signal, timeout: 30_000}) !== versions[index]) {
+              throw Error('Das bereits gespeicherte Material wurde geändert.');
+            }
+            await checkPlacement();
+            installed.push({path, validation});
+            continue;
+          }
+          await beforeWrite?.();
+          await checkPlacement();
           const result = await mutation({kind, lessonId: lesson, path, title: validation.title}, path, signal, async () => {
-            await beforeWrite?.();
             await checkPlacement();
             return teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', source, '--mode', 'worksheet', '--work-id', workId);
           }, result => {
@@ -204,6 +217,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
           });
           const material = materialProof(lesson, result);
           if (material?.path !== path) throw Error('Archivspeicherung nicht bestätigt.');
+          if (authored) confirmedParts?.set(part, versions[index]);
           installed.push({path, validation});
         }
       }, stagingRoot);
@@ -432,6 +446,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         ? result?.ok === true && result.applied === true && result.selectionOnly === true && result.persisted === false
         : result?.ok === true && result.applied === true && result.persisted === true;
       const record = selection ? untrackedMutation : mutation;
+      await verifyPlacement?.();
       const result = await record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
         await verifyPlacement?.();
         if (await canvasSession(lesson) !== session) throw Error('Die Lehreransicht wurde gewechselt.');
@@ -486,13 +501,14 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
   return {...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
     const mutation = effectRecorder(recordEffect);
+    const confirmedParts = new Map();
     return {...lessons, stagingRoot,
       locateMaterial: async (lesson, path, signal) =>
         ({...await locateMaterial(lesson, path, signal), stagingRoot}),
       readMaterial: (lesson, path, signal, page) => readMaterial(lesson, path, signal, page, stagingRoot),
       copyMaterial: (from, path, target, signal, confirm) => copyMaterial(from, path, target, signal, confirm, stagingRoot, mutation),
       archiveCommand: (action, options, signal) => archiveCommand(action, options, signal, stagingRoot),
-      place: options => place(options, stagingRoot, mutation),
+      place: options => place(options, stagingRoot, mutation, confirmedParts),
       importContextFile: (lesson, file, signal) => importContextFile(lesson, file, signal, stagingRoot, mutation),
       installDigitalPackage: request => installDigitalPackage(request, mutation),
       editCanvas: (lesson, command, signal, requestId, session) =>

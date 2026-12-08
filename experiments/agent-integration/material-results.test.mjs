@@ -237,7 +237,9 @@ test('private results survive generation and host replacement and adopt via the 
   const freeKeyUrl = await openPackage(freeWorksheet.id, 'solution');
   assert.match(await (await fetch(freeKeyUrl)).text(), /loesung 1/);
   assert.deepEqual(Buffer.from(await (await fetch(new URL('asset.png', freeKeyUrl))).arrayBuffer()), png);
+  assert.deepEqual(Buffer.from(await (await fetch(new URL('asset.png', freeSheetUrl))).arrayBuffer()), png);
   const sheetUrl = await openPackage(worksheet.id);
+  for (const old of [freeSheetUrl, freeKeyUrl]) assert.equal((await fetch(old)).status, 404);
   assert.match(await (await fetch(sheetUrl)).text(), /Messung/);
   const browserUrl = await openPackage(interactive.id);
   const html = await fetch(browserUrl);
@@ -344,7 +346,11 @@ test('private results survive generation and host replacement and adopt via the 
 });
 
 test('direct placement rejects changed roles and retries a partial archive with verified bytes', {timeout: 75000}, async t => {
-  const {archive, workspace, lessons, destination} = await lessonFixture(t);
+  const {archive, workspace, lessons: base, destination} = await lessonFixture(t);
+  const receipts = [];
+  const lessons = base.withWorkspace(await mkdtemp(join(workspace, '..', 'staging-')), {
+    recordEffect: async receipt => receipts.push(receipt),
+  });
   await lessons.archiveCommand('open', {lesson: destination});
   const files = await worksheetPair(workspace, 'direkt', [1, 2]);
   const authored = files.map(file => join(workspace, file.path));
@@ -381,6 +387,8 @@ test('direct placement rejects changed roles and retries a partial archive with 
   assert.equal((await lessons.inspectCanvas(destination)).state.revision, directBefore.state.revision);
   await writeFile(solutionAsset, png);
   const direct = await lessons.place(request);
+  assert.deepEqual(receipts.filter(item => item.status === 'confirmed').map(item => item.kind),
+    ['worksheet', 'solution', 'placement']);
   assert.deepEqual(direct.installed.map(item => item.path), [sheetPath, solutionPath]);
   const {basis} = await listing();
   for (const [index, path] of [sheetPath, solutionPath].entries()) {

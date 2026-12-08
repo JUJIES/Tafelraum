@@ -414,20 +414,23 @@ export async function createLessonChatHost({
     })};
   }
 
-  let browserPreview;
+  // Keep the two roles of one open pair available independently. A different
+  // result replaces both views. Opening a key never extends the sheet's lease.
+  const browserPreviews = new Map();
   function clearBrowserPreview() {
-    clearTimeout(browserPreview?.timer);
-    browserPreview = undefined;
+    for (const view of browserPreviews.values()) clearTimeout(view.timer);
+    browserPreviews.clear();
   }
 
   async function serveMaterial(req, res, url) {
-    const current = browserPreview;
     try {
-      if (current && req.method === 'GET' && req.headers.host === new URL(previewOrigin).host) {
-        const asset = current.snapshot.asset(url.pathname);
-        if (asset && await current.allowed() && current === browserPreview) {
-          res.writeHead(200, asset.headers);
-          return res.end(asset.bytes);
+      if (req.method === 'GET' && req.headers.host === new URL(previewOrigin).host) {
+        for (const [role, current] of browserPreviews) {
+          const asset = current.snapshot.asset(url.pathname);
+          if (asset && await current.allowed() && current === browserPreviews.get(role)) {
+            res.writeHead(200, asset.headers);
+            return res.end(asset.bytes);
+          }
         }
       }
     } catch { /* Missing, malformed and revoked links have the same response. */ }
@@ -475,8 +478,13 @@ export async function createLessonChatHost({
         return version === accessVersion && !collectionChange && !contextRemoval && !conversationChange;
       }
       if (!await allowed()) throw Error('Der Quellenzugriff wurde geändert.');
-      clearBrowserPreview();
-      browserPreview = {snapshot, allowed, timer: setTimeout(clearBrowserPreview, 10 * 60_000).unref()};
+      const role = value.role ?? 'worksheet';
+      if ([...browserPreviews.values()].some(view => view.artifactId !== artifactId || view.conversationId !== conversationId)) {
+        clearBrowserPreview();
+      }
+      clearTimeout(browserPreviews.get(role)?.timer);
+      const timer = setTimeout(() => browserPreviews.delete(role), 10 * 60_000).unref();
+      browserPreviews.set(role, {artifactId, conversationId, snapshot, allowed, timer});
       return {path: snapshot.path};
     }
     if (action === 'artifact-preview') {
