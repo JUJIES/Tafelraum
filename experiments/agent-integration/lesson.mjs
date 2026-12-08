@@ -80,14 +80,17 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return canvasWithSignal(undefined, ...args);
   }
 
-  async function context({open = false, signal} = {}) {
+  async function context({open = false, navigationOnly = false, signal} = {}) {
     let {context: active} = await teachingWithSignal(signal, 'context');
     if (!navigation && open && active.ready && active.lessonId === 'lesson-start') {
       ({context: active} = await teachingWithSignal(signal, 'open', '--lesson', targetID));
     }
+    if (navigationOnly) return {ready: active.ready, id: active.lessonId};
     if (!active.ready || !active.lessonId) return {ready: false};
-    const resolved = await teachingWithSignal(signal, 'resolve', '--lesson', active.lessonId);
-    const {title, className, subjectName, seriesName, classId, subjectId, seriesId} = resolved.lesson;
+    const {lessons: matches} = await teachingWithSignal(signal, 'find', '--lesson', active.lessonId);
+    const visible = matches.find(lesson => lesson.id === active.lessonId);
+    if (!visible) return {ready: false};
+    const {title, className, subjectName, seriesName, classId, subjectId, seriesId} = visible;
     return {ready: active.ready, title, id: active.lessonId,
       ...(navigation ? {className, subjectName, seriesName, classId, subjectId, seriesId} : {})};
   }
@@ -248,7 +251,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
 
   const archiveOptions = {
     find: ['query', 'class', 'subject', 'series'], resolve: ['lesson', 'class', 'subject', 'series'],
-    materials: ['lesson'], open: ['lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
+    materials: ['lesson'], open: ['lesson', 'from-lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
     rename: ['lesson', 'path', 'name', 'previous-name'], link: ['lesson', 'link', 'title'],
     order: ['lesson', 'order'], refresh: [],
   };

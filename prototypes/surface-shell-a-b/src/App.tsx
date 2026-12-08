@@ -1545,7 +1545,9 @@ export function App() {
       const ink = canvasPort?.getInkInputState();
       if (ink?.active) return blockForActiveInk();
       savingInkRevision = ink?.commitRevision;
-      await canvasPort?.flushPersistence();
+      // An agent can leave an initial scene that has never been editable.
+      // Its guard still checks the source again before committing the switch.
+      if (!guard || canvasPort?.initialScene.ready) await canvasPort?.flushPersistence();
       return true;
     };
     try {
@@ -1662,9 +1664,10 @@ export function App() {
   const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
   teachingStateRef.current = {lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial};
   useTeachingAgent(archiveClassDefinitions !== null, async (command, expiresAt) => {
+    const readyCanvas = (port: CanvasPort | null) => port?.initialScene.ready ? port.inspectAgentCanvas() : undefined;
     const context = () => {
       const state = teachingStateRef.current;
-      const canvas = state.port?.inspectAgentCanvas();
+      const canvas = readyCanvas(state.port);
       return {lessonId:state.lessonId,revision:canvas?.revision ?? null,ready:Boolean(canvas),busy:canvas?.busy ?? true,
         presenting:state.presenting,persistence:canvas?.persistence ?? null};
     };
@@ -1736,11 +1739,11 @@ export function App() {
       const lesson = profile.catalog.lessons.find(item => item.id === target.id)!;
       const guard = () => {
         guardCatalog();
-        const state = teachingStateRef.current, current = state.port?.inspectAgentCanvas();
+        const state = teachingStateRef.current, current = readyCanvas(state.port);
         if (teacherSwitchRevision.current !== initialTeacherSwitch || state.lessonId !== command.expectedLessonId
-          || current?.revision !== command.expectedRevision || current.busy || state.importing)
+          || (current?.revision ?? null) !== command.expectedRevision || current?.busy || state.importing)
           throw new Error(t("Lehreransicht wurde verändert oder wird gerade bedient. Kontext erneut lesen."));
-        if (state.lessonId !== target.id && (state.presenting || state.port?.getUnsavedInteractiveHtmlChangeCount()))
+        if (state.lessonId !== target.id && (liveCanvas.room.state.active || state.port?.getUnsavedInteractiveHtmlChangeCount()))
           throw new Error(t("Stundenwechsel benötigt eine Entscheidung in der App: laufende Präsentation oder ungespeicherte HTML-Eingaben."));
       };
       guard();

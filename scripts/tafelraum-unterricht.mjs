@@ -18,7 +18,7 @@ const usage = `Tafelraum Unterricht organisieren (nur laufender lokaler Archivse
   order --lesson ... --file JSON-mit-paths-und-previousPaths
   work-start --lesson ... --work-id UUID [--work-scope canvas|archive] [--work-preparation images]
   work-heartbeat | work-finish | work-cancel --lesson ... --work-id UUID
-  open --lesson ... | refresh | context | job --session ID --request-id ID
+  open --lesson ... [--from-lesson erwartete-Ausgangs-ID] | refresh | context | job --session ID --request-id ID
 Ziel einschränken: --class ... --subject ... --series ...
 Verbindung: --url URL (Pflicht, Adresse aus dem Startauftrag) [--archive-root erwarteter-Pfad] [--session ID]
 HTML-Arbeitsblätter nutzen immer require-print; die tatsächliche Druckabnahme bleibt erforderlich.
@@ -26,7 +26,7 @@ Keine automatische Zielwahl, Canvasplatzierung, Löschung oder Datei-Fallbacks.`
 
 export function parseTeachingArguments(argv) {
   const [action,...rest]=argv, options={};
-  const names=new Set(['query','lesson','class','subject','series','title','date','lesson-id','file','link','source-dir','mode','path','name','previous-name','url','archive-root','session','request-id','work-id','work-scope','work-preparation']);
+  const names=new Set(['query','lesson','class','subject','series','title','date','lesson-id','from-lesson','file','link','source-dir','mode','path','name','previous-name','url','archive-root','session','request-id','work-id','work-scope','work-preparation']);
   for(let index=0;index<rest.length;index+=2){
     const key=rest[index]?.replace(/^--/,''),value=rest[index+1];
     if(!rest[index]?.startsWith('--')||!names.has(key)||typeof value!=='string'||value.startsWith('--')||key in options)throw new Error('Ungültige oder doppelte Option: '+rest[index]);
@@ -121,7 +121,7 @@ export async function runTeachingCommand(action,o={},log=()=>{}) {
   if(action==='open'){
     const target=await client.session(o.session);
     const current=await client.command({type:'context'},{sessionId:target.id});
-    if(!current.context.ready)throw new Error('Lehrerfläche lädt noch.');
+    if(o['from-lesson']&&current.context.lessonId!==o['from-lesson'])throw new Error('Die Lehrkraft hat die Stunde gewechselt. Prüfe den neuen Kontext.');
     const result=await client.command({type:'openLesson',lessonId:lesson.id,expectedLessonId:current.context.lessonId,expectedRevision:current.context.revision},
       {sessionId:target.id,requestId:o['request-id'],onRequest:info=>log(info)});
     const deadline=Date.now()+15000;

@@ -31,8 +31,13 @@ test('targets resolve across chats, never default to an open lesson, and reject 
   assert.equal(teachingCatalog(a).lessons.length,0);
 });
 
-test('organization protocol requires source revision; CLI rejects remote endpoints and accidental option overrides',()=>{
-  assert.throws(()=>readTeachingAgentCommand({type:'openLesson',lessonId:'l1'}));
+test('organization protocol binds the source, including explicit unready state; CLI rejects remote endpoints and accidental option overrides',()=>{
+  const opening={type:'openLesson',lessonId:'l2',expectedLessonId:'l1'};
+  assert.throws(()=>readTeachingAgentCommand(opening));
+  assert.deepEqual(readTeachingAgentCommand({...opening,expectedRevision:null}),{...opening,expectedRevision:null});
+  assert.deepEqual(readTeachingAgentCommand({...opening,expectedRevision:'r1'}),{...opening,expectedRevision:'r1'});
+  assert.throws(()=>readTeachingAgentCommand({...opening,expectedRevision:''}));
+  assert.throws(()=>readTeachingAgentCommand({...opening,expectedLessonId:null,expectedRevision:null}));
   assert.throws(()=>readTeachingAgentCommand({type:'delete',lessonId:'l1'}));
   assert.throws(()=>createTeachingClient('https://example.com'));
   assert.throws(()=>parseTeachingArguments(['resolve','--lesson','a','--lesson','b']));

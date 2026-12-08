@@ -89,10 +89,43 @@ try {
       return false;
     }), parseInt(lesson.color.slice(1), 16));
   }
+  const releaseInitial = Promise.withResolvers();
+  let unreadyWrites = 0;
+  const holdInitial = async route => {
+    if (route.request().method() === "GET") {
+      await releaseInitial.promise;
+      return route.continue();
+    }
+    if (route.request().method() === "PUT") unreadyWrites++;
+    return route.continue();
+  };
+  await page.route(board(a), holdInitial);
+  const initialLoad = page.waitForRequest(request => request.url() === board(a) && request.method() === "GET");
   const listening = page.waitForRequest(request => request.url().includes("/api/teaching-agent/sessions/") && request.url().endsWith("/poll"));
   await page.goto(origin);
   const sessionId = new URL((await listening).url()).pathname.split("/").at(-2);
+  try {
+    await initialLoad;
+    const starting = (await client.command({type: "context"}, {sessionId})).context;
+    assert.equal(starting.lessonId, a.id);
+    assert.equal(starting.revision, null);
+    assert.equal(starting.ready, false);
+    await assert.rejects(runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId, "from-lesson": b.id}),
+      /Lehrkraft hat die Stunde gewechselt/);
+    const opened = await runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId});
+    assert.equal(opened.context.lessonId, c.id);
+    assert.equal(opened.context.ready, true);
+    assert.ok(opened.context.revision);
+    assert.equal(unreadyWrites, 0);
+    await expectLesson(c);
+  } finally {
+    releaseInitial.resolve();
+    await page.unroute(board(a), holdInitial);
+  }
+  await button(a.title).click();
   await expectLesson(a);
+  await assert.rejects(client.command({type: "openLesson", lessonId: c.id, expectedLessonId: a.id, expectedRevision: null}, {sessionId}),
+    /Lehreransicht wurde verändert oder wird gerade bedient/);
   const originalCatalog = await catalog(), originalMarkers = await storedMarkers();
 
   async function openWhileSaving(requestId, clickLesson) {

@@ -26,7 +26,7 @@ export function readTeachingAgentCommand(value) {
   }
   if (value.type === 'context' || value.type === 'refresh') return {type:value.type};
   if (value.type !== 'openLesson' || ![value.lessonId,value.expectedLessonId].every(id => typeof id === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(id))
-      || typeof value.expectedRevision !== 'string' || !value.expectedRevision || value.expectedRevision.length > 200) {
+      || (value.expectedRevision !== null && (typeof value.expectedRevision !== 'string' || !value.expectedRevision || value.expectedRevision.length > 200))) {
     throw new Error('Stabile Ziel-ID und aktueller Zustand der Lehreransicht erforderlich.');
   }
   return {type:'openLesson',lessonId:value.lessonId,expectedLessonId:value.expectedLessonId,expectedRevision:value.expectedRevision};

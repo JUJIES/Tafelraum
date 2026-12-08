@@ -218,6 +218,26 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
     rect: {x: 24, y: 24, width: 440, height: 330}});
   const persisted = await (await fetch(origin + '/api/archive/lessons/' + destination + '/board')).json();
   assert.equal(persisted.clips.length, 2);
+
+  const link = target => prepareArchive('link', {lesson: target, link: 'https://example.invalid/auswertung'});
+  assert.equal((await prepareArchive('open', {lesson: source})).context.lessonId, source);
+  assert.equal(prepared.destination, destination);
+  await assert.rejects(link(source), /Zielstunde/);
+  await assert.rejects(link(destination), /Zielstunde/);
+  await assert.rejects(prepareArchive('select_target', {lesson: 'Datenwerkstatt · Messnotizen'}), /eindeutige ID/);
+  assert.equal((await prepareArchive('select_target', {lesson: source})).targetId, source);
+  assert.equal((await link(source)).persisted, true);
+  assert.equal((await prepareArchive('select_target', {lesson})).targetId, lesson);
+  await assert.rejects(link(source), /Zielstunde/);
+  assert.equal((await link(lesson)).persisted, true);
+  const existingCanvas = await prepareCall('inspect_canvas', {lesson});
+  await assert.rejects(preparedEdit({type: 'apply', expectedRevision: 'stale-revision',
+    operations: [{type: 'shape', shape: 'rectangle', key: 'shape', x: 30, y: 80, width: 120, height: 75}]}), /Zielstunde/);
+  await assert.rejects(prepareCall('edit_canvas', {lesson, commandJson: JSON.stringify({
+    type: 'apply', expectedRevision: 'stale-revision',
+    operations: [{type: 'shape', shape: 'rectangle', key: 'shape', x: 30, y: 80, width: 120, height: 75}],
+  })}), /Canvas wurde geändert/);
+  assert.equal((await prepareCall('inspect_canvas', {lesson})).state.revision, existingCanvas.state.revision);
 });
 
 test('lesson chat lookup scopes imported exchanges to visible lessons in the same series or subject', async t => {
@@ -787,6 +807,101 @@ test('studio reports listed material and the archived files underlying worksheet
   assert.deepEqual(await adapter.call('view_proof', {page: 'solution-print'}, signal), [proof]);
   assert.deepEqual(checked.slice(4), [[lesson.id, solution.path, version]]);
   await assert.rejects(adapter.call('view_proof', {page: 'worksheet-screen'}, signal), /ohne Inhaltsbeleg/);
+});
+
+test('a free prepare turn keeps the unready teacher ID through target resolution and CLI dispatch', async () => {
+  const destination = {id: 'destination', title: 'Ausgewählte Stunde'};
+  let active = 'initial';
+  let teacherSwitch;
+  let opens = 0;
+  const lessons = bindLesson({
+    async context({navigationOnly} = {}) {
+      return active === 'initial'
+        ? {ready: false, ...(navigationOnly && {id: active})}
+        : {ready: true, id: active};
+    },
+    async archiveCommand(action, options) {
+      if (action === 'resolve') {
+        if (teacherSwitch === 'during-selection') active = 'teacher';
+        return {lesson: destination};
+      }
+      assert.equal(action, 'open');
+      assert.equal(options['from-lesson'], 'initial');
+      opens++;
+      if (teacherSwitch === 'before-cli') active = 'teacher';
+      if (active !== options['from-lesson']) throw Error('Die Lehrkraft hat die Stunde gewechselt.');
+      active = destination.id;
+      return {opened: true, context: {ready: true, lessonId: active}};
+    },
+  });
+  const studio = withStudioTools({}, lessons, undefined, undefined, undefined, {
+    personal: true, workMode: 'prepare', collection: true, async checkWorkMode() {},
+  });
+  const select = () => studio.call('archive_request', {action: 'select_target',
+    optionsJson: JSON.stringify({lesson: destination.id})}, AbortSignal.timeout(5000));
+
+  teacherSwitch = 'during-selection';
+  await assert.rejects(select(), /Lehrkraft hat die Stunde gewechselt/);
+  assert.equal(opens, 0);
+  assert.equal(studio.destination, undefined);
+
+  active = 'initial';
+  teacherSwitch = 'before-cli';
+  await assert.rejects(select(), /Lehrkraft hat die Stunde gewechselt/);
+  assert.equal(opens, 1);
+  assert.equal(active, 'teacher');
+  assert.equal(studio.destination, undefined);
+
+  active = 'initial';
+  teacherSwitch = undefined;
+  await select();
+  assert.equal(studio.destination, destination.id);
+});
+
+test('prepare checks archive consent and the selected lesson before granting a write destination', async () => {
+  const start = {id: 'start', title: 'Ausgangsstunde'};
+  const destination = {id: 'destination', title: 'Zielstunde'};
+  let entry = destination;
+  let active = start.id;
+  let navigate = () => {};
+  const actions = [];
+  const lessons = {
+    context: async () => ({ready: true, id: active}),
+    async archiveCommand(action, options) {
+      if (action === 'resolve') return {lesson: options.lesson === start.id ? start : entry};
+      actions.push(action);
+      assert.equal(action, 'open');
+      assert.equal(options.lesson, destination.id);
+      if (options['from-lesson'] !== active) throw Error('Die Lehrkraft hat die Stunde gewechselt.');
+      active = destination.id;
+      navigate();
+      return {opened: true, context: {ready: true, lessonId: destination.id}};
+    },
+  };
+  const makeStudio = (collection, workMode = 'prepare') =>
+    withStudioTools({}, bindLesson(lessons, start.id), undefined, undefined, undefined, {
+      personal: true, workMode, collection, async checkWorkMode() {},
+      liveTurn: {async ask(approval) { assert.fail(approval.text); }},
+    });
+  const call = (studio, action, options = {lesson: destination.id}) =>
+    studio.call('archive_request', {action, optionsJson: JSON.stringify(options)}, AbortSignal.timeout(5000));
+
+  await assert.rejects(call(makeStudio(false), 'select_target'), /freigegebenem Archiv/);
+  await assert.rejects(call(makeStudio(true, 'confirm'), 'select_target'), /Selbstständig vorbereiten/);
+  await assert.rejects(call(makeStudio(true, 'draft'), 'select_target'), /Nur entwerfen/);
+  assert.deepEqual(actions, []);
+
+  const studio = makeStudio(true);
+  navigate = () => { entry = {...destination, materialBasis: {archivePath: 'changed'}}; };
+  await assert.rejects(call(studio, 'select_target'), /Zielstunde wurde geändert/);
+  assert.equal(studio.destination, start.id);
+  await assert.rejects(call(studio, 'link', {lesson: destination.id, link: 'https://example.invalid'}), /Zielstunde/);
+  navigate = () => {};
+  await call(studio, 'select_target');
+  assert.equal(studio.destination, destination.id);
+  entry = {...entry, title: 'Inzwischen umbenannt'};
+  await assert.rejects(call(studio, 'link', {lesson: destination.id, link: 'https://example.invalid'}), /Zielstunde wurde geändert/);
+  assert.deepEqual(actions, ['open', 'open']);
 });
 
 test('prepare binds a newly created lesson from an empty view without expanding source rights', async t => {
