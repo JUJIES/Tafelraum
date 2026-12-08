@@ -129,7 +129,10 @@ and media allowances remain separate.
 - **Selbstständig vorbereiten** (`prepare`) permits ordinary changes to the
   starting lesson or a new lesson created in the assignment. Reading a lesson
   grants no authority to edit it. A complete lesson request may include
-  archiving, placing, arranging, checking and revising its materials. A request
+  archiving, placing, arranging, checking and revising its materials.
+  An upload supplied with this request may become a lesson material.
+  Promoting an existing private context file still needs a decision.
+  Saving an attachment as persistent context is a separate choice. A request
   for ideas alone calls for discussion. The model interprets the assignment.
 
 A stricter mode stops the active assignment. The next assignment can use

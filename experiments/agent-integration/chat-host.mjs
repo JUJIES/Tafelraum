@@ -1280,7 +1280,7 @@ export async function createLessonChatHost({
               return savedFile;
             },
           },
-          attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
+          attached, uploadIds: new Set(uploads.map(file => file.id)), liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
           accountSession: live,
           async trackMaterial(id, path, proof) {
             const observed = current.materials.get(id);
