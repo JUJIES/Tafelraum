@@ -86,3 +86,30 @@ test('earlier image turns count towards the request limit without silently dropp
   assert.equal(host.oversizedRequests, 1);
   assert.equal(sent, 1);
 });
+
+test('a warm broker uses the current token and rechecks access after the wait', async t => {
+  let allowed = true;
+  let token = 'first';
+  let duringRenewal = () => {};
+  const forwarded = [];
+  const broker = await planTransport({
+    async getAccessToken() { duringRenewal(); return token; },
+    model: 'fixture', checkAccess: () => allowed,
+  }, (_url, options, respond) => {
+    forwarded.push(options.headers.authorization);
+    const stream = new PassThrough();
+    respond(Object.assign(stream, {statusCode: 200, headers: {}}));
+    return stream;
+  });
+  t.after(() => broker.close());
+  const post = () => fetch(broker.endpoint + '/responses', {
+    method: 'POST', headers: {authorization: 'Bearer ' + broker.key},
+    body: JSON.stringify({model: 'fixture', stream: true, store: false, input: []}),
+  });
+  assert.equal((await post()).status, 200);
+  token = 'renewed';
+  assert.equal((await post()).status, 200);
+  duringRenewal = () => { allowed = false; };
+  assert.equal((await post()).status, 403);
+  assert.deepEqual(forwarded, ['Bearer first', 'Bearer renewed']);
+});

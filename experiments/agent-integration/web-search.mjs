@@ -114,9 +114,9 @@ export async function searchWeb({query, chatgpt, checkAccess, signal, fetchReque
   if (!validWebQuery(query)) {
     throw new SearchError('Prüfe die freigegebene öffentliche Suchfrage.', 'invalid_query');
   }
-  const {model, accessToken} = chatgpt ?? {};
+  const {model, accessToken, getAccessToken} = chatgpt ?? {};
   if (typeof model !== 'string' || !/^gpt-[a-zA-Z0-9._-]{1,80}$/.test(model)
-    || typeof accessToken !== 'string' || !accessToken) {
+    || (!getAccessToken && (typeof accessToken !== 'string' || !accessToken))) {
     throw new SearchError('Die ChatGPT-Verbindung ist für die Recherche nicht verfügbar.', 'missing_grant');
   }
   const timeout = AbortSignal.timeout(45_000);
@@ -133,11 +133,14 @@ export async function searchWeb({query, chatgpt, checkAccess, signal, fetchReque
   }
 
   await verifyAccess();
+  const token = getAccessToken ? await getAccessToken().catch(() => undefined) : accessToken;
+  if (getAccessToken) await verifyAccess();
+  if (!token) throw new SearchError('Die ChatGPT-Verbindung konnte gerade nicht erneuert werden. Versuche es gleich erneut.', 'renewal_failed');
   let response;
   try {
     response = await fetchRequest('https://api.openai.com/v1/responses', {
       method: 'POST', redirect: 'error', signal: cancellation,
-      headers: {Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json', Accept: 'text/event-stream'},
+      headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'text/event-stream'},
       body: JSON.stringify({
         model, store: false, stream: true,
         input: [{

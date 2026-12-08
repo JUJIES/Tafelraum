@@ -35,7 +35,7 @@ async function stop() {
 }
 
 const browser = await engine.launch();
-try {
+browserCheck: try {
   const started = await start(true);
   const compact = process.argv.includes('--compact');
   const dark = process.argv.includes('--dark');
@@ -254,7 +254,27 @@ try {
     assert.equal(await selectedId(), original);
     assert.equal(await streamQuestion.count(), 1);
     const second = await create();
+    let releaseDraft;
+    const draftHeld = new Promise(resolve => { releaseDraft = resolve; });
+    const conversationURL = origin + '/_agent-experiment/conversation';
+    let draftStarted;
+    const draftInFlight = new Promise(resolve => { draftStarted = resolve; });
+    const holdDraft = async route => {
+      if (route.request().postDataJSON().op !== 'draft') return route.continue();
+      draftStarted();
+      await draftHeld;
+      await route.continue();
+    };
+    await page.route(conversationURL, holdDraft);
+    const draftResponse = page.waitForResponse(response => response.url() === conversationURL
+      && response.request().postDataJSON().op === 'draft');
     await prompt.fill('Dieser Entwurf bleibt im zweiten Gespräch.');
+    try {
+      await draftInFlight;
+      assert.equal(await panel.getByText('Entwurf wird gespeichert …').count(), 0);
+    } finally { releaseDraft(); }
+    assert.equal((await draftResponse).status(), 200);
+    await page.unroute(conversationURL, holdDraft);
     await attach();
     await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
     releaseTurn();
@@ -273,6 +293,31 @@ try {
     await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
     assert.equal(await panel.locator('.lesson-chat-answer img, .lesson-chat-answer script').count(), 0);
     assert.equal(await prompt.inputValue(), '');
+    if (process.argv.includes('--stability')) {
+      const longMessage = Array.from({length: 24}, (_, index) => 'Prüfzeile ' + (index + 1) + ' zum Gesprächsverlauf.').join('\n');
+      const sentLongMessage = await send(longMessage);
+      assert.equal((await sentLongMessage.response).status(), 200);
+      await prompt.waitFor();
+      // Polling and unrelated canvas controls must leave the visible chat alone.
+      const chatScroll = panel.locator('.lesson-chat-scroll');
+      await chatScroll.evaluate(node => { node.scrollTop = (node.scrollHeight - node.clientHeight) / 3; });
+      const readPosition = () => chatScroll.evaluate(node => node.scrollTop);
+      await page.waitForFunction(() => {
+        const node = document.querySelector('.lesson-chat-scroll');
+        return node && node.scrollTop > 2 && node.scrollHeight - node.clientHeight - node.scrollTop > 20;
+      });
+      const previousPosition = await readPosition();
+      const widgets = page.getByRole('button', {name: 'Widgets', exact: true});
+      await widgets.click();
+      await widgets.click();
+      const currentPosition = await readPosition();
+      assert.ok(Math.abs(currentPosition - previousPosition) <= 2,
+        'toolbox changed chat scroll from ' + previousPosition + ' to ' + currentPosition);
+
+      console.log(engine.name() + ' · Werkzeugmenü und verzögertes Speichern ohne Chatsprung oder Speicherhinweis geprüft.');
+      assert.deepEqual(errors, []);
+      break browserCheck;
+    }
     const interrupted = await send(streamPrompt);
     await panel.getByRole('button', {name: 'Auftrag abbrechen'}).click();
     const stopped = await (await interrupted.response).json();

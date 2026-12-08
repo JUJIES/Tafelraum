@@ -420,7 +420,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
-    draft, draftError: edit?.error, savingDraft: Boolean(edit?.writing), pending, recall, toggleRecall,
+    draft, draftError: edit?.error, pending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);
       if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});

@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Chat stability
+
+Draft autosave stays quiet and still surfaces write failures. Chat scrolling
+follows the end while the reader is at the bottom, based on the visible layout.
+A selected ChatGPT account renews its access token in memory near expiry and
+keeps the active conversation. Invalid grants require fresh sign-in.
+
 ## 2026-12-08 · Editable material and revision
 
 Keep the worksheet and its answer key as separate HTML packages. Compact

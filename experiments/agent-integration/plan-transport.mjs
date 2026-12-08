@@ -5,11 +5,12 @@ import {request} from 'node:https';
 
 // The grant stays with the login host. A per-connection loopback capability
 // only streams Responses requests, never arbitrary URLs or redirects.
-export async function planTransport({accessToken, model, checkAccess}, send = request) {
+export async function planTransport({accessToken, getAccessToken, model, checkAccess}, send = request) {
   const key = randomUUID();
   const upstreams = new Set();
   let closed = false;
   let oversizedRequests = 0;
+  let renewalFailed = false;
   const server = createServer(async (req, res) => {
     if (closed || req.method !== 'POST' || req.url !== '/responses' || req.headers.origin ||
         req.headers.host !== new URL(endpoint).host || req.headers.authorization !== 'Bearer ' + key) {
@@ -39,10 +40,24 @@ export async function planTransport({accessToken, model, checkAccess}, send = re
     } catch {
       return res.writeHead(403).end();
     }
+    let token = accessToken;
+    try {
+      token = getAccessToken ? await getAccessToken() : accessToken;
+      renewalFailed = false;
+    } catch {
+      renewalFailed = true;
+      if (!res.destroyed) return res.writeHead(503).end();
+      return;
+    }
+    try {
+      if (getAccessToken && checkAccess && !await checkAccess()) return res.writeHead(403).end();
+    } catch {
+      return res.writeHead(403).end();
+    }
     if (closed || res.destroyed) return;
     const upstream = send('https://api.openai.com/v1/responses', {
       method: 'POST', headers: {
-        authorization: 'Bearer ' + accessToken, 'content-type': 'application/json', accept: 'text/event-stream',
+        authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'text/event-stream',
         ...Object.fromEntries(['user-agent', 'originator', 'session_id', 'x-codex-turn-metadata', 'openai-beta']
           .filter(name => req.headers[name]).map(name => [name, req.headers[name]])),
       },
@@ -66,7 +81,7 @@ export async function planTransport({accessToken, model, checkAccess}, send = re
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const endpoint = 'http://127.0.0.1:' + server.address().port;
-  return {endpoint, key, get oversizedRequests() { return oversizedRequests; }, close() {
+  return {endpoint, key, get renewalFailed() { return renewalFailed; }, get oversizedRequests() { return oversizedRequests; }, close() {
     if (closed) return;
     closed = true;
     for (const upstream of upstreams) upstream.destroy();

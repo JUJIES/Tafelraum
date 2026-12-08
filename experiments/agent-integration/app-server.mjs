@@ -1,3 +1,4 @@
+import {chatgptRenewalUnavailable} from './chatgpt-session.mjs';
 import {request as fixtureRequest} from 'node:http';
 import {planTransport} from './plan-transport.mjs';
 import {kitIndex} from './kit-index.mjs';
@@ -457,6 +458,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         cancellation.abort();
         if (!turnId) child.kill();
         await toolWork;
+        if (transport?.renewalFailed) throw Error(chatgptRenewalUnavailable);
         throw error;
       } finally {
         clearTimeout(timer);

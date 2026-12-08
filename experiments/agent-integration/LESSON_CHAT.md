@@ -420,8 +420,12 @@ provisional client only becomes selectable after validation succeeds.
 [OpenAI authorization-code recovery](https://developers.openai.com/siwc/token-sharing-open-source/sign-in#3-handle-the-callback-and-exchange-the-code)
 
 The optional preview keeps credentials and registration metadata separately in
-memory. It keeps no ID token for browser hints and performs no automatic
-refresh. A stopped host or a disabled preview ends that account list and
+memory. Before a model or web search request, it renews access near expiry
+with the issued client ID. Requests share a single renewal and use the latest
+rotating token in memory. Renewal preserves the active thread. Confirmed
+revocation or an invalid grant clears local rights and asks for sign-in.
+Temporary renewal failures preserve the session. A stopped host or a disabled
+preview ends that account list and
 requires fresh registration on the next sign-in. Each new connection gets a
 fresh native thread and private working directories. Local exchanges and
 saved files remain in the archive for the teacher. The legacy lesson search requires a grant for the concrete source.

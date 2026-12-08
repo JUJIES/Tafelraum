@@ -366,12 +366,26 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
       node.scrollTop = node.scrollHeight;
     } else if (position) {
       const anchor = node.querySelector<HTMLElement>(`[data-exchange="${CSS.escape(position.anchor ?? '')}"]`);
-      node.scrollTop = anchor ? anchor.offsetTop + position.offset : position.top;
+      node.scrollTop = anchor
+        ? node.scrollTop + anchor.getBoundingClientRect().top - node.getBoundingClientRect().top + position.offset
+        : position.top;
     }
   }, [showConversation, conversationId, workspace]);
   useLayoutEffect(() => {
-    if (showConversation && !request && followEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [showConversation, chat.messages, active?.answer, active?.steering?.length, request]);
+    const node = scroll.current;
+    const messages = node?.querySelector('.lesson-chat-messages');
+    if (!showConversation || request || !node || !messages) return;
+    const keepEndVisible = () => {
+      if (followEnd.current) node.scrollTop = node.scrollHeight;
+    };
+    keepEndVisible();
+    // Observe actual layout changes, including toolbar reflow and late previews.
+    // State polling alone must never move the conversation.
+    const observer = new ResizeObserver(keepEndVisible);
+    observer.observe(node);
+    observer.observe(messages);
+    return () => observer.disconnect();
+  }, [showConversation, conversationId, workspace, request?.id]);
   useLayoutEffect(() => {
     const root = scroll.current;
     const start = requestStart.current;
@@ -738,16 +752,20 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               onClick={closeRename}><X size={18} aria-hidden="true"/></button>
           </form>}
         {!chat.connected && <div className="lesson-chat-connection">
-          <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT unter Einstellungen → Verbindungen.')}</p>
+          <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'
+            : chat.status?.phase === 'error' && chat.status.detail ? chat.status.detail
+              : 'Verbinde ChatGPT unter Einstellungen → Verbindungen.')}</p>
         </div>}
         <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
           if (!conversationId || !showConversation || !node.clientHeight) return;
-          followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop < 36;
+          const top = node.getBoundingClientRect().top;
+          followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 2;
           const anchor = [...node.querySelectorAll<HTMLElement>('[data-exchange]')]
-            .find(item => item.offsetTop + item.offsetHeight > node.scrollTop);
+            .find(item => item.getBoundingClientRect().bottom > top);
           scrollPositions.current.set(conversationId, {
-            top: node.scrollTop, end: followEnd.current, anchor: anchor?.dataset.exchange, offset: node.scrollTop - (anchor?.offsetTop ?? 0),
+            top: node.scrollTop, end: followEnd.current, anchor: anchor?.dataset.exchange,
+            offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
           });
         }}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
@@ -826,7 +844,6 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               clearError();
               void chat.resetSend().catch(fail);
             }}>{t('Sendeversuch zurücksetzen')}</button>}
-          {chat.savingDraft && <span className="lesson-chat-status" role="status">{t('Entwurf wird gespeichert …')}</span>}
           {chat.draftError && <div className="lesson-chat-error" role="alert">
             <p>{t('Entwurf konnte nicht gespeichert werden.')}</p>
             <button type="button" className="action-button" onClick={() => void chat.retryDraft(conversation.id).catch(fail)}>

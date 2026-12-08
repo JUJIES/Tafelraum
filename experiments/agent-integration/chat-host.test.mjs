@@ -635,7 +635,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
                 liveTurn.signal, () => {});
             }
             if (config) results.set(text, await author.call(...config, liveTurn.signal, () => {}));
-            return {text: 'Synthetische Antwort für ' + chatgpt.accessToken};
+            return {text: 'Synthetische Antwort für ' + await chatgpt.getAccessToken()};
           } finally {
             await author.close?.();
           }

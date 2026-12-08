@@ -4,7 +4,7 @@ import {setImmediate as flush} from 'node:timers/promises';
 import {test} from 'node:test';
 import {createChatgptSession} from './chatgpt-session.mjs';
 
-function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.direct', wrongNonce = false} = {}) {
+function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.direct', wrongNonce = false, expiresIn, refresh} = {}) {
   const origin = 'http://127.0.0.1:18764';
   const calls = [];
   let loginUrl;
@@ -14,6 +14,8 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
   let count = 0;
   let authorizationCode;
   let revokeResponse;
+  let grant;
+  let revokedToken;
   const session = createChatgptSession({
     origin, requestedModel, clientName: 'Tafelraum', hostId: 'urn:uuid:example',
     verifyIdToken: async (_, audience) => {
@@ -25,6 +27,11 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
       calls.push(new URL(url).pathname);
       if (url.endsWith('/oauth/token')) {
         assert.equal(options.body.get('client_id'), issuedClient);
+        if (options.body.get('grant_type') === 'refresh_token') {
+          assert.equal(options.body.get('resource'), 'https://api.openai.com/v1');
+          assert.equal(options.body.has('scope'), false);
+          return refresh(options.body);
+        }
         assert.equal(options.body.get('redirect_uri'), origin + '/auth/callback');
         assert.equal(options.body.get('code'), authorizationCode);
         assert.equal(createHash('sha256').update(options.body.get('code_verifier')).digest('base64url'),
@@ -35,10 +42,11 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
           return Response.json({error}, {status: 400});
         }
         return Response.json({access_token: 'oauth-access', refresh_token: 'oauth-refresh', id_token: 'signed-example',
-          token_type: 'Bearer', scope: scopes});
+          token_type: 'Bearer', scope: scopes, expires_in: expiresIn});
       }
       if (url.endsWith('/oauth/revoke')) {
-        assert.equal(options.body.get('token'), 'oauth-refresh');
+        revokedToken = options.body.get('token');
+        assert.match(options.body.get('token'), /^oauth-refresh(?:-rotated)?$/);
         return revokeResponse ?? new Response('');
       }
       assert.equal(options.headers.Authorization, 'Bearer oauth-access');
@@ -54,12 +62,15 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
       ].map(value => 'data: ' + JSON.stringify(value) + '\r\n\r\n').join(''));
     },
     onProbe: async proof => assert.deepEqual(proof, {model: 'gpt-6.1-sol', markerMatched: true, terminalEvent: 'response.completed'}),
-    connect: async grant => assert.deepEqual(grant, {
-      accessToken: 'oauth-access', model: 'gpt-6.1-sol',
-      recipient: createHash('sha256').update(JSON.stringify([
-        'tafelraum/lesson-chat/recipient/v1', 'https://auth.openai.com', subject,
-      ])).digest('hex'),
-    }),
+    connect: async ({getAccessToken, ...identity}) => {
+      grant = getAccessToken;
+      assert.deepEqual(identity, {
+        model: 'gpt-6.1-sol',
+        recipient: createHash('sha256').update(JSON.stringify([
+          'tafelraum/lesson-chat/recipient/v1', 'https://auth.openai.com', subject,
+        ])).digest('hex'),
+      });
+    },
   });
   function authorize(href, client, as) {
     loginUrl = new URL(href);
@@ -71,7 +82,7 @@ function example({requestedModel, scopes = 'resource.invoke chatgpt.tokens.use.d
   }
   const login = (as = 'synthetic', client = 'oaiapp_fixture', accountId) => authorize(session.begin(accountId), client, as);
   const retry = (id, client = 'oaiapp_fixture', as = 'synthetic') => authorize(session.retry(id), client, as);
-  return {session, ...login(), calls, login, retry,
+  return {session, ...login(), calls, login, retry, getToken: () => grant(), revokedToken: () => revokedToken,
     failExchange(error = 'invalid_grant') { exchangeError = error; },
     mockRevoke(response) { revokeResponse = response; },
   };
@@ -288,4 +299,65 @@ test('wrong identity, reused dynamic client and stale callback cannot replace an
   await flush();
   assert.equal(session.status().activeAccountId, accountA.id);
   await session.close();
+});
+
+test('concurrent requests renew once and sign-out revokes the rotated grant', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.now()});
+  let renewals = 0;
+  let finish;
+  const fixture = example({expiresIn: 3600, refresh: body => {
+    renewals++;
+    assert.equal(body.get('refresh_token'), 'oauth-refresh');
+    return new Promise(resolve => { finish = resolve; });
+  }});
+  assert.equal(fixture.session.accept(fixture.callback), true);
+  await flush();
+  assert.equal(await fixture.getToken(), 'oauth-access');
+  t.mock.timers.tick(3550_000);
+  const a = fixture.getToken();
+  const b = fixture.getToken();
+  assert.equal(renewals, 1);
+  finish(Response.json({access_token: 'rotated', refresh_token: 'oauth-refresh-rotated', token_type: 'Bearer', expires_in: 3600}));
+  assert.deepEqual(await Promise.all([a, b]), ['rotated', 'rotated']);
+  assert.equal((await fixture.session.disconnect()).phase, 'disconnected');
+  assert.equal(fixture.revokedToken(), 'oauth-refresh-rotated');
+  await assert.rejects(fixture.getToken(), /Verbinde ChatGPT erneut/);
+});
+
+test('temporary refresh failure preserves the session and invalid grant requests sign-in', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.now()});
+  let status = 503;
+  const fixture = example({expiresIn: 3600, refresh: () => Response.json(
+    {error: status === 503 ? 'server_error' : 'invalid_grant'}, {status},
+  )});
+  assert.equal(fixture.session.accept(fixture.callback), true);
+  await flush();
+  t.mock.timers.tick(3550_000);
+  await assert.rejects(fixture.getToken(), /gerade nicht erneuert/);
+  assert.equal(fixture.session.status().phase, 'connected');
+  status = 400;
+  await assert.rejects(fixture.getToken(), /Verbinde ChatGPT erneut/);
+  const session = fixture.session.status();
+  assert.equal(session.phase, 'error');
+  assert.equal(session.activeAccountId, undefined);
+  assert.equal(new URL(fixture.session.begin(session.accounts[0].id)).searchParams.get('client_id'), 'oaiapp_fixture');
+});
+
+test('sign-out during renewal stops local access and revokes the replacement token', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.now()});
+  let finish;
+  const fixture = example({expiresIn: 3600, refresh: () => new Promise(resolve => { finish = resolve; })});
+  assert.equal(fixture.session.accept(fixture.callback), true);
+  await flush();
+  t.mock.timers.tick(3550_000);
+  const pendingToken = fixture.getToken();
+  const rejected = assert.rejects(pendingToken, /Verbinde ChatGPT erneut/);
+  let localStopped = false;
+  const closing = fixture.session.disconnect(() => { localStopped = true; });
+  assert.equal(localStopped, true);
+  assert.equal(fixture.session.status().phase, 'disconnecting');
+  finish(Response.json({access_token: 'rotated', refresh_token: 'oauth-refresh-rotated', token_type: 'Bearer'}));
+  await rejected;
+  assert.equal((await closing).phase, 'disconnected');
+  assert.equal(fixture.revokedToken(), 'oauth-refresh-rotated');
 });

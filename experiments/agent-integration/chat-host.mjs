@@ -5,7 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {serverModule, vendor} from './host-layout.mjs';
 import {connectAppServer} from './app-server.mjs';
 import {readJson} from './model-fixture.mjs';
-import {createChatgptSession} from './chatgpt-session.mjs';
+import {chatgptRenewalUnavailable, createChatgptSession} from './chatgpt-session.mjs';
 import {startLog} from './run-log.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
@@ -389,6 +389,7 @@ export async function createLessonChatHost({
       clientName,
       verifyIdToken,
       fetchRequest: oauth?.fetchRequest,
+      onExpired: () => { void stopChatgptLogin().catch(() => {}); },
       onProbe: proof => record && writeFile(join(record, 'plan-proof.json'), JSON.stringify(proof, null, 2), {mode: 0o600}),
       connect: async ({recipient, ...grant}) => {
         if (closing) throw Error('Die Vorschau wird beendet.');
@@ -407,6 +408,16 @@ export async function createLessonChatHost({
         chatVersion++;
       },
     });
+  }
+
+  async function stopChatgptLogin() {
+    endAutomation();
+    clearBrowserPreview();
+    login = undefined;
+    artifactAction?.controller.abort();
+    retire(connection);
+    chatVersion++;
+    await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired]);
   }
 
   function connectionStatus() {
@@ -905,15 +916,7 @@ export async function createLessonChatHost({
             }
             return json(200, {authorizationUrl: session.begin(accountId)});
           }
-          return json(200, await session.disconnect(async () => {
-            endAutomation();
-            clearBrowserPreview();
-            login = undefined;
-            artifactAction?.controller.abort();
-            retire(connection);
-            chatVersion++;
-            await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired]);
-          }));
+          return json(200, await session.disconnect(stopChatgptLogin));
         } catch (error) {
           return json(409, {error: error.message});
         }
@@ -1220,6 +1223,7 @@ export async function createLessonChatHost({
           }
         }
         if (navigation && saved.length) trackContext(contextLessonId, saved);
+        if (current === connection) await current.login.chatgpt?.getAccessToken?.();
         if (current !== connection || (navigation && !await checkAccess(current))) {
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
@@ -1627,6 +1631,9 @@ export async function createLessonChatHost({
       }
 
     } catch (error) {
+      const status = session?.status();
+      if (!res.headersSent && status?.phase === 'error' && !login && status.detail) return json(409, {error: status.detail});
+      if (!res.headersSent && error.message === chatgptRenewalUnavailable) return json(503, {error: chatgptRenewalUnavailable});
       if (!personal) console.error(error.message.slice(0, 1000));
       if (!res.headersSent) json(500, {error: live && !personal
         ? 'Der Live-Auftrag konnte nicht bestätigt werden. ' + error.message.slice(0, 200)

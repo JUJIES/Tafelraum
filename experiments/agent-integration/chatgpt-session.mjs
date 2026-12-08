@@ -5,6 +5,19 @@ const resource = 'https://api.openai.com/v1';
 const consentScope = 'chatgpt.tokens.use.direct';
 const initialClient = 'dynamic_agent_client';
 const requestTimeout = 20_000;
+const terminalRefreshErrors = new Set([
+  'invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired',
+  'refresh_token_invalidated', 'refresh_token_reused',
+]);
+
+export const chatgptRenewalUnavailable = 'Die ChatGPT-Verbindung konnte gerade nicht erneuert werden. Versuche es gleich erneut.';
+const chatgptRenewalRequired = 'Die ChatGPT-Anmeldung ist abgelaufen. Verbinde ChatGPT erneut.';
+
+function renewAfter(token) {
+  const lifetime = Number.isFinite(token.expires_in) && token.expires_in > 0 ? token.expires_in * 1000 : 3600_000;
+  const refreshAt = Date.now() + lifetime - Math.min(60_000, lifetime / 10);
+  return Number.isFinite(token.earliest_refresh_at) ? Math.max(refreshAt, token.earliest_refresh_at * 1000) : refreshAt;
+}
 
 const secret = () => randomBytes(32).toString('base64url');
 
@@ -20,7 +33,7 @@ function serviceError(label, status, value) {
   return Error(label + ' · HTTP ' + status + hint);
 }
 
-export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel}) {
+export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel, onExpired}) {
   const redirectUri = origin + '/auth/callback';
   let attempt;
   let recovery;
@@ -135,7 +148,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
         || typeof token?.refresh_token !== 'string' || token.token_type?.toLowerCase() !== 'bearer') {
         throw Error('OpenAI hat keine vollständige OAuth-Sitzung erteilt.');
       }
-      candidate = {accessToken: token.access_token, refreshToken: token.refresh_token, clientId};
+      candidate = {accessToken: token.access_token, refreshToken: token.refresh_token, clientId, renewAfter: renewAfter(token)};
       let identity;
       try {
         identity = await verifyIdToken(token.id_token, clientId);
@@ -160,9 +173,10 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       await onProbe(proof);
       const recipient = createHash('sha256')
         .update(JSON.stringify(['tafelraum/lesson-chat/recipient/v1', issuer, identity.sub])).digest('hex');
-      await connect({accessToken: candidate.accessToken, model: proof.model, recipient});
+      await connect({getAccessToken: () => accessToken(candidate), model: proof.model, recipient});
       registrations.set(registration.id, registration);
-      credentials = {...candidate, accountId: registration.id};
+      candidate.accountId = registration.id;
+      credentials = candidate;
       model = proof.model;
       models = listed;
       phase = 'connected';
@@ -171,6 +185,59 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       phase = 'error';
       detail = error instanceof Error ? error.message : 'Die ChatGPT-Anmeldung konnte nicht bestätigt werden.';
     }
+  }
+
+  async function accessToken(current) {
+    if (current !== credentials || phase !== 'connected') throw Error(chatgptRenewalRequired);
+    if (Date.now() >= current.renewAfter) {
+      current.refreshing ??= refresh(current).finally(() => { current.refreshing = undefined; });
+      await current.refreshing;
+    }
+    if (current !== credentials || phase !== 'connected') throw Error(chatgptRenewalRequired);
+    return current.accessToken;
+  }
+
+  async function refresh(current) {
+    let response, token;
+    try {
+      response = await fetchRequest(issuer + '/api/accounts/oauth/token', {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'refresh_token', client_id: current.clientId, refresh_token: current.refreshToken, resource,
+        }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(requestTimeout),
+      });
+      token = await response.json();
+    } catch {
+      throw Error(chatgptRenewalUnavailable);
+    }
+    const error = token?.error?.code ?? token?.error;
+    const validTokens = typeof token?.access_token === 'string' && token.access_token
+      && typeof token?.refresh_token === 'string' && token.refresh_token && token.token_type?.toLowerCase() === 'bearer';
+    const scopes = typeof token?.scope === 'string' ? token.scope.split(/\s+/) : undefined;
+    if (response.ok && validTokens) {
+      // Save the rotation even if sign-out began while renewal was in flight.
+      current.refreshToken = token.refresh_token;
+      if (!scopes || (scopes.includes(consentScope) && scopes.includes('resource.invoke'))) {
+        current.accessToken = token.access_token;
+        current.renewAfter = renewAfter(token);
+        return;
+      }
+    }
+    if ((response.ok && validTokens) || terminalRefreshErrors.has(error) || error === 'invalid_client') {
+      if (current === credentials) {
+        credentials = undefined;
+        model = undefined;
+        models = undefined;
+        phase = 'error';
+        detail = chatgptRenewalRequired;
+        onExpired?.();
+        if (response.ok && validTokens) await revoke(current).catch(() => {});
+      }
+      throw Error(chatgptRenewalRequired);
+    }
+    throw Error(chatgptRenewalUnavailable);
   }
 
   async function revoke(session) {
@@ -189,11 +256,14 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     // The host invalidates local access synchronously when cleanup begins.
     // A slow task teardown must not delay starting the remote revocation.
     const local = (async () => stopLocal?.())();
-    const remote = current ? revoke(current).then(() => true, () => false) : true;
+    const remote = current && (current.refreshing
+      ? current.refreshing.catch(() => {}).then(() => revoke(current))
+      : revoke(current));
+    const revoked = remote?.then(() => true, () => false) ?? true;
     try {
       await local;
     } finally {
-      if (!await remote) detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
+      if (!await revoked) detail = 'Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.';
       phase = 'disconnected';
       disconnecting = undefined;
     }
