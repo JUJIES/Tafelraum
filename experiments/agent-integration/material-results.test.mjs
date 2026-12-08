@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -16,6 +16,7 @@ import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
 import {copyMaterialSource, materialVersion} from './workspace-material.mjs';
 import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
+import {workingCopy} from './working-copy.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQD6sFAAGKAPP3WdHFAAAAAElFTkSuQmCC', 'base64');
 const wav = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');
@@ -97,6 +98,42 @@ test('a substituted or missing worksheet thumbnail preserves both frozen HTML ro
   assert.ok(await reopened.open(conversationId, original, origin));
 });
 
+test('working copies are independent and clean up a partial pair on failure', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-copy-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const staging = join(root, 'staging');
+  const workspace = join(root, 'scratch');
+  await Promise.all([mkdir(staging), mkdir(workspace)]);
+  const sources = await worksheetPair(staging, 'ausgang', [2, 1]);
+  const files = sources.map(({path: name, packageFolder, version}) => ({name, packageFolder, version}));
+  const artifact = {id: randomUUID(), kind: 'worksheet', title: 'Ausgangsfassung', files};
+  const copy = signal => workingCopy({staging, artifact, workspace, signal});
+  const aborted = AbortSignal.abort(new Error('Synthetischer Abbruch'));
+  await assert.rejects(copy(aborted), /Synthetischer Abbruch/);
+  assert.deepEqual(await readdir(workspace), []);
+  await writeFile(join(staging, files[1].name, 'asset.png'), 'Verändert');
+  await assert.rejects(copy(), /Materialstand wurde während der Kopie geändert/);
+  assert.deepEqual(await readdir(workspace), []);
+  await writeFile(join(staging, files[1].name, 'asset.png'), png);
+
+  const first = await copy();
+  const second = await copy();
+  assert.notEqual(first.worksheetPath, second.worksheetPath);
+  assert.notEqual(first.solutionPath, second.solutionPath);
+  assert.deepEqual(await readFile(join(workspace, first.worksheetPath, 'asset.png')), png);
+  await writeFile(join(workspace, first.worksheetPath, 'asset.png'), 'Bearbeitet');
+  assert.deepEqual(await readFile(join(workspace, second.worksheetPath, 'asset.png')), png);
+  assert.deepEqual(await readFile(join(staging, files[0].name, 'asset.png')), png);
+
+  const name = 'Messung.pdf';
+  await cp(pdf, join(staging, name));
+  const file = {name, packageFolder: false, version: await versionOf(staging, name, false)};
+  const document = {id: randomUUID(), kind: 'file', title: 'Messwerte', files: [file]};
+  const reopened = await workingCopy({staging, artifact: document, workspace});
+  assert.deepEqual(await readFile(join(workspace, reopened.path)), await readFile(pdf));
+  assert.deepEqual(Object.keys(reopened).sort(), ['id', 'kind', 'path', 'title']);
+});
+
 async function lessonFixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-material-results-test-')));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -128,6 +165,7 @@ test('private results survive generation and host replacement and adopt via the 
   await once(api, 'listening');
   const apiOrigin = 'http://127.0.0.1:' + api.address().port;
   t.after(async () => { await host.close(); api.closeAllConnections(); api.close(); });
+  let revisionSource;
   const options = {previewOrigin: apiOrigin, archive, workspace, lessons, navigation: true, authoring: true, personal: true,
     async openAgent({workspace: scratch}) {
       return {
@@ -165,6 +203,30 @@ test('private results survive generation and host replacement and adopt via the 
             const [sheet, solution] = await worksheetPair(scratch, 'frei', [2, 1]);
             await call('stage_worksheet_pair', {worksheetPath: sheet.path, solutionPath: solution.path, revision: false});
             await offer('worksheet', 'Freies Arbeitsblatt und Lösung');
+          } else if (text === 'Arbeitsblatt nach Neustart überarbeiten') {
+            const listed = JSON.parse((await call('reopen_material_result', {}))[0].text);
+            assert.ok(listed.some(result => result.id === revisionSource && result.kind === 'worksheet'));
+            assert.ok(listed.every(result => result.kind !== 'link' && !result.path && !result.files));
+            const revisedOffer = {kind: 'worksheet', title: 'Überarbeitete Fassung', revisionOf: revisionSource};
+            await writeFile(join(scratch, 'Verfrueht.png'), png);
+            await assert.rejects(author.call('offer_material', {kind: 'file', title: 'Ohne Arbeitskopie',
+              path: 'Verfrueht.png', revisionOf: revisionSource}, liveTurn.signal), /Ausgangsfassung zuerst/);
+            const copy = JSON.parse((await call('reopen_material_result', {id: revisionSource}))[0].text);
+            assert.equal(copy.id, revisionSource);
+            for (const path of [copy.worksheetPath, copy.solutionPath]) {
+              assert.match(path, /^material-revision-[^/]+\/[^/]+$/);
+              assert.deepEqual(await readFile(join(scratch, path, 'asset.png')), png);
+            }
+            const worksheetEntry = join(scratch, copy.worksheetPath, 'index.html');
+            const worksheetHtml = await readFile(worksheetEntry, 'utf8');
+            assert.match(worksheetHtml, /blatt 2/);
+            await writeFile(worksheetEntry, worksheetHtml.replace('blatt 1', 'Neue Beobachtung').replace('blatt 2', 'Zweite Seite überarbeitet'));
+            const solutionEntry = join(scratch, copy.solutionPath, 'index.html');
+            const solutionHtml = await readFile(solutionEntry, 'utf8');
+            assert.match(solutionHtml, /loesung 1/);
+            await writeFile(solutionEntry, solutionHtml.replace('loesung 1', 'Überarbeitete Lösung'));
+            await call('stage_worksheet_pair', {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath, revision: true});
+            await call('offer_material', revisedOffer);
           } else if (text === 'Fertiges Teilergebnis') {
             await writeFile(join(scratch, 'Teil.png'), png);
             await offer('file', 'Teil', 'Teil.png');
@@ -226,10 +288,30 @@ test('private results survive generation and host replacement and adopt via the 
   assert.deepEqual(Buffer.from((await preview(audio.id)).data, 'base64'), wav);
   assert.equal((await preview(worksheet.id)).type, 'image/png');
   assert.equal((await preview(interactive.id)).type, 'image/png');
-  assert.equal((await preview(freeWorksheet.id)).type, 'image/png');
+  const originalThumbnail = await preview(freeWorksheet.id);
+  assert.equal(originalThumbnail.type, 'image/png');
+  revisionSource = freeWorksheet.id;
+  const beforeRevision = (await state()).messages.map(message => message.turnId);
+  await success(await post('turn', {clientTurnId: randomUUID(), text: 'Arbeitsblatt nach Neustart überarbeiten'}));
+  const {messages: afterRevision} = await state();
+  assert.deepEqual(afterRevision.slice(0, -1).map(message => message.turnId), beforeRevision);
+  const [revision] = afterRevision.at(-1).artifacts;
+  assert.ok(revision);
+  assert.notEqual(revision.id, revisionSource);
+  assert.equal(revision.revisionOf, revisionSource);
+  const revisedThumbnail = await preview(revision.id);
+  assert.equal(revisedThumbnail.type, 'image/png');
+  assert.notEqual(revisedThumbnail.data, originalThumbnail.data);
+  assert.deepEqual(await preview(revisionSource), originalThumbnail);
+  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 0);
 
   assert.equal((await post('artifact-open', {artifactId: image.id})).status, 409);
   const openPackage = async (artifactId, role) => apiOrigin + (await success(await post('artifact-open', {artifactId, role}))).path;
+  const revisedSheetUrl = await openPackage(revision.id);
+  assert.match(await (await fetch(revisedSheetUrl)).text(), /Zweite Seite überarbeitet/);
+  assert.deepEqual(Buffer.from(await (await fetch(new URL('asset.png', revisedSheetUrl))).arrayBuffer()), png);
+  const revisedKeyUrl = await openPackage(revision.id, 'solution');
+  assert.match(await (await fetch(revisedKeyUrl)).text(), /Überarbeitete Lösung/);
   const answerKeyUrl = await openPackage(worksheet.id, 'solution');
   assert.match(await (await fetch(answerKeyUrl)).text(), /Weitere Hinweise/);
   const freeSheetUrl = await openPackage(freeWorksheet.id);

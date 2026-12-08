@@ -1198,3 +1198,33 @@ test('private folder pair, proof and offer share the draft queue without opening
   assert.deepEqual(order, ['stage_worksheet_pair', 'view_proof', 'offer']);
   assert.doesNotMatch(JSON.stringify(studio.toolCalls), /local-student|local-key/);
 });
+
+test('studio lists and reopens private results and passes the revision origin to the host', async () => {
+  const id = randomUUID();
+  const signal = AbortSignal.timeout(5000);
+  const original = {id, kind: 'worksheet', title: 'Ausgangsfassung'};
+  const copy = {...original, worksheetPath: 'revision/blatt', solutionPath: 'revision/loesung'};
+  const draft = {files: [{packageFolder: true}, {packageFolder: true}]};
+  const studio = withStudioTools({worksheetOffer: async () => draft}, {}, undefined, undefined, undefined, {
+    async listResults(receivedSignal) {
+      assert.equal(receivedSignal, signal);
+      return [original];
+    },
+    async reopenResult(receivedId, receivedSignal) {
+      assert.equal(receivedId, id);
+      assert.equal(receivedSignal, signal);
+      return copy;
+    },
+    async offerMaterial(request, receivedSignal) {
+      assert.equal(receivedSignal, signal);
+      assert.deepEqual(request, {...draft, kind: 'worksheet', title: 'Neu', revisionOf: id});
+      return {id: 'neu', kind: 'worksheet', title: 'Neu'};
+    },
+  });
+  const call = async (name, args) => JSON.parse((await studio.call(name, args, signal))[0].text);
+  assert.deepEqual(await call('reopen_material_result', {}), [original]);
+  await assert.rejects(call('reopen_material_result', {id: ''}), /ID eines gelisteten Materialergebnisses/);
+  assert.deepEqual(await call('reopen_material_result', {id}), copy);
+  assert.deepEqual(await call('offer_material', {kind: 'worksheet', title: 'Neu', revisionOf: id}),
+    {id: 'neu', kind: 'worksheet', title: 'Neu', private: true});
+});
