@@ -21,7 +21,7 @@ test('only durable canvas receipts authorize the same connection and conversatio
   assert.equal(state.get('new login', 'chat'), undefined);
   assert.equal(state.get('login', 'other'), undefined);
   await record({kind: 'import', id: 'material', status: 'confirmed'});
-  assert.deepEqual(get(), {...undo, lessonId: 'math'});
+  assert.deepEqual(get(), {...undo, effectId: 'one', lessonId: 'math'});
   await record({...effect, kind: 'canvasUndo', id: 'two', status: 'pending'});
   assert.equal(get(), undefined);
   await record({...confirmed, kind: 'canvasUndo', id: 'two'});

@@ -556,7 +556,9 @@ export async function createLessonChatHost({
             disclose && detail.status !== 'trash' && recipient === startLogin?.recipient && (!dependencies?.collection || collection),
             artifactAction?.artifactId === item.id))}),
         })) : undefined;
-        return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
+        const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
+        return json(200, {lessonId, status, busy, chatVersion: stateVersion,
+          ...(recovery && recovery.lessonId === lessonId && {undoEffectId: recovery.effectId}), connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
           ...(disclose && {workMode, ...(workModeError && {workModeError})}),
           conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
           running: disclose ? liveTurn?.snapshot(id) : undefined,

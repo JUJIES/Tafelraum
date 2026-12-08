@@ -326,10 +326,8 @@ export function LessonChatPanel({chat, canvasRevision, lessonId, lessonName, ope
     && reading !== conversationId && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const request = active?.pending;
-  const lastBoardChange = chat.messages.flatMap(exchange => exchange.effects ?? [])
-    .filter(effect => effect.status === 'confirmed' && boardEffectLabels.has(effect.kind)).at(-1);
   const undoHintEffectId = chat.workMode && chat.workMode !== 'draft' && !chat.workModeError
-    && lastBoardChange?.kind !== 'canvasUndo' ? lastBoardChange?.id : undefined;
+    ? chat.undoEffectId : undefined;
   const mediaPreview = chat.connected && chat.connectionId && conversationId
     ? {connectionId: chat.connectionId, conversationId} : undefined;
   const saved = chat.context;

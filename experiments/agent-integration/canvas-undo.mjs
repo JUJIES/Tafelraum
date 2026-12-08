@@ -14,7 +14,7 @@ export function createCanvasUndo() {
       await persist(effect);
       if (matches && entry === latest && status === 'confirmed' && effect.kind !== 'canvasUndo' &&
         undo?.id && undo.session && undo.revision && undo.revision === effect.revision) {
-        entry.proof = Object.freeze({id: undo.id, session: undo.session, revision: undo.revision, lessonId});
+        entry.proof = Object.freeze({effectId: id, id: undo.id, session: undo.session, revision: undo.revision, lessonId});
       }
     },
     get(connectionId, conversationId) {

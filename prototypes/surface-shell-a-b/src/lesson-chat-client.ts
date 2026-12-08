@@ -75,7 +75,7 @@ export type WorkMode = 'draft' | 'confirm' | 'prepare';
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
   lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
-  chatVersion: number; collection?: boolean; workMode?: WorkMode; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
+  chatVersion: number; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
 };
@@ -390,6 +390,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
     automation: snapshot?.status.phase === 'connected' ? snapshot.automation : undefined,
+    undoEffectId: snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,
     workMode: snapshot?.status.phase === 'connected' ? snapshot.workMode : undefined,
     workModeError: Boolean(snapshot?.workModeError),
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
