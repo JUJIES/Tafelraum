@@ -7,7 +7,7 @@ import {compilePrintHost} from '../../scripts/worksheet-print-browser-host.mjs';
 const qaRuntime = new URL('../../local-data/agent-experiment/runtime/node_modules/', import.meta.url);
 const dependencies = new URL('../../prototypes/surface-shell-a-b/node_modules/', import.meta.url);
 const scripts = [
-  'app-server.mjs', 'canvas-browser.mjs', 'chat-host.mjs', 'chatgpt-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
+  'app-server.mjs', 'canvas-browser.mjs', 'canvas-undo.mjs', 'chat-host.mjs', 'chatgpt-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
   'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
   'model-fixture.mjs', 'plan-transport.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
   'media-approval.mjs', 'automation-grants.mjs', 'automatic-recall.mjs', 'material-results.mjs', 'studio.mjs', 'web-search.mjs', 'search-turn.mjs', 'media-tools.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
