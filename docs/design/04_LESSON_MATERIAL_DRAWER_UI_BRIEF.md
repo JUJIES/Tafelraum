@@ -16,9 +16,11 @@ Für eine über `Vom Gerät` oder per Datei-Drop angenommene Datei bleibt die ge
 Der Griff im Kopf bewegt das Materialfenster frei innerhalb der Tafel.
 Pfeiltasten verschieben es um 10 px, mit Umschalt um 40 px. Die Position
 bleibt pro lokalem App-Profil über Stunden und Neustarts hinweg erhalten.
-Bei weniger Platz begrenzt die Ansicht die Position. Doppelklick auf den
-Griff stellt die automatische Platzierung wieder her. Ein verschobenes
-Fenster liegt bei Überlappung vor der Werkzeugleiste.
+Ein Klick allein speichert keine Position. Erst 4 px Bewegung beginnen
+das Ziehen. Der Layoutplaner hält Werkzeugleiste und Canvasaktionen frei.
+Bei weniger Platz verschiebt oder verkleinert er das Fenster vorübergehend,
+ohne die Wunschposition zu überschreiben. Doppelklick auf den Griff
+stellt die automatische Platzierung wieder her.
 
 Der Hinweis zur PDF-Konvertierung erscheint erst beim Versuch, eine
 Word-Datei zu importieren. Ältere Word-Importe bleiben über ihr archiviertes PDF im Materialbestand verfügbar.

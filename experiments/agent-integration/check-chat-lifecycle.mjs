@@ -295,7 +295,7 @@ try {
     await page.route(states, offline);
     await page.goto(restarted.teacherUrl);
     await toggle.click();
-    await panel.getByText('Verbinde ChatGPT, um Nachrichten zu senden.').waitFor();
+    await panel.getByText('Verbinde ChatGPT unter Einstellungen → Verbindungen.').waitFor();
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     assert.equal(await selectedId(), second);
     await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();

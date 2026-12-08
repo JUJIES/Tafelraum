@@ -20,6 +20,7 @@ test("keeps history and material in the top row when the real toolbar leaves roo
     materialHeight: 584,
     materialRight: 18,
     materialTop: 59,
+    materialWidth: 324,
   });
 });
 
@@ -98,8 +99,47 @@ test("chat rail centers one action row and clears the drawer and all toolbar doc
   assert.equal(top.historyTop, 108);
   assert.equal(top.materialTop, 174);
   for (const toolbarSide of ["left", "right"] as const) {
-    const compact = planWorkspaceChromeLayout({...board, toolbarSide, historyWidth: 224, workspaceWidth: 344, materialWidth: 224});
+    const toolbarRect = {x: toolbarSide === "left" ? 18 : 254, y: 18, width: 72, height: 684};
+    const compact = planWorkspaceChromeLayout({...board, toolbarSide, toolbarRect, historyWidth: 224, workspaceWidth: 344, materialWidth: 224});
     assert.equal(compact.historyLeft, toolbarSide === "left" ? 102 : 18);
     assert.equal(compact.materialTop, 84);
   }
+});
+
+test("temporarily moves a stored position clear of the centered history row", () => {
+  const materialPosition = {x: 230, y: 70};
+  const board = {...base, centerHistory: true, historyWidth: 306, historyHeight: 54, materialPosition};
+  const closed = planWorkspaceChromeLayout({...board, workspaceWidth: 1008, workspaceHeight: 782,
+    toolbarSide: "bottom", toolbarRect: {x: 135, y: 690, width: 740, height: 72}});
+  assert.equal(closed.materialTop, 84);
+  assert.equal(1008 - closed.materialWidth - closed.materialRight, materialPosition.x);
+
+  const narrowed = planWorkspaceChromeLayout({...board, workspaceWidth: 358, workspaceHeight: 612,
+    toolbarSide: "bottom", toolbarRect: {x: 18, y: 520, width: 322, height: 72}});
+  assert.equal(narrowed.historyLeft, 26);
+  assert.equal(narrowed.materialTop, 84);
+  assert.equal(narrowed.materialRight, 8);
+  assert.equal(narrowed.materialTop + narrowed.materialHeight, 512);
+
+  const expanded = planWorkspaceChromeLayout({...board, workspaceWidth: 1500, workspaceHeight: 782,
+    toolbarSide: "bottom", toolbarRect: {x: 700, y: 690, width: 740, height: 72}});
+  assert.equal(expanded.materialTop, materialPosition.y);
+  assert.equal(1500 - expanded.materialWidth - expanded.materialRight, materialPosition.x);
+  assert.deepEqual(materialPosition, {x: 230, y: 70});
+});
+
+test("fits a moved material window between both vertical docks and below the top dock", () => {
+  const board = {...base, centerHistory: true, historyWidth: 224, historyHeight: 54, workspaceWidth: 344,
+    materialPosition: {x: 8, y: 8}};
+  for (const toolbarSide of ["left", "right"] as const) {
+    const toolbarRect = {x: toolbarSide === "left" ? 18 : 254, y: 18, width: 72, height: 684};
+    const moved = planWorkspaceChromeLayout({...board, toolbarSide, toolbarRect});
+    const left = board.workspaceWidth - moved.materialRight - moved.materialWidth;
+    assert.equal(moved.materialTop, 84);
+    if (toolbarSide === "left") assert.ok(left >= toolbarRect.x + toolbarRect.width + 8);
+    else assert.ok(left + moved.materialWidth <= toolbarRect.x - 8);
+  }
+  const top = planWorkspaceChromeLayout({...board, toolbarRect: {x: 18, y: 18, width: 308, height: 72}});
+  assert.equal(top.historyTop, 108);
+  assert.equal(top.materialTop, 174);
 });

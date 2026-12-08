@@ -79,6 +79,7 @@ import { hasCanvasClipboardData, imageFilesFromClipboard, webLinkFromClipboard, 
 import { internalSceneForPastedImage } from "./canvas/internal-image-clipboard";
 import { archiveImagePaste, readImageClipboardScene } from "./canvas/archive-image-paste";
 import { LessonMaterialPanel } from "./LessonMaterialPanel";
+import { useMaterialPosition } from "./useMaterialPosition";
 import { MobileCaptureControls, useMobileCapture } from "./MobileCaptureControls";
 import { CourseStudentsEditor, StudentNotes, type NotesAnchor } from "./StudentNotes";
 import { flushNotes, notesStatus, subscribeNotes } from "./student-notes";
@@ -661,6 +662,10 @@ export function App() {
   const historyActionsRef = useRef<HTMLDivElement>(null);
   const agentActivityDockRef = useRef<HTMLDivElement>(null);
   const workspaceChromeMotionRef = useRef({ archiveOpen, toolbar, wasDragging: false });
+  const materialPanelRef = useRef<HTMLElement>(null);
+  const { position: materialPosition, handle: materialPositionHandle } = useMaterialPosition(
+    materialPanelRef, materialPanelOpen ? activeLesson.id : undefined,
+  );
   const [workspaceChromeLayout, setWorkspaceChromeLayout] = useState<WorkspaceChromeLayout | null>(null);
   const lastCanvasPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const materialDragDepth = useRef(0);
@@ -783,13 +788,12 @@ export function App() {
       const toolbarRect = (toolbarVisible ? toolbarNode : toolbarRecallRef.current)?.getBoundingClientRect();
       const historyRect = historyNode.getBoundingClientRect();
       const activityRect = agentActivityDockRef.current?.getBoundingClientRect();
-      const materialPanel = workspace.querySelector<HTMLElement>(".lesson-material-panel");
       const nextLayout = planWorkspaceChromeLayout({
         centerHistory: lessonChat.enabled,
         historyHeight: Math.max(historyRect.height, activityRect?.height ? activityRect.bottom - historyRect.top : 0),
         historyWidth: historyRect.width,
         materialOpen: materialPanelPresent,
-        materialWidth: materialPanel?.getBoundingClientRect().width ?? 324,
+        materialPosition,
         toolbarRect: toolbarRect ? {
           x: toolbarRect.left - workspaceRect.left,
           y: toolbarRect.top - workspaceRect.top,
@@ -807,6 +811,7 @@ export function App() {
         && current.materialHeight === nextLayout.materialHeight
         && current.materialRight === nextLayout.materialRight
         && current.materialTop === nextLayout.materialTop
+        && current.materialWidth === nextLayout.materialWidth
           ? current
           : nextLayout
       ));
@@ -849,7 +854,7 @@ export function App() {
       toolbarNode.removeEventListener("transitionend", handleToolbarTransitionEnd);
       window.removeEventListener("resize", handleChromeResize);
     };
-  }, [archiveOpen, isToolbarDragging, lessonChat.enabled, materialPanelPresent, toolbar, toolbarVisible]);
+  }, [archiveOpen, isToolbarDragging, lessonChat.enabled, materialPanelPresent, materialPosition, toolbar, toolbarVisible]);
 
   const toggleToolbarVisibility = () => {
     const focusIsInToolbar = toolbarRef.current?.contains(document.activeElement);
@@ -2440,7 +2445,11 @@ export function App() {
               setMobileCaptureOpen(true);
               if (!mobileCapture.state.session) void mobileCapture.change(activeLesson.id);
             } : undefined}
+            panelRef={materialPanelRef}
+            positionHandle={materialPositionHandle}
+            manualPosition={Boolean(materialPosition)}
             style={workspaceChromeLayout ? {
+              width: workspaceChromeLayout.materialWidth,
               top: workspaceChromeLayout.materialTop,
               right: workspaceChromeLayout.materialRight,
               bottom: "auto",
@@ -2699,7 +2708,7 @@ export function App() {
           const group = lessonClasses.find(item => item.id === lesson.classId);
           const subject = group?.subjects.find(item => item.id === lesson.subjectId);
           const series = subject?.series.find(item => item.id === lesson.seriesId);
-          return [group?.label, subject?.label, series?.label, lesson.title].filter(Boolean).join(' · ');
+          return [lesson.title, group?.label, subject?.label, series?.label].filter(Boolean).join(' · ');
         }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}

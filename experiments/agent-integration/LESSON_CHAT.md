@@ -5,7 +5,8 @@ below the top bar stays visible as one 48 px wide button labelled **Unterrichtsa
 The rotated Bot icon precedes the label. The whole edge opens the chat. The open header shows the Bot icon, **Unterrichtsassistent** and the panel actions. Escape returns focus to the edge. The open panel starts
 at 364 px and supports resizing. The canvas and its docked toolbar take the
 remaining width. While disconnected the panel shows a short status. Use the main settings
-button for ChatGPT sign-in. While collapsed it shows a compact indication of an active turn.
+button for ChatGPT sign-in. Before the first conversation, omit the empty
+title row and focus the collapse button when the history button is absent. While collapsed it shows a compact indication of an active turn.
 
 Use the Tafelraum surfaces, typography and 48 px controls. The sidebar has a
 quiet border, the conversation scrolls independently and the composer stays at
@@ -56,6 +57,10 @@ The synthetic acceptance flow opens the chat, runs an assignment, collapses it,
 switches lessons without leaving the conversation, opens another conversation, and follows a confirmed material to
 its canvas or archive location. Verify the same behavior on reload, and test the
 settings placement, context lifecycle, Markdown, stop and Room isolation.
+From `prototypes/surface-shell-a-b`, run `node lesson-chat-ui.browser.mjs`
+for conversations and `node lesson-chat-results.browser.mjs` for offers.
+Run `node lesson-chat-shell.browser.mjs` after the web build for first
+entry, connection, material placement and all four toolbar docks.
 Desktop browser evidence covers keyboard and layout. Smartboard reach and pen
 input need their own hardware check.
 
@@ -182,7 +187,16 @@ The composer sends short corrections through the active native turn's
 `turn/steer`. A correction is tied to the connection, conversation, host turn
 and native turn. It does not answer an approval. Check the acceptance status
 before rephrasing a correction. Uncertain delivery must never be retried
-automatically. The normal conversation remains the place for follow-up work.
+automatically. Keep an unsent hint in memory across conversation changes
+for its original connection and turn only. After completion, the teacher
+can explicitly reuse the text as a follow-up or discard it. Never send it
+automatically. During cancellation, lock the stop action and show the
+stopping state beside the input.
+
+If the start of a pending question is outside the visible history, show
+**Antwort nötig** above the input. The same action in another conversation
+returns to the originating turn. Move focus to the question on request,
+preserving the reading position until then.
 
 Ordinary assumptions and asynchronous questions may appear as progress.
 A blocking model clarification has a 15-second window. An unanswered question
@@ -242,7 +256,11 @@ Shell files can expire immediately after an assignment. Use `offer_material`
 to preserve a finished worksheet pair, HTML package, file or link with its
 private conversation. Store verified copies independently of the transient
 workspace. The host revalidates access and material identity on use. The
-teacher sees the current destination before adopting an offer. The click
+teacher sees the current destination once per offer group with the lesson
+title first and the full path available on hover. The folder-plus action
+below each preview names both the result and destination for assistive
+technology. Narrow tiles omit the visible action label. **Anhören** opens
+the audio player independently of adoption. The click on the folder-plus action
 authorizes one archive operation and does not place a clip or publish to Room.
 Check the archive after uncertain writes. Purging the conversation removes
 private offers and preserves adopted materials.

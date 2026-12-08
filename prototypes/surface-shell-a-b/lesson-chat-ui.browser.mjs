@@ -68,6 +68,9 @@ async function connectedFixture(page, origin) {
   let workModeError = false;
   let steering = [];
   let rejectingSteer = false;
+  let request;
+  let stopping = false;
+  const interrupts = [];
   const automation = {media: {enabled: true, remaining: 72, needsDecision: false}, search: {enabled: false, remaining: 0, needsDecision: false}};
   const records = new Map([
     ['current', {id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active', draftVersion: 0, messages: [
@@ -108,7 +111,10 @@ async function connectedFixture(page, origin) {
         busy, connectionId, chatVersion, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
-        ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(selected === 'current' && {question: 'Weiterarbeiten?', answer: '', progress: 'Auftrag läuft …', steerable: true, steering})}} : {}),
+        ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
+          ? {question: 'Weiterarbeiten?', answer: '', progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
+            steerable: !stopping, steering, pending: request}
+          : request ? {pendingRequestId: request.id} : {})}} : {}),
       }});
     }
     const change = route.request().postDataJSON();
@@ -153,6 +159,13 @@ async function connectedFixture(page, origin) {
       steering = [...steering, {id: change.clientMessageId, text: change.text, status: 'accepted'}];
       return route.fulfill({json: {ok: true}});
     }
+    if (url.pathname.endsWith('/interrupt')) {
+      interrupts.push(change);
+      request = undefined;
+      stopping = true;
+      chatVersion++;
+      return route.fulfill({json: {ok: true}});
+    }
     if (url.pathname.endsWith('/reference')) return route.fulfill({json: change});
     if (url.pathname.endsWith('/turn')) {
       assert.equal(change.model, model);
@@ -186,10 +199,23 @@ async function connectedFixture(page, origin) {
     }});
   });
   return {
-    mutations, turns, modes, guidance,
+    mutations, turns, modes, guidance, interrupts,
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
     rejectSteer() { rejectingSteer = true; },
+    prepareOffscreenQuestion() {
+      const current = records.get('current');
+      current.messages.unshift(...Array.from({length: 6}, (_, i) => ({
+        turnId: 'older-exchange-' + i, status: 'completed', question: 'Frühere Beobachtung ' + i,
+        answer: ('Wasserdampf kondensiert am kalten Glas. Der Prüfaufbau besteht aus zwei verschiedenen Gläsern. ').repeat(4),
+      })));
+      records.set('spare', {id: 'spare', title: 'Testgespräch ohne Auftrag', revision: 1, status: 'active', draftVersion: 0, messages: []});
+      chatVersion++;
+    },
+    askQuestion() {
+      request = {id: 'clarification', kind: 'questions', questions: [{id: 'dauer', question: 'Wie lange soll der Versuch dauern?'}]};
+      chatVersion++;
+    },
     lockMode() { workModeError = true; chatVersion++; },
     addEffects() {
       records.get('current').messages.push({turnId: 'effects', status: 'interrupted', question: 'Synthetische Wirkung', answer: '', effects: [
@@ -586,6 +612,7 @@ try {
       fixture.lockMode();
       await page.locator('.agent-rights-shield[data-mode="locked"]').waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      fixture.prepareOffscreenQuestion();
       fixture.startTurn();
       await page.getByText('Weiterarbeiten?').waitFor();
       await menu.click();
@@ -609,6 +636,33 @@ try {
       assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');
       assert.equal(fixture.guidance.length, 2);
       assert.equal(fixture.turns.length, 2);
+      fixture.startTurn();
+      await steer.waitFor();
+      await steer.fill('Bitte mit einer Auswertung.');
+      await button('Gespräche öffnen', 'Open conversations').click();
+      await page.locator('.lesson-chat-overview').getByRole('button', {name: /Testgespräch ohne Auftrag/}).click();
+      await page.getByRole('heading', {name: 'Testgespräch ohne Auftrag', exact: true}).waitFor();
+      const needsReply = button('Antwort nötig', 'Reply needed');
+      fixture.askQuestion();
+      await needsReply.click();
+      const requestCard = page.locator('#lesson-chat-current-request');
+      await page.waitForFunction(() => document.activeElement?.id === 'lesson-chat-current-request');
+      assert.equal(await steer.inputValue(), 'Bitte mit einer Auswertung.');
+      await needsReply.waitFor({state: 'hidden'});
+      const history = page.locator('.lesson-chat-scroll');
+      await history.evaluate(node => { node.scrollTop = 0; });
+      await needsReply.waitFor();
+      assert.equal(await history.evaluate(node => node.scrollTop), 0);
+      await needsReply.press('Enter');
+      await needsReply.waitFor({state: 'hidden'});
+      assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
+      const stop = button('Auftrag abbrechen', 'Stop task');
+      await stop.click();
+      await requestCard.waitFor({state: 'hidden'});
+      assert.equal(await stop.getAttribute('aria-disabled'), 'true');
+      assert.equal(await page.locator('.lesson-chat-stopping').count(), 1);
+      await stop.press('Enter');
+      assert.deepEqual(fixture.interrupts, [{conversationId: 'current', turnId: 'ongoing'}]);
       assert.deepEqual(issues, []);
       console.log(engine.name(), lang, workspace ? 'workspace' : '280px sidebar', 'passed');
     } finally { await browser.close(); }

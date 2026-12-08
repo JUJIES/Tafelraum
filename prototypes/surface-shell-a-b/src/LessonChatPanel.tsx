@@ -8,7 +8,7 @@ import {useChatInput} from './useChatInput';
 import {MaterialReference} from './ChatPreview';
 import {GeneratedMedia} from './GeneratedMedia';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
-import {ChatSteering, ChatSteeringHistory} from './ChatSteering';
+import {ChatSteering, ChatSteeringHistory, stoppingTask} from './ChatSteering';
 import {ChatArtifacts} from './ChatArtifacts';
 import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown} from './lesson-chat-markdown';
@@ -143,12 +143,13 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   </li>;
 }
 
-function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
-  request: ChatRequest; turnId: string; isCurrent(): boolean; onAnswer(value: object | boolean): Promise<void>;
+function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
+  request: ChatRequest; turnId: string; stopping: boolean; isCurrent(): boolean; onAnswer(value: object | boolean): Promise<void>;
 }) {
   const [submitted, setSubmitted] = useState(false);
   const [approvalError, setApprovalError] = useState(false);
   async function answer(value: object | boolean) {
+    if (submitted || stopping) return;
     setSubmitted(true);
     try { await onAnswer(value); }
     catch { setSubmitted(false); }
@@ -157,7 +158,7 @@ function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
     const {media, search} = request;
     const protocol = search ? 'search-v1' : 'media-v1';
     async function send(event: MouseEvent<HTMLButtonElement>) {
-      if (!event.isTrusted || submitted) return;
+      if (!event.isTrusted || submitted || stopping) return;
       setSubmitted(true);
       setApprovalError(false);
       try {
@@ -170,7 +171,7 @@ function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
         setSubmitted(false);
       }
     }
-    return <fieldset className="lesson-chat-request lesson-chat-media-request" disabled={submitted}>
+    return <fieldset className="lesson-chat-request lesson-chat-media-request" disabled={submitted || stopping}>
       <legend>{t(request.text)}</legend>
       {search ? <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Suchfrage für OpenAI')}>
         <p dir="auto">{search.query}</p>
@@ -196,7 +197,7 @@ function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
       </div>
     </fieldset>;
   }
-  if (request.kind === 'approval') return <fieldset className="lesson-chat-request" disabled={submitted}>
+  if (request.kind === 'approval') return <fieldset className="lesson-chat-request" disabled={submitted || stopping}>
     <legend>{request.text}</legend>
     <div className="lesson-chat-approval-actions">
       <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
@@ -207,7 +208,7 @@ function TurnQuestion({request, turnId, isCurrent, onAnswer}: {
     event.preventDefault();
     void answer(Object.fromEntries(new FormData(event.currentTarget)));
   }}>
-    <fieldset disabled={submitted}>
+    <fieldset disabled={submitted || stopping}>
       {request.questions.map((question, index) => <label key={question.id}>
         {question.question}
         {question.options?.length && !question.isOther ? <select name={question.id} required defaultValue="">
@@ -272,6 +273,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const [overview, setOverview] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
+  const collapseButton = useRef<HTMLButtonElement>(null);
   const workspaceButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLElement>(null);
@@ -294,11 +296,23 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const toggle = useRef<HTMLButtonElement>(null);
   const scrollPositions = useRef(new Map<string, {top: number; anchor?: string; offset: number; end: boolean}>());
   const followEnd = useRef(true);
-  const {conversation, draft, activeTurn: active} = chat;
+  const requestCard = useRef<HTMLDivElement>(null);
+  const requestStart = useRef<HTMLSpanElement>(null);
+  const [visibleRequest, setVisibleRequest] = useState<string>();
+  const requestJump = useRef<{id: string; connectionId?: string}>(undefined);
+  const stopAttempt = useRef<string>(undefined);
+  const [stoppingKey, setStoppingKey] = useState<string>();
+  const {conversation, draft, running, activeTurn: active} = chat;
   const conversationId = conversation?.id;
   const showList = open && (overview || workspace);
   const showConversation = open && (!overview || workspace);
-  const runningNeedsAnswer = Boolean(active?.pending || chat.running?.pendingRequestId || chat.running?.pendingApprovalId);
+  const request = active?.pending;
+  const requestId = request?.id ?? running?.pendingRequestId ?? running?.pendingApprovalId;
+  const requestIsVisible = !!request && visibleRequest === request.id;
+  const otherTurn = !!running && running.conversationId !== conversationId;
+  const runningKey = running && JSON.stringify([chat.connectionId, running.id]);
+  const stopping = !!runningKey && (runningKey === stoppingKey || active?.progress === stoppingTask);
+  const runningLabel = stopping ? stoppingTask : requestId ? 'Antwort nötig' : 'Auftrag läuft …';
   const errorKey = conversationId ?? '';
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
   const editing = draftReady && !draft.clientTurnId;
@@ -316,7 +330,6 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
     && reading !== conversationId && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
-  const request = active?.pending;
   const undoHintEffectId = chat.workMode && chat.workMode !== 'draft' && !chat.workModeError
     ? chat.undoEffectId : undefined;
   const mediaPreview = chat.connected && chat.connectionId && conversationId
@@ -358,14 +371,54 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     }
   }, [showConversation, conversationId, workspace]);
   useLayoutEffect(() => {
-    if (showConversation && followEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    if (showConversation && !request && followEnd.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [showConversation, chat.messages, active?.answer, active?.steering?.length, request]);
+  useLayoutEffect(() => {
+    const root = scroll.current;
+    const start = requestStart.current;
+    if (!showConversation || !request || !root || !start) {
+      setVisibleRequest(undefined);
+      return;
+    }
+    const id = request.id;
+    const bounds = root.getBoundingClientRect();
+    const target = start.getBoundingClientRect();
+    setVisibleRequest(target.top >= bounds.top && target.bottom <= bounds.bottom ? id : undefined);
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisibleRequest(entry.intersectionRatio === 1 ? id : undefined);
+    }, {root, threshold: 1});
+    observer.observe(start);
+    return () => observer.disconnect();
+  }, [showConversation, request?.id]);
+
+  function focusRequest() {
+    const root = scroll.current;
+    const card = requestCard.current;
+    if (!root || !card) return;
+    card.focus({preventScroll: true});
+    root.scrollTop += card.getBoundingClientRect().top - root.getBoundingClientRect().top - 8;
+  }
+
+  useLayoutEffect(() => {
+    const jump = requestJump.current;
+    if (!jump) return;
+    if (jump.connectionId !== chat.connectionId || jump.id !== requestId) {
+      requestJump.current = undefined;
+    } else if (showConversation && request) {
+      const frame = requestAnimationFrame(() => {
+        if (requestJump.current !== jump) return;
+        requestJump.current = undefined;
+        focusRequest();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [chat.connectionId, requestId, request?.id, showConversation]);
 
   useLayoutEffect(() => {
     const target = focusNext.current;
     focusNext.current = undefined;
     if (target === 'edge') toggle.current?.focus();
-    if (target === 'history') historyButton.current?.focus();
+    if (target === 'history') (historyButton.current ?? collapseButton.current)?.focus();
     if (target === 'workspace') workspaceButton.current?.focus();
     if (target === 'back') backButton.current?.focus();
     if (target === 'list') {
@@ -466,7 +519,28 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   }
 
   function stop(turn: ActiveChatTurn) {
-    void action('interrupt', {conversationId: turn.conversationId, turnId: turn.id}).catch(() => undefined);
+    if (!runningKey || stopping || stopAttempt.current === runningKey) return;
+    stopAttempt.current = runningKey;
+    setStoppingKey(runningKey);
+    void action('interrupt', {conversationId: turn.conversationId, turnId: turn.id}).catch(() => {
+      if (stopAttempt.current === runningKey) stopAttempt.current = undefined;
+      setStoppingKey(previous => previous === runningKey ? undefined : previous);
+    });
+  }
+
+  function openRunningTurn() {
+    if (!running || chat.changing) return;
+    if (!otherTurn) {
+      focusRequest();
+      return;
+    }
+    const jump = requestId ? {id: requestId, connectionId: chat.connectionId} : undefined;
+    requestJump.current = jump;
+    clearError();
+    void chat.changeConversation({op: 'select', conversationId: running.conversationId}).catch(reason => {
+      if (requestJump.current === jump) requestJump.current = undefined;
+      fail(reason);
+    });
   }
 
   function change(change: Parameters<LessonChat['changeConversation']>[0], openConversation = false) {
@@ -512,7 +586,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                 {date.toLocaleDateString(uiLanguageTag(), {dateStyle: 'medium'})}
               </time>}
               {item.status === 'archived' && <span>{t('Archiviert')}</span>}
-              {running && <span role="status">{t(runningNeedsAnswer ? 'Antwort nötig' : 'Auftrag läuft …')}</span>}
+              {running && !(workspace && (requestId || stopping)) && <span role="status">{t(runningLabel)}</span>}
             </span>
           </button>
         </li>;
@@ -568,7 +642,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
       aria-label={t('Assistent öffnen')} title={t('Assistent öffnen')}
       aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => showPanel(true)}>
       <Bot size={17} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span>
-      {chat.running && <small role="status">{t(runningNeedsAnswer ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
+      {chat.running && <small role="status">{t(runningLabel)}</small>}
     </button>
     <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
       <header className="lesson-chat-header">
@@ -584,7 +658,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           : <>
             <button ref={workspaceButton} type="button" className="action-button icon-only" aria-label={t('Arbeitsbereich öffnen')}
               title={t('Arbeitsbereich öffnen')} onClick={() => showWorkspace(true)}><Maximize size={18} aria-hidden="true"/></button>
-            <button type="button" className="action-button icon-only" aria-label={t('Assistent einklappen')}
+            <button ref={collapseButton} type="button" className="action-button icon-only" aria-label={t('Assistent einklappen')}
               title={t('Assistent einklappen')} onClick={() => showPanel(false)}><PanelRightClose size={20} aria-hidden="true"/></button>
           </>}
       </header>
@@ -603,11 +677,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           {showList && !workspace && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         </section>
         <div className="lesson-chat-conversation" hidden={!showConversation}>
-          <div className="lesson-chat-conversation-heading">
+          {(conversation || (!workspace && chat.conversations.length > 0)) && <div className="lesson-chat-conversation-heading">
             {!workspace && showConversation && chat.status?.phase !== 'disabled' && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
               aria-label={t('Gespräche öffnen')} aria-controls="lesson-chat-overview" title={t('Gespräche öffnen')}
               onClick={() => showOverview(true)}><ArrowLeft size={19} aria-hidden="true"/></button>}
-            <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1}>{conversation?.title ?? t('Gespräch')}</h3>
+            {conversation && <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1}>{conversation.title}</h3>}
             {conversation && <div ref={menu} className="lesson-chat-management" onBlur={event => {
               if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
             }} onKeyDown={event => {
@@ -646,7 +720,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                 </button>
               </div>
             </div>}
-          </div>
+          </div>}
           {conversation && rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
             event.preventDefault();
             if (!canManage || !rename.title.trim()) return;
@@ -665,7 +739,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               onClick={closeRename}><X size={18} aria-hidden="true"/></button>
           </form>}
         {!chat.connected && <div className="lesson-chat-connection">
-          <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT, um Nachrichten zu senden.')}</p>
+          <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT unter Einstellungen → Verbindungen.')}</p>
         </div>}
         <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
@@ -687,16 +761,15 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                 exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}
                 onOpen={reference => void openReference(reference)}/>}
           </ol>
-          {request && active && <TurnQuestion key={active.id + request.id} request={request} turnId={active.id}
-            isCurrent={() => chat.isCurrent(active.conversationId, chat.connectionId)}
-            onAnswer={value => action('answer', {conversationId: active.conversationId, turnId: active.id, requestId: request.id, value})}/>}
-          {active && <p className="lesson-chat-status" role="status">{t(active.progress)}</p>}
+          {request && active && <div ref={requestCard} tabIndex={-1} id="lesson-chat-current-request" className="lesson-chat-request-card"
+            role="group" aria-label={t('Antwort nötig')}>
+            <span ref={requestStart} className="lesson-chat-request-start" aria-hidden="true"/>
+            <TurnQuestion key={active.id + request.id} request={request} turnId={active.id} stopping={stopping}
+              isCurrent={() => chat.isCurrent(active.conversationId, chat.connectionId)}
+              onAnswer={value => action('answer', {conversationId: active.conversationId, turnId: active.id, requestId: request.id, value})}/>
+          </div>}
+          {active && !request && !stopping && <p className="lesson-chat-status" role="status">{t(active.progress)}</p>}
         </div>
-        {chat.running && chat.running.conversationId !== conversationId && <div className="lesson-chat-other-turn">
-          <button className="action-button" type="button" disabled={chat.changing} onClick={() => {
-            if (chat.running) change({op: 'select', conversationId: chat.running.conversationId});
-          }}>{t('Zum laufenden Auftrag')}</button>
-        </div>}
         {contextView !== 'legacy' && !!chat.recall.length && <button className="action-button" type="button"
           onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}
         {contextView === 'legacy' && !!legacyExchanges.length && <section className="lesson-chat-context lesson-chat-legacy">
@@ -739,8 +812,15 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           <FilePreview file={preview.file}/>
         </div>}
         {showConversation && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
-        {conversation?.status === 'active' && <ChatSteering key={'steering:' + conversationId + ':' + chat.connectionId} chat={chat}
-          active={active} rights={rights} onStop={stop} onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>}
+        <div className="lesson-chat-other-turn" aria-live="polite">
+          {(otherTurn || (request && !requestIsVisible && !stopping)) && <button className="action-button" type="button"
+            disabled={chat.changing} onClick={openRunningTurn}
+            aria-controls={request ? 'lesson-chat-current-request' : undefined}>
+            {t(requestId || stopping ? runningLabel : 'Zum laufenden Auftrag')}
+          </button>}
+        </div>
+        <ChatSteering key={chat.connectionId} chat={chat} stopping={stopping} active={active} rights={rights} onStop={stop}
+          onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>
         {conversation?.status === 'active' && !active && <form className="lesson-chat-composer" onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
             onClick={() => {

@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Teacher workflow review
+
+Keep pending questions reachable while reading earlier messages. Preserve
+unsent steering text within its connection and assignment. Group offers by
+their active destination and keep each adoption explicit. Project the saved
+material position into the currently usable board without moving the docks
+or changing the stored preference.
+
 ## 2026-12-08 · Teacher workspace
 
 The personal chat rail is always available in builds with the service.

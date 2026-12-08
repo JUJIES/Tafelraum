@@ -1,5 +1,5 @@
 import { t, useUiLocale } from "./i18n";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from "react";
 import { GripVertical, Check, CirclePlay, FileAudio, FileVideo2, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
 import {
   lessonMaterialDisplayName,
@@ -16,7 +16,7 @@ import {
   type LessonMaterialUsage,
 } from "./lesson-materials";
 
-import { useMaterialPosition } from "./useMaterialPosition";
+import type { useMaterialPosition } from "./useMaterialPosition";
 import { LessonMaterialPreview, LessonMaterialThumbnail } from "./LessonMaterialPreview";
 
 type LessonMaterialPanelProps = {
@@ -35,6 +35,9 @@ type LessonMaterialPanelProps = {
   onPickDevice(): void;
   onConnectPhone?: () => void;
   style?: CSSProperties;
+  panelRef: RefObject<HTMLElement | null>;
+  positionHandle: ReturnType<typeof useMaterialPosition>["handle"];
+  manualPosition: boolean;
 };
 
 export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
@@ -43,7 +46,7 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
   return <LessonMaterialPanelContent key={props.lessonId} {...props}/>;
 }
 
-function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
+function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style, panelRef, positionHandle, manualPosition }: LessonMaterialPanelProps) {
   useUiLocale();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
@@ -67,8 +70,6 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
   const renameRevision = useRef(0);
   const renameInput = useRef<HTMLInputElement>(null);
   const renameReturnFocus = useRef<string | null>(null);
-  const panelRef = useRef<HTMLElement>(null);
-  const position = useMaterialPosition(panelRef);
   const removeDialog = useRef<HTMLDialogElement>(null);
   const loadRevision = useRef(0);
   const previewTimer = useRef<number | null>(null);
@@ -282,10 +283,11 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
       aria-hidden={!open}
       data-state={open ? "open" : "closing"}
       inert={!open}
-      style={{...style, ...position.style}}
+      data-position={manualPosition ? "manual" : undefined}
+      style={style}
     >
       <header className="lesson-material-header">
-        <button type="button" className="material-drag-handle" {...position.handle}
+        <button type="button" className="material-drag-handle" {...positionHandle}
           aria-label={t("Materialfenster verschieben")} title={t("Verschieben · Doppelklick zum Zurücksetzen")}>
           <GripVertical size={20} aria-hidden="true"/>
         </button>

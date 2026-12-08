@@ -706,6 +706,10 @@ button {
   will-change: opacity, transform;
 }
 
+.lesson-material-panel[data-position="manual"] {
+  transition-property: opacity, transform;
+}
+
 .lesson-material-panel[data-state="closing"] {
   opacity: 0;
   transform: translate3d(10px, 0, 0) scale(0.985);
@@ -797,6 +801,7 @@ button {
 
 .lesson-material-footer {
   flex: 0 0 auto;
+  container-type: inline-size;
   padding: 6px 12px 8px;
   border-top: 1px solid var(--line);
   border-radius: 0 0 18px 18px;
@@ -823,7 +828,8 @@ button {
 .lesson-material-device {
   display: flex;
   min-height: 44px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   padding: 0 9px;
@@ -831,6 +837,7 @@ button {
   border-radius: 10px;
   color: var(--text-muted);
   background: transparent;
+  text-align: start;
   font-size: 12px;
   font-weight: 630;
   cursor: pointer;
@@ -842,6 +849,7 @@ button {
 }
 
 .lesson-material-device svg {
+  flex: none;
   width: 17px;
   height: 17px;
 }
@@ -866,6 +874,22 @@ button {
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+@container (max-width: 225px) {
+  .lesson-material-source-actions .lesson-material-device {
+    padding-inline: 5px;
+  }
+
+  .lesson-material-device span { overflow-wrap: anywhere; }
+
+  .lesson-material-footer .lesson-material-link-form > div {
+    grid-template-columns: minmax(0, 1fr) auto 40px;
+  }
+
+  .lesson-material-link-form > div > svg { display: none; }
+  .lesson-material-link-form input { grid-column: 1 / -1; }
+  .lesson-material-link-form button[type="submit"] { grid-column: 2; }
 }
 
 .lesson-material-link-form > div:focus-within {

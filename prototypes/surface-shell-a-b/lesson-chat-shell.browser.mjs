@@ -56,6 +56,15 @@ try {
       await page.goto(origin);
       const edge = page.locator('.lesson-chat-edge');
       await edge.locator('svg').waitFor();
+      await page.locator('.toolbar button[aria-label="Material hinzufügen"]:enabled').waitFor();
+      await edge.focus();
+      await page.keyboard.press('Enter');
+      await page.getByText('Verbinde ChatGPT unter Einstellungen → Verbindungen.', {exact: true}).waitFor();
+      assert.equal(await page.locator('.lesson-chat-conversation-heading').count(), 0);
+      assert.equal(await page.getByRole('button', {name: 'Assistent einklappen'}).evaluate(el => el === document.activeElement), true);
+      if (evidence) await page.locator('.lesson-chat-panel').screenshot({path: join(evidence, 'Einstieg-' + engine.name() + '.png')});
+      await page.keyboard.press('Escape');
+      assert.equal(await edge.evaluate(el => el === document.activeElement), true);
       const material = page.locator('.toolbar button[aria-label="Material hinzufügen"]');
       const panel = page.locator('.lesson-material-panel');
       const grip = page.locator('.material-drag-handle');
@@ -66,6 +75,8 @@ try {
       await material.click();
       await settle();
       assert.doesNotMatch(await panel.innerText(), /Word-Dateien/);
+      await grip.click();
+      assert.equal(await panel.getAttribute('data-position'), null);
       const start = await panel.boundingBox();
       const box = await grip.boundingBox();
       await page.mouse.move(box.x + 15, box.y + 20);
@@ -73,6 +84,7 @@ try {
       await page.mouse.move(box.x - 185, box.y + 20, {steps: 8});
       await page.mouse.up();
       await page.waitForFunction(x => Math.abs(document.querySelector('.lesson-material-panel').getBoundingClientRect().x - x) < 2, start.x - 200);
+      assert.equal(await panel.getAttribute('data-position'), 'manual');
       await grip.press('ArrowLeft');
       const moved = await panel.boundingBox();
       assert.ok(Math.abs(moved.x - start.x + 210) < 2 && Math.abs(moved.y - start.y) < 2);
@@ -82,13 +94,39 @@ try {
       await settle();
       const restored = await panel.boundingBox();
       assert.ok(Math.abs(restored.x - moved.x) < 2 && Math.abs(restored.y - moved.y) < 2);
-      await page.setViewportSize({width: 960, height: 680});
-      await page.waitForFunction(() => {
-        const panel = document.querySelector('.lesson-material-panel').getBoundingClientRect();
-        const board = document.querySelector('.workspace').getBoundingClientRect();
-        return panel.right <= board.right && panel.bottom <= board.bottom;
-      });
+      await edge.click();
+      const handle = page.locator('.toolbar .drag-handle');
+      for (const [width, height] of [[1180, 720], [960, 680]]) {
+        await page.setViewportSize({width, height});
+        for (const [side, key] of [['bottom', 'Down'], ['left', 'Left'], ['top', 'Up'], ['right', 'Right']]) {
+          await handle.press('Arrow' + key);
+          await page.waitForFunction(side => document.documentElement.dataset.toolbar === side, side);
+          await page.waitForFunction(() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const p = rect('.lesson-material-panel');
+            const board = rect('.workspace');
+            const separate = r => p.right <= r.left + 1 || p.left >= r.right - 1 || p.bottom <= r.top + 1 || p.top >= r.bottom - 1;
+            const actions = rect('.canvas-history-actions');
+            const dock = rect('.toolbar');
+            const clearActions = actions.bottom <= dock.top || actions.top >= dock.bottom
+              || actions.left >= dock.right || actions.right <= dock.left;
+            return clearActions && p.width > 0 && p.height > 0 && p.left >= board.left && p.right <= board.right + 1
+              && p.top >= board.top && p.bottom <= board.bottom + 1
+              && separate(dock) && separate(actions)
+              && !document.getAnimations().some(animation => animation instanceof CSSTransition);
+          });
+          if (evidence && engine === chromium) await page.screenshot({path: join(evidence, 'Material-' + width + '-' + side + '.png')});
+        }
+      }
+      await handle.press('ArrowDown');
+      await page.getByRole('button', {name: 'Assistent einklappen'}).click();
+      await page.setViewportSize({width: 1360, height: 850});
+      await page.waitForFunction(({x, y}) => {
+        const rect = document.querySelector('.lesson-material-panel').getBoundingClientRect();
+        return Math.abs(rect.x - x) < 2 && Math.abs(rect.y - y) < 2;
+      }, moved);
       await grip.dblclick();
+      assert.equal(await panel.getAttribute('data-position'), null);
       await panel.getByLabel('Material schließen').click();
       await page.setViewportSize({width: 1360, height: 850});
       await edge.click();
@@ -110,7 +148,6 @@ try {
       assert.equal(await page.locator('.lesson-chat-account-select option').count(), 2);
       await page.keyboard.press('Escape');
       await page.locator('.lesson-chat-panel').waitFor();
-      const handle = page.locator('.toolbar .drag-handle');
       for (const width of [1360, 960]) {
         await page.setViewportSize({width, height: 850});
         for (const [side, key] of [['bottom', 'Down'], ['left', 'Left'], ['right', 'Right'], ['top', 'Up']]) {
