@@ -5,6 +5,7 @@ import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
 import {bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const versionPattern = /^h:[a-f0-9]{64}$/;
 const previewLimit = 16 * 1024 * 1024;
 const fileLimit = 128 * 1024 * 1024;
 const fileTypes = new Map([
@@ -78,16 +79,20 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     }};
   }
 
-  async function copy({sourceRoot, sourcePath, destinationRoot, packageFolder, signal}) {
+  async function copy({sourceRoot, sourcePath, destinationRoot, packageFolder, signal, maxBytes = fileLimit}) {
     const name = sourceName(sourcePath);
     const version = await copyMaterialSource({sourceRoot, sourcePath, destinationRoot, packageFolder, signal,
-      timeout: 30_000, ...(packageFolder ? {} : {maxBytes: fileLimit})});
+      timeout: 30_000, ...(packageFolder ? {} : {maxBytes})});
     return {name, version, packageFolder};
   }
 
   async function offer(conversationId, request, signal, effects) {
     const title = request.title?.trim();
     if (!title || title.length > 100 || /[\u0000-\u001f]/.test(title) || title.startsWith('--')) throw Error('Gib dem Material einen kurzen Titel.');
+    if (request.kind === 'worksheet' && (request.files?.length !== 2
+        || !request.files.every(file => file.packageFolder && versionPattern.test(file.version)))) {
+      throw Error('Für ein Arbeitsblattangebot werden geprüfte Versionen von Blatt und Lösung benötigt.');
+    }
     const id = randomUUID();
     signal.throwIfAborted();
     if (request.kind === 'link') return {id, title, kind: 'link', url: safeLink(request.url)};
@@ -119,9 +124,22 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         if (screenshot) preview = await copy({sourceRoot: directory, sourcePath: screenshot.path, destinationRoot: '',
           packageFolder: false, signal});
       }
-      if (request.preview) {
-        preview = await copy({sourceRoot: request.preview.root, sourcePath: request.preview.path,
-          destinationRoot: directory, packageFolder: false, signal});
+      if (kind === 'worksheet' && versionPattern.test(request.preview?.version)) {
+        const name = sourceName(request.preview.path);
+        if (extname(name) === '.png' && !files.some(file => file.name === name)) {
+          await verify();
+          const candidate = await copy({sourceRoot: request.preview.root, sourcePath: request.preview.path,
+            destinationRoot: directory, packageFolder: false, signal, maxBytes: previewLimit}).catch(() => {
+            signal.throwIfAborted();
+          });
+          if (candidate?.version === request.preview.version) {
+            preview = candidate;
+          } else {
+            // Preview bytes are optional. Keep the two verified packages.
+            await verify();
+            await rm(join(directory, name), {force: true});
+          }
+        }
       }
       signal.throwIfAborted();
       await verify();
@@ -184,8 +202,9 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         if (error.code !== 'ENOENT') throw error;
       }
     },
-    async open(conversationId, artifact, origin) {
-      const file = artifact.files?.[0];
+    async open(conversationId, artifact, origin, role = 'worksheet') {
+      if (role !== 'worksheet' && !(role === 'solution' && artifact.kind === 'worksheet')) throw Error('Unbekannte Materialrolle.');
+      const file = artifact.files?.[role === 'solution' ? 1 : 0];
       if (!file?.packageFolder || !['interactive', 'worksheet'].includes(artifact.kind)) throw Error('Kein HTML-Material.');
       return snapshot(conversationId, artifact, [file], undefined, staging => browserSnapshot(join(staging, file.name), origin));
     },
@@ -218,7 +237,8 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         await verify();
         const sources = artifact.files.map(file => join(staging, file.name));
         if (artifact.kind === 'worksheet') {
-          const result = await lessons.place({authored: sources, archiveOnly: true, expectedLesson: lessonId, signal, verify, beforeWrite});
+          const result = await lessons.place({authored: sources, versions: artifact.files.map(file => file.version),
+            archiveOnly: true, expectedLesson: lessonId, signal, verify, beforeWrite});
           if (!result.persisted || result.lesson !== lessonId || result.installed.length !== 2) {
             throw Error('Das Arbeitsblattpaar konnte nicht vollständig bestätigt werden.');
           }

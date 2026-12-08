@@ -1,9 +1,9 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
-import {basename, join, posix, relative} from 'node:path';
+import {basename, dirname, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
-import {archiveMaterialPath, bindMaterialDirectory, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
+import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
 import {serverModule} from './host-layout.mjs';
 
@@ -142,7 +142,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }};
   }
 
-  async function place({revision, external, authored, phase, signal, archiveOnly = false, position, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
+  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
     signal?.throwIfAborted();
     const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas', expectedLesson);
     const {lesson, session, workId, work} = order;
@@ -162,8 +162,20 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       const earlier = navigation ? undefined : await previousMaterial();
       if (earlier) progress('Frühere Stunde gelesen: ' + earlier.lesson);
       await withMaterialStaging('tafelraum-worksheet-placement-', async staging => {
-        let sources = authored;
-        if (external) {
+        let sources;
+        if (authored) {
+          if (authored.length !== 2 || versions?.length !== authored.length) {
+            throw Error('Für die Übergabe werden geprüfte Versionen von Blatt und Lösung benötigt.');
+          }
+          sources = [];
+          for (const [index, source] of authored.entries()) {
+            const name = basename(source);
+            const version = await copyMaterialSource({sourceRoot: dirname(source), sourcePath: name,
+              destinationRoot: staging, packageFolder: true, signal, timeout: 30_000});
+            if (version !== versions[index]) throw Error('Der geprüfte Materialstand wurde geändert.');
+            sources.push(join(staging, name));
+          }
+        } else if (external) {
           sources = [];
           for (const directory of external) {
             sources.push(await snapshotPackage({workspace, directory: relative(workspace, directory), staging, signal}));
@@ -173,6 +185,9 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         const validations = [];
         for (const source of sources) {
           validations.push(await runWithSignal(signal, 'check-interactive-material.mjs', '--source-dir', source, '--require-print'));
+        }
+        if (validations.length !== 2 || validations[0].id === validations[1].id) {
+          throw Error('Arbeitsblatt und Lösung benötigen zwei verschiedene Paket-IDs.');
         }
         for (const [index, source] of sources.entries()) {
           const validation = validations[index];
@@ -228,7 +243,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       const applied = await editCanvas(lesson, {
         type: 'apply', expectedRevision: before.state.revision, operations,
         ...(navigation || external || revision ? {} : {viewport: {scrollX: 48, scrollY: 28, zoom: 0.62}}),
-      }, signal, workId, session, stagingRoot, mutation, installed[0].path);
+      }, signal, workId, session, stagingRoot, mutation, installed[0].path, verify);
       const placement = {...evidence, created: applied.created,
         commitRevision: applied.commitRevision === applied.state?.revision ? applied.commitRevision : undefined};
       try {
@@ -399,7 +414,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return await canvas('inspect', await canvasSession(lesson));
   }
 
-  async function editCanvas(lesson, command, signal, requestId = randomUUID(), expectedSession, stagingRoot, mutation = untrackedMutation, placementPath) {
+  async function editCanvas(lesson, command, signal, requestId = randomUUID(), expectedSession, stagingRoot, mutation = untrackedMutation, placementPath, verifyPlacement) {
     signal?.throwIfAborted();
     if (!['apply', 'clip', 'undo'].includes(command?.type)) throw Error('Erwartet wird ein Canvas-Auftrag für Elemente, einen Clip oder eine bestätigte Rücknahme.');
     const session = await canvasSession(lesson);
@@ -418,6 +433,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         : result?.ok === true && result.applied === true && result.persisted === true;
       const record = selection ? untrackedMutation : mutation;
       const result = await record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
+        await verifyPlacement?.();
         if (await canvasSession(lesson) !== session) throw Error('Die Lehreransicht wurde gewechselt.');
         let result;
         try {

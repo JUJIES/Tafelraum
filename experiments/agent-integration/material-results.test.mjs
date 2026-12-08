@@ -10,15 +10,14 @@ import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {openLabTeacher} from './canvas-browser.mjs';
-import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectLessons} from './lesson.mjs';
 
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
-import {materialVersion} from './workspace-material.mjs';
+import {copyMaterialSource, materialVersion} from './workspace-material.mjs';
 import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64');
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQD6sFAAGKAPP3WdHFAAAAAElFTkSuQmCC', 'base64');
 const wav = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');
 const pdf = new URL('../../scripts/fixtures/agent-media/two-pages.pdf', import.meta.url);
 const video = new URL('../../scripts/fixtures/agent-media/blue.mp4', import.meta.url);
@@ -27,7 +26,78 @@ const page = body => '<!doctype html><html lang="de"><head><meta charset="utf-8"
   + '<link rel="stylesheet" href="style.css"></head><body><main data-tafelraum-page><h1>Messung</h1>'
   + body + '</main></body></html>';
 
-test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
+function versionOf(root, path, packageFolder) {
+  return copyMaterialSource({sourceRoot: root, sourcePath: path, destinationRoot: '', packageFolder});
+}
+
+async function worksheetPair(workspace, label, pageCounts) {
+  return Promise.all(['blatt', 'loesung'].map(async (role, index) => {
+    const path = label + '-' + role;
+    await mkdir(join(workspace, path));
+    const manifest = {format: 'tafelraum-interactive-html', schemaVersion: 1, id: path, title: path,
+      entry: 'index.html', defaultViewport: {width: 794, height: 1123},
+      print: {entry: 'index.html', page: 'A4', orientation: 'portrait', mode: 'template', layout: 'shared-pages'}};
+    const sections = Array.from({length: pageCounts[index]}, (_, number) => `<main data-tafelraum-page>
+      <h1>${role} ${number + 1}</h1><img src="asset.png" width="1" height="1" alt="Symbol">
+      ${index === 0 && number === 0 ? '<label for="reason">Begründung</label><textarea id="reason" name="reason"></textarea>' : '<p>Antwort zum synthetischen Material.</p>'}
+      </main>`).join('');
+    await Promise.all([
+      writeFile(join(workspace, path, 'manifest.json'), JSON.stringify(manifest)),
+      writeFile(join(workspace, path, 'index.html'), '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>'
+        + path + '</title><link rel="stylesheet" href="style.css"></head><body>' + sections + '</body></html>'),
+      writeFile(join(workspace, path, 'style.css'), '@page{size:A4 portrait;margin:14mm}body{margin:0;color:#111;background:#fff}main{box-sizing:border-box;padding:14mm;min-height:290mm}textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}main+main{break-before:page}}'),
+      writeFile(join(workspace, path, 'asset.png'), png),
+    ]);
+    return {root: workspace, path, version: await versionOf(workspace, path, true), packageFolder: true};
+  }));
+}
+
+test('a substituted or missing worksheet thumbnail preserves both frozen HTML roles', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-worksheet-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  await openLessonFiles(archive, workspace);
+  const openResults = () => createMaterialResults({archive, checkArchive: async () => {}});
+  const results = await openResults();
+  const files = await worksheetPair(workspace, 'privat', [2, 1]);
+  const path = 'vorschau.png';
+  await writeFile(join(workspace, path), png);
+  const request = {kind: 'worksheet', title: 'Synthetisches Blatt und Lösung', files,
+    preview: {root: workspace, path, version: await versionOf(workspace, path, false)}};
+  const signal = new AbortController().signal;
+  const conversationId = randomUUID();
+  const offer = () => results.offer(conversationId, request, signal);
+  const original = await offer();
+  await writeFile(join(workspace, path), Buffer.concat([png, Buffer.of(0)]));
+  const swapped = await offer();
+  assert.equal(projectMaterialResult(swapped, true).preview, undefined);
+  await rm(join(workspace, path));
+  assert.equal((await offer()).preview, undefined);
+  const legacy = await results.offer(conversationId, {...request, preview: undefined}, signal);
+  await writeFile(join(workspace, files[1].path, 'asset.png'), Buffer.concat([png, Buffer.of(0)]));
+  await assert.rejects(offer, /geprüfte Materialstand wurde geändert/);
+  await rm(workspace, {recursive: true});
+
+  const reopened = await openResults();
+  assert.deepEqual(Buffer.from((await reopened.preview(conversationId, original, signal)).data, 'base64'), png);
+  await assert.rejects(reopened.preview(conversationId, swapped, signal), /keine Vorschau/);
+  const origin = 'http://127.0.0.1:12345';
+  for (const artifact of [original, swapped, legacy]) {
+    const sheet = await reopened.open(conversationId, artifact, origin);
+    const solution = await reopened.open(conversationId, artifact, origin, 'solution');
+    assert.match(sheet.asset(sheet.path).bytes.toString(), /blatt 2/);
+    assert.match(solution.asset(solution.path).bytes.toString(), /loesung 1/);
+    assert.doesNotMatch(solution.asset(solution.path).bytes.toString(), /loesung 2/);
+    assert.deepEqual(solution.asset(solution.path.replace('index.html', 'asset.png')).bytes, png);
+  }
+  await writeFile(join(archive, '_private', 'lesson-agent', 'material-results', conversationId, original.id, path), 'vertauscht');
+  await assert.rejects(reopened.preview(conversationId, original, signal), /Ergebnis wurde verändert/);
+  assert.ok(await reopened.open(conversationId, original, origin));
+});
+
+async function lessonFixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-material-results-test-')));
   t.after(() => rm(root, {recursive: true, force: true}));
   const archive = join(root, 'archive');
@@ -43,8 +113,12 @@ test('private results survive generation and host replacement and adopt via the 
   const lessons = await connectLessons({origin, archive, workspace, navigation: true});
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
-  const destination = lessons.seed.targetID;
+  return {archive, workspace, lessons, destination: lessons.seed.targetID};
+}
 
+test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
+  const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
+  const {archive, workspace, lessons, destination} = await lessonFixture(t);
   let host;
   const api = createServer((req, res) => {
     const url = new URL(req.url, apiOrigin);
@@ -72,11 +146,11 @@ test('private results survive generation and host replacement and adopt via the 
             const staged = await call('stage_worksheet', {
               title: 'Messung', solutionTitle: 'Messung · Lösung', revision: false,
               worksheetHtml: page('<label for="observation">Beobachtung</label><textarea id="observation" name="observation"></textarea><label for="why">Begründung</label><textarea id="why" name="why"></textarea>'),
-              solutionHtml: page('<p>29 Grad.</p>'),
-              css: '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}main{padding:15mm;min-height:297mm;box-sizing:border-box}textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}}',
+              solutionHtml: page('<p>29 Grad.</p>').replace('</body>', '<main data-tafelraum-page><h2>Weitere Hinweise</h2><p>Begründung zur Messung.</p></main></body>'),
+              css: '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}main{padding:15mm;min-height:297mm;box-sizing:border-box}textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}main+main{break-before:page}}',
               references: [{path: first, adaptation: 'Beschriftete Eingabefelder.'}],
             });
-            assert.equal(staged.length, 5);
+            assert.ok(staged.some(block => block.type === 'inputImage'));
             await offer('worksheet', 'Messung und Lösung');
             const folder = join(scratch, 'messkarte');
             await mkdir(folder);
@@ -87,6 +161,10 @@ test('private results survive generation and host replacement and adopt via the 
               window.tafelraumLive = {getState() {return {label: button.textContent}}, applyState(state) {button.textContent = state.label}};
               button.onclick = () => button.textContent = "Fertig";`);
             await offer('interactive', 'Messkarte', 'messkarte');
+          } else if (text === 'Freies Arbeitsblatt') {
+            const [sheet, solution] = await worksheetPair(scratch, 'frei', [2, 1]);
+            await call('stage_worksheet_pair', {worksheetPath: sheet.path, solutionPath: solution.path, revision: false});
+            await offer('worksheet', 'Freies Arbeitsblatt und Lösung');
           } else if (text === 'Fertiges Teilergebnis') {
             await writeFile(join(scratch, 'Teil.png'), png);
             await offer('file', 'Teil', 'Teil.png');
@@ -125,11 +203,11 @@ test('private results survive generation and host replacement and adopt via the 
     assert.equal(response.status, 200, JSON.stringify(body));
     return body;
   }
-  for (const text of ['Dateien und Link', 'Arbeitsblatt und Karte']) {
+  for (const text of ['Dateien und Link', 'Arbeitsblatt und Karte', 'Freies Arbeitsblatt']) {
     await success(await post('turn', {clientTurnId: randomUUID(), text}));
   }
   const offered = (await state()).messages.flatMap(message => message.artifacts);
-  assert.deepEqual(offered.map(item => item.kind), ['image', 'audio', 'file', 'video', 'link', 'worksheet', 'interactive']);
+  assert.deepEqual(offered.map(item => item.kind), ['image', 'audio', 'file', 'video', 'link', 'worksheet', 'interactive', 'worksheet']);
   assert.ok(offered.every(item => item.status === 'ready'));
   assert.ok(offered.every(item => !item.files && !item.url));
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 0);
@@ -139,7 +217,7 @@ test('private results survive generation and host replacement and adopt via the 
   await host.startFixture(apiOrigin + '/different-fixture');
   connectionId = (await state()).connectionId;
   assert.ok((await state()).messages.flatMap(message => message.artifacts).every(item => item.status === 'unavailable'));
-  const [image, audio, document, film, link, worksheet, interactive] = offered;
+  const [image, audio, document, film, link, worksheet, interactive, freeWorksheet] = offered;
   assert.equal((await post('artifact-preview', {artifactId: image.id})).status, 409);
   await host.startFixture(localModel);
   connectionId = (await state()).connectionId;
@@ -148,9 +226,17 @@ test('private results survive generation and host replacement and adopt via the 
   assert.deepEqual(Buffer.from((await preview(audio.id)).data, 'base64'), wav);
   assert.equal((await preview(worksheet.id)).type, 'image/png');
   assert.equal((await preview(interactive.id)).type, 'image/png');
+  assert.equal((await preview(freeWorksheet.id)).type, 'image/png');
 
   assert.equal((await post('artifact-open', {artifactId: image.id})).status, 409);
-  const openPackage = async artifactId => apiOrigin + (await success(await post('artifact-open', {artifactId}))).path;
+  const openPackage = async (artifactId, role) => apiOrigin + (await success(await post('artifact-open', {artifactId, role}))).path;
+  const answerKeyUrl = await openPackage(worksheet.id, 'solution');
+  assert.match(await (await fetch(answerKeyUrl)).text(), /Weitere Hinweise/);
+  const freeSheetUrl = await openPackage(freeWorksheet.id);
+  assert.match(await (await fetch(freeSheetUrl)).text(), /blatt 2/);
+  const freeKeyUrl = await openPackage(freeWorksheet.id, 'solution');
+  assert.match(await (await fetch(freeKeyUrl)).text(), /loesung 1/);
+  assert.deepEqual(Buffer.from(await (await fetch(new URL('asset.png', freeKeyUrl))).arrayBuffer()), png);
   const sheetUrl = await openPackage(worksheet.id);
   assert.match(await (await fetch(sheetUrl)).text(), /Messung/);
   const browserUrl = await openPackage(interactive.id);
@@ -183,14 +269,21 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal(savedImage.status, 'confirmed');
   assert.equal(savedImage.references.length, 1);
   await lessons.archiveCommand('link', {lesson: destination, link: 'https://example.invalid/lehrprobe', title: 'Vorhandener Linktitel'});
-  for (const artifact of [audio, document, film, link, worksheet, interactive]) {
+  for (const artifact of [audio, document, film, link, worksheet, freeWorksheet, interactive]) {
     const saved = (await success(await adopt(artifact.id))).artifact;
     assert.equal(saved.status, 'confirmed');
     assert.equal(saved.references.length, artifact.kind === 'worksheet' ? 2 : 1);
   }
   assert.equal((await lessons.inspectCanvas(destination)).state.revision, before.state.revision);
   const inventory = await lessons.archiveCommand('materials', {lesson: destination});
-  assert.equal(inventory.materials.length, 8);
+  assert.equal(inventory.materials.length, 10);
+  const references = (await success(await adopt(freeWorksheet.id))).artifact.references;
+  const names = references.map(reference => reference.path.split('/').at(-1));
+  const resultDirectory = join(archive, '_private', 'lesson-agent', 'material-results', conversationId, freeWorksheet.id);
+  for (const [index, reference] of references.entries()) {
+    assert.equal(await versionOf(archive, inventory.basis.archivePath + '/' + reference.path, true),
+      await versionOf(resultDirectory, names[index], true));
+  }
   assert.equal(inventory.materials.find(item => item.kind === 'link').displayName, 'Vorhandener Linktitel');
   for (const [name, source] of [['Bild.png', png], ['Ton.wav', wav], ['Messung.pdf', await readFile(pdf)], ['Erklärung.mp4', await readFile(video)]]) {
     assert.deepEqual(await readFile(join(archive, inventory.basis.archivePath, name)), source);
@@ -236,7 +329,7 @@ test('private results survive generation and host replacement and adopt via the 
   const trash = await fetch(apiOrigin + lessonChatPrefix + 'state?conversationId=' + conversationId,
     {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());
   const privateDirectory = join(archive, '_private', 'lesson-agent', 'material-results', conversationId);
-  const displaced = join(root, 'displaced-results');
+  const displaced = join(archive, 'displaced-results');
   await rename(privateDirectory, displaced);
   await symlink(displaced, privateDirectory);
   assert.equal((await post('conversation', {op: 'purge', revision: trash.revision, confirmed: true})).status, 409);
@@ -250,7 +343,57 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 1);
 });
 
+test('direct placement rejects changed roles and retries a partial archive with verified bytes', {timeout: 75000}, async t => {
+  const {archive, workspace, lessons, destination} = await lessonFixture(t);
+  await lessons.archiveCommand('open', {lesson: destination});
+  const files = await worksheetPair(workspace, 'direkt', [1, 2]);
+  const authored = files.map(file => join(workspace, file.path));
+  const versions = files.map(file => file.version);
+  const request = {authored, versions, expectedLesson: destination};
+  const directBefore = await lessons.inspectCanvas(destination);
+  const listing = () => lessons.archiveCommand('materials', {lesson: destination});
+  const directPaths = async () => (await listing()).materials.filter(item => item.id?.startsWith('direkt-')).map(item => item.path);
+  const sheetPath = 'interaktiv/direkt-blatt';
+  const solutionPath = 'interaktiv/direkt-loesung';
+  await assert.rejects(lessons.place({...request, authored: authored.toReversed()}), /geprüfte Materialstand wurde geändert/);
+  assert.deepEqual(await directPaths(), []);
+  assert.equal((await lessons.inspectCanvas(destination)).state.revision, directBefore.state.revision);
+
+  const solutionAsset = join(authored[1], 'asset.png');
+  await assert.rejects(lessons.place({...request, beforeWrite: async () => {
+    if ((await directPaths()).includes(sheetPath)) throw Error('Synthetische Unterbrechung vor Lösungsimport.');
+    await writeFile(solutionAsset, Buffer.concat([png, Buffer.of(0)]));
+  }}), /Bereits archiviert .*direkt-blatt.*Synthetische Unterbrechung/);
+  assert.deepEqual(await directPaths(), [sheetPath]);
+  assert.equal((await lessons.inspectCanvas(destination)).state.revision, directBefore.state.revision);
+  await assert.rejects(lessons.place(request), /geprüfte Materialstand wurde geändert/);
+  await writeFile(solutionAsset, png);
+
+  // Mutate the caller's source after the protected install snapshot. The
+  // archive must still receive the version that was checked and approved.
+  await assert.rejects(lessons.place({...request,
+    beforeWrite: () => writeFile(solutionAsset, Buffer.concat([png, Buffer.of(0)])),
+    async verify() {
+      if ((await directPaths()).includes(solutionPath)) throw Error('Synthetischer Widerruf vor Platzierung.');
+    },
+  }), /Bereits archiviert .*direkt-blatt.*direkt-loesung.*Synthetischer Widerruf/);
+  assert.deepEqual((await directPaths()).sort(), [sheetPath, solutionPath]);
+  assert.equal((await lessons.inspectCanvas(destination)).state.revision, directBefore.state.revision);
+  await writeFile(solutionAsset, png);
+  const direct = await lessons.place(request);
+  assert.deepEqual(direct.installed.map(item => item.path), [sheetPath, solutionPath]);
+  const {basis} = await listing();
+  for (const [index, path] of [sheetPath, solutionPath].entries()) {
+    assert.equal(await versionOf(archive, basis.archivePath + '/' + path, true), versions[index]);
+  }
+  const after = await lessons.inspectCanvas(destination);
+  assert.equal(after.state.objects.filter(item => item.materialPath === basis.archivePath + '/' + sheetPath).length, 1);
+  assert.equal(after.state.objects.filter(item => item.materialPath === basis.archivePath + '/' + solutionPath).length, 0);
+  assert.equal(after.state.clips.length, directBefore.state.clips.length);
+});
+
 test('revocation during the last source check blocks in-flight and subsequent previews', async t => {
+  const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-preview-revoke-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
