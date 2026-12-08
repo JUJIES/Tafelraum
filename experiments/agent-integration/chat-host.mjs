@@ -19,7 +19,7 @@ import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.m
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
 import {
-  completeExchange, eligibleRecall, proofKind, proofVersion, selectAutomaticRecall, validCollectionDependencies,
+  completeExchange, eligibleRecall, proofKind, proofVersion, recalledQuestion, selectAutomaticRecall, validCollectionDependencies,
 } from './automatic-recall.mjs';
 
 import {bindMaterialDirectory, materialVersion} from './workspace-material.mjs';
@@ -1010,7 +1010,7 @@ export async function createLessonChatHost({
             recallMaterials.set(id, known);
           }
           for (const id of earlier.dependencies?.conversations ?? []) recallConversations.add(id);
-          recalled.push({question: earlier.question, answer: earlier.answer});
+          recalled.push({question: recalledQuestion(earlier), answer: earlier.answer});
         }
         if (recalled.reduce((size, item) => size + item.question.length + item.answer.length, 0) > 16000) {
           return respond(400, {error: 'Die früheren Beiträge dürfen zusammen höchstens 16000 Zeichen umfassen.'});

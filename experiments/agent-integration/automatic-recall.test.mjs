@@ -48,3 +48,18 @@ test('recall respects the character budget without truncating answers', async ()
   const result = await selectAutomaticRecall({status: 'active', messages: [completed('Kurz'), long, oversized]}, access, async () => true);
   assert.deepEqual(result.map(({question, answer}) => [question, answer.length]), [['Lang', 15996]]);
 });
+
+test('recall keeps accepted corrections inside the same source and size limits', async () => {
+  const steering = ['accepted', 'pending', 'uncertain'].map(status => ({id: randomUUID(), status, text: status}));
+  const message = completed('Auftrag', {steering});
+  const recall = () => selectAutomaticRecall({status: 'active', messages: [message]}, access, async () => true);
+  const [entry] = await recall();
+  assert.match(entry.question, /accepted/);
+  assert.doesNotMatch(entry.question, /pending|uncertain/);
+  assert.equal(message.question, 'Auftrag');
+  message.question = 'a'.repeat(15990);
+  assert.deepEqual(await recall(), []);
+  message.question = 'Auftrag';
+  message.recipient = 'other';
+  assert.deepEqual(await recall(), []);
+});

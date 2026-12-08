@@ -47,6 +47,13 @@ export function eligibleRecall(message, {recipient, collection, scope, restrictT
     && dependencies.materials.every(([id]) => id === scope);
 }
 
+// Only native acceptance establishes that a correction was part of this exchange.
+// Keep the original question intact in storage and count the full history payload.
+export function recalledQuestion(message) {
+  const hints = message.steering?.filter(item => item.status === 'accepted') ?? [];
+  return [message.question, ...hints.map(item => 'Hinweis während des damaligen Auftrags: ' + item.text)].join('\n');
+}
+
 export async function selectAutomaticRecall(conversation, access, verify) {
   const selected = [];
   if (!['active', 'archived'].includes(conversation?.status)) return selected;
@@ -54,9 +61,10 @@ export async function selectAutomaticRecall(conversation, access, verify) {
   for (let index = conversation.messages.length - 1; index >= (conversation.legacyMessageCount ?? 0); index--) {
     const message = conversation.messages[index];
     if (!eligibleRecall(message, access)) continue;
-    const length = message.question.length + message.answer.length;
+    const question = recalledQuestion(message);
+    const length = question.length + message.answer.length;
     if (length > remaining || !await verify(message.dependencies)) continue;
-    selected.push({question: message.question, answer: message.answer, dependencies: message.dependencies});
+    selected.push({question, answer: message.answer, dependencies: message.dependencies});
     remaining -= length;
     if (selected.length === 4 || remaining === 0) break;
   }
