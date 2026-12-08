@@ -6,7 +6,7 @@ Use the section relevant to the task. Local files are enough. Keep the agent kit
 
 Use these tools when they are listed for the current conversation and the
 requested material benefits from a generated image or voice. The teacher authorizes specific requests or enables
-a shared estimated budget for this connection. Check remaining capacity.
+automatic media for the current connection. Provider charges can apply to each request.
 Keep student data and private recordings out of tool inputs. Use only material
 cleared for external processing. Never ask for a key or call a provider from
 the assistant shell.
@@ -27,7 +27,7 @@ Pass `optionsJson` with the open lesson ID as `lesson`, the exact returned
 `path` and a descriptive `name` without extension. Only unchanged files
 from the current runtime qualify. The teacher confirms each archival write.
 Individual approval allows one batch per media type per turn. Automatic
-approval allows distinct revisions within the remaining budget. Submit the intended
+approval allows distinct, task-relevant revisions. Submit the intended
 segments together, with the exact words to speak. A dialogue can use approved
 local recordings or separate voice batches when needed. After a denial,
 failure or unclear result, disclose which files are available and leave any new

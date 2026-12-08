@@ -7,7 +7,7 @@ import {kitRoot, packaged} from './host-layout.mjs';
 export function personalMedia(approval) {
   return {
     async approve(options) {
-      const {request, signal, reservation, estimatedCents} = options;
+      const {request, signal, reservation} = options;
       const nativeSignal = approval?.mediaSignal?.();
       const requestSignal = reservation?.signal ?? signal;
       const cancellation = nativeSignal ? AbortSignal.any([requestSignal, nativeSignal]) : requestSignal;
@@ -15,11 +15,10 @@ export function personalMedia(approval) {
       const speech = request.kind === 'speech' ? await import(packaged
         ? new URL('scripts/lesson-realtime.mjs', kitRoot) : '../../scripts/lesson-realtime.mjs') : undefined;
       const manual = reservation ? undefined : await approveMedia({...options, signal: cancellation, approval});
-      const maximumUsd = manual?.maximumUsd ?? estimatedCents / 100;
       let next = 0;
       const expires = performance.now() + 8 * 60_000;
       return {
-        maximumUsd,
+        ...(manual && {maximumUsd: manual.maximumUsd}),
         signal: cancellation,
         async send(index) {
           cancellation.throwIfAborted();

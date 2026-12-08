@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createSearchTurn} from './search-turn.mjs';
 import {createLiveTurn} from './live-turn.mjs';
-import {createAutomationGrants, searchRequestLimit} from './automation-grants.mjs';
+import {createAutomationGrants} from './automation-grants.mjs';
 import {withStudioTools} from './studio.mjs';
 
 const query = 'Wie lange dauert ein Mondphasenzyklus?';
@@ -63,7 +63,7 @@ test('refusal, forged answer, extra fields and revoked permission prevent search
   }
 });
 
-test('automatic search shares its own quota across conversations and sends only the public query', async () => {
+test('automatic search stays on across conversations without a quota and sends only the public query', async () => {
   const automation = createAutomationGrants({connectionId: 'session',
     approval: {confirm: (_, __, ___, protocol) => protocol === 'search-v1'}});
   await automation.enable({kind: 'search', action: randomUUID()});
@@ -73,25 +73,45 @@ test('automatic search shares its own quota across conversations and sends only 
   assert.doesNotMatch(JSON.stringify(first.sent), /privater Kontext|private Datei/);
   assert.deepEqual(first.sent[0].input.filter(item => item.role === 'user'), [{role: 'user', content: query}]);
   const second = fixture(automation);
-  await assert.rejects(second.call({query: '  WIE LANGE dauert ein Mondphasenzyklus? '}), /bereits/);
-  for (let i = 1; i < searchRequestLimit; i++) await second.call({query: 'Öffentliche Frage Nummer ' + i});
-  await assert.rejects(second.call({query: 'Noch eine öffentliche Frage'}), /Nutzungslimit/);
-  assert.equal(second.sent.length, searchRequestLimit - 1);
+  for (let i = 1; i <= 16; i++) await second.call({query: 'Öffentliche Frage Nummer ' + i});
+  await second.call();
+  assert.equal(second.sent.length, 17);
+  assert.equal(second.liveTurn.snapshot(second.liveTurn.conversationId).pending, undefined);
   assert.equal(automation.status().media.enabled, false);
 });
 
-test('an uncertain automatic search prevents another request until an explicit decision', async () => {
+test('a failed search does not turn off automatic search but revocation restores individual approval', async () => {
   const automation = createAutomationGrants({connectionId: 'session', approval: {confirm: () => true}});
   await automation.enable({kind: 'search', action: randomUUID()});
   const first = fixture(automation, 'unavailable');
   await assert.rejects(first.call(), /Recherche-Dienst/);
   const second = fixture(automation);
-  await assert.rejects(second.call({query: 'Neue Frage'}), /neue Entscheidung/);
-  assert.equal(second.sent.length, 0);
-  assert.deepEqual(automation.status().search, {enabled: true, remaining: searchRequestLimit - 1, needsDecision: true});
+  await second.call({query: 'Neue Frage'});
+  assert.equal(second.sent.length, 1);
+  assert.deepEqual(automation.status().search, {enabled: true});
   automation.revoke('search');
   const manual = second.call();
   await second.consent('gesture');
   await manual;
-  assert.equal(second.sent.length, 1);
+  assert.equal(second.sent.length, 2);
+});
+
+test('turning off automatic web search aborts a dispatched request', async () => {
+  const automation = createAutomationGrants({connectionId: 'session', approval: {confirm: () => true}});
+  assert.equal(await automation.enable({kind: 'search', action: randomUUID()}), true);
+  const liveTurn = createLiveTurn('test', 'search', []);
+  let observeSend;
+  const sent = new Promise(resolve => { observeSend = resolve; });
+  const web = createSearchTurn({automation, liveTurn, chatgpt: {model: 'gpt-6.2-sol', accessToken: 'synthetic'},
+    checkAccess: () => true, fetchRequest: (_, {signal}) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), {once: true});
+      observeSend(signal);
+    }),
+  });
+  const result = assert.rejects(web.search({query}, liveTurn.signal), {code: 'search_aborted'});
+  const request = await sent;
+  automation.revoke('search');
+  assert.equal(request.aborted, true);
+  await result;
+  assert.equal(web.sources.size, 0);
 });

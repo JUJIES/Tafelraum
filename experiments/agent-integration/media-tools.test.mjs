@@ -58,9 +58,11 @@ test('one failure ends the batch, preserves confirmed output and cannot replay o
       return audio;
     }};
   }}});
-  const pending = f.call();
-  await assert.rejects(f.call(), /Nicht wiederholen/);
-  await assert.rejects(pending, error => /1 von 3/.test(error.message) && !error.message.includes('private'));
+  const overlapping = await Promise.allSettled([f.call(), f.call()]);
+  assert.ok(overlapping.every(result => result.status === 'rejected'));
+  const failures = overlapping.map(result => result.reason.message);
+  assert.equal(failures.filter(message => /Nicht wiederholen/.test(message)).length, 1);
+  assert.equal(failures.filter(message => /1 von 3/.test(message) && !message.includes('private')).length, 1);
   await assert.rejects(f.call(), /Nicht wiederholen/);
   assert.deepEqual(sends, [0, 1]);
   assert.deepEqual(f.events.map(event => event.status), ['pending', 'confirmed', 'pending', 'uncertain']);
@@ -191,11 +193,11 @@ test('automatic media supports different charges across turns and deduplicates s
   const key = 'sk-' + randomUUID();
   let approvals = 0;
   const automation = createAutomationGrants({connectionId: 'session', approval: {confirm() { approvals++; return key; }}});
-  await automation.enable({kind: 'media', action: randomUUID(), limitCents: 36});
+  await automation.enable({kind: 'media', action: randomUUID()});
   const media = {
-    async approve({request, reservation, estimatedCents}) {
+    async approve({request, reservation}) {
       assert(reservation);
-      return {maximumUsd: estimatedCents / 100, send(index) {
+      return {send(index) {
         assert.equal(reservation.begin(index), key);
         sent.push(request.segments[index]);
         return audio;
@@ -208,11 +210,10 @@ test('automatic media supports different charges across turns and deduplicates s
   await f.call(batch('Zweiter Abschnitt'));
   const other = await fixture(t, {media, automation});
   await assert.rejects(other.call(batch('  erster   Abschnitt ')), /bereits/);
-  await assert.rejects(other.call(batch('Dritter Abschnitt', 'Vierter Abschnitt')), /Medienbudget/);
-  assert.equal((await other.call(batch('Dritter Abschnitt'))).files.length, 1);
+  assert.equal((await other.call(batch('Dritter Abschnitt', 'Vierter Abschnitt'))).files.length, 2);
   assert.equal(approvals, 1);
-  assert.deepEqual(sent, ['Erster Abschnitt', 'Zweiter Abschnitt', 'Dritter Abschnitt']);
-  assert.deepEqual(automation.status().media, {enabled: true, remaining: 3, needsDecision: true});
+  assert.deepEqual(sent, ['Erster Abschnitt', 'Zweiter Abschnitt', 'Dritter Abschnitt', 'Vierter Abschnitt']);
+  assert.deepEqual(automation.status().media, {enabled: true, needsDecision: false});
   assert.equal(f.liveTurn.snapshot(f.liveTurn.conversationId).pending, undefined);
 });
 
@@ -220,7 +221,7 @@ test('automatic personal image keeps a rejected delivery charged and out of late
   const key = 'sk-' + randomUUID();
   const approval = {confirm: () => key};
   const automation = createAutomationGrants({connectionId: 'session', approval});
-  await automation.enable({kind: 'media', action: randomUUID(), limitCents: 100});
+  await automation.enable({kind: 'media', action: randomUUID()});
   const provider = t.mock.method(globalThis, 'fetch', async (_, options) => {
     assert.equal(options.headers.Authorization, 'Bearer ' + key);
     throw Error(key);
@@ -229,7 +230,7 @@ test('automatic personal image keeps a rejected delivery charged and out of late
   await assert.rejects(f.call(image), error => !error.message.includes(key) && /unklar/.test(error.message));
   await assert.rejects(f.call(), /neue Entscheidung/);
   assert.equal(provider.mock.callCount(), 1);
-  assert.deepEqual(automation.status().media, {enabled: true, remaining: 93, needsDecision: true});
+  assert.deepEqual(automation.status().media, {enabled: true, needsDecision: true});
   assert.deepEqual(f.events.map(effect => effect.status), ['pending', 'uncertain']);
   assert.doesNotMatch(JSON.stringify(f.events), /sk-/);
 });
@@ -238,7 +239,7 @@ test('revoking between the pending receipt and send prevents provider access', a
   const key = 'sk-' + randomUUID();
   const approval = {confirm: () => key};
   const automation = createAutomationGrants({connectionId: 'session', approval});
-  await automation.enable({kind: 'media', action: randomUUID(), limitCents: 100});
+  await automation.enable({kind: 'media', action: randomUUID()});
   const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected provider request'));
   const f = await fixture(t, {media: personalMedia(approval), automation,
     recordEffect: async effect => { if (effect.status === 'pending') automation.revoke('media'); }});

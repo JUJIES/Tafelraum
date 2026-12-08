@@ -2,7 +2,6 @@ import {createHash, randomUUID} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
-import {mediaUnitCents} from './media-approval.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
@@ -90,15 +89,14 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
     };
     await verify();
     const requestDigest = sha256(JSON.stringify(request));
-    const previousUncertainCents = prior.reduce((sum, item) =>
-      item.status === 'uncertain' && item.requestDigest === requestDigest && Number.isSafeInteger(item.estimatedCents)
-        && item.estimatedCents > 0 ? sum + item.estimatedCents : sum, 0);
+    const previousUncertain = prior.filter(item => item.status === 'uncertain' && item.requestDigest === requestDigest);
+    const previousUncertainCents = previousUncertain.reduce((sum, item) =>
+      Number.isSafeInteger(item.estimatedCents) && item.estimatedCents > 0 ? sum + item.estimatedCents : sum, 0);
     const image = request.kind === 'image';
     const units = image ? [JSON.stringify(['image', request.size, automationText(request.prompt)])]
       : request.segments.map(text => JSON.stringify(['speech', request.voice, automationText(text)]));
-    const unitCost = mediaUnitCents(request.kind);
-    const reservation = automation?.reserve('media', units, unitCost, signal);
-    if (reservation && previousUncertainCents > 0) {
+    const reservation = automation?.reserveMedia(units, signal);
+    if (reservation && previousUncertain.length > 0) {
       reservation.finish();
       throw new AutomationDecision('Frühere Kosten für diese Medienanfrage sind unklar. Entscheide vor einer Wiederholung einzeln.');
     }
@@ -111,9 +109,9 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
     let uncertain = false;
     try {
       const grant = await media.approve({liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
-        reservation, estimatedCents: units.length * unitCost})
+        reservation, previousUncertain: previousUncertain.length > 0})
         .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
-      if (!grant || !Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0 || typeof grant.send !== 'function') {
+      if (!grant || typeof grant.send !== 'function' || (!reservation && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
         throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
       }
       if (grant.signal) signal = grant.signal;
@@ -124,9 +122,9 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
         await verify();
         const id = randomUUID();
         const effect = {kind: 'media-' + request.kind, id, batchId, index, count, requestDigest,
-          estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
-          title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count,
-          ...(index === 0 && {reservedUsd: grant.maximumUsd})};
+          ...(!reservation && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
+            ...(index === 0 && {reservedUsd: grant.maximumUsd})}),
+          title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count};
         await recordEffect({...effect, status: 'pending'});
         const start = performance.now();
         let confirmed = false;
@@ -134,7 +132,7 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
         try {
           await verify();
           sending = true;
-          if (!reservation) automation?.markSent('media', units[index]);
+          if (!reservation) automation?.markMediaSent(units[index]);
           const result = await grant.send(index);
           await verify();
           const bytes = image ? result.png : result.wav;

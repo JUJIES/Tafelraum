@@ -25,11 +25,6 @@ const boardEffectLabels = new Map<string, [string, string]>([
   ['canvasUndo', ['Rücknahme', 'Tafeländerung rückgängig gemacht']],
 ]);
 
-function formatUsd(cents: number) {
-  return new Intl.NumberFormat(uiLanguageTag(), {style: 'currency', currency: 'USD', currencyDisplay: 'code'})
-    .format(cents / 100);
-}
-
 function WebSources({sources}: {sources: ChatExchange['webSources']}) {
   const [failedUrl, setFailedUrl] = useState('');
   const entries = chatWebSources(sources);
@@ -116,9 +111,9 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
           {warning && <small>{warning}</small>}
           {mediaPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
         </li>;
-        if (media && effect.status === 'uncertain' && effect.estimatedCents !== undefined) return <li key={effect.id}>
+        if (media && effect.status === 'uncertain') return <li key={effect.id}>
           <span>{t('Ausgang unklar: {0}', title)}</span>
-          <small>{t('Mögliche Abrechnung, geschätzt bis {0}', formatUsd(effect.estimatedCents))}</small>
+          <small>{t('Der Anbieter kann diese Anfrage berechnet haben.')}</small>
         </li>;
         return <li key={effect.id}>
           {effect.status === 'confirmed' && effect.lessonId && effect.path
@@ -178,9 +173,9 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
         <p>{media.kind === 'image' ? t('1 Bild · {0} px', media.size.replace('x', ' × '))
           : media.segments.length === 1 ? t('1 Sprachabschnitt · Stimme {0}', media.voice)
             : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
-        <p>{t('Geschätztes Maximum {0} für diesen Auftrag', formatUsd(media.estimatedCents))}</p>
-        {!!media.previousUncertainCents && <p>
-          {t('Für frühere Versuche könnte zusätzlich bis zu {0} anfallen (Schätzung).', formatUsd(media.previousUncertainCents))}
+        <p>{t('OpenAI kann diese Anfrage über deinen API-Key berechnen.')}</p>
+        {(media.previousUncertain || !!media.previousUncertainCents) && <p>
+          {t('Der Anbieter kann frühere Versuche zusätzlich berechnet haben.')}
         </p>}
         <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Text für OpenAI')}>
           {media.kind === 'image' ? <p dir="auto">{media.prompt}</p>

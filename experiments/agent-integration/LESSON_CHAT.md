@@ -18,7 +18,7 @@ system dictation where available and send. The shield opens the three modes
 and links to all permissions. Only an idle connection can change models.
 Selection uses the signed-in catalog without an inference probe. Switching
 clears transient workspaces and model context, including temporary media.
-Saved conversations, material offers, undo and budget remain. Automatic
+Saved conversations, material offers, undo and media permission remain. Automatic
 search expires on leaving gpt-6.2-sol. Reconnecting uses the default model.
 
 The live status shows the current step. Completed replies omit the plan and
@@ -326,8 +326,10 @@ Do not describe a browser proof as a native print or archive the test PDF.
 
 The personal Sol 6.2 host exposes `search_web` inside an authoring turn.
 The model formulates a public question. The default is a confirmation of
-the exact question. A separate teacher gesture permits up to 12 requests
-across conversations in one connection. The host sends only the question and fixed research instructions
+the exact question. The web search switch permits searches across conversations
+for one connection. Tafelraum applies no per-connection search count. Turning
+the switch off cancels in-flight access and restores individual approval. The
+host sends only the question and fixed research instructions
 to the official Responses endpoint with the same model and plan grant.
 Search uses OpenAI's hosted index. No transcript, attachment or archive
 record is automatically attached. Use individual approval to review private details. Automatic
@@ -356,15 +358,16 @@ cannot open external URLs, select a provider endpoint or install material.
 See the [media guide](../../docs/agent-examples/MEDIEN.md).
 
 In manual mode the host accepts one image and one speech batch per turn.
-Each requires a separate gesture for the displayed request. In automatic
-mode, the teacher sets a connection-wide budget in cents, up to USD 5.
-Reserve 7 cents per image and 11 per passage before dispatch. Release only
-unsent units. Count identical requests across conversations and pause after
-an ambiguous dispatch. Disabling, disconnecting or closing ends the grant.
-Editing the native key revokes media access before the management dialog.
-The speech batch covers up to six ordered passages with one voice. Native
-approval binds the connection and limit for automation, or the turn,
-cost estimate and content digest for a single request. Ordinary chat approval cannot retrieve a credential. Only the
+Each requires a separate gesture for the displayed request. The media switch
+authorizes automatic image and speech requests for the active connection.
+The provider can charge for each dispatch. Tafelraum applies no estimated
+spending limit. The host prevents duplicate automatic requests across
+conversations and pauses automation after an ambiguous dispatch. Disabling,
+disconnecting or closing ends the grant. Editing the native key revokes
+media access before the management dialog. The speech batch covers up to
+six ordered passages with one voice. Native approval binds automation to
+the capability and connection, and individual approval to the turn and
+displayed request. Ordinary chat approval cannot retrieve a credential. Only the
 trusted provider adapter receives the credential, in memory. No access to
 the key is granted to shell commands, HTML, the model or the WebView.
 
@@ -377,8 +380,7 @@ Before each provider call the host writes a pending receipt and rechecks
 the generation and source permissions. An ambiguous outcome stops the
 batch. Replaying a turn cannot send it again. A new, independently approved
 turn with an identical request in this account and conversation shows
-possible earlier charges. Amounts are local estimates, not provider billing
-records. Provider usage is recorded when available. A later school service
+possible earlier charges. Provider usage is recorded when available. A later school service
 can implement the same host approval and dispatch boundary without sharing
 a key with the desktop. No school service is included.
 

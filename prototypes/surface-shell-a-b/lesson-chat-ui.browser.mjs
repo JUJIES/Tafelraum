@@ -71,7 +71,7 @@ async function connectedFixture(page, origin) {
   let request;
   let stopping = false;
   const interrupts = [];
-  const automation = {media: {enabled: true, remaining: 72, needsDecision: false}, search: {enabled: false, remaining: 0, needsDecision: false}};
+  const automation = {media: {enabled: true, needsDecision: false}, search: {enabled: false}};
   const records = new Map([
     ['current', {id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active', draftVersion: 0, messages: [
       {turnId: 'earlier', status: 'completed', question: 'Woher kommen die Tropfen?', answer: '**Wasserdampf** kondensiert am kalten Glas.', progress: ['Versuch abgeglichen.']},
@@ -126,7 +126,7 @@ async function connectedFixture(page, origin) {
     }
     if (url.pathname.endsWith('/automation')) {
       assert.deepEqual(change, {kind: 'media', enabled: false});
-      automation.media = {enabled: false, remaining: 0, needsDecision: false};
+      automation.media = {enabled: false, needsDecision: false};
       chatVersion++;
       return route.fulfill({json: {automation}});
     }
@@ -342,15 +342,17 @@ try {
       if (workspace) await button('Zur Seitenleiste', 'Back to sidebar').click();
       await settingsEntry.click();
       await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
-      const budget = rightsDialog.getByText(de ? /Restbudget/ : /Budget remaining|Remaining budget/);
-      await budget.waitFor();
+      const mediaSwitch = rightsDialog.locator('[data-grant="media"] [role="switch"]');
+      await mediaSwitch.waitFor();
+      assert.equal(await rightsDialog.locator('[data-grant] select').count(), 0);
+      assert.equal(await rightsDialog.getByText(de ? /Restbudget|12 Suchfragen/ : /Budget remaining|12 searches/).count(), 0);
       assert.equal(await rightsDialog.locator('[data-grant="search"] [role="switch"]').getAttribute('aria-disabled'), 'true');
-      const initialBudget = await budget.textContent();
+      const mediaEnabled = await mediaSwitch.isChecked();
       await prepare.click();
       await allow.click();
       await rightsDialog.getByRole('button', {name: de ? 'Selbstständig vorbereiten' : 'Prepare independently', pressed: true}).waitFor();
       assert.deepEqual(fixture.modes.at(-1), {mode: 'prepare', expectedMode: 'confirm', confirmed: true});
-      assert.equal(await budget.textContent(), initialBudget);
+      assert.equal(await mediaSwitch.isChecked(), mediaEnabled);
       const archive = rightsDialog.getByRole('switch', {name: de ? 'Archiv durchsuchen' : 'Search the archive'});
       const edit = rightsDialog.getByRole('switch', {name: de ? 'Unterricht ändern' : 'Edit lessons', exact: true});
       const independent = rightsDialog.getByRole('switch', {name: de ? 'Ohne Rückfrage ändern' : 'Edit without asking'});
@@ -361,15 +363,10 @@ try {
         if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await rightsDialog.screenshot({animations: 'disabled', path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, name + '-' + lang + '.png')});
       };
       await capture('Prepare');
-      const mediaSwitch = rightsDialog.getByRole('switch', {name: de ? 'Bilder und Sprache automatisch' : 'Automatic images and speech'});
       await mediaSwitch.click();
-      const limit = rightsDialog.getByRole('combobox');
-      await limit.waitFor();
-      assert.equal(await limit.inputValue(), '100');
-      await limit.selectOption('50');
-      assert.equal(await mediaSwitch.isChecked(), false);
+      await rightsDialog.locator('[data-grant="media"] [role="switch"][aria-checked="false"]').waitFor();
       await prepare.click();
-      assert.equal(await limit.inputValue(), '50');
+      assert.equal(await mediaSwitch.isChecked(), false);
       await page.mouse.move(0, 0);
       if (de) await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
       await capture('Rechte-final');
@@ -404,6 +401,10 @@ try {
       assert.equal(await settingsEntry.evaluate(element => element === document.activeElement), true);
       await page.locator('.agent-rights-shield[data-mode="prepare"]').waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      if (process.argv.includes('--permissions')) {
+        console.log(engine.name() + ' · Agent rights, simple switches and narrow layout verified.');
+        continue;
+      }
       await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
         document.documentElement.setAttribute('data-native-chat-dictation', '');
         document.dispatchEvent(new Event('tafelraum:native-chat-dictation-ready'));

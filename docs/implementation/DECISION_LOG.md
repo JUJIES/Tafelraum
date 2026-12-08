@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Web and media switches
+
+Each switch grants access for the active connection. Web search has no
+Tafelraum request quota. Automatic media has no estimated spending limit.
+Keep native authorization, revocation and media protections against
+duplicate or ambiguous dispatches. Show that provider charges may apply.
+
 ## 2026-12-08 · Chat stability
 
 Draft autosave stays quiet and still surfaces write failures. Chat scrolling

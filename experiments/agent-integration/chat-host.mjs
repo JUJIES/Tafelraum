@@ -728,8 +728,8 @@ export async function createLessonChatHost({
         if (!grants || grants !== automation || closing || connectionStatus().phase !== 'connected') {
           return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
         }
-        const {kind, enabled, action: proof, limitCents} = body ?? {};
-        const fields = ['kind', 'enabled', ...(enabled ? ['action', ...(kind === 'media' ? ['limitCents'] : [])] : [])];
+        const {kind, enabled, action: proof} = body ?? {};
+        const fields = ['kind', 'enabled', ...(enabled ? ['action'] : [])];
         if (!['media', 'search'].includes(kind) || typeof enabled !== 'boolean' || Object.keys(body).some(key => !fields.includes(key))) {
           return json(400, {error: 'Ungültige Freigabe.'});
         }
@@ -741,7 +741,7 @@ export async function createLessonChatHost({
           if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
           enabling = grants;
           try {
-            if (!await grants.enable({kind, action: proof, limitCents}) || automation !== grants) {
+            if (!await grants.enable({kind, action: proof}) || automation !== grants) {
               return json(409, {error: 'Die Freigabe wurde nicht bestätigt.'});
             }
           } finally { if (enabling === grants) enabling = undefined; }

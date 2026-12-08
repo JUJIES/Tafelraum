@@ -685,7 +685,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(offer.status, 'ready');
   assert.equal(oldAgent.model, 'gpt-6.2-sol');
   assert.equal(oldAgent.searchEnabled, true);
-  const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID(), limitCents: 21}, first.connectionId);
+  const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID()}, first.connectionId);
   assert.equal(mediaApproval.status, 200);
   const pendingSearchApproval = post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId);
   const finishSearchApproval = await until(() => releaseSearch);
@@ -702,7 +702,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(newState.connectionId, first.connectionId);
   assert.equal(newState.undoEffectId, oldState.undoEffectId);
   assert.deepEqual(newState.messages, oldState.messages);
-  assert.equal(newState.automation.media.remaining, 21);
+  assert.equal(newState.automation.media.enabled, true);
   assert.equal(newState.automation.search.enabled, false);
   assert.equal((await post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId)).status, 409);
   const preview = await post('artifact-preview', {conversationId, artifactId: offer.id}, first.connectionId);
@@ -876,8 +876,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const searchApproval = {
     onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
     async confirm(_id, hash, _signal, protocol) {
-      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, 'automation-v1',
-        connected.connectionId, protocol === 'search-v1' ? 12 : 50])).digest('hex'));
+      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, 'automation-v2', connected.connectionId])).digest('hex'));
       return protocol === 'search-v1' ? true : proof;
     },
   };
@@ -886,18 +885,19 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await state()).automation, undefined);
   callback(await begin(), 'fixture-automation', 'Account B');
   const connected = await waitForPhase('connected');
-  const enable = {enabled: true, kind: 'media', limitCents: 50, action: randomUUID()};
+  const enable = {enabled: true, kind: 'media', action: randomUUID()};
   assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
   assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
+  assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
   assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.media.remaining, 50);
+  assert.equal((await state()).automation.media.enabled, true);
   assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft', true)).status, 200);
-  assert.equal((await state()).automation.media.remaining, 50);
+  assert.equal((await state()).automation.media.enabled, true);
   assert.ok(!JSON.stringify(await state()).includes(proof));
   revoke();
   assert.equal((await state()).automation.media.enabled, false);
   assert.equal((await post('automation', {enabled: true, kind: 'search', action: randomUUID()}, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.search.remaining, 12);
+  assert.equal((await state()).automation.search.enabled, true);
   assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
   assert.equal(revoke, undefined);
   callback(await begin(), 'fixture-other', 'Account C');
