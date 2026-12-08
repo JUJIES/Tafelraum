@@ -271,7 +271,10 @@ private offers and preserves adopted materials.
 The host checkpoints a complete private offer before reporting tool success.
 An interruption can leave an authorized result in the conversation without
 adopting it. Use `reopen_material_result` without an ID to discover results
-in the current chat, then supply an ID to open a fresh editable copy. Only a
+in the current chat. Filter by title with `query` and continue after the last
+returned ID with `after`. For material already in the archive, find lessons
+by series and inspect their material lists. The newest result need not be
+the best reference. Supply an ID alone to open a fresh editable copy. Only a
 result opened during this assignment can be the `revisionOf` of a new offer.
 A revision of a worksheet needs a fresh check of both packages. Opening a
 private offer does not reload later teacher edits from the lesson archive.
