@@ -15,7 +15,7 @@ const kinds = {
   link: {label: 'Link', Icon: Link2},
 };
 export type ChatArtifact = {
-  id: string; title: string; kind: keyof typeof kinds; preview?: boolean; mediaEffectId?: string;
+  id: string; title: string; kind: keyof typeof kinds; preview?: boolean; pdf?: boolean; mediaEffectId?: string;
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
   lessonId?: string; references?: ChatReference[];
 };
@@ -65,16 +65,17 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
     }
     setWorking(false);
   }
-  const visual = (interactive || item.kind === 'image') && (ready || item.status === 'confirmed');
+  const pdf = item.kind === 'file' && !!item.pdf;
+  const visual = (interactive || item.kind === 'image' || pdf) && (ready || item.status === 'confirmed');
   const {label, Icon} = kinds[item.kind];
   const warning = warningFor?.(item);
   const canListen = ready && item.kind === 'audio' && item.preview;
   return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined}>
     {ready && visual && <ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
-      conversationId={conversationId} interactive={interactive} available={!!item.preview}/>}
+      conversationId={conversationId} interactive={interactive} pdf={pdf} available={!!item.preview}/>}
     <div className="chat-result-title">
       {!visual && <Icon aria-hidden="true"/>}
-      <span className="sr-only">{t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
+      <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
     </div>
     {ready && (canListen || adoptLabel || item.kind === 'worksheet') && <div className="chat-result-actions">
       {canListen && <button className="action-button chat-result-listen" type="button" disabled={working}
@@ -91,7 +92,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
     {item.status === 'confirmed' && <>
       <span className="chat-result-status">{t('Übernommen')}{previousTarget && <> · <bdi>{previousTarget}</bdi></>}</span>
       {!!item.references?.length && <div className="chat-adopted-references">
-        {item.references.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}/>)}
+        {item.references.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen} pdf={pdf}/>)}
       </div>}
     </>}
     {item.status === 'unavailable' && <span className="chat-result-status">{t('Ergebnis nicht verfügbar')}</span>}

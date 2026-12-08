@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,11 +10,14 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const cacheDir = await mkdtemp(join(tmpdir(), 'tafelraum-lesson-chat-ui-'));
 const entry = join(root, 'lesson-chat-results-fixture.jsx');
 const lessonTitle = 'Naturwissenschaften in Jahrgangsstufe sieben – Wir untersuchen die Entstehung von Kondenswasser am kalten Glas und erklären die Veränderung mit dem Teilchenmodell';
+const pdfWorker = await readFile(new URL(import.meta.resolve('pdfjs-dist/build/pdf.worker.min.mjs')));
 const server = await createServer({
   root, cacheDir, configFile: false, logLevel: 'error',
+  define: {__TAFELRAUM_VERSION__: JSON.stringify('synthetic')},
+  worker: {format: 'es'},
   oxc: {jsx: {runtime: 'automatic'}},
   server: {host: '127.0.0.1', port: 0, watch: null},
-  optimizeDeps: {noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', 'lucide-react', 'marked', '@tauri-apps/api/core']},
+  optimizeDeps: {noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', 'lucide-react', 'marked', '@tauri-apps/api/core', 'pdfjs-dist']},
   plugins: [{
     name: 'lesson-chat-results-fixture',
     resolveId(id) { if (id === '/lesson-chat-results-fixture.jsx') return entry; },
@@ -45,7 +48,12 @@ const server = await createServer({
     },
     configureServer(vite) {
       vite.middlewares.use((request, response, next) => {
-        if (new URL(request.url, 'http://127.0.0.1').pathname !== '/') return next();
+        const {pathname} = new URL(request.url, 'http://127.0.0.1');
+        if (pathname === '/pdfjs-worker/pdf.worker.min.mjs') {
+          response.setHeader('content-type', 'text/javascript');
+          return response.end(pdfWorker);
+        }
+        if (pathname !== '/') return next();
         response.setHeader('content-type', 'text/html');
         response.end('<!doctype html><meta charset="utf-8"><meta name="tafelraum-lesson-chat" content="synthetic"><div id="root"></div><script type="module" src="/lesson-chat-results-fixture.jsx"></script>');
       });
@@ -65,6 +73,73 @@ const offers = [
 ];
 const screenshotDir = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
 const viewport = {width: 1190, height: screenshotDir ? 1840 : 760};
+
+// Render a portrait first page and a contrasting landscape second page.
+function fixturePdf(scan) {
+  function stream(bytes, attributes = '') {
+    return Buffer.concat([Buffer.from(`<< /Length ${bytes.length} ${attributes} >>\nstream\n`),
+      Buffer.from(bytes), Buffer.from('\nendstream')]);
+  }
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 260] /Resources << ${scan
+      ? '/XObject << /Scan 7 0 R >>' : '/Font << /F1 7 0 R >>'} >> /Contents 5 0 R >>`,
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 260 180] /Resources << >> /Contents 6 0 R >>',
+    stream(scan ? 'q 132 0 0 168 24 46 cm /Scan Do Q' :
+      '0.06 0.21 0.36 rg BT /F1 19 Tf 19 218 Td (Kondensation) Tj 0 -29 Td /F1 12 Tf (Begriffe und Beispiele) Tj ET'),
+    stream('1 0 1 rg 0 0 260 180 re f'),
+    scan ? stream(Buffer.from([
+      35, 101, 146, 171, 209, 224,
+      196, 224, 203, 31, 94, 72,
+    ]), '/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8')
+      : '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  const chunks = [Buffer.from('%PDF-1.4\n')];
+  let length = chunks[0].length;
+  const entries = objects.map((object, index) => {
+    const start = length;
+    const chunk = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), Buffer.from(object), Buffer.from('\nendobj\n')]);
+    chunks.push(chunk);
+    length += chunk.length;
+    return `${String(start).padStart(10, '0')} 00000 n \n`;
+  });
+  chunks.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries.join('')}trailer\n`
+    + `<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`));
+  return Buffer.concat(chunks);
+}
+
+const pdfs = {
+  'pdf-text': {title: 'Begriffskarten zur Kondensation.pdf', bytes: fixturePdf(false)},
+  'pdf-scan': {title: 'Scan – Beobachtung am Glas.pdf', bytes: fixturePdf(true)},
+  'pdf-invalid': {title: 'Defekte Probe.pdf', bytes: Buffer.from('Ungültiges PDF')},
+  'pdf-large': {title: 'Großes PDF.pdf', bytes: fixturePdf(false)},
+  'pdf-delayed': {title: 'Verzögerte Vorschau.pdf', bytes: fixturePdf(false)},
+};
+const pdfOffers = Object.entries(pdfs).map(([id, {title}]) => ({id, title, kind: 'file', status: 'ready', pdf: true, preview: true}));
+
+async function assertFirstPdfPage(button, scan) {
+  const size = await button.boundingBox();
+  assert.ok(size.width >= 48 && size.width <= 176 && size.height >= 48 && size.height <= 121);
+  const rendered = await button.locator('img').evaluate(async image => {
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const color = (x, y) => Array.from(context.getImageData(x * canvas.width, y * canvas.height, 1, 1).data).slice(0, 3);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let ink = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] < 200) ink++;
+    }
+    return {ratio: canvas.width / canvas.height, ink, color: color(.25, .28)};
+  });
+  assert.equal(rendered.ratio, 180 / 260, 'rendered portrait page one rather than landscape page two');
+  assert.ok(rendered.ink > 300, 'rendered actual page content');
+  assert.deepEqual(rendered.color, scan ? [35, 101, 146] : [255, 255, 255]);
+}
 
 async function screenshots(page, stem) {
   if (!screenshotDir) return;
@@ -133,6 +208,11 @@ async function run(browser, engine, workspace, origin, width) {
   page.on('pageerror', error => issues.push(error.message));
   const requests = [];
   const artifacts = structuredClone(offers);
+  const openedPdfs = [];
+  let proofViews = 0;
+  let delayFirstPreview;
+  const delayedPreview = new Promise(resolve => { delayFirstPreview = resolve; });
+  const archivedPdf = {kind: 'pdf', id: 'pdf-text', name: pdfs['pdf-text'].title, path: 'material/karten.pdf', modifiedAt: 1};
   const archived = [
     {kind: 'interactive', id: 'sheet', name: 'Tau am Glas: Beobachtung und Auswertung', path: 'html/sheet', entry: 'index.html',
       print: {entry: 'druck.html', page: 'A4', orientation: 'portrait', mode: 'template'}, defaultViewport: {width: 794, height: 1123}},
@@ -153,9 +233,21 @@ async function run(browser, engine, workspace, origin, width) {
     if (url.pathname === '/__chat_material/sheet/index.html') return route.fulfill({
       contentType: 'text/html', body: '<!doctype html><h1>Tau am Glas</h1><label>Beobachtung <textarea></textarea></label>',
     });
-    if (url.pathname === '/api/archive/lessons/lesson/materials') return route.fulfill({
-      json: {materials: artifacts[0].status === 'confirmed' ? archived : []},
-    });
+    const pdfFile = url.pathname.match(/^\/__chat_material\/(pdf-[a-z]+)\/document\.pdf$/);
+    if (pdfFile) {
+      const id = pdfFile[1];
+      openedPdfs.push(id);
+      return route.fulfill({contentType: 'application/pdf', body: pdfs[id].bytes});
+    }
+    if (url.pathname === '/api/archive/lessons/lesson/materials') {
+      return route.fulfill({json: {materials: [
+        ...(artifacts[0].status === 'confirmed' ? archived : []),
+        ...(artifacts.some(item => item.id === archivedPdf.id && item.status === 'confirmed') ? [archivedPdf] : []),
+      ]}});
+    }
+    if (url.pathname === '/api/archive/lessons/lesson/materials/file' && url.searchParams.get('path') === archivedPdf.path) {
+      return route.fulfill({contentType: 'application/pdf', body: pdfs['pdf-text'].bytes});
+    }
     if (/\/materials\/interactive\/(sheet|solution)\//.test(url.pathname)) return route.fulfill({
       contentType: 'text/html',
       body: '<!doctype html><body style="background:#fff8e9;color:#245668;margin:60px;font:30px system-ui"><h1>Tau am Glas</h1><p>Beobachtung und Auswertung</p><div style="border:3px solid;height:260px"></div></body>',
@@ -174,12 +266,35 @@ async function run(browser, engine, workspace, origin, width) {
     }});
     const body = route.request().postDataJSON();
     requests.push({path: url.pathname, body});
+    if (url.pathname.endsWith('/artifact-preview') && pdfs[body.artifactId]) {
+      if (body.artifactId === 'pdf-large') return route.fulfill({status: 409, json: {error: 'Vorschau-Limit'}});
+      if (body.artifactId === 'pdf-delayed' && ++proofViews === 1) {
+        await delayedPreview;
+        // The requesting tab has already aborted its HTTP request.
+        return route.abort().catch(() => {});
+      }
+      return route.fulfill({json: {type: 'application/pdf', data: pdfs[body.artifactId].bytes.toString('base64')}});
+    }
     if (url.pathname.endsWith('/artifact-preview')) return route.fulfill({json: body.artifactId === 'audio'
       ? {type: 'audio/wav', data: silence()} : {type: 'image/png', data: previews[body.artifactId]}});
+    if (url.pathname.endsWith('/artifact-open') && pdfs[body.artifactId]) {
+      assert.equal(body.conversationId, 'current');
+      assert.equal(body.role, undefined);
+      if (body.artifactId === 'pdf-invalid') return route.fulfill({status: 403, json: {error: 'Quellenzugriff entzogen'}});
+      return route.fulfill({json: {path: '/__chat_material/' + body.artifactId + '/document.pdf'}});
+    }
     if (url.pathname.endsWith('/artifact-open')) return route.fulfill({json: {path: body.role === 'solution' ? '/__chat_material/solution/index.html' : '/__chat_material/sheet/index.html'}});
     if (url.pathname.endsWith('/artifact-adopt')) {
       assert.equal(body.conversationId, 'current');
       assert.equal(body.lessonId, 'lesson');
+      if (body.artifactId === 'pdf-text') {
+        const item = artifacts.find(artifact => artifact.id === body.artifactId);
+        item.status = 'confirmed';
+        item.lessonId = 'lesson';
+        item.references = [{kind: 'material', lessonId: 'lesson', path: archivedPdf.path, title: archivedPdf.name}];
+        version++;
+        return route.fulfill({json: {ok: true}});
+      }
       if (body.artifactId !== 'sheet') return route.fulfill({status: 409, json: {error: 'Synthetischer Fehler'}});
       const item = artifacts[0];
       item.status = 'pending';
@@ -326,12 +441,86 @@ async function run(browser, engine, workspace, origin, width) {
   await first.scrollIntoViewIfNeeded();
   await page.mouse.move(1, 1);
   await screenshots(page, stem + '-Uebernommen');
+  if (!workspace && width === 280) {
+    artifacts.push(...structuredClone(pdfOffers));
+    version++;
+    const pdfButton = id => exchange.getByRole('button', {name: pdfs[id].title + ' im Browser öffnen', exact: true});
+    const card = id => cards.filter({has: page.locator('.chat-result-title bdi', {hasText: pdfs[id].title})});
+    const text = pdfButton('pdf-text');
+    const scan = pdfButton('pdf-scan');
+    await text.scrollIntoViewIfNeeded();
+    await assertFirstPdfPage(text, false);
+    await scan.scrollIntoViewIfNeeded();
+    await assertFirstPdfPage(scan, true);
+    assert.ok(await results.evaluate(list => list.scrollWidth <= list.clientWidth));
+    assert.equal(await card('pdf-text').locator('.chat-preview').count(), 1);
+    assert.equal(await first.locator('.chat-preview-pdf').count(), 0, 'worksheet proofs stay HTML references');
+    if (screenshotDir) {
+      await page.mouse.move(1, 1);
+      await card('pdf-text').screenshot({path: join(screenshotDir, stem + '-PDF-Text.png'), animations: 'disabled'});
+      await card('pdf-scan').screenshot({path: join(screenshotDir, stem + '-PDF-Scan.png'), animations: 'disabled'});
+    }
+    async function openPdf(id) {
+      const button = pdfButton(id);
+      const navigation = page.context().waitForEvent('request', {
+        predicate: request => new URL(request.url()).pathname === '/__chat_material/' + id + '/document.pdf',
+      });
+      const opened = new Set(page.context().pages());
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await navigation;
+      await page.waitForFunction(() => !document.querySelector('.chat-preview-pdf:disabled'));
+      for (const tab of page.context().pages()) if (!opened.has(tab)) await tab.close();
+    }
+    await openPdf('pdf-text');
+    await openPdf('pdf-scan');
+    const invalid = card('pdf-invalid');
+    await invalid.scrollIntoViewIfNeeded();
+    await invalid.getByRole('status').getByText('Vorschau nicht verfügbar').waitFor();
+    await pdfButton('pdf-invalid').click();
+    await invalid.getByRole('alert').getByText('PDF konnte nicht geöffnet werden.').waitFor();
+    const large = card('pdf-large');
+    await large.scrollIntoViewIfNeeded();
+    await large.getByRole('status').getByText('Vorschau nicht verfügbar').waitFor();
+    await openPdf('pdf-large');
+    assert.deepEqual(openedPdfs, ['pdf-text', 'pdf-scan', 'pdf-large']);
+    const delayed = card('pdf-delayed');
+    await Promise.all([
+      proofViews || page.waitForRequest(request =>
+        request.url().endsWith('/artifact-preview') && request.postDataJSON()?.artifactId === 'pdf-delayed'),
+      delayed.scrollIntoViewIfNeeded(),
+    ]);
+    const aborted = page.waitForEvent('requestfailed', {predicate: request =>
+      request.url().endsWith('/artifact-preview') && request.postDataJSON()?.artifactId === 'pdf-delayed'});
+    await page.locator('.lesson-chat-scroll').evaluate(scroll => { scroll.scrollTop = 0; });
+    await aborted;
+    delayFirstPreview();
+    await delayed.scrollIntoViewIfNeeded();
+    await assertFirstPdfPage(pdfButton('pdf-delayed'), false);
+    assert.equal(proofViews, 2);
+    const adopted = card('pdf-text');
+    await adopt(adopted).focus();
+    await page.keyboard.press('Enter');
+    await adopted.getByText('Übernommen', {exact: true}).waitFor();
+    const reference = adopted.getByRole('button', {name: pdfs['pdf-text'].title + ' in der Stunde zeigen'});
+    await assertFirstPdfPage(reference, false);
+    assert.equal(await reference.evaluate(button => button === document.activeElement), true);
+    assert.equal(await adopted.locator('.chat-preview').count(), 1, 'one archive reference replaces the private preview');
+    if (screenshotDir) {
+      await page.mouse.move(1, 1);
+      await adopted.screenshot({path: join(screenshotDir, stem + '-PDF-Uebernommen.png'), animations: 'disabled'});
+    }
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(path => window.openedReference?.path === path, archivedPdf.path);
+    console.log(engine, 'PDF text, raster, original, fallback, cancellation and adopted reference passed');
+  }
   assert.deepEqual(issues, []);
   console.log(stem, 'passed', previewBoxes.map(rect => rect.width.toFixed(1)).join(' / ') + ' px');
   await page.close();
 }
 
 try {
+  if (screenshotDir) await mkdir(screenshotDir, {recursive: true});
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   for (const engine of [chromium, webkit]) {

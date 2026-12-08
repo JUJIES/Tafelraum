@@ -170,3 +170,13 @@
   .chat-result-adopt > span { display: none; }
 }
 .chat-preview:not(:has(img, .lesson-material-thumbnail)) { aspect-ratio: auto; min-height: 48px; }
+
+.chat-preview.chat-preview-pdf {
+  aspect-ratio: 16 / 11;
+  place-items: center;
+  background: var(--toolbar-strong);
+}
+.chat-preview-pdf > img { object-fit: contain; border-radius: 0; cursor: pointer; }
+.chat-preview.chat-preview-pdf > .lesson-material-thumbnail { height: 100%; aspect-ratio: auto; }
+.chat-preview-pdf > svg, .chat-pdf-thumbnail-status { color: var(--text-muted); }
+.chat-preview-pdf:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }

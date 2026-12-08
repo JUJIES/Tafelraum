@@ -143,7 +143,7 @@ export async function materialFilesToCanvasImages(files: readonly File[]) {
   return assets;
 }
 
-/** First-page rendition for a transient archive preview; never imports canvas assets. */
+/** First-page rendition for a transient material preview without importing canvas assets. */
 export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortSignal) {
   const { getDocument } = await loadPdfJs();
   signal.throwIfAborted();
@@ -151,7 +151,9 @@ export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortS
     data: new Uint8Array(data),
     wasmUrl: new URL(`${import.meta.env.BASE_URL}pdfjs-wasm/`, window.location.origin).href,
   });
-  const cancel = () => { void task.destroy(); };
+  let destruction: Promise<void> | undefined;
+  const destroy = () => destruction ??= task.destroy();
+  const cancel = () => { void destroy().catch(() => {}); };
   signal.addEventListener("abort", cancel, { once: true });
   try {
     const pdf = await task.promise;
@@ -169,6 +171,6 @@ export async function renderPdfMaterialPreview(data: ArrayBuffer, signal: AbortS
     return { src: await canvasToPngDataUrl(canvas), width: original.width, height: original.height, pages: pdf.numPages };
   } finally {
     signal.removeEventListener("abort", cancel);
-    await task.destroy();
+    await destroy();
   }
 }

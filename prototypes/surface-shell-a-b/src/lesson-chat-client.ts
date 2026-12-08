@@ -117,8 +117,9 @@ async function chatHeaders(): Promise<Record<string, string>> {
   return {'X-Tafelraum-Lesson-Chat': await personalAccess};
 }
 
-export async function chatAction<T = unknown>(action: string, value: object = {}, connectionId?: string) {
+export async function chatAction<T = unknown>(action: string, value: object = {}, connectionId?: string, signal?: AbortSignal) {
   return parsed<T>(await fetch(endpoint + action, {
+    signal,
     method: 'POST', headers: {'Content-Type': 'application/json',
       ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {}), ...await chatHeaders()}, body: JSON.stringify(value),
   }));

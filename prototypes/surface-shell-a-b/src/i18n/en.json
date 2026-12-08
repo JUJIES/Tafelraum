@@ -741,6 +741,7 @@
   "Das PDF hat {0} Seiten. Bitte höchstens {1} Seiten auf einmal importieren.": "This PDF has {0} pages. Please import no more than {1} pages at a time.",
   "Die PDF-Seite konnte nicht als Bild gerendert werden.": "Could not render the PDF page as an image.",
   "„{0}“ ist kein unterstütztes Bild oder PDF.": "“{0}” is not a supported image or PDF.",
+  "PDF konnte nicht geöffnet werden.": "Could not open PDF.",
   "PDF-Vorschau konnte nicht gerendert werden.": "Could not render PDF preview.",
   "Entwurf konnte nicht zwischengespeichert werden. Bitte dieses Fenster offen lassen.": "Could not cache the draft. Please keep this window open.",
   "Stundennotizen sind noch nicht gespeichert.": "Lesson notes have not been saved yet.",
