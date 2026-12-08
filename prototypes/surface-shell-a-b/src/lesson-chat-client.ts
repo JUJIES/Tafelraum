@@ -68,7 +68,7 @@ type ConversationChange =
   | {op: 'select'; conversationId: string}
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type SendAttempt = {
-  draft: ChatDraft; canvasRevision?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
+  draft: ChatDraft; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type WorkMode = 'draft' | 'confirm' | 'prepare';
@@ -328,7 +328,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     }
   }
 
-  async function send(canvasRevision?: string) {
+  async function send() {
     const id = selected;
     if (!id || !edit || pendingRef.current || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
     const connectionId = snapshot.connectionId;
@@ -346,7 +346,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         const previous = attempts.current.get(clientTurnId);
         if (!previous || previous.draft !== turnDraft || previous.connectionId !== connectionId
           || fresh.connectionId !== connectionId || fresh.status.phase !== 'connected' || previous.lessonId !== viewLessonId
-          || previous.canvasRevision !== canvasRevision || previous.revision !== revision || (recall.length && revision !== fresh.revision)
+          || previous.revision !== revision || (recall.length && revision !== fresh.revision)
           || previous.recall.join(',') !== recall.join(',')) {
           throw Error('Setze den Sendeversuch zurück und prüfe den Entwurf vor dem erneuten Senden.');
         }
@@ -358,10 +358,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       await flushDraft(id, edit);
       if (recipient.current?.connectionId !== connectionId) throw Error('Die ChatGPT-Verbindung wurde geändert.');
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
-      attempts.current.set(clientTurnId, {draft: turnDraft, canvasRevision, connectionId, lessonId: viewLessonId, recall, revision});
+      attempts.current.set(clientTurnId, {draft: turnDraft, connectionId, lessonId: viewLessonId, recall, revision});
       const request = chatAction<{conversationId: string; turnId: string}>('turn', {
         conversationId: id, text: text.trim(), clientTurnId, lessonId: viewLessonId, attachments, saved, keep,
-        ...(canvasRevision ? {canvasRevision} : {}),
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);

@@ -38,7 +38,7 @@ const server = await createServer({
           const [workspace, setWorkspace] = useState(params.has('workspace'));
           const [trigger, setTrigger] = useState();
           return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture">
-            <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" canvasRevision={() => '6eaa6836-c5ab-4451-a460-f39f729fb424:2'} open={open} width={280}
+            <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
             onWorkspaceChange={setWorkspace} onSettings={noop} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
             {trigger && <AgentRightsDialog chat={chat} trigger={trigger} onClose={() => setTrigger(undefined)}/>}</div>;
@@ -82,6 +82,15 @@ async function connectedFixture(page, origin) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/api/archive/lessons/lesson/materials') return route.fulfill({json: {materials: [
+      {kind: 'image', name: 'Wolke.png', path: 'cloud.png'},
+      {kind: 'interactive', name: 'Wassertropfen', path: 'html/rain', id: 'rain', entry: 'index.html',
+        defaultViewport: {width: 800, height: 500}},
+    ]}});
+    if (url.pathname.endsWith('/materials/file')) return route.fulfill({contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="#9cd1e7"/><path fill="white" d="M170 220a55 55 0 0 1 0-110 80 80 0 0 1 150-10 60 60 0 0 1 80 120Z"/></svg>'});
+    if (url.pathname.endsWith('/rain/index.html')) return route.fulfill({contentType: 'text/html',
+      body: '<!doctype html><body style="background:#eff9fc;color:#114968;font:28px system-ui;padding:40px"><h1>Wassertropfen</h1><p>Wann entsteht Tau?</p><button>Start</button></body>'});
     if (!url.pathname.startsWith('/_agent-experiment/')) return route.continue();
     if (url.pathname.endsWith('/state')) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
@@ -173,7 +182,11 @@ async function connectedFixture(page, origin) {
         {id: 'placed', kind: 'placement', status: 'confirmed', lessonId: 'lesson', path: 'material'},
         {id: 'clip', kind: 'clip', status: 'uncertain', lessonId: 'lesson'},
         {id: 'material', kind: 'import', status: 'confirmed', lessonId: 'lesson', path: 'material', title: 'Testblatt'},
-      ], references: [{kind: 'material', lessonId: 'lesson', path: 'material', title: 'Testblatt'}]});
+      ], sources: [{lessonId: 'lesson', title: 'Duplicate', lesson: 'Lesson'}], references: [
+        {kind: 'material', lessonId: 'lesson', path: 'material', title: 'Testblatt'},
+        {kind: 'material', lessonId: 'lesson', path: 'cloud.png', title: 'Wolke'},
+        {kind: 'material', lessonId: 'lesson', path: 'html/rain', title: 'Wassertropfen'},
+      ]});
       chatVersion++;
     },
   };
@@ -211,7 +224,7 @@ try {
       await page.evaluate(() => { window.failCopy = true; });
       await copy.click();
       await page.getByText(de ? 'Die Antwort konnte nicht kopiert werden.' : 'Could not copy the reply.').waitFor();
-      assert.deepEqual(await page.getByRole('checkbox').evaluateAll(items => items.map(item => item.closest('label').className)), ['lesson-chat-canvas-grant']);
+      assert.equal(await page.getByRole('checkbox').count(), 0);
 
       const rightsDialog = page.getByRole('dialog', {name: de ? 'Agentenrechte' : 'Agent permissions'});
       const shield = page.locator('.agent-rights-shield');
@@ -314,6 +327,7 @@ try {
 
       await page.locator('.agent-rights-shield:focus').waitFor();
       if (workspace) await page.locator('.lesson-chat-panel[data-workspace]').waitFor();
+      assert.equal(await page.getByText('Versuch abgeglichen.').count(), 0);
       await menu.focus();
       await page.keyboard.press('Enter');
       await rename.waitFor();
@@ -348,7 +362,11 @@ try {
       assert.equal(await menu.evaluate(el => document.activeElement === el), true);
 
       async function select(title) {
-        if (!workspace) await button('Gespräche öffnen', 'Open conversations').click();
+        if (!workspace) {
+          await button('Gespräche öffnen', 'Open conversations').click();
+          assert.equal(await page.locator('.lesson-chat-history').count(), 0);
+          assert.equal(await page.locator('.lesson-chat-header h2').innerText(), de ? 'Unterrichtsassistent' : 'Teaching assistant');
+        }
         await page.locator('.lesson-chat-overview').getByRole('button', {name: title, exact: false}).click();
         await page.getByRole('heading', {name: title, exact: true}).waitFor();
       }
@@ -368,17 +386,12 @@ try {
       const consent = legacy.getByRole('checkbox');
       await consent.check();
       await legacy.getByText('alpha@example.invalid', {exact: false}).waitFor();
-      const grant = page.getByRole('checkbox', {name: de ? 'Tafel einmal bearbeiten' : 'Edit board once'});
-      assert.equal(await grant.isChecked(), false);
-      await grant.check();
       await message.fill('Erkläre das noch einmal.');
       await Promise.all([
         page.waitForResponse(response => response.url().endsWith('/_agent-experiment/turn')),
         button('Senden', 'Send').click(),
       ]);
-      assert.equal(fixture.turns.at(-1)?.canvasRevision, '6eaa6836-c5ab-4451-a460-f39f729fb424:2');
-      await grant.waitFor();
-      assert.equal(await grant.isChecked(), false);
+      assert.equal('canvasRevision' in fixture.turns.at(-1), false);
       assert.deepEqual(fixture.turns.at(-1)?.recall, [0]);
       assert.equal(fixture.turns.at(-1)?.legacyRecallConfirmed, true);
       await message.fill('Zeige mir ein Beispiel.');
@@ -413,6 +426,7 @@ try {
       await page.getByRole('heading', {name: 'Taupunkt am Glas', exact: true}).waitFor();
       assert.equal(fixture.mutations.at(-1)?.op, 'purge');
 
+      if (workspace) await page.locator('.lesson-chat-panel').evaluate(panel => panel.style.width = '364px');
       fixture.addEffects();
       await page.getByText(de ? 'Material auf der Tafel platziert' : 'Material placed on the board', {exact: true}).waitFor();
       await page.getByText(de ? 'Ausgang unklar: Präsentationsausschnitt' : 'Outcome unknown: Presentation clip', {exact: true}).waitFor();
@@ -420,6 +434,25 @@ try {
       await page.getByRole('button', {name: 'Testblatt', exact: true}).click();
       await page.waitForFunction(() => window.openedReference?.path === 'material');
       assert.equal(await page.getByRole('button', {name: de ? 'Rückgängig' : 'Undo', exact: true}).count(), 0);
+      assert.equal(await page.getByText(/Quellen anzeigen|Show sources/).count(), 0);
+      const cloud = button('Wolke vergrößern', 'Enlarge Wolke');
+      await cloud.click();
+      await page.locator('.chat-image-dialog[open] img').evaluate(image => image.decode());
+      await page.keyboard.press('Escape');
+      const rain = button('Wassertropfen im Browser öffnen', 'Open Wassertropfen in browser');
+      await rain.scrollIntoViewIfNeeded();
+      await rain.locator('iframe').waitFor({state: 'visible'});
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.locator('.lesson-chat-panel').screenshot({
+        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Chat-' + lang + '.png')});
+      if (workspace) {
+        const heading = page.locator('.lesson-chat-header h2');
+        assert.ok((await heading.boundingBox()).height <= 26, 'the heading fits one line at standard width');
+      }
+      const popup = page.waitForEvent('popup');
+      await rain.click();
+      const opened = await popup;
+      assert.match(opened.url(), /materials\/interactive\/rain\/index.html\?chat-preview=1/);
+      await opened.close();
       fixture.lockMode();
       await page.locator('.agent-rights-shield[data-mode="locked"]').waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);

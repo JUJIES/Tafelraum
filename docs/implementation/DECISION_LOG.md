@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Teacher chat navigation and results
+
+The assistant header stays constant. Only a sidebar conversation needs the
+back arrow. Replies show images and interactive materials inline, with
+temporary sandboxed browser access for unadopted packages. Progress remains
+live and local source dependencies stay in the host. Board writes follow
+the global work mode without a per-message override.
+
 ## 2026-12-08 · Compact permissions and manual adjustment
 
 Three presets and two editing switches use the existing work-mode operation.

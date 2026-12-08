@@ -408,6 +408,27 @@ export async function createLessonChatHost({
     return session?.status() ?? {phase: login ? 'connected' : 'disconnected'};
   }
 
+  let browserPreview;
+  function clearBrowserPreview() {
+    clearTimeout(browserPreview?.timer);
+    browserPreview = undefined;
+  }
+
+  async function serveMaterial(req, res, url) {
+    const current = browserPreview;
+    try {
+      if (current && req.method === 'GET' && req.headers.host === new URL(previewOrigin).host) {
+        const asset = current.snapshot.asset(url.pathname);
+        if (asset && await current.allowed() && current === browserPreview) {
+          res.writeHead(200, asset.headers);
+          return res.end(asset.bytes);
+        }
+      }
+    } catch { /* Missing, malformed and revoked links have the same response. */ }
+    res.writeHead(404, {'Cache-Control': 'no-store'});
+    res.end();
+  }
+
   async function handleArtifact(action, value) {
     if (!materialResults) throw Error('Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
     const {conversationId, artifactId, lessonId} = value;
@@ -439,6 +460,19 @@ export async function createLessonChatHost({
       return visible;
     }
 
+    if (action === 'artifact-open') {
+      const version = accessVersion;
+      await verifySources();
+      const snapshot = await materialResults.open(conversationId, artifact, previewOrigin);
+      async function allowed() {
+        await verifySources();
+        return version === accessVersion && !collectionChange && !contextRemoval && !conversationChange;
+      }
+      if (!await allowed()) throw Error('Der Quellenzugriff wurde geändert.');
+      clearBrowserPreview();
+      browserPreview = {snapshot, allowed, timer: setTimeout(clearBrowserPreview, 10 * 60_000).unref()};
+      return {path: snapshot.path};
+    }
     if (action === 'artifact-preview') {
       await verifySources();
       const preview = await materialResults.preview(conversationId, artifact);
@@ -565,7 +599,7 @@ export async function createLessonChatHost({
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -599,11 +633,11 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((['collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt', 'steer'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((['collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
       }
-      if (action === 'artifact-preview' || action === 'artifact-adopt') {
+      if (action === 'artifact-preview' || action === 'artifact-open' || action === 'artifact-adopt') {
         const account = login;
         const value = await readJson(req, 2048);
         if (account !== login) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
@@ -815,6 +849,7 @@ export async function createLessonChatHost({
           }
           return json(200, await session.disconnect(async () => {
             endAutomation();
+            clearBrowserPreview();
             login = undefined;
             artifactAction?.controller.abort();
             retire(connection);
@@ -841,10 +876,7 @@ export async function createLessonChatHost({
         conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
         test, attachments = [], saved = [], keep = false,
       } = await readJson(req, 12 * 1024 * 1024);
-      if (canvasRevision !== undefined && (action !== 'turn' || !navigation || !authoring || !lessonId
-        || typeof canvasRevision !== 'string' || !uuid.test(canvasRevision.slice(0, 36)) || !/^:[0-9]{1,16}$/.test(canvasRevision.slice(36)))) {
-        return json(400, {error: 'Ungültige Freigabe für die aktuelle Tafel.'});
-      }
+      if (canvasRevision !== undefined) return json(400, {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'});
       if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
         return json(400, {error: 'Ungültige Stunde.'});
       }
@@ -874,7 +906,7 @@ export async function createLessonChatHost({
       if (!conversation || conversation.status === 'trash') return json(409, {error: 'Dieses Gespräch ist nicht verfügbar.'});
       const turnId = clientTurnId.toLowerCase();
       const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
-        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null, ...(canvasRevision ? [canvasRevision] : [])]);
+        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null]);
       const previous = conversation.messages.find(message => message.turnId === turnId);
       if (previous) {
         if (startingLogin !== login || previous.recipient !== startingLogin.recipient) {
@@ -911,6 +943,7 @@ export async function createLessonChatHost({
       const effects = new Map();
       const artifacts = [];
       const progress = [];
+      let logWarning;
       const steeringFields = () => {
         const steering = activeTurn?.steeringEntries();
         return steering?.length ? {steering} : {};
@@ -1252,7 +1285,6 @@ export async function createLessonChatHost({
           workMode, checkWorkMode,
           lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
             ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
-          canvasGrant: workMode === 'confirm' && canvasRevision ? {lessonId, revision: canvasRevision} : undefined,
           offerMaterial: materialResults ? async (request, signal) => {
             if (artifacts.length >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
             if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
@@ -1333,7 +1365,7 @@ export async function createLessonChatHost({
           if (current === connection) throw error;
         } finally {
           await stopSteering();
-          if (current === connection) await log.finish(author, result, active.id).catch(() => progress.push('Laufprotokoll konnte nicht gespeichert werden.'));
+          if (current === connection) await log.finish(author, result, active.id).catch(() => { logWarning = 'Laufprotokoll konnte nicht gespeichert werden.'; });
         }
         if (current !== connection || (navigation && !await checkAccess(current))) {
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
@@ -1349,7 +1381,7 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
-        const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
+        const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
           ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
           // These offers have already passed validation and the final source check.
           ...(artifacts.length ? {artifacts} : {}),
@@ -1407,7 +1439,7 @@ export async function createLessonChatHost({
   }
 
   return {
-    handle,
+    handle, serveMaterial,
     // A restore or reimport can finish between two catalogue reads. Revoke
     // at the archive commit as well, including an in-flight read whose
     // individual path has not reached trackMaterial yet.
@@ -1438,6 +1470,7 @@ export async function createLessonChatHost({
     },
     async close() {
       closing = true;
+      clearBrowserPreview();
       endAutomation();
       artifactAction?.controller.abort();
       retire(connection);

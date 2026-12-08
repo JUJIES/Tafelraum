@@ -66,6 +66,11 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
   }
 
   return {
+    serveMaterial(req, res, url) {
+      if (enabled && !changing && chat) return chat.serveMaterial(req, res, url);
+      res.writeHead(404);
+      res.end();
+    },
     sourcesRemoved: (ids, path) => chat?.sourcesRemoved(ids, path),
     entryMarker: '<meta name="tafelraum-lesson-chat" content="personal">',
     matches: url => url.pathname === '/auth/callback' || url.pathname.startsWith(lessonChatPrefix),

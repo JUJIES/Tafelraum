@@ -2694,7 +2694,7 @@ export function App() {
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel canvasRevision={chatViewLessonId && canvasPort ? () => canvasPort.inspectAgentCanvas().revision : undefined} chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
         lessonName={id => {
           const lesson = findVisibleLesson(id, lessonClasses);
           if (!lesson) return;

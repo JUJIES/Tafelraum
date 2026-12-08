@@ -109,9 +109,12 @@ each selected target. The mode does not enable collection access, web searches o
 media. A correction sent during an active turn goes to the same connected
 model and belongs to that private conversation. Only the live teacher canvas
 retains the prior scene for agent undo. No recovery token enters the chat log.
-In **Vor Änderungen fragen**, **Tafel einmal bearbeiten** lets the assistant apply one undoable batch to the
-current board revision for this message. Selection alone stays in the teacher
-window. This permission cannot remove material placements or archive files.
+Board edits follow the account’s working mode under **Agentenrechte**.
+**Vor Änderungen fragen** requests confirmation for changes. **Selbstständig
+vorbereiten** permits authorized edits after target and revision checks.
+Selection alone stays in the teacher window. Previewing a private HTML result
+opens a temporary local link in the system browser. The browser may retain
+its history. Opening the link does not import the package.
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to its conversation. A new ChatGPT connection starts

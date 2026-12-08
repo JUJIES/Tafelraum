@@ -158,7 +158,6 @@ const catalogEntry = ({materialBasis, ...entry}) => entry;
 class Declined extends Error {}
 
 const canvasObjectNames = {rectangle: 'Rechteck', ellipse: 'Ellipse', diamond: 'Raute', text: 'Text'};
-const grantedCanvasOperations = new Set(['remove', 'select', 'transform', 'setText', 'shape', 'text']);
 const formatNumber = new Intl.NumberFormat('de-DE', {maximumFractionDigits: 2, useGrouping: false});
 const coordinate = value => formatNumber.format(value);
 const position = ({x, y}) => `x=${coordinate(x)}, y=${coordinate(y)}`;
@@ -215,7 +214,6 @@ async function localData(lessons, route, signal) {
 export function withStudioTools(author, lessons, chats, workspace, teacherPage, contextFiles) {
   const personal = contextFiles?.personal === true;
   const workMode = personal ? contextFiles.workMode ?? 'confirm' : undefined;
-  let canvasGrant = workMode === 'confirm' ? contextFiles.canvasGrant : undefined;
   let creationStarted = false;
   let newDestination;
   let ownCanvasRevision;
@@ -769,14 +767,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         if (isOwnDestination(target.id) && paths?.length) {
           await authorize(target, 'materials', 'Canvasmaterial aus dem Archiv verwenden', signal);
         }
-        const canUseCanvasGrant = canvasGrant?.lessonId === target.id &&
-          canvasGrant.revision === command.expectedRevision && command.type === 'apply' &&
-          !command.viewport && command.operations.every(op => grantedCanvasOperations.has(op.type));
         if (selectionOnly) {
           await verifyWrite(target, signal);
-        } else if (canUseCanvasGrant) {
-          await verifyWrite(target, signal, binding, bindCanvas);
-          canvasGrant = undefined;
         } else {
           await confirmChange(target, binding?.description, signal, binding, bindCanvas);
         }

@@ -2,8 +2,7 @@
 
 The teacher can plan across lessons or start without a teaching target. The right edge
 below the top bar stays visible as one 48 px wide button labelled **Unterrichtsassistent**.
-The whole edge opens the chat. The same button becomes the header of the open
-panel and displays the text action **Einklappen**. Escape returns focus to the edge. The open panel starts
+The whole edge opens the chat. The open header shows the Bot icon, **Unterrichtsassistent** and the panel actions. Escape returns focus to the edge. The open panel starts
 at 364 px and supports resizing. The canvas and its docked toolbar take the
 remaining width. While disconnected the panel offers a route to the ChatGPT
 setting. While collapsed it shows a compact indication of an active turn.
@@ -13,6 +12,16 @@ quiet border, the conversation scrolls independently and the composer stays at
 the bottom. Enter sends and Shift+Enter adds a line. Attachments and result
 references keep their existing behavior. Room keeps its separate entry point.
 
+The live status shows the current step. Completed replies omit the plan and
+local source lists. Important outcomes belong in the answer and verified web
+links remain clickable. Keep progress and dependencies for diagnostics and
+access checks. Image previews open in a modal. HTML previews open locally in
+the default browser. The title still navigates to the archive item.
+An unadopted HTML offer uses a verified, read-only snapshot of the first
+package, with its own sandbox and a random path. One link per host remains
+valid for up to ten minutes, subject to current connection and source rights.
+Opening a preview does not adopt it or join the live classroom session.
+
 **Einstellungen → Verbindungen** has separate rows for **Lokalen Agenten
 verbinden**, **ChatGPT verbinden** and **KI-Anschluss**. The first opens the
 existing starter prompt. The second shows the active ChatGPT account and the
@@ -20,8 +29,9 @@ disconnect action. After disconnect, the same row offers a saved registration
 or a sign-in with a different account.
 The last owns the media API key and displays its availability in the test app.
 
-Use the conversation heading for the chronological overview. Each row has
-a menu for renaming, archiving, restoring and deleting as applicable. Copy a
+In the sidebar, the arrow beside the conversation title opens the overview.
+Select a row to return. The conversation menu handles renaming, archiving,
+restoring and deleting as applicable. Copy a
 reply from its individual copy button. **Arbeitsbereich
 öffnen** displays the list beside the same conversation in the teacher window.
 The canvas stays mounted. The controller holds one selection, draft map,
@@ -135,7 +145,7 @@ and media allowances remain separate.
 - **Nur entwerfen** (`draft`) permits local production, validation and private
   offers. The teacher can adopt an offer into a lesson.
 - **Vor Änderungen fragen** (`confirm`) is the default. It retains individual
-  approvals and the optional single board grant below.
+  approvals for writes, including board changes.
 - **Selbstständig vorbereiten** (`prepare`) permits ordinary changes to the
   starting lesson or a new lesson created in the assignment. With collection
   access, the model may also select each clearly requested existing lesson
@@ -168,12 +178,10 @@ where applicable. The personal authoring turn has a 20-minute ceiling,
 including time spent on corrections. Provider and write deadlines remain
 independent.
 
-In confirm mode **Tafel einmal bearbeiten** sends the active board generation and revision
-with a single turn. The host includes it in replay identity and grants one
-reversible apply batch for that lesson and revision. Clips, viewport and new
-placements still require their usual approval. Source access is checked
-separately. A selection alone has no storage receipt or undo step and does
-not spend the grant. Drafts do not carry grants across sessions.
+The composer sends no board permission. The host rejects legacy turn-level
+`canvasRevision` grants. The canvas command still requires the current revision
+and rechecks the teacher session before writing. Selection alone has no
+storage receipt or undo step.
 
 The last confirmed board change can be reversed with `undo_canvas` in the
 same conversation and login while the teacher session and revision match.

@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, open, realpath, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {materialCheckModule, playwrightModule, serverModule} from './host-layout.mjs';
@@ -25,6 +25,29 @@ const headers = {
   'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-dns-prefetch-control': 'off',
   'permissions-policy': permissions, 'x-content-type-options': 'nosniff',
 };
+
+// Keep only the verified package in memory. Never resolve a browser path on disk.
+export async function browserSnapshot(staged, origin) {
+  const {entry} = await checkInteractiveMaterial({sourceDirectory: staged});
+  const files = await listInteractiveMaterialFiles(staged);
+  const base = '/__chat_material/' + randomUUID() + '/';
+  const assets = new Map();
+  const policy = materialPolicy.replaceAll("'self'", origin + base)
+    .replace('frame-ancestors ' + origin + base, "frame-ancestors 'none'");
+  for (const file of files) {
+    assets.set(file.path, {type: file.mimeType, bytes: await readFile(join(staged, file.path))});
+  }
+  return {
+    path: base + entry.split('/').map(encodeURIComponent).join('/'),
+    asset(pathname) {
+      if (!pathname.startsWith(base)) return;
+      const item = assets.get(decodeURIComponent(pathname.slice(base.length)));
+      if (!item) return;
+      return {headers: {...headers, 'content-type': item.type, 'content-security-policy': policy,
+        'access-control-allow-origin': 'null'}, bytes: item.bytes};
+    },
+  };
+}
 
 const actionKeys = {
   click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], read: ['target'],

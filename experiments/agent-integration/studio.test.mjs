@@ -620,7 +620,7 @@ test('canvas approval names positions, dimensions, transformations and the start
   assert.deepEqual(committed.map(command => command.operations[0].x), [25, 500, 42]);
 });
 
-test('studio leaves selection transient and spends a reversible canvas grant once on its bound turn', async t => {
+test('global confirm mode ignores legacy grants and rechecks the teacher session after approval', async t => {
   const lesson = {id: 'room', title: 'Synthetische Tafel'};
   const other = {id: 'other', title: 'Andere Tafel'};
   let active = lesson.id;
@@ -635,6 +635,7 @@ test('studio leaves selection transient and spends a reversible canvas grant onc
   t.after(() => { server.close(); server.closeAllConnections(); });
 
   const approvals = [];
+  let approvalsLeft = 0;
   const dispatched = [];
   const progress = [];
   const adapter = (id = lesson.id, options = {}) => withStudioTools({}, bindLesson({
@@ -661,7 +662,7 @@ test('studio leaves selection transient and spends a reversible canvas grant onc
     personal: true,
     canvasGrant: {lessonId: lesson.id, revision: 'r1'},
     checkAccess: async () => access,
-    liveTurn: {async ask(approval) { approvals.push(approval.text); return false; }},
+    liveTurn: {async ask(approval) { approvals.push(approval.text); return approvalsLeft > 0 && approvalsLeft-- > 0; }},
     ...options,
   });
   const edit = async (studio, command) => {
@@ -699,11 +700,13 @@ test('studio leaves selection transient and spends a reversible canvas grant onc
   active = lesson.id;
   assert.equal(dispatched.length, 2);
 
+  approvalsLeft = 1;
   nextInspect = () => { session = 'teacher-replacement'; nextInspect = undefined; };
   await assert.rejects(edit(studio, change), /bestätigte Ziel oder sein Stand wurde geändert/);
   nextInspect = () => { access = false; nextInspect = undefined; };
   await assert.rejects(edit(studio, change), /Quellenzugriff wurde widerrufen/);
   access = true;
+  approvalsLeft = 1;
   const [first, second] = await Promise.all([
     edit(studio, change),
     edit(studio, apply(remove('erase', 'stroke'))),

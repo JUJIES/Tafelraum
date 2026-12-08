@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {chatAction, type LessonChat, type ChatReference} from './lesson-chat-client';
+import {ChatImage, MaterialReference} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
@@ -30,6 +31,7 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
   const target = item.lessonId ?? lessonId;
   const name = target && lessonName(target);
   const ready = item.status === 'ready' && chat.connected && !!conversationId;
+  const interactive = item.kind === 'interactive' || item.kind === 'worksheet';
   async function submit(adopt: boolean) {
     if (!ready || working || !chat.isCurrent(conversationId, chat.connectionId, adopt ? lessonId : undefined)) return;
     if (!adopt && preview) return setPreview('');
@@ -44,7 +46,7 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
         return;
       }
       const {type, data} = await chatAction<{type: string; data: string}>('artifact-preview', body, chat.connectionId);
-      if (!/^(image\/(png|webp|jpeg)|audio\/(mpeg|mp4|aac|wav|ogg|webm|flac))$/.test(type)) throw Error();
+      if (!/^audio\/(mpeg|mp4|aac|wav|ogg|webm|flac)$/.test(type)) throw Error();
       setPreview('data:' + type + ';base64,' + data);
     } catch {
       adopting.current = false;
@@ -56,9 +58,11 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
   return <div ref={card} tabIndex={-1} className="chat-result">
     <small>{t(labels[item.kind])}</small>
     <strong><bdi>{item.title}</bdi></strong>
-    {ready && item.preview && <button className="action-button" type="button" disabled={working}
+    {ready && (interactive || item.kind === 'image') && <ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
+      conversationId={conversationId} interactive={interactive} available={!!item.preview}/>}
+    {ready && item.kind === 'audio' && item.preview && <button className="action-button" type="button" disabled={working}
       aria-expanded={!!preview} onClick={() => void submit(false)}>{preview ? t('Schließen') : t('Vorschau ansehen')}</button>}
-    {ready && preview && (preview.startsWith('data:image/') ? <img alt={item.title} src={preview}/> : <audio controls aria-label={item.title} src={preview}/>)}
+    {ready && preview && <audio controls aria-label={item.title} src={preview}/>}
     {ready && (name && lessonId ? <>
       <span>{t('Zielstunde')} · <bdi>{name}</bdi></span>
       <button type="button" className="action-button" disabled={working || chat.busy}
@@ -66,8 +70,7 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
     </> : <span>{t('Öffne zur Übernahme eine Stunde.')}</span>)}
     {item.status === 'confirmed' && <>
       <span>{t('Übernommen')}{name && ' · ' + name}</span>
-      {item.references?.map((ref, index) => <button key={index} className="action-button" type="button"
-        onClick={() => onOpen(ref)}>{ref.title}</button>)}
+      {item.references?.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}/>)}
     </>}
     {item.status === 'unavailable' && <span>{t('Ergebnis nicht verfügbar')}</span>}
     {item.status === 'pending' && <span role="status">{t('Übernahme läuft…')}</span>}
@@ -77,5 +80,5 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
 }
 
 export function ChatArtifacts({items, ...props}: Props & {items: ChatArtifact[]}) {
-  return <>{items.map(item => <Result {...props} item={item} key={[props.chat.connectionId, item.id, item.status === 'unavailable'].join('/')}/>)}</>;
+  return <>{items.map(item => <Result {...props} item={item} key={[props.chat.connectionId, props.chat.conversation?.id, item.id, item.status === 'unavailable'].join('/')}/>)}</>;
 }

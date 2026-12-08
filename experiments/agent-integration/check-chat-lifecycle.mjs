@@ -55,7 +55,6 @@ try {
   const panel = page.locator('.lesson-chat-panel');
   const prompt = panel.getByRole('textbox', {name: 'Nachricht', exact: true});
   const history = panel.getByRole('button', {name: 'Gespräche öffnen'});
-  const backToConversation = panel.getByRole('button', {name: 'Zum Gespräch'});
   const overview = panel.locator('#lesson-chat-overview');
   const expand = panel.getByRole('button', {name: 'Arbeitsbereich öffnen'});
   const shrink = panel.getByRole('button', {name: 'Zur Seitenleiste'});
@@ -148,7 +147,8 @@ try {
     assert.equal(await panel.evaluate(node => node.contains(document.activeElement)), true);
     await captureView('arbeitsbereich');
     await page.keyboard.press('Escape');
-    await backToConversation.waitFor();
+    await panel.locator('.lesson-chat-overview').waitFor();
+    assert.equal(await history.count(), 0);
     assert.equal(await expand.evaluate(node => document.activeElement === node), true);
     await page.keyboard.press('Escape');
     await history.waitFor();

@@ -218,14 +218,19 @@ try {
       await page.getByText('Erzeugt: Sprachabschnitt 1/2', {exact: true}).waitFor();
       await page.getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.', {exact: true}).waitFor();
       await page.getByText(/Mögliche Abrechnung, geschätzt bis 0,11/).waitFor();
+      const preview = page.locator('.lesson-chat-effects .chat-preview');
+      await page.getByText('Erzeugt: Bild', {exact: true}).scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => document.querySelector('.lesson-chat-effects .chat-preview img')?.naturalWidth === 1);
       const before = previewRequests;
-      const preview = page.getByText('Erzeugt: Bild', {exact: true}).locator('..').getByRole('button', {name: 'Vorschau ansehen'});
       await preview.click();
-      await page.waitForFunction(() => document.querySelector('.lesson-chat-effects img')?.naturalWidth === 1);
+      await page.locator('.chat-image-dialog[open]').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.chat-image-dialog[open]').waitFor({state: 'detached'});
+      await preview.waitFor();
       await page.getByText('Erzeugt: Sprachabschnitt 1/2', {exact: true}).locator('..')
         .getByRole('button', {name: 'Vorschau ansehen'}).click();
       await page.waitForFunction(() => document.querySelector('.lesson-chat-effects audio')?.duration === 0.05);
-      assert.equal(previewRequests, before + 2);
+      assert.equal(previewRequests, before + 1);
 
       const speechBox = await propose(speech, {language: 'en', previousUncertainCents: 11});
       assert.deepEqual(await speechBox.locator('ol li p').allTextContents(), speech.segments);

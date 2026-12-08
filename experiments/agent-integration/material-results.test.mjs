@@ -6,6 +6,7 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import test from 'node:test';
+import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {openLabTeacher} from './canvas-browser.mjs';
@@ -45,7 +46,11 @@ test('private results survive generation and host replacement and adopt via the 
   const destination = lessons.seed.targetID;
 
   let host;
-  const api = createServer((req, res) => void host.handle(req, res, new URL(req.url, apiOrigin))).listen(0, '127.0.0.1');
+  const api = createServer((req, res) => {
+    const url = new URL(req.url, apiOrigin);
+    if (url.pathname.startsWith('/__chat_material/')) return void host.serveMaterial(req, res, url);
+    void host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
   await once(api, 'listening');
   const apiOrigin = 'http://127.0.0.1:' + api.address().port;
   t.after(async () => { await host.close(); api.closeAllConnections(); api.close(); });
@@ -77,7 +82,10 @@ test('private results survive generation and host replacement and adopt via the 
             await mkdir(folder);
             await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html',
               schemaVersion: 1, title: 'Messkarte', id: 'messkarte', entry: 'index.html'}));
-            await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Messkarte</title><p>29 Grad.</p></html>');
+            await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Messkarte</title><p>29 Grad.</p><button>Start</button><script src="run.js"></script></html>');
+            await writeFile(join(folder, 'run.js'), `const button = document.querySelector("button");
+              window.tafelraumLive = {getState() {return {label: button.textContent}}, applyState(state) {button.textContent = state.label}};
+              button.onclick = () => button.textContent = "Fertig";`);
             await offer('interactive', 'Messkarte', 'messkarte');
           } else if (text === 'Fertiges Teilergebnis') {
             await writeFile(join(scratch, 'Teil.png'), png);
@@ -141,6 +149,30 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal((await preview(worksheet.id)).type, 'image/png');
   assert.equal((await preview(interactive.id)).type, 'image/png');
 
+  assert.equal((await post('artifact-open', {artifactId: image.id})).status, 409);
+  const openPackage = async artifactId => apiOrigin + (await success(await post('artifact-open', {artifactId}))).path;
+  const sheetUrl = await openPackage(worksheet.id);
+  assert.match(await (await fetch(sheetUrl)).text(), /Messung/);
+  const browserUrl = await openPackage(interactive.id);
+  const html = await fetch(browserUrl);
+  assert.match(html.headers.get('content-security-policy'), /sandbox allow-scripts/);
+  assert.match(await html.text(), /29 Grad/);
+  for (const engine of [chromium, webkit]) {
+    const browser = await engine.launch();
+    try {
+      const tab = await browser.newPage();
+      tab.setDefaultTimeout(5000);
+      await tab.goto(browserUrl);
+      await tab.getByRole('button', {name: 'Start'}).click();
+      await tab.getByRole('button', {name: 'Fertig'}).waitFor();
+      assert.equal(await tab.evaluate(() => self.origin), 'null');
+    } finally { await browser.close(); }
+  }
+  assert.equal((await fetch(sheetUrl)).status, 404);
+  assert.equal((await fetch(browserUrl + '.unknown')).status, 404);
+  assert.equal((await fetch(browserUrl, {method: 'POST'})).status, 404);
+  assert.equal((await fetch(browserUrl.replace(/__[a-z_]+\/[^/]+/, '__chat_material/' + randomUUID()))).status, 404);
+
   await lessons.archiveCommand('open', {lesson: destination});
   const before = await lessons.inspectCanvas(destination);
   const adopt = (artifactId, lessonId = destination) => post('artifact-adopt', {artifactId, lessonId});
@@ -195,9 +227,11 @@ test('private results survive generation and host replacement and adopt via the 
   const piece = partial.artifacts[0];
   assert.deepEqual(Buffer.from((await preview(piece.id)).data, 'base64'), png);
   assert.equal((await success(await adopt(piece.id))).artifact.status, 'confirmed');
+  const lastUrl = await openPackage(interactive.id);
   const detail = await state();
   await success(await post('conversation', {op: 'trash', revision: detail.revision}));
   assert.equal((await post('artifact-preview', {artifactId: interactive.id})).status, 409);
+  assert.equal((await fetch(lastUrl)).status, 404);
   // A trash record remains addressable by explicit conversation ID.
   const trash = await fetch(apiOrigin + lessonChatPrefix + 'state?conversationId=' + conversationId,
     {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());

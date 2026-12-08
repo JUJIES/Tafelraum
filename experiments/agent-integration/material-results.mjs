@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, rm} from 'node:fs/promises';
 import {basename, extname, join} from 'node:path';
-import {inspectMaterial} from './material-browser.mjs';
+import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
 import {bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -167,6 +167,11 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
+    },
+    async open(conversationId, artifact, origin) {
+      const file = artifact.files?.[0];
+      if (!file?.packageFolder || !['interactive', 'worksheet'].includes(artifact.kind)) throw Error('Kein HTML-Material.');
+      return snapshot(conversationId, artifact, [file], undefined, staging => browserSnapshot(join(staging, file.name), origin));
     },
     async preview(conversationId, artifact, signal) {
       const file = artifact.preview ?? artifact.files?.[0];

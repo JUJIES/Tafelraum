@@ -181,6 +181,12 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     const pathname = requestUrl.pathname;
     if(pathname==="/api/agent-kit"){void agentKit(request,response,()=>json(response,404,{error:"Agentenpaket nicht verfügbar."}));return;}
+    // Sandboxed package assets have an opaque origin. Only this read-only
+    // capability is reachable here, never the authenticated chat handler.
+    if (lessonChat && pathname.startsWith('/__chat_material/')) {
+      void lessonChat.serveMaterial(request, response, requestUrl);
+      return;
+    }
     const capability = /^\/__material\/([a-f0-9]{64})\/([^/]+)\/([^/]+)\/(.+)$/.exec(pathname);
     if (capability) {
       const [, token, lesson, material, resource] = capability;

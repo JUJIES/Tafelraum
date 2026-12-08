@@ -2108,6 +2108,9 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           const mimeType = interactiveMaterialMimeType(filePath);
           if (!mimeType) throw new Error("Dateityp wird nicht unterstützt.");
           setInteractiveMaterialHeaders(response, mimeType, request.interactiveAssetSource);
+          if (requestUrl.searchParams.get('chat-preview') === '1' && mimeType.startsWith('text/html')) {
+            response.appendHeader('Content-Security-Policy', 'sandbox allow-scripts');
+          }
           if (/^(audio|video)\//.test(mimeType)) {
             await streamMaterialFile(request, response, filePath);
             return;
