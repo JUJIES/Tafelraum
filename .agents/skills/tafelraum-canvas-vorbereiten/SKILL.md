@@ -37,6 +37,11 @@ Eine zurückgenommene Platzierung lässt das archivierte Material bestehen.
   die Lehreransichten an der Adresse aus dem Startauftrag. Bei mehreren
   Lehreransichten die passende `--session` wählen. Titel und `lessonId`
   gegen die gewünschte Stunde prüfen.
+- Im integrierten Assistenten kann die Lehreransicht zu Beginn leer sein.
+  Bei „Selbstständig vorbereiten“ mit Archivzugriff für jede andere eindeutig
+  beauftragte bestehende Stunde `archive_request` mit `select_target` und der
+  ermittelten Stunden-ID verwenden. Einfaches Öffnen dient der Navigation.
+  Erst nach bestätigter Bereitschaft die Tafel neu lesen und bearbeiten.
 - Mit `inspect` die lebenden Objekte, Auswahl, Kamera, Clips, Materialpfade,
   Revision und Speicherstatus lesen. IDs aus dieser Antwort verwenden.
   `erasable` kennzeichnet radierbare Tinte, `removable` frei entfernbare

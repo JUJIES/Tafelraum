@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Start with an empty teacher view and select work targets
+
+Navigation can start without a loaded board. In autonomous preparation with
+collection access, the assistant can explicitly bind successive existing
+lesson IDs. Browsing keeps the previous write scope. The teacher view must
+confirm the destination before edits use its current revision.
+
 ## 2026-12-08 · Separate assistant work mode from source and service grants
 
 The personal host binds ordinary writes to a work mode and lesson target.

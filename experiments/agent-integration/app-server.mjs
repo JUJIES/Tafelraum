@@ -18,7 +18,7 @@ const clarificationTimeout = 15_000;
 const workModeInstructions = {
   draft: 'Arbeitsweise Nur entwerfen: Entwickle und prüfe Ergebnisse im Arbeitsordner. Biete fertige Ergebnisse mit offer_material zur Übernahme an. Lasse Archiv und Tafel unverändert.',
   confirm: 'Arbeitsweise Vor Änderungen fragen: Nutze bei beauftragten Änderungen den eingebauten Bestätigungsweg der Produktwerkzeuge. Bitte nicht zusätzlich im Text um dieselbe Bestätigung.',
-  prepare: 'Arbeitsweise Selbstständig vorbereiten: Nutze für beauftragte Änderungen die verfügbaren direkten Produktwerkzeuge, wenn deren Ziel und Berechtigung vorliegen. Führe zulässige Schritte eigenständig aus und prüfe ihre Belege.',
+  prepare: 'Arbeitsweise Selbstständig vorbereiten: Nutze für beauftragte Änderungen die verfügbaren direkten Produktwerkzeuge, wenn deren Ziel und Berechtigung vorliegen. Du kannst ohne geöffnete Stunde beginnen. Wähle andere eindeutig beauftragte bestehende Stunden bei Archivzugriff jeweils über archive_request mit select_target und der ermittelten Stunden-ID. Führe zulässige Schritte eigenständig aus und prüfe ihre Belege.',
 };
 
 function clarificationText(questions) {

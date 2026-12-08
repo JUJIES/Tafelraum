@@ -102,7 +102,10 @@ and quoted sources are unknown. Changing connections clears this choice.
 The personal assistant stores its work mode separately for the local
 profile, archive and verified recipient. Choosing **Selbstständig vorbereiten**
 permits ordinary changes in the bound lesson, including new materials, board
-edits and clips. It does not enable collection access, web searches or paid
+edits and clips. With collection access, the assistant can select and edit
+other lessons identified by the assignment, one at a time. The model
+interprets the request. The host checks access, identity and readiness for
+each selected target. The mode does not enable collection access, web searches or paid
 media. A correction sent during an active turn goes to the same connected
 model and belongs to that private conversation. Only the live teacher canvas
 retains the prior scene for agent undo. No recovery token enters the chat log.

@@ -109,7 +109,7 @@ function Rights({chat}: {chat: LessonChat}) {
               void changeMode(mode);
             }}>{t(label)}{mode === workMode && <Check size={18} aria-hidden="true"/>}</button>)}
           {confirming && <div className="agent-rights-confirm">
-            <p>{t('Der Assistent darf bei passenden Aufträgen Stunden anlegen, Materialien archivieren, neu mitgeschickte Anhänge als Material übernehmen und die Tafel einschließlich Präsentationsausschnitten bearbeiten. Für bereits gespeicherten privaten Kontext ist eine gesonderte Freigabe nötig. Diese Arbeitsweise gilt für dieses Archiv und Konto bis zur Änderung.')}</p>
+            <p>{t('Der Assistent darf Stunden anlegen, Materialien und neue Anhänge archivieren sowie Tafel und Präsentationsausschnitte bearbeiten. Mit Archivzugriff darf er auch andere eindeutig beauftragte Stunden selbst auswählen und bearbeiten. Für bereits gespeicherten privaten Kontext ist eine gesonderte Freigabe nötig. Diese Arbeitsweise gilt für dieses Archiv und Konto bis zur Änderung.')}</p>
             <div className="lesson-chat-access-actions">
               <button ref={choice} type="button" className="action-button" onClick={cancelChoice}>{t('Abbrechen')}</button>
               <button type="button" className="action-button" onClick={() => void changeMode('prepare', true)}>{t('Selbstständig vorbereiten erlauben')}</button>

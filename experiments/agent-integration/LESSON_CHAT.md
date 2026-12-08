@@ -127,8 +127,14 @@ and media allowances remain separate.
 - **Vor Änderungen fragen** (`confirm`) is the default. It retains individual
   approvals and the optional single board grant below.
 - **Selbstständig vorbereiten** (`prepare`) permits ordinary changes to the
-  starting lesson or a new lesson created in the assignment. Reading a lesson
-  grants no authority to edit it. A complete lesson request may include
+  starting lesson or a new lesson created in the assignment. With collection
+  access, the model may also select each clearly requested existing lesson
+  in turn using `archive_request` with `select_target` and its canonical ID.
+  The host checks the destination and waits for the teacher view to be ready.
+  An empty view can open a lesson without a prior canvas revision. Each board
+  edit still needs a fresh target revision. Browsing alone grants no edit
+  rights. If the destination remains ambiguous, prepare private drafts and
+  ask in chat before assigning them. A complete lesson request may include
   archiving, placing, arranging, checking and revising its materials.
   An upload supplied with this request may become a lesson material.
   Promoting an existing private context file still needs a decision.
