@@ -1376,27 +1376,42 @@ export async function createLessonChatHost({
             && dependencies.contexts.every(([id, ids]) => !ids.length || id === current.scope)
             && dependencies.materials.every(([id]) => id === current.scope));
         }
-        async function listResults(cancellation) {
+        async function listResults(cancellation, {query = '', after} = {}) {
           const signal = AbortSignal.any([cancellation, activeTurn.signal]);
           const version = accessVersion;
           await verifyResultTurn(signal, version);
-          const results = [];
-          for (const candidate of privateResultCandidates().filter(mayReopen)) {
-            const {artifact, dependencies} = candidate;
+          const titleKey = text => text.normalize('NFC').toLowerCase();
+          const needle = titleKey(query.trim());
+          const candidates = privateResultCandidates().filter(candidate =>
+            (!needle || (typeof candidate.artifact.title === 'string'
+              && titleKey(candidate.artifact.title).includes(needle))) && mayReopen(candidate));
+          async function copyIsAvailable({artifact, dependencies}) {
             try {
               await verifyResultSources(conversationId, startingLogin, dependencies);
               await materialResults.checkWorkingCopy(conversationId, artifact, signal);
               await verifyResultSources(conversationId, startingLogin, dependencies);
+              return true;
             } catch {
               if (!resultTurnActive(signal, version)) throw Error('Der Quellenzugriff wurde widerrufen.');
-              continue;
+              return false;
             }
-            const {id, title, kind} = artifact;
-            results.push({id, title, kind});
+          }
+          let start = 0;
+          if (after !== undefined) {
+            const index = candidates.findIndex(({artifact}) => artifact.id === after);
+            if (index < 0 || !await copyIsAvailable(candidates[index])) throw Error(resultUnavailable);
+            start = index + 1;
+          }
+          const results = [];
+          for (let index = start; index < candidates.length; index++) {
+            const candidate = candidates[index];
+            if (!await copyIsAvailable(candidate)) continue;
+            results.push(candidate);
             if (results.length === 20) break;
           }
+          for (const {dependencies} of results) trackDependencies(dependencies);
           await verifyResultTurn(signal, version);
-          return results;
+          return results.map(({artifact: {id, title, kind}}) => ({id, title, kind}));
         }
         async function reopenResult(id, cancellation) {
           const signal = AbortSignal.any([cancellation, activeTurn.signal]);

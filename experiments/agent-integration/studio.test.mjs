@@ -1205,9 +1205,11 @@ test('studio lists and reopens private results and passes the revision origin to
   const original = {id, kind: 'worksheet', title: 'Ausgangsfassung'};
   const copy = {...original, worksheetPath: 'revision/blatt', solutionPath: 'revision/loesung'};
   const draft = {files: [{packageFolder: true}, {packageFolder: true}]};
+  const searches = [];
   const studio = withStudioTools({worksheetOffer: async () => draft}, {}, undefined, undefined, undefined, {
-    async listResults(receivedSignal) {
+    async listResults(receivedSignal, options) {
       assert.equal(receivedSignal, signal);
+      searches.push(options);
       return [original];
     },
     async reopenResult(receivedId, receivedSignal) {
@@ -1223,6 +1225,11 @@ test('studio lists and reopens private results and passes the revision origin to
   });
   const call = async (name, args) => JSON.parse((await studio.call(name, args, signal))[0].text);
   assert.deepEqual(await call('reopen_material_result', {}), [original]);
+  assert.deepEqual(await call('reopen_material_result', {query: 'Fassung', after: id}), [original]);
+  assert.deepEqual(searches, [{query: undefined, after: undefined}, {query: 'Fassung', after: id}]);
+  await assert.rejects(call('reopen_material_result', {query: 'x'.repeat(101)}), /100 Zeichen/);
+  await assert.rejects(call('reopen_material_result', {after: ''}), /letzte Ergebnis-ID/);
+  await assert.rejects(call('reopen_material_result', {id, query: 'Neu'}), /genügt die Ergebnis-ID/);
   await assert.rejects(call('reopen_material_result', {id: ''}), /ID eines gelisteten Materialergebnisses/);
   assert.deepEqual(await call('reopen_material_result', {id}), copy);
   assert.deepEqual(await call('offer_material', {kind: 'worksheet', title: 'Neu', revisionOf: id}),

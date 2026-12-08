@@ -1002,6 +1002,22 @@ test('material proofs stay independent across recall, collection search and rena
             recalledResult = await call('offer_material', {kind: 'file', title: 'Aus früherer Quelle', path: 'recalled.png'});
             return {text: 'Angebot aus früherer Quelle'};
           }
+          if (text === 'Save private title from archive' || text === 'Save standalone title') {
+            if (text === 'Save private title from archive') {
+              await call('read_material', {lesson: a.id, path: retainedPath});
+            }
+            await writeFile(join(scratch, 'source.png'), 'synthetic material');
+            await call('offer_material', {kind: 'file', title: text, path: 'source.png'});
+            return {text: 'Privates Angebot', interrupted: true};
+          }
+          if (text.startsWith('List title: ')) {
+            const query = text.slice('List title: '.length);
+            assert.equal(context.recall, undefined);
+            const listed = await call('reopen_material_result', {query});
+            assert.equal(listed.length, 1);
+            assert.match(listed[0].title.toLowerCase(), new RegExp(query));
+            return {text: 'Titel gefunden'};
+          }
           if (text === 'Automatic recall after source change') {
             assert.deepEqual(context.recall.map(item => item.question), [listing]);
             assert.deepEqual(await call('reopen_material_result', {}), []);
@@ -1060,6 +1076,18 @@ test('material proofs stay independent across recall, collection search and rena
   assert.equal(artifact.dependencies.collection, true);
   assert.equal(artifact.dependencies.materials[0][1].versions.some(([name, version]) =>
     name === retainedPath && version.startsWith('h:')), true);
+  const titleId = await create();
+  await turn(titleId, 'Save standalone title');
+  await turn(titleId, 'Save private title from archive');
+  await turn(derivedId, 'Search: unrelated');
+  await turn(titleId, 'List title: standalone');
+  await turn(titleId, 'List title: from archive');
+  const [[, savedTitles]] = await (await openLessonFiles(archive, workspace)).readConversations([titleId]);
+  const [unrelatedTitle, boundTitle] = savedTitles.messages.slice(-2);
+  assert.deepEqual(unrelatedTitle.dependencies.materials, []);
+  assert.deepEqual(boundTitle.dependencies.materials, savedTitles.messages[1].artifacts[0].dependencies.materials);
+  assert.equal(boundTitle.dependencies.materials.length, 1);
+
   const before = await stat(path);
   await install('X'.repeat(retainedMarker.length));
   const after = await stat(path);
@@ -1113,7 +1141,7 @@ test('material proofs stay independent across recall, collection search and rena
   assert.equal(interrupted.effects[0].status, 'confirmed');
 });
 
-test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 20_000}, async t => {
+test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 45_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-turn-restart-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -1177,8 +1205,40 @@ test('host process loss keeps acknowledged private results and confirmed effects
             if (text.startsWith('Unavailable ')) {
               const id = text.slice('Unavailable '.length);
               assert.deepEqual(await call('reopen_material_result', {}), []);
+              assert.deepEqual(await call('reopen_material_result', {query: 'Bild'}), []);
+              await assert.rejects(call('reopen_material_result', {after: id}), /nicht zur Weiterbearbeitung/);
               await assert.rejects(call('reopen_material_result', {id}), /nicht zur Weiterbearbeitung/);
               return {text: 'Quelle privat'};
+            }
+            if (text.startsWith('Seed continuity ')) {
+              await writeFile(join(scratch, 'image.png'), png, 'base64');
+              const titles = text.endsWith('first') ? ['Reihe Wärmeleitung – Messwerte begründen']
+                : Array.from({length: 5}, (_, index) => 'Messwerte – Schmuckgrafik ' + text.slice(-1) + index);
+              for (const title of titles) await call('offer_material', {kind: 'file', title, path: 'image.png'});
+              return {text: 'Materialien angeboten'};
+            }
+            if (text.startsWith('Check continuity ')) {
+              const [older, newer, damaged] = text.split(' ').slice(2);
+              const page = await call('reopen_material_result', {});
+              assert.equal(page.length, 20);
+              assert.equal(page[0].id, newer);
+              assert.equal(page.some(item => item.id === damaged), false);
+              assert.equal(page.some(item => item.id === older), false);
+              const selected = await call('reopen_material_result', {query: '  WÄRMELEITUNG  '});
+              assert.deepEqual(selected, [{id: older, kind: 'image', title: 'Reihe Wärmeleitung – Messwerte begründen'}]);
+              const matches = await call('reopen_material_result', {query: 'Messwerte'});
+              assert.deepEqual(matches, page);
+              const next = await call('reopen_material_result', {query: 'Messwerte', after: matches.at(-1).id});
+              assert.equal(next.length, 5);
+              assert.equal(next.at(-1).id, older);
+              assert.equal(next.every(item => !page.some(first => first.id === item.id)), true);
+              assert.deepEqual(await call('reopen_material_result', {query: 'Messwerte', after: older}), []);
+              await assert.rejects(call('reopen_material_result', {query: 'Messwerte', after: damaged}), /nicht zur Weiterbearbeitung/);
+              const copy = await call('reopen_material_result', {id: newer});
+              assert.equal((await readFile(join(scratch, copy.path))).toString('base64'), png);
+              await writeFile(join(scratch, copy.path), 'synthetic revision of the explicitly selected newer result');
+              await call('offer_material', {kind: 'file', title: 'Schmuckgrafik überarbeitet', path: copy.path, revisionOf: newer});
+              return {text: 'Reihenmaterial gezielt gefunden, jüngeres Ergebnis überarbeitet'};
             }
             if (text === 'Interrupt after private offer') {
               await writeFile(join(scratch, 'unoffered.png'), 'keep in scratch');
@@ -1295,6 +1355,24 @@ test('host process loss keeps acknowledged private results and confirmed effects
     const reopen = await reopened.send({...body, conversationId: scopedId, clientTurnId: randomUUID(),
       text: 'Unavailable ' + scoped.id});
     assert.equal(reopen.status, 200, await reopen.text(), label);
+  }
+
+  const continuityId = other.conversationId;
+  async function continuityTurn(text) {
+    const response = await reopened.send({...body, conversationId: continuityId, clientTurnId: randomUUID(), text});
+    assert.equal(response.status, 200, await response.text());
+    return (await reopened.get(continuityId)).messages.at(-1);
+  }
+  const [older] = (await continuityTurn('Seed continuity first')).artifacts;
+  let latest;
+  for (let batch = 1; batch <= 5; batch++) latest = await continuityTurn('Seed continuity ' + batch);
+  const [newer, damaged] = latest.artifacts;
+  await writeFile(join(archive, '_private', 'lesson-agent', 'material-results', continuityId, damaged.id, 'image.png'), 'corrupt');
+  const found = await continuityTurn('Check continuity ' + [older.id, newer.id, damaged.id].join(' '));
+  assert.equal(found.artifacts[0].revisionOf, newer.id);
+  for (const original of [older, newer]) {
+    const response = await reopened.post('artifact-preview', {conversationId: continuityId, artifactId: original.id}, after.connectionId);
+    assert.equal((await response.json()).data, png);
   }
 
   const differentRecipient = await launch('unrelated-synthetic-account');
