@@ -181,7 +181,7 @@ export async function createConversations(files) {
   // Polling an unchanged conversation must not clone its history or attachment bytes.
   function version(id) {
     const record = get(id);
-    if (record) return {id, revision: record.revision, draftVersion: record.draftVersion};
+    if (record) return {id, revision: record.revision, draftVersion: record.draftVersion, status: record.status};
   }
 
   function list() {

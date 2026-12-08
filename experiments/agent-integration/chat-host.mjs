@@ -50,6 +50,10 @@ function sourceDependencies(current) {
   };
 }
 
+function resultDependencies(artifact, savedDependencies) {
+  return Object.hasOwn(artifact, 'dependencies') ? artifact.dependencies : savedDependencies;
+}
+
 function rememberVersion(expected, archivePath, path, version) {
   const versions = expected.get(archivePath) ?? new Map();
   const proofs = versions.get(path) ?? new Map();
@@ -438,7 +442,23 @@ export async function createLessonChatHost({
     res.end();
   }
 
-  async function handleArtifact(action, value) {
+  async function verifyResultSources(conversationId, account, dependencies) {
+    if (account !== login || connectionStatus().phase !== 'connected' || closing
+      || !['active', 'archived'].includes(chats.version(conversationId)?.status)) {
+      throw Error('Die Verbindung oder das Gespräch wurde gewechselt.');
+    }
+    await checkChatSources([conversationId]);
+    if (dependencies.collection && (collectionChange || !await collectionGranted(account))) {
+      throw Error('Ein benötigter Quellenzugriff ist nicht mehr verfügbar.');
+    }
+    const visible = await visibleCatalog();
+    if (!await verifyRecallSources(dependencies, visible) || account !== login || closing) {
+      throw Error('Ein benötigter Quellenzugriff ist nicht mehr verfügbar.');
+    }
+    return visible;
+  }
+
+  async function handleArtifact(action, value, previewSignal) {
     if (!materialResults) throw Error('Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
     const {conversationId, artifactId, lessonId} = value;
     if (typeof conversationId !== 'string' || !uuid.test(conversationId)
@@ -447,27 +467,12 @@ export async function createLessonChatHost({
     const conversation = chats.get(conversationId);
     const exchange = conversation?.messages.find(message => message.artifacts?.some(item => item.id === artifactId));
     const artifact = exchange?.artifacts.find(item => item.id === artifactId);
-    const dependencies = exchange?.dependencies;
+    const dependencies = artifact && resultDependencies(artifact, exchange.dependencies);
     if (!account || !artifact || conversation.status === 'trash' || !['completed', 'interrupted'].includes(exchange.status)
-      || exchange.recipient !== account.recipient || !validCollectionDependencies(dependencies)) {
+      || exchange.recipient !== account.recipient || !dependencies || !validCollectionDependencies(dependencies)) {
       throw Error('Das Materialergebnis ist für diese Verbindung nicht verfügbar.');
     }
-
-    async function verifySources() {
-      if (account !== login || connectionStatus().phase !== 'connected' || closing
-        || chats.get(conversationId)?.status === 'trash' || !chats.get(conversationId)) {
-        throw Error('Die Verbindung oder das Gespräch wurde gewechselt.');
-      }
-      await checkChatSources([conversationId]);
-      if (dependencies.collection && (collectionChange || !await collectionGranted(account))) {
-        throw Error('Ein benötigter Quellenzugriff ist nicht mehr verfügbar.');
-      }
-      const visible = await visibleCatalog();
-      if (!await verifyRecallSources(dependencies, visible) || account !== login || closing) {
-        throw Error('Ein benötigter Quellenzugriff ist nicht mehr verfügbar.');
-      }
-      return visible;
-    }
+    const verifySources = () => verifyResultSources(conversationId, account, dependencies);
 
     if (action === 'artifact-open') {
       const version = accessVersion;
@@ -488,8 +493,10 @@ export async function createLessonChatHost({
       return {path: snapshot.path};
     }
     if (action === 'artifact-preview') {
+      previewSignal.throwIfAborted();
       await verifySources();
-      const preview = await materialResults.preview(conversationId, artifact);
+      const preview = await materialResults.preview(conversationId, artifact, previewSignal);
+      previewSignal.throwIfAborted();
       await verifySources();
       return preview;
     }
@@ -600,8 +607,9 @@ export async function createLessonChatHost({
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
         const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, ...message}) => ({
           ...message, effects: message.effects?.map(({requestDigest, ...effect}) => effect),
-          ...(Array.isArray(artifacts) && {artifacts: artifacts.map(item => projectMaterialResult(item,
-            disclose && detail.status !== 'trash' && recipient === startLogin?.recipient && (!dependencies?.collection || collection),
+          ...(message.status !== 'running' && Array.isArray(artifacts) && {artifacts: artifacts.map(item => projectMaterialResult(item,
+            disclose && detail.status !== 'trash' && recipient === startLogin?.recipient
+              && (!resultDependencies(item, dependencies)?.collection || collection),
             artifactAction?.artifactId === item.id))}),
         })) : undefined;
         const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
@@ -660,15 +668,27 @@ export async function createLessonChatHost({
         const version = accessVersion;
         const unavailable = () => account !== login || closing || version !== accessVersion ||
           collectionChange || contextRemoval || conversationChange || connectionStatus().phase !== 'connected';
+        const controller = action === 'artifact-preview' ? new AbortController() : undefined;
+        const abortPreview = () => controller.abort();
+        if (controller) {
+          res.once('close', abortPreview);
+          if (res.destroyed) abortPreview();
+        }
         try {
           if (unavailable()) throw Error('Der Quellenzugriff wird geändert.');
-          const result = await handleArtifact(action, value);
+          const result = await handleArtifact(action, value, controller?.signal);
+          if (controller?.signal.aborted) return;
           if (unavailable()) {
             return json(409, {error: 'Der Quellenzugriff wurde geändert.'});
           }
           return json(200, result);
         }
-        catch (error) { return json(409, {error: error.message}); }
+        catch (error) {
+          if (!controller?.signal.aborted) return json(409, {error: error.message});
+        } finally {
+          if (controller) res.off('close', abortPreview);
+        }
+        return;
       }
       if (action === 'model') {
         if (!session) return json(404, {error: 'Seite nicht gefunden.'});
@@ -983,7 +1003,6 @@ export async function createLessonChatHost({
       let response;
       const respond = (status, data) => { response = {status, data}; };
       const effects = new Map();
-      const artifacts = [];
       const progress = [];
       let logWarning;
       const steeringFields = () => {
@@ -992,14 +1011,17 @@ export async function createLessonChatHost({
       };
       const writeTurnUpdate = update => {
         turnWritten = turnWritten.then(async () => {
-          update();
-          await chats.putTurn(conversationId, {...exchange, effects: [...effects.values()], ...steeringFields()});
+          const patch = update();
+          if (patch === false) return;
+          const next = {...exchange, ...patch, effects: [...effects.values()], ...steeringFields()};
+          await chats.putTurn(conversationId, next);
+          exchange = next;
           chatVersion++;
         });
         return turnWritten;
       };
       const recordEffect = effect => canvasUndo.record(startingLogin.id, conversationId, effect,
-        receipt => writeTurnUpdate(() => effects.set(receipt.id, receipt)));
+        receipt => writeTurnUpdate(() => { effects.set(receipt.id, receipt); }));
       async function stopSteering() {
         if (current && current.turn === activeTurn) {
           current.steer = undefined;
@@ -1170,6 +1192,13 @@ export async function createLessonChatHost({
             throw error;
           }
         }
+        function trackDependencies(dependencies) {
+          for (const id of dependencies.conversations) trackChatSource(id);
+          for (const [id, fileIds] of dependencies.contexts) trackContext(id, fileIds);
+          for (const [id, {archivePath, versions}] of dependencies.materials) {
+            for (const [path, version] of versions) trackMaterialVersion(id, archivePath, path, version);
+          }
+        }
         // A warm native thread already has its authorized history. Rebuild
         // only on a fresh generation and verify each older exchange separately.
         if (navigation && !recall.length && !current.hasHistory && action === 'turn') {
@@ -1186,11 +1215,7 @@ export async function createLessonChatHost({
           await conversationChange;
           if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
           for (const {question, answer, dependencies} of automatic) {
-            for (const id of dependencies.conversations) trackChatSource(id);
-            for (const [id, fileIds] of dependencies.contexts) trackContext(id, fileIds);
-            for (const [id, {archivePath, versions}] of dependencies.materials) {
-              for (const [path, version] of versions) trackMaterialVersion(id, archivePath, path, version);
-            }
+            trackDependencies(dependencies);
             recalled.push({question, answer});
           }
         }
@@ -1234,7 +1259,7 @@ export async function createLessonChatHost({
         };
         async function sendSteering(id, text) {
           const entry = {id, text, status: 'pending'};
-          const remember = record => writeTurnUpdate(() => activeTurn.recordSteering(id, record));
+          const remember = record => writeTurnUpdate(() => { activeTurn.recordSteering(id, record); });
           try {
             await checkWorkMode(activeTurn.signal);
             const allowed = navigation ? await checkAccess(current) : await checkArchive().then(() => true, () => false);
@@ -1293,11 +1318,7 @@ export async function createLessonChatHost({
               for (const {index} of excerpts) {
                 const dependencies = verified.get(JSON.stringify([id, index]));
                 if (!dependencies) throw Error('Die Gesprächsquelle konnte nicht geprüft werden.');
-                for (const id of dependencies.conversations) trackChatSource(id);
-                for (const [id, fileIds] of dependencies.contexts) trackContext(id, fileIds);
-                for (const [id, {archivePath, versions}] of dependencies.materials) {
-                  for (const [path, version] of versions) trackMaterialVersion(id, archivePath, path, version);
-                }
+                trackDependencies(dependencies);
               }
             }
             if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
@@ -1323,16 +1344,126 @@ export async function createLessonChatHost({
         const web = searchApproval && personal && navigation && authoring && current.login.chatgpt?.model === searchModel
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
             checkAccess: () => checkAccess(current)}) : undefined;
+        const reopened = new Set();
+        const resultUnavailable = 'Dieses Materialergebnis ist im aktuellen Auftrag nicht zur Weiterbearbeitung verfügbar.';
+        function resultTurnActive(signal, version) {
+          return !signal.aborted && current === connection && current.turn === activeTurn
+            && startingLogin === login && version === accessVersion && !closing
+            && !collectionChange && !contextRemoval && !conversationChange;
+        }
+        async function verifyResultTurn(signal, version) {
+          signal.throwIfAborted();
+          if (!resultTurnActive(signal, version) || !await checkAccess(current) || !resultTurnActive(signal, version)) {
+            throw Error('Der Quellenzugriff wurde widerrufen.');
+          }
+        }
+        function privateResultCandidates() {
+          const saved = chats.get(conversationId);
+          if (!['active', 'archived'].includes(saved?.status)) return [];
+          return saved.messages.reverse().flatMap(message => {
+            if (message.recipient !== startingLogin.recipient || !['completed', 'interrupted'].includes(message.status)
+              || !Array.isArray(message.artifacts)) return [];
+            return message.artifacts.filter(artifact => artifact.kind !== 'link' && artifact.files?.length
+              && typeof artifact.id === 'string' && uuid.test(artifact.id)).map(artifact =>
+              ({artifact, dependencies: resultDependencies(artifact, message.dependencies), destination: message.destination}));
+          });
+        }
+        function mayReopen({dependencies, destination}) {
+          if (dependencies?.shareable !== true || !validCollectionDependencies(dependencies)) return false;
+          if (current.collection) return true;
+          if (dependencies.collection || dependencies.conversations.length) return false;
+          return !personal || ((destination ?? undefined) === current.scope
+            && dependencies.contexts.every(([id, ids]) => !ids.length || id === current.scope)
+            && dependencies.materials.every(([id]) => id === current.scope));
+        }
+        async function listResults(cancellation) {
+          const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+          const version = accessVersion;
+          await verifyResultTurn(signal, version);
+          const results = [];
+          for (const candidate of privateResultCandidates().filter(mayReopen)) {
+            const {artifact, dependencies} = candidate;
+            try {
+              await verifyResultSources(conversationId, startingLogin, dependencies);
+              await materialResults.checkWorkingCopy(conversationId, artifact, signal);
+              await verifyResultSources(conversationId, startingLogin, dependencies);
+            } catch {
+              if (!resultTurnActive(signal, version)) throw Error('Der Quellenzugriff wurde widerrufen.');
+              continue;
+            }
+            const {id, title, kind} = artifact;
+            results.push({id, title, kind});
+            if (results.length === 20) break;
+          }
+          await verifyResultTurn(signal, version);
+          return results;
+        }
+        async function reopenResult(id, cancellation) {
+          const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+          const version = accessVersion;
+          await verifyResultTurn(signal, version);
+          const candidate = privateResultCandidates().find(({artifact}) => artifact.id === id);
+          if (!candidate || !mayReopen(candidate)) throw Error(resultUnavailable);
+          const {artifact, dependencies} = candidate;
+          try {
+            await verifyResultSources(conversationId, startingLogin, dependencies);
+          } catch {
+            throw Error(resultUnavailable);
+          }
+          trackDependencies(dependencies);
+          await verifyResultTurn(signal, version);
+          const result = await materialResults.workingCopy(conversationId, artifact, current.agent.workspace, signal);
+          try {
+            await verifyResultSources(conversationId, startingLogin, dependencies);
+            await verifyResultTurn(signal, version);
+          } catch (error) {
+            // An untrusted runtime may already have seen the scratch path.
+            retire(current);
+            throw error;
+          }
+          reopened.add(id);
+          return result;
+        }
         const contextFiles = {
           workMode, checkWorkMode,
+          listResults: materialResults ? listResults : undefined,
+          reopenResult: materialResults ? reopenResult : undefined,
           lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
             ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
-          offerMaterial: materialResults ? async (request, signal) => {
-            if (artifacts.length >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
-            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+          offerMaterial: materialResults ? async (request, cancellation) => {
+            if ((exchange.artifacts?.length ?? 0) >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
+            const {revisionOf} = request;
+            if (revisionOf !== undefined && !reopened.has(revisionOf)) {
+              throw Error('Öffne die Ausgangsfassung zuerst in diesem Auftrag.');
+            }
+            const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+            const version = accessVersion;
+            await verifyResultTurn(signal, version);
             const artifact = await materialResults.offer(conversationId, request, signal, effects);
-            artifacts.push(artifact);
-            return artifact;
+            let writing = false;
+            try {
+              await verifyResultTurn(signal, version);
+              const rights = current.rightsVersion;
+              await writeTurnUpdate(() => {
+                if (!resultTurnActive(signal, version) || rights !== current.rightsVersion
+                    || exchange.status !== 'running' || (exchange.artifacts?.length ?? 0) >= 5) return false;
+                const dependencies = sourceDependencies(current);
+                const saved = {...artifact, ...(revisionOf !== undefined && {revisionOf}), dependencies};
+                writing = true;
+                return {artifacts: [...(exchange.artifacts ?? []), saved], dependencies};
+              });
+              if (!writing) throw Error('Das Materialergebnis konnte im laufenden Auftrag nicht gesichert werden.');
+              await verifyResultTurn(signal, version);
+              return artifact;
+            } catch (error) {
+              // If the writer lost its acknowledgement, confirm the record
+              // before removing potentially referenced material.
+              const persisted = writing && (await files.readConversations([conversationId]).catch(() => []))[0]?.[1];
+              if (!writing || (persisted && !persisted.messages?.some(message => message.artifacts?.some(item => item.id === artifact.id)))) {
+                await materialResults.discard(conversationId, artifact).catch(() => {});
+              }
+              throw error;
+            }
           } : undefined,
           searchWeb: web?.search,
           generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
@@ -1425,8 +1556,6 @@ export async function createLessonChatHost({
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
         const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
           ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
-          // These offers have already passed validation and the final source check.
-          ...(artifacts.length ? {artifacts} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
           effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
           dependencies: sourceDependencies(current)};
@@ -1447,13 +1576,12 @@ export async function createLessonChatHost({
           if (accepted && exchange.status === 'running') {
             await stopSteering();
             await turnWritten.catch(() => {});
-            await chats.putTurn(conversationId, {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true,
-              effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect)});
+            const interrupted = {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true,
+              effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect)};
+            await chats.putTurn(conversationId, interrupted);
+            exchange = interrupted;
           }
         } finally {
-          if (!exchange?.artifacts) {
-            await Promise.allSettled(artifacts.map(artifact => materialResults.discard(conversationId, artifact)));
-          }
           if (current) {
             current.turn = undefined;
             if (current.temporaryRights || current.unverifiableAttachments || current.agent.stopped

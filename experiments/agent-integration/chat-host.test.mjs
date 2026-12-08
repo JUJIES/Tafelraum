@@ -919,6 +919,7 @@ test('material proofs stay independent across recall, collection search and rena
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
+  const kit = join(root, 'kit');
   const path = join(archive, archivePath, retainedPath);
   const fixedTime = new Date('2026-01-01T10:00:00Z');
   const install = async text => {
@@ -926,7 +927,8 @@ test('material proofs stay independent across recall, collection search and rena
     await utimes(path, fixedTime, fixedTime);
   };
   await mkdir(join(archive, archivePath), {recursive: true});
-  await mkdir(workspace);
+  await Promise.all([mkdir(workspace), mkdir(kit)]);
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
   await install(retainedMarker);
   await writeFile(join(archive, 'archive.json'), JSON.stringify({
     format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
@@ -957,13 +959,15 @@ test('material proofs stay independent across recall, collection search and rena
   const listing = source + ' listing only';
   const derived = 'Exchange based on a conversation';
   const recall = 'Use both previous exchanges';
+  const recalledOffer = 'Offer a result based on automatic recall';
+  let recalledResult;
   const renameFirst = 'Rename material';
   const renameSecond = 'Rename material again';
   let afterRename;
   const results = new Map();
   host = await createLessonChatHost({
-    previewOrigin: origin, archive, workspace, navigation: true, personal: true,
-    lessons: {kit: {appUrl: origin},
+    previewOrigin: origin, archive, workspace, navigation: true, personal: true, authoring: true,
+    lessons: {kit: {appUrl: origin, root: kit, revision: 'synthetic'},
       async context() { return {...a, ready: true}; },
       async archiveCommand(command, args) {
         assert.equal(args.lesson, a.id);
@@ -991,8 +995,17 @@ test('material proofs stay independent across recall, collection search and rena
         workspace: scratch,
         async close() {},
         async turn({text, context, liveTurn, author}) {
+          const call = async (name, args) => JSON.parse((await author.call(name, args, liveTurn.signal, () => {}))[0].text);
+          if (text === recalledOffer) {
+            assert.deepEqual(context.recall.map(item => item.question), [listing, source]);
+            await writeFile(join(scratch, 'recalled.png'), 'synthetic recalled material');
+            recalledResult = await call('offer_material', {kind: 'file', title: 'Aus früherer Quelle', path: 'recalled.png'});
+            return {text: 'Angebot aus früherer Quelle'};
+          }
           if (text === 'Automatic recall after source change') {
             assert.deepEqual(context.recall.map(item => item.question), [listing]);
+            assert.deepEqual(await call('reopen_material_result', {}), []);
+            await assert.rejects(call('reopen_material_result', {id: recalledResult.id}), /nicht zur Weiterbearbeitung/);
             return {text: 'Nur die weiterhin gültige Liste'};
           }
           if (text === recall) {
@@ -1040,13 +1053,24 @@ test('material proofs stay independent across recall, collection search and rena
   await turn(derivedId, derived);
   const matches = text => JSON.parse(results.get(text)).matches.flatMap(item => item.excerpts.map(excerpt => excerpt.question));
   assert.deepEqual(matches(derived), [source, listing]);
+  await turn(sourceId, recalledOffer);
+  const [[, savedSource]] = await (await openLessonFiles(archive, workspace)).readConversations([sourceId]);
+  const [artifact] = savedSource.messages.at(-1).artifacts;
+  assert.equal(artifact.id, recalledResult.id);
+  assert.equal(artifact.dependencies.collection, true);
+  assert.equal(artifact.dependencies.materials[0][1].versions.some(([name, version]) =>
+    name === retainedPath && version.startsWith('h:')), true);
   const before = await stat(path);
   await install('X'.repeat(retainedMarker.length));
   const after = await stat(path);
   assert.equal(after.size, before.size);
   assert.equal(after.mtimeMs, before.mtimeMs);
   assert.equal((await send(sourceId, recall, await recallSelection())).status, 409);
+  await turn(derivedId, 'Search: unrelated');
   await turn(sourceId, 'Automatic recall after source change');
+  const unavailable = await post('artifact-preview', {conversationId: sourceId, artifactId: artifact.id}, connectionId);
+  assert.equal(unavailable.status, 409);
+  assert.match((await unavailable.json()).error, /Quellenzugriff/);
 
   const searchId = await create();
   const findSource = 'Search: ' + source;
@@ -1089,11 +1113,18 @@ test('material proofs stay independent across recall, collection search and rena
   assert.equal(interrupted.effects[0].status, 'confirmed');
 });
 
-test('host process loss keeps confirmed effects and suppresses replay', {timeout: 20_000}, async t => {
+test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 20_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-turn-restart-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
-  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const kit = join(root, 'kit');
+  await Promise.all([mkdir(archive), mkdir(workspace), mkdir(kit)]);
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  await writeFile(join(archive, 'archive.json'), JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series], lessons: [a], trash: []},
+  }));
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mMABQAABQABoIJXOAAAAABJRU5ErkJggg==';
   const children = [];
   t.after(async () => {
     await Promise.all(children.filter(child => child.exitCode === null && child.signalCode === null).map(async child => {
@@ -1103,47 +1134,96 @@ test('host process loss keeps confirmed effects and suppresses replay', {timeout
     }));
     await rm(root, {recursive: true, force: true});
   });
-  async function launch() {
+  async function launch(recipient = 'synthetic') {
     const script = `
       import {createServer} from 'node:http';
-      import {writeFile} from 'node:fs/promises';
+      import {readFile, writeFile} from 'node:fs/promises';
       import {join} from 'node:path';
-      const [module, archive, workspace] = process.argv.slice(1);
+      import assert from 'node:assert/strict';
+      const [module, archiveModule, archive, workspace, kit, png, recipient] = process.argv.slice(1);
       const {createLessonChatHost} = await import(module);
+      const {createArchiveMiddleware} = await import(archiveModule);
+      const middleware = createArchiveMiddleware(archive);
+      const lesson = JSON.parse(await readFile(join(archive, 'archive.json'), 'utf8')).catalog.lessons[0];
       let host;
-      const server = createServer((req, res) => host.handle(req, res, new URL(req.url, origin)));
+      const server = createServer((req, res) => {
+        const url = new URL(req.url, origin);
+        if (url.pathname.startsWith('/api/archive')) return middleware(req, res, () => res.writeHead(404).end());
+        return host.handle(req, res, url);
+      });
       await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
       const origin = 'http://127.0.0.1:' + server.address().port;
       let record;
       host = await createLessonChatHost({previewOrigin: origin, archive, workspace,
-        lessons: {async context() { throw Error('Keine Lehreransicht'); },
+        navigation: true, personal: true, authoring: true,
+        lessons: {kit: {appUrl: origin, root: kit, revision: 'synthetic'},
+          async context() { return {...lesson, ready: true}; },
           withWorkspace(_path, {recordEffect}) { record = recordEffect; return this; }},
-        async openAgent() {
-          return {async close() {}, async turn() {
+        async openAgent({workspace: scratch}) {
+          return {workspace: scratch, async close() {}, async turn({text, author, liveTurn}) {
+            const call = async (name, args) => JSON.parse((await author.call(name, args, liveTurn.signal, () => {}))[0].text);
+            if (text.startsWith('Revision ')) {
+              const id = text.slice('Revision '.length);
+              const revision = {kind: 'file', title: 'Revision', path: 'image.png', revisionOf: id};
+              await assert.rejects(call('offer_material', revision), /Ausgangsfassung zuerst/);
+              const listed = await call('reopen_material_result', {});
+              assert.deepEqual(listed, [{id, kind: 'image', title: 'Synthetisches Bild'}]);
+              const copy = await call('reopen_material_result', {id});
+              assert.equal((await readFile(join(scratch, copy.path))).toString('base64'), png);
+              await writeFile(join(scratch, copy.path), 'changed revision');
+              await call('offer_material', {...revision, path: copy.path});
+              return {text: 'Synthetische Revision'};
+            }
+            if (text.startsWith('Unavailable ')) {
+              const id = text.slice('Unavailable '.length);
+              assert.deepEqual(await call('reopen_material_result', {}), []);
+              await assert.rejects(call('reopen_material_result', {id}), /nicht zur Weiterbearbeitung/);
+              return {text: 'Quelle privat'};
+            }
+            if (text === 'Interrupt after private offer') {
+              await writeFile(join(scratch, 'unoffered.png'), 'keep in scratch');
+              await writeFile(join(scratch, 'image.png'), png, 'base64');
+              const offered = await call('offer_material', {kind: 'file', title: 'Aus unterbrochenem Auftrag', path: 'image.png'});
+              await writeFile(join(workspace, 'interrupt-acknowledged'), offered.id);
+              if (!liveTurn.signal.aborted) {
+                await new Promise(resolve => liveTurn.signal.addEventListener('abort', resolve, {once: true}));
+              }
+              return {text: 'Angehalten', interrupted: true};
+            }
+            if (text.startsWith('Offer in ')) {
+              await writeFile(join(scratch, 'image.png'), png, 'base64');
+              await call('offer_material', {kind: 'file', title: 'Synthetisches Bild', path: 'image.png'});
+              return {text: 'Angeboten'};
+            }
             const effect = {id: 'one', kind: 'install', lessonId: 'target'};
             await record({...effect, status: 'pending'});
             await writeFile(join(archive, 'installed.txt'), 'confirmed synthetic effect', {flag: 'wx'});
             await record({...effect, status: 'confirmed', path: 'installed.txt'});
             await record({id: 'two', kind: 'place', lessonId: 'target', status: 'pending'});
+            await writeFile(join(scratch, 'image.png'), png, 'base64');
+            const offered = await call('offer_material', {kind: 'file', title: 'Synthetisches Bild', path: 'image.png'});
+            await writeFile(join(workspace, 'offer-acknowledged'), offered.id);
             await new Promise(() => {});
           }};
         },
       });
-      await host.startFixture('synthetic');
+      await host.startFixture(recipient);
       console.log(origin);
     `;
     const child = spawn(process.execPath, ['--input-type=module', '-e', script,
-      new URL('./chat-host.mjs', import.meta.url).href, archive, workspace], {stdio: ['ignore', 'pipe', 'inherit']});
+      new URL('./chat-host.mjs', import.meta.url).href,
+      new URL('../../prototypes/surface-shell-a-b/archive-server.mjs', import.meta.url).href, archive, workspace, kit, png, recipient], {stdio: ['ignore', 'pipe', 'inherit']});
     children.push(child);
     const lines = createInterface({input: child.stdout});
     const [origin] = await Promise.race([once(lines, 'line'), once(child, 'close').then(([code, signal]) => {
       assert.fail(`Synthetic host exited before listening (${code ?? signal})`);
     })]);
     lines.close();
-    const get = () => fetch(origin + prefix + 'state', {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());
-    const send = body => fetch(origin + prefix + 'turn', {method: 'POST', headers: {Origin: origin,
-      'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    return {child, get, send};
+    const get = (conversationId = '') => fetch(origin + prefix + 'state?' + new URLSearchParams({conversationId}),
+      {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());
+    const post = (action, body, connectionId) => fetch(origin + prefix + action, {method: 'POST', headers: {Origin: origin,
+      'Content-Type': 'application/json', ...(connectionId && {'X-Tafelraum-Chat-Connection': connectionId})}, body: JSON.stringify(body)});
+    return {child, get, post, send: body => post('turn', body)};
   }
 
   const original = await launch();
@@ -1152,10 +1232,13 @@ test('host process loss keeps confirmed effects and suppresses replay', {timeout
   const body = {conversationId, clientTurnId, text: 'Synthetische Änderung'};
   const lost = original.send(body);
   const closedRequest = assert.rejects(lost);
-  await until(async () => {
-    const message = (await original.get()).messages.find(item => item.turnId === clientTurnId);
-    return message?.effects?.length === 2;
-  });
+  const id = await until(() => readFile(join(workspace, 'offer-acknowledged'), 'utf8').catch(() => undefined));
+  const [[, persisted]] = await (await openLessonFiles(archive, workspace)).readConversations([conversationId]);
+  const [running] = persisted.messages;
+  assert.equal(running.status, 'running');
+  assert.equal(running.artifacts[0].id, id);
+  assert.equal(running.artifacts[0].dependencies.shareable, true);
+  assert.equal((await original.get()).messages[0].artifacts, undefined);
   const closed = once(original.child, 'close');
   original.child.kill('SIGKILL');
   assert.deepEqual(await closed, [null, 'SIGKILL']);
@@ -1174,6 +1257,53 @@ test('host process loss keeps confirmed effects and suppresses replay', {timeout
   assert.equal((await replay.json()).status, 'interrupted');
   assert.equal((await reopened.send({...body, text: 'Andere Eingabe'})).status, 409);
   assert.equal((await reopened.get()).messages.length, 1);
+  assert.equal(message.artifacts[0].id, id);
+  const preview = await reopened.post('artifact-preview', {conversationId, artifactId: id}, after.connectionId);
+  assert.equal(preview.status, 200);
+  assert.equal((await preview.json()).data, png);
+
+  const other = await (await reopened.post('conversation', {op: 'create'})).json();
+  const refused = await reopened.send({...body, conversationId: other.conversationId,
+    clientTurnId: randomUUID(), text: 'Unavailable ' + id});
+  assert.equal(refused.status, 200, await refused.text());
+
+  const revision = await reopened.send({...body, clientTurnId: randomUUID(), text: 'Revision ' + id});
+  assert.equal(revision.status, 200, await revision.text());
+  const revised = (await reopened.get(conversationId)).messages.at(-1).artifacts[0];
+  assert.equal(revised.revisionOf, id);
+  assert.notEqual(revised.id, id);
+  const originalPreview = await reopened.post('artifact-preview', {conversationId, artifactId: id}, after.connectionId);
+  assert.equal((await originalPreview.json()).data, png);
+  const interruptedId = randomUUID();
+  const interruption = reopened.send({...body, clientTurnId: interruptedId, text: 'Interrupt after private offer'});
+  const acknowledged = await until(() => readFile(join(workspace, 'interrupt-acknowledged'), 'utf8').catch(() => undefined));
+  assert.equal((await reopened.post('interrupt', {conversationId, turnId: interruptedId})).status, 200);
+  assert.equal((await (await interruption).json()).status, 'interrupted');
+  const stopped = (await reopened.get(conversationId)).messages.at(-1);
+  assert.deepEqual(stopped.artifacts.map(item => item.id), [acknowledged]);
+  assert.deepEqual((await readdir(archive)).sort(), ['_private', 'archive.json', 'installed.txt']);
+
+  for (const [label, options] of [
+    ['another lesson scope', {lessonId: a.id}],
+    ['an unverifiable context', {attachments: [{name: 'input.png', type: 'image/png', data: png}]}],
+  ]) {
+    const {conversationId: scopedId} = await (await reopened.post('conversation', {op: 'create'})).json();
+    const offered = await reopened.send({...body, conversationId: scopedId, clientTurnId: randomUUID(),
+      text: 'Offer in ' + label, ...options});
+    assert.equal(offered.status, 200, await offered.text());
+    const [scoped] = (await reopened.get(scopedId)).messages[0].artifacts;
+    const reopen = await reopened.send({...body, conversationId: scopedId, clientTurnId: randomUUID(),
+      text: 'Unavailable ' + scoped.id});
+    assert.equal(reopen.status, 200, await reopen.text(), label);
+  }
+
+  const differentRecipient = await launch('unrelated-synthetic-account');
+  const different = await differentRecipient.send({...body, clientTurnId: randomUUID(), text: 'Unavailable ' + id});
+  assert.equal(different.status, 200, await different.text());
+  const denied = await differentRecipient.post('artifact-preview', {conversationId, artifactId: id},
+    (await differentRecipient.get()).connectionId);
+  assert.equal(denied.status, 409);
+
 });
 
 test('native media tools bind one approved batch to its turn, preview and non-replayable receipts', {skip: !nativeMac, timeout: 45000}, async t => {
