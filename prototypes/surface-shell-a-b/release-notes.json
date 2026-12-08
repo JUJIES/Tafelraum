@@ -1,4 +1,7 @@
 {
+  "0.1.136": [
+    "The assistant has a simpler permissions panel, model selection and Mac dictation. Preview images, worksheets and activities in the chat and add results to a lesson. Move the material panel to keep the board clear."
+  ],
   "0.1.135": [
     "The personal assistant can prepare lessons across the archive, accept instructions as it works and undo its latest eligible board edit. Choose its work mode in the permissions panel."
   ],
