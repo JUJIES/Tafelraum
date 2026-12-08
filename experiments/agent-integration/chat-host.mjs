@@ -11,6 +11,7 @@ import {createConversations} from './lesson-chats.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 import {createKitAuthoring} from './kit-authoring.mjs';
 import {openLessonFiles, attachment, attachmentInput, workModes} from './lesson-files.mjs';
+import {createCanvasUndo} from './canvas-undo.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
 import {createSearchTurn} from './search-turn.mjs';
@@ -80,6 +81,7 @@ export async function createLessonChatHost({
   const clientName = 'Tafelraum';
   let chatVersion = 0;
   let connection;
+  const canvasUndo = createCanvasUndo();
   let login;
   let automation;
   let automationLifetime;
@@ -919,7 +921,8 @@ export async function createLessonChatHost({
         });
         return turnWritten;
       };
-      const recordEffect = effect => writeTurnUpdate(() => effects.set(effect.id, effect));
+      const recordEffect = effect => canvasUndo.record(startingLogin.id, conversationId, effect,
+        receipt => writeTurnUpdate(() => effects.set(receipt.id, receipt)));
       async function stopSteering() {
         if (current && current.turn === activeTurn) {
           current.steer = undefined;
@@ -1245,6 +1248,8 @@ export async function createLessonChatHost({
             checkAccess: () => checkAccess(current)}) : undefined;
         const contextFiles = {
           workMode, checkWorkMode,
+          lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
+            ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
           canvasGrant: workMode === 'confirm' && canvasRevision ? {lessonId, revision: canvasRevision} : undefined,
           offerMaterial: materialResults ? async (request, signal) => {
             if (artifacts.length >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');

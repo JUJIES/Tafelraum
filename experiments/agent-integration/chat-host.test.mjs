@@ -1177,7 +1177,10 @@ test('steering binds hints to the running conversation and persists native accep
           if (text === 'Unklare Übermittlung') throw Object.assign(Error('Keine Bestätigung'), {steeringUncertain: true});
           if (text === 'Letzter Hinweis') return lateConfirmation.promise;
           await confirm.promise;
-          await recordEffect({id: 'placed', kind: 'place', lessonId: 'target', status: 'confirmed'});
+          const placement = {id: 'placed', kind: 'placement', lessonId: 'target'};
+          await recordEffect({...placement, status: 'pending'});
+          await recordEffect({...placement, status: 'confirmed', revision: 'v2',
+            undo: {id: 'private-id', revision: 'v2', session: 'teacher-session'}});
         });
         await finish.promise;
         return {text: 'Synthetische Antwort'};
@@ -1235,5 +1238,6 @@ test('steering binds hints to the running conversation and persists native accep
     {id: uncertain.clientMessageId, text: uncertain.text, status: 'uncertain'},
     {id: late.clientMessageId, text: late.text, status: 'accepted'},
   ]);
-  assert.equal(final.effects[0].status, 'confirmed');
+  assert.deepEqual(final.effects, [{id: 'placed', kind: 'placement', lessonId: 'target',
+    status: 'confirmed', revision: 'v2'}]);
 });
