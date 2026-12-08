@@ -127,6 +127,15 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     assert.ok(notes.some(note => note.includes('Druck Seite 2') && note.includes('außerhalb')));
   });
 
+  await t.test('warns about a partially cut sentence and retains answers with a unit', async () => {
+    const {notes} = await checkWorksheet(await fixture('partial', section(task) + section(continuation), {
+      script: 'document.querySelector("textarea").onblur = e => e.target.value += " kg";',
+      style: '@media print{p{white-space:nowrap;transform:translateX(165mm)}}',
+    }));
+    assert.ok(notes.some(note => note.includes('ergänzt die Eingabe')));
+    assert.ok(notes.some(note => note.includes('Druck Seite 2') && note.includes('außerhalb')));
+  });
+
   const failureCases = [
     ['unplanned-break', section(task + '<p style="break-before:page">Isolierte Fortsetzung</p>'), {}, /2 statt 1 Seiten/],
     ['blank-page', section(task) + section(''), {style: '@media print{.sheet{min-height:30mm}}'}, /page-2: Leere Seite/],

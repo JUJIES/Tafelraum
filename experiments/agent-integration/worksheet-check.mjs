@@ -69,7 +69,7 @@ async function survey(page, print) {
       if (clipped.has(number)) return;
       if (print && number) {
         const bounds = sections[number - 1].getBoundingClientRect();
-        if ([...rectangles].some(box => box.width && box.height && (box.right <= bounds.left || box.left >= bounds.right))) {
+        if ([...rectangles].some(box => box.width && box.height && (box.left < bounds.left - 2 || box.right > bounds.right + 2))) {
           displaced.add(number);
         }
       }
@@ -249,8 +249,12 @@ async function exerciseFields(page, notes) {
             const result = await field.evaluate(element => element.isContentEditable ? element.innerText : element.value);
             if (!result) throw Error('Die Testantwort wurde nicht übernommen.');
             if (text && result.trim() !== value.trim()) {
-              if (result.trim().toLowerCase() !== value.trim().toLowerCase()) throw Error('Die Testantwort blieb nicht vollständig im Feld erhalten.');
-              if (sample === shortAnswer) notes.push(`Feld „${meta.label}“ ändert die Groß- und Kleinschreibung. Prüfe die beabsichtigte Formatierung.`);
+              const normalized = result.trim().toLowerCase();
+              const expected = value.trim().toLowerCase();
+              if (!normalized.includes(expected)) throw Error('Die Testantwort blieb nicht vollständig im Feld erhalten.');
+              if (sample === shortAnswer) notes.push(normalized === expected
+                ? `Feld „${meta.label}“ ändert die Groß- und Kleinschreibung. Prüfe die beabsichtigte Formatierung.`
+                : `Feld „${meta.label}“ ergänzt die Eingabe. Prüfe die beabsichtigte Formatierung.`);
             }
           }
         }
