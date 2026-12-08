@@ -11,6 +11,9 @@ test('commands reject invalid geometry, arbitrary engine payloads and ambiguous 
  const command=readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations:[{type:'shape',key:'a',x:0,y:0,width:20,height:30,customData:{evil:true}}]});
  assert.equal(command.operations[0].customData,undefined);
  assert.throws(()=>readCanvasAgentCommand({type:'clip',expectedRevision:'r',number:1,rect:{x:0,y:0,width:0,height:20}}));
+ assert.deepEqual(readCanvasAgentCommand({type:'undo',expectedRevision:'r',undoId:'valid',elements:[{}]}),
+  {type:'undo',expectedRevision:'r',undoId:'valid'});
+ assert.throws(()=>readCanvasAgentCommand({type:'undo',expectedRevision:'r'}),/Bestätigter Canvas-Schritt/);
 });
 
 test('broker delivers once, preserves request identity, isolates sessions and rejects foreign origins',async t=>{
@@ -90,4 +93,32 @@ test('selection is explicit and terminal, removal is bounded across the whole ba
   assert.throws(()=>apply(ops));
  }
  assert.throws(()=>apply([select()],{scrollX:0,scrollY:0,zoom:1}));
+});
+
+test('undo requires a confirmed change from the same broker session',async t=>{
+ const broker=createCanvasAgentBroker({pollMs:1});
+ const server=createServer((req,res)=>void broker.middleware(req,res,()=>res.end()));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>{broker.close();server.closeAllConnections();server.close();});
+ const base='http://127.0.0.1:'+server.address().port+'/api/canvas-agent';
+ const send=(path,body,{token,method='POST'}={})=>fetch(base+path,{
+  method,headers:{'X-Tafelraum-Agent':'1','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+  body:JSON.stringify(body),
+ });
+ const lessonId='lesson-test';
+ const register=async()=>await (await send('/hosts',{lessonId,title:'Test'})).json();
+ const host=await register(),other=await register();
+ const initial={type:'apply',expectedRevision:'r1',operations:[{type:'text',x:30,y:20,key:'example',text:'Probe'}]};
+ const undo={type:'undo',expectedRevision:'r2',undoId:'recorded'};
+ const path=teacher=>'/sessions/'+teacher.id;
+ const submit=(teacher,requestId,command)=>send(path(teacher)+'/jobs',{lessonId,requestId,command});
+ assert.equal((await submit(host,'undo',undo)).status,409);
+ assert.equal((await submit(host,'edit',initial)).status,202);
+ await send(path(host)+'/poll',{},{token:host.token});
+ const done={ok:true,applied:true,persisted:true,undo:{id:'recorded',revision:'r2'}};
+ const acknowledge=()=>send(path(host)+'/jobs/edit',done,{token:host.token,method:'PUT'});
+ assert.equal((await acknowledge()).status,200);
+ assert.equal((await submit(other,'undo',undo)).status,409);
+ assert.equal((await submit(host,'undo',{...undo,expectedRevision:'r1'})).status,409);
+ assert.equal((await submit(host,'undo',undo)).status,202);
 });

@@ -226,13 +226,16 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         type: 'apply', expectedRevision: before.state.revision, operations,
         ...(navigation || external || revision ? {} : {viewport: {scrollX: 48, scrollY: 28, zoom: 0.62}}),
       }, signal, workId, session, stagingRoot, mutation, installed[0].path);
+      const placement = {...evidence, created: applied.created,
+        commitRevision: applied.commitRevision === applied.state?.revision ? applied.commitRevision : undefined};
       try {
         const completed = await work('finish');
         if (!completed.persisted) throw Error('Arbeitsphase nicht bestätigt.');
         const after = await canvas('inspect', session);
-        return {...evidence, created: applied.created, revision: applied.state?.revision ?? after.state.revision};
+        const commitRevision = placement.commitRevision === after.state.revision ? placement.commitRevision : undefined;
+        return {...placement, revision: after.state.revision, commitRevision};
       } catch {
-        return {...evidence, created: applied.created, statusNote: 'Canvas gespeichert. Abschlussanzeige nicht bestätigt.'};
+        return {...placement, statusNote: 'Canvas gespeichert. Abschlussanzeige nicht bestätigt.'};
       }
     } catch (error) {
       await order.close(true);
@@ -395,21 +398,23 @@ export async function connectLessons({origin, archive, workspace, navigation = f
 
   async function editCanvas(lesson, command, signal, requestId = randomUUID(), expectedSession, stagingRoot, mutation = untrackedMutation, placementPath) {
     signal?.throwIfAborted();
-    if (!['apply', 'clip'].includes(command?.type)) throw Error('Erwartet wird ein Canvas-Auftrag für Elemente oder einen Clip.');
+    if (!['apply', 'clip', 'undo'].includes(command?.type)) throw Error('Erwartet wird ein Canvas-Auftrag für Elemente, einen Clip oder eine bestätigte Rücknahme.');
     const session = await canvasSession(lesson);
-    if (expectedSession && session !== expectedSession) throw Error('Die Lehreransicht wurde gewechselt.');
+    if ((expectedSession && session !== expectedSession) || (command.type === 'undo' && !expectedSession)) {
+      throw Error('Die gebundene Lehreransicht steht nicht zur Verfügung.');
+    }
     return withMaterialStaging('tafelraum-canvas-command-', async directory => {
       const file = join(directory, 'command.json');
       await writeFile(file, JSON.stringify(command));
       await canvasWithSignal(signal, 'validate', null, '--file', file);
       signal?.throwIfAborted();
-      const kind = placementPath ? 'placement' : command.type === 'clip' ? 'clip' : 'canvas';
+      const kind = placementPath ? 'placement' : {clip: 'clip', undo: 'canvasUndo', apply: 'canvas'}[command.type];
       const selection = isSelectionOnly(command);
       const confirmed = result => selection
         ? result?.ok === true && result.applied === true && result.selectionOnly === true && result.persisted === false
-        : result?.persisted === true;
+        : result?.ok === true && result.applied === true && result.persisted === true;
       const record = selection ? untrackedMutation : mutation;
-      return record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
+      const result = await record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
         if (await canvasSession(lesson) !== session) throw Error('Die Lehreransicht wurde gewechselt.');
         let result;
         try {
@@ -422,7 +427,15 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         }
         if (!confirmed(result)) throw Error(selection ? 'Tafelraum hat die Auswahl nicht bestätigt.' : 'Tafelraum hat die Canvas-Speicherung nicht bestätigt.');
         return result;
-      }, result => result.state?.revision ? {revision: result.state.revision} : undefined);
+      }, result => {
+        const revision = result.commitRevision ?? result.state?.revision;
+        if (!revision) return undefined;
+        const undo = result.undo;
+        return {revision, ...(command.type !== 'undo' && undo?.id && undo.revision === revision
+          ? {undo: {id: undo.id, revision, session}} : {})};
+      });
+      const {undo, ...publicResult} = result;
+      return publicResult;
     }, stagingRoot);
   }
 

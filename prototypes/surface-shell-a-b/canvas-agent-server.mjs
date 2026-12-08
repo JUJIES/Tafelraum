@@ -64,6 +64,12 @@ export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000
     if(s.needsInspection&&!['inspect','context','refresh'].includes(command.type)){
      return reply(res,409,{error:'Vorheriges Ergebnis unbestätigt. Aktuellen Stand mit inspect bzw. context prüfen, bevor ein neuer Schreibauftrag beginnt.',code:'inspection_required'});
     }
+    if(command.type==='undo'&&![...s.jobs.values()].some(job=>{
+     const result=job.result;
+     return job.status==='completed'&&['apply','clip'].includes(job.command.type)
+      &&result?.ok&&result.applied&&result.persisted
+      &&result.undo?.id===command.undoId&&result.undo.revision===command.expectedRevision;
+    }))return reply(res,409,{error:'Keine bestätigte Agentenänderung in dieser Lehreransicht.'});
     // No eviction during a host session: a retried request ID can never be applied twice.
     if(s.jobs.size>=256)return reply(res,429,{error:'Sitzungsgrenze erreicht. Lehreransicht erneut verbinden.'});
     if([...s.jobs.values()].some(j=>j.status==='queued'||j.status==='delivered'))return reply(res,409,{error:'Ein Agentauftrag ist noch offen.'});

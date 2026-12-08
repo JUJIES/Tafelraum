@@ -42,7 +42,7 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   await Promise.all([mkdir(workspace), mkdir(staging)]);
   const webRoot = join(root, 'dist');
   await Promise.all([
-    symlink(resolve('prototypes/surface-shell-a-b/dist'), webRoot),
+    symlink(resolve(process.env.TAFELRAUM_UNDO_TEST_WEB_ROOT ?? 'prototypes/surface-shell-a-b/dist'), webRoot),
     prepareAgentKit(resolve('.'), join(root, 'agent-kit')),
   ]);
   const server = await createDesktopServer({archiveRoot: archive, webRoot});
@@ -158,6 +158,10 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   assert.equal(receipts[1].path, worksheet.installed[0].path);
   assert.equal(receipts[3].path, worksheet.installed[1].path);
   assert.equal(receipts[5].revision, worksheet.revision);
+  const placementUndo = receipts[5].undo;
+  assert.equal(placementUndo?.revision, worksheet.revision);
+  assert.equal(worksheet.commitRevision, worksheet.revision);
+  assert.ok(placementUndo?.id && placementUndo.session);
 
   // The host can keep the verified first package even if the turn is
   // interrupted before the solution and Canvas commands are dispatched.
@@ -186,6 +190,32 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   assert.ok(partialMaterials.some(item => item.path === 'interaktiv/extern-teilwirkung'));
   assert.ok(!partialMaterials.some(item => item.path === 'interaktiv/extern-teilwirkung-loesung'));
   assert.equal((await lessons.inspectCanvas(target)).state.revision, worksheet.revision);
+
+  const undoCommand = {type: 'undo', undoId: placementUndo.id, expectedRevision: placementUndo.revision};
+  await assert.rejects(lessons.editCanvas(target, undoCommand, signal), /Lehreransicht/);
+  const undone = await lessons.editCanvas(target, undoCommand, signal, undefined, placementUndo.session);
+  assert.equal(undone.persisted, true);
+  assert.ok(undone.state.objects.every(object => object.id !== worksheet.created.worksheet[0]));
+  assert.ok(undone.state.objects.some(object => object.materialPath?.endsWith('/' + material.path)));
+  assert.equal(receipts.at(-1).kind, 'canvasUndo');
+  assert.equal(receipts.at(-1).status, 'confirmed');
+  assert.equal(receipts.at(-1).undo, undefined);
+  assert.equal(undone.undo, undefined);
+  await assert.rejects(lessons.editCanvas(target, undoCommand, signal, undefined, placementUndo.session), /bereits ausgelöst/);
+  const afterUndo = await lessons.archiveCommand('materials', {lesson: target});
+  assert.ok(worksheet.installed.every(installed => afterUndo.materials.some(material => material.path === installed.path)));
+
+  const followup = connected.withWorkspace(staging);
+  const retryPhase = await followup.beginWork(signal, 'canvas', target);
+  const finishUnconfirmed = {...retryPhase, async work(action) {
+    const result = await retryPhase.work(action);
+    return action === 'finish' ? {...result, persisted: false} : result;
+  }};
+  const replaced = await followup.place({external, phase: finishUnconfirmed, expectedRevision: undone.state.revision, signal});
+  assert.equal(replaced.persisted, true);
+  assert.match(replaced.statusNote, /Abschlussanzeige nicht bestätigt/);
+  assert.equal(replaced.commitRevision, (await followup.inspectCanvas(target)).state.revision);
+  assert.notEqual(replaced.created.worksheet[0], worksheet.created.worksheet[0]);
 
   const stored = await lessons.locateMaterial(target, material.path, signal);
   const originalFolder = join(archive, stored.sourcePath);

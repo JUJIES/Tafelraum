@@ -18,7 +18,10 @@ export type AgentCanvasState = {
  objects:{id:string;type:string;x:number;y:number;width:number;height:number;angle:number;locked:boolean;erasable:boolean;removable:boolean;annotationTargetIds:string[];text?:string;materialPath?:string;groupIds:readonly string[]}[];
  clips:PresentationClip[];
 };
-export type AgentCanvasResult = {ok:boolean;applied:boolean;persisted:boolean;state:AgentCanvasState;created?:Record<string,string[]>;selectionOnly?:true;error?:string};
+type UndoReference = {id:string;revision:string};
+type CanvasInverse = {elements:ReadonlyMap<string,ExcalidrawElement|null>} | {clips:PresentationClip[]};
+export type AgentCanvasResult = {ok:boolean;applied:boolean;persisted:boolean;state:AgentCanvasState;
+ commitRevision?:string;undo?:UndoReference;created?:Record<string,string[]>;selectionOnly?:true;error?:string};
 type Options={persistence():AgentCanvasState['persistence'];api:ExcalidrawImperativeAPI;busy():boolean;active():boolean;theme:'light'|'dark';flush():Promise<void>;
  getClips():PresentationClip[];getHtmlState():unknown;commitClips(clips:PresentationClip[]):void;
  onSelectionTool():void;
@@ -143,11 +146,30 @@ async function observeSelection(api:ExcalidrawImperativeAPI, requested:readonly 
  });
 }
 
+function elementInverse(before:readonly ExcalidrawElement[], after:readonly ExcalidrawElement[]) {
+ const priorById=new Map(before.map(element=>[element.id,element]));
+ const elements=new Map<string,ExcalidrawElement|null>();
+ for(const element of after){
+  const prior=priorById.get(element.id);
+  if(element!==prior)elements.set(element.id,prior?structuredClone(prior):null);
+ }
+ return {elements};
+}
+
+function restoreElement(current:ExcalidrawElement, prior:ExcalidrawElement|null):ExcalidrawElement {
+ if(!prior)return newElementWith(current,{isDeleted:true});
+ const {version,versionNonce,updated}=newElementWith(current,{},true);
+ return {...prior,version,versionNonce,updated};
+}
+
 /** Operates exclusively on the live engine; all mutation drafts are validated before one commit. */
 export function createCanvasAgent(o:Options){
  const generation=crypto.randomUUID();let revision=0,lastSignature='';
+ let candidate:{reference:UndoReference;inverse:CanvasInverse}|undefined;
+ const signatureOf=(elements:readonly ExcalidrawElement[],clips:PresentationClip[])=>
+  JSON.stringify([elements.map(e=>[e.id,e.version,e.versionNonce,e.isDeleted]),clips,o.getHtmlState()]);
  const readRevision=(elements=o.api.getSceneElementsIncludingDeleted(),clips=o.getClips())=>{
-  const signature=JSON.stringify([elements.map(e=>[e.id,e.version,e.versionNonce,e.isDeleted]),clips,o.getHtmlState()]);
+  const signature=signatureOf(elements,clips);
   if(signature!==lastSignature){revision++;lastSignature=signature;}
   return `${generation}:${revision}`;
  };
@@ -173,6 +195,21 @@ export function createCanvasAgent(o:Options){
   if(o.busy())throw new Error('Canvas wird gerade bearbeitet. Nach Abschluss erneut lesen.');
   if(readRevision()!==command.expectedRevision)throw new Error('Canvas wurde inzwischen verändert. Aktuellen Stand lesen und Auftrag neu planen.');
  };
+ async function finishCommit(expectedSignature:string, onSaving?:()=>void, inverse?:CanvasInverse, afterFrame=false):Promise<AgentCanvasResult>{
+  // Capture the engine transition before awaiting any archive acknowledgement.
+  const atCommit=readRevision();
+  const commitRevision=lastSignature===expectedSignature?atCommit:undefined;
+  onSaving?.();
+  if(afterFrame)await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+  await o.flush();
+  const state=inspect();
+  if(inverse&&o.active()&&commitRevision===state.revision){
+   const reference={id:crypto.randomUUID(),revision:state.revision};
+   candidate={reference,inverse};
+   return {ok:true,applied:true,persisted:true,state,commitRevision,undo:reference};
+  }
+  return {ok:true,applied:true,persisted:true,state,commitRevision};
+ }
  const execute=async(value:unknown,materials:Map<string,AgentMaterial>=new Map(),expiresAt=Date.now()+30000,onSaving?:()=>void):Promise<AgentCanvasResult>=>{
   let applied=false;
   try{
@@ -202,6 +239,37 @@ export function createCanvasAgent(o:Options){
    await document.fonts.ready;
    await document.fonts.load('28px "Nunito"');
    await o.flush();guard(command,expiresAt); // refuses stale archive revisions before touching the scene
+   if(command.type==='undo'){
+    if(candidate?.reference.id!==command.undoId||candidate.reference.revision!==command.expectedRevision){
+     throw new Error('Diese Agentenänderung kann nicht mehr rückgängig gemacht werden.');
+    }
+    const {inverse}=candidate;
+    candidate=undefined;
+    if('clips' in inverse){
+     const expected=signatureOf(o.api.getSceneElementsIncludingDeleted(),inverse.clips);
+     o.commitClips(inverse.clips);applied=true;
+     return await finishCommit(expected,onSaving);
+    }
+    const engine=o.api.getSceneElementsIncludingDeleted();
+    const canonical=withoutTemporaryEraserState(engine);
+    const elements=canonical.map(element=>{
+     const prior=inverse.elements.get(element.id);
+     return prior===undefined?element:restoreElement(element,prior);
+    });
+    const appState=o.api.getAppState();
+    const selectedRemoval=canonical.some(element=>inverse.elements.get(element.id)===null&&appState.selectedElementIds[element.id]);
+    const selection=selectedRemoval?selectionState(elements.filter(element=>isAgentVisible(element)&&appState.selectedElementIds[element.id])):undefined;
+    const next=appState.activeTool.type==='eraser'
+     ?withTemporaryEraserState(elements).map((element,index)=>elements[index]===canonical[index]?engine[index]:element)
+     :elements;
+    const clips=o.getClips();
+    const expected=flushSync(()=>{
+     o.api.updateScene({elements:next,appState:selection,captureUpdate:CaptureUpdateAction.IMMEDIATELY});
+     applied=true;
+     return signatureOf(next,clips);
+    });
+    return await finishCommit(expected,onSaving,undefined,true);
+   }
    if(command.type==='clip'){
     const current=o.getClips(),occupied=current.find(c=>c.number===command.number);
     if(occupied&&!command.replace)throw new Error('Clipnummer ist belegt. Eine Ersetzung muss ausdrücklich angefordert werden.');
@@ -214,7 +282,11 @@ export function createCanvasAgent(o:Options){
      next=readClipFrames([...current.filter(c=>c.number!==command.number),
       bindAreaClip({id:occupied?.id??crypto.randomUUID(),number:command.number,...command.rect},o.api.getSceneElements(),getInteractiveHtmlScroll)]);
     }
-    o.commitClips(next);applied=true;onSaving?.();await o.flush();return {ok:true,applied,persisted:true,state:inspect()};
+    const expected=signatureOf(o.api.getSceneElementsIncludingDeleted(),next);
+    const inverse=JSON.stringify(current)===JSON.stringify(next)?undefined:{clips:structuredClone(current)};
+    if(inverse)candidate=undefined;
+    o.commitClips(next);applied=true;
+    return await finishCommit(expected,onSaving,inverse);
    }
    const engine=o.api.getSceneElementsIncludingDeleted();
    const canonical=withoutTemporaryEraserState(engine);
@@ -253,7 +325,7 @@ export function createCanvasAgent(o:Options){
    await o.saveMaterials([...materials.values()]);guard(command,expiresAt); // user edits during async asset work win
    const current=o.api.getAppState();
    const currentEngine=o.api.getSceneElementsIncludingDeleted();
-   const changed=elements!==canonical;
+   const changed=elements.length!==canonical.length||elements.some((element,index)=>element!==canonical[index]);
    if(!selected&&removed.size){
     const liveSelection=elements.filter(element=>isAgentVisible(element)&&current.selectedElementIds[element.id]);
     const removedWasSelected=[...removed].some(id=>current.selectedElementIds[id]);
@@ -272,15 +344,24 @@ export function createCanvasAgent(o:Options){
     ...(changed||explicitSelection&&eraserActive?{elements:next}:{}),
     captureUpdate:changed?CaptureUpdateAction.IMMEDIATELY:CaptureUpdateAction.NEVER,
    };
-   if(selected&&viewport)o.api.updateScene({...update,appState:{...selected,...viewport}});
-   else if(selected)o.api.updateScene({...update,appState:selected});
-   else o.api.updateScene({...update,appState:viewport});
-   applied=true;
-   if(explicitSelection)o.onSelectionTool();
-   const addedIds=new Set(Object.values(created).flat());
-   if(addedIds.size)o.revealCreated?.(elements.filter(element=>addedIds.has(element.id)));
-   onSaving?.();
-   await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));await o.flush();return {ok:true,applied,persisted:true,created,state:inspect()};
+   const inverse=changed?elementInverse(canonical,elements):undefined;
+   const clips=o.getClips();
+   if(changed)candidate=undefined;
+   const expected=flushSync(()=>{
+    if(selected&&viewport)o.api.updateScene({...update,appState:{...selected,...viewport}});
+    else if(selected)o.api.updateScene({...update,appState:selected});
+    else o.api.updateScene({...update,appState:viewport});
+    applied=true;
+    // The engine assigns fractional indices and versions before accepting new elements.
+    return signatureOf(update.elements??currentEngine,clips);
+   });
+   const result=await finishCommit(expected,()=>{
+    if(explicitSelection)o.onSelectionTool();
+    const addedIds=new Set(Object.values(created).flat());
+    if(addedIds.size)o.revealCreated?.(elements.filter(element=>addedIds.has(element.id)));
+    onSaving?.();
+   },inverse,true);
+   return {...result,created};
   }catch(e){return {ok:false,applied,persisted:false,error:e instanceof Error?e.message:String(e),state:inspect()};}
  };
  return {inspect,execute};

@@ -11,5 +11,6 @@ export type AgentOperation =
  | {type:'setText';elementId:string;text:string};
 export type AgentCommand = {type:'inspect'}
  | {type:'apply';expectedRevision:string;operations:AgentOperation[];viewport?:{scrollX:number;scrollY:number;zoom:number}}
+ | {type:'undo';expectedRevision:string;undoId:string}
  | {type:'clip';expectedRevision:string;number:number;replace:boolean;elementId?:string;rect?:AgentRect};
 export function readCanvasAgentCommand(value:unknown):AgentCommand;

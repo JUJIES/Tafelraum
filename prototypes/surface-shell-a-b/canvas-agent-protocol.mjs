@@ -17,6 +17,10 @@ export function readCanvasAgentCommand(value) {
   if (value.type === 'inspect') return {type:'inspect'};
   requireValue(typeof value.expectedRevision === 'string' && value.expectedRevision.length <= 200, 'Aktuelle Canvasrevision erforderlich.');
   const base = {expectedRevision:value.expectedRevision};
+  if (value.type === 'undo') {
+    requireValue(id(value.undoId) && base.expectedRevision.length > 0, 'Bestätigter Canvas-Schritt erforderlich.');
+    return {...base,type:'undo',undoId:value.undoId};
+  }
   if (value.type === 'clip') {
     requireValue(Number.isInteger(value.number) && value.number >= 1 && value.number <= 99, 'Ungültige Clipnummer.');
     requireValue(value.elementId === undefined || id(value.elementId), 'Ungültiges Clipziel.');
