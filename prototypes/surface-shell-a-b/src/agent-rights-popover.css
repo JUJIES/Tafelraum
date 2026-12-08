@@ -1,0 +1,50 @@
+.agent-rights-quick { display: flex; flex: 0 0 auto; }
+.agent-rights-quick .agent-rights-shield { gap: 6px; }
+.agent-rights-quick .agent-rights-shield > svg { inline-size: 19px; block-size: 19px; }
+.agent-rights-quick .agent-rights-shield[aria-expanded="true"] { background: var(--button-hover-bg); }
+.agent-rights-quick .agent-rights-current { display: none; }
+@container (min-width: 480px) {
+  .agent-rights-quick .agent-rights-current { display: inline; }
+}
+
+.agent-rights-popover {
+  position: absolute;
+  z-index: 4;
+  inset-inline-start: 0;
+  inset-block-end: calc(100% + 6px);
+  box-sizing: border-box;
+  inline-size: min(248px, 100%);
+  max-block-size: min(28rem, calc(100dvh - 8rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+}
+.agent-rights-popover .agent-rights-modes {
+  display: grid;
+  min-inline-size: 0;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.agent-rights-popover :is(.agent-rights-modes > .action-button, .agent-rights-all) {
+  justify-content: flex-start;
+  gap: 8px;
+  padding-inline: 8px;
+  font-size: 13px;
+  text-align: start;
+}
+.agent-rights-popover .action-button { white-space: normal; }
+.agent-rights-popover .action-button > svg { inline-size: 17px; block-size: 17px; }
+.agent-rights-popover .agent-rights-all {
+  justify-content: space-between;
+  inline-size: 100%;
+  margin-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+}
+.agent-rights-popover .agent-rights-confirm { padding: 4px; }
+.agent-rights-popover [role="alert"] { margin: 8px; color: var(--danger); }
