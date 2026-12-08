@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Follow the confirmed external Room display on macOS
+
+The explicit `room` mode of `RoomBoardDisplayUUID` follows a confirmed
+external fullscreen target and pins its UUID for that session. Existing
+UUIDs keep their fixed scope. Require one matching USB pointer across the
+iSolution and Habilience profiles, independent of USB port or hub. The
+operator chooses which screen faces the class. USB topology alone cannot
+establish that pairing. See [Room input](23_ROOM_CANVAS_INPUT_TEST.md).
+
 ## 2026-12-08 · Editing the active board
 
 Reuse the teacher's canvas batch, ink policy and undo history. Selection is

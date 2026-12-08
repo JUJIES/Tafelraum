@@ -333,15 +333,31 @@ der macOS-Bedienungshilfen zusätzlich den sichtbaren Zustand protokollieren.
 | P1 · Dauerbetrieb | Eine Unterrichtsstunde lang zwischen Clips, Eingabe, HTML, Medien und Wartebild wechseln, zweite Stunde öffnen und zurückkehren. | Auf Bedienbarkeit, Medienstart und alte Bilder achten. Latenz und Speicher vor und nach dem Wartebild sowie am Ende vergleichen. Bei zunehmender Verzögerung oder Stillstand Zeitpunkt und Schritte festhalten. |
 | P1 · Kabel | HDMI beim Start verzögert einstecken, während des Starts und im laufenden Clip trennen und wieder verbinden. Touch-Zuordnung und Tonroute erneut prüfen. | Kein bestätigtes Ziel auf einer fehlenden Anzeige. Bewusster Neustart muss gelingen. Bei falscher Ausgabe sofort beenden. |
 
-## 07.12.2026 · macOS · Direktes Schreiben in Room
+## 08.12.2026 · macOS · Direktes Schreiben in Room
 
 Die macOS-Einstellung `RoomBoardDisplayUUID` in der jeweiligen App-Domain
-enthält die vollständige UUID der Klassenanzeige. Löschen des Schlüssels
+enthält die vollständige UUID der Klassenanzeige oder den Wert `room`.
+Mit `room` folgt die Eingabe dem bestätigten externen Room-Vollbild.
+Room hält dessen UUID bis zum Zielwechsel fest. Bei der Bildschirmwahl
+die tatsächliche Touchfläche als Ziel wählen, auch bei mehreren Monitoren.
+Löschen des Schlüssels
 und Neustart deaktiviert die Zuordnung. Für isolierte Tests hat die
 Prozessvariable `TAFELRAUM_BOARD_DISPLAY_UUID` Vorrang. Ohne diese Zuordnung
-bleibt die normale Systemeingabe aktiv. Für den Versuch genau ein geprüftes
-iSolution E75P29+000 anschließen. Die Zuordnung zwischen USB und Bildschirm
-erfolgt durch die Person, die den Test startet.
+bleibt die normale Systemeingabe aktiv. Beim Verbindungsaufbau muss genau
+eine passende USB-Schnittstelle beider Modelle zusammen vorhanden sein.
+Direktanschluss und Hub verwenden dieselben Kriterien. Nach Abziehen
+und Wiederanschluss Room neu starten.
+
+- Habilience T3k A Touch Sensor (`2200:3500`) am CASIO-PJ über Hub.
+  Nur die Maus (1/2) wird exklusiv geöffnet. Report 8 enthält sieben
+  Bytes mit Tasten, absoluten X/Y-Werten bis 32767 und einem Radbyte.
+  Die separate Tastatur bleibt verfügbar. USB-Erkennung am Hub und
+  synthetische Eingabe geprüft. Physisch noch Linie, Ecken, Loslassen
+  und paralleles Tippen ohne Zeigersprung oder Klick am Pult prüfen.
+- iSolution E75P29+000 (`28e1:b006`) mit kombinierter Schnittstelle
+  wie im folgenden Versuch vom 07.12.2026.
+
+### iSolution am Schulhub
 
 Nach erfolgreicher Vollbildprüfung in `Action::Confirm` übernimmt
 `room_board.m` die kombinierte USB-Schnittstelle 65280/161 des Boards exklusiv.

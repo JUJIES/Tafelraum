@@ -32,12 +32,19 @@
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        assert(!acceptsDisplay(nil, @"projector", NO));
+        assert(!acceptsDisplay(@"room", nil, NO));
+        assert(!acceptsDisplay(@"room", @"laptop", YES));
+        assert(acceptsDisplay(@"room", @"projector", NO));
+        assert(acceptsDisplay(@"board", @"board", NO));
+        assert(!acceptsDisplay(@"board", @"projector", NO));
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 600)
             styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
         TestView *view = [[TestView alloc] initWithFrame:window.contentView.bounds];
         window.contentView = view;
         view.events = [NSMutableArray array];
         TestBoard *board = [TestBoard new];
+        board.pointerReport = BoardPointerISolution;
         board.view = (WKWebView *)view;
         board.available = YES;
         board.target = CGMainDisplayID();
@@ -91,6 +98,27 @@ int main(void) {
         [center postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
         assert(!board.attached && board.opens == 3);
+        board.pointerReport = BoardPointerHabilience;
+        [board start];
+        [view.events removeAllObjects];
+        uint8_t t3k[] = {8, 1, 0xff, 0x7f, 0, 0, 0};
+        input(context, 0, NULL, kIOHIDReportTypeInput, 1, report, 6);
+        input(context, 0, NULL, kIOHIDReportTypeInput, 8, t3k, 6);
+        input(context, 0, NULL, kIOHIDReportTypeInput, 8, t3k, 7);
+        t3k[2] = t3k[3] = 0;
+        t3k[4] = 0xff;
+        t3k[5] = 0x7f;
+        input(context, 0, NULL, kIOHIDReportTypeInput, 8, t3k, 7);
+        t3k[1] = 0;
+        input(context, 0, NULL, kIOHIDReportTypeInput, 8, t3k, 7);
+        assert(view.events.count == 3);
+        assert(view.events[0].type == NSEventTypeLeftMouseDown);
+        assert(view.events[1].type == NSEventTypeLeftMouseDragged);
+        assert(view.events[2].type == NSEventTypeLeftMouseUp);
+        assert(NSEqualPoints([view convertPoint:view.events[0].locationInWindow fromView:nil], NSMakePoint(799,0)));
+        assert(NSEqualPoints([view convertPoint:view.events[2].locationInWindow fromView:nil], NSMakePoint(0,599)));
+        [board stop];
+        puts("Room board: fixed and automatic display selection, iSolution and Habilience reports passed.");
         puts("Room board: teacher minimize, transient display change, recovery, wrong display and close passed.");
     }
 }

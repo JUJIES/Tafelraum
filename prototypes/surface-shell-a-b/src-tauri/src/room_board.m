@@ -3,8 +3,27 @@
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 
-// Display-specific opt-in. This composite interface also exposes board keys.
-// Never seize it solely because a second screen was connected.
+// Only known absolute pointer interfaces. The iSolution also exposes board keys.
+static NSArray<NSDictionary *> *boardMatches(void) {
+    return @[
+        @{@"VendorID":@0x28e1, @"ProductID":@0xb006, @"Product":@"E75P29+000",
+          @"PrimaryUsagePage":@65280, @"PrimaryUsage":@161, @"Transport":@"USB"},
+        @{@"VendorID":@0x2200, @"ProductID":@0x3500, @"Product":@"Habilience T3k A Touch Sensor",
+          @"PrimaryUsagePage":@1, @"PrimaryUsage":@2, @"Transport":@"USB"}
+    ];
+}
+
+static BOOL acceptsDisplay(NSString *selection, NSString *identity, BOOL builtIn) {
+    if (!identity.length) return NO;
+    if ([selection isEqualToString:@"room"]) return !builtIn;
+    return [selection isEqualToString:identity];
+}
+
+typedef NS_ENUM(uint8_t, BoardPointerReport) {
+    BoardPointerISolution = 1,
+    BoardPointerHabilience = 8,
+};
+
 @interface TRRoomBoard : NSObject {
     IOHIDDeviceRef _device;
     uint8_t _report[64];
@@ -14,6 +33,7 @@
 @property(nonatomic, weak) WKWebView *view;
 @property(nonatomic) CGDirectDisplayID target;
 @property(nonatomic, copy) NSString *displayUUID;
+@property(nonatomic) BoardPointerReport pointerReport;
 @end
 
 static char boardKey;
@@ -114,7 +134,10 @@ static void input(void *context, IOReturn result, void *sender __unused, IOHIDRe
                   uint32_t reportID, uint8_t *bytes, CFIndex length) {
     TRRoomBoard *board = (__bridge TRRoomBoard *)context;
     if (result != kIOReturnSuccess) { [board stop]; return; }
-    if (reportID == 1 && length == 6 && bytes[0] == 1) [board receive:bytes];
+    // Both send buttons and little-endian absolute X/Y. T3k appends a wheel byte.
+    CFIndex expectedLength = board.pointerReport == BoardPointerHabilience ? 7 : 6;
+    if (reportID == board.pointerReport && length == expectedLength && bytes[0] == reportID)
+        [board receive:bytes];
 }
 
 static void removed(void *context, IOReturn result __unused, void *sender __unused) {
@@ -124,20 +147,19 @@ static void removed(void *context, IOReturn result __unused, void *sender __unus
 - (void)connect {
     IOHIDManagerRef manager = IOHIDManagerCreate(NULL, 0);
     if (!manager) return;
-    NSDictionary *match = @{@"VendorID":@0x28e1, @"ProductID":@0xb006,
-        @"PrimaryUsagePage":@65280, @"PrimaryUsage":@161, @"Product":@"E75P29+000",
-        @"Transport":@"USB"};
-    IOHIDManagerSetDeviceMatching(manager, (__bridge CFDictionaryRef)match);
+    IOHIDManagerSetDeviceMatchingMultiple(manager, (__bridge CFArrayRef)boardMatches());
     NSSet *devices = CFBridgingRelease(IOHIDManagerCopyDevices(manager));
     CFRelease(manager);
     if (devices.count != 1) return;
     IOHIDDeviceRef device = (__bridge IOHIDDeviceRef)devices.anyObject;
+    NSNumber *vendor = (__bridge NSNumber *)IOHIDDeviceGetProperty(device, CFSTR("VendorID"));
+    self.pointerReport = [vendor isEqual:@0x2200] ? BoardPointerHabilience : BoardPointerISolution;
     if (IOHIDDeviceOpen(device, kIOHIDOptionsTypeSeizeDevice) != kIOReturnSuccess) return;
     _device = (IOHIDDeviceRef)CFRetain(device);
     IOHIDDeviceRegisterInputReportCallback(device, _report, sizeof(_report), input, (__bridge void *)self);
     IOHIDDeviceRegisterRemovalCallback(device, removed, (__bridge void *)self);
     IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetMain(), kCFRunLoopCommonModes);
-    NSLog(@"Room board connected");
+    NSLog(@"Room board connected, pointer report %u", self.pointerReport);
 }
 
 - (void)start {
@@ -169,17 +191,17 @@ static void removed(void *context, IOReturn result __unused, void *sender __unus
 void room_connect_board(NSWindow *window, CGDirectDisplayID target) {
     NSString *selected = NSProcessInfo.processInfo.environment[@"TAFELRAUM_BOARD_DISPLAY_UUID"];
     if (!selected) selected = [NSUserDefaults.standardUserDefaults stringForKey:@"RoomBoardDisplayUUID"];
-    if (!selected.length) return;
     dispatch_sync(dispatch_get_main_queue(), ^{
         TRRoomBoard *previous = objc_getAssociatedObject(window, &boardKey);
         [previous stop];
         objc_setAssociatedObject(window, &boardKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (!target) return;
-        if (![selected isEqualToString:displayUUID(target)]) return;
+        if (!target || !selected.length) return;
+        NSString *identity = displayUUID(target);
+        if (!acceptsDisplay(selected, identity, CGDisplayIsBuiltin(target))) return;
         TRRoomBoard *board = [TRRoomBoard new];
         board.view = roomView(window.contentView);
         board.target = target;
-        board.displayUUID = selected;
+        board.displayUUID = identity;
         objc_setAssociatedObject(window, &boardKey, board, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [board start];
     });
