@@ -132,6 +132,23 @@ and media allowances remain separate.
   archiving, placing, arranging, checking and revising its materials. A request
   for ideas alone calls for discussion. The model interprets the assignment.
 
+A stricter mode stops the active assignment. The next assignment can use
+broader rights after the teacher changes the mode while idle. Pending effects
+are never replayed on a mode change.
+
+The composer sends short corrections through the active native turn's
+`turn/steer`. A correction is tied to the connection, conversation, host turn
+and native turn. It does not answer an approval. Check the acceptance status
+before rephrasing a correction. Uncertain delivery must never be retried
+automatically. The normal conversation remains the place for follow-up work.
+
+Ordinary assumptions and asynchronous questions may appear as progress.
+A blocking model clarification has a 15-second window. An unanswered question
+supplies no answer. Product consent still requires an affirmative decision
+where applicable. The personal authoring turn has a 20-minute ceiling,
+including time spent on corrections. Provider and write deadlines remain
+independent.
+
 In confirm mode **Tafel einmal bearbeiten** sends the active board generation and revision
 with a single turn. The host includes it in replay identity and grants one
 reversible apply batch for that lesson and revision. Clips, viewport and new
