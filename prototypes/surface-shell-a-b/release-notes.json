@@ -1,4 +1,7 @@
 {
+  "0.1.139": [
+    "The assistant keeps your reading position when you change canvas tools or the chat view."
+  ],
   "0.1.138": [
     "Keep your reading position in chat and save drafts quietly. ChatGPT access renews while the app runs. Automatic web search, images and speech use simple switches."
   ],
