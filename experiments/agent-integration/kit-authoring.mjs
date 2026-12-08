@@ -50,7 +50,7 @@ export const authoringTools = [
       }, required: ['target', 'find', 'replace'], additionalProperties: false,
     }},
   }),
-  tool('place_worksheet', 'Install the most recently checked worksheet and solution through the existing Tafelraum archive installer, then place the worksheet only. Call after inspecting the rendered worksheet and solution and only if the user requested archive and placement.'),
+  tool('place_worksheet', 'Install the most recently checked worksheet and solution through the existing Tafelraum archive installer, then place the worksheet only. Call after inspecting the rendered worksheet and solution and only when archive and placement belong to the requested task, including complete lesson setup in prepare mode. In draft mode offer the pair instead.'),
 ];
 
 function worksheetManifest(id, title) {
@@ -322,7 +322,7 @@ export async function createKitAuthoring({kit, workspace, lessons, worksheetHist
       sourceRoot: workspace, sourcePath: basename(path), destinationRoot: '', packageFolder: true, signal, timeout: 30_000,
     }))) : [];
     current = {sources, assets, versions, draft: structuredClone(args), references: structuredClone(references), revision: args.revision, source, lessonId: phase?.lesson};
-    return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Biete den fertigen Entwurf mit offer_material an. Verwende place_worksheet, wenn die Lehrkraft Archivierung und Platzierung direkt beauftragt hat.'}, ...images];
+    return [{type: 'inputText', text: 'Beide Pakete haben den Kit-Checker und die A4-Vorprüfung bestanden. Die Druckfreigabe in der Ziel-App steht aus. Bilder in Reihenfolge: Arbeitsblatt Bildschirm und Druck, Lösung Bildschirm und Druck. Prüfe Lesefluss, Felder und die Lösung. Bei Bedarf neu entwerfen. Biete einen Entwurf mit offer_material an. Gehören Archivierung und Platzierung zum Auftrag, verwende stattdessen place_worksheet. Das kann im selbstständigen Modus Teil der vollständigen Stunden- und Tafelvorbereitung sein. Im Entwurfsmodus bleibt es beim Angebot.'}, ...images];
   }
 
   return {
