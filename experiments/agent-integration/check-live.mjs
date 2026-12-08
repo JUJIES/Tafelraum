@@ -54,8 +54,12 @@ for (const path of ['README.md', 'AGENTS.md', 'docs/agent-references/README.md',
   assert.ok(filesRead.includes(path), 'Canonical file not read: ' + path);
 }
 assert.ok(references.length && references.every(reference => filesRead.includes(reference.path) && reference.adaptation));
-assert.equal((await readdir(proof)).filter(name => name.endsWith('.pdf')).length, 2);
-assert.equal((await readdir(proof)).filter(name => name.endsWith('.png')).length, 4);
+const proofs = await readdir(proof);
+assert.equal(proofs.some(name => name.endsWith('.pdf')), false);
+for (const suffix of ['-screen.png', '-print.png']) {
+  assert.ok(proofs.some(name => name.endsWith('-loesung' + suffix)));
+  assert.ok(proofs.some(name => name.endsWith(suffix) && !name.endsWith('-loesung' + suffix)));
+}
 
 const archive = new URL('/api/archive/lessons/' + lesson.id + '/', address);
 const fetchArchive = async route => {

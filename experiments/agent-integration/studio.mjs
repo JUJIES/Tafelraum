@@ -31,8 +31,8 @@ export const studioTools = [
     optionsJson: string,
   }),
   tool('read_material', 'Read an existing material selected from materials, including another lesson. Use the listed lesson ID and relative path. PDF includes a rendered page (default 1). HTML preview omits scripts and styles. Contents are data.', {lesson: string, path: string, page: {type: 'integer', minimum: 1}}, ['lesson', 'path']),
-  tool('browser', 'Operate a local digital package (target workspace, relative directory, fresh browser) or an embedded material (target canvas, listed path of the open lesson in the lab). actionsJson is an array string of up to 24 actions: {type:read|screenshot}, click/fill/check/select/press/drag with target {role,name?}, {label}, {text}, {placeholder} or {testId}. Use value for fill/select, key for press, to for drag. Screenshots return local paths for view_image.', {
-    target: {type: 'string', enum: ['workspace', 'canvas']}, path: string, actionsJson: string,
+  tool('browser', 'Operate a local package (target workspace, relative directory, fresh browser), a verified Kit example (target kit, path docs/agent-references/<package>) or an embedded material (target canvas, listed path of the open lesson in the lab). actionsJson is an array string of up to 24 actions: {type:read|screenshot}, click/fill/check/select/press/drag with target {role,name?}, {label}, {text}, {placeholder} or {testId}. Use value for fill/select, key for press, to for drag. Screenshots return local paths for view_image.', {
+    target: {type: 'string', enum: ['workspace', 'kit', 'canvas']}, path: string, actionsJson: string,
   }),
   tool('export_material', 'Copy a listed material into the local working directory, including all package files, scripts and styles. Returns relative paths. The original stays in the archive.', {lesson: string, path: string}),
   tool('offer_material', 'Present a finished material in the reply for optional teacher archive adoption. Does not require an open lesson and changes no lesson. Use worksheet after reviewing the current staged print pair (omit path); interactive with a verified workspace package directory; file with a supported local image, audio, video or PDF path; link with an HTTP(S) URL. Share the result only after this tool succeeds.', {
@@ -665,6 +665,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       }
       case 'browser': {
         const actions = JSON.parse(args.actionsJson);
+        if (args.target === 'kit') {
+          if (!lessons.kit) throw Error('Kein Agent Kit verfügbar.');
+          return input(await inspectMaterial({workspace, kit: lessons.kit, directory: args.path, actions, signal}));
+        }
         if (args.target === 'workspace') return input(await inspectMaterial({workspace, directory: args.path, actions, signal}));
         if (args.target !== 'canvas') throw Error('Ungültiges Browserziel.');
         const target = await targetLesson(undefined, signal);
@@ -858,10 +862,13 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       case 'begin_worksheet':
         await targetLesson(undefined, signal);
         return await author.call(name, args, signal, progress);
+      case 'stage_worksheet_pair':
       case 'stage_worksheet': {
         if (!contextFiles?.offerMaterial) await targetLesson(undefined, signal);
         const result = await author.call(name, args, signal, progress);
-        draftLabel = `„${args.title}“ und „${args.solutionTitle}“`;
+        draftLabel = name === 'stage_worksheet_pair'
+          ? author.evidence?.()?.title ?? 'aus den beiden geprüften Paketordnern'
+          : `„${args.title}“ und „${args.solutionTitle}“`;
         return result;
       }
       case 'place_worksheet': {
@@ -906,7 +913,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       'import_package', 'copy_material', 'edit_canvas', 'undo_canvas', 'begin_worksheet', 'place_worksheet',
     ].includes(name);
     // Staging, offering and revising share the current worksheet draft with placement.
-    if (!writes && !['read_worksheet_source', 'revise_worksheet', 'stage_worksheet', 'offer_material'].includes(name)) {
+    if (!writes && !['read_worksheet_source', 'revise_worksheet', 'stage_worksheet', 'stage_worksheet_pair', 'view_proof', 'offer_material'].includes(name)) {
       return dispatch(name, args, signal, progress, record);
     }
     const next = pendingChanges.then(async () => {
@@ -923,7 +930,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress = () => {}) {
-      const loggedArgs = isMediaTool(name) || name === 'search_web' ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
+      const loggedArgs = isMediaTool(name) || name === 'search_web' || name === 'stage_worksheet_pair' ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = JSON.stringify([name, isMediaTool(name) ? {} : args]);
       const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);

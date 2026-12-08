@@ -242,6 +242,7 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
     const marker = ${JSON.stringify(join(root, 'phase'))};
     if (action === 'status') console.log(JSON.stringify({archiveRoot: ${JSON.stringify(archive)}}));
     else if (action === 'context') console.log(JSON.stringify({context: {lessonId: 'target', ready: true}}));
+    else if (action === 'find') console.log(JSON.stringify({lessons: [{id: 'target', title: 'Test'}]}));
     else if (action === 'resolve') console.log(JSON.stringify({lesson: {id: 'target'}}));
     else if (action === 'materials') console.log(JSON.stringify({lesson: {id: 'target'}, lessonId: 'target',
       basis: {scope: 'lesson'}, materials: [{path: 'A.pdf'}]}));

@@ -268,6 +268,34 @@ authorizes one archive operation and does not place a clip or publish to Room.
 Check the archive after uncertain writes. Purging the conversation removes
 private offers and preserves adopted materials.
 
+### Worksheet checks and handoff
+
+The short `stage_worksheet` input and `stage_worksheet_pair` (two workspace
+folders) converge on protected, independently versioned copies. The latter
+preserves the package inventory, including scripts and local media. New
+printable worksheets use shared pages. Plan each role independently before
+rendering. Older archive materials remain readable without conversion.
+
+The product print host creates a temporary PDF per role. The checker compares
+its actual pages with the planned sections and checks A4 dimensions, blank
+pages and margins. Browser probes run on isolated copies. A separate digital
+view exercises controls, leaving the printable original untouched. Inspect
+the numbered screen and print images of both roles for content, layout and
+usable writing space. A local warning can be intentional. The check cannot
+judge the teaching value or certify a visual review.
+
+Small previews accompany the report. Request a particular view with
+`view_proof` using the returned proof ID, role and state in `page`, and the
+one-based `number`. Older images count towards the model request limit.
+A new failed attempt does not make the earlier draft eligible for handoff.
+
+In the private card the preview opens the student HTML and **Lösung** opens
+the key. The preview comes from the first student print page. Mismatched
+images do not replace the authorised HTML. On an authorised placement only
+the student sheet goes to the board. After technical and agent review,
+digital preparation can proceed while native print acceptance remains open.
+Do not describe a browser proof as a native print or archive the test PDF.
+
 ### Web research with the connected plan
 
 The personal Sol 6.2 host exposes `search_web` inside an authoring turn.

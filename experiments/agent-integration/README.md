@@ -96,13 +96,13 @@ The check compares the saved board, both pairs of packages and tool traces.
 The previous single-assignment check remains available as `check-live.mjs`
 for the authoring fixture.
 
-The agent opens the actual kit entry, instructions, skill files and reference index.
-It chooses and reads a specific worksheet reference, authors the complete
-HTML and CSS for the worksheet and matching solution, and starts the ordinary
-Tafelraum work phase. Its staged package goes through the Kit checker and the
-same browser print host used for the shipped example checks. The model receives
-screen and print images before it requests archive installation and canvas
-placement. The record lists opened kit paths, reference notes and proof files.
+The reference exercise explicitly asks for a Kit example. General requests
+can use optional references, an authorised archive example alone or a fresh
+design. Search by learning activity with `search_kit`, read selected text, or
+inspect a verified example folder with the `browser` tool and target `kit`.
+The original is never edited. For an archive package, inspect an exported
+working copy. [Worksheet checks and handoff](LESSON_CHAT.md#worksheet-checks-and-handoff)
+describe both authoring inputs and the role-specific print evidence.
 The test can consume ChatGPT plan usage. [Plan usage](https://chatgpt.com/settings/usage)
 
 The reference workflow can also be rehearsed with `--authoring-fixture` and

@@ -210,3 +210,20 @@ test('honors an already aborted inspection and does not create screenshots', asy
     signal: AbortSignal.abort(reason)}), error => error === reason);
   assert.deepEqual(await readdir(workspace), ['staged']);
 });
+
+test('browser renders verified Kit examples into scratch and detects changes to the chosen package', darwin, async t => {
+  const {prepareAgentKit} = await import('../../scripts/prepare-agent-kit.mjs');
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), 'reference-view-')));
+  t.after(() => rm(workspace, {recursive: true, force: true}));
+  const root = join(workspace, 'kit');
+  await prepareAgentKit(process.cwd(), root);
+  const {revision} = JSON.parse(await readFile(join(root, 'agent-kit.json')));
+  const directory = 'docs/agent-references/english-drug-harm-reading';
+  const inspect = path => inspectMaterial({workspace, kit: {root, revision}, directory: path,
+    actions: [{type: 'screenshot'}]});
+  await assert.rejects(inspect('docs/agent-examples/starter-worksheet'), /Referenzordner/);
+  const {results, material} = await inspect(directory);
+  assert.ok((await readFile(join(workspace, results[0].path))).length > 1000);
+  await writeFile(join(root, directory, material.entry), '<html>changed</html>');
+  await assert.rejects(inspect(directory), /verändert/);
+});

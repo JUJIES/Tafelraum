@@ -469,7 +469,7 @@ export async function createLessonChatHost({
     if (action === 'artifact-open') {
       const version = accessVersion;
       await verifySources();
-      const snapshot = await materialResults.open(conversationId, artifact, previewOrigin);
+      const snapshot = await materialResults.open(conversationId, artifact, previewOrigin, value.role);
       async function allowed() {
         await verifySources();
         return version === accessVersion && !collectionChange && !contextRemoval && !conversationChange;
@@ -1376,7 +1376,7 @@ export async function createLessonChatHost({
             finally { checking = false; }
           }, 1000);
         }
-        const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace: current.staging, lessons: target,
+        const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace: current.staging, sourceWorkspace: navigation ? current.agent.workspace : undefined, lessons: target,
           worksheetHistory: current.worksheetHistory, navigation, trackMaterial: contextFiles.trackMaterial, allowPrivateDraft: Boolean(materialResults)}) : undefined;
         const author = navigation ? withStudioTools(provider, target, scopedChats, current.agent.workspace, lab?.page, contextFiles) : provider;
         const earlier = navigation || !active.ready ? undefined : await lessons.previousMaterial();

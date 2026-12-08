@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {AudioLines, FileText, FolderPlus, Image, Link2, PanelsTopLeft, Video} from 'lucide-react';
 import {chatAction, type LessonChat, type ChatReference} from './lesson-chat-client';
-import {ChatImage, MaterialReference} from './ChatPreview';
+import {AnswerKey, ChatImage, MaterialReference} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
@@ -76,13 +76,15 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
       {!visual && <Icon aria-hidden="true"/>}
       <span className="sr-only">{t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
     </div>
-    {ready && (canListen || adoptLabel) && <div className="chat-result-actions">
+    {ready && (canListen || adoptLabel || item.kind === 'worksheet') && <div className="chat-result-actions">
       {canListen && <button className="action-button chat-result-listen" type="button" disabled={working}
         aria-expanded={!!preview} onClick={() => void submit(false)}>{preview ? t('Schließen') : t('Anhören')}</button>}
       {adoptLabel && <button type="button" className="action-button chat-result-adopt" disabled={working || chat.busy}
         title={adoptLabel} aria-label={adoptLabel} onClick={() => void submit(true)}>
         <FolderPlus aria-hidden="true"/><span>{t('Übernehmen')}</span>
       </button>}
+      {item.kind === 'worksheet' && <AnswerKey title={item.title} id={item.id} connectionId={chat.connectionId}
+        conversationId={conversationId}/>}
     </div>}
     {warning && <small>{warning}</small>}
     {ready && preview && <audio controls aria-label={item.title} src={preview}/>}

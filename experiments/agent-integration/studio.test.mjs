@@ -1160,3 +1160,41 @@ test('prepare imports only fresh uploads without a context confirmation', async 
   assert.match(approvals[1], /Gespeicherte Datei.*Kontextdateien.*Unterrichtsmaterial/);
   assert.match(approvals[2], /Frischer Anhang.*als Kontext speichern/);
 });
+
+test('private folder pair, proof and offer share the draft queue without opening a lesson', async () => {
+  const signal = new AbortController().signal;
+  const order = [];
+  let resume;
+  const waiting = new Promise(resolve => { resume = resolve; });
+  let ready = false;
+  const studio = withStudioTools({
+    async call(name) {
+      order.push(name);
+      if (name === 'stage_worksheet_pair') {
+        await waiting;
+        ready = true;
+      }
+      return [];
+    },
+    hasWorksheetDraft: () => ready,
+    worksheetOffer: () => ready ? {files: ['sheet', 'key']} : undefined,
+  }, {}, {}, undefined, undefined, {
+    personal: true, workMode: 'draft',
+    async offerMaterial({files}) {
+      assert.deepEqual(files, ['sheet', 'key']);
+      order.push('offer');
+      return {id: 'pair', kind: 'worksheet', title: 'Wind'};
+    },
+  });
+  const calls = [
+    studio.call('stage_worksheet_pair', {worksheetPath: 'local-student', solutionPath: 'local-key', revision: false}, signal),
+    studio.call('view_proof', {page: 'solution-print', number: 2}, signal),
+    studio.call('offer_material', {kind: 'worksheet', title: 'Wind'}, signal),
+  ];
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, ['stage_worksheet_pair']);
+  resume();
+  await Promise.all(calls);
+  assert.deepEqual(order, ['stage_worksheet_pair', 'view_proof', 'offer']);
+  assert.doesNotMatch(JSON.stringify(studio.toolCalls), /local-student|local-key/);
+});

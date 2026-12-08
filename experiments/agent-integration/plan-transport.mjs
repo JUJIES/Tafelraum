@@ -9,6 +9,7 @@ export async function planTransport({accessToken, model, checkAccess}, send = re
   const key = randomUUID();
   const upstreams = new Set();
   let closed = false;
+  let oversizedRequests = 0;
   const server = createServer(async (req, res) => {
     if (closed || req.method !== 'POST' || req.url !== '/responses' || req.headers.origin ||
         req.headers.host !== new URL(endpoint).host || req.headers.authorization !== 'Bearer ' + key) {
@@ -20,7 +21,10 @@ export async function planTransport({accessToken, model, checkAccess}, send = re
     try {
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 32 * 1024 * 1024) return res.writeHead(413).end();
+        if (size > 32 * 1024 * 1024) {
+          oversizedRequests++;
+          return res.writeHead(413).end();
+        }
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -62,7 +66,7 @@ export async function planTransport({accessToken, model, checkAccess}, send = re
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const endpoint = 'http://127.0.0.1:' + server.address().port;
-  return {endpoint, key, close() {
+  return {endpoint, key, get oversizedRequests() { return oversizedRequests; }, close() {
     if (closed) return;
     closed = true;
     for (const upstream of upstreams) upstream.destroy();

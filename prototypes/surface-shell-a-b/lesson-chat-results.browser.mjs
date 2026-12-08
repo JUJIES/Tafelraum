@@ -147,6 +147,9 @@ async function run(browser, engine, workspace, origin, width) {
   await page.context().route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/__chat_material/solution/index.html') return route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><h1>Lösung zum Tauversuch</h1>',
+    });
     if (url.pathname === '/__chat_material/sheet/index.html') return route.fulfill({
       contentType: 'text/html', body: '<!doctype html><h1>Tau am Glas</h1><label>Beobachtung <textarea></textarea></label>',
     });
@@ -173,7 +176,7 @@ async function run(browser, engine, workspace, origin, width) {
     requests.push({path: url.pathname, body});
     if (url.pathname.endsWith('/artifact-preview')) return route.fulfill({json: body.artifactId === 'audio'
       ? {type: 'audio/wav', data: silence()} : {type: 'image/png', data: previews[body.artifactId]}});
-    if (url.pathname.endsWith('/artifact-open')) return route.fulfill({json: {path: '/__chat_material/sheet/index.html'}});
+    if (url.pathname.endsWith('/artifact-open')) return route.fulfill({json: {path: body.role === 'solution' ? '/__chat_material/solution/index.html' : '/__chat_material/sheet/index.html'}});
     if (url.pathname.endsWith('/artifact-adopt')) {
       assert.equal(body.conversationId, 'current');
       assert.equal(body.lessonId, 'lesson');
@@ -203,7 +206,7 @@ async function run(browser, engine, workspace, origin, width) {
   if (offerCount === 2) {
     await cloud.locator('img').evaluate(img => img.decode());
     assert.equal(await cards.count(), 2);
-    assert.ok(await cards.first().getByText('Übernehmen', {exact: true}).isVisible());
+    assert.ok(await cards.first().locator('.chat-result-adopt').isVisible());
     assert.ok(await cards.nth(1).getByText('Übernehmen', {exact: true}).isVisible());
     await screenshots(page, stem + '-Zwei-Angebote');
     offerCount = 3;
@@ -241,13 +244,22 @@ async function run(browser, engine, workspace, origin, width) {
   const firstTitle = await first.locator('.chat-result-title').boundingBox();
   assert.ok(firstTitle.y - firstPreview.y - firstPreview.height <= 8);
   assert.ok(buttonBox.y - firstTitle.y - firstTitle.height <= 8);
-  assert.ok(await firstAdoption.getByText('Übernehmen', {exact: true}).isVisible());
+  const key = first.getByRole('button', {name: 'Lösung zu „' + offers[0].title + '“ im Browser öffnen'});
+  const keyBox = await key.boundingBox();
+  assert.ok(keyBox.width >= 48 && keyBox.height >= 48);
+  assert.ok(Math.abs(keyBox.y - buttonBox.y) < 1);
+  assert.equal(await firstAdoption.getByText('Übernehmen', {exact: true}).isVisible(), firstPreview.width > 168);
   await screenshots(page, stem + '-Drei-Angebote');
   const popupPromise = page.waitForEvent('popup');
   await sheet.click();
   const popup = await popupPromise;
   await popup.getByRole('textbox').fill('Tropfen außen');
   await popup.close();
+  const solutionPromise = page.waitForEvent('popup');
+  await key.click();
+  const solution = await solutionPromise;
+  await solution.getByRole('heading', {name: 'Lösung zum Tauversuch'}).waitFor();
+  await solution.close();
   await cloud.click();
   await exchange.getByRole('dialog', {name: offers[1].title}).waitFor();
   await page.keyboard.press('Escape');

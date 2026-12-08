@@ -21,7 +21,7 @@ function useNearView() {
   return {ref, near};
 }
 
-function Preview({title, src, open, children}: {title: string; src?: string; open?: () => Promise<string>; children?: ReactNode}) {
+function Preview({title, src, open, children, action}: {title: string; action?: boolean; src?: string; open?: () => Promise<string>; children?: ReactNode}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ function Preview({title, src, open, children}: {title: string; src?: string; ope
     finally { setBusy(false); }
   }
   return <>
-    <button className="chat-preview" type="button" aria-label={label} title={label} disabled={busy} onClick={() => void activate()}>
+    <button className={action ? 'action-button chat-answer-key' : 'chat-preview'} type="button" aria-label={label} title={label} disabled={busy} onClick={() => void activate()}>
       {children ?? (src ? <img src={src} alt=""/> : label)}
     </button>
     {failed && <small role="alert">{t('Link konnte nicht geöffnet werden.')}</small>}
@@ -99,11 +99,20 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
   }, [near, available, media, conversationId, id, connectionId]);
   return <div ref={ref}>
     {src || (interactive && (failed || !available))
-      ? <Preview title={title} src={src} open={interactive ? async () => {
-        const {path} = await chatAction<{path: string}>('artifact-open', {conversationId, artifactId: id}, connectionId);
-        if (!path.startsWith('/__chat_material/')) throw Error();
-        return path;
-      } : undefined}/>
+      ? <Preview title={title} src={src} open={interactive ? () => artifactPath(conversationId, id, connectionId) : undefined}/>
       : <small>{t(failed ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}</small>}
   </div>;
+}
+
+async function artifactPath(conversationId: string, artifactId: string, connectionId?: string, role?: 'solution') {
+  const {path} = await chatAction<{path: string}>('artifact-open', {conversationId, artifactId, role}, connectionId);
+  if (!path.startsWith('/__chat_material/')) throw Error();
+  return path;
+}
+
+export function AnswerKey({title, id, connectionId, conversationId}: {
+  title: string; id: string; connectionId?: string; conversationId: string;
+}) {
+  return <Preview action title={t('Lösung zu „{0}“', title)}
+    open={() => artifactPath(conversationId, id, connectionId, 'solution')}>{t('Lösung')}</Preview>;
 }

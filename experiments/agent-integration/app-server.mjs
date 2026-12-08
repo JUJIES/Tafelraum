@@ -200,7 +200,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     send({method: 'initialized'});
     const startThread = () => request('thread/start', {
       cwd: workspace, model: chatgpt?.model ?? 'gpt-6.1-sol', ephemeral: true, permissions: 'tafelraum_fixture', approvalPolicy: 'never',
-      dynamicTools: authoring ? [...authoringTools, ...(navigation ? studioTools : []), ...(navigation && mediaEnabled ? mediaTools : []), ...(searchEnabled ? [webSearchTool] : [])] : [{
+      dynamicTools: authoring ? [...authoringTools.filter(tool => navigation || tool.name !== 'stage_worksheet_pair'), ...(navigation ? studioTools : []), ...(navigation && mediaEnabled ? mediaTools : []), ...(searchEnabled ? [webSearchTool] : [])] : [{
         name: toolName,
         description: 'Validate, archive and place the synthetic library worksheet, or create its additive revision.',
         inputSchema: {type: 'object', properties: {revision: {type: 'boolean'}}, required: ['revision'], additionalProperties: false},
@@ -228,6 +228,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         return {text: '', interrupted: true};
       }
       let applied;
+      const oversizedBefore = transport?.oversizedRequests;
       let toolWork = Promise.resolve();
       let toolUsed = false;
       let reply = '';
@@ -394,12 +395,13 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
                 'Der lokale Arbeitsordner erlaubt eigene Dateien, Node-Skripte, Tests und Bildbetrachtung ohne Netzwerk. Vollständige Materialkopien sind über export_material verfügbar. Nur die Tafelraum-Werkzeuge erreichen Archiv und Canvas. Prüfe Ziel, Quellen und aktuellen Stand über diese Werkzeuge.',
                 'Verwende undo_canvas für die letzte dafür verfügbare eigene Tafeländerung im selben Gespräch. Bei einem Konflikt prüfe den aktuellen Stand. Versuche kein allgemeines Undo und überschreibe keine zwischenzeitlichen Änderungen der Lehrkraft.',
                 'Arbeitsdateien können nach diesem Auftrag verfallen. Nutze bei einem beauftragten und erlaubten Archivschritt den passenden direkten Produktpfad. Nutze offer_material für Entwürfe oder wenn ein fertiges Ergebnis noch zugeordnet oder manuell übernommen werden muss. Verlinke bestätigte Produktreferenzen und kennzeichne angebotene Ergebnisse als ausstehende Übernahmen.',
-                'Für Arbeitsblattpaare stehen die bestehende A4-Prüfung und Vorlagen über read_kit bereit, für digitale Pakete der Kit-Installer. Gib eine ausstehende Druckfreigabe an. Starte keine Präsentation.',
+                'Entwickle neue Arbeitsblätter als ausfüllbares HTML-Paar mit separater Lösung. Nutze stage_worksheet für kompakte HTML/CSS-Entwürfe oder stage_worksheet_pair für zwei vollständige Paketordner mit lokalen Assets. Plane die Seiten pro Rolle nach Bedarf. Beispiele und Archivvorlagen sind optional.',
+                'Betrachte die digitalen Zustände und alle Druckseiten beider Rollen, bei Bedarf nummeriert mit view_proof. Prüfe Lesbarkeit, Schreibraum, Umbrüche und fachliche Passung. Korrigiere Mängel und prüfe betroffene Ansichten erneut. Benenne offene Prüfungen ehrlich. Ein erfolgreicher Werkzeugaufruf belegt keine Sichtprüfung.',
+                'Nutze für das geprüfte Paar offer_material mit kind worksheet oder bei beauftragter Archivierung und Platzierung place_worksheet. Nur das Blatt kommt auf die Tafel. Die native Druckfreigabe bleibt als offen gekennzeichnet und erfordert für die digitale Nutzung keine weitere Bestätigung. PDF nur auf Wunsch exportieren. Starte keine Präsentation.',
               ] : [
-              'Bei Arbeitsblatt und Lösung: Lies alle vier Unterrichtsskills für diesen Auftrag. Öffne Unterrichtsworkflow, docs/agent-references/README.md, Layoutindex und selbst gewählte konkrete HTML/CSS-Muster. Stelle das vollständige Layout, den Fachinhalt und die passende Lösung eigenständig her.',
-              'Bei beauftragtem Erstellen, Archivieren und Platzieren: begin_worksheet nach Zielbestätigung. stage_worksheet erwartet originale vollständige HTML-Seiten und ein gemeinsames lokales style.css, verlinkt in beiden HTML-Seiten. Benutze feste A4-Seiten mit data-tafelraum-page und native, beschriftete Textfelder. Die Lösung übernimmt die Layoutstruktur.',
-              'Prüfe die vom Werkzeug zurückgegebenen Bildschirm- und Druckbilder. Dies ist eine A4-Vorprüfung. Der echte Druckdialog ist hier nicht verfügbar. Kennzeichne die ausstehende Druckfreigabe und nutze bei explizitem Auftrag die synthetische Tafel für den Test. Verbessere bei Problemen den Entwurf und prüfe erneut. place_worksheet archiviert und platziert den letzten erfolgreich geprüften Entwurf. Die Lösung bleibt im Archiv.',
-              'Gib bei den Referenzen benutzte Dateien und die konkret übertragene Gestaltungsidee an. Triff fachliche Entscheidungen aus den synthetischen Daten des Auftrags. Verzichte auf Pflichtgrafiken, wenn die Lernhandlung keine braucht.',
+                'Erstelle Arbeitsblatt und Lösung eigenständig aus dem synthetischen Auftrag. Nutze bei Bedarf Unterrichtsskills oder geeignete Beispiele. Gib verwendete Vorlagen und übernommene Ideen an.',
+                'Bei beauftragtem Erstellen, Archivieren und Platzieren begin_worksheet nach Zielbestätigung. stage_worksheet erwartet vollständige HTML-Dokumente mit gemeinsamem lokalem style.css, data-tafelraum-page pro geplanter Seite und beschrifteten nativen Eingabefeldern. Plane Blatt und Lösung unabhängig.',
+                'Betrachte Bildschirm und jede Druckseite beider Rollen, bei Bedarf mit view_proof. Korrigiere Mängel und prüfe erneut. Die native Druckfreigabe bleibt offen. Bei explizitem Auftrag archiviert place_worksheet das geprüfte Paar und platziert nur das Blatt auf der synthetischen Tafel.',
               ]),
             ].join('\n') : 'Tafelraum Agent Kit: \n' + instructions},
             {type: 'text', text: 'Tafelraum-Kontext: ' + JSON.stringify({...context, today: new Intl.DateTimeFormat('sv-SE').format(new Date())}) + '\nAuftrag: ' + text},
@@ -433,6 +435,10 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         if (completed.status === 'timeout' || (liveTurn?.signal.aborted && completed.status !== 'completed')) {
           const partial = liveTurn?.snapshot(conversationId)?.answer;
           return {text: [partial, completed.status === 'timeout' ? 'Zeitgrenze des Auftrags erreicht.' : ''].filter(Boolean).join('\n\n'),
+            applied, interrupted: true};
+        }
+        if (completed.status !== 'completed' && transport?.oversizedRequests > oversizedBefore) {
+          return {text: 'Die Modellanfrage war zu groß. Die Prüfung ist unvollständig. Setze die Arbeit mit weniger Bildern auf einmal fort.',
             applied, interrupted: true};
         }
         if (applied && completed.status !== 'completed') {

@@ -1,3 +1,4 @@
+import {kitIndex} from './kit-index.mjs';
 import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -292,7 +293,7 @@ async function installRoutes(context, {staged, manifest, inventory}) {
   });
 }
 
-export async function inspectMaterial({workspace, directory, actions, signal}) {
+export async function inspectMaterial({workspace, directory, actions, signal, kit}) {
   validateActions(actions);
   const deadline = AbortSignal.timeout(35_000);
   const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -308,8 +309,12 @@ export async function inspectMaterial({workspace, directory, actions, signal}) {
   active.addEventListener('abort', close, {once: true});
   try {
     await checkWorkspace();
-    const staged = await snapshotPackage({workspace, directory, staging: work, signal: active});
+    const index = kit && await kitIndex(kit);
+    if (kit && (typeof directory !== 'string' || !/^docs\/agent-references\/[^/]+$/.test(directory)
+        || !index.files.has(directory + '/manifest.json'))) throw Error('Wähle einen vorhandenen Kit-Referenzordner.');
+    const staged = await snapshotPackage({workspace: kit ? await realpath(kit.root) : workspace, directory, staging: work, signal: active});
     const files = await listInteractiveMaterialFiles(staged);
+    if (index) await index.verifyReference(directory, staged, files);
     const manifest = await checkInteractiveMaterial({sourceDirectory: staged});
     active.throwIfAborted();
     context = await launchIsolated(work, workspace, manifest.defaultViewport);

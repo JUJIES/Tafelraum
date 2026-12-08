@@ -1038,6 +1038,8 @@
   "Ergebnis nicht verfügbar": "Result unavailable",
   "Übernahme läuft…": "Adding material…",
   "Übernahme unklar. Bitte prüfe die Stunde.": "Import outcome unclear. Check the lesson.",
+  "Lösung": "Answer key",
+  "Lösung zu „{0}“": "Answer key for “{0}”",
   "Arbeitsblatt und Lösung": "Worksheet and answer key",
   "Audio": "Audio",
   "Video": "Video",

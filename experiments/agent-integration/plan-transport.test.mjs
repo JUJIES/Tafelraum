@@ -64,3 +64,25 @@ test('each request is checked again after parsing before it leaves the broker', 
   assert.equal((await second).status, 403);
   assert.equal(forwarded, 1);
 });
+
+test('earlier image turns count towards the request limit without silently dropping pages', async t => {
+  let sent = 0;
+  const host = await planTransport({accessToken: 'synthetic', model: 'fixture'}, (_, options, respond) => {
+    sent++;
+    const stream = new PassThrough();
+    respond(Object.assign(stream, {statusCode: 200, headers: {}}));
+    return stream;
+  });
+  t.after(() => host.close());
+  const image = {type: 'input_image', image_url: 'data:image/png;base64,' + 'A'.repeat(1024 * 1024)};
+  const post = count => fetch(host.endpoint + '/responses', {method: 'POST',
+    headers: {authorization: 'Bearer ' + host.key},
+    body: JSON.stringify({model: 'fixture', stream: true, store: false,
+      input: Array.from({length: count}, () => ({role: 'user', content: [image]}))})});
+  const first = await post(8);
+  assert.equal((await first.json()).input.length, 8);
+  assert.equal(host.oversizedRequests, 0);
+  assert.equal((await post(32)).status, 413);
+  assert.equal(host.oversizedRequests, 1);
+  assert.equal(sent, 1);
+});

@@ -64,5 +64,18 @@ export async function kitIndex(kit) {
     }
     return {path, lines: lines.length, excerpts};
   }
-  return {files, read, skills, lookup};
+  // Validate the protected copy, including binary assets, before opening it.
+  async function verifyReference(directory, staged, inventory) {
+    const prefix = directory + '/';
+    const expected = new Map(manifest.files.filter(file => file.path.startsWith(prefix))
+      .map(file => [file.path.slice(prefix.length), file.sha256]));
+    if (expected.size !== inventory.length || !expected.has('manifest.json')) throw Error('Unvollständige Kit-Referenz.');
+    for (const {path} of inventory) {
+      const bytes = await readFile(join(staged, path));
+      if (createHash('sha256').update(bytes).digest('hex') !== expected.get(path)) {
+        throw Error('Die Kit-Referenz wurde seit dem Start verändert.');
+      }
+    }
+  }
+  return {files, read, skills, lookup, verifyReference};
 }
