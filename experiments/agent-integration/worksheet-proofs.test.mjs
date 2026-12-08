@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import {mkdir, mkdtemp, realpath, rm, symlink, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {basename, join} from 'node:path';
+import {basename, isAbsolute, join} from 'node:path';
 import test from 'node:test';
 import {copyMaterialSource} from './workspace-material.mjs';
-import {bindWorksheetProofs, viewWorksheetProof, worksheetPreview, worksheetProofReply} from './worksheet-proofs.mjs';
+import {
+  bindWorksheetProofs, describeStoredProofs, preserveWorksheetProofs,
+  viewWorksheetProof, worksheetPreview, worksheetProofReply,
+} from './worksheet-proofs.mjs';
 
 const blue = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQEfkKAAFdAR7yRzTpAAAAAElFTkSuQmCC', 'base64');
 const green = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQeSYCAAIgAQ9kvQo5AAAAAElFTkSuQmCC', 'base64');
@@ -141,4 +144,119 @@ test('aborts instead of returning images', async t => {
   await assert.rejects(viewWorksheetProof(proofs, {page: 'worksheet-print'}, signal), {name: 'AbortError'});
   await assert.rejects(worksheetProofReply(proofs, signal), {name: 'AbortError'});
   await assert.rejects(bindWorksheetProofs({...options, signal}), {name: 'AbortError'});
+});
+
+async function offer(t, options, proofs, previewBytes) {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-worksheet-proof-offer-')));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const files = [];
+  for (const [index, path] of options.sources.entries()) {
+    const name = `offered-${basename(path)}`;
+    const version = await copyMaterialSource({
+      sourceRoot: options.workspace, sourcePath: basename(path), destinationRoot: directory, packageFolder: true,
+    });
+    await rename(join(directory, basename(path)), join(directory, name));
+    assert.equal(version, options.versions[index]);
+    files.push({name, version, packageFolder: true});
+  }
+  const previewName = basename(worksheetPreview(proofs).path);
+  if (previewBytes) await writeFile(join(directory, previewName), previewBytes);
+  return {directory, files, previewName, proofs};
+}
+
+test('preserves the original numbered views and reuses a byte-matching private preview', async t => {
+  const options = await setup(t, [2, 1]);
+  const proofs = await bindWorksheetProofs(options);
+  const request = await offer(t, options, proofs, blue);
+  // The byte-matching offer preview suffices even after its staging file is gone.
+  await rm(join(options.workspace, worksheetPreview(proofs).path));
+  const stored = JSON.parse(JSON.stringify(await preserveWorksheetProofs(request)));
+  assert.equal(stored.id, proofs.id);
+  assert.equal(stored.workspace, undefined);
+  assert.deepEqual(stored.members.map(({source, version}) => [source, version]),
+    request.files.map(({name, version}) => [name, version]));
+  const firstPrint = stored.members[0].images.find(image => image.kind === 'print' && image.page === 1);
+  assert.equal(firstPrint.path, request.previewName);
+  for (const {images} of stored.members) assert.ok(images.every(({path}) => !isAbsolute(path)));
+  assert.equal((await readdir(request.directory)).filter(name => name.startsWith('worksheet-proofs-')).length, 1);
+  assert.ok(!JSON.stringify(stored).includes(options.workspace));
+  assert.ok(!JSON.stringify(stored).includes(request.directory));
+
+  await rm(options.workspace, {recursive: true});
+  assert.deepEqual(describeStoredProofs(stored), {
+    proofId: proofs.id,
+    pages: [
+      {page: 'worksheet-screen', number: 1}, {page: 'worksheet-screen', number: 2},
+      {page: 'worksheet-print', number: 1}, {page: 'worksheet-print', number: 2},
+      {page: 'worksheet-filled', number: 1}, {page: 'worksheet-filled', number: 2},
+      {page: 'solution-screen', number: 1}, {page: 'solution-print', number: 1},
+    ],
+  });
+  const reopened = {...stored, workspace: request.directory};
+  assert.deepEqual(await viewWorksheetProof(reopened, {page: 'worksheet-print', number: 2, proofId: proofs.id}), [inputImage(blue)]);
+  assert.deepEqual(await viewWorksheetProof(reopened, {page: 'worksheet-filled', number: 2}), [inputImage(green)]);
+  assert.deepEqual(await viewWorksheetProof(reopened, {page: 'solution-print'}), [inputImage(red)]);
+  await writeFile(join(request.directory, firstPrint.path), red);
+  await assert.rejects(viewWorksheetProof(reopened, {page: 'worksheet-print'}), /Prüfbild .* verändert/);
+});
+
+test('keeps a different private preview independent of the verified proof set', async t => {
+  const options = await setup(t);
+  const proofs = await bindWorksheetProofs(options);
+  const request = await offer(t, options, proofs, red);
+  const stored = await preserveWorksheetProofs(request);
+  const print = stored.members[0].images.find(image => image.kind === 'print');
+  assert.notEqual(print.path, request.previewName);
+  assert.deepEqual(await readFile(join(request.directory, request.previewName)), red);
+  assert.deepEqual(await viewWorksheetProof({...stored, workspace: request.directory}, {page: 'worksheet-print'}), [inputImage(blue)]);
+});
+
+test('keeps frozen HTML and preview after rejecting missing, swapped, or mismatched proof content', async t => {
+  const options = await setup(t, [2, 1]);
+  const proofs = await bindWorksheetProofs(options);
+  const request = await offer(t, options, proofs, blue);
+  const original = (await readdir(request.directory)).sort();
+  const solution = join(options.assets, 'solution-print-1.png');
+  await rm(solution);
+  assert.equal(await preserveWorksheetProofs(request), undefined);
+  assert.deepEqual((await readdir(request.directory)).sort(), original);
+  await writeFile(solution, blue);
+  assert.equal(await preserveWorksheetProofs(request), undefined);
+  assert.deepEqual((await readdir(request.directory)).sort(), original);
+  await writeFile(solution, red);
+
+  const incomplete = structuredClone(proofs);
+  incomplete.members[0].images = incomplete.members[0].images.filter(image => image.kind !== 'screen' || image.page !== 2);
+  assert.equal(await preserveWorksheetProofs({...request, proofs: incomplete}), undefined);
+  assert.equal(await preserveWorksheetProofs({...request, files: [...request.files].reverse()}), undefined);
+  const frozenAsset = join(request.directory, request.files[1].name, 'illustration.png');
+  await writeFile(frozenAsset, green);
+  assert.equal(await preserveWorksheetProofs(request), undefined);
+  assert.deepEqual(await readFile(join(request.directory, request.previewName)), blue);
+  assert.deepEqual((await readdir(request.directory)).sort(), original);
+  assert.equal(describeStoredProofs(undefined), undefined);
+});
+
+test('bounds the aggregate proof copy to 32 MiB and cleans up the attempted copy', async t => {
+  const options = await setup(t);
+  // Each PNG is below the per-image limit. Five 7 MiB text chunks exceed the offer budget together.
+  const large = Buffer.concat([blue.subarray(0, -12), Buffer.from('0070000874455874436f6d6d656e7400', 'hex'),
+    Buffer.alloc(7 * 1024 * 1024, 'a'), Buffer.from('2e185628', 'hex'), blue.subarray(-12)]);
+  for (const {images} of options.reports) {
+    for (const {file} of images) await writeFile(join(options.assets, file), large);
+  }
+  const proofs = await bindWorksheetProofs(options);
+  const request = await offer(t, options, proofs, large);
+  const original = (await readdir(request.directory)).sort();
+  assert.equal(await preserveWorksheetProofs(request), undefined);
+  assert.deepEqual((await readdir(request.directory)).sort(), original);
+  assert.deepEqual(await readFile(join(request.directory, request.previewName)), large);
+});
+
+test('propagates cancellation of proof preservation', async t => {
+  const options = await setup(t);
+  const proofs = await bindWorksheetProofs(options);
+  const request = await offer(t, options, proofs);
+  await assert.rejects(preserveWorksheetProofs({...request, signal: AbortSignal.abort()}), {name: 'AbortError'});
+  assert.equal((await readdir(request.directory)).length, 2);
 });

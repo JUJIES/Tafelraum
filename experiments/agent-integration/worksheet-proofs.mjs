@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {open, readFile} from 'node:fs/promises';
-import {isAbsolute, relative, sep} from 'node:path';
+import {mkdtemp, open, readFile, rm, stat} from 'node:fs/promises';
+import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {
   archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialSnapshot,
 } from './workspace-material.mjs';
@@ -17,6 +17,7 @@ const pngSignature = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 const automaticImageBytes = 256 * 1024;
 const automaticImageEdge = 1800;
 const maxImageBytes = 8 * 1024 * 1024;
+const maxStoredProofBytes = 32 * 1024 * 1024;
 
 function sourcePath(workspace, path) {
   const local = isAbsolute(path) && relative(workspace, path);
@@ -187,4 +188,96 @@ export function worksheetPreview(proofs) {
   const worksheet = proofs?.members.find(member => member.role === 'worksheet');
   const cover = worksheet?.images.find(image => image.kind === 'print' && image.page === 1);
   if (cover) return {root: proofs.workspace, path: cover.path, version: cover.version};
+}
+
+function completeProofImages({actualPages, images}) {
+  if (!positivePage(actualPages) || !Array.isArray(images)) return false;
+  return kinds.every(kind => {
+    const pages = images.filter(image => image.kind === kind).map(image => image.page);
+    if (kind === 'filled' && pages.length === 0) return true;
+    return pages.length === actualPages && new Set(pages).size === actualPages
+      && pages.every(page => positivePage(page) && page <= actualPages);
+  }) && images.every(image => kinds.includes(image.kind) && versionPattern.test(image.version));
+}
+
+async function matchingPreviewSize(directory, name, version, maxBytes, signal) {
+  try {
+    return await withMaterialSnapshot({
+      sourceRoot: directory, sourcePath: name, maxBytes, signal, timeout: 15_000,
+    }, async (file, observed) => observed === version ? (await stat(file)).size : undefined);
+  } catch {
+    signal?.throwIfAborted();
+  }
+}
+
+// The offer has already frozen its HTML packages. Proofs are optional and
+// become available together only after every page has been verified.
+export async function preserveWorksheetProofs({proofs, files, directory, signal}) {
+  signal?.throwIfAborted();
+  if (!proofs || proofs.members.length !== roles.length || files?.length !== roles.length) return;
+  const members = [];
+  for (const [index, role] of roles.entries()) {
+    const member = proofs.members[index];
+    const {name, version, packageFolder} = files[index];
+    if (member.role !== role || !packageFolder || member.version !== version || typeof name !== 'string'
+        || !/^[^/\\:\0]+$/.test(name) || name === '.' || name === '..' || !completeProofImages(member)) return;
+    members.push({role, source: name, version, plannedPages: member.plannedPages,
+      actualPages: member.actualPages, images: []});
+  }
+
+  let staging;
+  let checkDirectory;
+  let checkStaging;
+  let complete = false;
+  try {
+    checkDirectory = await bindMaterialDirectory(directory);
+    const checkWorkspace = await bindMaterialDirectory(proofs.workspace);
+    for (const member of members) await verifySource(directory, member, signal);
+    await checkDirectory();
+    staging = await mkdtemp(join(directory, 'worksheet-proofs-'));
+    checkStaging = await bindMaterialDirectory(staging);
+    let remaining = maxStoredProofBytes;
+    for (const [index, member] of members.entries()) {
+      for (const {kind, page, path, version} of proofs.members[index].images) {
+        signal?.throwIfAborted();
+        const name = basename(path);
+        const maxBytes = Math.min(remaining, maxImageBytes);
+        if (member.role === 'worksheet' && kind === 'print' && page === 1) {
+          const size = await matchingPreviewSize(directory, name, version, maxBytes, signal);
+          if (size !== undefined) {
+            remaining -= size;
+            member.images.push({kind, page, path: name, version});
+            continue;
+          }
+        }
+        await checkStaging();
+        const copied = await copyMaterialSource({
+          sourceRoot: proofs.workspace, sourcePath: path, destinationRoot: staging, maxBytes, signal, timeout: 15_000,
+        });
+        if (copied !== version) return;
+        remaining -= (await stat(join(staging, name))).size;
+        member.images.push({kind, page, path: join(basename(staging), name), version});
+      }
+    }
+    await checkWorkspace();
+    await checkStaging();
+    await checkDirectory();
+    signal?.throwIfAborted();
+    complete = true;
+    return {id: proofs.id, members};
+  } catch {
+    signal?.throwIfAborted();
+  } finally {
+    if (!complete && staging && checkStaging) {
+      await checkDirectory().then(checkStaging).then(() => rm(staging, {recursive: true, force: true})).catch(() => {});
+    }
+    signal?.throwIfAborted();
+  }
+}
+
+export function describeStoredProofs(stored) {
+  if (!stored) return;
+  return {proofId: stored.id, pages: stored.members.flatMap(member => member.images.map(
+    ({kind, page}) => ({page: `${member.role}-${kind}`, number: page}),
+  ))};
 }
