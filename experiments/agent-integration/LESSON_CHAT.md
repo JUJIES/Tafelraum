@@ -45,8 +45,11 @@ In the sidebar, the arrow beside the conversation title opens the overview.
 Select a row to return. The conversation menu handles renaming, archiving,
 restoring and deleting as applicable. Saved lesson files and legacy sharing
 open from the same menu when available. Keep selected legacy contributions
-visible until sending or clearing them. Copy a
-reply from its individual copy button. **Arbeitsbereich
+visible until sending or clearing them. Select and copy text directly. Repeated web
+domains show article titles alongside the host. Group confirmed board actions
+within a lesson while keeping uncertain results, costs and speech warnings
+visible. Only replace a generated preview with a ready offer when the host
+has matched its frozen bytes to the same turn's media receipt. **Arbeitsbereich
 öffnen** displays the list beside the same conversation in the teacher window.
 The canvas stays mounted. The controller holds one selection, draft map,
 running turn and pending approvals across all layouts. The presentation

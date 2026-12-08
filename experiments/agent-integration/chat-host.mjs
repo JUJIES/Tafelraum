@@ -1322,7 +1322,7 @@ export async function createLessonChatHost({
           offerMaterial: materialResults ? async (request, signal) => {
             if (artifacts.length >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
             if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-            const artifact = await materialResults.offer(conversationId, request, signal);
+            const artifact = await materialResults.offer(conversationId, request, signal, effects);
             artifacts.push(artifact);
             return artifact;
           } : undefined,

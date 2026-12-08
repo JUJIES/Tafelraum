@@ -58,13 +58,18 @@ const offers = [
   {id: 'rain', title: 'Interaktive Erklärung: Wassertropfen', kind: 'interactive', status: 'ready', preview: true},
   {id: 'audio', title: 'Vorlesetext zur Kondensation', kind: 'audio', status: 'ready', preview: true},
   {id: 'pdf', title: 'Begriffskarten.pdf', kind: 'file', status: 'ready'},
-  {id: 'failed', title: 'Materialergebnis', kind: 'image', status: 'unavailable'},
+  {id: 'link', title: 'Wasserkreislauf im Schullexikon', kind: 'link', status: 'ready'},
+  {id: 'video', title: 'Zeitlupe: Tropfen am Glas', kind: 'video', status: 'ready'},
+  {id: 'failed', title: 'Zusatzbild für das Tafelbild', kind: 'image', status: 'unavailable'},
+  {id: 'uncertain', title: 'Beobachtungsprotokoll.pdf', kind: 'file', status: 'uncertain', lessonId: 'lesson'},
 ];
 const screenshotDir = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
-const viewport = {width: 1190, height: 760};
+const viewport = {width: 1190, height: screenshotDir ? 1840 : 760};
 
 async function screenshots(page, stem) {
-  if (screenshotDir) await page.locator('.lesson-chat-panel').screenshot({
+  if (!screenshotDir) return;
+  await page.locator('.lesson-chat-scroll').evaluate(scroll => { scroll.scrollTop = 0; });
+  await page.locator('.lesson-chat-panel').screenshot({
     path: join(screenshotDir, stem + '.png'), animations: 'disabled',
   });
 }
@@ -214,8 +219,9 @@ async function run(browser, engine, workspace, origin, width) {
   await exchange.locator('.lesson-chat-question').scrollIntoViewIfNeeded();
   const previewBoxes = await results.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
   assert.equal(previewBoxes.length, 3);
-  assert.ok(previewBoxes.every(rect => rect.width >= 76 && rect.width <= 176 && rect.height >= 48));
-  assert.ok(Math.abs(previewBoxes[2].top - previewBoxes[0].top) < 1);
+  assert.ok(previewBoxes.every(rect => rect.width >= 110 && rect.width <= 176 && rect.height >= 48));
+  if (workspace) assert.ok(Math.abs(previewBoxes[2].top - previewBoxes[0].top) < 1);
+  else assert.ok(previewBoxes[2].top > previewBoxes[0].bottom);
   assert.ok(Math.abs(previewBoxes[1].top - previewBoxes[0].top) < 1);
   const target = exchange.locator('.chat-result-target');
   assert.equal(await target.count(), 1);
@@ -232,10 +238,10 @@ async function run(browser, engine, workspace, origin, width) {
   const buttonBox = await firstAdoption.boundingBox();
   assert.ok(buttonBox.width >= 48 && buttonBox.height >= 48);
   const firstPreview = await sheet.boundingBox();
-  assert.ok(buttonBox.y - firstPreview.y - firstPreview.height <= 8);
-  const offersShowText = workspace;
-  assert.equal(await firstAdoption.getByText('Übernehmen', {exact: true}).isVisible(), offersShowText);
-  if (!offersShowText) assert.ok(Math.abs(buttonBox.x + buttonBox.width / 2 - firstPreview.x - firstPreview.width / 2) <= 1);
+  const firstTitle = await first.locator('.chat-result-title').boundingBox();
+  assert.ok(firstTitle.y - firstPreview.y - firstPreview.height <= 8);
+  assert.ok(buttonBox.y - firstTitle.y - firstTitle.height <= 8);
+  assert.ok(await firstAdoption.getByText('Übernehmen', {exact: true}).isVisible());
   await screenshots(page, stem + '-Drei-Angebote');
   const popupPromise = page.waitForEvent('popup');
   await sheet.click();
@@ -250,7 +256,28 @@ async function run(browser, engine, workspace, origin, width) {
 
   includeMixed = true;
   version++;
-  await cards.nth(5).waitFor();
+  await cards.nth(offers.length - 1).waitFor();
+  assert.equal(await cards.count(), offers.length);
+  for (const [index, offer] of offers.entries()) {
+    assert.equal(await cards.nth(index).locator('.chat-result-title bdi').textContent(), offer.title);
+    assert.equal(await cards.nth(index).evaluate(element => getComputedStyle(element).borderBlockStartWidth), '0px');
+  }
+  for (const index of [4, 5, 6]) {
+    const row = cards.nth(index);
+    const title = await row.locator('.chat-result-title').boundingBox();
+    const action = await adopt(row).boundingBox();
+    assert.ok(action.width >= 48 && action.height >= 48);
+    assert.equal(await adopt(row).getByText('Übernehmen', {exact: true}).isVisible(), workspace || width > 280);
+    assert.equal(await adopt(row).getAttribute('aria-label'), `„${offers[index].title}“ in die Stunde „${lessonTitle}“ übernehmen`);
+    assert.ok(Math.abs(title.y + title.height / 2 - action.y - action.height / 2) < 2);
+  }
+  const unavailable = cards.nth(7);
+  await unavailable.getByText('Ergebnis nicht verfügbar').waitFor();
+  assert.equal(await adopt(unavailable).count(), 0);
+  const uncertain = cards.nth(8);
+  await uncertain.getByRole('alert').getByText('Übernahme unklar. Bitte prüfe die Stunde.', {exact: false}).waitFor();
+  assert.equal(await uncertain.locator('.chat-result-status-target').textContent(), lessonTitle);
+  assert.equal(await adopt(uncertain).count(), 0);
   const audio = cards.nth(3);
   assert.equal(await audio.getByRole('button', {name: 'Anhören'}).count(), 1);
   await audio.getByRole('button', {name: 'Anhören'}).click();
@@ -272,6 +299,7 @@ async function run(browser, engine, workspace, origin, width) {
   assert.equal(await firstAdoption.count(), 0);
   finishAdoption();
   await first.getByText('Übernommen', {exact: true}).waitFor();
+  assert.equal(await first.locator('.chat-result-title bdi').textContent(), offers[0].title);
   assert.equal(await first.getByText(lessonTitle).count(), 0);
   assert.equal(await firstAdoption.count(), 0);
   await first.locator('.chat-preview iframe').first().waitFor();

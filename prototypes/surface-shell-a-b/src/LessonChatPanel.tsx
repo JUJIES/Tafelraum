@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, ArrowLeft, ArrowUp, Check, Copy, Ellipsis, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {Archive, ArrowLeft, ArrowUp, Ellipsis, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
-import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {ChatDictation} from './ChatDictation';
 import {ChatModelChoice} from './ChatModelChoice';
 import {useChatInput} from './useChatInput';
@@ -34,7 +34,8 @@ function WebSources({sources}: {sources: ChatExchange['webSources']}) {
   const [failedUrl, setFailedUrl] = useState('');
   const entries = chatWebSources(sources);
   if (!entries.length) return null;
-  return <ul className="lesson-chat-web-sources">{entries.map(({title, url}) => <li key={url.href}>
+  const repeatedHost = new Set(entries.map(({url}) => url.host)).size < entries.length;
+  return <ul className="lesson-chat-web-sources" data-titles={repeatedHost || undefined}>{entries.map(({title, url}) => <li key={url.href}>
       <a href={url.href} target="_blank" rel="noopener noreferrer" title={title + ' · ' + url.href} aria-label={title + ' · ' + url.host} onClick={event => {
         event.preventDefault();
         setFailedUrl('');
@@ -43,36 +44,18 @@ function WebSources({sources}: {sources: ChatExchange['webSources']}) {
           if ('__TAURI_INTERNALS__' in window) setFailedUrl(url.href);
         });
       }}>
-        <ExternalLink size={16} aria-hidden="true"/>
+        <ExternalLink size={14} aria-hidden="true"/>
+        {repeatedHost && <bdi className="chat-link-title">{title}</bdi>}
         <bdi dir="ltr">{url.host}</bdi>
       </a>
       {failedUrl === url.href && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
     </li>)}</ul>;
 }
 
-function ReplyCopy({text}: {text: string}) {
-  const [result, setResult] = useState<'copied' | 'error'>();
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setResult('copied');
-    } catch {
-      setResult('error');
-    }
-  }
-  useEffect(() => {
-    if (result !== 'copied') return;
-    const timeout = window.setTimeout(() => setResult(undefined), 1800);
-    return () => window.clearTimeout(timeout);
-  }, [result]);
-  return <div className="lesson-chat-copy">
-    <button className="action-button icon-only" type="button" aria-label={t('Antwort kopieren')}
-      title={t('Antwort kopieren')} onClick={() => void copy()}>
-      {result === 'copied' ? <Check size={17} aria-hidden="true"/> : <Copy size={17} aria-hidden="true"/>}
-    </button>
-    <small role="status">{result === 'copied' ? t('Kopiert') : ''}</small>
-    {result === 'error' && <small role="alert">{t('Die Antwort konnte nicht kopiert werden.')}</small>}
-  </div>;
+function speechWarning(effect?: ChatEffect) {
+  if (effect?.kind !== 'media-speech' || effect.status !== 'confirmed') return;
+  if (effect.transcriptCheck === 'review') return t('Der erkannte Text weicht ab. Bitte Aufnahme anhören.');
+  if (effect.transcriptCheck === 'unavailable') return t('Der Textabgleich fehlt. Bitte Aufnahme anhören.');
 }
 
 function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, lessonName, undoHintEffectId}: {
@@ -87,6 +70,12 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   const effects = exchange.effects?.filter(effect => effect.status !== 'confirmed' || !effect.path
     || effect.kind === 'placement' || !materialReferences.some(reference => reference.kind === 'material'
       && reference.lessonId === effect.lessonId && reference.path === effect.path)) ?? [];
+  const offeredMedia = new Map(artifacts.flatMap(item =>
+    chat.connected && chat.conversation?.id && item.status === 'ready' && item.preview && item.mediaEffectId
+      ? [[item.mediaEffectId, item.id] as const] : []));
+  const boardChanges = effects.filter(effect => effect.status === 'confirmed' && boardEffectLabels.has(effect.kind));
+  const combineBoard = boardChanges.length > 1 && boardChanges.every(effect =>
+    effect.lessonId === boardChanges[0].lessonId && effect.kind !== 'canvasUndo');
   return <li className="lesson-chat-exchange" data-exchange={anchor}>
     <div className="lesson-chat-question">
       {exchange.question}
@@ -96,25 +85,36 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
     {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={{__html: chatMarkdown(exchange.answer)}}/>}
     <WebSources sources={exchange.webSources}/>
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
-    {!!artifacts.length && <ChatArtifacts items={artifacts} chat={chat} lessonId={lessonId} lessonName={lessonName} onOpen={onOpen}/>}
+    {!!artifacts.length && <ChatArtifacts items={artifacts} warningFor={item =>
+      item.mediaEffectId && offeredMedia.get(item.mediaEffectId) === item.id
+        ? speechWarning(effects.find(effect => effect.id === item.mediaEffectId)) : undefined} chat={chat} lessonId={lessonId} lessonName={lessonName} onOpen={onOpen}/>}
     {!!effects.length && <ul className="lesson-chat-effects" aria-label={t('Teilergebnisse')}>
       {effects.map(effect => {
         const board = boardEffectLabels.get(effect.kind);
+        if (board && combineBoard && effect.status === 'confirmed') {
+          if (effect !== boardChanges[0]) return null;
+          return <li className="chat-board-summary" key={effect.id}>
+            {[...new Set(boardChanges.map(item => item.kind))].map(kind => {
+              const count = boardChanges.filter(item => item.kind === kind).length;
+              const plural = kind === 'placement' ? t('{0} Materialien platziert', count)
+                : kind === 'clip' ? t('{0} Ausschnitte gespeichert', count) : t('{0} Tafeländerungen', count);
+              return <span key={kind}>{count > 1 ? plural : t(boardEffectLabels.get(kind)![1])}</span>;
+            })}
+          </li>;
+        }
         if (board) return <li key={effect.id}>{effect.status === 'confirmed' ? t(board[1])
           : t(effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}', t(board[0]))}</li>;
         const media = effect.kind === 'media-image' || effect.kind === 'media-speech';
         const title = effect.kind === 'media-image' ? t('Bild') : effect.kind === 'media-speech'
           ? (effect.index !== undefined && effect.count !== undefined ? t('Sprachabschnitt {0}/{1}', effect.index + 1, effect.count) : t('Sprachaufnahme'))
           : effect.title ?? effect.path ?? t('Archivaktion');
-        const hasOfferedPreview = artifacts.some(item => item.preview && item.status !== 'unavailable'
-          && item.kind === (effect.kind === 'media-image' ? 'image' : 'audio'));
-        if (media && effect.status === 'confirmed') return <li key={effect.id}>
-          <span>{t('Erzeugt: {0}', title)}</span>
-          {effect.kind === 'media-speech' && effect.transcriptCheck === 'review' &&
-            <small>{t('Der erkannte Text weicht ab. Bitte Aufnahme anhören.')}</small>}
-          {effect.kind === 'media-speech' && effect.transcriptCheck === 'unavailable' &&
-            <small>{t('Der Textabgleich fehlt. Bitte Aufnahme anhören.')}</small>}
-          {mediaPreview && !hasOfferedPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
+        const speech = effect.kind === 'media-speech';
+        if (offeredMedia.has(effect.id) && effect.status === 'confirmed') return null;
+        const warning = speechWarning(effect);
+        if (media && effect.status === 'confirmed') return <li key={effect.id} className={speech ? 'chat-speech' : 'chat-generated-image'}>
+          <span>{speech ? title : t('Erzeugt: {0}', title)}</span>
+          {warning && <small>{warning}</small>}
+          {mediaPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
         </li>;
         if (media && effect.status === 'uncertain' && effect.estimatedCents !== undefined) return <li key={effect.id}>
           <span>{t('Ausgang unklar: {0}', title)}</span>
@@ -132,14 +132,13 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
       })}
     </ul>}
     {undoHintEffectId && effects.some(effect => effect.id === undoHintEffectId) && <p className="lesson-chat-undo-hint">
-      {t('Die letzte eigene Tafeländerung kannst du per Chat rückgängig machen, wenn der Tafelstand noch passt.')}
+      {t('Solange die Tafel unverändert bleibt, kann ich den letzten Schritt zurücknehmen.')}
     </p>}
     {!!references.length && <ul className="lesson-chat-references">
       {references.map(reference => <li key={JSON.stringify(reference)}>
         <MaterialReference reference={reference} onOpen={onOpen}/>
       </li>)}
     </ul>}
-    {complete && !!exchange.answer.trim() && <ReplyCopy text={exchange.answer}/>}
   </li>;
 }
 

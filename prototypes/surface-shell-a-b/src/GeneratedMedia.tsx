@@ -22,10 +22,10 @@ export function GeneratedMedia({id, kind, connectionId, conversationId}: Props) 
   }
   if (!connectionId || !conversationId || failed) return <small> {t('Vorschau nicht verfügbar')}</small>;
   if (image) return <ChatImage title={t('Bild')} id={id} connectionId={connectionId} conversationId={conversationId} media/>;
-  return <div>
+  return <>
     <button className="action-button" type="button" disabled={loading} aria-expanded={!!source} onClick={() => void toggle()}>
-      {loading ? t('Vorschau wird geladen…') : source ? t('Schließen') : t('Vorschau ansehen')}
+      {loading ? t('Vorschau wird geladen…') : source ? t('Schließen') : t('Anhören')}
     </button>
     {source && <audio controls src={source} aria-label={t('Vorschau')} style={{display: 'block', width: '100%'}}/>}
-  </div>;
+  </>;
 }

@@ -16,7 +16,7 @@ import {connectLessons} from './lesson.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
 import {materialVersion} from './workspace-material.mjs';
-import {createMaterialResults} from './material-results.mjs';
+import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64');
 const wav = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex');
@@ -330,4 +330,25 @@ test('revocation during the last source check blocks in-flight and subsequent pr
   const replay = await post('artifact-adopt', {conversationId, artifactId: artifact.id, lessonId: lesson.id});
   assert.equal(replay.status, 409);
   assert.ok(!(await replay.text()).includes(artifact.title));
+});
+
+test('only an unchanged offer can replace the matching generated preview', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-media-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  await openLessonFiles(archive, workspace);
+  const results = await createMaterialResults({archive, checkArchive: async () => {}});
+  const id = randomUUID();
+  const path = 'media-' + id + '.png';
+  const effects = new Map([[id, {id, kind: 'media-image', status: 'confirmed', sha256: createHash('sha256').update(png).digest('hex')}]]);
+  const offer = () => results.offer(randomUUID(), {kind: 'file', title: 'Bild',
+    files: [{root: workspace, path, packageFolder: false}]}, new AbortController().signal, effects);
+  await writeFile(join(workspace, path), png);
+  const original = await offer();
+  assert.equal(projectMaterialResult(original, true).mediaEffectId, id);
+  assert.equal(projectMaterialResult(original, false).mediaEffectId, undefined);
+  await writeFile(join(workspace, path), Buffer.concat([png, Buffer.of(0)]));
+  assert.equal(projectMaterialResult(await offer(), true).mediaEffectId, undefined);
 });

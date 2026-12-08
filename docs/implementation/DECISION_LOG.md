@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Mixed chat results
+
+Use native selection for copying. Keep wide tables locally scrollable and
+show compact previews with individual adoption controls. Only an identical
+ready media offer can stand in for its generated preview. The private match
+is optional for older results and grants no access to files.
+
 ## 2026-12-08 · Teacher workflow review
 
 Keep pending questions reachable while reading earlier messages. Preserve

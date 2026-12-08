@@ -1,20 +1,27 @@
 import {useEffect, useRef, useState} from 'react';
-import {FolderPlus} from 'lucide-react';
+import {AudioLines, FileText, FolderPlus, Image, Link2, PanelsTopLeft, Video} from 'lucide-react';
 import {chatAction, type LessonChat, type ChatReference} from './lesson-chat-client';
 import {ChatImage, MaterialReference} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
-const labels = {worksheet: 'Arbeitsblatt und Lösung', interactive: 'Interaktives Material', image: 'Bild',
-  audio: 'Audio', video: 'Video', file: 'Datei', link: 'Link'};
+const kinds = {
+  worksheet: {label: 'Arbeitsblatt und Lösung', Icon: FileText},
+  interactive: {label: 'Interaktives Material', Icon: PanelsTopLeft},
+  image: {label: 'Bild', Icon: Image},
+  audio: {label: 'Audio', Icon: AudioLines},
+  video: {label: 'Video', Icon: Video},
+  file: {label: 'Datei', Icon: FileText},
+  link: {label: 'Link', Icon: Link2},
+};
 export type ChatArtifact = {
-  id: string; title: string; kind: keyof typeof labels; preview?: boolean;
+  id: string; title: string; kind: keyof typeof kinds; preview?: boolean; mediaEffectId?: string;
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
   lessonId?: string; references?: ChatReference[];
 };
-type Props = {chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
+type Props = {warningFor?(item: ChatArtifact): string | undefined; chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
 
-function Result({item, chat, lessonId, lessonName, adoptionTarget, onOpen}: Props & {item: ChatArtifact; adoptionTarget?: string}) {
+function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, onOpen}: Props & {item: ChatArtifact; adoptionTarget?: string}) {
   const card = useRef<HTMLDivElement>(null);
   const adopting = useRef(false);
   useEffect(() => {
@@ -59,27 +66,36 @@ function Result({item, chat, lessonId, lessonName, adoptionTarget, onOpen}: Prop
     setWorking(false);
   }
   const visual = (interactive || item.kind === 'image') && (ready || item.status === 'confirmed');
+  const {label, Icon} = kinds[item.kind];
+  const warning = warningFor?.(item);
+  const canListen = ready && item.kind === 'audio' && item.preview;
   return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined}>
-    {!visual && <><small>{t(labels[item.kind])}</small><strong><bdi>{item.title}</bdi></strong></>}
-    {ready && (interactive || item.kind === 'image') && <ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
+    {ready && visual && <ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
       conversationId={conversationId} interactive={interactive} available={!!item.preview}/>}
-    {ready && item.kind === 'audio' && item.preview && <button className="action-button chat-result-listen" type="button" disabled={working}
-      aria-expanded={!!preview} onClick={() => void submit(false)}>{preview ? t('Schließen') : t('Anhören')}</button>}
+    <div className="chat-result-title">
+      {!visual && <Icon aria-hidden="true"/>}
+      <span className="sr-only">{t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
+    </div>
+    {ready && (canListen || adoptLabel) && <div className="chat-result-actions">
+      {canListen && <button className="action-button chat-result-listen" type="button" disabled={working}
+        aria-expanded={!!preview} onClick={() => void submit(false)}>{preview ? t('Schließen') : t('Anhören')}</button>}
+      {adoptLabel && <button type="button" className="action-button chat-result-adopt" disabled={working || chat.busy}
+        title={adoptLabel} aria-label={adoptLabel} onClick={() => void submit(true)}>
+        <FolderPlus aria-hidden="true"/><span>{t('Übernehmen')}</span>
+      </button>}
+    </div>}
+    {warning && <small>{warning}</small>}
     {ready && preview && <audio controls aria-label={item.title} src={preview}/>}
-    {ready && adoptLabel && <button type="button" className="action-button chat-result-adopt" disabled={working || chat.busy}
-      title={adoptLabel} aria-label={adoptLabel} onClick={() => void submit(true)}>
-      <FolderPlus aria-hidden="true"/><span>{t('Übernehmen')}</span>
-    </button>}
     {item.status === 'confirmed' && <>
-      <span>{t('Übernommen')}{previousTarget && <> · <bdi>{previousTarget}</bdi></>}</span>
-      <div className="chat-adopted-references">
-        {item.references?.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}/>)}
-      </div>
+      <span className="chat-result-status">{t('Übernommen')}{previousTarget && <> · <bdi>{previousTarget}</bdi></>}</span>
+      {!!item.references?.length && <div className="chat-adopted-references">
+        {item.references.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}/>)}
+      </div>}
     </>}
-    {item.status === 'unavailable' && <span>{t('Ergebnis nicht verfügbar')}</span>}
-    {item.status === 'pending' && <span role="status">{t('Übernahme läuft…')}</span>}
-    {item.status === 'uncertain' && <span role="alert">{t('Übernahme unklar. Bitte prüfe die Stunde.')}{uncertainTarget && <> · <bdi>{uncertainTarget}</bdi></>}</span>}
-    {error && <small role="alert">{error}</small>}
+    {item.status === 'unavailable' && <span className="chat-result-status">{t('Ergebnis nicht verfügbar')}</span>}
+    {item.status === 'pending' && <span className="chat-result-status" role="status">{t('Übernahme läuft…')}</span>}
+    {item.status === 'uncertain' && <span className="chat-result-status" role="alert">{t('Übernahme unklar. Bitte prüfe die Stunde.')}{uncertainTarget && <bdi className="chat-result-status-target">{uncertainTarget}</bdi>}</span>}
+    {error && <span className="chat-result-status" role="alert">{error}</span>}
   </div>;
 }
 
@@ -87,11 +103,11 @@ export function ChatArtifacts({items, ...props}: Props & {items: ChatArtifact[]}
   const {chat, lessonId, lessonName} = props;
   const adoptionTarget = lessonId ? lessonName(lessonId) : undefined;
   const hasOffers = chat.connected && !!chat.conversation?.id && items.some(item => item.status === 'ready');
-  return <>
+  return <div className="chat-artifacts">
     {hasOffers && <p className="chat-result-target">
       {adoptionTarget ? <><span>{t('Zielstunde')} ·</span>{' '}<bdi title={adoptionTarget}>{adoptionTarget}</bdi></> : t('Öffne zur Übernahme eine Stunde.')}
     </p>}
     <div className="chat-results">{items.map(item => <Result {...props} item={item} adoptionTarget={adoptionTarget}
       key={[chat.connectionId, chat.conversation?.id, item.id, item.status === 'unavailable'].join('/')}/>)}</div>
-  </>;
+  </div>;
 }

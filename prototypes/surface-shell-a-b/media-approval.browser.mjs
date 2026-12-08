@@ -27,6 +27,7 @@ const conversationId = randomUUID();
 const connectionId = randomUUID();
 const previewId = randomUUID();
 const speechId = randomUUID();
+const offeredSpeechId = randomUUID();
 const uncertainId = randomUUID();
 const samples = Buffer.alloc(2400);
 const wav = Buffer.concat([waveHeader(24000, samples.length), samples]).toString('base64');
@@ -89,7 +90,12 @@ const server = createServer(async (req, res) => {
         connectionId, conversationId, conversations: [{id: conversationId, title: 'Synthetische Medien', revision: 1, status: 'active'}],
         draftVersion: 1, running, messages: grant ? [{
           question: 'Zeige ein Beispiel.', answer: 'Synthetischer Prüffall.',
-          effects: [{id: previewId, status: 'confirmed', kind: 'media-image', title: 'Bild'},
+          artifacts: [{id: 'audio-offer', kind: 'audio', title: 'Einstieg', status: 'ready', preview: true, mediaEffectId: offeredSpeechId}],
+          webSources: [{title: 'Taupunkt', url: 'https://example.org/tau'}, {title: 'Versuch', url: 'https://example.org/test'}],
+          effects: [{id: offeredSpeechId, status: 'confirmed', kind: 'media-speech', transcriptCheck: 'unavailable'},
+            {id: 'a', status: 'confirmed', kind: 'canvas', lessonId: 'target'},
+            {id: 'b', status: 'confirmed', kind: 'canvas', lessonId: 'target'},
+            {id: previewId, status: 'confirmed', kind: 'media-image', title: 'Bild'},
             {id: speechId, status: 'confirmed', kind: 'media-speech', index: 0, count: 2, transcriptCheck: 'review'},
             {id: uncertainId, status: 'uncertain', kind: 'media-speech', index: 1, count: 2, estimatedCents: 11}],
         }] : []});
@@ -215,7 +221,13 @@ try {
       assert.ok(!JSON.stringify(lastAnswer).includes(syntheticKey));
       assert.ok(!await page.evaluate(() => window.tafelraumConsumeTeacherAiAction));
       await page.getByText('Erzeugt: Bild', {exact: true}).waitFor({state: 'attached'});
-      await page.getByText('Erzeugt: Sprachabschnitt 1/2', {exact: true}).waitFor();
+      await page.getByText('Sprachabschnitt 1/2', {exact: true}).waitFor();
+      assert.equal(await page.locator('.chat-board-summary').innerText(), '2 Tafeländerungen');
+      assert.deepEqual(await page.locator('.chat-link-title').allTextContents(), ['Taupunkt', 'Versuch']);
+      assert.equal(await page.locator('.chat-speech').count(), 1);
+      const offer = page.locator('.chat-result');
+      await offer.getByRole('button', {name: 'Anhören'}).waitFor();
+      await offer.getByText('Der Textabgleich fehlt. Bitte Aufnahme anhören.', {exact: true}).waitFor();
       await page.getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.', {exact: true}).waitFor();
       await page.getByText(/Mögliche Abrechnung, geschätzt bis 0,11/).waitFor();
       const preview = page.locator('.lesson-chat-effects .chat-preview');
@@ -227,8 +239,8 @@ try {
       await page.keyboard.press('Escape');
       await page.locator('.chat-image-dialog[open]').waitFor({state: 'detached'});
       await preview.waitFor();
-      await page.getByText('Erzeugt: Sprachabschnitt 1/2', {exact: true}).locator('..')
-        .getByRole('button', {name: 'Vorschau ansehen'}).click();
+      await page.getByText('Sprachabschnitt 1/2', {exact: true}).locator('..')
+        .getByRole('button', {name: 'Anhören'}).click();
       await page.waitForFunction(() => document.querySelector('.lesson-chat-effects audio')?.duration === 0.05);
       assert.equal(previewRequests, before + 1);
 

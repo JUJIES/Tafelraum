@@ -253,13 +253,6 @@ try {
       page.setDefaultTimeout(7500);
       const issues = [];
       page.on('pageerror', error => issues.push(error.message));
-      await page.addInitScript(() => {
-        window.copied = '';
-        Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => {
-          if (window.failCopy) throw Error('Synthetic clipboard error');
-          window.copied = text;
-        }}});
-      });
       const fixture = await connectedFixture(page, origin);
       await page.goto(origin + '/?lang=' + lang + (workspace ? '&workspace' : ''));
       const button = (german, english) => page.getByRole('button', {name: de ? german : english, exact: true});
@@ -267,13 +260,20 @@ try {
       const rename = button('Umbenennen', 'Rename');
       const trash = button('In den Papierkorb', 'Move to bin');
       const restore = button('Wiederherstellen', 'Restore');
-      const copy = button('Antwort kopieren', 'Copy reply');
-      await copy.click();
-      assert.equal(await page.evaluate(() => window.copied), '**Wasserdampf** kondensiert am kalten Glas.');
-      await page.getByText(de ? 'Kopiert' : 'Copied', {exact: true}).waitFor();
-      await page.evaluate(() => { window.failCopy = true; });
-      await copy.click();
-      await page.getByText(de ? 'Die Antwort konnte nicht kopiert werden.' : 'Could not copy the reply.').waitFor();
+      const answer = page.locator('.lesson-chat-answer').first();
+      await answer.locator('strong').dblclick();
+      assert.equal(await page.evaluate(() => getSelection().toString().trim()), 'Wasserdampf');
+      assert.equal(await button('Antwort kopieren', 'Copy reply').count(), 0);
+      // Exercise the browser's copy event without writing to the system clipboard.
+      await page.evaluate(() => {
+        document.addEventListener('copy', event => {
+          window.selectedForCopy = !event.defaultPrevented && getSelection().toString().trim();
+          event.preventDefault();
+        }, {once: true});
+      });
+      await page.keyboard.press('ControlOrMeta+c');
+      assert.equal(await page.evaluate(() => window.selectedForCopy), 'Wasserdampf');
+      await page.evaluate(() => getSelection().removeAllRanges());
       assert.equal(await page.getByRole('checkbox').count(), 0);
 
       const rightsDialog = page.getByRole('dialog', {name: de ? 'Agentenrechte' : 'Agent permissions'});
@@ -442,9 +442,6 @@ try {
       assert.equal(await trash.isVisible(), false);
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS && workspace) {
         const screenshots = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
-        await page.evaluate(() => { window.failCopy = false; });
-        await copy.click();
-        await page.waitForFunction(() => !document.querySelector('.lesson-chat-copy [role=status]').textContent);
         await page.screenshot({path: join(screenshots, 'Gespräch-im-Browser.png')});
         await menu.click();
         await page.screenshot({path: join(screenshots, 'Menü-im-Browser.png')});
@@ -563,6 +560,16 @@ try {
       const web = page.locator('.lesson-chat-web-sources a');
       assert.equal(await web.count(), 1);
       assert.equal(await web.getAttribute('href'), 'https://example.org/tau');
+      await web.evaluate(link => {
+        getSelection().selectAllChildren(link);
+        document.addEventListener('copy', event => {
+          window.selectedForCopy = !event.defaultPrevented && getSelection().toString().trim();
+          event.preventDefault();
+        }, {once: true});
+      });
+      await page.keyboard.press('ControlOrMeta+c');
+      assert.equal(await page.evaluate(() => window.selectedForCopy), 'example.org');
+      await page.evaluate(() => getSelection().removeAllRanges());
       assert.equal(await page.locator('.lesson-chat-exchange details').count(), 0);
       const sheetPopup = page.waitForEvent('popup');
       await sheet.click();
