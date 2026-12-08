@@ -55,9 +55,9 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
     }
     setWorking(false);
   }
-  return <div ref={card} tabIndex={-1} className="chat-result">
-    <small>{t(labels[item.kind])}</small>
-    <strong><bdi>{item.title}</bdi></strong>
+  const visual = (interactive || item.kind === 'image') && (ready || item.status === 'confirmed');
+  return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined}>
+    {!visual && <><small>{t(labels[item.kind])}</small><strong><bdi>{item.title}</bdi></strong></>}
     {ready && (interactive || item.kind === 'image') && <ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
       conversationId={conversationId} interactive={interactive} available={!!item.preview}/>}
     {ready && item.kind === 'audio' && item.preview && <button className="action-button" type="button" disabled={working}
@@ -70,7 +70,9 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
     </> : <span>{t('Öffne zur Übernahme eine Stunde.')}</span>)}
     {item.status === 'confirmed' && <>
       <span>{t('Übernommen')}{name && ' · ' + name}</span>
-      {item.references?.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}/>)}
+      <div className="chat-adopted-references">
+        {item.references?.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}/>)}
+      </div>
     </>}
     {item.status === 'unavailable' && <span>{t('Ergebnis nicht verfügbar')}</span>}
     {item.status === 'pending' && <span role="status">{t('Übernahme läuft…')}</span>}
@@ -80,5 +82,5 @@ function Result({item, chat, lessonId, lessonName, onOpen}: Props & {item: ChatA
 }
 
 export function ChatArtifacts({items, ...props}: Props & {items: ChatArtifact[]}) {
-  return <>{items.map(item => <Result {...props} item={item} key={[props.chat.connectionId, props.chat.conversation?.id, item.id, item.status === 'unavailable'].join('/')}/>)}</>;
+  return <div className="chat-results">{items.map(item => <Result {...props} item={item} key={[props.chat.connectionId, props.chat.conversation?.id, item.id, item.status === 'unavailable'].join('/')}/>)}</div>;
 }

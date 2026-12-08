@@ -2,6 +2,9 @@ import {useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Mouse
 import {Archive, ArrowLeft, ArrowUp, Check, Copy, Ellipsis, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {ChatDictation} from './ChatDictation';
+import {ChatModelChoice} from './ChatModelChoice';
+import {useChatInput} from './useChatInput';
 import {MaterialReference} from './ChatPreview';
 import {GeneratedMedia} from './GeneratedMedia';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
@@ -32,7 +35,8 @@ function WebSources({sources}: {sources: ChatExchange['webSources']}) {
   const entries = chatWebSources(sources);
   if (!entries.length) return null;
   return <ul className="lesson-chat-web-sources">{entries.map(({title, url}) => <li key={url.href}>
-      <button className="action-button" type="button" title={title + ' · ' + url.href} aria-label={title + ' · ' + url.host} onClick={() => {
+      <a href={url.href} target="_blank" rel="noopener noreferrer" title={title + ' · ' + url.href} aria-label={title + ' · ' + url.host} onClick={event => {
+        event.preventDefault();
         setFailedUrl('');
         void openExternalWebUrl(url.href).catch(() => {
           // A browser may return null for a successfully opened noopener tab.
@@ -41,7 +45,7 @@ function WebSources({sources}: {sources: ChatExchange['webSources']}) {
       }}>
         <ExternalLink size={16} aria-hidden="true"/>
         <bdi dir="ltr">{url.host}</bdi>
-      </button>
+      </a>
       {failedUrl === url.href && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
     </li>)}</ul>;
 }
@@ -260,10 +264,10 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
     }}/>;
 }
 
-export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onSettings, onFollow, onAgentRights}: {
+export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onFollow, onAgentRights}: {
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; workspace: boolean; width: number;
   onAgentRights(trigger: HTMLButtonElement): void;
-  onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onSettings(): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
+  onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
 }) {
   const [overview, setOverview] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -275,6 +279,9 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{conversationId: string; lessonId?: string; file: DraftFile}>();
   const [rename, setRename] = useState<{id: string; revision: number; title: string}>();
+  const [contextView, setContextView] = useState<'legacy' | 'files'>();
+  const contextClose = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { if (contextView) contextClose.current?.focus(); }, [contextView]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -303,7 +310,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     const exchange = chat.messages[index];
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
   }, 0);
-  const canSend = draftReady && chat.connected && !chat.busy && !chat.pending && !chat.draftError
+  const input = useChatInput(draft.text, conversation?.status === 'active' && !active);
+  const rights = (chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable')
+    && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>;
+  const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
     && reading !== conversationId && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const request = active?.pending;
@@ -320,6 +330,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
 
   useLayoutEffect(() => {
     setPreview(undefined);
+    setContextView(undefined);
     setRename(undefined);
     setMenuOpen(false);
   }, [conversationId, chat.connectionId]);
@@ -539,6 +550,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
         closeMenu();
         return;
       }
+      if (contextView) {
+        setContextView(undefined);
+        menuButton.current?.focus();
+        return;
+      }
       const details = (event.target as HTMLElement).closest<HTMLDetailsElement>('details[open]');
       if (details) {
         details.open = false;
@@ -551,18 +567,16 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     <button className="lesson-chat-edge" ref={toggle} type="button" hidden={open}
       aria-label={t('Assistent öffnen')} title={t('Assistent öffnen')}
       aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => showPanel(true)}>
-      <span>{t('Unterrichtsassistent')}</span>
+      <Bot size={17} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span>
       {chat.running && <small role="status">{t(runningNeedsAnswer ? 'Antwort nötig' : 'Auftrag läuft …')}</small>}
     </button>
     <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
       <header className="lesson-chat-header">
         <h2><Bot size={19} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span></h2>
         <button type="button" className="action-button icon-only" aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
-          disabled={chat.changing || !chat.status || chat.status.phase === 'unavailable'} onClick={() => change({op: 'create'}, true)}>
+          disabled={chat.changing || !chat.status || chat.status.phase === 'disabled' || chat.status.phase === 'unavailable'} onClick={() => change({op: 'create'}, true)}>
           <Plus size={21} aria-hidden="true"/>
         </button>
-        {(chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable') &&
-          <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>}
         {workspace
           ? <button ref={backButton} type="button" className="action-button lesson-chat-back" onClick={() => showWorkspace(false)}>
             <Minimize size={18} aria-hidden="true"/>{t('Zur Seitenleiste')}
@@ -590,7 +604,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
         </section>
         <div className="lesson-chat-conversation" hidden={!showConversation}>
           <div className="lesson-chat-conversation-heading">
-            {!workspace && showConversation && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
+            {!workspace && showConversation && chat.status?.phase !== 'disabled' && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
               aria-label={t('Gespräche öffnen')} aria-controls="lesson-chat-overview" title={t('Gespräche öffnen')}
               onClick={() => showOverview(true)}><ArrowLeft size={19} aria-hidden="true"/></button>}
             <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1}>{conversation?.title ?? t('Gespräch')}</h3>
@@ -621,6 +635,10 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                     <Archive size={17} aria-hidden="true"/>{t('Archivieren')}</button>
                   : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>
                     <RotateCcw size={17} aria-hidden="true"/>{t('Wiederherstellen')}</button>}
+                {!!saved.length && lessonId && <button className="action-button" type="button"
+                  onClick={() => { closeMenu(); setContextView('files'); }}>{t('Gespeicherte Kontextdateien')}</button>}
+                {!!legacyExchanges.length && <button className="action-button" type="button"
+                  onClick={() => { closeMenu(); setContextView('legacy'); }}>{t('Alte Beiträge freigeben')}</button>}
                 <button className="action-button lesson-chat-destructive" type="button" disabled={!canManage}
                   onClick={() => manage(conversation.status === 'trash' ? 'purge' : 'trash')}>
                   <Trash2 size={17} aria-hidden="true"/>
@@ -648,7 +666,6 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           </form>}
         {!chat.connected && <div className="lesson-chat-connection">
           <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.' : 'Verbinde ChatGPT, um Nachrichten zu senden.')}</p>
-          <button type="button" className="action-button" onClick={() => { onWorkspaceChange(false); onSettings(); }}>{t('Zu den KI-Einstellungen')}</button>
         </div>}
         <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
@@ -680,10 +697,12 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             if (chat.running) change({op: 'select', conversationId: chat.running.conversationId});
           }}>{t('Zum laufenden Auftrag')}</button>
         </div>}
-        {!!legacyExchanges.length && <details key={conversationId + ':' + chat.connectionId} className="lesson-chat-context lesson-chat-legacy">
-          <summary>{chat.recall.length
-            ? t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)
-            : t('Alte Beiträge freigeben')}</summary>
+        {contextView !== 'legacy' && !!chat.recall.length && <button className="action-button" type="button"
+          onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}
+        {contextView === 'legacy' && !!legacyExchanges.length && <section className="lesson-chat-context lesson-chat-legacy">
+          <header><strong>{chat.recall.length ? t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length) : t('Alte Beiträge freigeben')}</strong>
+            <button type="button" className="action-button icon-only" ref={contextClose} aria-label={t('Schließen')}
+              onClick={() => { setContextView(undefined); menuButton.current?.focus(); }}><X size={18}/></button></header>
           <p>{t('Ausgewählte Fragen und Antworten werden mit der nächsten Nachricht gesendet. Der frühere Empfänger und die Herkunft von Zitaten sind unbekannt.')}</p>
           <p>{t('Empfänger: {0}', chatRecipient(chat))}</p>
           <ul>{legacyExchanges.map(({exchange, index}) => {
@@ -694,9 +713,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               <span><strong>{exchange.question}</strong><br/>{exchange.answer}</span>
             </label></li>;
           })}</ul>
-        </details>}
-        {!!saved.length && lessonId && <details className="lesson-chat-context">
-          <summary>{t('Gespeicherte Kontextdateien')} ({saved.length})</summary>
+        </section>}
+        {contextView === 'files' && !!saved.length && lessonId && <section className="lesson-chat-context">
+          <header><strong>{t('Gespeicherte Kontextdateien')} ({saved.length})</strong>
+            <button type="button" className="action-button icon-only" ref={contextClose} aria-label={t('Schließen')}
+              onClick={() => { setContextView(undefined); menuButton.current?.focus(); }}><X size={18}/></button></header>
           <ul>{saved.map(file => <li key={file.id}>
             <button className="action-button" type="button" onClick={() => void viewContext(file.id, lessonId)}>{file.name}</button>
             <button className="action-button icon-only" type="button" disabled={!editing || draft.saved.includes(file.id) || (contextBound && draft.contextLessonId !== lessonId)}
@@ -711,7 +732,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
                 }).catch(() => undefined);
               }}><X size={18}/></button>
           </li>)}</ul>
-        </details>}
+        </section>}
         {preview && preview.conversationId === conversationId && (preview.lessonId === undefined || preview.lessonId === lessonId) && <div className="lesson-chat-preview">
           <div><strong>{preview.file.name}</strong><button className="action-button icon-only" type="button" aria-label={t('Dateivorschau schließen')}
             onClick={() => setPreview(undefined)}><X size={18}/></button></div>
@@ -719,7 +740,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
         </div>}
         {showConversation && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         {conversation?.status === 'active' && <ChatSteering key={'steering:' + conversationId + ':' + chat.connectionId} chat={chat}
-          active={active} onStop={stop} onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>}
+          active={active} rights={rights} onStop={stop} onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>}
         {conversation?.status === 'active' && !active && <form className="lesson-chat-composer" onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
             onClick={() => {
@@ -754,7 +775,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               </li>;
             })}
           </ul>}
-          <textarea rows={2} maxLength={2000} value={draft.text} readOnly={!editing}
+          <textarea ref={input} rows={1} maxLength={2000} value={draft.text} readOnly={!editing}
             aria-label={t('Nachricht')} placeholder={t('Nachricht …')} onChange={event => edit({text: event.target.value})}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -773,9 +794,14 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               event.currentTarget.value = '';
             }}/>
             <button className="action-button icon-only" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
-              disabled={!editing} onClick={() => fileInput.current?.click()}><Plus size={22} aria-hidden="true"/></button>
-            <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend} aria-label={t('Senden')}
-              title={t('Senden')}><ArrowUp size={21}/></button>
+              disabled={!editing} onClick={() => fileInput.current?.click()}><Plus size={18} aria-hidden="true"/></button>
+            {rights}
+            <div className="chat-composer-end">
+              <ChatModelChoice chat={chat} disabled={!editing}/>
+              <ChatDictation input={input} disabled={!editing}/>
+              <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend} aria-label={t('Senden')}
+                title={t('Senden')}><ArrowUp size={16}/></button>
+            </div>
           </div>
         </form>}
         </div>

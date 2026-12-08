@@ -52,6 +52,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
     {(['search', 'media'] as const).map(kind => {
       const {enabled, remaining, needsDecision} = automation[kind];
       const media = kind === 'media';
+      const unavailable = !media && chat.status?.searchAvailable === false;
       const help = [
         media ? t('OpenAI erhält Bildbeschreibungen und Sprechtexte über deinen API-Key. Das Budget begrenzt die geschätzten Kosten. Die Abrechnung kann abweichen.')
           : t('OpenAI erhält bis zu 12 vom Assistenten formulierte Suchfragen über deinen ChatGPT-Plan. Sie können Angaben aus dem Gespräch enthalten.'),
@@ -60,9 +61,9 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
       ].join(' ');
       return <div key={kind} data-grant={kind}>
         <AgentRightRow label={media ? t('Bilder und Sprache automatisch') : t('Websuche automatisch')}
-          help={help} checked={enabled} disabled={!!waiting || (!enabled && chat.busy)}
+          help={help} checked={enabled} disabled={unavailable || !!waiting || (!enabled && chat.busy)}
           onChange={event => void change(event, kind, !enabled)}>
-          <span role="status">{waiting === kind ? t('Warte auf Bestätigung…') : enabled
+          <span role="status">{unavailable ? t('Mit diesem Modell nicht verfügbar') : waiting === kind ? t('Warte auf Bestätigung…') : enabled
             ? media ? t('Restbudget {0}', usd(remaining)) : t('Noch {0} Suchfragen', remaining)
             : media ? t('OpenAI · geschätztes Budget') : t('OpenAI · 12 Suchfragen')}</span>
           {media && (!enabled || needsDecision) && <select aria-label={t('Medienbudget')} disabled={!!waiting}

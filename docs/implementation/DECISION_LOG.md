@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Teacher workspace
+
+The personal chat rail is always available in builds with the service.
+Connection, permissions and model choice remain separate. The composer
+exposes shortcuts and optional system dictation. Preview tiles open results
+directly. The canvas actions center within the remaining board. Moving the
+material window overrides automatic placement in this local profile only.
+
 ## 2026-12-08 · Teacher chat navigation and results
 
 The assistant header stays constant. Only a sidebar conversation needs the

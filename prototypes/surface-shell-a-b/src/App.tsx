@@ -326,9 +326,8 @@ function ActionButton({ icon, fluentIcon, label, shortLabel, shortcut, iconOnly 
   );
 }
 
-function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, chatPreferences, onAgentRights }: {
+function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, onAgentRights }: {
   lessonChat: LessonChat;
-  chatPreferences: number;
   onAgentRights(trigger: HTMLButtonElement): void;
   presenting: boolean;
   onTheme(theme: Theme): void;
@@ -343,7 +342,6 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
   const update = useDesktopUpdate(presenting);
   const availableUpdate = update.updatesEnabled ? update.overview.availableVersion : null;
   useEffect(() => { if (update.open) setOpen(false); }, [update.open]);
-  useEffect(() => { if (chatPreferences) setOpen(true); }, [chatPreferences]);
 
   useEffect(() => {
     if (!open) return;
@@ -404,7 +402,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
           <section className="settings-section" aria-labelledby="settings-connections-title">
             <h2 id="settings-connections-title">{t("Verbindungen")}</h2>
             <AgentConnectionSettings/>
-            <LessonChatSettings chat={lessonChat} focusRequest={chatPreferences} onAgentRights={onAgentRights}/>
+            <LessonChatSettings chat={lessonChat} onAgentRights={onAgentRights}/>
             <DistributionSettings showUnavailable={Boolean(lessonChatMode && lessonChatMode !== 'personal')}/>
           </section>
           <div className="settings-section">
@@ -604,7 +602,6 @@ export function App() {
   const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
   const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
-  const [chatPreferences, showChatPreferences] = useState(0);
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
   const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
     ? activeLesson.id : undefined;
@@ -783,16 +780,17 @@ export function App() {
     const updateChromeLayout = (force = false) => {
       if (waitsForSettledToolbar && !force) return;
       const workspaceRect = workspace.getBoundingClientRect();
-      const toolbarRect = toolbarNode.getBoundingClientRect();
+      const toolbarRect = (toolbarVisible ? toolbarNode : toolbarRecallRef.current)?.getBoundingClientRect();
       const historyRect = historyNode.getBoundingClientRect();
       const activityRect = agentActivityDockRef.current?.getBoundingClientRect();
       const materialPanel = workspace.querySelector<HTMLElement>(".lesson-material-panel");
       const nextLayout = planWorkspaceChromeLayout({
+        centerHistory: lessonChat.enabled,
         historyHeight: Math.max(historyRect.height, activityRect?.height ? activityRect.bottom - historyRect.top : 0),
         historyWidth: historyRect.width,
         materialOpen: materialPanelPresent,
         materialWidth: materialPanel?.getBoundingClientRect().width ?? 324,
-        toolbarRect: toolbarVisible ? {
+        toolbarRect: toolbarRect ? {
           x: toolbarRect.left - workspaceRect.left,
           y: toolbarRect.top - workspaceRect.top,
           width: toolbarRect.width,
@@ -851,7 +849,7 @@ export function App() {
       toolbarNode.removeEventListener("transitionend", handleToolbarTransitionEnd);
       window.removeEventListener("resize", handleChromeResize);
     };
-  }, [archiveOpen, isToolbarDragging, materialPanelPresent, toolbar, toolbarVisible]);
+  }, [archiveOpen, isToolbarDragging, lessonChat.enabled, materialPanelPresent, toolbar, toolbarVisible]);
 
   const toggleToolbarVisibility = () => {
     const focusIsInToolbar = toolbarRef.current?.contains(document.activeElement);
@@ -2146,7 +2144,7 @@ export function App() {
   return (
     <main className="app-shell" data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
       style={lessonChat.enabled ? {"--lesson-chat-width": chatOpen
-        ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - 260px)))`
+        ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`
         : "48px"} as CSSProperties : undefined}>
       <div className="lesson-chat-teacher-shell" inert={chatWorkspaceVisible}>
       <DesktopPersistenceGuard flush={async () => {
@@ -2211,7 +2209,7 @@ export function App() {
           <div className="topbar-utility-group">
             <SettingsMenu
               lessonChat={lessonChat}
-              chatPreferences={chatPreferences} onAgentRights={setAgentRightsTrigger}
+              onAgentRights={setAgentRightsTrigger}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
               onThemeVariant={(variant) => setThemeVariants((current) => ({ ...current, [theme]: variant }))}
@@ -2704,7 +2702,7 @@ export function App() {
           return [group?.label, subject?.label, series?.label, lesson.title].filter(Boolean).join(' · ');
         }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
-        onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
+        onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
       {agentRightsTrigger && <AgentRightsDialog chat={lessonChat} trigger={agentRightsTrigger}
         onClose={() => setAgentRightsTrigger(undefined)}/>}
 

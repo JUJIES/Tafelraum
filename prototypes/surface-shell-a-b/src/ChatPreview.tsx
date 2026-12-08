@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {FileText, FolderOpen, X} from 'lucide-react';
+import {ArrowUpRight, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ChatReference} from './lesson-chat-client';
 import {lessonInteractiveMaterialUrl, lessonMaterialFileUrl, loadLessonMaterials, type LessonMaterial} from './lesson-materials';
@@ -64,16 +64,20 @@ export function MaterialReference({reference, onOpen, label}: {reference: ChatRe
     }).catch(() => {}); // The normal reference action still handles removed items.
     return () => controller.abort();
   }, [near, lessonId, path]);
-  return <div ref={ref}>
+  const visual = material?.kind === 'image' || material?.kind === 'interactive';
+  return <div ref={ref} className={visual ? 'chat-visual-reference' : undefined}
+    data-print={material?.kind === 'interactive' ? material.print?.orientation : undefined}>
     {material?.kind === 'image' && <Preview title={title} src={lessonMaterialFileUrl(lessonId, material.path)}/>}
     {material?.kind === 'interactive' && <Preview title={title}
       open={async () => lessonInteractiveMaterialUrl(lessonId, material.id, material.entry) + '?chat-preview=1'}>
       <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
     </Preview>}
-    <button type="button" className="action-button" onClick={() => onOpen(reference)}>
+    {visual ? <button type="button" className="action-button icon-only chat-locate" onClick={() => onOpen(reference)}
+      title={t('{0} in der Stunde zeigen', title)} aria-label={t('{0} in der Stunde zeigen', title)}><ArrowUpRight size={16}/></button>
+      : <button type="button" className="action-button" onClick={() => onOpen(reference)}>
       {reference.kind === 'lesson' ? <FolderOpen size={18} aria-hidden="true"/> : <FileText size={18} aria-hidden="true"/>}
       {label ?? title}
-    </button>
+    </button>}
   </div>;
 }
 

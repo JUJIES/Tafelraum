@@ -85,3 +85,21 @@ test("reserves only the occupied dock edge for bottom and right toolbars", () =>
   assert.equal(right.materialTop, 59);
   assert.equal(right.materialHeight, 584);
 });
+
+test("chat rail centers one action row and clears the drawer and all toolbar docks", () => {
+  const board = {...base, centerHistory: true, historyWidth: 306, historyHeight: 54, workspaceWidth: 776};
+  const bottom = planWorkspaceChromeLayout({...board, toolbarSide: "bottom", toolbarRect: {x: 18, y: 630, width: 740, height: 72}});
+  assert.equal(bottom.historyLeft, 235);
+  assert.equal(bottom.historyTop, 18);
+  assert.equal(bottom.materialTop, 84);
+  assert.equal(bottom.materialTop + bottom.materialHeight, 622);
+  const top = planWorkspaceChromeLayout({...board, toolbarRect: {x: 18, y: 18, width: 740, height: 72}});
+  assert.equal(top.historyLeft, 235);
+  assert.equal(top.historyTop, 108);
+  assert.equal(top.materialTop, 174);
+  for (const toolbarSide of ["left", "right"] as const) {
+    const compact = planWorkspaceChromeLayout({...board, toolbarSide, historyWidth: 224, workspaceWidth: 344, materialWidth: 224});
+    assert.equal(compact.historyLeft, toolbarSide === "left" ? 102 : 18);
+    assert.equal(compact.materialTop, 84);
+  }
+});

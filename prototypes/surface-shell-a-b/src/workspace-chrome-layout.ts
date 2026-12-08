@@ -16,6 +16,7 @@ export type WorkspaceChromeLayout = {
 };
 
 export type WorkspaceChromeLayoutInput = {
+  centerHistory?: boolean;
   historyHeight: number;
   historyWidth: number;
   materialOpen: boolean;
@@ -47,10 +48,11 @@ function rectAt(x: number, y: number, width: number, height: number): WorkspaceR
 /**
  * Places transient workspace chrome from the actual occupied rectangles instead
  * of viewport breakpoints. The material drawer keeps its top-right anchor until
- * it really collides; history stays top-right and moves beside the drawer only
- * when both measured rectangles would otherwise overlap.
+ * it really collides. With a chat rail the action row stays centered on the
+ * available board and the drawer can move below it.
  */
 export function planWorkspaceChromeLayout({
+  centerHistory = false,
   historyHeight,
   historyWidth,
   materialOpen,
@@ -62,8 +64,10 @@ export function planWorkspaceChromeLayout({
 }: WorkspaceChromeLayoutInput): WorkspaceChromeLayout {
   const materialRight = toolbarSide === "right" ? dockClearance : edgeInset;
   const safeLeft = toolbarSide === "left" ? dockClearance : edgeInset;
-  const historyRight = materialRight;
-  let historyLeft = workspaceWidth - historyRight - historyWidth;
+  const rightmost = workspaceWidth - materialRight - historyWidth;
+  let historyLeft = centerHistory
+    ? Math.max(safeLeft, Math.min(rightmost, (workspaceWidth - historyWidth) / 2))
+    : rightmost;
   let historyTop = edgeInset;
   const materialHeightAt = (top: number) => Math.min(
     materialMaxHeight,
@@ -111,7 +115,7 @@ export function planWorkspaceChromeLayout({
     const besideRect = rectAt(besideLeft, historyTop, historyWidth, historyHeight);
     const besideIsFree = besideLeft >= safeLeft
       && !(toolbarSide === "top" && rectsOverlap(besideRect, toolbarRect, toolbarGap));
-    if (besideIsFree) {
+    if (!centerHistory && besideIsFree) {
       historyLeft = besideLeft;
       historyRect = besideRect;
     } else {

@@ -1,6 +1,6 @@
 import { t, useUiLocale } from "./i18n";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
-import { Check, CirclePlay, FileAudio, FileVideo2, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { GripVertical, Check, CirclePlay, FileAudio, FileVideo2, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
 import {
   lessonMaterialDisplayName,
   renameLessonMaterial,
@@ -16,7 +16,7 @@ import {
   type LessonMaterialUsage,
 } from "./lesson-materials";
 
-import { wordDocumentImportHint } from "../material-upload.mjs";
+import { useMaterialPosition } from "./useMaterialPosition";
 import { LessonMaterialPreview, LessonMaterialThumbnail } from "./LessonMaterialPreview";
 
 type LessonMaterialPanelProps = {
@@ -45,7 +45,6 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
 
 function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
   useUiLocale();
-  const deviceImportHintId = useId();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -69,6 +68,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
   const renameInput = useRef<HTMLInputElement>(null);
   const renameReturnFocus = useRef<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const position = useMaterialPosition(panelRef);
   const removeDialog = useRef<HTMLDialogElement>(null);
   const loadRevision = useRef(0);
   const previewTimer = useRef<number | null>(null);
@@ -282,10 +282,14 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
       aria-hidden={!open}
       data-state={open ? "open" : "closing"}
       inert={!open}
-      style={style}
+      style={{...style, ...position.style}}
     >
       <header className="lesson-material-header">
-        <div>
+        <button type="button" className="material-drag-handle" {...position.handle}
+          aria-label={t("Materialfenster verschieben")} title={t("Verschieben · Doppelklick zum Zurücksetzen")}>
+          <GripVertical size={20} aria-hidden="true"/>
+        </button>
+        <div className="lesson-material-title">
           <h2>{t("Material")}</h2>
           {collection && (
             <span title={collection.basis.scope === "lesson"
@@ -529,7 +533,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
           </form>
         )}
         <div className="lesson-material-source-actions">
-          <button className="lesson-material-device" type="button" aria-describedby={deviceImportHintId} onClick={onPickDevice}>
+          <button className="lesson-material-device" type="button" onClick={onPickDevice}>
             <Upload aria-hidden="true" strokeWidth={1.8}/>
             <span>{t("Vom Gerät")}</span>
           </button>
@@ -546,7 +550,6 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
             <span>{t("Link hinzufügen")}</span>
           </button>
         </div>
-        <p id={deviceImportHintId} className="lesson-material-device-hint">{t(wordDocumentImportHint)}</p>
         {onConnectPhone && <button className="lesson-material-device lesson-material-phone" type="button" onClick={onConnectPhone}>
           <ImageUp aria-hidden="true" strokeWidth={1.8}/><span>{t("Bild übertragen")}</span>
         </button>}

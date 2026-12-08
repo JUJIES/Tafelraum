@@ -1,4 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
+import {ChatDictation} from './ChatDictation';
+import {useChatInput} from './useChatInput';
 import {ArrowUp, Square} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ActiveChatTurn, type ChatSteeringEntry, type LessonChat} from './lesson-chat-client';
@@ -16,8 +18,8 @@ export function ChatSteeringHistory({entries}: {entries?: ChatSteeringEntry[]}) 
 
 type Hint = {turnId: string; text: string; id?: string};
 
-export function ChatSteering({chat, active, onStop, onReuse}: {
-  chat: LessonChat; active?: ActiveChatTurn; onStop(turn: ActiveChatTurn): void; onReuse?(text: string): void;
+export function ChatSteering({chat, active, rights, onStop, onReuse}: {
+  chat: LessonChat; active?: ActiveChatTurn; rights: React.ReactNode; onStop(turn: ActiveChatTurn): void; onReuse?(text: string): void;
 }) {
   const [hint, setHint] = useState<Hint>();
   const [sending, setSending] = useState(false);
@@ -34,6 +36,7 @@ export function ChatSteering({chat, active, onStop, onReuse}: {
   }, [accepted]);
 
   const text = hint && !accepted && (!active || active.id === hint.turnId) ? hint.text : '';
+  const input = useChatInput(text, !!active && !!(active.steerable || text));
   const canSend = Boolean(active?.steerable && chat.connected && connectionId && text.trim() && !sending);
 
   async function send() {
@@ -74,7 +77,7 @@ export function ChatSteering({chat, active, onStop, onReuse}: {
     event.preventDefault();
     void send();
   }}>
-    {(active.steerable || text) && <textarea rows={2} maxLength={2000} value={text}
+    {(active.steerable || text) && <textarea ref={input} rows={1} maxLength={2000} value={text}
       readOnly={!active.steerable || sending} aria-label={t('Hinweis an den laufenden Auftrag')}
       placeholder={t('Hinweis an den laufenden Auftrag …')} onChange={event => {
         setHint({turnId: active.id, text: event.target.value});
@@ -86,10 +89,14 @@ export function ChatSteering({chat, active, onStop, onReuse}: {
       }}/>}
     {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
     <div className="lesson-chat-actions">
-      <button className="action-button icon-only" type="button" aria-label={t('Auftrag abbrechen')}
-        title={t('Auftrag abbrechen')} onClick={() => onStop(active)}><Square size={17} fill="currentColor"/></button>
-      {(active.steerable || text) && <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend}
-        aria-label={t('Hinweis senden')} title={t('Hinweis senden')}><ArrowUp size={21}/></button>}
+      {rights}
+      <div className="chat-composer-end">
+        {active.steerable && <ChatDictation input={input} disabled={sending}/>}
+        <button className="action-button icon-only" type="button" aria-label={t('Auftrag abbrechen')}
+          title={t('Auftrag abbrechen')} onClick={() => onStop(active)}><Square size={17} fill="currentColor"/></button>
+        {(active.steerable || text) && <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend}
+          aria-label={t('Hinweis senden')} title={t('Hinweis senden')}><ArrowUp size={16}/></button>}
+      </div>
     </div>
   </form>;
 }

@@ -68,13 +68,13 @@ type ConversationChange =
   | {op: 'select'; conversationId: string}
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type SendAttempt = {
-  draft: ChatDraft; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
+  draft: ChatDraft; model?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type WorkMode = 'draft' | 'confirm' | 'prepare';
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
-  lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
+  lessonId: string; status: {phase: string; detail?: string; model?: string; searchAvailable?: boolean; models?: {slug: string; label: string}[]; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
   chatVersion: number; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
@@ -130,6 +130,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const [snapshot, setSnapshot] = useState<ChatState>();
   const [selection, setSelection] = useState<string>();
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [switchingModel, setSwitchingModel] = useState(false);
   const [changing, setChanging] = useState(false);
   const changingRef = useRef(false);
   const [pending, setPending] = useState<string>();
@@ -182,7 +183,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         }
         setSnapshot(previous => {
           const sameConversation = previous?.conversationId === fresh.conversationId;
-          const sameContext = previous?.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
+          const sameContext = !!previous && previous.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
             && fresh.status.phase === 'connected';
           return {...fresh,
             conversations: fresh.conversations ?? previous?.conversations,
@@ -328,10 +329,27 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     }
   }
 
+  async function changeModel(model: string) {
+    if (switchingModel || pendingRef.current || snapshot?.busy || !snapshot?.connectionId ||
+        snapshot.status.phase !== 'connected' || !snapshot.status.models?.some(item => item.slug === model)) throw Error();
+    const {connectionId} = snapshot;
+    setSwitchingModel(true);
+    try {
+      const result = await chatAction<{model: string; searchAvailable: boolean}>('model', {model}, connectionId);
+      if (result.model !== model) throw Error();
+      setSnapshot(current => current?.connectionId === connectionId
+        ? {...current, status: {...current.status, model, searchAvailable: result.searchAvailable}} : current);
+    } finally {
+      setSwitchingModel(false);
+      refresh();
+    }
+  }
+
   async function send() {
     const id = selected;
-    if (!id || !edit || pendingRef.current || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
+    if (!id || !edit || switchingModel || pendingRef.current || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
     const connectionId = snapshot.connectionId;
+    const model = snapshot.status.models?.length ? snapshot.status.model : undefined;
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
     const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
@@ -344,7 +362,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         const fresh = await reconcileSend(id, edit, clientTurnId);
         if (!fresh) return;
         const previous = attempts.current.get(clientTurnId);
-        if (!previous || previous.draft !== turnDraft || previous.connectionId !== connectionId
+        if (!previous || previous.draft !== turnDraft || previous.model !== model || (model && model !== fresh.status.model) || previous.connectionId !== connectionId
           || fresh.connectionId !== connectionId || fresh.status.phase !== 'connected' || previous.lessonId !== viewLessonId
           || previous.revision !== revision || (recall.length && revision !== fresh.revision)
           || previous.recall.join(',') !== recall.join(',')) {
@@ -358,9 +376,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       await flushDraft(id, edit);
       if (recipient.current?.connectionId !== connectionId) throw Error('Die ChatGPT-Verbindung wurde geändert.');
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
-      attempts.current.set(clientTurnId, {draft: turnDraft, connectionId, lessonId: viewLessonId, recall, revision});
+      attempts.current.set(clientTurnId, {draft: turnDraft, model, connectionId, lessonId: viewLessonId, recall, revision});
       const request = chatAction<{conversationId: string; turnId: string}>('turn', {
-        conversationId: id, text: text.trim(), clientTurnId, lessonId: viewLessonId, attachments, saved, keep,
+        conversationId: id, text: text.trim(), clientTurnId, ...(model && {model}), lessonId: viewLessonId, attachments, saved, keep,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);
@@ -388,7 +406,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
 
   const running = snapshot?.running;
   return {
-    enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
+    enabled: Boolean(lessonChatMode),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
     automation: snapshot?.status.phase === 'connected' ? snapshot.automation : undefined,
     undoEffectId: snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,
@@ -406,7 +424,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       const item = edits.current.get(id);
       if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});
     },
-    retryDraft, resetSend, send, refresh,
+    retryDraft, resetSend, send, refresh, switchingModel, changeModel,
     isCurrent: (id: string | undefined, connectionId: string | undefined, sourceLesson?: string) =>
       recipient.current?.id === id && recipient.current?.connectionId === connectionId
       && (sourceLesson === undefined || recipient.current?.lessonId === sourceLesson),

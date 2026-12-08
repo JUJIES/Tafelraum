@@ -2,21 +2,32 @@
 
 The teacher can plan across lessons or start without a teaching target. The right edge
 below the top bar stays visible as one 48 px wide button labelled **Unterrichtsassistent**.
-The whole edge opens the chat. The open header shows the Bot icon, **Unterrichtsassistent** and the panel actions. Escape returns focus to the edge. The open panel starts
+The rotated Bot icon precedes the label. The whole edge opens the chat. The open header shows the Bot icon, **Unterrichtsassistent** and the panel actions. Escape returns focus to the edge. The open panel starts
 at 364 px and supports resizing. The canvas and its docked toolbar take the
-remaining width. While disconnected the panel offers a route to the ChatGPT
-setting. While collapsed it shows a compact indication of an active turn.
+remaining width. While disconnected the panel shows a short status. Use the main settings
+button for ChatGPT sign-in. While collapsed it shows a compact indication of an active turn.
 
 Use the Tafelraum surfaces, typography and 48 px controls. The sidebar has a
 quiet border, the conversation scrolls independently and the composer stays at
 the bottom. Enter sends and Shift+Enter adds a line. Attachments and result
 references keep their existing behavior. Room keeps its separate entry point.
 
+The composer groups attachments, the permissions shortcut, account models,
+system dictation where available and send. The shield opens the three modes
+and links to all permissions. Only an idle connection can change models.
+Selection uses the signed-in catalog without an inference probe. Switching
+clears transient workspaces and model context, including temporary media.
+Saved conversations, material offers, undo and budget remain. Automatic
+search expires on leaving gpt-6.2-sol. Reconnecting uses the default model.
+
 The live status shows the current step. Completed replies omit the plan and
 local source lists. Important outcomes belong in the answer and verified web
 links remain clickable. Keep progress and dependencies for diagnostics and
 access checks. Image previews open in a modal. HTML previews open locally in
-the default browser. The title still navigates to the archive item.
+the default browser. Worksheets show the print layout and open the fillable HTML
+entry. Compact 16:10 tiles share a row. A portrait sheet shows the top
+of its first page. Image crops affect only the thumbnail. Hover or focus reveals an
+arrow for locating the material in its lesson.
 An unadopted HTML offer uses a verified, read-only snapshot of the first
 package, with its own sandbox and a random path. One link per host remains
 valid for up to ten minutes, subject to current connection and source rights.
@@ -31,7 +42,9 @@ The last owns the media API key and displays its availability in the test app.
 
 In the sidebar, the arrow beside the conversation title opens the overview.
 Select a row to return. The conversation menu handles renaming, archiving,
-restoring and deleting as applicable. Copy a
+restoring and deleting as applicable. Saved lesson files and legacy sharing
+open from the same menu when available. Keep selected legacy contributions
+visible until sending or clearing them. Copy a
 reply from its individual copy button. **Arbeitsbereich
 öffnen** displays the list beside the same conversation in the teacher window.
 The canvas stays mounted. The controller holds one selection, draft map,
@@ -52,8 +65,8 @@ input need their own hardware check.
   React teacher shell owns layout and teacher navigation. The same settings
   component is used for lab connection setup. The external agent kit and media
   API connection keep their existing routes.
-- The current ChatGPT plan model and reasoning effort stay on the original
-  App Server route. The host forwards `item/agentMessage/delta`, compact plan
+- The selected ChatGPT plan model uses the original App Server route.
+  Reasoning effort is unchanged. The host forwards `item/agentMessage/delta`, compact plan
   and stage updates, and supported non-secret `item/tool/requestUserInput`
   requests. The stop button calls `turn/interrupt` and cancels pending local
   work. The native sandbox and approval policy remain in effect. Saved context
@@ -376,11 +389,12 @@ nutzt die Archivwurzel der Arbeitsversion. Er erzeugt keine Versuchsstunden.
 Der separate QA-Start und seine synthetischen Profile bleiben für Testläufe
 verfügbar. Öffentliche und Kollegenpakete enthalten den Dienst nicht.
 
-In der Lehreransicht unter **Einstellungen → Verbindungen → ChatGPT
-verbinden** lässt sich die standardmäßig ausgeschaltete Vorschau einschalten.
-Eine Anmeldung erfolgt separat im Systembrowser. Ein Neustart erhält die
-Vorschau-Einstellung und verlangt eine neue Anmeldung. Das Ausschalten sperrt
-den Zugang und beendet eine bestehende Verbindung. Ein laufender Auftrag
+Der persönliche Build mit Chatdienst zeigt den Reiter von Anfang an.
+Der Schalter unter **Einstellungen → Verbindungen → ChatGPT** startet die
+Anmeldung im Systembrowser und zeigt danach das verbundene Konto an.
+Bei zuvor deaktivierten Profilen initialisiert der erste Klick den Dienst.
+Trennen beendet die Verbindung. Nach einem Neustart ist eine neue Anmeldung
+nötig. Ein laufender Auftrag
 kann im Chat gestoppt werden. Auch während des Auftrags bleiben Trennen
 und das Entfernen von Kontext möglich. Der Entzug beendet betroffene Aufträge.
 

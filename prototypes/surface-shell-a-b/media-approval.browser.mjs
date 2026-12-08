@@ -214,12 +214,12 @@ try {
       assert.equal(Object.keys(lastAnswer.value).join(','), 'mediaAction');
       assert.ok(!JSON.stringify(lastAnswer).includes(syntheticKey));
       assert.ok(!await page.evaluate(() => window.tafelraumConsumeTeacherAiAction));
-      await page.getByText('Erzeugt: Bild', {exact: true}).waitFor();
+      await page.getByText('Erzeugt: Bild', {exact: true}).waitFor({state: 'attached'});
       await page.getByText('Erzeugt: Sprachabschnitt 1/2', {exact: true}).waitFor();
       await page.getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.', {exact: true}).waitFor();
       await page.getByText(/Mögliche Abrechnung, geschätzt bis 0,11/).waitFor();
       const preview = page.locator('.lesson-chat-effects .chat-preview');
-      await page.getByText('Erzeugt: Bild', {exact: true}).scrollIntoViewIfNeeded();
+      await page.getByText('Erzeugt: Bild', {exact: true}).locator('..').scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.querySelector('.lesson-chat-effects .chat-preview img')?.naturalWidth === 1);
       const before = previewRequests;
       await preview.click();

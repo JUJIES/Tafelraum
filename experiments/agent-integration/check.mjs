@@ -37,7 +37,7 @@ try {
   assert.equal(await page.locator('.topbar .lesson-chat-edge, .topbar .lesson-chat-toggle').count(), 0);
   assert.equal((await toggle.boundingBox()).width, 47); // The rail includes its one-pixel divider.
   await settings.click();
-  await page.getByRole('button', {name: 'ChatGPT verbinden'}).click();
+  await page.getByRole('switch', {name: 'ChatGPT trennen'}).waitFor();
   await page.getByText('Testmodell · Mit synthetischem Archiv verbunden').waitFor();
   assert.equal(await page.getByRole('button', {name: 'Lokalen Agenten verbinden', exact: true}).count(), 1);
   assert.equal(await page.getByRole('button', {name: /^KI-Anschluss/}).isDisabled(), true);
@@ -92,9 +92,9 @@ try {
     return (await response.json()).elements.filter(element => !element.isDeleted).map(element => element.id);
   };
   const idsBeforeReference = await assetCount();
-  await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei', exact: true}).click();
-  const solution = panel.getByRole('button', {name: /Musterlösung|Lösung/}).first();
-  await solution.click();
+  await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei in der Stunde zeigen', exact: true}).press('Enter');
+  const solution = panel.getByRole('button', {name: /(?:Musterlösung|Lösung).*in der Stunde zeigen/}).first();
+  await solution.press("Enter");
   await page.locator('.lesson-material-item:focus').waitFor();
   assert.deepEqual(await assetCount(), idsBeforeReference);
   await original.fill('Weg A hat mehr Querungen als Weg B.');
@@ -110,8 +110,9 @@ try {
   await page.reload();
   await toggle.click();
   await page.waitForFunction(id => document.querySelector('.lesson-chat-row[aria-current="true"]')?.dataset.conversationId === id, conversationId);
-  await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei', exact: true}).waitFor();
-  await panel.locator('summary').filter({hasText: 'Gespeicherte Kontextdateien'}).click();
+  await panel.getByRole('button', {name: 'Zwei Wege zur Bücherei in der Stunde zeigen', exact: true}).waitFor();
+  await panel.getByRole('button', {name: 'Gespräch verwalten'}).click();
+  await panel.getByRole('button', {name: 'Gespeicherte Kontextdateien'}).click();
   await panel.getByRole('button', {name: 'Konzept.txt', exact: true}).click();
   await panel.getByText('Synthetische Kontextdatei').waitFor();
   await panel.getByRole('button', {name: 'Dateivorschau schließen'}).click();
@@ -209,17 +210,17 @@ try {
     await ui.goto(origin);
     const openEdge = ui.getByRole('button', {name: 'Assistent öffnen', exact: true});
     await openEdge.click();
-    await ui.getByRole('button', {name: 'Zu den KI-Einstellungen'}).click();
-    const signIn = ui.getByRole('button', {name: 'Mit ChatGPT anmelden', exact: true});
+    await ui.getByRole('button', {name: 'Einstellungen', exact: true}).click();
+    const signIn = ui.getByRole('switch', {name: 'ChatGPT verbinden', exact: true});
     await signIn.waitFor();
     connected = true;
-    const disconnect = ui.getByRole('button', {name: 'ChatGPT trennen', exact: true});
+    const disconnect = ui.getByRole('switch', {name: 'ChatGPT trennen', exact: true});
     await disconnect.waitFor();
     const group = ui.getByRole('group', {name: 'Einstellungen', exact: true});
     const positions = await Promise.all([group.boundingBox(), disconnect.boundingBox()]);
     assert.ok(positions[1].height >= 48);
     assert.ok(positions[0].x < positions[1].x && positions[1].x + positions[1].width <= positions[0].x + positions[0].width);
-    const themeSwitch = group.getByRole('switch');
+    const themeSwitch = group.locator('.theme-switch');
     if (await themeSwitch.getAttribute('aria-checked') === 'false') await themeSwitch.click();
     await capture(ui, 'chromium-chat-settings-dark.png');
     await disconnect.click();

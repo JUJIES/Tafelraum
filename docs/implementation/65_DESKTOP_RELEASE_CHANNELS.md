@@ -98,11 +98,11 @@ At that checkpoint both source editions used tauri-plugin-updater 2.14.1 and zip
 
 The public source pins the JavaScript API at 2.12.5 and the Tauri CLI at 2.12.6 for the locked Rust runtime 2.12.7. The CLI enforces matching API/runtime minor versions before the native build.
 
-### Persönliche Stundenchat-Vorschau
+### Persönlicher Unterrichtsassistent
 
 Mit explizitem Runtime-Eingang kann der persönliche Mac-Build den
 optionalen Stundenchat-Dienst bündeln. Das Paket behält Bundle-ID, Port
-und deaktivierte Updates der persönlichen Auslieferung. Die Lehreransicht
-schaltet die Vorschau lokal ein. Der vorhandene Desktop-Server besitzt
+und deaktivierte Updates der persönlichen Auslieferung. Der Reiter ist in diesem Build sofort sichtbar.
+Der ChatGPT-Schalter verbindet und trennt das Konto. Der vorhandene Desktop-Server besitzt
 Archiv und Canvas-Verbindung. Der separate QA-Kanal verwendet weiterhin
 synthetische Archive. Siehe [Stundenchat-Integration](../../experiments/agent-integration/LESSON_CHAT.md).

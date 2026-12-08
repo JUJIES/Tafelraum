@@ -40,7 +40,7 @@ const server = await createServer({
           return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture">
             <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
-            onWorkspaceChange={setWorkspace} onSettings={noop} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
+            onWorkspaceChange={setWorkspace} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
             {trigger && <AgentRightsDialog chat={chat} trigger={trigger} onClose={() => setTrigger(undefined)}/>}</div>;
         }
         createRoot(document.querySelector('#root')).render(<Fixture/>);
@@ -60,6 +60,8 @@ async function connectedFixture(page, origin) {
   let selected = 'current';
   let chatVersion = 0;
   let connectionId = 'alpha';
+  const models = [{slug: 'gpt-6.2-sol', label: 'GPT-6.2 Sol'}, {slug: 'gpt-6.1-sol', label: 'GPT-6.1 Sol'}];
+  let model = models[0].slug;
   let busy = false;
   let collection = true;
   let workMode = 'confirm';
@@ -84,11 +86,16 @@ async function connectedFixture(page, origin) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/api/archive/lessons/lesson/materials') return route.fulfill({json: {materials: [
       {kind: 'image', name: 'Wolke.png', path: 'cloud.png'},
+      {kind: 'interactive', name: 'Testblatt', path: 'html/sheet', id: 'sheet', entry: 'aufgabe.html',
+        print: {entry: 'druck.html', page: 'A4', orientation: 'portrait', mode: 'template'},
+        defaultViewport: {width: 794, height: 1123}},
       {kind: 'interactive', name: 'Wassertropfen', path: 'html/rain', id: 'rain', entry: 'index.html',
         defaultViewport: {width: 800, height: 500}},
     ]}});
     if (url.pathname.endsWith('/materials/file')) return route.fulfill({contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="#9cd1e7"/><path fill="white" d="M170 220a55 55 0 0 1 0-110 80 80 0 0 1 150-10 60 60 0 0 1 80 120Z"/></svg>'});
+    if (url.pathname.endsWith('/sheet/druck.html')) return route.fulfill({contentType: 'text/html',
+      body: '<!doctype html><body style="background:white;color:#193e51;font:28px system-ui;margin:60px"><main data-tafelraum-page><h1>Tau am Glas</h1><p>1. Was beobachtest du?</p><div style="border:3px solid #85a4ba;height:220px"></div><p>2. Erkläre das Ergebnis.</p><div style="border:3px solid #85a4ba;height:310px"></div></main></body>'});
     if (url.pathname.endsWith('/rain/index.html')) return route.fulfill({contentType: 'text/html',
       body: '<!doctype html><body style="background:#eff9fc;color:#114968;font:28px system-ui;padding:40px"><h1>Wassertropfen</h1><p>Wann entsteht Tau?</p><button>Start</button></body>'});
     if (!url.pathname.startsWith('/_agent-experiment/')) return route.continue();
@@ -96,7 +103,7 @@ async function connectedFixture(page, origin) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', activeAccountId: connectionId,
+        lessonId: 'lesson', status: {phase: 'connected', model, models, searchAvailable: model === models[0].slug, activeAccountId: connectionId,
           accounts: [{id: connectionId, number: 1, email: connectionId + '@example.invalid'}]},
         busy, connectionId, chatVersion, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
@@ -105,6 +112,12 @@ async function connectedFixture(page, origin) {
       }});
     }
     const change = route.request().postDataJSON();
+    if (url.pathname.endsWith('/model')) {
+      assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
+      assert.ok(models.some(entry => entry.slug === change.model));
+      model = change.model;
+      return route.fulfill({json: {model, searchAvailable: model === models[0].slug, chatVersion: ++chatVersion}});
+    }
     if (url.pathname.endsWith('/automation')) {
       assert.deepEqual(change, {kind: 'media', enabled: false});
       automation.media = {enabled: false, remaining: 0, needsDecision: false};
@@ -142,6 +155,7 @@ async function connectedFixture(page, origin) {
     }
     if (url.pathname.endsWith('/reference')) return route.fulfill({json: change});
     if (url.pathname.endsWith('/turn')) {
+      assert.equal(change.model, model);
       turns.push(change);
       return route.fulfill({json: {conversationId: selected, turnId: change.clientTurnId}});
     }
@@ -181,12 +195,22 @@ async function connectedFixture(page, origin) {
       records.get('current').messages.push({turnId: 'effects', status: 'interrupted', question: 'Synthetische Wirkung', answer: '', effects: [
         {id: 'placed', kind: 'placement', status: 'confirmed', lessonId: 'lesson', path: 'material'},
         {id: 'clip', kind: 'clip', status: 'uncertain', lessonId: 'lesson'},
-        {id: 'material', kind: 'import', status: 'confirmed', lessonId: 'lesson', path: 'material', title: 'Testblatt'},
+        {id: 'material', kind: 'import', status: 'confirmed', lessonId: 'lesson', path: 'material', title: 'Begleitdatei.pdf'},
       ], sources: [{lessonId: 'lesson', title: 'Duplicate', lesson: 'Lesson'}], references: [
-        {kind: 'material', lessonId: 'lesson', path: 'material', title: 'Testblatt'},
+        {kind: 'material', lessonId: 'lesson', path: 'material', title: 'Begleitdatei.pdf'},
+      ]});
+      chatVersion++;
+    },
+    addPreviews(count = 3) {
+      records.get('current').messages.push({turnId: 'materials' + count, status: 'completed',
+        webSources: count === 3 ? [{title: 'Taupunkt', url: 'https://example.org/tau'}, {title: 'Invalid', url: 'file:///private'}] : [],
+        question: 'Erstelle mir ein Arbeitsblatt und eine Übung zum Taupunkt mit Bild.',
+        answer: 'Auf dem **Arbeitsblatt** halten die Kinder ihre Beobachtungen fest. Die Übung greift anschließend die Frage auf, woher die Tropfen kommen.',
+        references: [
+        {kind: 'material', lessonId: 'lesson', path: 'html/sheet', title: 'Testblatt'},
         {kind: 'material', lessonId: 'lesson', path: 'cloud.png', title: 'Wolke'},
         {kind: 'material', lessonId: 'lesson', path: 'html/rain', title: 'Wassertropfen'},
-      ]});
+      ].slice(-count)});
       chatVersion++;
     },
   };
@@ -233,6 +257,47 @@ try {
       const confirmMode = button('Vor Änderungen fragen', 'Ask before changes');
       const draftMode = button('Nur entwerfen', 'Draft only');
       const allow = button('Selbstständig vorbereiten erlauben', 'Allow independent preparation');
+      const composer = page.locator('form.lesson-chat-composer');
+      const field = composer.locator('textarea');
+      const modelChoice = composer.locator('.chat-model-trigger');
+      assert.equal(await composer.locator('.chat-dictation').count(), 0);
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-native-chat-dictation', '');
+        document.dispatchEvent(new Event('tafelraum:native-chat-dictation-ready'));
+      });
+      await composer.locator('.chat-dictation').click();
+      assert.equal(await field.evaluate(node => node === document.activeElement), true);
+      assert.equal(await field.evaluate(node => getComputedStyle(node).resize), 'none');
+      const initialHeight = (await field.boundingBox()).height;
+      await field.fill('Ein langer Entwurf.\n'.repeat(10));
+      assert.ok((await field.boundingBox()).height > initialHeight);
+      await field.fill('Warum beschlägt das Glas?');
+      assert.equal((await field.boundingBox()).height, initialHeight);
+      const captureComposer = async name => {
+        const path = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
+        if (path) await composer.screenshot({path: join(path, name + '-' + lang + '.png')});
+        assert.ok(await composer.evaluate(node => node.scrollWidth <= node.clientWidth));
+        assert.ok(await composer.locator('.lesson-chat-actions button').evaluateAll(nodes =>
+          nodes.every(node => node.offsetWidth >= 48 && node.offsetHeight >= 48)));
+      };
+      await page.mouse.move(10, 10);
+      await captureComposer('Eingabe');
+      if (workspace) {
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+        await captureComposer('Dunkel');
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+      }
+      await modelChoice.click();
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.locator('.chat-model-list').screenshot({
+        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Modelle-' + lang + '.png')});
+      await button('GPT-6.1 Sol', 'GPT-6.1 Sol').click();
+      await page.locator('.chat-model-trigger[title="GPT-6.1 Sol"]').waitFor();
+      assert.equal(await field.inputValue(), 'Warum beschlägt das Glas?');
+      assert.equal(fixture.turns.length, 0);
+      await modelChoice.click();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.chat-model-list').count(), 0);
+      await field.fill('');
       await shield.focus();
       await page.keyboard.press('Enter');
       await rightsDialog.waitFor();
@@ -253,6 +318,7 @@ try {
       await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
       const budget = rightsDialog.getByText(de ? /Restbudget/ : /Budget remaining|Remaining budget/);
       await budget.waitFor();
+      assert.equal(await rightsDialog.locator('[data-grant="search"] [role="switch"]').getAttribute('aria-disabled'), 'true');
       const initialBudget = await budget.textContent();
       await prepare.click();
       await allow.click();
@@ -312,10 +378,17 @@ try {
       assert.equal(await settingsEntry.evaluate(element => element === document.activeElement), true);
       await page.locator('.agent-rights-shield[data-mode="prepare"]').waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+        document.documentElement.setAttribute('data-native-chat-dictation', '');
+        document.dispatchEvent(new Event('tafelraum:native-chat-dictation-ready'));
+      }));
       await page.reload();
       await page.locator('.agent-rights-shield[data-mode="prepare"]').waitFor();
       await shield.click();
       await draftMode.click();
+      await page.locator('.agent-rights-shield[data-mode="draft"]').waitFor();
+      await shield.click();
+      await button('Alle Agentenrechte', 'All agent permissions').click();
       await rightsDialog.getByRole('button', {name: de ? 'Nur entwerfen' : 'Draft only', pressed: true}).waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
       assert.equal(await edit.isChecked(), false);
@@ -382,7 +455,11 @@ try {
       await menu.click();
       await restore.click();
       const legacy = page.locator('.lesson-chat-legacy');
-      await legacy.locator('summary').click();
+      const openLegacy = async () => {
+        await menu.click();
+        await button('Alte Beiträge freigeben', 'Share older exchanges').click();
+      };
+      await openLegacy();
       const consent = legacy.getByRole('checkbox');
       await consent.check();
       await legacy.getByText('alpha@example.invalid', {exact: false}).waitFor();
@@ -403,12 +480,11 @@ try {
       assert.equal('legacyRecallConfirmed' in fixture.turns.at(-1), false);
       assert.equal('recall' in fixture.turns.at(-1), false);
 
-      if (!await consent.isVisible()) await legacy.locator('summary').click();
+      if (!await consent.isVisible()) await openLegacy();
       await consent.check();
       fixture.connectOtherAccount();
-      await page.waitForFunction(() => document.querySelector('.lesson-chat-legacy summary')?.textContent.endsWith('freigeben')
-        || document.querySelector('.lesson-chat-legacy summary')?.textContent === 'Share older exchanges');
-      if (!await consent.isVisible()) await legacy.locator('summary').click();
+      await consent.waitFor({state: 'hidden'});
+      await openLegacy();
       await legacy.getByText('beta@example.invalid', {exact: false}).waitFor();
       assert.equal(await consent.isChecked(), false);
 
@@ -426,22 +502,64 @@ try {
       await page.getByRole('heading', {name: 'Taupunkt am Glas', exact: true}).waitFor();
       assert.equal(fixture.mutations.at(-1)?.op, 'purge');
 
-      if (workspace) await page.locator('.lesson-chat-panel').evaluate(panel => panel.style.width = '364px');
+      if (workspace) {
+        await button('Zur Seitenleiste', 'Back to sidebar').click();
+        await page.locator('.lesson-chat-panel').evaluate(panel => panel.style.width = '364px');
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+        await captureComposer('Seitenleiste');
+      }
       fixture.addEffects();
       await page.getByText(de ? 'Material auf der Tafel platziert' : 'Material placed on the board', {exact: true}).waitFor();
       await page.getByText(de ? 'Ausgang unklar: Präsentationsausschnitt' : 'Outcome unknown: Presentation clip', {exact: true}).waitFor();
-      assert.equal(await page.getByRole('button', {name: 'Testblatt', exact: true}).count(), 1);
-      await page.getByRole('button', {name: 'Testblatt', exact: true}).click();
+      assert.equal(await page.getByRole('button', {name: 'Begleitdatei.pdf', exact: true}).count(), 1);
+      await page.getByRole('button', {name: 'Begleitdatei.pdf', exact: true}).click();
       await page.waitForFunction(() => window.openedReference?.path === 'material');
       assert.equal(await page.getByRole('button', {name: de ? 'Rückgängig' : 'Undo', exact: true}).count(), 0);
       assert.equal(await page.getByText(/Quellen anzeigen|Show sources/).count(), 0);
-      const cloud = button('Wolke vergrößern', 'Enlarge Wolke');
+      await page.context().route('**/interactive/sheet/aufgabe.html*', route => route.fulfill({
+        contentType: 'text/html', body: '<!doctype html><label>Beobachtung<textarea></textarea></label>',
+      }));
+      for (const count of [1, 2]) {
+        fixture.addPreviews(count);
+        const row = page.locator('.lesson-chat-references').last();
+        await page.waitForFunction(count => document.querySelectorAll('.lesson-chat-references:last-of-type .chat-preview').length === (count === 1 ? 1 : 3), count);
+        await row.scrollIntoViewIfNeeded();
+        await row.locator('iframe').waitFor();
+        const sizes = await row.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+        assert.equal(sizes.length, count);
+        assert.ok(sizes.every(rect => Math.abs(rect.y - sizes[0].y) < 1 && Math.abs(rect.height - sizes[0].height) < 1));
+        await page.mouse.move(5, 5);
+        if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await row.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Reihe-' + count + '-' + lang + '.png')});
+      }
+      fixture.addPreviews();
+      const sheet = button('Testblatt im Browser öffnen', 'Open Testblatt in browser');
+      await sheet.locator('iframe').waitFor({state: 'visible'});
+      const web = page.locator('.lesson-chat-web-sources a');
+      assert.equal(await web.count(), 1);
+      assert.equal(await web.getAttribute('href'), 'https://example.org/tau');
+      assert.equal(await page.locator('.lesson-chat-exchange details').count(), 0);
+      const sheetPopup = page.waitForEvent('popup');
+      await sheet.click();
+      const sheetPage = await sheetPopup;
+      await sheetPage.getByRole('textbox').fill('Tropfen');
+      assert.match(sheetPage.url(), /materials\/interactive\/sheet\/aufgabe.html\?chat-preview=1/);
+      await sheetPage.close();
+      assert.equal(await page.getByText('Testblatt', {exact: true}).count(), 0);
+      const cloud = button('Wolke vergrößern', 'Enlarge Wolke').last();
       await cloud.click();
       await page.locator('.chat-image-dialog[open] img').evaluate(image => image.decode());
       await page.keyboard.press('Escape');
-      const rain = button('Wassertropfen im Browser öffnen', 'Open Wassertropfen in browser');
+      const rain = button('Wassertropfen im Browser öffnen', 'Open Wassertropfen in browser').last();
       await rain.scrollIntoViewIfNeeded();
       await rain.locator('iframe').waitFor({state: 'visible'});
+      await page.mouse.move(10, 10);
+      await field.focus();
+      const cloudBox = await cloud.boundingBox();
+      const sheetBox = await sheet.boundingBox();
+      const rainBox = await rain.boundingBox();
+      assert.ok(cloudBox.width <= 176 && rainBox.width <= 176 && Math.abs(cloudBox.y - sheetBox.y) <= 1);
+      assert.ok([sheetBox, rainBox].every(rect => Math.abs(rect.height - cloudBox.height) < 1 && Math.abs(rect.y - cloudBox.y) < 1));
+      assert.equal(await page.getByText('Wolke', {exact: true}).count(), 0);
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.locator('.lesson-chat-panel').screenshot({
         path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Chat-' + lang + '.png')});
       if (workspace) {
@@ -453,6 +571,18 @@ try {
       const opened = await popup;
       assert.match(opened.url(), /materials\/interactive\/rain\/index.html\?chat-preview=1/);
       await opened.close();
+      if (workspace) {
+        await page.locator('.lesson-chat-panel').evaluate(panel => panel.style.removeProperty('width'));
+        await button('Arbeitsbereich öffnen', 'Open assistant workspace').click();
+        const results = page.locator('.lesson-chat-exchange').last();
+        await results.scrollIntoViewIfNeeded();
+        await page.mouse.move(5, 5);
+        const tiles = await results.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+        assert.equal(tiles.length, 3);
+        assert.ok(tiles.every(rect => rect.width <= 176 && Math.abs(rect.y - tiles[0].y) <= 1));
+        if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await results.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Vollansicht.png')});
+        await button('Zur Seitenleiste', 'Back to sidebar').click();
+      }
       fixture.lockMode();
       await page.locator('.agent-rights-shield[data-mode="locked"]').waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);

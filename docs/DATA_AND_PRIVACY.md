@@ -4,6 +4,12 @@ This guide describes the public edition. The demo, a source checkout and an
 installed app have different storage locations. A local archive does not mean
 every optional service or assistant works offline.
 
+In the personal Mac build, the microphone button invokes macOS Dictation.
+Audio processing depends on your system settings. Tafelraum receives the
+text as an editable draft and does not upload audio or send the draft
+automatically. The material window position belongs to the local app profile
+and is separate from lessons and chat accounts.
+
 ## Where are my lessons?
 
 | Route | Confirmed lesson storage | Before removing it |

@@ -106,7 +106,7 @@ try {
     assert.equal(state.title, title);
     return state.id;
   };
-  const contextList = panel.locator('summary').filter({hasText: 'Gespeicherte Kontextdateien'});
+  const contextList = panel.getByRole('button', {name: 'Gespeicherte Kontextdateien'});
   const streamQuestion = panel.locator('.lesson-chat-question').filter({hasText: streamPrompt});
 
   // Hold the first canvas load so the no-lesson send exercises the ordinary
@@ -178,7 +178,7 @@ try {
     const approved = await response;
     assert.equal(approved.status(), 200, await approved.text());
     assert.equal(body.turnId, (await approved.json()).turnId);
-    await contextList.waitFor();
+    await panel.getByRole('button', {name: 'Gespräch verwalten'}).click();
     await contextList.click();
     await panel.getByRole('button', {name: 'Merksatz.txt', exact: true}).click();
     await panel.getByText('Zuerst beobachten.').waitFor();
@@ -305,6 +305,7 @@ try {
     assert.equal(await sent.isEnabled(), false);
     await page.unroute(states, offline);
     await openLesson(target);
+    await panel.getByRole('button', {name: 'Gespräch verwalten'}).click();
     await contextList.click();
     await panel.getByRole('button', {name: 'Merksatz.txt', exact: true}).click();
     await panel.getByText('Zuerst beobachten.').waitFor();
@@ -314,7 +315,7 @@ try {
     await panel.getByRole('button', {name: 'Auftrag abbrechen'}).waitFor();
     await panel.getByRole('button', {name: 'Merksatz.txt aus dem Stundenkontext entfernen'}).click();
     assert.equal((await running.response).status(), 409);
-    await contextList.waitFor({state: 'hidden'});
+    await panel.locator('.lesson-chat-context').waitFor({state: 'hidden'});
     await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Dieser Entwurf bleibt im zweiten Gespräch.');
     await panel.getByText('Gespräch verwalten').click();

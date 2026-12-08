@@ -95,7 +95,7 @@ Diese Zustände werden nicht in die erste A/B-Frage gemischt.
 - dominante freie Arbeitsfläche;
 - Werkzeuggruppe mit Hand, Auswahl, Stift, Marker, Radierer, Text und Form;
 - ausschließlich die Tafelraum-Werkzeuggruppe; die native Excalidraw-Werkzeugleiste und deren responsive Varianten bleiben in jedem Viewport, Theme und Vollbildzustand unsichtbar;
-- Undo und Redo zusammen mit Stundennotizen in der gemeinsamen flachen Aktionsgruppe oben rechts auf der Canvasfläche (D-309);
+- Undo und Redo zusammen mit Stundennotizen in der gemeinsamen flachen Aktionsgruppe oben auf der Canvasfläche (D-309);
 - Material hinzufügen und Inhalt finden als klar von den Werkzeugen getrennte Aktionen in der dockbaren Leiste;
 - Hauptwerkzeuge, Drag-Griff und Leistenaktionen behalten ihre großen unsichtbaren Trefferflächen, verwenden bei Hover, Klick und aktivem Zustand aber keine einzelnen Kachelhintergründe; Farbe, leichte Iconskalierung und der vorhandene Tastaturfokusring tragen die Rückmeldung;
 - Vollbild als globale Aktion rechts in der Kopfzeile;
@@ -489,6 +489,11 @@ Touch-/Stiftabnahme bleibt separat.
 
 
 ## D-309 – Gemeinsame flache Canvasaktionen
+
+Stand 08.12.2026 · Mit Assistenzleiste stehen Inhalt finden, Stundennotizen,
+Rückgängig und Wiederholen einzeilig oben mittig auf der verfügbaren Tafel.
+Bei wenig Platz entfällt der Text zu Inhalt finden. Ein oberes Dock hat
+Vorrang. Ohne Assistenzleiste bleibt der rechte Anker erhalten.
 
 29.10.2026, ausgewählter ImageGen-Entwurf auf ausdrücklichen Nutzerauftrag.
 Handlung: Stundennotizen und Undo/Redo direkt erreichen. Drei48×48-px-Ziele
