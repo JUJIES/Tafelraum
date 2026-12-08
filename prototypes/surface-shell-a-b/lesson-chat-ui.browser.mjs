@@ -61,6 +61,7 @@ async function connectedFixture(page, origin) {
   let chatVersion = 0;
   let connectionId = 'alpha';
   let busy = false;
+  let collection = true;
   let workMode = 'confirm';
   let workModeError = false;
   let steering = [];
@@ -88,13 +89,25 @@ async function connectedFixture(page, origin) {
       return route.fulfill({json: {
         lessonId: 'lesson', status: {phase: 'connected', activeAccountId: connectionId,
           accounts: [{id: connectionId, number: 1, email: connectionId + '@example.invalid'}]},
-        busy, connectionId, chatVersion, workMode, workModeError, collection: true, automation, conversationId: current.id,
+        busy, connectionId, chatVersion, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(selected === 'current' && {question: 'Weiterarbeiten?', answer: '', progress: 'Auftrag läuft …', steerable: true, steering})}} : {}),
       }});
     }
     const change = route.request().postDataJSON();
+    if (url.pathname.endsWith('/automation')) {
+      assert.deepEqual(change, {kind: 'media', enabled: false});
+      automation.media = {enabled: false, remaining: 0, needsDecision: false};
+      chatVersion++;
+      return route.fulfill({json: {automation}});
+    }
+    if (url.pathname.endsWith('/collection')) {
+      assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
+      collection = change.granted;
+      chatVersion++;
+      return route.fulfill({json: {collection}});
+    }
     if (url.pathname.endsWith('/work-mode')) {
       assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
       assert.equal(change.expectedMode, workMode);
@@ -233,7 +246,54 @@ try {
       await rightsDialog.getByRole('button', {name: de ? 'Selbstständig vorbereiten' : 'Prepare independently', pressed: true}).waitFor();
       assert.deepEqual(fixture.modes.at(-1), {mode: 'prepare', expectedMode: 'confirm', confirmed: true});
       assert.equal(await budget.textContent(), initialBudget);
-      await rightsDialog.getByText(de ? 'Freigegebenes Unterrichtsarchiv' : 'Shared lesson archive', {exact: true}).waitFor();
+      const archive = rightsDialog.getByRole('switch', {name: de ? 'Archiv durchsuchen' : 'Search the archive'});
+      const edit = rightsDialog.getByRole('switch', {name: de ? 'Unterricht ändern' : 'Edit lessons', exact: true});
+      const independent = rightsDialog.getByRole('switch', {name: de ? 'Ohne Rückfrage ändern' : 'Edit without asking'});
+      assert.equal(await archive.isChecked(), true);
+      assert.equal(await independent.isChecked(), true);
+      assert.equal(await edit.isChecked(), true);
+      const capture = async name => {
+        if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await rightsDialog.screenshot({animations: 'disabled', path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, name + '-' + lang + '.png')});
+      };
+      await capture('Prepare');
+      const mediaSwitch = rightsDialog.getByRole('switch', {name: de ? 'Bilder und Sprache automatisch' : 'Automatic images and speech'});
+      await mediaSwitch.click();
+      const limit = rightsDialog.getByRole('combobox');
+      await limit.waitFor();
+      assert.equal(await limit.inputValue(), '100');
+      await limit.selectOption('50');
+      assert.equal(await mediaSwitch.isChecked(), false);
+      await prepare.click();
+      assert.equal(await limit.inputValue(), '50');
+      await page.mouse.move(0, 0);
+      if (de) await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+      await capture('Rechte-final');
+      if (de) await page.evaluate(() => document.documentElement.dataset.theme = 'light');
+      const info = rightsDialog.getByRole('button', {name: de ? 'Info zu Archiv durchsuchen' : 'About Search the archive'});
+      await info.press('Enter');
+      await rightsDialog.getByText(de ? /gesamte lokale Archiv/ : /entire local archive/).waitFor();
+      await info.click();
+      assert.equal(await info.getAttribute('aria-expanded'), 'false');
+      await archive.click();
+      await rightsDialog.getByRole('switch', {name: de ? 'Archiv durchsuchen' : 'Search the archive', checked: false}).waitFor();
+      await rightsDialog.getByText(de ? 'Manuell' : 'Manual', {exact: true}).waitFor();
+      assert.equal(await independent.isChecked(), true);
+      await capture('Manual');
+      await prepare.click();
+      assert.equal(await archive.isChecked(), false);
+      assert.equal(fixture.modes.length, 1);
+      await independent.click();
+      await rightsDialog.getByRole('switch', {name: de ? 'Ohne Rückfrage ändern' : 'Edit without asking', checked: false}).waitFor();
+      assert.equal(fixture.modes.at(-1).mode, 'confirm');
+      await independent.click();
+      await allow.click();
+      await rightsDialog.getByRole('switch', {name: de ? 'Ohne Rückfrage ändern' : 'Edit without asking', checked: true}).waitFor();
+      await prepare.click();
+      const viewport = page.viewportSize();
+      await page.setViewportSize({width: 340, height: 640});
+      assert.ok(await rightsDialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+      await capture('Narrow');
+      await page.setViewportSize(viewport);
       await button('Schließen', 'Close').click();
       await rightsDialog.waitFor({state: 'hidden'});
       assert.equal(await settingsEntry.evaluate(element => element === document.activeElement), true);
@@ -245,6 +305,8 @@ try {
       await draftMode.click();
       await rightsDialog.getByRole('button', {name: de ? 'Nur entwerfen' : 'Draft only', pressed: true}).waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      assert.equal(await edit.isChecked(), false);
+      assert.equal(await independent.getAttribute('aria-disabled'), 'true');
       await confirmMode.click();
       await rightsDialog.getByRole('button', {name: de ? 'Vor Änderungen fragen' : 'Ask before changes', pressed: true}).waitFor();
       await button('Schließen', 'Close').click();

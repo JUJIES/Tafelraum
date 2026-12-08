@@ -125,6 +125,8 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
 }
 
 export function useLessonChat(lessonId: string, viewLessonId?: string) {
+  // Session-only presentation state. The host remains the sole authority for every grant.
+  const [manualConnection, setManualConnection] = useState<string>();
   const [snapshot, setSnapshot] = useState<ChatState>();
   const [selection, setSelection] = useState<string>();
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -393,6 +395,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     undoEffectId: snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,
     workMode: snapshot?.status.phase === 'connected' ? snapshot.workMode : undefined,
     workModeError: Boolean(snapshot?.workModeError),
+    manualRights: Boolean(snapshot?.connectionId && manualConnection === snapshot.connectionId),
+    setManualRights: (manual: boolean) => setManualConnection(manual ? snapshot?.connectionId : undefined),
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,

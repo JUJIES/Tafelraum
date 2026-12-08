@@ -187,11 +187,11 @@ try {
     await panel.getByRole('button', {name: 'Anhang Merksatz.txt entfernen'}).waitFor();
     const archiveAccess = panel.getByRole('button', {name: /^Agentenrechte ·/});
     const scope = page.getByRole('dialog', {name: 'Agentenrechte', exact: true});
-    const allow = scope.getByRole('button', {name: 'Lesezugriff erlauben'});
-    const revoke = scope.getByRole('button', {name: 'Zugriff widerrufen'});
+    const allow = scope.getByRole('switch', {name: 'Archiv durchsuchen', checked: false});
+    const revoke = scope.getByRole('switch', {name: 'Archiv durchsuchen', checked: true});
     await archiveAccess.click();
+    await scope.getByRole('button', {name: 'Info zu Archiv durchsuchen'}).click();
     await scope.getByText(/gesamte lokale Archiv.*früherer freigegebener Gespräche.*gespeicherter Kontextdateien.*an ChatGPT übermitteln.*bis zum Widerruf/).waitFor();
-    await scope.getByText('Umfang des Archivzugriffs').click();
     await scope.getByText(/für dieses Archiv und Konto, auch nach einem Neustart/).waitFor();
     await captureView('archivzugriff');
     await allow.press('Enter');

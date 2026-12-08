@@ -2,6 +2,12 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Compact permissions and manual adjustment
+
+Three presets and two editing switches use the existing work-mode operation.
+Manual adjustment is a connection-scoped UI indicator. It carries no grant.
+The archive and both external services keep their separate consent paths.
+
 ## 2026-12-08 · Start with an empty teacher view and select work targets
 
 Navigation can start without a loaded board. In autonomous preparation with

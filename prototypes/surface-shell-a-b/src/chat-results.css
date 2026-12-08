@@ -1,4 +1,4 @@
-.chat-automation, .chat-automation > div, .chat-result {
+.chat-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
@@ -6,9 +6,7 @@
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.chat-automation p { margin: 0; }
-.chat-automation label { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.chat-automation select, .chat-result .action-button, .chat-automation .settings-option {
+.chat-result .action-button {
   min-height: 48px;
   height: auto;
   white-space: normal;

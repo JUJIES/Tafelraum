@@ -117,6 +117,16 @@ of a current instruction or an approval.
 ### Working on a lesson
 
 The shield and the connection settings share one **Agentenrechte** view.
+The three presets control **Unterricht ändern** and **Ohne Rückfrage ändern**.
+Draft turns both off, confirm enables the first, and prepare enables both.
+Switching on independent editing requires the same disclosure as the preset.
+Changing one switch shows **Manuell** until a preset is selected or the
+connection or teacher UI restarts. This is a local label. The actual controls
+always reflect the host state. Selecting a preset preserves archive access,
+web search and media grants. Each external grant still takes its own gesture.
+The question marks expose details by hover or activation. Narrow windows
+stack the three choices.
+
 The host owns the mode for the verified recipient, local profile and archive.
 It takes the mode from storage when accepting the turn. Model arguments and
 tool results cannot change it. Collection access and the connection's web
