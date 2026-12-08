@@ -112,6 +112,21 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     assert.deepEqual(report.notes, []);
   });
 
+  await t.test('distinguishes hidden steps, case formatting and decoration from lost input and displaced tasks', async () => {
+    const options = await fixture('steps', section(task +
+      '<button id="show">Weiter</button><div hidden><textarea required></textarea></div>' +
+      '<figure style="overflow:hidden;width:60px;height:50px"><svg aria-hidden="true" width="100" height="80"></svg></figure>') +
+      section(continuation), {
+      script: 'document.querySelector("#show").onclick = e => e.target.nextElementSibling.hidden = false;' +
+        'document.querySelector("textarea").oninput = e => e.target.value = e.target.value.toUpperCase();',
+      style: '@media print{p{transform:translateX(300mm)}}',
+    });
+    const {notes} = await checkWorksheet(options);
+    assert.ok(notes.some(note => note.includes('verborgen')));
+    assert.ok(notes.some(note => note.includes('Groß- und Kleinschreibung')));
+    assert.ok(notes.some(note => note.includes('Druck Seite 2') && note.includes('außerhalb')));
+  });
+
   const failureCases = [
     ['unplanned-break', section(task + '<p style="break-before:page">Isolierte Fortsetzung</p>'), {}, /2 statt 1 Seiten/],
     ['blank-page', section(task) + section(''), {style: '@media print{.sheet{min-height:30mm}}'}, /page-2: Leere Seite/],

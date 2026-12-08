@@ -188,9 +188,9 @@ export async function runActions({page, frame, actions, workspace, signal}) {
   }
 }
 
-async function launchIsolated(work, workspace, viewport) {
+export async function launchIsolated(work, workspace, viewport) {
   // Seatbelt confines the whole browser. Chromium's nested Seatbelt sandbox
-  // crashes in this process profile, so the iframe and this profile are required.
+  // crashes in this profile. Keep the opaque-origin sandbox on all package responses.
   if (process.platform !== 'darwin') throw Error('Die isolierte Materialprüfung benötigt macOS Seatbelt.');
   const launcher = join(work, 'launch-chromium');
   const runtime = join(work, 'browser-runtime');

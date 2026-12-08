@@ -1,15 +1,15 @@
 import {execFile} from 'node:child_process';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, realpath, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {materialCheckModule, printHostModule} from './host-layout.mjs';
-import {serveSnapshotAsset} from './material-browser.mjs';
+import {launchIsolated, serveSnapshotAsset} from './material-browser.mjs';
 
 const {checkPrintedPdf} = await import(materialCheckModule);
 const {printHost} = await import(printHostModule);
 const exec = promisify(execFile);
-const toolEnv = {...process.env, PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'};
+const toolEnv = {PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'};
 const origin = 'http://worksheet.tafelraum.invalid';
 const prefix = '/package/';
 const marker = '[data-tafelraum-page]';
@@ -17,10 +17,10 @@ const operationTimeout = 5_000;
 const maxImageEdge = 8192;
 
 async function openScreen(context, directory, manifest) {
-  const page = await context.newPage();
+  const page = context.pages()[0];
   const entry = prefix + manifest.entry.split('/').map(encodeURIComponent).join('/');
   const files = new Map(manifest.files.map(file => [file.path, file]));
-  await page.route('**/*', route => {
+  await context.route('**/*', route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin || request.method() !== 'GET' || !url.pathname.startsWith(prefix)
@@ -63,9 +63,16 @@ async function survey(page, print) {
       document.fonts.ready,
     ]);
     const clipped = new Map();
+    const displaced = new Set();
     function checkBounds(element, rectangles, includeElement = false) {
       const number = inPage(element);
       if (clipped.has(number)) return;
+      if (print && number) {
+        const bounds = sections[number - 1].getBoundingClientRect();
+        if ([...rectangles].some(box => box.width && box.height && (box.right <= bounds.left || box.left >= bounds.right))) {
+          displaced.add(number);
+        }
+      }
       for (let ancestor = includeElement ? element : element.parentElement; ancestor; ancestor = ancestor.parentElement) {
         const {overflowX, overflowY, display} = getComputedStyle(ancestor);
         const clips = value => value === 'hidden' || value === 'clip' || (print && (value === 'scroll' || value === 'auto'));
@@ -109,7 +116,8 @@ async function survey(page, print) {
     const fields = [...document.querySelectorAll('textarea,input,select,[contenteditable]')].filter(visible);
     const content = [...fields, ...images, ...document.querySelectorAll('svg,canvas,video')].filter(visible);
     for (const element of content) {
-      checkBounds(element, [element.getBoundingClientRect()]);
+      // Cropped decoration is common. Keep checking labelled graphics and form controls.
+      if (!element.matches('svg[aria-hidden="true"],img[alt=""]')) checkBounds(element, [element.getBoundingClientRect()]);
       const number = inPage(element);
       if (number && !element.closest('header, footer')) bodyContent[number - 1] = true;
     }
@@ -121,7 +129,7 @@ async function survey(page, print) {
       })),
       width: document.documentElement.scrollWidth,
       height: document.documentElement.scrollHeight,
-      clipped: [...clipped],
+      clipped: [...clipped], displaced: [...displaced],
       brokenImages: images.filter((_, index) => !loaded[index]).map(image => [inPage(image), identify(image)]),
       defaults: print ? fields.flatMap(element => {
         if (element.isContentEditable && element.innerText.trim()) return [identify(element)];
@@ -199,11 +207,15 @@ async function exerciseFields(page, notes) {
       editable: element.isContentEditable,
       page: [...document.querySelectorAll('[data-tafelraum-page]')].indexOf(element.closest('[data-tafelraum-page]')) + 1,
     }));
-    if (excludedTypes.has(meta.type) || !(await field.isVisible()) && !meta.required) continue;
+    if (excludedTypes.has(meta.type)) continue;
+    if (!await field.isVisible()) {
+      if (meta.required) notes.push(`Seite ${meta.page || '?'}: Pflichtfeld „${meta.label}“ im Ausgangszustand verborgen. Prüfe den zugehörigen Bedienweg im Browser.`);
+      continue;
+    }
     const timeout = {timeout: 1_500};
     try {
-      if (!(await field.isVisible()) || !(await field.isEditable())) {
-        if (meta.required) throw Error('Pflichtfeld ist verborgen, deaktiviert oder schreibgeschützt.');
+      if (!(await field.isEditable())) {
+        if (meta.required) throw Error('Pflichtfeld ist deaktiviert oder schreibgeschützt.');
         locked++;
         continue;
       }
@@ -236,7 +248,10 @@ async function exerciseFields(page, notes) {
             await field.blur(timeout);
             const result = await field.evaluate(element => element.isContentEditable ? element.innerText : element.value);
             if (!result) throw Error('Die Testantwort wurde nicht übernommen.');
-            if (text && result.trim() !== value.trim()) throw Error('Die Testantwort blieb nicht vollständig im Feld erhalten.');
+            if (text && result.trim() !== value.trim()) {
+              if (result.trim().toLowerCase() !== value.trim().toLowerCase()) throw Error('Die Testantwort blieb nicht vollständig im Feld erhalten.');
+              if (sample === shortAnswer) notes.push(`Feld „${meta.label}“ ändert die Groß- und Kleinschreibung. Prüfe die beabsichtigte Formatierung.`);
+            }
           }
         }
       }
@@ -258,7 +273,7 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
   const notes = [];
   const images = [];
   const created = new Set();
-  const temporary = await mkdtemp(join(tmpdir(), 'tafelraum-worksheet-'));
+  const temporary = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-worksheet-'));
   let context;
   let printer;
   let succeeded = false;
@@ -286,6 +301,7 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
     await printer.mount(path, manifest, false, manifest.files);
     const print = await survey(printer.page, true);
     verifySections(print, 'Druck');
+    for (const n of print.displaced) notes.push(`Druck Seite ${n}: Inhalt liegt seitlich außerhalb des Seitenabschnitts. Prüfe, ob er auf dem Druckbild fehlt.`);
     const plannedPages = print.sections.length;
     for (const [index, section] of print.sections.entries()) {
       if (!section.hasBodyContent) notes.push(`Druck Seite ${index + 1}: Kein Aufgabentext, sichtbares Feld oder Medieninhalt erfasst. Prüfe, ob die Seite so gewollt ist.`);
@@ -303,9 +319,10 @@ export async function checkWorksheet({browser, printScript, root, nodeBinary, pa
       ], command));
     }
 
-    context = await browser.newContext({
-      viewport: manifest.defaultViewport, serviceWorkers: 'block', acceptDownloads: false,
-    });
+    // Editable packages can execute scripts. Use the same offline OS profile
+    // and sandboxed response policy as the material inspector.
+    context = await launchIsolated(temporary, path, manifest.defaultViewport);
+    active.throwIfAborted();
     context.setDefaultTimeout(operationTimeout);
     const {page, errors} = await openScreen(context, path, manifest);
     const screen = await survey(page, false);
