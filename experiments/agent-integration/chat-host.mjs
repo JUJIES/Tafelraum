@@ -1344,7 +1344,7 @@ export async function createLessonChatHost({
         const web = searchApproval && personal && navigation && authoring && current.login.chatgpt?.model === searchModel
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
             checkAccess: () => checkAccess(current)}) : undefined;
-        const reopened = new Set();
+        const reopened = new Map();
         const resultUnavailable = 'Dieses Materialergebnis ist im aktuellen Auftrag nicht zur Weiterbearbeitung verfügbar.';
         function resultTurnActive(signal, version) {
           return !signal.aborted && current === connection && current.turn === activeTurn
@@ -1436,11 +1436,23 @@ export async function createLessonChatHost({
             retire(current);
             throw error;
           }
-          reopened.add(id);
+          reopened.set(id, candidate);
           return result;
         }
         const contextFiles = {
           workMode, checkWorkMode,
+          async readReopenedProof(args, cancellation) {
+            const candidate = [...reopened.values()].find(item => item.artifact.proofs?.id === args.proofId);
+            if (!candidate) return;
+            const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+            const version = accessVersion;
+            await verifyResultTurn(signal, version);
+            await verifyResultSources(conversationId, startingLogin, candidate.dependencies);
+            const block = await materialResults.readProof(conversationId, candidate.artifact, args, signal);
+            await verifyResultSources(conversationId, startingLogin, candidate.dependencies);
+            await verifyResultTurn(signal, version);
+            return block;
+          },
           listResults: materialResults ? listResults : undefined,
           reopenResult: materialResults ? reopenResult : undefined,
           lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn

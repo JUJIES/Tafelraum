@@ -305,6 +305,14 @@ Small previews accompany the report. Request a particular view with
 one-based `number`. Older images count towards the model request limit.
 A new failed attempt does not make the earlier draft eligible for handoff.
 
+The private result retains the original numbered PNGs as one optional set
+(up to 32 MiB). The verified cover can serve both as the thumbnail and as
+page one. Reopening the original returns its proof ID and available views.
+Use that ID explicitly to inspect the saved original even while revising a
+copy. Access and source versions are rechecked on each request. When an
+older offer or a large result lacks the set, stage the unchanged copies to
+produce new evidence. No proof ID is transferred to a different revision.
+
 In the private card the preview opens the student HTML and **Lösung** opens
 the key. The preview comes from the first student print page. Mismatched
 images do not replace the authorised HTML. On an authorised placement only

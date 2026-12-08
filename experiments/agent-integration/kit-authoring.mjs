@@ -27,7 +27,7 @@ export const authoringTools = [
     paths: {type: 'array', minItems: 1, maxItems: 6, items: textValue},
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
-  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. No rebuild.', {
+  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild.', {
     page: {type: 'string', enum: roles.flatMap(role => ['screen', 'print', 'filled'].map(kind => role + '-' + kind))},
     number: {type: 'integer', minimum: 1},
     proofId: textValue,
@@ -529,7 +529,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       return {
         files: draft.sources.map((path, index) => ({root: workspace, path: basename(path),
           packageFolder: true, version: draft.versions[index]})),
-        preview: worksheetPreview(draft.proofs),
+        preview: worksheetPreview(draft.proofs), proofs: draft.proofs,
       };
     },
     async releaseEmptyWorksheet(lesson) {

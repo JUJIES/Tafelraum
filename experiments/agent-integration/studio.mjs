@@ -849,6 +849,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       case 'read_worksheet_source':
       case 'revise_worksheet':
       case 'view_proof': {
+        if (name === 'view_proof' && args.proofId) {
+          const saved = await contextFiles?.readReopenedProof?.(args, signal);
+          if (saved) return saved;
+        }
         if (name === 'view_proof' && contextFiles?.offerMaterial && author.hasWorksheetDraft?.()) {
           return author.call(name, args, signal, progress);
         }

@@ -165,7 +165,7 @@ test('private results survive generation and host replacement and adopt via the 
   await once(api, 'listening');
   const apiOrigin = 'http://127.0.0.1:' + api.address().port;
   t.after(async () => { await host.close(); api.closeAllConnections(); api.close(); });
-  let revisionSource;
+  let revisionSource, savedProof;
   const options = {previewOrigin: apiOrigin, archive, workspace, lessons, navigation: true, authoring: true, personal: true,
     async openAgent({workspace: scratch}) {
       return {
@@ -202,6 +202,7 @@ test('private results survive generation and host replacement and adopt via the 
           } else if (text === 'Freies Arbeitsblatt') {
             const [sheet, solution] = await worksheetPair(scratch, 'frei', [2, 1]);
             await call('stage_worksheet_pair', {worksheetPath: sheet.path, solutionPath: solution.path, revision: false});
+            savedProof = (await call('view_proof', {page: 'worksheet-print', number: 2}))[0].imageUrl;
             await offer('worksheet', 'Freies Arbeitsblatt und Lösung');
           } else if (text === 'Arbeitsblatt nach Neustart überarbeiten') {
             const listed = JSON.parse((await call('reopen_material_result', {}))[0].text);
@@ -213,6 +214,10 @@ test('private results survive generation and host replacement and adopt via the 
               path: 'Verfrueht.png', revisionOf: revisionSource}, liveTurn.signal), /Ausgangsfassung zuerst/);
             const copy = JSON.parse((await call('reopen_material_result', {id: revisionSource}))[0].text);
             assert.equal(copy.id, revisionSource);
+            assert.ok(copy.proofId && copy.pages.some(item => item.page === 'worksheet-print' && item.number === 2));
+            const pageTwo = {proofId: copy.proofId, page: 'worksheet-print', number: 2};
+            assert.ok(savedProof?.startsWith('data:image/png'));
+            assert.equal((await call('view_proof', pageTwo))[0].imageUrl === savedProof, true);
             for (const path of [copy.worksheetPath, copy.solutionPath]) {
               assert.match(path, /^material-revision-[^/]+\/[^/]+$/);
               assert.deepEqual(await readFile(join(scratch, path, 'asset.png')), png);
@@ -226,6 +231,7 @@ test('private results survive generation and host replacement and adopt via the 
             assert.match(solutionHtml, /loesung 1/);
             await writeFile(solutionEntry, solutionHtml.replace('loesung 1', 'Überarbeitete Lösung'));
             await call('stage_worksheet_pair', {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath, revision: true});
+            assert.equal((await call('view_proof', pageTwo))[0].imageUrl === savedProof, true);
             await call('offer_material', revisedOffer);
           } else if (text === 'Fertiges Teilergebnis') {
             await writeFile(join(scratch, 'Teil.png'), png);
