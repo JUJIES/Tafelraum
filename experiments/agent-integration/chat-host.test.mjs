@@ -2,7 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, writeFile} from 'node:fs/promises';
-import {createServer} from 'node:http';
+import {createServer, request} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createArchiveMiddleware} from '../../prototypes/surface-shell-a-b/archive-server.mjs';
 import {createLessonChatHost, lessonChatPrefix as prefix} from './chat-host.mjs';
+import {connectAppServer} from './app-server.mjs';
 import {kitRoot, vendor} from './host-layout.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
 import {readJson} from './model-fixture.mjs';
@@ -62,6 +63,46 @@ async function until(get) {
   }
   assert.fail('Expected host state did not arrive');
 }
+
+test('native ChatGPT plan transport forwards the selected model slug', {skip: !nativeMac, timeout: 30_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-model-')));
+  const home = join(root, 'home');
+  const kit = join(root, 'kit');
+  const workspace = join(root, 'workspace');
+  const model = 'gpt-6.1-terra';
+  const requests = [];
+  await Promise.all([home, kit, workspace].map(path => mkdir(path)));
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  const fixture = createServer(async (req, res) => {
+    requests.push({authorization: req.headers.authorization, ...await readJson(req, 2 * 1024 * 1024)});
+    modelReply(res, {id: randomUUID(), type: 'message', role: 'assistant', content: [{type: 'output_text', text: 'Synthetische Modellantwort.'}]});
+  }).listen(0, '127.0.0.1');
+  await once(fixture, 'listening');
+  let agent;
+  t.after(async () => {
+    await agent?.close();
+    fixture.closeAllConnections();
+    await new Promise(resolve => fixture.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  agent = await connectAppServer({
+    binary: await realpath(runtime), home, workspace, kit: {root: kit, revision: 'synthetic'},
+    navigation: true, personal: true, checkAccess: () => true,
+    chatgpt: {model, accessToken: 'synthetic-grant', send(url, options, respond) {
+      assert.equal(url, 'https://api.openai.com/v1/responses');
+      return request('http://127.0.0.1:' + fixture.address().port + '/responses', options, respond);
+    }},
+  });
+  const result = await agent.turn({conversationId: randomUUID(), text: 'Synthetische Modellwahl prüfen.', context: {},
+    author: {evidence() {}, close() {}}, progress() {}});
+  assert.equal(result.text, 'Synthetische Modellantwort.');
+  assert.equal(result.model, model);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].authorization, 'Bearer synthetic-grant');
+  assert.equal(requests[0].model, model);
+  assert.equal(requests[0].store, false);
+  assert.equal(requests[0].stream, true);
+});
 
 test('native model requests follow the host connection and current source rights', {skip: !nativeMac, timeout: 90_000}, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-host-test-')));
@@ -482,12 +523,18 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   await files.saveContext(a.id, saved);
   const revoked = [];
   const agents = [];
+  const probedModels = [];
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=';
   const results = new Map();
+  let releaseSearch;
   let closingGate;
   let recordEffect;
   let acceptedTurns = 0;
+  const kit = join(root, 'kit');
+  await mkdir(kit);
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
   const lessons = {
-    kit: {appUrl: origin},
+    kit: {appUrl: origin, root: kit, revision: 'synthetic'},
     context: async () => ({...a, ready: true}),
     withWorkspace(_path, options) { recordEffect = options.recordEffect; return this; },
     archiveCommand: async (action, options) => {
@@ -497,7 +544,13 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
     },
   };
   const hostOptions = {
-    previewOrigin: origin, archive, workspace, lessons, live: true, navigation: true, personal: true,
+    previewOrigin: origin, archive, workspace, lessons, live: true, navigation: true, personal: true, authoring: true,
+    media: {},
+    searchApproval: {async confirm(_action, _digest, _signal, protocol) {
+      if (protocol === 'media-v1') return 'sk-synthetic-media-allowance';
+      if (protocol === 'search-v1') return new Promise(resolve => { releaseSearch = resolve; });
+      return false;
+    }},
     oauth: {
       async verifyIdToken(code, audience) {
         const {clientId, sub, nonce} = keys.get(code);
@@ -518,16 +571,26 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
           revoked.push(options.body.get('client_id'));
           return new Response('');
         }
-        if (url.endsWith('/models')) return Response.json({models: [{slug: 'gpt-6.2-sol', visibility: 'list'}]});
+        if (url.endsWith('/models')) return Response.json({models: [
+          {slug: 'gpt-6.2-sol', visibility: 'list', display_name: 'GPT 6.2 Sol'},
+          ...(options.headers.Authorization === 'Bearer Account A' ? [
+            {slug: 'gpt-6.1-terra', visibility: 'list', display_name: 'GPT 6.1 Terra'},
+            {slug: 'gpt-hidden', visibility: 'hidden'},
+            {slug: 'gpt-6.1-terra', visibility: 'list', display_name: 'Duplicate name'},
+            {slug: '../unexpected', visibility: 'list'},
+          ] : []),
+        ]});
         assert.ok(url.endsWith('/responses'));
-        const marker = JSON.parse(options.body).input[0].content.match(/TAFELRAUM-\S+/)[0];
+        const {input, model} = JSON.parse(options.body);
+        probedModels.push(model);
+        const marker = input[0].content.match(/TAFELRAUM-\S+/)[0];
         return new Response('data: ' + JSON.stringify({type: 'response.output_text.delta', delta: marker})
           + '\n\ndata: {"type":"response.completed"}\n\n');
       },
     },
-    async openAgent({workspace: scratch, home, checkAccess, chatgpt}) {
+    async openAgent({workspace: scratch, home, checkAccess, chatgpt, searchEnabled}) {
       const agent = {
-        scratch, home, checkAccess, stopped: false, workspace: scratch,
+        scratch, home, checkAccess, stopped: false, workspace: scratch, model: chatgpt.model, searchEnabled,
         async close() {
           agent.stopped = true;
           await closingGate;
@@ -562,6 +625,15 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
             : text.startsWith('search') ? ['search_lesson_chats', {scope: 'lesson', query}]
             : text.startsWith('context') ? ['lesson_context', {action: 'read', id: saved.id}] : undefined;
           try {
+            if (text === 'SYNTHETIC_TURN_OF_A') {
+              const effect = {id: randomUUID(), kind: 'canvas', lessonId: a.id};
+              await recordEffect({...effect, status: 'pending'});
+              await recordEffect({...effect, status: 'confirmed', revision: 'fixture-2',
+                undo: {id: randomUUID(), session: 'fixture', revision: 'fixture-2'}});
+              await writeFile(join(scratch, 'Angebot.png'), png, 'base64');
+              await author.call('offer_material', {kind: 'file', title: 'Synthetisches Angebot', path: 'Angebot.png'},
+                liveTurn.signal, () => {});
+            }
             if (config) results.set(text, await author.call(...config, liveTurn.signal, () => {}));
             return {text: 'Synthetische Antwort für ' + chatgpt.accessToken};
           } finally {
@@ -580,6 +652,12 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(firstUrl.searchParams.get('client_id'), 'dynamic_agent_client');
   callback(firstUrl, 'fixture-a', 'Account A');
   const first = await waitForPhase('connected');
+  assert.equal(first.status.model, 'gpt-6.2-sol');
+  assert.equal(first.status.searchAvailable, true);
+  assert.deepEqual(first.status.models, [
+    {slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}, {slug: 'gpt-6.1-terra', label: 'GPT 6.1 Terra'},
+  ]);
+  assert.equal((await post('model', {model: 'gpt-hidden'}, first.connectionId)).status, 400);
   assert.equal(first.workMode, 'confirm');
   assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 400);
   assert.equal((await setWorkMode(first.connectionId, 'prepare', 'draft', true)).status, 409);
@@ -591,7 +669,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(selectedMode.collection, false);
   const accountA = first.status.activeAccountId;
   assert.ok(accountA);
-  const sent = {clientTurnId: randomUUID()};
+  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.2-sol'};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
     turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)]);
   for (const response of sameTurn) {
@@ -601,9 +679,48 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(acceptedTurns, 1);
   const oldAgent = agents[0];
   await writeFile(join(oldAgent.scratch, 'old-access.txt'), oldChatMarker);
+  const oldState = await state();
+  assert.ok(oldState.undoEffectId);
+  const [offer] = oldState.messages.find(message => message.turnId === sent.clientTurnId).artifacts;
+  assert.equal(offer.status, 'ready');
+  assert.equal(oldAgent.model, 'gpt-6.2-sol');
+  assert.equal(oldAgent.searchEnabled, true);
+  const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID(), limitCents: 21}, first.connectionId);
+  assert.equal(mediaApproval.status, 200);
+  const pendingSearchApproval = post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId);
+  const finishSearchApproval = await until(() => releaseSearch);
+  try {
+    assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
+  } finally { finishSearchApproval(true); }
+  assert.equal((await pendingSearchApproval).status, 200);
+  const switched = await post('model', {model: 'gpt-6.1-terra'}, first.connectionId);
+  assert.equal(switched.status, 200);
+  assert.equal((await switched.json()).model, 'gpt-6.1-terra');
+  const newState = await state();
+  assert.equal(newState.status.model, 'gpt-6.1-terra');
+  assert.equal(newState.status.searchAvailable, false);
+  assert.equal(newState.connectionId, first.connectionId);
+  assert.equal(newState.undoEffectId, oldState.undoEffectId);
+  assert.deepEqual(newState.messages, oldState.messages);
+  assert.equal(newState.automation.media.remaining, 21);
+  assert.equal(newState.automation.search.enabled, false);
+  assert.equal((await post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId)).status, 409);
+  const preview = await post('artifact-preview', {conversationId, artifactId: offer.id}, first.connectionId);
+  const previewBody = await preview.json();
+  assert.equal(preview.status, 200, previewBody.error);
+  assert.equal(previewBody.data, png);
+  assert.deepEqual(probedModels, ['gpt-6.2-sol']);
+  assert.equal(await oldAgent.checkAccess(), false);
+  assert.equal(agents.length, 1);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 200);
+  assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, model: 'gpt-6.1-terra'})).status, 409);
+  assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.2-sol'})).status, 409);
 
   const active = turn(first.connectionId, 'context awaiting revocation');
   const staleApproval = await nextApproval();
+  assert.equal(agents.at(-1).model, 'gpt-6.1-terra');
+  assert.equal(agents.at(-1).searchEnabled, false);
+  assert.equal((await post('model', {model: 'gpt-6.2-sol'}, first.connectionId)).status, 409);
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleApproval.turnId);
   assert.deepEqual(pending.effects.map(effect => effect.status), ['confirmed', 'pending']);
@@ -616,6 +733,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const logout = post('logout', {}, first.connectionId);
   const draining = await waitForPhase('disconnecting');
   assert.equal(draining.connectionId, undefined);
+  assert.equal(draining.status.models, undefined);
   assert.equal(draining.running, undefined);
   assert.equal(await oldAgent.checkAccess(), false);
   assert.equal((await post('answer', staleApproval, first.connectionId)).status, 409);
@@ -642,6 +760,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   callback(await begin(accountA), 'fixture-a', 'Account A');
   const repeated = await waitForPhase('connected');
   assert.equal(repeated.status.activeAccountId, accountA);
+  assert.equal(repeated.status.model, 'gpt-6.2-sol');
   assert.notEqual(repeated.connectionId, first.connectionId);
   assert.equal(repeated.workMode, 'prepare');
   const changing = turn(repeated.connectionId, 'context awaiting mode change');
@@ -686,6 +805,9 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   callback(retryUrl, 'fixture-b', 'Account B', {omitClient: true});
   const second = await waitForPhase('connected');
   assert.notEqual(second.status.activeAccountId, accountA);
+  assert.deepEqual(second.status.models, [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
+  assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
+  assert.equal((await post('model', {model: 'gpt-6.1-terra'}, second.connectionId)).status, 400);
   assert.equal(second.collection, false);
   assert.equal(second.workMode, 'confirm');
   assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm', true)).status, 409);

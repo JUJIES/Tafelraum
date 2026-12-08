@@ -28,6 +28,7 @@ const {resolveLessonMaterialBasis} = await import(serverModule('archive-material
 const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs'));
 
 export const lessonChatPrefix = '/_agent-experiment/';
+const searchModel = 'gpt-6.2-sol';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -348,7 +349,7 @@ export async function createLessonChatHost({
         current.agent = await openAgent({
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
           mediaEnabled: Boolean(media && navigation && authoring),
-          searchEnabled: Boolean(searchApproval && personal && navigation && authoring && account.chatgpt?.model === 'gpt-6.2-sol'),
+          searchEnabled: Boolean(searchApproval && personal && navigation && authoring && account.chatgpt?.model === searchModel),
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
           checkAccess: navigation ? () => checkAccess(current)
             : live ? () => current === connection && current.login === login && !closing : undefined,
@@ -380,7 +381,7 @@ export async function createLessonChatHost({
     session = createChatgptSession({
       origin: previewOrigin,
       hostId,
-      requestedModel: 'gpt-6.2-sol',
+      requestedModel: searchModel,
       clientName,
       verifyIdToken,
       fetchRequest: oauth?.fetchRequest,
@@ -389,7 +390,7 @@ export async function createLessonChatHost({
         if (closing) throw Error('Die Vorschau wird beendet.');
         endAutomation();
         login = {chatgpt: {...grant, clientName}, recipient, id: randomUUID()};
-        if (personal && navigation && authoring && recipient && media && searchApproval && grant.model === 'gpt-6.2-sol') {
+        if (personal && navigation && authoring && recipient && media && searchApproval && grant.model === searchModel) {
           automationLifetime = new AbortController();
           const {signal} = automationLifetime;
           automation = createAutomationGrants({approval: searchApproval, connectionId: login.id, signal});
@@ -405,7 +406,12 @@ export async function createLessonChatHost({
   }
 
   function connectionStatus() {
-    return session?.status() ?? {phase: login ? 'connected' : 'disconnected'};
+    if (!session) return {phase: login ? 'connected' : 'disconnected'};
+    const status = session.status();
+    const model = login?.chatgpt?.model;
+    return {...status, model, ...(status.phase === 'connected' && {
+      searchAvailable: Boolean(searchApproval && personal && navigation && authoring && model === searchModel),
+    })};
   }
 
   let browserPreview;
@@ -544,8 +550,8 @@ export async function createLessonChatHost({
     try {
       const action = url.pathname.slice(lessonChatPrefix.length);
       if (session && req.method === 'GET' && action === 'session') {
-        const {phase, detail, model} = connectionStatus();
-        return json(200, {phase, detail, model, busy, chatVersion});
+        const {phase, detail, model, models, searchAvailable} = connectionStatus();
+        return json(200, {phase, detail, model, models, searchAvailable, busy, chatVersion});
       }
       if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
         const lessonId = url.searchParams.get('lesson') ?? '';
@@ -599,7 +605,7 @@ export async function createLessonChatHost({
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -633,7 +639,7 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((['collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((['collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
       }
@@ -656,6 +662,27 @@ export async function createLessonChatHost({
         }
         catch (error) { return json(409, {error: error.message}); }
       }
+      if (action === 'model') {
+        if (!session) return json(404, {error: 'Seite nicht gefunden.'});
+        const account = login;
+        const body = await readJson(req, 2048).catch(() => undefined);
+        const {model} = body ?? {};
+        const status = connectionStatus();
+        if (account !== login || status.phase !== 'connected' || closing) {
+          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+        }
+        if (typeof model !== 'string' || Object.keys(body).length !== 1 || !status.models?.some(entry => entry.slug === model)) {
+          return json(400, {error: 'Dieses Modell steht für das verbundene ChatGPT-Konto nicht zur Auswahl.'});
+        }
+        if (model === status.model) return json(200, {model, searchAvailable: status.searchAvailable, chatVersion});
+        if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+        // The next turn opens a broker pinned to the selected model. Keep the
+        // login and its private archive receipts, but retire transient context.
+        retire(connection);
+        if (model !== searchModel) automation?.revoke('search');
+        account.chatgpt = {...account.chatgpt, model};
+        return json(200, {model, searchAvailable: connectionStatus().searchAvailable, chatVersion: ++chatVersion});
+      }
       if (action === 'automation') {
         const grants = automation;
         const body = await readJson(req, 2048);
@@ -669,6 +696,9 @@ export async function createLessonChatHost({
         }
         if (!enabled) grants.revoke(kind);
         else {
+          if (kind === 'search' && login.chatgpt?.model !== searchModel) {
+            return json(409, {error: 'Websuche ist mit diesem Modell nicht verfügbar.'});
+          }
           if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
           enabling = grants;
           try {
@@ -874,7 +904,7 @@ export async function createLessonChatHost({
       const startingLogin = login;
       const {
         conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
-        test, attachments = [], saved = [], keep = false,
+        test, model: selectedModel, attachments = [], saved = [], keep = false,
       } = await readJson(req, 12 * 1024 * 1024);
       if (canvasRevision !== undefined) return json(400, {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'});
       if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
@@ -906,7 +936,8 @@ export async function createLessonChatHost({
       if (!conversation || conversation.status === 'trash') return json(409, {error: 'Dieses Gespräch ist nicht verfügbar.'});
       const turnId = clientTurnId.toLowerCase();
       const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
-        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null]);
+        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
+        ...(selectedModel === undefined ? [] : [selectedModel])]);
       const previous = conversation.messages.find(message => message.turnId === turnId);
       if (previous) {
         if (startingLogin !== login || previous.recipient !== startingLogin.recipient) {
@@ -924,6 +955,9 @@ export async function createLessonChatHost({
       }
       if (busy || enabling || contextRemoval || collectionChange || workModeChange || conversationChange || startingLogin !== login || closing) {
         return json(409, {error: 'Ein Vorgang läuft bereits oder der Agent startet.'});
+      }
+      if (selectedModel !== undefined && selectedModel !== startingLogin.chatgpt?.model) {
+        return json(409, {error: 'Das ChatGPT-Modell wurde geändert. Prüfe die Auswahl und sende erneut.'});
       }
       busy = true;
       const assignedWorkModeVersion = workModeVersion;
@@ -1278,7 +1312,7 @@ export async function createLessonChatHost({
             return result;
           },
         };
-        const web = searchApproval && personal && navigation && authoring && current.login.chatgpt?.model === 'gpt-6.2-sol'
+        const web = searchApproval && personal && navigation && authoring && current.login.chatgpt?.model === searchModel
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
             checkAccess: () => checkAccess(current)}) : undefined;
         const contextFiles = {
@@ -1348,7 +1382,7 @@ export async function createLessonChatHost({
         const earlier = navigation || !active.ready ? undefined : await lessons.previousMaterial();
         const activeContext = personal && active.ready ? {id: active.id, title: active.title, ready: true} : active;
         const context = {active: activeContext, collection: current.collection, workMode, earlier, ...(recalled.length ? {recall: recalled} : {})};
-        const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
+        const log = startLog(record, {model: current.login.chatgpt?.model ?? 'fixture', lessonId: active.id,
           test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
         let result;
         try {

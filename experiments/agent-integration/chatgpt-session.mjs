@@ -31,6 +31,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
   let phase = 'disconnected';
   let detail = '';
   let model;
+  let models;
 
   function status() {
     const pending = attempt ?? recovery;
@@ -41,7 +42,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       detail = 'Die Anmeldung ist abgelaufen. Starte sie erneut.';
     }
     const accounts = [...registrations.values()].map(({id, number, email}) => ({id, number, email}));
-    return {phase, detail, model, accounts, activeAccountId: credentials?.accountId, retryId: recovery?.id};
+    return {phase, detail, model, models, accounts, activeAccountId: credentials?.accountId, retryId: recovery?.id};
   }
 
   function begin(accountId) {
@@ -154,7 +155,8 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       if (!granted.includes(consentScope) || !granted.includes('resource.invoke')) {
         throw Error('Der ChatGPT-Plan wurde für diese Anwendung nicht freigegeben.');
       }
-      const proof = await verifyPlan(candidate.accessToken, fetchRequest, requestedModel);
+      const {listed, selected} = await loadModelCatalog(candidate.accessToken, fetchRequest, requestedModel);
+      const proof = await verifyPlan(candidate.accessToken, fetchRequest, selected);
       await onProbe(proof);
       const recipient = createHash('sha256')
         .update(JSON.stringify(['tafelraum/lesson-chat/recipient/v1', issuer, identity.sub])).digest('hex');
@@ -162,6 +164,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       registrations.set(registration.id, registration);
       credentials = {...candidate, accountId: registration.id};
       model = proof.model;
+      models = listed;
       phase = 'connected';
     } catch (error) {
       if (candidate) await revoke(candidate).catch(() => {});
@@ -205,6 +208,7 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
     recovery = undefined;
     credentials = undefined;
     model = undefined;
+    models = undefined;
     phase = 'disconnecting';
     detail = '';
     disconnecting = finishDisconnect(current, stopLocal);
@@ -217,26 +221,38 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
   }};
 }
 
-async function verifyPlan(accessToken, fetchRequest, requestedModel) {
+async function loadModelCatalog(accessToken, fetchRequest, requestedModel) {
   const headers = {Authorization: 'Bearer ' + accessToken};
   const get = await fetchRequest(resource + '/models', {
     headers, redirect: 'error', signal: AbortSignal.timeout(requestTimeout),
   });
   const catalog = await get.json().catch(() => undefined);
   if (!get.ok) throw serviceError('ChatGPT-Modellliste fehlgeschlagen', get.status, catalog);
-  const listed = (Array.isArray(catalog?.models) ? catalog.models : []).filter(entry =>
-    entry?.visibility === 'list' && typeof entry.slug === 'string' && /^gpt-[a-zA-Z0-9._-]{1,80}$/.test(entry.slug));
+  const entries = new Map();
+  for (const entry of Array.isArray(catalog?.models) ? catalog.models : []) {
+    if (entry?.visibility !== 'list' || typeof entry.slug !== 'string'
+      || !/^gpt-[a-zA-Z0-9._-]{1,80}$/.test(entry.slug) || entries.has(entry.slug)) continue;
+    const label = typeof entry.display_name === 'string' ? entry.display_name.trim() : '';
+    entries.set(entry.slug, Object.freeze({slug: entry.slug,
+      label: label && label.length <= 100 && !/\p{C}/u.test(label) ? label : entry.slug}));
+  }
+  const listed = Object.freeze([...entries.values()]);
   const selected = requestedModel
     ? listed.find(entry => entry.slug === requestedModel)
     : listed.find(entry => entry.slug === 'gpt-6.1-sol') ?? listed.find(entry => /-sol(?:$|-)/.test(entry.slug)) ?? listed[0];
   if (requestedModel && !selected) throw Error(`Das ChatGPT-Abo stellt ${requestedModel} für diese Integration nicht bereit.`);
   if (!selected) throw Error('Dieses Konto liefert kein gelistetes GPT-Modell für die Abonutzung.');
+  return {listed, selected: selected.slug};
+}
+
+async function verifyPlan(accessToken, fetchRequest, model) {
+  const headers = {Authorization: 'Bearer ' + accessToken};
   const marker = 'TAFELRAUM-' + randomUUID();
   const response = await fetchRequest(resource + '/responses', {
     method: 'POST',
     headers: {...headers, 'Content-Type': 'application/json'},
     body: JSON.stringify({
-      model: selected.slug,
+      model,
       input: [{role: 'user', content: 'Antworte ausschließlich mit dieser Prüfkennung: ' + marker}],
       store: false, stream: true,
     }),
@@ -265,7 +281,7 @@ async function verifyPlan(accessToken, fetchRequest, requestedModel) {
       if (event.type === 'response.incomplete') throw Error('OpenAI hat die Prüfantwort nicht abgeschlossen.');
       if (event.type === 'response.completed') {
         if (!answer.includes(marker)) throw Error('Die Live-Antwort enthält die Prüfkennung nicht.');
-        return {model: selected.slug, markerMatched: true, terminalEvent: event.type};
+        return {model, markerMatched: true, terminalEvent: event.type};
       }
     }
   }
