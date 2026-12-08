@@ -6,6 +6,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
+export const workModes = Object.freeze(['draft', 'confirm', 'prepare']);
 const maxBytes = 3 * 1024 * 1024;
 const textExtension = /\.(txt|md|csv|tsv|json|html|css)$/i;
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -112,12 +113,17 @@ export async function openLessonFiles(archive, workspace) {
   const profile = workspace && await realpath(workspace);
   const info = profile && await stat(profile, {bigint: true});
   const profileId = info && `${info.dev}:${info.ino}`;
+  function profileScope(kind, recipient) {
+    if (profile && typeof recipient === 'string' && keyPattern.test(recipient)) {
+      return digest(JSON.stringify([kind, path, identity, profile, profileId, recipient]));
+    }
+  }
   async function collection(recipient, granted) {
-    if (!profile || typeof recipient !== 'string' || !keyPattern.test(recipient)) {
+    const scope = profileScope('collection-read-v1', recipient);
+    if (!scope) {
       if (granted === undefined) return false;
       throw Error('Für die Sammlung wird ein verifiziertes Konto benötigt.');
     }
-    const scope = digest(JSON.stringify(['collection-read-v1', path, identity, profile, profileId, recipient]));
     // Most profiles have no grant. Absence can only deny access. A positive
     // decision always goes through the descriptor-relative store.
     if (granted === undefined) {
@@ -131,6 +137,15 @@ export async function openLessonFiles(archive, workspace) {
       [profile, profileId], {scope, granted});
     return active === true;
   }
+  async function workMode(recipient, mode, expectedMode) {
+    const scope = profileScope('work-mode-v1', recipient);
+    if (!scope) throw Error('Für den Arbeitsmodus wird ein verifiziertes Konto benötigt.');
+    const [saved] = await run(mode === undefined ? 'work-mode' : 'set-work-mode',
+      [profile, profileId], {scope, mode, expectedMode});
+    if (mode !== undefined && saved === false) return false;
+    if (!workModes.includes(saved)) throw Error('Der Arbeitsmodus konnte nicht geprüft werden.');
+    return saved;
+  }
   const run = (command, args = [], data, decode) => operate(path, identity, command, args, data, decode);
   const contextArgs = (lessonId, id) => {
     if (typeof id !== 'string' || !keyPattern.test(id)) throw Error('Unbekannte Kontextdatei.');
@@ -140,6 +155,11 @@ export async function openLessonFiles(archive, workspace) {
     conversationStoreId: identity[3],
     collectionGranted: recipient => collection(recipient),
     setCollectionGranted: (recipient, granted) => collection(recipient, granted),
+    getWorkMode: recipient => workMode(recipient),
+    setWorkMode: (recipient, mode, expectedMode) => {
+      if (!workModes.includes(mode) || !workModes.includes(expectedMode)) throw Error('Ungültiger Arbeitsmodus.');
+      return workMode(recipient, mode, expectedMode);
+    },
     legacyHistories() {
       return run('histories', [], undefined, ([key, record]) => {
         if (record?.schemaVersion !== 1 || typeof record.lessonId !== 'string' || digest(record.lessonId) !== key

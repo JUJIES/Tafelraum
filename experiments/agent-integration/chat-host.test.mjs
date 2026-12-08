@@ -450,6 +450,8 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
     method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json',
       ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {})}, body: JSON.stringify(data),
   });
+  const setWorkMode = (connectionId, mode, expectedMode, confirmed) =>
+    post('work-mode', {mode, expectedMode, confirmed}, connectionId);
   const begin = async accountId => {
     const response = await post('login', {accountId});
     assert.equal(response.status, 200);
@@ -532,6 +534,10 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
         },
         async turn({text, context, attachments, liveTurn, author}) {
           const {recall, ...rest} = context;
+          if (text === 'context awaiting revocation' || text === 'context awaiting mode change') {
+            assert.equal(context.workMode, 'prepare');
+          }
+          if (text === 'search B' || text === 'search after restart') assert.equal(context.workMode, 'draft');
           if (text === 'legacy with consent') {
             assert.deepEqual(recall, [{question: oldChatMarker, answer: 'Gespeicherter Altverlauf'}]);
           } else {
@@ -544,11 +550,11 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
           }
           assert.doesNotMatch(JSON.stringify({rest, attachments}), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|' + attachmentMarker));
           acceptedTurns++;
-          if (text === 'context awaiting revocation') {
+          if (text === 'context awaiting revocation' || text === 'context awaiting mode change') {
             const effect = {id: randomUUID(), kind: 'install', lessonId: a.id};
             await recordEffect({...effect, status: 'pending'});
-            await writeFile(join(archive, 'synthetic-effect.txt'), 'confirmed synthetic result', {flag: 'wx'});
-            await recordEffect({...effect, status: 'confirmed', path: 'synthetic-effect.txt'});
+            await writeFile(join(archive, 'synthetic-effect-' + effect.id + '.txt'), 'confirmed synthetic result', {flag: 'wx'});
+            await recordEffect({...effect, status: 'confirmed', path: 'synthetic-effect-' + effect.id + '.txt'});
             await recordEffect({id: randomUUID(), kind: 'place', lessonId: a.id, status: 'pending'});
           }
           const query = text === 'search after restart' ? 'SYNTHETIC_TURN_OF_A' : '';
@@ -574,6 +580,15 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(firstUrl.searchParams.get('client_id'), 'dynamic_agent_client');
   callback(firstUrl, 'fixture-a', 'Account A');
   const first = await waitForPhase('connected');
+  assert.equal(first.workMode, 'confirm');
+  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 400);
+  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'draft', true)).status, 409);
+  const grantedMode = await setWorkMode(first.connectionId, 'prepare', 'confirm', true);
+  assert.equal(grantedMode.status, 200);
+  assert.deepEqual(await grantedMode.json(), {workMode: 'prepare'});
+  const selectedMode = await state();
+  assert.equal(selectedMode.workMode, 'prepare');
+  assert.equal(selectedMode.collection, false);
   const accountA = first.status.activeAccountId;
   assert.ok(accountA);
   const sent = {clientTurnId: randomUUID()};
@@ -628,6 +643,17 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const repeated = await waitForPhase('connected');
   assert.equal(repeated.status.activeAccountId, accountA);
   assert.notEqual(repeated.connectionId, first.connectionId);
+  assert.equal(repeated.workMode, 'prepare');
+  const changing = turn(repeated.connectionId, 'context awaiting mode change');
+  const withdrawn = await nextApproval();
+  assert.equal((await setWorkMode(repeated.connectionId, 'confirm', 'prepare')).status, 200);
+  assert.equal((await post('answer', withdrawn, repeated.connectionId)).status, 409);
+  assert.equal((await changing).status, 409);
+  assert.equal((await state()).workMode, 'confirm');
+  const interrupted = (await state()).messages.find(message => message.turnId === withdrawn.turnId);
+  assert.equal(interrupted.status, 'interrupted');
+  assert.deepEqual(interrupted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
+
   const searchA = turn(repeated.connectionId, 'search A');
   assert.equal((await post('answer', await nextApproval(), repeated.connectionId)).status, 200);
   assert.equal((await searchA).status, 200);
@@ -661,6 +687,9 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const second = await waitForPhase('connected');
   assert.notEqual(second.status.activeAccountId, accountA);
   assert.equal(second.collection, false);
+  assert.equal(second.workMode, 'confirm');
+  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm', true)).status, 409);
+  assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
   assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
   for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection']) {
@@ -668,7 +697,10 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   }
   assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
   const searchB = turn(second.connectionId, 'search B');
-  assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
+  const pendingSearch = await nextApproval();
+  assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft', true)).status, 409);
+  assert.equal((await state()).workMode, 'draft');
+  assert.equal((await post('answer', {...pendingSearch, value: false}, second.connectionId)).status, 200);
   assert.equal((await searchB).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
   assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
@@ -708,6 +740,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
   callback(await begin(), 'fixture-after-restart', 'Account B');
   const reopened = await waitForPhase('connected');
+  assert.equal(reopened.workMode, 'draft');
   assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
   const afterRestart = turn(reopened.connectionId, 'search after restart');
   assert.equal((await post('answer', await nextApproval(), reopened.connectionId)).status, 200);
@@ -736,6 +769,8 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
   assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
   assert.equal((await state()).automation.media.remaining, 50);
+  assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft', true)).status, 200);
+  assert.equal((await state()).automation.media.remaining, 50);
   assert.ok(!JSON.stringify(await state()).includes(proof));
   revoke();
   assert.equal((await state()).automation.media.enabled, false);
@@ -744,7 +779,18 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
   assert.equal(revoke, undefined);
   callback(await begin(), 'fixture-other', 'Account C');
-  assert.equal((await waitForPhase('connected')).automation.search.enabled, false);
+  const other = await waitForPhase('connected');
+  assert.equal(other.automation.search.enabled, false);
+  assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
+  const modes = (await readdir(workspace)).filter(name => name.startsWith('work-mode-'));
+  for (const name of modes) {
+    const path = join(workspace, name);
+    if (JSON.parse(await readFile(path, 'utf8')).mode === 'draft') await writeFile(path, '{');
+  }
+  const locked = await state();
+  assert.equal(locked.workMode, undefined);
+  assert.equal(locked.workModeError, true);
+  assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
 });
 
 test('material proofs stay independent across recall, collection search and renaming', {timeout: 45_000}, async t => {

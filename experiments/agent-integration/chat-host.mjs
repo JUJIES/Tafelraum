@@ -10,7 +10,7 @@ import {startLog} from './run-log.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 import {createKitAuthoring} from './kit-authoring.mjs';
-import {openLessonFiles, attachment, attachmentInput} from './lesson-files.mjs';
+import {openLessonFiles, attachment, attachmentInput, workModes} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
 import {createSearchTurn} from './search-turn.mjs';
@@ -91,6 +91,10 @@ export async function createLessonChatHost({
   let turnSettled;
   let contextRemoval;
   let collectionChange;
+  const usesWorkModes = personal && navigation;
+  const blockedWorkModes = new Set();
+  let workModeChange;
+  let workModeVersion = 0;
   let accessVersion = 0;
   let runtimeOpening;
   let conversationChange;
@@ -528,8 +532,18 @@ export async function createLessonChatHost({
         if (current?.turn && navigation) await checkAccess(current, visible);
         const permissionVersion = accessVersion;
         const granted = startLogin === login && !collectionChange && await collectionGranted(startLogin).catch(() => false);
+        let workMode;
+        let workModeError;
+        if (usesWorkModes && startLogin && startLogin === login && connectionStatus().phase === 'connected') {
+          try {
+            await workModeChange;
+            workMode = await files.getWorkMode(startLogin.recipient);
+            workModeError = blockedWorkModes.has(startLogin.recipient);
+          } catch { workModeError = true; }
+        }
         const status = connectionStatus();
         const disclose = startLogin === login && status.phase === 'connected';
+        const collection = Boolean(granted && disclose && permissionVersion === accessVersion && !collectionChange);
         const stateVersion = chatVersion;
         const fresh = url.searchParams.get('version') !== String(stateVersion);
         const detail = fresh ? chats.get(id) : chats.version(id);
@@ -537,16 +551,17 @@ export async function createLessonChatHost({
         const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, ...message}) => ({
           ...message, effects: message.effects?.map(({requestDigest, ...effect}) => effect),
           ...(Array.isArray(artifacts) && {artifacts: artifacts.map(item => projectMaterialResult(item,
-            disclose && detail.status !== 'trash' && recipient === startLogin?.recipient && (!dependencies?.collection || granted),
+            disclose && detail.status !== 'trash' && recipient === startLogin?.recipient && (!dependencies?.collection || collection),
             artifactAction?.artifactId === item.id))}),
         })) : undefined;
-        return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection: Boolean(granted && disclose && permissionVersion === accessVersion && !collectionChange), bootstrap: needsInitialLesson,
+        return json(200, {lessonId, status, busy, chatVersion: stateVersion, connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
+          ...(disclose && {workMode, ...(workModeError && {workModeError})}),
           conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
           running: disclose ? liveTurn?.snapshot(id) : undefined,
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove', 'collection', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -580,7 +595,7 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((['collection', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((['collection', 'work-mode', 'automation', 'media-preview', 'artifact-preview', 'artifact-adopt'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
       }
@@ -636,6 +651,51 @@ export async function createLessonChatHost({
           if (preview && await checkAccess(current)) return json(200, preview);
         }
         return json(404, {error: 'Vorschau nicht verfügbar'});
+      }
+      if (action === 'work-mode') {
+        if (!usesWorkModes) return json(404, {error: 'Seite nicht gefunden.'});
+        const account = login;
+        const body = await readJson(req, 2048).catch(() => undefined);
+        const {mode, expectedMode, confirmed} = body ?? {};
+        if (!workModes.includes(mode) || !workModes.includes(expectedMode)
+          || Object.keys(body).some(key => !['mode', 'expectedMode', 'confirmed'].includes(key))
+          || (mode === 'prepare' ? confirmed !== true : confirmed !== undefined)) {
+          return json(400, {error: 'Der Arbeitsmodus wurde nicht gültig ausgewählt oder bestätigt.'});
+        }
+        if (workModeChange) return json(409, {error: 'Der Arbeitsmodus wird bereits geändert.'});
+        workModeChange = (async () => {
+          try {
+            if (account !== login || connectionStatus().phase !== 'connected' || closing) {
+              return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
+            }
+            await checkArchive();
+            const previous = await files.getWorkMode(account.recipient);
+            if (account !== login || connectionStatus().phase !== 'connected' || closing) {
+              return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
+            }
+            if (previous !== expectedMode) return {error: 'Der Arbeitsmodus wurde zwischenzeitlich geändert.'};
+            const difference = workModes.indexOf(mode) - workModes.indexOf(previous);
+            if (difference > 0 && busy) return {error: 'Der Auftrag läuft. Wähle den Arbeitsmodus nach Abschluss.'};
+            if (difference < 0) {
+              ++workModeVersion;
+              retire(connection);
+              blockedWorkModes.add(account.recipient);
+            }
+            const saved = await files.setWorkMode(account.recipient, mode, previous);
+            if (saved === false) return {error: 'Der Arbeitsmodus wurde zwischenzeitlich geändert.'};
+            blockedWorkModes.delete(account.recipient);
+            if (account !== login || closing) return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
+            return {workMode: saved};
+          } catch {
+            return {error: 'Der Arbeitsmodus konnte nicht sicher gelesen oder gespeichert werden.'};
+          } finally {
+            chatVersion++;
+          }
+        })();
+        try {
+          const result = await workModeChange;
+          return json(result.error ? 409 : 200, result);
+        } finally { workModeChange = undefined; }
       }
       if (action === 'collection') {
         const account = login;
@@ -736,7 +796,7 @@ export async function createLessonChatHost({
             artifactAction?.controller.abort();
             retire(connection);
             chatVersion++;
-            await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, ...retired]);
+            await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired]);
           }));
         } catch (error) {
           return json(409, {error: error.message});
@@ -807,10 +867,11 @@ export async function createLessonChatHost({
         if (!entry || startingLogin !== login) return json(409, {error: 'Der Auftrag konnte nicht angenommen werden.'});
         return json(200, turnResponse(conversationId, entry, chatVersion));
       }
-      if (busy || enabling || contextRemoval || collectionChange || conversationChange || startingLogin !== login || closing) {
+      if (busy || enabling || contextRemoval || collectionChange || workModeChange || conversationChange || startingLogin !== login || closing) {
         return json(409, {error: 'Ein Vorgang läuft bereits oder der Agent startet.'});
       }
       busy = true;
+      const assignedWorkModeVersion = workModeVersion;
       let settleAcceptance;
       turnReservation = {conversationId, turnId, requestHash, accepted: new Promise(resolve => { settleAcceptance = resolve; })};
       let settle;
@@ -834,6 +895,13 @@ export async function createLessonChatHost({
         return effectsWritten;
       };
       try {
+        let workMode;
+        if (usesWorkModes) {
+          workMode = await files.getWorkMode(startingLogin.recipient).catch(() => undefined);
+          if (!workMode || blockedWorkModes.has(startingLogin.recipient)) {
+            return respond(409, {error: 'Prüfe den Arbeitsmodus in den Agentenrechten und sende erneut.'});
+          }
+        }
         const active = lessonId ? await lessons.context().catch(() => ({ready: false})) : {ready: false};
         if (lessonId && (!active.ready || active.id !== lessonId)) {
           return respond(409, {error: 'Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.'});
@@ -918,6 +986,9 @@ export async function createLessonChatHost({
           if (attached.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) throw Error('Die Anhänge dürfen zusammen höchstens 8 MB belegen.');
           inputs = (await Promise.all(attached.map(attachmentInput))).flat();
         } catch (error) { return respond(400, {error: error.message}); }
+        if (assignedWorkModeVersion !== workModeVersion) {
+          return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
+        }
         if (startingLogin !== login || contextRemoval || collectionChange || closing
           || (recall.length && chats.get(conversationId)?.revision !== revision)) {
           return respond(409, {error: 'Verbindung oder Gespräch wurden geändert. Prüfe deine Auswahl.'});
@@ -925,6 +996,10 @@ export async function createLessonChatHost({
         if (recall.length) retire(connection);
         current = await connectAgent(conversationId, navigation ? active.id : undefined);
         current.turnFinished = turnSettled;
+        if (assignedWorkModeVersion !== workModeVersion) {
+          retire(current);
+          return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
+        }
         if (startingLogin !== current.login) return respond(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
         if (recallNeedsCollection && !current.collection) {
           return respond(409, {error: 'Die Sammlungsfreigabe dieses Beitrags fehlt.'});
@@ -1016,7 +1091,20 @@ export async function createLessonChatHost({
         accepted = true;
         settleAcceptance(exchange);
         chatVersion++;
-        liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId);
+        const activeTurn = liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId);
+        async function checkWorkMode(signal) {
+          signal?.throwIfAborted();
+          activeTurn.signal.throwIfAborted();
+          if (!usesWorkModes) return;
+          const saved = await files.getWorkMode(startingLogin.recipient).catch(() => undefined);
+          if (current !== connection || startingLogin !== login || current.turn !== activeTurn || closing
+            || assignedWorkModeVersion !== workModeVersion || blockedWorkModes.has(startingLogin.recipient) || workMode !== saved) {
+            if (current.turn === activeTurn) retire(current);
+            throw Error('Der Arbeitsmodus wurde geändert oder konnte nicht geprüft werden.');
+          }
+          signal?.throwIfAborted();
+          activeTurn.signal.throwIfAborted();
+        }
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         if (keep && attached.length) {
           for (const file of attached) {
@@ -1087,7 +1175,8 @@ export async function createLessonChatHost({
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn, fetchRequest: oauth?.fetchRequest,
             checkAccess: () => checkAccess(current)}) : undefined;
         const contextFiles = {
-          canvasGrant: canvasRevision ? {lessonId, revision: canvasRevision} : undefined,
+          workMode, checkWorkMode,
+          canvasGrant: workMode === 'confirm' && canvasRevision ? {lessonId, revision: canvasRevision} : undefined,
           offerMaterial: materialResults ? async (request, signal) => {
             if (artifacts.length >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
             if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
@@ -1150,7 +1239,7 @@ export async function createLessonChatHost({
         const author = navigation ? withStudioTools(provider, target, scopedChats, current.agent.workspace, lab?.page, contextFiles) : provider;
         const earlier = navigation || !active.ready ? undefined : await lessons.previousMaterial();
         const activeContext = personal && active.ready ? {id: active.id, title: active.title, ready: true} : active;
-        const context = {active: activeContext, collection: current.collection, earlier, ...(recalled.length ? {recall: recalled} : {})};
+        const context = {active: activeContext, collection: current.collection, workMode, earlier, ...(recalled.length ? {recall: recalled} : {})};
         const log = startLog(record, {model: session?.status().model ?? 'fixture', lessonId: active.id,
           test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
         let result;
@@ -1274,7 +1363,7 @@ export async function createLessonChatHost({
       artifactAction?.controller.abort();
       retire(connection);
       login = undefined;
-      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, conversationChange, runtimeOpening, ...retired, session?.close()]);
+      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, ...retired, session?.close()]);
     },
   };
 }

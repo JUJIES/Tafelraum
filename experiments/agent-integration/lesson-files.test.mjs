@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {link, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, truncate, writeFile} from 'node:fs/promises';
+import {link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, truncate, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -65,6 +65,42 @@ test('collection consent is bound to the profile, archive, and verified recipien
   await rename(profile, profile + '-old');
   await mkdir(profile);
   await assert.rejects(files.setCollectionGranted(a, true));
+});
+
+test('work mode is persistent, scope-bound and decided independently of collection access', async t => {
+  const {root, archive} = await privateFixture(t);
+  const profile = join(root, 'profile');
+  const otherProfile = join(root, 'other-profile');
+  const otherArchive = join(root, 'other-archive');
+  await Promise.all([profile, otherProfile, otherArchive].map(path => mkdir(path, {mode: 0o700})));
+  const recipient = 'a'.repeat(64);
+  const files = await openLessonFiles(archive, profile);
+  assert.equal(await files.getWorkMode(recipient), 'confirm');
+  assert.equal(await files.setWorkMode(recipient, 'prepare', 'confirm'), 'prepare');
+  assert.equal(await files.collectionGranted(recipient), false);
+  assert.equal(await files.getWorkMode('b'.repeat(64)), 'confirm');
+  assert.equal(await (await openLessonFiles(archive, otherProfile)).getWorkMode(recipient), 'confirm');
+  assert.equal(await (await openLessonFiles(otherArchive, profile)).getWorkMode(recipient), 'confirm');
+  await assert.rejects(files.getWorkMode(''), /verifiziertes Konto/);
+  assert.throws(() => files.setWorkMode(recipient, 'unknown', 'prepare'), /Ungültiger Arbeitsmodus/);
+  const reopened = await openLessonFiles(archive, profile);
+  assert.equal(await reopened.getWorkMode(recipient), 'prepare');
+  const decisions = await Promise.all([
+    reopened.setWorkMode(recipient, 'confirm', 'prepare'),
+    files.setWorkMode(recipient, 'draft', 'prepare'),
+  ]);
+  assert.equal(decisions.filter(Boolean).length, 1);
+  const selected = decisions.find(Boolean);
+  assert.equal(await files.getWorkMode(recipient), selected);
+  await files.setCollectionGranted(recipient, true);
+  assert.equal(await files.getWorkMode(recipient), selected);
+  const record = join(profile, (await readdir(profile)).find(name => name.startsWith('work-mode-')));
+  await writeFile(record, JSON.stringify({mode: 'prepare'}));
+  await assert.rejects(files.getWorkMode(recipient), /Ungültige private Einstellung/);
+  await rename(profile, profile + '-old');
+  await mkdir(profile, {mode: 0o700});
+  await assert.rejects(files.getWorkMode(recipient), /ausgetauscht/);
+  assert.equal(await (await openLessonFiles(archive, profile)).getWorkMode(recipient), 'confirm');
 });
 
 test('private store rejects redirected roots and intermediate lesson directories', async t => {

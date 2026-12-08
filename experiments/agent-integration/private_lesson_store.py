@@ -27,6 +27,7 @@ KEY = re.compile(r"[0-9a-f]{64}")
 CONVERSATION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 UNSPECIFIED = object()
 CONTEXT = re.compile(r"context-([0-9a-f]{64})\.json")
+WORK_MODES = ("draft", "confirm", "prepare")
 
 
 def invalid_path():
@@ -73,7 +74,7 @@ def open_store(path, expected, command):
         # Multiple helpers from the host share this lock. It is not a lock on
         # unrelated processes with the same OS identity.
         mutation = command in ("save-context", "remove-context", "write-conversation",
-                               "select-conversation", "conversations", "set-collection")
+                               "select-conversation", "conversations", "set-collection", "set-work-mode")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -279,12 +280,11 @@ def write_conversation(parent, name, expectation, verify):
     emit({"conflict": False})
 
 
-def collection_access(command, profile, expected, verify):
+def profile_access(command, profile, expected, verify):
     _, request = read_input(SELECTION_LIMIT)
-    scope = request.get("scope")
+    scope = request.get("scope") if isinstance(request, dict) else None
     if not isinstance(scope, str) or not KEY.fullmatch(scope):
         raise invalid_path()
-    filename = "collection-" + scope + ".json"
     with absolute_directory(profile) as folder:
         info = os.fstat(folder)
         if identity(info) != expected or info.st_uid != os.geteuid() or info.st_mode & 0o022:
@@ -296,21 +296,57 @@ def collection_access(command, profile, expected, verify):
                 if not os.path.samestat(info, os.fstat(current)):
                     raise invalid_path()
 
-        allow = {"version": 1, "scope": scope, "read": True}
-        if command == "set-collection":
-            granted = request.get("granted")
-            if not isinstance(granted, bool):
-                raise invalid_path()
-            if granted:
-                write_record(folder, filename, SELECTION_LIMIT, verify_profile, json.dumps(allow).encode())
-            else:
-                verify_profile()
-                if entry(folder, filename) is not None:
-                    os.unlink(filename, dir_fd=folder)
-                os.fsync(folder)
-        record = read_record(folder, filename, SELECTION_LIMIT)
-        verify_profile()
-        emit(record == allow and record["read"] is True)
+        if command in ("work-mode", "set-work-mode"):
+            work_mode_access(command, folder, scope, request, verify_profile)
+        else:
+            collection_access(command, folder, scope, request, verify_profile)
+
+
+def collection_access(command, folder, scope, request, verify):
+    filename = "collection-" + scope + ".json"
+    allow = {"version": 1, "scope": scope, "read": True}
+    if command == "set-collection":
+        granted = request.get("granted")
+        if not isinstance(granted, bool):
+            raise invalid_path()
+        if granted:
+            write_record(folder, filename, SELECTION_LIMIT, verify, json.dumps(allow).encode())
+        else:
+            verify()
+            if entry(folder, filename) is not None:
+                os.unlink(filename, dir_fd=folder)
+            os.fsync(folder)
+    record = read_record(folder, filename, SELECTION_LIMIT)
+    verify()
+    emit(record == allow and record["read"] is True)
+
+
+def work_mode_access(command, folder, scope, request, verify):
+    filename = "work-mode-" + scope + ".json"
+    before = entry(folder, filename)
+    record = read_record(folder, filename, SELECTION_LIMIT)
+    check_path(folder, filename, before)
+    verify()
+    mode = "confirm"
+    if record is not None:
+        mode = record.get("mode")
+        if (mode not in WORK_MODES or type(record.get("version")) is not int
+                or record != {"version": 1, "scope": scope, "mode": mode}):
+            raise ValueError("Ungültige private Einstellung für den Arbeitsmodus.")
+    if command == "set-work-mode":
+        desired, expected = request.get("mode"), request.get("expectedMode")
+        if desired not in WORK_MODES or expected not in WORK_MODES:
+            raise ValueError("Ungültiger Arbeitsmodus.")
+        if expected != mode:
+            emit(False)
+            return
+        if desired != mode:
+            data = json.dumps({"version": 1, "scope": scope, "mode": desired}).encode()
+            write_record(folder, filename, SELECTION_LIMIT, verify, data, expected=before)
+            os.fsync(folder)
+            mode = desired
+    verify()
+    emit(mode)
 
 
 def main(path, expected, command, name="", key=""):
@@ -323,8 +359,8 @@ def main(path, expected, command, name="", key=""):
     with open_store(path, json.loads(expected), command) as (store, conversations, ids, verify):
         if command == "init":
             emit(ids)
-        elif command in ("collection", "set-collection"):
-            collection_access(command, name, key, verify)
+        elif command in ("collection", "set-collection", "work-mode", "set-work-mode"):
+            profile_access(command, name, key, verify)
         elif command == "histories":
             legacy_histories(store, verify)
         elif command == "conversations":
