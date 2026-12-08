@@ -104,8 +104,10 @@ Kameraänderung erzeugt keinen Objekt-Verlaufsschritt.
 Vor einem speichernden Commit wird die bestehende Speicherung vollständig
 geflusht. Ein externer Board-PUT mit neuer ETag führt dadurch zum Fehler
 **vor** der Agentänderung.
-Nach dem Commit wird der aktuelle Enginezustand inkl. Clips/HTML-State über die
-bestehende IndexedDB-Outbox und If-Match-Archivqueue gespeichert. Fehlgeschlagene
+Nach dem synchronen Commit liest die Speicherung den aktuellen Enginezustand
+einschließlich Clips und HTML-Zustand direkt aus. Sie wartet auf die bestehende
+IndexedDB-Outbox und If-Match-Archivqueue. Ein im Hintergrund ausgesetzter
+Bildaufbau darf die Quittung nicht verzögern. Fehlgeschlagene
 Archivwrites bleiben pending; ein fehlender Server darf keine Erfolgsmeldung
 liefern. `ok:true, applied:true, persisted:true` ist der bestätigte Abschluss.
 Ein Fehler nach Commit liefert `applied:true, persisted:false`; niemals blind
