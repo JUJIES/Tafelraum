@@ -12,6 +12,21 @@ Verlauf und Speicherung. Verwende den gemeinsamen Helfer
 Agentenpaket. Appadresse und Node-Laufzeit aus dem Startauftrag verwenden; die
 Adresse bei jedem Appzugriff als `--url` angeben.
 
+## Im integrierten Unterrichtsassistenten
+
+Nutze die angebotenen Tafelwerkzeuge der App. Die folgenden CLI-Beispiele
+beschreiben den externen Zugang. Der Arbeitsmodus begrenzt die Ausführung,
+der aktuelle Auftrag bestimmt den Umfang. Bei einer offenen Zielzuordnung
+kannst du Materialien privat fertigstellen und die Zuordnung offenlassen.
+Eine bekannte Quelle ist kein Schreibziel. Prüfe vor einem Folgeschritt
+die bestätigte Revision und verwende bei unklarem Ausgang den aktuellen Stand.
+
+Für die eigene letzte bestätigte Tafeländerung im selben Gespräch steht,
+wenn angeboten, `undo_canvas` bereit. Verwende es zur Selbstkorrektur oder
+auf Wunsch der Lehrkraft. Ein Konflikt erfordert eine neue Beurteilung.
+Versuche niemals, die Rücknahme durch allgemeines Tastatur-Undo zu erzwingen.
+Eine zurückgenommene Platzierung lässt das archivierte Material bestehen.
+
 ## Ziel und Zustand zuerst bestimmen
 
 - Auftrag und Chat bestimmen Lerngruppe, Stunde und Änderungsumfang. Löse eine

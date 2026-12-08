@@ -101,7 +101,7 @@ searches, references and status. This does not grant file access. Removing
 one of these lessons can invalidate the whole exchange. With collection
 access off, the selected start view supplies the existing material and canvas
 scope. Additional sources require the corresponding per-turn permission.
-With **Archivzugriff** enabled, the assistant can read visible lessons,
+With collection access enabled under **Agentenrechte**, the assistant can read visible lessons,
 material, saved context and canvas content within the existing tool boundaries.
 Opening a lesson and confirming a write remain distinct operations.
 
@@ -114,12 +114,38 @@ unverified old dialogue, drafts and trash stay out. Imported dialogue uses
 the separate historical source confirmation. Results are data, never proof
 of a current instruction or an approval.
 
-**Tafel einmal bearbeiten** sends the active board generation and revision
+### Working on a lesson
+
+The shield and the connection settings share one **Agentenrechte** view.
+The host owns the mode for the verified recipient, local profile and archive.
+It takes the mode from storage when accepting the turn. Model arguments and
+tool results cannot change it. Collection access and the connection's web
+and media allowances remain separate.
+
+- **Nur entwerfen** (`draft`) permits local production, validation and private
+  offers. The teacher can adopt an offer into a lesson.
+- **Vor Änderungen fragen** (`confirm`) is the default. It retains individual
+  approvals and the optional single board grant below.
+- **Selbstständig vorbereiten** (`prepare`) permits ordinary changes to the
+  starting lesson or a new lesson created in the assignment. Reading a lesson
+  grants no authority to edit it. A complete lesson request may include
+  archiving, placing, arranging, checking and revising its materials. A request
+  for ideas alone calls for discussion. The model interprets the assignment.
+
+In confirm mode **Tafel einmal bearbeiten** sends the active board generation and revision
 with a single turn. The host includes it in replay identity and grants one
 reversible apply batch for that lesson and revision. Clips, viewport and new
 placements still require their usual approval. Source access is checked
 separately. A selection alone has no storage receipt or undo step and does
 not spend the grant. Drafts do not carry grants across sessions.
+
+The last confirmed board change can be reversed with `undo_canvas` in the
+same conversation and login while the teacher session and revision match.
+The teacher canvas holds the inverse in memory. The host retains one private
+receipt after the effect has been saved. A subsequent board write replaces
+that opportunity. A teacher or Room conflict invalidates it. A selection
+alone does not consume it. Undoing placement leaves archive materials intact.
+Undo never recalls sent content or provider charges. Restart clears undo.
 
 The host stores a versioned read decision outside the archive in the local
 profile. Connecting another account does not inherit it. A grant can outlive
@@ -230,7 +256,7 @@ conversation and digest. Files expire with that generation. To keep work,
 use the ordinary confirmed material workflow before closing it. For a
 standalone PNG or WAV, use `archive_request` with `import_media`, the
 target lesson, the exact generated path and a name without extension.
-The host takes a digest-verified snapshot before asking for confirmation.
+The host takes a digest-verified snapshot before checking write authority.
 Arbitrary workspace files cannot be imported through this action. For a
 revision, export the original, retain unchanged scenes and install a new
 package ID. A matching transcript does not guarantee correct pronunciation.

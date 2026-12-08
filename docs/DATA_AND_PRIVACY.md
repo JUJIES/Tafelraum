@@ -99,14 +99,21 @@ verified question and answer pairs from the current conversation.
 For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.
-**Tafel einmal bearbeiten** lets the assistant apply one undoable batch to the
+The personal assistant stores its work mode separately for the local
+profile, archive and verified recipient. Choosing **Selbstständig vorbereiten**
+permits ordinary changes in the bound lesson, including new materials, board
+edits and clips. It does not enable collection access, web searches or paid
+media. A correction sent during an active turn goes to the same connected
+model and belongs to that private conversation. Only the live teacher canvas
+retains the prior scene for agent undo. No recovery token enters the chat log.
+In **Vor Änderungen fragen**, **Tafel einmal bearbeiten** lets the assistant apply one undoable batch to the
 current board revision for this message. Selection alone stays in the teacher
 window. This permission cannot remove material placements or archive files.
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to its conversation. A new ChatGPT connection starts
 a fresh native conversation. The teacher may enable persistent read access to the visible
-teaching collection for the connected account under **Archivzugriff**.
+teaching collection for the connected account under **Agentenrechte**.
 The decision is held outside the archive in the local host profile. It is
 bound to the archive and profile directories, permission version and verified
 recipient. The consent covers eligible new dialogue, including archived

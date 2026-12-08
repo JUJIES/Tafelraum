@@ -5,7 +5,7 @@ const maxSources = 5;
 
 export const webSearchTool = {
   name: 'search_web',
-  description: 'Ask the teacher to approve one public web search question. Use only a specific question suited for public sources. Do not include private lesson, student or account information.',
+  description: 'Submit one public web search question. The host checks the active search allowance or requests approval when required. Use only a specific question suited for public sources. Do not include private lesson, student or account information.',
   inputSchema: {
     type: 'object',
     properties: {query: {type: 'string', minLength: 1, maxLength: maxQueryLength}},

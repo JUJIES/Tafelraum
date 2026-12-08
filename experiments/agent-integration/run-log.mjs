@@ -31,7 +31,7 @@ export function startLog(record, {model, test, lessonId}) {
       const summary = {...entry, durationMs: Math.round(performance.now() - start), destination,
         outcome: !result ? 'failed' : tools.some(tool => !tool.ok) ? 'review' : 'completed',
         canvasSelections: tools.filter(tool => tool.ok && tool.selectionOnly).length,
-        canvasWrites: tools.filter(tool => tool.ok && !tool.selectionOnly && ['edit_canvas', 'place_worksheet'].includes(tool.name)).length,
+        canvasWrites: tools.filter(tool => tool.ok && !tool.selectionOnly && ['edit_canvas', 'place_worksheet', 'undo_canvas'].includes(tool.name)).length,
         worksheetSaved: result?.applied?.persisted === true,
         tools, filesRead: author?.evidence().filesRead ?? [], sources: [...(author?.sources?.values() ?? [])].map(item => item.lessonId)};
       await appendFile(join(record, 'runs.jsonl'), JSON.stringify(summary) + '\n', {mode: 0o600});

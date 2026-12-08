@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Separate assistant work mode from source and service grants
+
+The personal host binds ordinary writes to a work mode and lesson target.
+It keeps revisions, source checks and service limits independent of the mode.
+Live corrections use native steering. The most recent confirmed board job
+can be reversed while the same teacher session and revision still own it.
+The private capability expires in memory. See the [lesson chat contract](../../experiments/agent-integration/LESSON_CHAT.md#working-on-a-lesson).
+
 ## 2026-12-08 · Follow the confirmed external Room display on macOS
 
 The explicit `room` mode of `RoomBoardDisplayUUID` follows a confirmed

@@ -36,8 +36,9 @@ test('only committed canvas operations count as writes alongside transient selec
   const log = startLog(dir, {model: 'fixture'});
   const toolCalls = [{ok: true}, {ok: true, selectionOnly: true}, {ok: false, selectionOnly: true}]
     .map(call => ({name: 'edit_canvas', args: {}, ...call}));
+  toolCalls.push({name: 'undo_canvas', ok: true}, {name: 'undo_canvas', ok: false});
   await log.finish({toolCalls, evidence: () => ({filesRead: []})}, {}, 'lesson');
   const run = JSON.parse(await readFile(join(dir, 'runs.jsonl'), 'utf8'));
-  assert.equal(run.canvasWrites, 1);
+  assert.equal(run.canvasWrites, 2);
   assert.equal(run.canvasSelections, 1);
 });
