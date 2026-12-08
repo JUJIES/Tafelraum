@@ -1,4 +1,5 @@
 import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
+import {AgentRightsDialog} from './AgentRightsDialog';
 import {LessonChatSettings} from './LessonChatSettings';
 import {lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatReference, type LessonChat} from './lesson-chat-client';
 import { useLessonCatalog } from "./useLessonCatalog";
@@ -325,9 +326,10 @@ function ActionButton({ icon, fluentIcon, label, shortLabel, shortcut, iconOnly 
   );
 }
 
-function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, chatPreferences }: {
+function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, chatPreferences, onAgentRights }: {
   lessonChat: LessonChat;
   chatPreferences: number;
+  onAgentRights(trigger: HTMLButtonElement): void;
   presenting: boolean;
   onTheme(theme: Theme): void;
   onThemeVariant(variant: ThemeVariant): void;
@@ -346,10 +348,12 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)
+        && !document.querySelector(".agent-rights-dialog[open]")) setOpen(false);
     };
     const closeWithEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !rootRef.current?.querySelector("dialog[open]")) setOpen(false);
+      if (event.key === "Escape" && !rootRef.current?.querySelector("dialog[open]")
+        && !document.querySelector(".agent-rights-dialog[open]")) setOpen(false);
     };
     window.addEventListener("pointerdown", closeOutside, true);
     window.addEventListener("keydown", closeWithEscape, true);
@@ -400,7 +404,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
           <section className="settings-section" aria-labelledby="settings-connections-title">
             <h2 id="settings-connections-title">{t("Verbindungen")}</h2>
             <AgentConnectionSettings/>
-            <LessonChatSettings chat={lessonChat} focusRequest={chatPreferences}/>
+            <LessonChatSettings chat={lessonChat} focusRequest={chatPreferences} onAgentRights={onAgentRights}/>
             <DistributionSettings showUnavailable={Boolean(lessonChatMode && lessonChatMode !== 'personal')}/>
           </section>
           <div className="settings-section">
@@ -601,6 +605,7 @@ export function App() {
   const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [chatPreferences, showChatPreferences] = useState(0);
+  const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
   const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
     ? activeLesson.id : undefined;
   const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
@@ -2203,7 +2208,7 @@ export function App() {
           <div className="topbar-utility-group">
             <SettingsMenu
               lessonChat={lessonChat}
-              chatPreferences={chatPreferences}
+              chatPreferences={chatPreferences} onAgentRights={setAgentRightsTrigger}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
               onThemeVariant={(variant) => setThemeVariants((current) => ({ ...current, [theme]: variant }))}
@@ -2696,7 +2701,9 @@ export function App() {
           return [group?.label, subject?.label, series?.label, lesson.title].filter(Boolean).join(' · ');
         }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
-        onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference}/>}
+        onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onSettings={() => showChatPreferences(value => value + 1)} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
+      {agentRightsTrigger && <AgentRightsDialog chat={lessonChat} trigger={agentRightsTrigger}
+        onClose={() => setAgentRightsTrigger(undefined)}/>}
 
     </main>
   );

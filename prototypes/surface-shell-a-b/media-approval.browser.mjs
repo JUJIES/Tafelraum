@@ -149,7 +149,7 @@ try {
         const chat = useLessonChat('');
         return <LessonChatPanel chat={chat} open width={340} onResize={noop}
           onOpenChange={noop} workspace={false} onWorkspaceChange={noop} onSettings={noop}
-          lessonName={noop} onFollow={noop}/>;
+          lessonName={noop} onFollow={noop} onAgentRights={noop}/>;
       }
       createRoot(document.querySelector('#app')).render(<Fixture/>);
     `;},

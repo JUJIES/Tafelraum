@@ -335,3 +335,69 @@
 .lesson-chat-effects { padding-inline-start: 16px; }
 .lesson-chat-effects small { display: block; }
 .lesson-chat-effects button { white-space: normal; text-align: start; }
+
+.agent-rights-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow: auto;
+}
+.agent-rights-header {
+  position: sticky;
+  top: -16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  z-index: 1;
+}
+.agent-rights-header .action-button { min-width: 48px; }
+.agent-rights-scope, .lesson-chat-undo-hint { color: var(--text-muted); }
+.agent-rights-dialog h3 { margin: 0; font-size: 15px; }
+.agent-rights-dialog .action-button, .agent-rights-dialog summary {
+  min-height: 48px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.agent-rights-dialog summary { align-content: center; cursor: pointer; }
+.agent-rights-dialog .agent-rights-modes {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 12px;
+  padding: 6px 0 0;
+  border: 0;
+}
+.agent-rights-modes legend { font-weight: 650; }
+.agent-rights-modes > .action-button { justify-content: space-between; }
+.agent-rights-dialog .action-button[aria-pressed="true"] {
+  border-color: var(--mode-accent, var(--line-strong));
+  background: color-mix(in srgb, var(--mode-accent, var(--line-strong)) 12%, var(--surface));
+}
+.agent-rights-confirm, .agent-rights-knowledge { padding: 8px 0; border-top: 1px solid var(--line); }
+.agent-rights-entry small { display: block; color: var(--text-muted); }
+[data-mode="draft"] { --mode-accent: var(--success); }
+[data-mode="confirm"] { --mode-accent: #86720f; }
+[data-mode="prepare"] { --mode-accent: #a5531e; }
+:root[data-theme="dark"] [data-mode="confirm"] { --mode-accent: #e4c867; }
+:root[data-theme="dark"] [data-mode="prepare"] { --mode-accent: #f1a46e; }
+[data-mode="locked"] { --mode-accent: var(--danger); }
+.lesson-chat-panel .agent-rights-shield {
+  color: var(--mode-accent, var(--text-muted));
+  flex: 0 0 auto;
+  min-width: 48px;
+  padding-inline: 8px;
+}
+.agent-rights-shield span { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.lesson-chat-panel:not([data-workspace]) .agent-rights-shield span { display: none; }
+.agent-rights-dialog [role="alert"], .agent-rights-entry[data-mode="locked"] small { color: var(--danger); }
+.lesson-chat-steering-history {
+  margin-inline-start: 10px;
+  padding: 0 0 0 12px;
+  border-inline-start: 2px solid var(--line);
+  list-style: none;
+}
+.lesson-chat-steering-history li + li { margin-block-start: 8px; }
+.lesson-chat-steering-history small { color: var(--text-muted); }
+.lesson-chat-steering-history div, .lesson-chat-steering-retained p { white-space: pre-wrap; overflow-wrap: anywhere; }

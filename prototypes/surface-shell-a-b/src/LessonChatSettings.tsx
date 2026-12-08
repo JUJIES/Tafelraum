@@ -1,4 +1,4 @@
-import {ChatAutomation} from './ChatAutomation';
+import {AgentRightsEntry} from './AgentRightsDialog';
 import {useEffect, useRef, useState} from 'react';
 import {ChevronDown} from 'lucide-react';
 import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatAccount, type LessonChat} from './lesson-chat-client';
@@ -10,8 +10,8 @@ function accountLabel(account: ChatAccount) {
   return account.email ? label + ' · ' + account.email : label;
 }
 
-export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn, focusRequest = 0}: {
-  chat: LessonChat; initialOpen?: boolean; focusRequest?: number;
+export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn, focusRequest = 0, onAgentRights}: {
+  chat: LessonChat; initialOpen?: boolean; focusRequest?: number; onAgentRights?(trigger: HTMLButtonElement): void;
 }) {
   const [open, setOpen] = useState(initialOpen || Boolean(focusRequest));
   const [working, setWorking] = useState(false);
@@ -83,7 +83,6 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
           <ChevronDown aria-hidden="true"/>
         </span>
       </label>}
-      {personal && chat.connected && chat.automation && <ChatAutomation key={chat.connectionId} chat={chat}/>}
       {!fixture && canConnect && <button className="settings-option lesson-chat-provider-action" type="button"
         disabled={blocked} onClick={() => void change('connect')}>
         {chat.connected ? t('ChatGPT trennen') : t(retryId ? 'Neue Anmeldung starten' : selected ? 'Erneut anmelden' : 'Mit ChatGPT anmelden')}
@@ -94,6 +93,8 @@ export function LessonChatSettings({chat, initialOpen = lessonChatSettingsReturn
       </button>}
       {error && <p role="alert">{t(error)}</p>}
     </div>
+    {chat.enabled && onAgentRights && (personal || chat.collection !== undefined) &&
+      <AgentRightsEntry chat={chat} settings onOpen={onAgentRights}/>}
   </div>;
 }
 

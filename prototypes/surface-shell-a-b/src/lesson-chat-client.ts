@@ -18,10 +18,11 @@ export type ChatEffect = {
   estimatedCents?: number; index?: number; count?: number; transcriptCheck?: 'match' | 'review' | 'unavailable';
   id: string; kind: string; status: 'pending' | 'confirmed' | 'uncertain'; lessonId?: string; title?: string; path?: string;
 };
+export type ChatSteeringEntry = {id: string; text: string; status: 'pending' | 'accepted' | 'uncertain'};
 type ChatWebSource = {title: string; url: string};
 export type ChatExchange = {
   turnId?: string; status?: 'running' | 'completed' | 'interrupted'; effects?: ChatEffect[];
-  question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[];
+  question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[]; steering?: ChatSteeringEntry[];
   webSources?: ChatWebSource[];
   artifacts?: import('./ChatArtifacts').ChatArtifact[];
   references?: ChatReference[]; sources?: {lesson: string; title: string; lessonId: string; path?: string}[];
@@ -50,8 +51,8 @@ export function chatWebSources(value: unknown) {
   return [...sources.values()];
 }
 type ChatTurnIdentity = {id: string; conversationId: string; pendingRequestId?: string; pendingApprovalId?: string};
-export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 'answer' | 'attachments'> & {
-  progress: string; pending?: ChatRequest;
+export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 'answer' | 'attachments' | 'steering'> & {
+  progress: string; pending?: ChatRequest; steerable?: boolean;
 };
 export type Conversation = {
   id: string; title: string; revision: number; status: 'active' | 'archived' | 'trash'; updatedAt?: string | null;
@@ -70,10 +71,11 @@ type SendAttempt = {
   draft: ChatDraft; canvasRevision?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
+export type WorkMode = 'draft' | 'confirm' | 'prepare';
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
   lessonId: string; status: {phase: string; detail?: string; model?: string; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
-  chatVersion: number; collection?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
+  chatVersion: number; collection?: boolean; workMode?: WorkMode; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
 };
@@ -387,7 +389,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   return {
     enabled: Boolean(lessonChatMode && (lessonChatMode !== 'personal' || (snapshot && snapshot.status.phase !== 'disabled'))),
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
-    automation: snapshot?.automation,
+    automation: snapshot?.status.phase === 'connected' ? snapshot.automation : undefined,
+    workMode: snapshot?.status.phase === 'connected' ? snapshot.workMode : undefined,
+    workModeError: Boolean(snapshot?.workModeError),
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,

@@ -47,7 +47,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
     }
   }
   return <section ref={section} className="chat-automation">
-    <strong>{t('Automatisch arbeiten')}</strong>
+    <h3>{t('Externe Dienste')}</h3>
     <p>{t('Gilt für alle Gespräche bis zum Ausschalten, Trennen oder Neustart. Ohne Freigabe fragt der Assistent einzeln nach.')}</p>
     {(['media', 'search'] as const).map(kind => {
       const {enabled, remaining, needsDecision} = automation[kind];
@@ -56,7 +56,8 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
         <strong>{media ? t('Bilder und Sprache') : t('Websuche')}</strong>
         <p>{media ? t('OpenAI erhält Bildbeschreibungen und Sprechtexte über deinen API-Key. Das Budget begrenzt die geschätzten Kosten. Die Abrechnung kann abweichen.')
           : t('OpenAI erhält bis zu 12 vom Assistenten formulierte Suchfragen über deinen ChatGPT-Plan. Sie können Angaben aus dem Gespräch enthalten.')}</p>
-        {enabled && <p role="status">{media ? t('Restbudget {0}', usd(remaining)) : t('Noch {0} Suchfragen', remaining)}</p>}
+        <p role="status">{enabled ? (media ? t('Restbudget {0}', usd(remaining)) : t('Noch {0} Suchfragen', remaining))
+          : t('Einzeln fragen')}</p>
         {needsDecision && <p>{t('Pausiert. Prüfe die bisherigen Anfragen vor einer neuen Freigabe.')}</p>}
         {(!enabled || needsDecision) && <>
           <p>{t('Anfragen können personenbezogene Angaben aus Auftrag, Anhängen, Archiv und früheren Beiträgen enthalten. Nur für freigegebene Inhalte aktivieren.')}</p>

@@ -22,20 +22,26 @@ const server = await createServer({
       return `
         import {createRoot} from 'react-dom/client';
         import {useState} from 'react';
+        import {AgentRightsDialog} from './src/AgentRightsDialog';
+        import {LessonChatSettings} from './src/LessonChatSettings';
         import {LessonChatPanel} from './src/LessonChatPanel';
         import {useLessonChat} from './src/lesson-chat-client';
         import {setUiLocale} from './src/i18n/locale';
         import './src/styles.css';
         const params = new URLSearchParams(location.search);
         setUiLocale(params.get('lang'));
+        document.documentElement.dataset.theme = params.get('lang') === 'en' ? 'dark' : 'light';
         const noop = () => {};
         function Fixture() {
           const chat = useLessonChat('lesson', 'lesson');
           const [open, setOpen] = useState(true);
           const [workspace, setWorkspace] = useState(params.has('workspace'));
-          return <div style={{'--lesson-chat-width': '280px'}}><LessonChatPanel chat={chat} lessonId="lesson" canvasRevision={() => '6eaa6836-c5ab-4451-a460-f39f729fb424:2'} open={open} width={280}
+          const [trigger, setTrigger] = useState();
+          return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture">
+            <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" canvasRevision={() => '6eaa6836-c5ab-4451-a460-f39f729fb424:2'} open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
-            onWorkspaceChange={setWorkspace} onSettings={noop} onFollow={noop}/></div>;
+            onWorkspaceChange={setWorkspace} onSettings={noop} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
+            {trigger && <AgentRightsDialog chat={chat} trigger={trigger} onClose={() => setTrigger(undefined)}/>}</div>;
         }
         createRoot(document.querySelector('#root')).render(<Fixture/>);
       `;
@@ -55,6 +61,11 @@ async function connectedFixture(page, origin) {
   let chatVersion = 0;
   let connectionId = 'alpha';
   let busy = false;
+  let workMode = 'confirm';
+  let workModeError = false;
+  let steering = [];
+  let rejectingSteer = false;
+  const automation = {media: {enabled: true, remaining: 72, needsDecision: false}, search: {enabled: false, remaining: 0, needsDecision: false}};
   const records = new Map([
     ['current', {id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active', draftVersion: 0, messages: [
       {turnId: 'earlier', status: 'completed', question: 'Woher kommen die Tropfen?', answer: '**Wasserdampf** kondensiert am kalten Glas.', progress: ['Versuch abgeglichen.']},
@@ -65,6 +76,8 @@ async function connectedFixture(page, origin) {
   ]);
   const mutations = [];
   const turns = [];
+  const modes = [];
+  const guidance = [];
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -75,13 +88,37 @@ async function connectedFixture(page, origin) {
       return route.fulfill({json: {
         lessonId: 'lesson', status: {phase: 'connected', activeAccountId: connectionId,
           accounts: [{id: connectionId, number: 1, email: connectionId + '@example.invalid'}]},
-        busy, connectionId, chatVersion, conversationId: current.id,
+        busy, connectionId, chatVersion, workMode, workModeError, collection: true, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
-        ...(busy ? {running: {conversationId: selected, id: 'ongoing', question: 'Weiterarbeiten?', answer: '', progress: 'Auftrag läuft …'}} : {}),
+        ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(selected === 'current' && {question: 'Weiterarbeiten?', answer: '', progress: 'Auftrag läuft …', steerable: true, steering})}} : {}),
       }});
     }
     const change = route.request().postDataJSON();
+    if (url.pathname.endsWith('/work-mode')) {
+      assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
+      assert.equal(change.expectedMode, workMode);
+      if (change.mode === 'prepare') assert.equal(change.confirmed, true);
+      modes.push(change);
+      workMode = change.mode;
+      workModeError = false;
+      chatVersion++;
+      return route.fulfill({json: {workMode}});
+    }
+    if (url.pathname.endsWith('/steer')) {
+      assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
+      assert.equal(change.conversationId, 'current');
+      assert.equal(change.turnId, 'ongoing');
+      guidance.push(change);
+      if (rejectingSteer) {
+        busy = false;
+        chatVersion++;
+        return route.fulfill({status: 409, json: {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'}});
+      }
+      steering = [...steering, {id: change.clientMessageId, text: change.text, status: 'accepted'}];
+      return route.fulfill({json: {ok: true}});
+    }
+    if (url.pathname.endsWith('/reference')) return route.fulfill({json: change});
     if (url.pathname.endsWith('/turn')) {
       turns.push(change);
       return route.fulfill({json: {conversationId: selected, turnId: change.clientTurnId}});
@@ -113,9 +150,19 @@ async function connectedFixture(page, origin) {
     }});
   });
   return {
-    mutations, turns,
+    mutations, turns, modes, guidance,
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
+    rejectSteer() { rejectingSteer = true; },
+    lockMode() { workModeError = true; chatVersion++; },
+    addEffects() {
+      records.get('current').messages.push({turnId: 'effects', status: 'interrupted', question: 'Synthetische Wirkung', answer: '', effects: [
+        {id: 'placed', kind: 'placement', status: 'confirmed', lessonId: 'lesson', path: 'material'},
+        {id: 'clip', kind: 'clip', status: 'uncertain', lessonId: 'lesson'},
+        {id: 'material', kind: 'import', status: 'confirmed', lessonId: 'lesson', path: 'material', title: 'Testblatt'},
+      ], references: [{kind: 'material', lessonId: 'lesson', path: 'material', title: 'Testblatt'}]});
+      chatVersion++;
+    },
   };
 }
 
@@ -153,11 +200,63 @@ try {
       await page.getByText(de ? 'Die Antwort konnte nicht kopiert werden.' : 'Could not copy the reply.').waitFor();
       assert.deepEqual(await page.getByRole('checkbox').evaluateAll(items => items.map(item => item.closest('label').className)), ['lesson-chat-canvas-grant']);
 
+      const rightsDialog = page.getByRole('dialog', {name: de ? 'Agentenrechte' : 'Agent permissions'});
+      const shield = page.locator('.agent-rights-shield');
+      const settingsEntry = page.locator('.agent-rights-entry');
+      const prepare = button('Selbstständig vorbereiten', 'Prepare independently');
+      const confirmMode = button('Vor Änderungen fragen', 'Ask before changes');
+      const draftMode = button('Nur entwerfen', 'Draft only');
+      const allow = button('Selbstständig vorbereiten erlauben', 'Allow independent preparation');
+      await shield.focus();
+      await page.keyboard.press('Enter');
+      await rightsDialog.waitFor();
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, `Rechte-${lang}.png`)});
+      assert.equal(await confirmMode.getAttribute('aria-pressed'), 'true');
+      await prepare.click();
+      await allow.waitFor();
+      await rightsDialog.getByText(de ? /neu mitgeschickte Anhänge als Material übernehmen/ : /turn newly attached files into materials/).waitFor();
+      await button('Abbrechen', 'Cancel').click();
+      assert.equal(fixture.modes.length, 0);
+      assert.equal(await prepare.evaluate(element => element === document.activeElement), true);
+      await page.keyboard.press('Escape');
+      await rightsDialog.waitFor({state: 'hidden'});
+      assert.equal(await shield.evaluate(element => element === document.activeElement), true);
+      if (workspace) await button('Zur Seitenleiste', 'Back to sidebar').click();
+      await settingsEntry.click();
+      await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
+      const budget = rightsDialog.getByText(de ? /Restbudget/ : /Budget remaining|Remaining budget/);
+      await budget.waitFor();
+      const initialBudget = await budget.textContent();
+      await prepare.click();
+      await allow.click();
+      await rightsDialog.getByRole('button', {name: de ? 'Selbstständig vorbereiten' : 'Prepare independently', pressed: true}).waitFor();
+      assert.deepEqual(fixture.modes.at(-1), {mode: 'prepare', expectedMode: 'confirm', confirmed: true});
+      assert.equal(await budget.textContent(), initialBudget);
+      await rightsDialog.getByText(de ? 'Freigegebenes Unterrichtsarchiv' : 'Shared lesson archive', {exact: true}).waitFor();
+      await button('Schließen', 'Close').click();
+      await rightsDialog.waitFor({state: 'hidden'});
+      assert.equal(await settingsEntry.evaluate(element => element === document.activeElement), true);
+      await page.locator('.agent-rights-shield[data-mode="prepare"]').waitFor();
+      assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      await page.reload();
+      await page.locator('.agent-rights-shield[data-mode="prepare"]').waitFor();
+      await shield.click();
+      await draftMode.click();
+      await rightsDialog.getByRole('button', {name: de ? 'Nur entwerfen' : 'Draft only', pressed: true}).waitFor();
+      assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      await confirmMode.click();
+      await rightsDialog.getByRole('button', {name: de ? 'Vor Änderungen fragen' : 'Ask before changes', pressed: true}).waitFor();
+      await button('Schließen', 'Close').click();
+      await rightsDialog.waitFor({state: 'hidden'});
+
+      await page.locator('.agent-rights-shield:focus').waitFor();
+      if (workspace) await page.locator('.lesson-chat-panel[data-workspace]').waitFor();
       await menu.focus();
       await page.keyboard.press('Enter');
       await rename.waitFor();
+      await trash.waitFor();
       const bounds = await trash.boundingBox();
-      assert(bounds.height >= 48 && bounds.width >= 48);
+      assert(bounds && bounds.height >= 48 && bounds.width >= 48);
       assert(bounds.x + bounds.width <= page.viewportSize().width);
       assert.equal(await rename.evaluate(el => document.activeElement === el), true);
       await page.keyboard.press('End');
@@ -251,10 +350,39 @@ try {
       await page.getByRole('heading', {name: 'Taupunkt am Glas', exact: true}).waitFor();
       assert.equal(fixture.mutations.at(-1)?.op, 'purge');
 
+      fixture.addEffects();
+      await page.getByText(de ? 'Material auf der Tafel platziert' : 'Material placed on the board', {exact: true}).waitFor();
+      await page.getByText(de ? 'Ausgang unklar: Präsentationsausschnitt' : 'Outcome unknown: Presentation clip', {exact: true}).waitFor();
+      assert.equal(await page.getByRole('button', {name: 'Testblatt', exact: true}).count(), 1);
+      await page.getByRole('button', {name: 'Testblatt', exact: true}).click();
+      await page.waitForFunction(() => window.openedReference?.path === 'material');
+      assert.equal(await page.getByRole('button', {name: de ? 'Rückgängig' : 'Undo', exact: true}).count(), 0);
+      fixture.lockMode();
+      await page.locator('.agent-rights-shield[data-mode="locked"]').waitFor();
+      assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
       fixture.startTurn();
       await page.getByText('Weiterarbeiten?').waitFor();
       await menu.click();
       assert.equal(await button('Archivieren', 'Archive').isDisabled(), true);
+      await page.keyboard.press('Escape');
+      const steer = page.getByRole('textbox', {name: de ? 'Hinweis an den laufenden Auftrag' : 'Guide the current task', exact: true});
+      await steer.fill('Bitte kürzer.');
+      await button('Hinweis senden', 'Send guidance').click();
+      await page.locator('.lesson-chat-steering-history').getByText('Bitte kürzer.', {exact: true}).waitFor();
+      assert.equal(await steer.inputValue(), '');
+      assert.equal(fixture.guidance.at(-1).text, 'Bitte kürzer.');
+      assert.equal(fixture.turns.length, 2);
+      await button('Auftrag abbrechen', 'Stop task').waitFor();
+      fixture.rejectSteer();
+      await steer.fill('Das als Folgeauftrag behalten.');
+      await button('Hinweis senden', 'Send guidance').click();
+      await page.locator('.lesson-chat-steering-retained').getByText('Das als Folgeauftrag behalten.', {exact: true}).waitFor();
+      assert.equal(await message.inputValue(), 'Nicht gesendeter Entwurf.');
+      await message.fill('');
+      await button('Als Folgenachricht verwenden', 'Use as a follow-up').click();
+      assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');
+      assert.equal(fixture.guidance.length, 2);
+      assert.equal(fixture.turns.length, 2);
       assert.deepEqual(issues, []);
       console.log(engine.name(), lang, workspace ? 'workspace' : '280px sidebar', 'passed');
     } finally { await browser.close(); }
