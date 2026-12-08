@@ -83,11 +83,18 @@ und Materialzähler. Kein Katalog-PUT; ungespeicherte oder während des Lesens
 veränderte lokale Navigation verhindert die Übernahme.
 
 `openLesson` verlangt Ziel-ID sowie erwartete Ausgangsstunde und Canvasrevision.
+Bei noch nicht bereiter Ausgangstafel ist ausschließlich für die Navigation
+`expectedRevision: null` zulässig. Die Ausgangs-ID bleibt Pflicht. Studio gibt
+sie über `--from-lesson` an die CLI weiter, damit ein zwischenzeitlicher
+Lehrerwechsel den alten Auftrag stoppt. Im Modus „Selbstständig vorbereiten“
+bindet `archive_request` mit `select_target` und Archivzugriff die eindeutige ID
+einer bestehenden Zielstunde erst nach bestätigtem Wechsel. Bloße Navigation
+erteilt keine neuen Schreibrechte.
 Der Host löst das Ziel frisch im Archiv auf und verwendet `openLesson` der App
 inklusive Notiz-/Canvasflush. Laufende Gesten, Import, Präsentation, ausstehende
 Remote-Wechselbestätigung oder nicht gespeicherte HTML-Eingaben verhindern den
 automatischen Wechsel. Nach asynchronen Schritten erneut Revision/Frist prüfen.
-Der CLI bestätigt erst, wenn die Zielstunde einen bereiten Canvas-Port meldet.
+Die CLI bestätigt erst, wenn die Zielstunde einen bereiten Canvas-Port meldet.
 Danach frische Canvas-Agent-Sitzung/Revision verwenden. Kein Präsentationsstart.
 
 Ein angenommener manueller Stundenwechsel hat Vorrang vor einem bereits laufenden `openLesson`. Zwischen Bestätigung der Präsentations-/HTML-Rückfragen und dem Speichern der Quellstunde erhöht die Lehreransicht `teacherSwitchRevision`. Der Agent vergleicht den bei Auftragsbeginn gelesenen Wert in seiner bestehenden Wechselprüfung. So kann er einen überholten Auftrag ablehnen, während im Fenster noch die Ausgangsstunde aktiv ist. Ein Klick auf die aktive Stunde, ein abgebrochener Dialog und ein während des Geräteimports verworfener weiterer Wechsel lassen die Kennung bestehen. [Prüfung über CLI und Lehreransicht](../../scripts/agent-lesson-switch-browser-test.mjs)

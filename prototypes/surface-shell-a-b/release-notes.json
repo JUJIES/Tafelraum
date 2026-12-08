@@ -1,4 +1,7 @@
 {
+  "0.1.135": [
+    "The personal assistant can prepare lessons across the archive, accept instructions as it works and undo its latest eligible board edit. Choose its work mode in the permissions panel."
+  ],
   "0.1.134": [
     "On macOS, supported Habilience and iSolution touchboards can follow the confirmed external Room display through a hub or a direct USB connection."
   ],
