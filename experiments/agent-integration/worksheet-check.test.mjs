@@ -144,7 +144,18 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     assert.ok(report.notes.some(note => note.includes('Mindesthöhe')));
   });
 
+  await t.test('uses digits for numeric text and honours native bounds and steps', async () => {
+    const report = await checkWorksheet(await fixture('digits', section(
+      '<label>Code <input type="text" inputmode="numeric" pattern="[0-9]+" maxlength="5" required></label>' +
+      '<label>Wert <input type="number" min="-5" max="-1" step="0.5" required></label>'), {
+      script: 'document.querySelector("input").oninput = e => e.target.value = e.target.value.replace(/[^0-9]/g, "");',
+    }));
+    assert.equal(report.actualPages, 1);
+  });
+
   const failureCases = [
+    ['lost-number', section('<label>Messwert <input type="number" min="1" max="99" required></label>'),
+      {script: 'document.querySelector("input").onblur = e => e.target.value = "2";'}, /Zahlenwert wurde verändert/],
     ['unplanned-break', section(task + '<p style="break-before:page">Isolierte Fortsetzung</p>'), {}, /2 statt 1 Seiten/],
     ['blank-page', section(task) + section(''), {style: '@media print{.sheet{min-height:30mm}}'}, /page-2: Leere Seite/],
     ['clipped-text', section('<h1>Aufgabe</h1><div id="crop" style="height:4px;overflow:hidden">Abgeschnittener Auftrag</div>'), {}, /Druck Seite 1: Inhalt wird bei #crop abgeschnitten/],

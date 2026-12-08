@@ -203,7 +203,22 @@ async function exerciseFields(page, notes) {
       label: (element.getAttribute('aria-label') || element.id || element.getAttribute('name') || element.localName).slice(0, 100),
       required: element.required || element.getAttribute('aria-required') === 'true',
       maxLength: element.maxLength,
-      numeric: Number(element.min || (element.max !== '' && Number(element.max) < 0 ? element.max : 0)),
+      inputMode: element.inputMode,
+      // Let the browser resolve bounds and step without changing the source field.
+      numeric: (() => {
+        if (element.type !== 'number') return;
+        const probe = element.cloneNode();
+        for (const candidate of ['42', element.min, element.max, '0', '-1']) {
+          probe.value = candidate;
+          if (!probe.value || !probe.validity.valid) continue;
+          const values = [probe.value];
+          if (probe.step !== 'any') {
+            probe.stepUp();
+            if (probe.validity.valid && probe.value !== values[0]) values.push(probe.value);
+          }
+          return values;
+        }
+      })(),
       // Assign a locator for actual rendered controls without relying on HTML ids.
       editable: element.isContentEditable,
       page: [...document.querySelectorAll('[data-tafelraum-page]')].indexOf(element.closest('[data-tafelraum-page]')) + 1,
@@ -234,7 +249,8 @@ async function exerciseFields(page, notes) {
         }
       } else {
         const text = meta.type === 'textarea' || meta.editable || ['text', 'search', 'password'].includes(meta.type);
-        const samples = text ? [shortAnswer, longAnswer] : [sampleByType[meta.type] ?? String(meta.numeric)];
+        const digits = text && ['numeric', 'decimal'].includes(meta.inputMode);
+        const samples = meta.numeric ?? (digits ? ['42', '17'] : text ? [shortAnswer, longAnswer] : [sampleByType[meta.type] ?? '0']);
         for (const sample of samples) {
           const value = meta.maxLength >= 0 ? sample.slice(0, meta.maxLength) : sample;
           if (!value) throw Error('Das Feld erlaubt keine Eingabe.');
@@ -249,11 +265,14 @@ async function exerciseFields(page, notes) {
             await field.blur(timeout);
             const result = await field.evaluate(element => element.isContentEditable ? element.innerText : element.value);
             if (!result) throw Error('Die Testantwort wurde nicht übernommen.');
+            if (meta.type === 'number' && Number(result) !== Number(value)) {
+              throw Error('Der eingegebene Zahlenwert wurde verändert.');
+            }
             if (text && result.trim() !== value.trim()) {
               const normalized = result.trim().toLowerCase();
               const expected = value.trim().toLowerCase();
               if (!normalized.includes(expected)) throw Error('Die Testantwort blieb nicht vollständig im Feld erhalten.');
-              if (sample === shortAnswer) notes.push(normalized === expected
+              if (sample === samples[0]) notes.push(normalized === expected
                 ? `Feld „${meta.label}“ ändert die Groß- und Kleinschreibung. Prüfe die beabsichtigte Formatierung.`
                 : `Feld „${meta.label}“ ergänzt die Eingabe. Prüfe die beabsichtigte Formatierung.`);
             }
