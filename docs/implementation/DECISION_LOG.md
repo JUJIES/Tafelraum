@@ -2,6 +2,16 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-08 · Editable material and revision
+
+Keep the worksheet and its answer key as separate HTML packages. Compact
+authoring and complete folders share the same checks, temporary print PDF
+and version-bound page images. Teachers can use a checked pair before native
+print sign-off. The model reviews the layout and chooses page count, examples
+and corrections. A private offer is saved with its source rights before tool
+success. A new revision starts with an authorized working copy and keeps the
+original. Standalone PDFs use the existing PDF.js thumbnail renderer.
+
 ## 2026-12-08 · Mixed chat results
 
 Use native selection for copying. Keep wide tables locally scrollable and
