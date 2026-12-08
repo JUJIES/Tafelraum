@@ -418,7 +418,7 @@ export async function createLessonChatHost({
     const exchange = conversation?.messages.find(message => message.artifacts?.some(item => item.id === artifactId));
     const artifact = exchange?.artifacts.find(item => item.id === artifactId);
     const dependencies = exchange?.dependencies;
-    if (!account || !artifact || conversation.status === 'trash' || exchange.status !== 'completed'
+    if (!account || !artifact || conversation.status === 'trash' || !['completed', 'interrupted'].includes(exchange.status)
       || exchange.recipient !== account.recipient || !validCollectionDependencies(dependencies)) {
       throw Error('Das Materialergebnis ist für diese Verbindung nicht verfügbar.');
     }
@@ -1349,7 +1349,8 @@ export async function createLessonChatHost({
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
         const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote].filter(Boolean).join('\n'),
           ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
-          ...(artifacts.length && !interrupted ? {artifacts} : {}),
+          // These offers have already passed validation and the final source check.
+          ...(artifacts.length ? {artifacts} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
           effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
           dependencies: sourceDependencies(current)};
@@ -1374,7 +1375,7 @@ export async function createLessonChatHost({
               effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect)});
           }
         } finally {
-          if (exchange?.status !== 'completed') {
+          if (!exchange?.artifacts) {
             await Promise.allSettled(artifacts.map(artifact => materialResults.discard(conversationId, artifact)));
           }
           if (current) {

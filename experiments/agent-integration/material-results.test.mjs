@@ -55,7 +55,7 @@ test('private results survive generation and host replacement and adopt via the 
         workspace: scratch,
         async close() {},
         async turn({text, context, author, liveTurn}) {
-          assert.equal(context.active.ready, text === 'Ergebnis aus Quelle');
+          assert.equal(context.active.ready, ['Ergebnis aus Quelle', 'Fertiges Teilergebnis'].includes(text));
           const call = (name, args) => author.call(name, args, liveTurn.signal, () => {}).catch(error => {
             t.diagnostic(error.stack);
             throw error;
@@ -79,6 +79,10 @@ test('private results survive generation and host replacement and adopt via the 
               schemaVersion: 1, title: 'Messkarte', id: 'messkarte', entry: 'index.html'}));
             await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Messkarte</title><p>29 Grad.</p></html>');
             await offer('interactive', 'Messkarte', 'messkarte');
+          } else if (text === 'Fertiges Teilergebnis') {
+            await writeFile(join(scratch, 'Teil.png'), png);
+            await offer('file', 'Teil', 'Teil.png');
+            return {text: 'Zeitgrenze', interrupted: true};
           } else if (text === 'Ergebnis aus Quelle') {
             await call('read_material', {lesson: destination, path: 'Messung.pdf'});
             await writeFile(join(scratch, 'Quellenbild.png'), png);
@@ -184,6 +188,13 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal((await success(await adopt(image.id))).artifact.status, 'confirmed');
   assert.deepEqual(await readFile(join(archive, inventory.basis.archivePath, 'Bild.png')), png);
 
+  await success(await post('turn', {clientTurnId: randomUUID(), text: 'Fertiges Teilergebnis', lessonId: destination}));
+  const partial = (await state()).messages.at(-1);
+  assert.equal(partial.status, 'interrupted');
+  assert.equal(partial.artifacts.length, 1);
+  const piece = partial.artifacts[0];
+  assert.deepEqual(Buffer.from((await preview(piece.id)).data, 'base64'), png);
+  assert.equal((await success(await adopt(piece.id))).artifact.status, 'confirmed');
   const detail = await state();
   await success(await post('conversation', {op: 'trash', revision: detail.revision}));
   assert.equal((await post('artifact-preview', {artifactId: interactive.id})).status, 409);
@@ -202,7 +213,7 @@ test('private results survive generation and host replacement and adopt via the 
   host = await createLessonChatHost(options);
   await assert.rejects(readFile(privateImage), {code: 'ENOENT'});
   await success(await post('conversation', {op: 'purge', revision: trash.revision, confirmed: true}));
-  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 8);
+  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 1);
 });
 
 test('revocation during the last source check blocks in-flight and subsequent previews', async t => {

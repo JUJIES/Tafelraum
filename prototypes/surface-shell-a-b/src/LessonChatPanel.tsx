@@ -79,7 +79,7 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
 }) {
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
-  const artifacts = complete ? exchange.artifacts ?? [] : [];
+  const artifacts = complete || exchange.status === 'interrupted' ? exchange.artifacts ?? [] : [];
   const references = exchange.references ?? [];
   const materialReferences = [...references, ...artifacts.flatMap(item => item.references ?? [])];
   const effects = exchange.effects?.filter(effect => effect.status !== 'confirmed' || !effect.path
