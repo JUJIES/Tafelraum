@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdir, mkdtemp, realpath, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {openLessonFiles} from './lesson-files.mjs';
+import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
+
+test('private PDF preview and browser opening share one immutable file across restart', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'lesson-result-pdf-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  await openLessonFiles(archive, workspace);
+  const open = () => createMaterialResults({archive, checkArchive: async () => {}});
+  const id = randomUUID();
+  const signal = new AbortController().signal;
+  const path = 'Druck.PDF';
+  const bytes = Buffer.from('%PDF-1.4\n% synthetic transport fixture\n%%EOF');
+  await writeFile(join(workspace, path), bytes);
+  const offered = await (await open()).offer(id, {kind: 'file', title: 'Dokument',
+    files: [{root: workspace, path, packageFolder: false}]}, signal);
+  await rm(workspace, {recursive: true});
+  const results = await open();
+  const projection = projectMaterialResult(offered, true);
+  assert.ok(projection.pdf && projection.preview);
+  assert.equal(projectMaterialResult(offered, false).pdf, undefined);
+  assert.equal(await results.checkWorkingCopy(id, offered, signal), true);
+  const preview = await results.preview(id, offered, signal);
+  assert.deepEqual(Buffer.from(preview.data, 'base64'), bytes);
+  const browser = await results.open(id, offered);
+  assert.deepEqual(browser.asset(browser.path).bytes, bytes);
+  assert.equal(browser.asset(browser.path).headers['Content-Type'], 'application/pdf');
+  assert.equal(browser.asset(browser.path + '.html'), undefined);
+  await assert.rejects(results.open(id, offered, undefined, 'solution'));
+  await assert.rejects(results.preview(id, offered, AbortSignal.abort()));
+  await writeFile(join(archive, '_private', 'lesson-agent', 'material-results', id, offered.id, path), 'changed');
+  await assert.rejects(results.preview(id, offered, signal), /verändert/);
+  await assert.rejects(results.open(id, offered), /verändert/);
+  await assert.rejects(results.checkWorkingCopy(id, offered, signal), /verändert/);
+});

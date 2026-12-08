@@ -268,6 +268,19 @@ authorizes one archive operation and does not place a clip or publish to Room.
 Check the archive after uncertain writes. Purging the conversation removes
 private offers and preserves adopted materials.
 
+The host checkpoints a complete private offer before reporting tool success.
+An interruption can leave an authorized result in the conversation without
+adopting it. Use `reopen_material_result` without an ID to discover results
+in the current chat, then supply an ID to open a fresh editable copy. Only a
+result opened during this assignment can be the `revisionOf` of a new offer.
+A revision of a worksheet needs a fresh check of both packages. Opening a
+private offer does not reload later teacher edits from the lesson archive.
+
+Standalone PDF offers use the same verified file for PDF.js page one and
+the browser link. The preview transfer limit is 16 MiB. Opening the original
+uses the normal file limit of 128 MiB. Opening either role of the current
+HTML pair preserves the other role's assets until expiry or revocation.
+
 ### Worksheet checks and handoff
 
 The short `stage_worksheet` input and `stage_worksheet_pair` (two workspace
