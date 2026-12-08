@@ -215,6 +215,7 @@ try {
       await prepare.click();
       await allow.waitFor();
       await rightsDialog.getByText(de ? /neu mitgeschickte Anhänge als Material übernehmen/ : /turn newly attached files into materials/).waitFor();
+      await rightsDialog.getByText(de ? /Mit Archivzugriff darf er auch andere eindeutig beauftragte Stunden selbst auswählen und bearbeiten/ : /turn newly attached files into materials/).waitFor();
       await button('Abbrechen', 'Cancel').click();
       assert.equal(fixture.modes.length, 0);
       assert.equal(await prepare.evaluate(element => element === document.activeElement), true);
