@@ -951,7 +951,7 @@ export async function createLessonChatHost({
       }
       if (!Array.isArray(recall) || new Set(recall).size !== recall.length
         || recall.some(index => !Number.isSafeInteger(index) || index < 0)) {
-        return json(400, {error: 'Wähle bis zu vier frühere Gesprächsbeiträge.'});
+        return json(400, {error: 'Die Auswahl früherer Gesprächsbeiträge ist ungültig.'});
       }
       let uploads;
       try { uploads = attachments.map(attachment); }
