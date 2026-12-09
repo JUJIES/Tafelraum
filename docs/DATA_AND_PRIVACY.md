@@ -128,8 +128,9 @@ opens a temporary local link in the system browser. The browser may retain
 its history. Opening the link does not import the package.
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
-lesson does not grant access to its conversation. A new ChatGPT connection starts
-a fresh native conversation. The teacher may enable persistent read access to the visible
+lesson does not grant access to other conversations. A new ChatGPT connection
+starts a fresh native thread from the checked text of the selected local
+conversation. The teacher may enable persistent read access to the visible
 teaching collection for the connected account under **Agentenrechte**.
 The decision is held outside the archive in the local host profile. It is
 bound to the archive and profile directories, permission version and verified
