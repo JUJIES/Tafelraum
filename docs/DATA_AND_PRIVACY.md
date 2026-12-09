@@ -100,8 +100,13 @@ On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.
 A listing alone records metadata and does not open each listed file. Automatic
 conversation search excludes old exchanges without verified sharing provenance.
-A fresh assistant session can automatically receive up to four recent
-verified question and answer pairs from the current conversation.
+The local profile owns its conversations. When starting a fresh native
+thread, the assistant can send previous verified questions and answers from
+the current conversation to the newly connected ChatGPT account. The same
+rules apply after restarting the app or changing accounts. Current access
+and the recorded source proofs still govern which text can be restored.
+The cold start has a 128 KiB text budget. Raw tool traces and old attachment
+payloads are excluded from this restoration.
 For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.
