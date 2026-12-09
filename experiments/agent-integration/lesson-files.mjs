@@ -160,6 +160,13 @@ export async function openLessonFiles(archive, workspace) {
       if (!workModes.includes(mode) || !workModes.includes(expectedMode)) throw Error('Ungültiger Arbeitsmodus.');
       return workMode(recipient, mode, expectedMode);
     },
+    async oauthRegistration() {
+      const [registration] = await run('oauth-registration');
+      return registration;
+    },
+    async saveOauthRegistration(registration) {
+      await run('write-oauth-registration', [], registration);
+    },
     legacyHistories() {
       return run('histories', [], undefined, ([key, record]) => {
         if (record?.schemaVersion !== 1 || typeof record.lessonId !== 'string' || digest(record.lessonId) !== key

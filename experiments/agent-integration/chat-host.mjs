@@ -3,9 +3,10 @@ import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {serverModule, vendor} from './host-layout.mjs';
-import {connectAppServer} from './app-server.mjs';
+import {connectAppServer, nativeToolVersion} from './app-server.mjs';
 import {readJson} from './model-fixture.mjs';
 import {chatgptRenewalUnavailable, createChatgptSession} from './chatgpt-session.mjs';
+import {openNativeHistory} from './native-history.mjs';
 import {startLog} from './run-log.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
@@ -76,12 +77,20 @@ export async function createLessonChatHost({
   }
   const files = await openLessonFiles(archiveRoot, workspace);
   const chats = await createConversations(files);
-  const materialResults = navigation && authoring && await createMaterialResults({archive: archiveRoot, getKit: () => lessons.kit, checkArchive});
-  if (materialResults) {
-    for (const id of chats.purgedIds()) {
-      // The durable tombstone survives a failed or interrupted file cleanup.
-      await materialResults.purge(id).catch(() => {});
+  const materialResults = navigation && authoring ? await createMaterialResults({archive: archiveRoot, getKit: () => lessons.kit, checkArchive}) : undefined;
+  const nativeHistory = personal && navigation && authoring && openAgent === connectAppServer ? await openNativeHistory(archiveRoot, checkArchive) : undefined;
+  if (nativeHistory) {
+    for (const {id} of chats.list()) {
+      // A crashed model process may have written more than the last committed
+      // turn. Only a completed checkpoint may be considered for resume.
+      const {inFlight, generation} = chats.nativeState(id);
+      if (!inFlight) await nativeHistory.prune(id, generation).catch(() => {});
     }
+  }
+  for (const id of chats.purgedIds()) {
+    // The durable tombstone survives a failed or interrupted file cleanup.
+    await materialResults?.purge(id).catch(() => {});
+    await nativeHistory?.prune(id).catch(() => {});
   }
   const clientName = 'Tafelraum';
   let chatVersion = 0;
@@ -107,7 +116,7 @@ export async function createLessonChatHost({
   let conversationChange;
   let turnReservation;
   let artifactAction;
-  const retired = new Set();
+  const retired = new Map();
 
   if (navigation || live) {
     // A prior crash can leave private directories behind. Only reap our own
@@ -208,9 +217,12 @@ export async function createLessonChatHost({
     current.worksheetHistory.clear();
     current.previews.clear();
     const cleanup = Promise.allSettled([stopped, current.turnFinished]).then(async () => {
+      if (current.native && !current.nativeSaved) {
+        await nativeHistory.discard(current.conversationId, current.native.generation).catch(() => {});
+      }
       if (current.directory) await rm(current.directory, {recursive: true, force: true});
     }).catch(() => {}); // Never reuse a generation, even if cleanup failed.
-    retired.add(cleanup);
+    retired.set(cleanup, current.conversationId);
     void cleanup.then(() => retired.delete(cleanup));
   }
 
@@ -278,6 +290,7 @@ export async function createLessonChatHost({
         return true;
       } catch {
         if (version !== current.rightsVersion || expected !== current.materialVersions) continue;
+        current.nativeSaved = false;
         retire(current);
         return false;
       }
@@ -318,7 +331,7 @@ export async function createLessonChatHost({
     }
   }
 
-  async function connectAgent(conversationId, originId) {
+  async function connectAgent(conversationId, originId, workMode, durable) {
     const account = login;
     const collection = await collectionGranted(account);
     if (closing || !account || account !== login || contextRemoval || collectionChange) {
@@ -328,12 +341,13 @@ export async function createLessonChatHost({
     // per-lesson read rights. Changing that lesson changes the rights.
     const scope = navigation && personal && !collection ? originId : undefined;
     if (connection?.agent?.stopped || connection?.scope !== scope || connection?.collection !== collection
-      || connection?.conversationId !== conversationId || connection?.login !== account) retire(connection);
+      || connection?.conversationId !== conversationId || connection?.login !== account
+      || connection?.durable !== durable) retire(connection);
     if (connection && navigation) await checkAccess(connection);
     if (closing || account !== login || contextRemoval || collectionChange) throw Error('Der Stundenchat wurde getrennt.');
     if (!connection) {
       const current = {
-        conversationId, scope, login: account, collection, sources: new Map(),
+        conversationId, scope, login: account, collection, durable, sources: new Map(),
         chatSources: new Set(), materialVersions: new Map(), deepMaterials: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(), previews: new Map(),
       };
@@ -350,14 +364,50 @@ export async function createLessonChatHost({
           await Promise.all([scratch, current.staging, runtimeHome].map(path => mkdir(path, {mode: 0o700})));
         }
         if (current !== connection) throw Error('Der Stundenchat wurde getrennt.');
-        current.agent = await openAgent({
+        const options = {
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
           mediaEnabled: Boolean(media && navigation && authoring),
           searchEnabled: Boolean(searchApproval && personal && navigation && authoring && account.chatgpt?.model === searchModel),
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
           checkAccess: navigation ? () => checkAccess(current)
             : live ? () => current === connection && current.login === login && !closing : undefined,
-        });
+        };
+        if (durable) {
+          const binding = digest(['tafelraum/native-thread/v1', account.recipient, account.chatgpt?.model, collection, workMode,
+            lessons.kit.revision, nativeToolVersion(options)]);
+          const [[, persisted] = []] = await files.readConversations([conversationId]);
+          const last = persisted?.messages?.at(-1);
+          const checkpoint = last?.nativeThread;
+          if (checkpoint?.binding === binding && uuid.test(checkpoint.id)
+            && eligibleRecall(last, {collection, scope, restrictToLesson: true})
+            && await verifyRecallSources(last.dependencies, await visibleCatalog())) {
+            try {
+              const native = await nativeHistory.open(conversationId, checkpoint.generation);
+              current.agent = await openAgent({...options, home: native.home, persistent: true, resumeThread: checkpoint.id});
+              for (const [id, ids] of last.dependencies.contexts) current.sources.set(id, new Set(ids));
+              for (const [id, {archivePath, paths, versions}] of last.dependencies.materials) {
+                current.materials.set(id, {archivePath, paths: new Set(paths)});
+                for (const [path, version] of versions) rememberVersion(current.materialVersions, archivePath, path, version);
+              }
+              current.chatSources = new Set(last.dependencies.conversations);
+              current.native = {...native, binding};
+              current.hasHistory = current.nativeSaved = true;
+            } catch {
+              await current.agent?.close();
+              current.agent = undefined;
+            }
+          }
+          if (!current.agent && current === connection) {
+            try {
+              current.native = {...await nativeHistory.open(conversationId, undefined, true), binding};
+              current.agent = await openAgent({...options, home: current.native.home, persistent: true});
+            } catch {
+              if (current.native) await nativeHistory.discard(conversationId, current.native.generation).catch(() => {});
+              current.native = undefined;
+            }
+          }
+        }
+        if (!current.agent && current === connection) current.agent = await openAgent(options);
         if (current !== connection) throw Error('Der Stundenchat wurde getrennt.');
         return current.agent;
       })();
@@ -381,10 +431,16 @@ export async function createLessonChatHost({
         issuer: 'https://auth.openai.com', audience, algorithms: ['RS256'], requiredClaims: ['exp', 'sub', 'nonce'],
       })).payload;
     });
-    const hostId = 'urn:uuid:' + randomUUID();
+    const storedRegistration = personal ? await files.oauthRegistration() : undefined;
+    const hostId = typeof storedRegistration?.hostId === 'string'
+      && storedRegistration.hostId.startsWith('urn:uuid:') && uuid.test(storedRegistration.hostId.slice(9))
+      ? storedRegistration.hostId : 'urn:uuid:' + randomUUID();
+    const savedAccounts = storedRegistration?.hostId === hostId && Array.isArray(storedRegistration.accounts)
+      ? storedRegistration.accounts : [];
     session = createChatgptSession({
       origin: previewOrigin,
-      hostId,
+      hostId, savedAccounts,
+      saveRegistration: personal ? files.saveOauthRegistration : undefined,
       requestedModel: searchModel,
       clientName,
       verifyIdToken,
@@ -417,7 +473,7 @@ export async function createLessonChatHost({
     artifactAction?.controller.abort();
     retire(connection);
     chatVersion++;
-    await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired]);
+    await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired.keys()]);
   }
 
   function connectionStatus() {
@@ -616,7 +672,7 @@ export async function createLessonChatHost({
         const fresh = url.searchParams.get('version') !== String(stateVersion);
         const detail = fresh ? chats.get(id) : chats.version(id);
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
-        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, ...message}) => ({
+        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, nativeThread, ...message}) => ({
           ...message, effects: message.effects?.map(({requestDigest, ...effect}) => effect),
           ...(message.status !== 'running' && Array.isArray(artifacts) && {artifacts: artifacts.map(item => projectMaterialResult(item,
             disclose && detail.status !== 'trash' && recipient === startLogin?.recipient
@@ -656,7 +712,11 @@ export async function createLessonChatHost({
           try {
             await chats.change(change);
             chatVersion++;
-            if (op === 'purge') await materialResults?.purge(conversationId);
+            if (op === 'purge') {
+              await Promise.all([...retired].filter(([, id]) => id === conversationId).map(([done]) => done));
+              await nativeHistory?.prune(conversationId);
+              await materialResults?.purge(conversationId);
+            }
             const detail = chats.get(op === 'create' || op === 'purge' ? chats.selectedId : conversationId);
             return json(200, {conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion});
           } catch (error) {
@@ -1132,7 +1192,8 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Verbindung oder Gespräch wurden geändert. Prüfe deine Auswahl.'});
         }
         if (recall.length) retire(connection);
-        current = await connectAgent(conversationId, navigation ? active.id : undefined);
+        const durable = Boolean(nativeHistory && action === 'turn' && !recall.length && (!uploads.length || keep));
+        current = await connectAgent(conversationId, navigation ? active.id : undefined, workMode, durable);
         current.turnFinished = turnSettled;
         if (assignedWorkModeVersion !== workModeVersion) {
           retire(current);
@@ -1235,6 +1296,7 @@ export async function createLessonChatHost({
         exchange = {turnId, requestHash, status: 'running', question: text, answer: '',
           attachments: attached.map(file => file.name), recipient: current.login.recipient, destination: active.id};
         await chats.putTurn(conversationId, exchange);
+        current.nativeSaved = false;
         accepted = true;
         settleAcceptance(exchange);
         chatVersion++;
@@ -1306,33 +1368,39 @@ export async function createLessonChatHost({
         };
         const scopedLessons = lessons.withWorkspace?.(navigation || live ? current.staging : undefined, {recordEffect}) ?? lessons;
         const target = navigation ? bindLesson(scopedLessons, active.id) : scopedLessons;
-        const scopedChats = {
-          async searchCollection(query) {
-            if (!current.collection || !await checkAccess(current)) throw Error('Die Sammlungsfreigabe fehlt.');
-            const visible = await visibleCatalog();
-            const verified = new Map();
-            const result = await chats.searchCollection(query, async (source, message, index) => {
-              const dependencies = message.dependencies;
-              if (message.recipient !== current.login.recipient || dependencies?.shareable !== true
+        async function searchSavedChats(query, ownConversation) {
+          if ((!ownConversation && !current.collection) || !await checkAccess(current)) {
+            throw Error('Der Zugriff auf gespeicherte Gespräche fehlt.');
+          }
+          const visible = await visibleCatalog();
+          const verified = new Map();
+          const result = await chats.searchCollection(query, async (source, message, index) => {
+            const dependencies = message.dependencies;
+            if (ownConversation
+              ? !eligibleRecall(message, {...recallAccess, collection: current.collection})
+              : message.recipient !== current.login.recipient || dependencies?.shareable !== true
                 || !validCollectionDependencies(dependencies)) return false;
-              if (!await verifyRecallSources(dependencies, visible)) return false;
-              verified.set(JSON.stringify([source.id, index]), dependencies);
-              return true;
-            });
-            await conversationChange;
-            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-            for (const {id, revision, excerpts} of result.matches) {
-              if (chats.version(id)?.revision !== revision) throw Error('Eine Gesprächsquelle wurde geändert.');
-              trackChatSource(id);
-              for (const {index} of excerpts) {
-                const dependencies = verified.get(JSON.stringify([id, index]));
-                if (!dependencies) throw Error('Die Gesprächsquelle konnte nicht geprüft werden.');
-                trackDependencies(dependencies);
-              }
+            if (!await verifyRecallSources(dependencies, visible)) return false;
+            verified.set(JSON.stringify([source.id, index]), dependencies);
+            return true;
+          }, ownConversation ? conversationId : undefined);
+          await conversationChange;
+          if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+          for (const {id, revision, excerpts} of result.matches) {
+            if (chats.version(id)?.revision !== revision) throw Error('Eine Gesprächsquelle wurde geändert.');
+            if (!ownConversation) trackChatSource(id);
+            for (const {index} of excerpts) {
+              const dependencies = verified.get(JSON.stringify([id, index]));
+              if (!dependencies) throw Error('Die Gesprächsquelle konnte nicht geprüft werden.');
+              trackDependencies(dependencies);
             }
-            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-            return result;
-          },
+          }
+          if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+          return result;
+        }
+        const scopedChats = {
+          searchCurrent: query => searchSavedChats(query, true),
+          searchCollection: query => searchSavedChats(query, false),
           async search(...args) {
             const before = new Map(chats.list().filter(item => item.legacyLessonId && item.status !== 'trash')
               .map(item => [item.legacyLessonId, item]));
@@ -1540,6 +1608,7 @@ export async function createLessonChatHost({
             if (!collection) current.temporaryRights = true;
             trackLesson(id);
           },
+          restrictNativeHistory() { current.nativeRestricted = true; },
           checkAccess: () => checkAccess(current),
         };
         if (navigation) {
@@ -1595,7 +1664,15 @@ export async function createLessonChatHost({
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
           effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
           dependencies: sourceDependencies(current)};
+        if (current.native && !current.nativeRestricted && completeExchange(completed)
+          && validCollectionDependencies(completed.dependencies) && completed.dependencies.shareable
+          && uuid.test(current.agent.persistentThreadId)) {
+          completed.nativeThread = {id: current.agent.persistentThreadId, generation: current.native.generation,
+            binding: current.native.binding};
+        }
         await chats.putTurn(conversationId, completed);
+        current.nativeSaved = Boolean(completed.nativeThread);
+        if (completed.nativeThread) await nativeHistory.prune(conversationId, current.native.generation).catch(() => {});
         exchange = completed;
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         try {
@@ -1621,6 +1698,7 @@ export async function createLessonChatHost({
           if (current) {
             current.turn = undefined;
             if (current.temporaryRights || current.unverifiableAttachments || current.agent.stopped
+
               || !completeExchange(exchange)) retire(current);
             else if (action === 'turn') current.hasHistory = true;
           }
@@ -1667,7 +1745,10 @@ export async function createLessonChatHost({
         if (!path) return current.sources.has(id) || Boolean(observed) || inFlight;
         return observed?.paths.has(path) || inFlight;
       });
-      if (affected) retire(current);
+      if (affected) {
+        current.nativeSaved = false;
+        retire(current);
+      }
     },
     get busy() { return busy || ['verifying', 'disconnecting'].includes(session?.status().phase); },
     acceptLogin: params => !closing && session?.accept(params),
@@ -1684,7 +1765,7 @@ export async function createLessonChatHost({
       artifactAction?.controller.abort();
       retire(connection);
       login = undefined;
-      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, ...retired, session?.close()]);
+      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, ...retired.keys(), session?.close()]);
     },
   };
 }

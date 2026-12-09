@@ -126,7 +126,7 @@ test('native model requests follow the host connection and current source rights
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin);
     if (url.pathname.startsWith('/api/archive')) return archiveMiddleware(req, res, () => res.writeHead(404).end());
-    if (url.pathname !== '/model/responses') return chat.handle(req, res, url);
+    if (!['/model/responses', '/other-model/responses'].includes(url.pathname)) return chat.handle(req, res, url);
     const body = await readJson(req, 2 * 1024 * 1024);
     const user = body.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
     const prompt = user.content.find(item => item.text?.includes('Auftrag:')).text.split('\nAuftrag: ').at(-1);
@@ -145,6 +145,8 @@ test('native model requests follow the host connection and current source rights
     let item = {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Synthetische Antwort'}]};
     if (!toolResult && prompt.startsWith('read foreign')) {
       item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'foreign.pdf'})};
+    } else if (!toolResult && prompt === 'fresh after restart') {
+      item = call('search_lesson_chats', {scope: 'conversation', query: 'SYNTHETIC_RECALL_AFTER_RESTART'});
     } else if (!toolResult && prompt.startsWith('search old chat')) {
       item = {type: 'function_call', call_id: id, name: 'search_lesson_chats',
         arguments: JSON.stringify({scope: 'lesson', query: 'Alter vertraulicher Verlauf'})};
@@ -386,6 +388,9 @@ test('native model requests follow the host connection and current source rights
     for (let i = 1; i <= 5; i++) {
       assert.equal((await turn('extra stored exchange ' + i)).status, 200);
     }
+    const checkpoint = async id => (await (await openLessonFiles(archive, workspace)).readConversations([id]))[0][1].messages.at(-1)?.nativeThread;
+    const beforeRestart = await checkpoint(conversationId);
+    assert.ok(beforeRestart?.id);
     await chat.close();
     chat = await createLessonChatHost(options);
     const rec = await get('', conversationId);
@@ -394,6 +399,7 @@ test('native model requests follow the host connection and current source rights
     assert.ok(index >= 0);
     assert.equal(rec.messages[index].status, 'completed');
     assert.equal(rec.messages[index].recipient, undefined);
+    assert.equal(rec.messages.at(-1).nativeThread, undefined);
     await chat.startFixture(origin + '/model');
     const requestCount = requests.length;
     const replacedIndex = rec.messages.findIndex(message => message.question === 'read retained material');
@@ -407,17 +413,25 @@ test('native model requests follow the host connection and current source rights
     assert.equal(requests.length, requestCount);
     assert.equal((await turn('fresh after restart')).status, 200);
     const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
-    const coldInput = JSON.parse(coldRequest.body).input;
-    const restored = coldInput.find(item => item.role === 'user'
-      && item.content.some(part => part.text === 'SYNTHETIC_RECALL_AFTER_RESTART'));
-    assert.ok(restored, 'Checked local text is restored as a native user message');
-    assert.equal(coldInput[coldInput.indexOf(restored) + 1].role, 'assistant');
+    assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    assert.match(coldRequest.body, /Auftrag: SYNTHETIC_RECALL_AFTER_RESTART/);
+    const toolReply = JSON.parse(requests.filter(item => item.prompt === 'fresh after restart').at(-1).body);
+    assert.match(JSON.stringify(toolReply.input.filter(item => item.type === 'function_call_output').at(-1)),
+      /question.*SYNTHETIC_RECALL_AFTER_RESTART/);
     assert.match(coldRequest.body, /extra stored exchange 5/);
     const secondChat = (await (await post('conversation', {op: 'create'})).json()).conversationId;
     assert.equal((await turn('different conversation', {conversationId: secondChat})).status, 200);
     assert.doesNotMatch(requests.find(item => item.prompt === 'different conversation').body, /SYNTHETIC_RECALL_AFTER_RESTART/);
     assert.equal((await turn('returned conversation')).status, 200);
     assert.match(requests.find(item => item.prompt === 'returned conversation').body, /SYNTHETIC_RECALL_AFTER_RESTART/);
+    assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    const other = await get('', secondChat);
+    const otherPath = join(archive, '_private', 'lesson-agent', 'native-threads', secondChat);
+    await stat(otherPath);
+    assert.equal((await post('conversation', {op: 'trash', conversationId: secondChat, revision: other.revision})).status, 200);
+    const trashedChat = await get('', secondChat);
+    assert.equal((await post('conversation', {op: 'purge', conversationId: secondChat, revision: trashedChat.revision, confirmed: true})).status, 200);
+    await assert.rejects(stat(otherPath), {code: 'ENOENT'});
     assert.doesNotMatch(coldRequest.body, /read retained material/);
     const coldStage = staged.at(-1);
     assert.equal((await turn('warm after restart')).status, 200);
@@ -425,10 +439,25 @@ test('native model requests follow the host connection and current source rights
     const warmRequest = JSON.parse(requests.find(item => item.prompt === 'warm after restart').body);
     const currentInput = warmRequest.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
     assert.doesNotMatch(JSON.stringify(currentInput), /SYNTHETIC_RECALL_AFTER_RESTART/);
+    active = b;
+    assert.equal((await turn('new lesson without new source access')).status, 200);
+    assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    active = undefined;
     assert.equal((await turn('stale recall', {recall: [index], revision: rec.revision})).status, 409);
     const refreshed = await get('', conversationId);
     assert.equal((await turn('explicit recall after restart', {recall: [index], revision: refreshed.revision})).status, 200);
     assert.ok(requests.find(item => item.prompt === 'explicit recall after restart').body.includes('SYNTHETIC_RECALL_AFTER_RESTART'));
+    assert.equal((await turn('checkpoint before account change')).status, 200);
+    const beforeAccountChange = await checkpoint(conversationId);
+    assert.ok(beforeAccountChange?.id);
+    await chat.startFixture(origin + '/other-model');
+    assert.equal((await turn('different account fallback')).status, 200);
+    assert.notEqual((await checkpoint(conversationId))?.id, beforeAccountChange.id);
+    const fallback = JSON.parse(requests.find(item => item.prompt === 'different account fallback').body);
+    assert.ok(fallback.input.some(item => item.role === 'user'
+      && item.content.some(part => part.text === 'checkpoint before account change')));
+    assert.ok(!fallback.input.some(item => item.type === 'function_call_output'));
+
     assert.equal((await turn('recall expired')).status, 200);
     assert.notEqual(staged.at(-1), coldStage);
     assert.doesNotMatch(requests.find(item => item.prompt === 'recall expired').body, /explicit recall after restart/);
@@ -868,11 +897,15 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
 
   host = await createLessonChatHost(hostOptions);
   const restarted = await state();
-  assert.deepEqual(restarted.status.accounts, []);
+  assert.equal(restarted.status.accounts.length, 2);
+  assert.equal(restarted.status.accounts[0].id, second.status.activeAccountId);
   const persisted = restarted.messages.find(message => message.turnId === staleApproval.turnId);
   assert.equal(persisted.status, 'interrupted');
   assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
-  callback(await begin(), 'fixture-after-restart', 'Account B');
+  const resumedLogin = await begin(second.status.activeAccountId);
+  assert.equal(resumedLogin.searchParams.get('ext_agent_host_id'), firstUrl.searchParams.get('ext_agent_host_id'));
+  assert.equal(resumedLogin.searchParams.get('client_id'), 'fixture-b');
+  callback(resumedLogin, 'fixture-b', 'Account B', {omitClient: true});
   const reopened = await waitForPhase('connected');
   assert.equal(reopened.workMode, 'draft');
   assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));

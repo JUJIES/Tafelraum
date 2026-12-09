@@ -100,8 +100,13 @@ On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.
 A listing alone records metadata and does not open each listed file. Automatic
 conversation search excludes old exchanges without verified sharing provenance.
-The local profile owns its conversations. When starting a fresh native
-thread, the assistant can send previous verified questions and answers from
+The local profile owns its conversations. Compatible native threads keep a
+private local copy of model history including tool outputs. The copy is under
+`_private/lesson-agent/native-threads`, backed up with the archive and removed
+on permanent conversation deletion. Before reuse, the host checks the same
+verified account, tool configuration and current source rights. The local
+host and OAuth registration identifiers persist separately from credentials.
+When starting a fresh native thread, the assistant can send checked text from
 the current conversation to the newly connected ChatGPT account. The same
 rules apply after restarting the app or changing accounts. Current access
 and the recorded source proofs still govern which text can be restored.

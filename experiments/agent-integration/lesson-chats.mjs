@@ -327,14 +327,14 @@ export async function createConversations(files) {
     return {scope, limited: allowed.length !== candidates.length, matches: results};
   }
 
-  async function searchCollection(query, canRead) {
+  async function searchCollection(query, canRead, conversationId) {
     if (typeof query !== 'string' || query.length > 200) throw Error('Gib einen Suchtext mit bis zu 200 Zeichen ein.');
     if (typeof canRead !== 'function') throw Error('Für die Sammlungssuche fehlt die Quellenprüfung.');
 
     const needle = query.trim().toLocaleLowerCase('de');
     // Read through the private store so a deletion by a peer wins over our
     // cached record. The startup scan also cleans temporary writes.
-    const knownIds = [...records.keys()];
+    const knownIds = conversationId ? [conversationId] : [...records.keys()];
     const candidates = (knownIds.length ? await files.readConversations(knownIds) : [])
       .map(([id, record]) => checkedRecord(id, record))
       .filter(record => record.status === 'active' || record.status === 'archived')
@@ -368,10 +368,14 @@ export async function createConversations(files) {
         }
       }
     }
-    return {scope: 'collection', matches};
+    return {scope: conversationId ? 'conversation' : 'collection', matches};
   }
 
   return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },
+    nativeState(id) {
+      const last = get(id)?.messages.at(-1);
+      return {inFlight: last?.status === 'running', generation: last?.nativeThread?.generation};
+    },
     purgedIds: () => [...records.values()].filter(record => record.status === 'purged').map(record => record.id),
     skippedLegacy, change, putTurn, search, searchCollection};
 }

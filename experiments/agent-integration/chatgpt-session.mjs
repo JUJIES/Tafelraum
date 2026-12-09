@@ -19,6 +19,9 @@ function renewAfter(token) {
   return Number.isFinite(token.earliest_refresh_at) ? Math.max(refreshAt, token.earliest_refresh_at * 1000) : refreshAt;
 }
 
+const recipientOf = subject => createHash('sha256')
+  .update(JSON.stringify(['tafelraum/lesson-chat/recipient/v1', issuer, subject])).digest('hex');
+
 const secret = () => randomBytes(32).toString('base64url');
 
 function sameSecret(left, right) {
@@ -33,11 +36,14 @@ function serviceError(label, status, value) {
   return Error(label + ' · HTTP ' + status + hint);
 }
 
-export function createChatgptSession({origin, hostId, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel, onExpired}) {
+export function createChatgptSession({origin, hostId, savedAccounts = [], saveRegistration, clientName, verifyIdToken, fetchRequest = fetch, connect, onProbe, requestedModel, onExpired}) {
   const redirectUri = origin + '/auth/callback';
   let attempt;
   let recovery;
-  const registrations = new Map();
+  const registrations = new Map(savedAccounts.filter(entry => entry
+    && /^[a-f0-9-]{36}$/i.test(entry.id) && /^[a-f0-9]{64}$/.test(entry.recipient)
+    && /^[a-zA-Z0-9._-]{1,200}$/.test(entry.clientId) && entry.clientId !== initialClient
+    && Number.isSafeInteger(entry.number) && entry.number > 0).map(entry => [entry.id, entry]));
   let credentials;
   let activating;
   let disconnecting;
@@ -157,13 +163,13 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       }
       if (!sameSecret(identity.nonce, pending.nonce) || (identity.azp !== undefined && identity.azp !== clientId)
         || typeof identity.sub !== 'string' || !identity.sub
-        || (pending.registration && identity.sub !== pending.registration.subject)) {
+        || (pending.registration && recipientOf(identity.sub) !== pending.registration.recipient)) {
         throw Error('Die OpenAI-Identität passt nicht zur Anmeldung.');
       }
       const email = identity.email_verified === true && typeof identity.email === 'string'
         && /^[^\s\p{C}]{1,254}$/u.test(identity.email) ? identity.email : undefined;
       const registration = {...(pending.registration ?? {id: randomUUID(), number: registrations.size + 1}),
-        clientId, subject: identity.sub, email};
+        clientId, recipient: recipientOf(identity.sub), email};
       const granted = typeof token.scope === 'string' ? token.scope.split(/\s+/) : [];
       if (!granted.includes(consentScope) || !granted.includes('resource.invoke')) {
         throw Error('Der ChatGPT-Plan wurde für diese Anwendung nicht freigegeben.');
@@ -171,9 +177,11 @@ export function createChatgptSession({origin, hostId, clientName, verifyIdToken,
       const {listed, selected} = await loadModelCatalog(candidate.accessToken, fetchRequest, requestedModel);
       const proof = await verifyPlan(candidate.accessToken, fetchRequest, selected);
       await onProbe(proof);
-      const recipient = createHash('sha256')
-        .update(JSON.stringify(['tafelraum/lesson-chat/recipient/v1', issuer, identity.sub])).digest('hex');
-      await connect({getAccessToken: () => accessToken(candidate), model: proof.model, recipient});
+      if (saveRegistration) {
+        const previous = [...registrations.values()].filter(entry => entry.id !== registration.id);
+        await saveRegistration({hostId, accounts: [registration, ...previous].slice(0, 20)});
+      }
+      await connect({getAccessToken: () => accessToken(candidate), model: proof.model, recipient: registration.recipient});
       registrations.set(registration.id, registration);
       candidate.accountId = registration.id;
       credentials = candidate;

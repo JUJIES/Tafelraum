@@ -230,20 +230,28 @@ logout and restart for the same verified recipient, profile and archive.
 Changing the decision invalidates the affected runtime. With a consistent
 collection scope, moving between lessons keeps the native thread warm.
 Without that grant a new start lesson changes the implicit source scope.
-A native generation owns one ephemeral thread for one conversation and
-authorization context. Browsing another conversation does not redirect it.
-When a new thread is necessary, the local profile's conversation is the source
-of truth. Completed exchanges with verified source provenance are restored as
-user and assistant messages with the Codex App Server's `thread/inject_items`.
-This works across sign-in, account changes and restarts. There is no exchange
-count limit. Cold restoration reserves space for the current turn by sending
-up to 128 KiB of prior text, in chronological order. A different lesson does not
-exclude plain conversation text. Current authorization, visibility and file
-proofs still govern any source-dependent text. History does not grant tool
-permissions or reopen prior results. Unverified V1 history requires explicit
-selection and consent. Interrupted exchanges are not restored automatically.
-Full native rollouts remain ephemeral because they can contain attachments,
-tool outputs and working files from a previous permission context.
+The personal assistant uses one durable native Codex thread per compatible
+conversation. The last completed local exchange records its thread and runtime
+generation. Resume validates the recipient, current grant, tool definitions and
+cumulative source proofs before `thread/resume`. A lesson change by itself does
+not invalidate the thread. Scratch files, tool permissions and live Undo belong
+to the current runtime. Reopen saved results to recover working copies.
+
+The profile keeps the OAuth host and verified account registrations (no
+tokens) so subsequent sign-ins use the same verified account identity. An
+unverifiable identity is treated as a different recipient for raw native history.
+Native data lives under `_private/lesson-agent/native-threads` in the archive and
+is part of its backup. Permanent conversation deletion removes that directory.
+Interrupted work, one-time source access and volatile Canvas output cannot
+produce a checkpoint for a new runtime.
+
+If resume is unavailable, the host uses `thread/inject_items` to restore up to
+128 KiB of checked question and answer text under the current permissions.
+This covers account switches and pre-existing conversations. Imported V1
+history requires explicit selection and consent. The current conversation and
+current teaching state are the primary working context. To recover older
+passages, use `search_lesson_chats` with `scope: conversation`. It searches the
+full saved chat and returns approved excerpts without a collection grant.
 
 Saved worksheet previews retain the content digest of the corresponding
 rendered draft. The host verifies it against the installed package on placement

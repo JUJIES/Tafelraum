@@ -1,4 +1,7 @@
 {
+  "0.1.141": [
+    "The assistant resumes compatible Codex conversations across restarts and can look up earlier exchanges in the current chat."
+  ],
   "0.1.140": [
     "Local assistant conversations retain context across restarts, sign-ins, and ChatGPT account changes."
   ],
