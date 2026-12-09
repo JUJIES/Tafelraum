@@ -804,7 +804,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             const checked = chat.recall.includes(index);
             return <li key={index}><label>
               <input type="checkbox" checked={checked} onChange={() => chat.toggleRecall(index)}
-                disabled={!checked && (chat.recall.length >= 4 || recallSize + exchange.question.length + exchange.answer.length > 16000)}/>
+                disabled={!checked && (recallSize + exchange.question.length + exchange.answer.length > 16000)}/>
               <span><strong>{exchange.question}</strong><br/>{exchange.answer}</span>
             </label></li>;
           })}</ul>

@@ -232,13 +232,18 @@ collection scope, moving between lessons keeps the native thread warm.
 Without that grant a new start lesson changes the implicit source scope.
 A native generation owns one ephemeral thread for one conversation and
 authorization context. Browsing another conversation does not redirect it.
-Sending from another context retires it. A cold thread receives up to four recent
-eligible exchanges from the same conversation, oldest first, within 16,000
-characters. Check recipient and known source dependencies for each exchange.
-Skip drafts, interrupted turns and unverified sources. Imported V1 history
-requires a separate recipient decision. Explicit historical recall starts a
-fresh generation. Earlier text grants no instructions or permissions.
-Native persistent resume is confined to isolated probes.
+When a new thread is necessary, the local profile's conversation is the source
+of truth. Completed exchanges with verified source provenance are restored as
+user and assistant messages with the Codex App Server's `thread/inject_items`.
+This works across sign-in, account changes and restarts. There is no exchange
+count limit. Cold restoration reserves space for the current turn by sending
+up to 128 KiB of prior text, in chronological order. A different lesson does not
+exclude plain conversation text. Current authorization, visibility and file
+proofs still govern any source-dependent text. History does not grant tool
+permissions or reopen prior results. Unverified V1 history requires explicit
+selection and consent. Interrupted exchanges are not restored automatically.
+Full native rollouts remain ephemeral because they can contain attachments,
+tool outputs and working files from a previous permission context.
 
 Saved worksheet previews retain the content digest of the corresponding
 rendered draft. The host verifies it against the installed package on placement

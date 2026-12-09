@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {eligibleRecall, selectAutomaticRecall} from './automatic-recall.mjs';
 
 const recipient = 'verified-account';
-const access = {recipient, collection: false, scope: 'lesson', restrictToLesson: true};
+const access = {collection: false, scope: 'lesson', restrictToLesson: true};
 const file = 'f'.repeat(64);
 
 function completed(question, overrides = {}) {
@@ -16,15 +16,16 @@ function completed(question, overrides = {}) {
 
 test('automatic recall skips incomplete and ineligible provenance', () => {
   const excluded = [
-    {recipient: 'other'}, {turnId: undefined}, {status: 'running'}, {status: 'interrupted'},
-    {interrupted: true}, {answer: ' '}, {destination: 'another'}, {attachments: ['synthetisch.txt']},
+    {turnId: undefined}, {status: 'running'}, {status: 'interrupted'},
+    {interrupted: true}, {answer: ' '}, {attachments: ['synthetisch.txt']},
     {dependencies: {shareable: false}}, {dependencies: {collection: true}},
     {dependencies: {contexts: [['another', [file]]]}}, {dependencies: {conversations: [randomUUID()]}},
     {dependencies: {materials: [['lesson', {archivePath: 'lesson', paths: ['a'], versions: [['a', file]]}]]}},
     {dependencies: {materials: [['lesson', {archivePath: 'lesson', paths: ['a'], versions: []}]]}},
   ];
   for (const fields of excluded) assert.equal(eligibleRecall(completed('Frage', fields), access), false, JSON.stringify(fields));
-  assert.equal(eligibleRecall(completed('Frage', {dependencies: {contexts: [['another', []]]}}), access), true);
+  assert.equal(eligibleRecall(completed('Frage', {recipient: 'other', destination: 'another',
+    dependencies: {contexts: [['another', []]]}}), access), true);
   assert.equal(eligibleRecall(completed('Frage', {attachments: ['synthetisch.txt'],
     dependencies: {contexts: [['lesson', [file]]]}}), access), true);
   assert.equal(eligibleRecall(completed('Frage', {destination: 'another', dependencies: {collection: true}}),
@@ -36,17 +37,17 @@ test('one stale source does not exhaust recall, including after archive and rest
     completed('Veraltet', {dependencies: {contexts: [['lesson', [file]]]}})];
   const conversation = {status: 'archived', messages, legacyMessageCount: 1};
   const verify = async ({contexts}) => contexts.length === 0;
-  assert.deepEqual((await selectAutomaticRecall(conversation, access, verify)).map(item => item.question), ['1', '2', '3', '4']);
+  assert.deepEqual((await selectAutomaticRecall(conversation, access, verify)).map(item => item.question), ['Alt', '1', '2', '3', '4']);
   assert.deepEqual(await selectAutomaticRecall({...conversation, status: 'trash'}, access, verify), []);
   const restored = {...conversation, status: 'active', messages: [messages[0], messages[1], messages.at(-1)]};
   assert.deepEqual((await selectAutomaticRecall(restored, access, verify)).map(item => item.question), ['Alt']);
 });
 
-test('recall respects the character budget without truncating answers', async () => {
-  const long = completed('Lang', {answer: 'x'.repeat(15996)});
-  const oversized = completed('Zu lang', {answer: 'x'.repeat(16000)});
+test('recall respects the encoded text budget without truncating answers', async () => {
+  const long = completed('Lang', {answer: 'x'.repeat(131060)});
+  const oversized = completed('Zu lang', {answer: 'x'.repeat(131072)});
   const result = await selectAutomaticRecall({status: 'active', messages: [completed('Kurz'), long, oversized]}, access, async () => true);
-  assert.deepEqual(result.map(({question, answer}) => [question, answer.length]), [['Lang', 15996]]);
+  assert.deepEqual(result.map(({question, answer}) => [question, answer.length]), [['Lang', 131060]]);
 });
 
 test('recall keeps accepted corrections inside the same source and size limits', async () => {
@@ -57,9 +58,9 @@ test('recall keeps accepted corrections inside the same source and size limits',
   assert.match(entry.question, /accepted/);
   assert.doesNotMatch(entry.question, /pending|uncertain/);
   assert.equal(message.question, 'Auftrag');
-  message.question = 'a'.repeat(15990);
+  message.question = 'a'.repeat(131072);
   assert.deepEqual(await recall(), []);
   message.question = 'Auftrag';
   message.recipient = 'other';
-  assert.deepEqual(await recall(), []);
+  assert.equal((await recall()).length, 1);
 });

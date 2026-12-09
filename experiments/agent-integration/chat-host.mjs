@@ -949,7 +949,7 @@ export async function createLessonChatHost({
         || saved.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) || typeof keep !== 'boolean') {
         return json(400, {error: 'Wähle bis zu vier Kontextdateien pro Nachricht.'});
       }
-      if (!Array.isArray(recall) || recall.length > 4 || new Set(recall).size !== recall.length
+      if (!Array.isArray(recall) || new Set(recall).size !== recall.length
         || recall.some(index => !Number.isSafeInteger(index) || index < 0)) {
         return json(400, {error: 'Wähle bis zu vier frühere Gesprächsbeiträge.'});
       }
@@ -1051,7 +1051,7 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Das Gespräch wurde geändert. Wähle die früheren Beiträge erneut aus.'});
         }
         const recalled = [];
-        const recallAccess = {recipient: startingLogin.recipient, scope: active.id,
+        const recallAccess = {scope: active.id,
           restrictToLesson: Boolean(navigation && personal)};
         if (recall.length) recallAccess.collection = await collectionGranted(startingLogin);
         const recallNeedsCollection = recall.some(index => conversation.messages[index]?.dependencies?.collection === true);
@@ -1209,11 +1209,16 @@ export async function createLessonChatHost({
           if (persisted?.revision !== conversation.revision || persisted?.status !== conversation.status) {
             return respond(409, {error: 'Das Gespräch wurde inzwischen geändert. Lade es erneut.'});
           }
+          const verified = new Map();
           let visible;
           const automatic = await selectAutomaticRecall(conversation,
             {...recallAccess, collection: current.collection}, async dependencies => {
-              visible ??= await visibleCatalog();
-              return verifyRecallSources(dependencies, visible);
+              const key = JSON.stringify(dependencies);
+              if (!verified.has(key)) {
+                visible ??= await visibleCatalog();
+                verified.set(key, await verifyRecallSources(dependencies, visible));
+              }
+              return verified.get(key);
             });
           await conversationChange;
           if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
@@ -1617,7 +1622,7 @@ export async function createLessonChatHost({
             current.turn = undefined;
             if (current.temporaryRights || current.unverifiableAttachments || current.agent.stopped
               || !completeExchange(exchange)) retire(current);
-            else current.hasHistory = true;
+            else if (action === 'turn') current.hasHistory = true;
           }
           liveTurn = undefined;
           settle();

@@ -1,4 +1,7 @@
 {
+  "0.1.140": [
+    "Local assistant conversations retain context across restarts, sign-ins, and ChatGPT account changes."
+  ],
   "0.1.139": [
     "The assistant keeps your reading position when you change canvas tools or the chat view."
   ],

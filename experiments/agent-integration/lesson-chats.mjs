@@ -94,7 +94,7 @@ function checkedDraft(draft) {
       || attachments.length + saved.length > 4 || !saved.every(id => typeof id === 'string' && sha256.test(id))
       || typeof keep !== 'boolean'
       || (contextLessonId !== undefined && (typeof contextLessonId !== 'string' || !contextLessonId || contextLessonId.length > 1024))
-      || (recall !== undefined && (!Array.isArray(recall) || recall.length > 4 || new Set(recall).size !== recall.length
+      || (recall !== undefined && (!Array.isArray(recall) || new Set(recall).size !== recall.length
         || !recall.every(index => Number.isSafeInteger(index) && index >= 0)))
       || (clientTurnId !== undefined && (typeof clientTurnId !== 'string' || !uuid.test(clientTurnId)))) {
     throw Error('Ungültiger Gesprächsentwurf.');

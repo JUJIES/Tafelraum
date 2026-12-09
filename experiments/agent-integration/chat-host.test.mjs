@@ -286,7 +286,7 @@ test('native model requests follow the host connection and current source rights
     active = a;
     assert.equal((await (await turn('switch back to A')).json()).destination, a.id);
     assert.notEqual(staged.at(-1), staged.at(-2));
-    assert.ok(!requests.find(item => item.prompt === 'switch back to A').body.includes('switch to B'));
+    assert.match(requests.find(item => item.prompt === 'switch back to A').body, /switch to B/);
     const fixture = await get(a.id, conversationId);
     assert.equal(fixture.collection, false);
     assert.equal((await post('collection', {granted: true}, 'stale-connection')).status, 409);
@@ -383,6 +383,9 @@ test('native model requests follow the host connection and current source rights
     active = undefined;
     const clientTurnId = randomUUID();
     assert.equal((await turn('SYNTHETIC_RECALL_AFTER_RESTART', {clientTurnId})).status, 200);
+    for (let i = 1; i <= 5; i++) {
+      assert.equal((await turn('extra stored exchange ' + i)).status, 200);
+    }
     await chat.close();
     chat = await createLessonChatHost(options);
     const rec = await get('', conversationId);
@@ -404,7 +407,17 @@ test('native model requests follow the host connection and current source rights
     assert.equal(requests.length, requestCount);
     assert.equal((await turn('fresh after restart')).status, 200);
     const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
-    assert.match(coldRequest.body, /SYNTHETIC_RECALL_AFTER_RESTART/);
+    const coldInput = JSON.parse(coldRequest.body).input;
+    const restored = coldInput.find(item => item.role === 'user'
+      && item.content.some(part => part.text === 'SYNTHETIC_RECALL_AFTER_RESTART'));
+    assert.ok(restored, 'Checked local text is restored as a native user message');
+    assert.equal(coldInput[coldInput.indexOf(restored) + 1].role, 'assistant');
+    assert.match(coldRequest.body, /extra stored exchange 5/);
+    const secondChat = (await (await post('conversation', {op: 'create'})).json()).conversationId;
+    assert.equal((await turn('different conversation', {conversationId: secondChat})).status, 200);
+    assert.doesNotMatch(requests.find(item => item.prompt === 'different conversation').body, /SYNTHETIC_RECALL_AFTER_RESTART/);
+    assert.equal((await turn('returned conversation')).status, 200);
+    assert.match(requests.find(item => item.prompt === 'returned conversation').body, /SYNTHETIC_RECALL_AFTER_RESTART/);
     assert.doesNotMatch(coldRequest.body, /read retained material/);
     const coldStage = staged.at(-1);
     assert.equal((await turn('warm after restart')).status, 200);
@@ -606,9 +619,8 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
           } else {
             const recalled = JSON.stringify(recall ?? []);
             assert.doesNotMatch(recalled, new RegExp(oldChatMarker + '|' + attachmentMarker));
-            if (text === 'search A') assert.match(recalled, /SYNTHETIC_TURN_OF_A/);
-            if (['search B', 'search B with permission', 'collection lookup B', 'search after restart'].includes(text)) {
-              assert.doesNotMatch(recalled, /SYNTHETIC_TURN_OF_A/);
+            if (['search A', 'search B', 'search after restart', 'recall from A'].includes(text)) {
+              assert.match(recalled, /SYNTHETIC_TURN_OF_A/);
             }
           }
           assert.doesNotMatch(JSON.stringify({rest, attachments}), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|' + attachmentMarker));
@@ -833,9 +845,9 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.doesNotMatch(JSON.stringify(results.get('search B with permission')), /SYNTHETIC_TURN_OF_A/);
   const local = await state();
   const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
-  assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 409);
+  assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 200);
 
-  const legacySelection = {recall: [0], revision: local.revision};
+  const legacySelection = {recall: [0], revision: (await state()).revision};
   assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
   const informed = {...legacySelection, legacyRecallConfirmed: true};
   assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);

@@ -28,9 +28,9 @@ export function completeExchange(message) {
     && message.status === 'completed' && !message.interrupted;
 }
 
-export function eligibleRecall(message, {recipient, collection, scope, restrictToLesson}) {
+export function eligibleRecall(message, {collection, scope, restrictToLesson}) {
   const dependencies = message?.dependencies;
-  if (!recipient || message?.recipient !== recipient || typeof message.turnId !== 'string' || !uuid.test(message.turnId)
+  if (typeof message?.turnId !== 'string' || !uuid.test(message.turnId)
     || !completeExchange(message) || dependencies?.shareable !== true
     || !validCollectionDependencies(dependencies)) return false;
   const destination = message.destination ?? undefined;
@@ -42,8 +42,7 @@ export function eligibleRecall(message, {recipient, collection, scope, restrictT
   if (!restrictToLesson) return true;
   // Catalogue entries carry visibility only. Reading files outside the
   // implicit start lesson still requires the separate collection grant.
-  return destination === scope
-    && dependencies.contexts.every(([id, files]) => !files.length || id === scope)
+  return dependencies.contexts.every(([id, files]) => !files.length || id === scope)
     && dependencies.materials.every(([id]) => id === scope);
 }
 
@@ -57,16 +56,17 @@ export function recalledQuestion(message) {
 export async function selectAutomaticRecall(conversation, access, verify) {
   const selected = [];
   if (!['active', 'archived'].includes(conversation?.status)) return selected;
-  let remaining = 16000;
+  // Reserve room for current inputs, system instructions and tool calls.
+  let remaining = 128 * 1024;
   for (let index = conversation.messages.length - 1; index >= (conversation.legacyMessageCount ?? 0); index--) {
     const message = conversation.messages[index];
     if (!eligibleRecall(message, access)) continue;
     const question = recalledQuestion(message);
-    const length = question.length + message.answer.length;
+    const length = Buffer.byteLength(JSON.stringify([question, message.answer]));
     if (length > remaining || !await verify(message.dependencies)) continue;
     selected.push({question, answer: message.answer, dependencies: message.dependencies});
     remaining -= length;
-    if (selected.length === 4 || remaining === 0) break;
+    if (remaining === 0) break;
   }
   return selected.reverse();
 }
