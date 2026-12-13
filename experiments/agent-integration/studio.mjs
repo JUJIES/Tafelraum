@@ -6,7 +6,7 @@ import {inspectEmbedded} from './canvas-browser.mjs';
 import {inspectMaterial} from './material-browser.mjs';
 import {effectRecorder, exportMaterial, importPackage, materialWriteProof} from './workspace-material.mjs';
 import {kitIndex} from './kit-index.mjs';
-import {listenToAudio, maxClipSeconds} from './listen-audio.mjs';
+import {listenToAudio, measureSpeech, maxClipSeconds} from './listen-audio.mjs';
 import {generateQrCode, readQrCode} from './qr-code.mjs';
 import {proofFields} from './worksheet-proofs.mjs';
 import {isMediaTool} from './media-tools.mjs';
@@ -35,9 +35,15 @@ const tool = (name, description, properties, required = Object.keys(properties))
 
 export const canvasViewTool = tool('view_canvas', 'See the actual visible teacher canvas. Omit elementId for an overview or use a visible material object ID from inspect_canvas for a detail. In Code Mode success is one string: JSON metadata, newline, image data URL. Use image(result.split("\\n")[1]) for the image. It is a historical observation. Refresh the canvas state before editing.', {lesson: string, elementId: string}, ['lesson']);
 
+const audioClip = {path: string, startSeconds: {type: 'number', minimum: 0},
+  durationSeconds: {type: 'number', exclusiveMinimum: 0, maximum: maxClipSeconds}};
 export const listenTool = tool('listen_to_audio',
-  'Hear local audio or the first MP4 audio track with this model. Use a relative workspace path from synthesis, a mix, lesson_context read, reopen_material_result (including package assets) or export_material for archive and canvas files. For files over 128 MiB extract a short local clip first. Use for pronunciation, pacing and sound review. For dialogue, check intelligibility and turn timing separately. Compare dense phrases with calmer lines. For isolated rushing audition local atempo on that phrase before changing the whole mix. For blurred words consider retake_dialogue_line if available. Even with clear words, replay a key exchange with alternative spacing using the same takes. When can the listener understand the cue? Allow for processing and forming a reply. Listen across turns for a mechanical beat. Contrast quick acknowledgements with decisions that take thought. Try more space where needed, accounting for audible hesitation. Keep the more convincing cut and check the final transition. Save finished results with offer_material before optional review. To extend narration, reopen the original, synthesize only new passages, mix locally and offer a revision. If listening is unavailable, keep the mix and state the limitation. For files longer than 180 seconds choose a clip. In Code Mode use audio(await tools.listen_to_audio({path:"mix.wav"})) to hear the data URL. Never print the bytes.',
-  {path: string, startSeconds: {type: 'number', minimum: 0}, durationSeconds: {type: 'number', exclusiveMinimum: 0, maximum: maxClipSeconds}}, ['path']);
+  'Hear a workspace recording or first MP4 audio track. Sources include synthesis, a mix, lesson_context read, reopen_material_result and export_material. Use a relative path, up to 128 MiB and 180 s per clip. Listen for clarity, accent, voice continuity, processing time for this group and believable exchanges. Check tempo edits for flutter, stretched vowels or slow-motion delivery. Optional complements include measure_speech, local cuts, atempo and authorized retakes. Report only what you heard. In Code Mode use audio(await tools.listen_to_audio({path:"mix.wav"})). Never print bytes.',
+  audioClip, ['path']);
+
+export const measureSpeechTool = tool('measure_speech',
+  'Local timing measurements for the same workspace paths and clip limits as listen_to_audio. Supply wordCount for the selected passage to get words per second including pauses and an activity-based estimate excluding quiet gaps. Returns actual clip duration, edge silence and internal quiet intervals (absolute seconds, low level for at least 0.15 s). No transcription or speaker detection. Match gaps to known turns and judge pace by ear. Classroom examples in docs/agent-examples/MEDIEN.md.',
+  {...audioClip, wordCount: {type: 'integer', minimum: 1}}, ['path']);
 
 export const studioTools = [
   tool('generate_qr_code', 'Create and verify a local PNG QR code with a white quiet zone. Supply exact text or URL (up to 2331 UTF-8 bytes). Returns a new relative workspace path and pixel dimensions. Use it as a package asset or offer it as a file.', {text: string}),
@@ -643,8 +649,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       case 'read_qr_code':
         return input(await readQrCode(workspace, contextFiles?.attachmentStaging, args, signal,
           () => dispatch('view_proof', args, signal, progress, record)));
+      case 'measure_speech':
       case 'listen_to_audio':
         if (!contextFiles?.audioStaging) throw Error('Dieses Modell erhält hier keine Audioeingaben.');
+        if (name === 'measure_speech') return input(await measureSpeech(workspace, contextFiles.audioStaging, args, signal));
         return listenToAudio(workspace, contextFiles.audioStaging, args, signal);
       case 'search_web':
         if (!contextFiles?.searchWeb) throw Error('Die Websuche ist nicht verfügbar.');
@@ -1014,7 +1022,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress = () => {}) {
-      const loggedArgs = isMediaTool(name) || ['listen_to_audio', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
+      const loggedArgs = isMediaTool(name) || ['listen_to_audio', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = JSON.stringify([name, isMediaTool(name) ? {} : args]);
       const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);

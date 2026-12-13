@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Optional speech timing
+
+`measure_speech` shares the protected listening decoder and returns local
+timing data for a mix or a passage. The agent can compare revisions by
+sound and measurement in any order. The classroom ranges in the
+[media guide](../agent-examples/MEDIEN.md#spoken-dialogue) describe the
+teacher’s Year 9/10 reference E. Group needs and requested pace take
+priority. The ranges are never acceptance tests or automatic edits.
+
 ## 2026-12-13 · Dialogue reference
 
 The kit includes [one synthetic dialogue and its edit history](../agent-examples/dialogue/README.md)

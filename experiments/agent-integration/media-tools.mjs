@@ -18,11 +18,11 @@ export const mediaTools = [
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
   tool('synthesize_speech', [
-    'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Prefer directing pace before time stretching.',
+    'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
     'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
-    'Before scripting multi-turn scenes read the full “## Spoken dialogue” section in docs/agent-examples/MEDIEN.md, including “### Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
-    'In dialogue mode give shared direction for the scene and pacing within phrases. For learners keep short words and endings clear, using pitch and stress for excitement. Use profiles keyed by voice for stable roles. Before sending, identify pivotal reactions and give those segments their own direction describing the cue and change in delivery. Up to 500 characters per note.',
-    'For multi-turn dialogue, give each speaker time to understand the cue and form a reply in the local mix. A reflex can precede a considered answer. Listen separately for clarity and interaction. Compare a different local cut at a key exchange by ear when available. Keep the more natural timing.',
+    'For dialogue options and listening examples see the “## Spoken dialogue” section in docs/agent-examples/MEDIEN.md, including “### Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
+    'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Use profiles keyed by voice for stable roles. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
+    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Choose freely by context. No fixed sequence, pace or number of revisions.',
     'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
     'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
   ].join(' '), {
@@ -37,9 +37,9 @@ export const mediaTools = [
     ]}},
   }, ['voice', 'segments']),
   tool('retake_dialogue_line', [
-    'Paid alternative for one original dialogue WAV from this turn with automatic media approval. Use for unclear words or acting after listening.',
+    'Paid alternative for one original dialogue WAV from this turn with automatic media approval. Useful for unclear words or acting.',
     'Pass its returned path and a revised turn direction. Keeps text, voice, scene and profile. A fresh session hears the preceding partner take if present.',
-    'Compare in context for voice drift. Keep the original if better. For isolated rushing with clear words, consider local pitch-preserving tempo editing first.',
+    'Compare in context for voice drift. Keep the original if better. Local pitch-preserving tempo editing is another option for rushed phrases.',
   ].join(' '), {path: {type: 'string'}, direction}),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);

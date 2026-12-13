@@ -631,7 +631,13 @@ The shared teaching kit and source-only host do not assume installed media tools
 ### Optional native listening
 
 The selected model’s Codex `inputModalities` determines whether the host
-offers `listen_to_audio`. This read uses the normal source and session checks.
+offers `listen_to_audio` and `measure_speech`. Both reads use the normal source
+and session checks and the same bounded decoder. Measurement returns only
+numbers and an activity flag. A supplied clip word count enables gross and
+estimated active rates. Quiet intervals use 5 ms RMS frames at about −50 dBFS
+and a 150 ms minimum inside speech. These are detector settings, independent
+of editorial preferences. Compare against known joins and audible context.
+No transcript, speaker assignment, automatic edits or paid calls are implied.
 Previously approved exports and reopened offers use their workspace paths.
 Use `lesson_context` read for an attachment or saved source. It creates a
 fresh workspace copy. The initial text includes metadata and retrieval

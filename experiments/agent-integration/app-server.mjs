@@ -11,7 +11,7 @@ import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdir, mkdtemp, rm, realpath, writeFile} from 'node:fs/promises';
 import {createTurnUsage} from './run-log.mjs';
-import {studioTools, canvasViewTool, listenTool} from './studio.mjs';
+import {studioTools, canvasViewTool, listenTool, measureSpeechTool} from './studio.mjs';
 import {webSearchTool} from './web-search.mjs';
 import {mediaTools} from './media-tools.mjs';
 import {authoringTools} from './kit-authoring.mjs';
@@ -20,7 +20,7 @@ export const defaultModel = 'gpt-6.3-astra';
 const lessonPermissions = 'tafelraum_lesson';
 
 // Only local lookups that cannot prompt, mutate or incur charges may be repeated.
-const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status']);
+const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status', 'measure_speech']);
 function repeatableLookup({tool, arguments: args}) {
   // Worksheet proofs depend on lesson rights and mutable draft state.
   return repeatableTools.has(tool) || (tool === 'read_qr_code' && typeof args?.path === 'string' && !args.page);
@@ -77,7 +77,7 @@ function threadTools({authoring, navigation, mediaEnabled, audioInput, searchEna
       inputSchema: {...tool.inputSchema, properties: {...tool.inputSchema.properties, target: {type: 'string', enum: ['workspace', 'kit']}}},
     } : tool) : []),
     ...(navigation && canvasCapture ? [canvasViewTool] : []),
-    ...(navigation && audioInput ? [listenTool] : []),
+    ...(navigation && audioInput ? [listenTool, measureSpeechTool] : []),
     ...(navigation && mediaEnabled ? mediaTools : []),
     ...(searchEnabled ? [webSearchTool] : []),
   ];

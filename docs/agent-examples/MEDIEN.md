@@ -80,7 +80,7 @@ material when it serves the task.
 
 ## Spoken dialogue
 
-Use this guide for multi-turn scenes such as interviews, drama, role-play,
+These are independent options for interviews, drama, role-play,
 tutorials or listening tasks. Keep single-voice narration, pronunciation
 samples and other independent takes free of dialogue conventions.
 
@@ -88,7 +88,7 @@ For an optional listening reference, see [A change of plans · edits A–E](dial
 Compare a local tempo edit with a fresh take and hear how the teacher’s
 preferred version combines both. Use the example only when helpful.
 
-### Plan the exchange
+### Script and scene
 
 Decide what each person knows and wants, what changes and which words
 trigger the next response. Read both roles together. Give each a distinct
@@ -124,10 +124,9 @@ tool combines them in order. Each note can contain up to 500 characters.
   acting notes. Describe accent, phrasing or temperament. These are text
   cues for built-in voices. Keep the same voice for a returning role.
 - **Turn** — a segment's `direction` adds what this person just heard
-  or noticed and how it changes delivery. Before sending, find the turns
-  where an expectation breaks, a decision changes or a joke lands. Put
-  a specific cue on those segments, even if the speaker already has a
-  profile. For instance, let disbelief turn into a teasing concession.
+  or noticed and how it changes delivery. A specific cue can help where
+  an expectation breaks, a decision changes or a joke lands. For instance,
+  let disbelief turn into a teasing concession.
   Ordinary lines can rely on scene and role alone.
 
 Use compatible cues across all three layers. A quick reaction can start
@@ -160,61 +159,90 @@ Keep stage directions and effects out of the spoken script.
 
 ### Listen and edit in context
 
-When available, use `listen_to_audio` on the mix for two distinct checks.
+Choose the evidence and edits that help the task. There is no prescribed
+sequence, target score, minimum number of cuts or required retake.
 
-**Clarity.** Check intelligibility, wording, pronunciation, distinct voices
-and consistent accents. Replay a dense phrase alongside a calmer line by
-the same speaker. Check for sudden bursts, swallowed syllables and rushed
-endings, especially around answer cues. Longer gaps cannot repair rushed
-articulation. If you fix a word, still review the exchanges.
+**Classroom orientation.** For English listening comprehension similar to
+the teacher’s Year 9/10 listening reference E, roughly **2.1–2.5 words/s** (126–150 words/min)
+across the whole conversation including pauses and **0.5–0.8 s** for many
+speaker changes are useful local references. These reflect the teacher’s
+preference for E, not population norms. Adapt to the audience, language
+and purpose. Short bursts, a fast “Oh”, hesitation within an answer,
+overlap and a long silence can all fit. Leave convincing timing intact.
+A pause for learners to answer has a different purpose.
 
-**Repair the smallest useful unit.** Choose by ear. Preserve the originals.
+**Adapting to learners.** The teacher’s requested tempo and actual group
+take priority over example E, even within one grade. A group needing more
+support may benefit from substantially slower delivery and longer pauses
+than E. The same script can be challenging even at a lower average rate.
 
-- If words are clear but one phrase rushes, compare a pitch-preserving
-  local FFmpeg `atempo` edit with the original. Cut at natural boundaries
-  around the phrase, preserve breaths and consonants, rejoin cleanly and
-  check both joins. Reserve whole-mix tempo changes for a scene-wide issue.
-- If syllables are missing or acting is off, an authorized paid
-  `retake_dialogue_line` can replace one line. Pass the original WAV
-  `path` from this turn and a revised `direction` including any turn cue
-  still needed. It retains script, scene, role and voice. A new session
-  receives the preceding partner audio and script on a voice change.
-  It cannot hear the full history. Use automatic media permission only
-  while active. Never repeat an uncertain charge.
-- Audition the alternative between the unchanged neighbours. Compare
-  accent, timbre, energy and rhythm against another line from that voice.
-  Keep the original if it fits better. Recheck wording and caption sync.
+- For new writing, fewer facts per turn, familiar phrasing and room after
+  names, numbers or changes of plan can lower the load. Keep the learning
+  goal and any required wording. Keep questions, answers and transcript
+  aligned if the script changes.
+- A delivery cue might be “Help a listener who needs extra processing
+  time. Speak calmly in short connected phrases. Give the important
+  words space. Keep vowels natural and the melody conversational.”
+  A quick acknowledgement can lead into a longer thinking pause.
+- On existing audio, redistribute space at sense boundaries or adjust a
+  rushed phrase. Large changes can sound more natural when performed
+  anew if authorized. Independent replay or task pauses can give learners
+  extra time without making the characters sound hesitant.
+- Compare consonants, vowel length, pitch movement and breath texture
+  with the original at normal playback. Reject flutter, metallic echoes,
+  smeared attacks, chopped breaths and a slow-motion cadence. Preserving
+  pitch alone does not ensure a natural voice. If a desired slowdown
+  damages clarity, keep the clean take and explain the remaining tradeoff.
 
-**Interaction.** Listen to the cue and reply together. Raw take boundaries
-reflect recording conditions. Decide where each reply belongs in the scene,
-even when the words are clear. A transcript cannot settle this question.
+**Available evidence**
 
-- Listen from the responding character’s perspective. When can they
-  understand the news? What must they process before answering? A familiar
-  greeting may get an immediate reply. If the last word changes the plan,
-  allow time to take it in, reconsider and form a suggestion. An instinctive
-  “Oh” may come quickly with the thinking pause after it. Account for
-  breaths, hesitation and silence already present within and between takes.
-  Judge each exchange on its own. Avoid tightening every gap by default.
-  A pause for learners to answer serves a different purpose.
-- Listen across several turns before settling on individual cuts. Compare
-  an expected response with one that depends on late information. Would
-  swapping their pauses change the meaning? If every voice enters on the
-  same beat, check whether you cut away a moment of thought or left a
-  quick acknowledgement hanging. Let the rhythm follow the scene. Keep
-  similar gaps when they sound right. Avoid spacing to a target range.
-- Note the approximate location, what sounds wrong and the smallest
-  useful edit. For a rushed answer give it room. Tighten a gap that drains
-  momentum. A brief acknowledgement can overlap a trailing sound if it
-  fits the scene and leaves both voices clear. Protect important words,
-  soft consonants and caption sync. Avoid uniform gaps or random jitter.
-- Pick a pivotal exchange and audition two cuts of it using the same
-  saved takes. For a surprise or decision, try giving the listener more
-  processing time in one cut. Shift only the reply onset. Compare the effect
-  in context, keeping the original if it works better. Apply useful edits
-  to the final mix and listen again around the join. Keep comparisons local.
-  If the delivery itself is wrong, flag it separately. Listening does
-  not by itself authorize another paid generation.
+- `measure_speech` uses the same workspace paths and clip bounds as
+  `listen_to_audio`. It returns local timing data without sending sound.
+  Supply the number of words actually spoken in that clip for tempo.
+  Count contractions consistently. Without a reliable count omit it.
+  `wordsPerSecond` includes pauses. `wordsPerActiveSecond` excludes quiet
+  edges and low-level intervals of at least 0.15 s. This rough estimate
+  helps spot rushed groups behind long pauses. Never compare it directly
+  to the whole-dialogue range. Short phrases and word length skew rates.
+- `quietIntervals` gives absolute source times and durations. Match each
+  suspected change to the script and known edit positions. On separate
+  untrimmed takes the gap includes trailing quiet, inserted silence and
+  leading quiet. Avoid counting inserted silence twice. Breaths, music and
+  noise affect levels. The tool cannot identify words, speakers or intent.
+- `listen_to_audio` lets you judge how words land, whether an ending is
+  swallowed, how the accent and timbre carry across turns, and whether
+  the listener could have understood the cue in time. Compare an expected
+  reply with a decision that depends on late information. An immediate
+  reaction may be followed by thought within the line.
+
+For example, `measure_speech({"path":"change-of-plans.mp3","wordCount":116})`
+on the workspace copy of E gives 2.33 words/s. Its opening alone can be
+measured with `{"path":"change-of-plans.mp3","durationSeconds":6.608,"wordCount":18}`.
+The same interval is available to the listening tool without `wordCount`.
+
+**Editing options**
+
+- Adjust a join for a rushed reply or a gap that drains momentum. Different
+  cuts of the same exchange can reveal how much thinking time belongs
+  before the first sound. Preserve breaths, soft consonants and clarity.
+- A local FFmpeg `atempo` edit can preserve a performance when a phrase
+  rushes. Quiet boundaries help avoid audible joins. A whole-mix tempo
+  change suits a scene-wide issue. Slowing cannot restore missing words.
+- `retake_dialogue_line` offers a paid alternative for unclear delivery
+  under active media automation. It takes the original WAV `path` from this
+  turn and a revised `direction` including any turn cue still needed. It
+  retains script, scene, role and voice. A fresh session receives the
+  preceding partner audio and script on a voice change, without the full
+  history. Listening alone never authorizes payment. Never repeat an
+  uncertain charge.
+
+**Comparing revisions.** Keep originals available. For any proposed fix,
+the same words in both versions are a useful comparison. Adjust the clip
+bounds when timing shifts. A/B listening with neighbouring lines and new
+measurements can reveal lost emotion, voice drift or a new abrupt join.
+Check that key details, wording and caption sync survive. Keep or revise
+the edit according to the audible result. Stop when the scene works.
+No change is needed solely because a measurement falls outside a range.
 
 If the original mix was already offered, reopen it and offer the improved
 version as a revision. Report only checks actually performed.

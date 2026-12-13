@@ -1,8 +1,10 @@
 # A change of plans · dialogue editing history
 
-Two fictional friends change their plans over the phone. This English
-listening example for Year 7 (A2–B1) uses AI voices Marin (Mia) and
-Cedar (Ben). The teacher preferred E for this group. Listen for how
+Two fictional friends change their plans over the phone. The original
+brief was Year 7 (A2–B1). After listening, the teacher identified E as
+a pace reference for Year 9/10. Learners needing more support may need
+a much gentler pace and more processing time. The AI voices are Marin
+(Mia) and Cedar (Ben). Listen for how
 much time individual words get and whether the same person seems to
 be speaking throughout. Choose the delivery for your own scene.
 
@@ -20,6 +22,23 @@ copy only the desired MP3 from the verified kit under
 Use `listen_to_audio` on that relative workspace path when available.
 Keep these examples out of the learner deliverable. No synthesis is
 needed to audition them.
+
+## Measurements from the same words
+
+The complete E mix covers 116 scripted words in 49.83 s (2.33 words/s).
+Matching the quiet intervals to the seven known joins gives about 0.52,
+0.63, 0.79, 0.68, 0.64, 0.72 and 0.58 s. Other quiet intervals belong
+inside turns. The pause after “Well” is longer than some speaker changes.
+
+| Mia’s opening (18 words) | Length | Words/s with pauses | Words per active second, estimated |
+| --- | ---: | ---: | ---: |
+| C | 5.65 s | 3.19 | 4.52 |
+| E | 6.61 s | 2.72 | 3.79 |
+
+The whole mix changed only from 2.42 to 2.33 words/s. The local comparison
+shows the larger change in the opening. It still runs faster than the
+overall classroom reference and sounded right to the teacher. The short
+comparison file has its own timeline and extra breaks between versions.
 
 ## What changed and why
 

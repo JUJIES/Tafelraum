@@ -41,36 +41,28 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **QR-Codes** — Wenn verfügbar, erzeugt `generate_qr_code` eine lokale PNG.
   Mit `read_qr_code` lässt sich auch die fertige Druckseite prüfen. Hinweise zu
   Links, Prüfbildern und MP3 stehen im [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
-- **Gesprochene Dialoge** — Lies vor dem Schreiben eines mehrteiligen Gesprächs
-  in [MEDIEN.md](../../../docs/agent-examples/MEDIEN.md) den gesamten Abschnitt
-  `## Spoken dialogue` bis zur nächsten Überschrift derselben Ebene,
-  einschließlich `### Listen and edit in context`.
-  Wähle Einzelaufnahmen oder gegenseitiges Zuhören mit `dialogue: true`.
-  Beschreibe in der gemeinsamen Regie das Sprechtempo innerhalb der Sätze.
-  Für Lernende kurze, gut sprechbare Sinneinheiten schreiben. Auch kleine
-  Wörter und Satzenden sollen bei lebhaften Reaktionen verständlich bleiben.
-  Ergänze bei Wendepunkten die gemeinsame Regie und die Rollenprofile
-  (`profiles`) durch eine eigene `direction` im jeweiligen Beitrag. Was
-  hört die Figur gerade und wie verändert das ihre Stimme? Für andere
-  Sprachaufträge gelten keine Dialogvorgaben.
-- **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
-  `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
-  wenn das für die Aufgabe hilfreich ist. Prüfe bei Dialogen die
-  Verständlichkeit und die Sprecherwechsel getrennt. Höre auf hastige
-  Wortgruppen zwischen langen Pausen, besonders bei Fragen und Details.
-  Ab welchem Wort versteht die Figur, was sich ändert? Gib ihr Zeit, das Gehörte zu
-  verarbeiten und eine Antwort zu finden. Ein spontanes „Oh“ kann sofort
-  kommen, der neue Plan erst nach kurzem Überlegen. Höre mehrere Wechsel
-  am Stück. Folgen eine vertraute Zusage und eine unerwartete Entscheidung
-  im selben Takt, prüfe, ob beide so glaubwürdig sind. Vergleiche an einer
-  Schlüsselstelle zwei lokale Schnitte, darunter bei überraschenden
-  Nachrichten oder Entscheidungen eine Fassung mit mehr Denkzeit.
-  Behalte die glaubwürdigere Fassung und höre den Übergang im fertigen Mix.
-  Bei lokalem Tempoproblem nur die betroffene Wortgruppe mit `atempo`
-  vergleichen. Bei undeutlichen Wörtern oder unpassender Betonung kann
-  `retake_dialogue_line` mit aktiver Medienautomatik eine kostenpflichtige
-  Alternative aufnehmen. Stimme, Rolle und Übergänge im Dialog gegenhören.
-  Eine Text- oder Pegelprüfung ist keine Hörprobe.
+- **Gesprochene Dialoge** — [MEDIEN.md](../../../docs/agent-examples/MEDIEN.md)
+  enthält unter `## Spoken dialogue` und `### Listen and edit in context`
+  Werkzeuge, Messbeispiele und die [Hörfassungen A–E](../../../docs/agent-examples/dialogue/README.md).
+  Wähle frei nach Szene und Zielgruppe. Bei `synthesize_speech` ermöglicht
+  `dialogue: true` gegenseitiges Zuhören. Szenenregie, Rollenprofile
+  (`profiles`) und `direction` einzelner Beiträge können Sprechtempo,
+  Ausdruck und Reaktion steuern. Andere Sprachaufträge bleiben frei.
+- **Hörprobe und Messung** — `listen_to_audio` macht auf Wunsch auch
+  einzelne Stellen hörbar. `measure_speech` misst Dauer und Ruhephasen,
+  mit Wortzahl auch das Tempo. Beispiel E dient als Orientierung für
+  Englisch in Klasse 9/10 (ca. 2,1–2,5 Wörter/s im gesamten Dialog,
+  oft 0,5–0,8 s zwischen Stimmen). Maßgeblich sind die konkrete Gruppe
+  und der Tempowunsch. Bei „langsam“ oder hohem Unterstützungsbedarf
+  helfen weniger Informationen pro Satz, ruhige Artikulation und mehr
+  Verarbeitungszeit. Schnelle spontane Reaktionen bleiben möglich.
+  Achte auf gedehnte Vokale, Flattern und einen Zeitlupeneindruck.
+  Vergleiche bei Bedarf dieselben Worte in mehreren Fassungen. Achte auf
+  hastige Wortgruppen, Satzenden, Reaktionszeit und Stimmwechsel. Je nach
+  Höreindruck passen lokales `atempo`, ein anderer Schnitt, eine bezahlte
+  Neuaufnahme mit `retake_dialogue_line` bei aktiver Medienautomatik
+  oder die unveränderte Aufnahme. Weder Reihenfolge noch Anzahl der
+  Vergleiche sind vorgegeben.
 - **HTML** — der [HTML-Skill](../tafelraum-interactive-html/SKILL.md) erläutert Paket, Fähigkeiten und Prüfung.
 
 ## Qualität und Übergabe

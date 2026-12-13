@@ -86,3 +86,43 @@ test('audio attachments open as isolated working copies and support local sampli
   }
   assert.deepEqual(await readdir(staging), []);
 });
+
+test('measure_speech compares the same spoken words across edits and reports source positions', {skip: process.platform !== 'darwin'}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'speech-timing-')));
+  t.after(() => rm(root, {force: true, recursive: true}));
+  const workspace = join(root, 'scratch');
+  const audioStaging = join(root, 'protected');
+  await Promise.all([mkdir(workspace), mkdir(audioStaging)]);
+  const path = 'comparison.wav';
+  const tools = withStudioTools({}, {}, {}, workspace, undefined, {audioStaging});
+  const measure = async args => {
+    const [result] = await tools.call('measure_speech', {path, ...args}, new AbortController().signal);
+    assert.equal(result.type, 'inputText');
+    return JSON.parse(result.text);
+  };
+  const make = async gap => {
+    const tone = Buffer.alloc(24000, 13);
+    const pcm = Buffer.concat([Buffer.alloc(12000), tone, Buffer.alloc(gap), tone, Buffer.alloc(12000)]);
+    await writeFile(join(workspace, path), Buffer.concat([waveHeader(24000, pcm.length), pcm]));
+  };
+  await make(24000);
+  const original = await measure({wordCount: 6});
+  assert.equal(original.wordsPerSecond, 3);
+  assert.equal(original.wordsPerActiveSecond, 6);
+  assert.equal(original.leadingQuietSeconds, 0.25);
+  assert.equal(original.trailingQuietSeconds, 0.25);
+  const clip = await measure({startSeconds: 0.5, durationSeconds: 1});
+  assert.deepEqual(clip.quietIntervals, [{startSeconds: 0.75, endSeconds: 1.25, durationSeconds: 0.5}]);
+  assert.equal(clip.wordsPerSecond, undefined);
+  assert.deepEqual(await measure({startSeconds: 0.8, durationSeconds: 0.3, wordCount: 1}),
+    {startSeconds: 0.8, durationSeconds: 0.3, activityDetected: false});
+  await make(48000);
+  const edit = await measure({wordCount: 6});
+  assert.equal(edit.wordsPerSecond, 2.4);
+  assert.equal(edit.wordsPerActiveSecond, original.wordsPerActiveSecond);
+  for (const args of [{wordCount: 0}, {wordCount: 1.2}, {wordCount: '6'}, {path: '../x.wav'}, {durationSeconds: 181}]) {
+    await assert.rejects(measure(args));
+  }
+  await assert.rejects(withStudioTools({}, {}, {}, workspace).call('measure_speech', {path}, new AbortController().signal), /keine Audioeingaben/);
+  assert.deepEqual(await readdir(audioStaging), []);
+});
