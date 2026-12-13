@@ -109,18 +109,26 @@ answers. For instance, a sound might prompt a listener to look up.
 }
 ```
 
-**Timing.** The returned WAVs leave the edit to you. Choose each entrance
-in the local mix. Allow time to process a question or search the room.
-A familiar acknowledgement may come sooner. Count existing trailing and
-leading quiet towards the gap and leave breaths and soft consonants intact.
-For example, if a glance calls for 1.4 seconds and the takes already leave
-0.5 seconds, insert just 0.9 seconds. Adapt by ear to the performance and
-learners. A pause for learners to answer is a separate teaching choice.
+**Listening for reactions.** When `listen_to_audio` is available, listen
+to the assembled dialogue. Include the lead-in and reply on both sides
+of a cut. Even when speakers heard each other during synthesis, the joins
+may sound rushed, mechanical or disconnected. Could the speaker have
+heard the key words, understood them and reacted? Does the delivery fit
+the other person's tone? A quick “right” can feel natural. Remembering a
+detail, changing one's mind or looking for something may need room.
+Listen for distinct voices, clear words and a pace that fits the learners.
+A pause for learners to answer serves a different purpose.
 
-**Listening back.** When available, use `listen_to_audio` on the mix.
-Check whether the reply feels earned, voices stay distinct, and key words
-are audible. For a rushed transition, adjust the edit using the saved takes.
-The provider transcript alone cannot establish naturalness or pronunciation.
+**Editing by ear.** Keep convincing exchanges as they are. If an answer
+arrives early, give it room. If the scene loses momentum, tighten the gap.
+For a repetitive rhythm, consider what each speaker is doing before
+changing individual entrances. Avoid fixed intervals or variation for
+its own sake. Use the saved takes locally, counting existing silence and
+preserving breaths, soft consonants and any caption or scene alignment.
+Listen again in context and keep the stronger edit. If the delivery itself
+sounds wrong, flag that separately. A timing edit needs no paid synthesis.
+If the original mix was already offered, reopen it and offer the improved
+version as a revision so the listener receives the edit.
 
 ## Worksheet cutouts
 

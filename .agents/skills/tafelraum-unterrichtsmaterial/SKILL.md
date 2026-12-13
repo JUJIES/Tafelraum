@@ -47,8 +47,11 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
   [Drehbuch, Rollen und Reaktionspausen](../../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
 - **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
   `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
-  wenn das für die Aufgabe hilfreich ist. Entscheide selbst, ob und welchen
-  Ausschnitt du brauchst. Eine Text- oder Pegelprüfung ist keine Hörprobe.
+  wenn das für die Aufgabe hilfreich ist. Prüfe bei Dialogen im Mix, ob
+  Einsatz, Tonfall und Pausen zur vorherigen Äußerung und zur Situation
+  passen. Klingt eine Reaktion überhastet oder der Wechsel stockend, passe
+  den Schnitt bei Bedarf lokal an und höre die Stelle im Zusammenhang
+  erneut an. Eine Text- oder Pegelprüfung ist keine Hörprobe.
 - **HTML** — der [HTML-Skill](../tafelraum-interactive-html/SKILL.md) erläutert Paket, Fähigkeiten und Prüfung.
 
 ## Qualität und Übergabe

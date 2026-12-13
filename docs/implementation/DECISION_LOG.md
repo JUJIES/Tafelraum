@@ -8,6 +8,9 @@ Extend the existing speech tool with per-voice sessions and partner audio
 inside one approved batch. Keep isolated takes as the default. The agent
 chooses the script and local edit using the [dialogue guide](../agent-examples/MEDIEN.md#spoken-dialogue).
 Keep the existing per-take checks, receipts and recovery path.
+Guide the agent to judge exchanges in the mix by ear and recheck local
+edits. Timing remains a creative choice without preset gaps or automatic
+regeneration.
 
 ## 2026-12-13 · Native images and directed dialogue
 
