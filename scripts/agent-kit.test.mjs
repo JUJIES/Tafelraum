@@ -125,7 +125,13 @@ test('the shipped kit builds the explanations and all five animation examples ou
  const cli=(name,...args)=>run(process.execPath,[path.join(kit,'scripts',name+'.mjs'),...args],{cwd:temp});
  const mediaGuide = await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8');
  assert.match(mediaGuide,/--send/);
- assert.match(mediaGuide,/## Spoken dialogue[\s\S]*"dialogue": true/);
+ const materialSkill = await readFile(path.join(kit,'.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md'),'utf8');
+ const dialogue = mediaGuide.split(/(?=^## )/m).find(section => section.startsWith('## Spoken dialogue\n'));
+ assert.ok(dialogue, 'Missing spoken dialogue section');
+ assert.match(dialogue,/"dialogue": true/);
+ for (const heading of ['## Spoken dialogue','### Listen and edit in context']) {
+  assert.ok(materialSkill.includes(heading) && dialogue.split('\n').includes(heading), heading);
+ }
  const realtime = await import(pathToFileURL(path.join(kit,'scripts/lesson-realtime.mjs')));
  assert.equal(typeof realtime.createSpeechDialogue,'function');
  for (const [provider, voice] of [['openai','marin'],['elevenlabs','example']]) {

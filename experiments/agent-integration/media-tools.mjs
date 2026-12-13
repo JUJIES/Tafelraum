@@ -20,7 +20,7 @@ export const mediaTools = [
   tool('synthesize_speech', [
     'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Prefer directing pace before time stretching.',
     'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
-    'For multi-turn scenes see docs/agent-examples/MEDIEN.md#spoken-dialogue. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
+    'Before scripting multi-turn scenes read the full “## Spoken dialogue” section in docs/agent-examples/MEDIEN.md, including “### Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
     'In dialogue mode use shared direction for the scene and profiles keyed by voice for stable roles. Before sending, identify pivotal reactions and give those segments their own direction describing the cue and change in delivery. Up to 500 characters per note.',
     'For multi-turn dialogue, give each speaker time to understand the cue and form a reply in the local mix. A reflex can precede a considered answer. Listen separately for clarity and interaction. Compare a different local cut at a key exchange by ear when available. Keep the more natural timing.',
     'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',

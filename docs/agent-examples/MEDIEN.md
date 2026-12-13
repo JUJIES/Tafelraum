@@ -158,6 +158,12 @@ even when the words are clear. A transcript cannot settle this question.
   breaths, hesitation and silence already present within and between takes.
   Judge each exchange on its own. Avoid tightening every gap by default.
   A pause for learners to answer serves a different purpose.
+- Listen across several turns before settling on individual cuts. Compare
+  an expected response with one that depends on late information. Would
+  swapping their pauses change the meaning? If every voice enters on the
+  same beat, check whether you cut away a moment of thought or left a
+  quick acknowledgement hanging. Let the rhythm follow the scene. Keep
+  similar gaps when they sound right. Avoid spacing to a target range.
 - Note the approximate location, what sounds wrong and the smallest
   useful edit. For a rushed answer give it room. Tighten a gap that drains
   momentum. A brief acknowledgement can overlap a trailing sound if it

@@ -11,7 +11,9 @@ asks for turn-specific cues at pivotal reactions and separate checks for
 clarity and timing. Compare local cuts by ear, allowing for the time a character
 needs to understand new information and form a response. Try more room
 at a surprise or decision. The agent chooses timing in context without
-fixed durations and decides whether to keep an edit.
+fixed durations and decides whether to keep an edit. The material skill
+names the exact Markdown headings so a local search reaches the full
+guide. Review the rhythm across turns as well as individual transitions.
 
 ## 2026-12-13 · Optional dialogue in speech batches
 

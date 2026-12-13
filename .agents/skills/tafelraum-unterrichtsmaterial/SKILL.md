@@ -41,8 +41,10 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **QR-Codes** — Wenn verfügbar, erzeugt `generate_qr_code` eine lokale PNG.
   Mit `read_qr_code` lässt sich auch die fertige Druckseite prüfen. Hinweise zu
   Links, Prüfbildern und MP3 stehen im [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
-- **Gesprochene Dialoge** — Nutze für mehrteilige Gespräche die
-  [Dialoganleitung](../../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
+- **Gesprochene Dialoge** — Lies vor dem Schreiben eines mehrteiligen Gesprächs
+  in [MEDIEN.md](../../../docs/agent-examples/MEDIEN.md) den gesamten Abschnitt
+  `## Spoken dialogue` bis zur nächsten Überschrift derselben Ebene,
+  einschließlich `### Listen and edit in context`.
   Wähle Einzelaufnahmen oder gegenseitiges Zuhören mit `dialogue: true`.
   Ergänze bei Wendepunkten die gemeinsame Regie und die Rollenprofile
   (`profiles`) durch eine eigene `direction` im jeweiligen Beitrag. Was
@@ -54,7 +56,9 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
   Verständlichkeit und die Sprecherwechsel getrennt. Ab welchem Wort
   versteht die Figur, was sich ändert? Gib ihr Zeit, das Gehörte zu
   verarbeiten und eine Antwort zu finden. Ein spontanes „Oh“ kann sofort
-  kommen, der neue Plan erst nach kurzem Überlegen. Vergleiche an einer
+  kommen, der neue Plan erst nach kurzem Überlegen. Höre mehrere Wechsel
+  am Stück. Folgen eine vertraute Zusage und eine unerwartete Entscheidung
+  im selben Takt, prüfe, ob beide so glaubwürdig sind. Vergleiche an einer
   Schlüsselstelle zwei lokale Schnitte, darunter bei überraschenden
   Nachrichten oder Entscheidungen eine Fassung mit mehr Denkzeit.
   Behalte die glaubwürdigere Fassung und höre den Übergang im fertigen Mix.
