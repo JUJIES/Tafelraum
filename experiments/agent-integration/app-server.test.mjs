@@ -1,3 +1,4 @@
+import {EventEmitter} from 'node:events';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -205,4 +206,49 @@ test('teaching job receipts do not hide the diagnostic or expose CLI paths', () 
   assert.equal(failure('Sitzung nicht mehr aktiv.'), 'Sitzung nicht mehr aktiv.');
   assert.doesNotMatch(failure('Fehler in /tmp/example/lesson'), /example|private/);
   assert.doesNotMatch(toolDiagnostic({stderr: receipt + 'unstructured private data'}), /private|session/);
+});
+
+test('native stream retries survive local reads but stop after a potential effect', async () => {
+  for (const tools of [['read_kit', 'search_kit'], ['synthesize_speech', 'read_kit'], ['edit_canvas'], ['view_proof'], ['read_qr_code'], ['unknown']]) {
+    const events = new EventEmitter();
+    const threadId = 'synthetic';
+    const turnId = 'assignment';
+    const model = 'test-model';
+    const workspace = tmpdir();
+    let interrupts = 0;
+    const replies = [];
+    const complete = status => events.emit('rpc:turn/completed', {threadId, turn: {id: turnId, status}});
+    const rpc = {
+      events, provider: 'openai', send({id}) { replies.push(id); },
+      async request(method) {
+        if (method === 'thread/start') return {model, modelProvider: 'openai', cwd: workspace,
+          thread: {id: threadId}, activePermissionProfile: {id: 'tafelraum_fixture'},
+          sandbox: {type: 'workspaceWrite', networkAccess: false}};
+        if (method === 'turn/interrupt') { interrupts++; complete('interrupted'); return; }
+        if (method === 'turn/start') {
+          events.emit('rpc:turn/started', {threadId, turn: {id: turnId}});
+          for (const tool of tools) await rpc.activeTurn({id: tool, method: 'item/tool/call',
+            params: {threadId, turnId, tool, arguments: {page: 'worksheet'}}});
+          await delay(0);
+          assert.deepEqual(replies, tools);
+          for (let i = 0; i < 3; i++) events.emit('rpc:error', {threadId, turnId, willRetry: true});
+          if (!interrupts) {
+            events.emit('rpc:item/completed', {threadId, turnId, item: {type: 'agentMessage', text: 'Recovered'}});
+            complete('completed');
+          }
+          return {turn: {id: turnId}};
+        }
+        assert.equal(method, 'thread/unsubscribe');
+      },
+    };
+    const agent = await connectAppServer({workspace, kit: {root: workspace}, chatgpt: {model, rpc, verifyAccount() {}}});
+    const result = agent.turn({conversationId: 'test', context: {}, text: 'test',
+      author: {call() { return []; }, evidence() {}, close() {}}});
+    if (tools[0] === 'read_kit') assert.equal((await result).text, 'Recovered');
+    else {
+      await assert.rejects(result, /interrupted/);
+      assert.equal(interrupts, 1);
+    }
+    await agent.close();
+  }
 });

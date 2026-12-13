@@ -156,7 +156,10 @@ permits ordinary changes in the bound lesson, including new materials, board
 edits and clips. With collection access, the assistant can select and edit
 other lessons identified by the assignment, one at a time. The model
 interprets the request. The host checks access, identity and readiness for
-each selected target. The mode does not enable collection access, web searches or paid
+each selected target. In this mode, a requested save of an attachment as
+persistent context or import of authorized private context as classroom
+material proceeds without a second write prompt. Source restrictions still
+apply. The mode does not enable collection access, web searches or paid
 media. A correction sent during an active turn goes to the same connected
 model and belongs to that private conversation. Only the live teacher canvas
 retains the prior scene for agent undo. No recovery token enters the chat log.
@@ -166,6 +169,12 @@ vorbereiten** permits authorized edits after target and revision checks.
 Selection alone stays in the teacher window. Previewing a private HTML result
 opens a temporary local link in the system browser. The browser may retain
 its history. Opening the link does not import the package.
+An empty lesson chat composer can request a follow-up suggestion from
+Codex using a temporary copy of the authorized thread. This extra model
+request uses the connected ChatGPT plan. Disable it in **Agentenrechte**
+under **Eingabevorschläge**. The local preference stores only the switch
+state. Ignored suggestions never become lesson chat messages or drafts.
+
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
 lesson does not grant access to other conversations.

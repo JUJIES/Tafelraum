@@ -1,4 +1,7 @@
 {
+  "Eingabevorschläge": "Message suggestions",
+  "Vorschlag mit Enter übernehmen": "Press Enter to accept the suggestion",
+  "Nach einer Antwort kann Codex über deinen ChatGPT-Plan eine nächste Nachricht vorschlagen. Enter übernimmt den Text, ein zweites Enter sendet ihn.": "After a reply, Codex can use your ChatGPT plan to suggest a follow-up. Press Enter to accept the text and Enter again to send it.",
   "Materialaktionen": "Material actions",
   "Auf der Tafel platzieren": "Place on the board",
   "OpenAI erhält Bildbeschreibungen und Sprechtexte über deinen API-Key. Bei automatischer Nutzung können Anbietergebühren ohne Tafelraum-Budgetgrenze anfallen.": "OpenAI receives image descriptions and speech text through your API key. Automatic use may incur provider charges without a Tafelraum budget cap.",

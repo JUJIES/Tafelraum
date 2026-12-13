@@ -300,6 +300,10 @@
   border: 0;
   background: transparent;
 }
+.lesson-chat-composer textarea[data-suggestion]::placeholder {
+  color: color-mix(in srgb, currentColor 65%, transparent);
+  opacity: 1;
+}
 .lesson-chat-actions, .chat-composer-end { display: flex; align-items: center; min-width: 0; }
 .lesson-chat-actions { position: relative; }
 .chat-composer-end { flex: none; margin-inline-start: auto; }

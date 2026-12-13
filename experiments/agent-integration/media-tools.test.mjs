@@ -292,3 +292,16 @@ test('cutout option reaches approval and provider, and an opaque file remains a 
   assert.equal(files[0].hasTransparentPixels, false);
   assert.deepEqual(f.events.map(event => event.status), ['pending', 'confirmed']);
 });
+
+test('automatic speech reaches the personal provider without a second consent dialog', async t => {
+  const automation = createAutomationGrants({connectionId: 'test', approval: {confirm: () => 'sk-' + randomUUID()}});
+  assert.equal(await automation.enable({kind: 'media', action: randomUUID()}), true);
+  const provider = personalMedia({confirm() { assert.fail('Unexpected manual consent'); }});
+  const f = await fixture(t, {automation, media: {async approve(options) {
+    const grant = await provider.approve(options);
+    // Stop before network dispatch. The real provider has already resolved consent.
+    return {...grant, send: () => audio};
+  }}});
+  f.liveTurn.ask = () => assert.fail('Unexpected prompt');
+  assert.equal((await f.call()).files.length, speech.segments.length);
+});

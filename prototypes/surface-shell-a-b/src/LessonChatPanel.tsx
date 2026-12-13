@@ -4,6 +4,7 @@ import {t, uiLanguageTag} from './i18n';
 import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {ChatDictation} from './ChatDictation';
 import {ChatModelChoice} from './ChatModelChoice';
+import {useChatSuggestion} from './useChatSuggestion';
 import {useChatInput} from './useChatInput';
 import {lessonMaterialUsageLookup, type LessonMaterialUsage} from './lesson-materials';
 import {ChatCanvas, ChatImage, chatMaterialLoader, MaterialReference} from './ChatPreview';
@@ -339,7 +340,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     const exchange = chat.messages[index];
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
   }, 0);
-  const input = useChatInput(draft.text, conversation?.status === 'active' && !active);
+  const suggestion = useChatSuggestion(
+    JSON.stringify([conversationId, lessonId, chat.connectionId, chat.status?.model, chat.workMode, chat.collection]),
+    !!(showConversation && chat.suggestions && chat.connected && editing && !chat.switchingModel && !chat.draftError
+      && !draft.text && !draft.attachments.length && !draft.saved.length && !chat.recall.length && !reading),
+    !chat.busy && !chat.pending && !running, conversationId, chat.connectionId);
+  const input = useChatInput(draft.text || suggestion.text, conversation?.status === 'active' && !active);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();
   const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
@@ -502,7 +508,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     clearError();
     setPreview(undefined);
     followEnd.current = true;
-    try { await chat.send(); }
+    suggestion.dismiss();
+    try {
+      const turnId = await chat.send();
+      if (turnId && chat.isCurrent(conversationId, chat.connectionId, lessonId)) suggestion.request(turnId);
+    }
     catch (reason) { fail(reason); }
   }
 
@@ -924,10 +934,25 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               event.preventDefault();
               void addFiles(files);
             }}
-            aria-label={t('Nachricht')} placeholder={t('Nachricht …')} onChange={event => edit({text: event.target.value})}
+            aria-label={t('Nachricht')} placeholder={suggestion.text || t('Nachricht …')}
+            aria-description={suggestion.text ? t('Vorschlag mit Enter übernehmen') : undefined}
+            data-suggestion={suggestion.text ? 'true' : undefined}
+            onChange={event => edit({text: event.target.value})}
             onKeyDown={event => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Escape' && suggestion.text) {
+                event.stopPropagation();
+                suggestion.dismiss();
+                return;
+              }
+              if (event.key !== 'Enter' || event.shiftKey) return;
               event.preventDefault();
+              if (event.repeat) return;
+              if (suggestion.text && !event.currentTarget.value) {
+                edit({text: suggestion.text});
+                suggestion.dismiss();
+                return;
+              }
               if (canSend) event.currentTarget.form?.requestSubmit();
             }}/>
             {!!draft.attachments.length && (lessonId || draft.keep) && <label className="lesson-chat-keep">

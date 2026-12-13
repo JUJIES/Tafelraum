@@ -142,8 +142,18 @@ async function managedTeacher(t, persistent) {
   assert.equal((await post('work-mode', {mode: 'prepare', expectedMode: 'confirm'}, first.connectionId)).status, 200);
   const answer = await turn(first.connectionId, 'SYNTHETIC_QUESTION');
   assert.equal(answer.status, 200);
-  assert.equal((await answer.json()).text, 'SYNTHETIC_REPLY');
+  const receipt = await answer.json();
+  assert.equal(receipt.text, 'SYNTHETIC_REPLY');
   if (persistent) {
+    assert.equal(receipt.canSuggest, true);
+    const suggest = (turnId, account = first.connectionId) => post('suggest', {conversationId, turnId}, account);
+    assert.equal((await suggest(receipt.turnId, 'stale')).status, 409);
+    assert.deepEqual(await (await suggest(randomUUID())).json(), {});
+    assert.deepEqual(await (await suggest(receipt.turnId)).json(), {text: 'SYNTHETIC_REPLY'});
+    assert.deepEqual(await (await suggest(receipt.turnId)).json(), {});
+    assert.equal(prompts.length, 2);
+    assert.match(prompts.at(-1), /wahrscheinlichste nächste Nachricht/);
+    assert.equal((await state()).messages.length, 1);
     const profile = rpc.profile;
     await host.close();
     assert.ok(rpc.stopped);
@@ -156,6 +166,7 @@ async function managedTeacher(t, persistent) {
     assert.notEqual(restored.connectionId, first.connectionId);
     assert.equal((await turn(first.connectionId, 'STALE')).status, 409);
     assert.equal((await turn(restored.connectionId, 'FURTHER_QUESTION')).status, 200);
+    assert.doesNotMatch(prompts.at(-1), /wahrscheinlichste nächste Nachricht/);
     assert.equal(calls.filter(method => method === 'account/login/start').length, 1);
     assert.ok(calls.includes('thread/resume'));
     assert.ok(!calls.includes('thread/inject_items'));

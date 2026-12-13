@@ -915,13 +915,14 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal((await switched.json()).model, 'gpt-6.1-terra');
   const newState = await state();
   assert.equal(newState.status.model, 'gpt-6.1-terra');
-  assert.equal(newState.status.searchAvailable, false);
+  assert.equal(newState.status.searchAvailable, true);
   assert.equal(newState.connectionId, first.connectionId);
   assert.equal(newState.undoEffectId, oldState.undoEffectId);
   assert.deepEqual(newState.messages, oldState.messages);
   assert.equal(newState.automation.media.enabled, true);
-  assert.equal(newState.automation.search.enabled, false);
-  assert.equal((await post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId)).status, 409);
+  assert.equal(newState.automation.search.enabled, true);
+  assert.equal((await post('automation', {kind: 'search', enabled: false}, first.connectionId)).status, 200);
+  assert.equal((await state()).automation.search.enabled, false);
   const preview = await post('artifact-preview', {conversationId, artifactId: offer.id}, first.connectionId);
   const previewBody = await preview.json();
   assert.equal(preview.status, 200, previewBody.error);
@@ -935,7 +936,7 @@ test('Native account replacement drains the old connection and requires fresh ap
   const active = turn(first.connectionId, 'context awaiting revocation');
   const staleApproval = await nextApproval();
   assert.equal(agents.at(-1).model, 'gpt-6.1-terra');
-  assert.equal(agents.at(-1).searchEnabled, false);
+  assert.equal(agents.at(-1).searchEnabled, true);
   assert.equal((await post('model', {model: 'gpt-6.3-astra'}, first.connectionId)).status, 409);
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleApproval.turnId);

@@ -1160,7 +1160,7 @@ test('studio undo uses the exact host-owned canvas proof and conceals its ID', a
   await assert.rejects(undo(), /keine eigene Änderung/);
 });
 
-test('prepare imports only fresh uploads without a context confirmation', async () => {
+for (const workMode of ['prepare', 'confirm']) test(workMode + ' applies to fresh, earlier and stored context', async () => {
   const lesson = {id: 'target', title: 'Probe'};
   const upload = {id: 'upload', name: 'Frischer Anhang.pdf'};
   const older = {id: 'older', name: 'Älterer Anhang.pdf'};
@@ -1178,8 +1178,8 @@ test('prepare imports only fresh uploads without a context confirmation', async 
     },
   }, lesson.id);
   const studio = withStudioTools({}, lessons, undefined, undefined, undefined, {
-    personal: true, workMode: 'prepare', async checkWorkMode() {},
-    attached: [upload, older], uploadIds: new Set([upload.id]),
+    personal: true, workMode, async checkWorkMode() {},
+    attached: [upload, older],
     files: {
       async readContext(id, fileId) {
         assert.equal(id, lesson.id);
@@ -1195,12 +1195,14 @@ test('prepare imports only fresh uploads without a context confirmation', async 
   });
   const call = (action, id) => studio.call('lesson_context', {action, id, lesson: lesson.id}, AbortSignal.timeout(5000));
   await call('import', upload.id);
+  if (workMode === 'confirm') assert.match(approvals.shift(), /Frischer Anhang.*Unterrichtsmaterial/);
   assert.deepEqual(approvals, []);
   await call('import', older.id);
   await call('import', stored.id);
   await call('save', upload.id);
   assert.deepEqual(imported, [[lesson.id, upload.id], [lesson.id, older.id], [lesson.id, stored.id]]);
   assert.deepEqual(saved, [[lesson.id, upload.id]]);
+  if (workMode === 'prepare') return assert.deepEqual(approvals, []);
   assert.equal(approvals.length, 3);
   assert.match(approvals[0], /Älterer Anhang.*Unterrichtsmaterial/);
   assert.match(approvals[1], /Gespeicherte Datei.*Kontextdateien.*Unterrichtsmaterial/);

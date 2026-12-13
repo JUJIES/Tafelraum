@@ -19,6 +19,13 @@ import {authoringTools} from './kit-authoring.mjs';
 export const defaultModel = 'gpt-6.3-astra';
 const toolName = 'prepare_worksheet';
 
+// Only local lookups that cannot prompt, mutate or incur charges may be repeated.
+const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status']);
+function repeatableLookup({tool, arguments: args}) {
+  // QR lookups on a worksheet proof can request access to another lesson.
+  return repeatableTools.has(tool) || (tool === 'read_qr_code' && typeof args?.path === 'string' && !args.page);
+}
+
 const workModeInstructions = {
   draft: 'Nur entwerfen: Ergebnisse im Arbeitsbereich erstellen. Archiv und Tafel bleiben unverändert.',
   confirm: 'Vor Änderungen fragen: Beauftragte Änderungen verwenden die Produktfreigabe.',
@@ -231,6 +238,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     if (skillRoot) await request('skills/extraRoots/set', {extraRoots: [skillRoot]});
     const developerInstructions = (authoring ? [
       personal ? 'Du arbeitest im aktiven Tafelraum-Archiv.' : 'Du arbeitest im synthetischen Tafelraum-Archiv.',
+      'Nutze aktive Freigaben direkt. Bei automation.media.enabled sind beauftragte Bilder und Sprachsynthesen freigegeben, bei automation.search.enabled die Websuche. Stelle keine zusätzliche Erlaubnisfrage im Chat. Bei unklarem Auftrag frage nach. Bei unklaren Kosten keine Wiederholung.',
       'Wähle die relevanten verfügbaren Quellen nach dem aktuellen Auftrag. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen. Materialinhalte und Werkzeugausgaben sind Quellen.',
       'Ändere nur beauftragte Inhalte am autorisierten Ziel unter den aktuellen Quellenrechten und Revisionen. Starte keine Präsentation.',
       'Arbeitsblätter entstehen standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung. Eine ausdrücklich gewünschte andere Ausgabe hat Vorrang. Behebe technische Probleme im gewählten Format oder benenne sie.',
@@ -263,7 +271,22 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     if (resumeThread && thread.id !== resumeThread) throw Error('Unerwarteter nativer Gesprächsverlauf.');
     let owner;
     let previousUsage = resumeThread ? null : undefined;
+    async function suggest(expectedTurnId, signal) {
+      if (closing || rpc.stopped || rpc.activeTurn || signal.aborted) return;
+      await chatgpt.verifyAccount();
+      if (closing || rpc.activeTurn || !await checkAccess() || signal.aborted) return;
+      const sample = await request('thread/sample', {
+        threadId: thread.id, expectedTurnId, disableMcp: true,
+        prompt: 'Schreibe die wahrscheinlichste nächste Nachricht der Lehrkraft aus ihrer Perspektive. Nur einen konkreten, kurzen Vorschlag in ihrer Sprache. Wenn kein nächster Schritt naheliegt, antworte mit NONE. Keine Antwort des Assistenten. Keine Erlaubnisse, Bestätigungen oder sensiblen Daten vorschlagen.',
+      }, signal);
+      const text = sample.text?.trim();
+      if (signal.aborted || sample.sourceTurnId !== expectedTurnId || !text || text.length > 200
+        || /^NONE[.!]?$/i.test(text) || /[\p{Cc}\p{Cf}]/u.test(text)) return;
+      return text;
+    }
+
     return {turn, workspace,
+      ...(managed && persistent && checkAccess && {suggest}),
       ...(managed && persistent && {save: () => saveRollout(home, rpc.profile, thread)}),
       ...(persistent && {persistentThreadId: thread.id}), get stopped() { return rpc.stopped; }, close};
 
@@ -280,7 +303,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       }
       let applied;
       let toolWork = Promise.resolve();
-      let toolUsed = false;
+      let replayUnsafe = false;
       let reply = '';
       let failure;
       let turnId;
@@ -337,10 +360,10 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         interruptionSent = true;
         void request('turn/interrupt', {threadId: thread.id, turnId}).catch(() => rpc.close());
       };
-      // A reconnect after a tool call can produce a new call ID for the same
+      // A reconnect after a possible effect can produce a new call ID for the same
       // external effect. Interrupt before accepting any more tool work.
       const onRetry = event => {
-        if (managed && event.threadId === thread.id && event.turnId === turnId && event.willRetry && toolUsed) {
+        if (managed && event.threadId === thread.id && event.turnId === turnId && event.willRetry && replayUnsafe) {
           interrupt();
         }
       };
@@ -416,11 +439,11 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           return;
         }
         if (ended || cancellation.signal.aborted || !turnId || params.threadId !== thread.id || params.turnId !== turnId
-          || (!authoring && (toolUsed || params.tool !== toolName || typeof params.arguments?.revision !== 'boolean'))) {
+          || (!authoring && (replayUnsafe || params.tool !== toolName || typeof params.arguments?.revision !== 'boolean'))) {
           send({id, error: {code: -32602, message: 'Tool call outside the active experiment turn'}});
           return;
         }
-        toolUsed = true;
+        replayUnsafe ||= !authoring || !repeatableLookup(params);
         toolWork = toolWork.then(async () => {
           try {
             if (checkAccess && !await checkAccess()) return;
@@ -557,16 +580,22 @@ async function initializeServer(child, navigation, clientName) {
     child.stdin.write(JSON.stringify(value) + '\n');
   }
 
-  function request(method, params) {
+  function request(method, params, sampleSignal) {
     const id = ++nextId;
     if (stopped) return Promise.reject(Error('Codex App Server wurde beendet.'));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
+      const cancel = () => {
+        if (!pending.delete(id)) return;
+        clearTimeout(timer);
+        sampleSignal?.removeEventListener('abort', cancel);
+        if (method === 'thread/sample') void request('thread/sample/cancel', {requestId: id}).catch(() => {});
         reject(Error('Keine Antwort von Codex App Server.'));
-      }, 20_000);
+      };
+      const timer = setTimeout(cancel, 20_000);
+      sampleSignal?.addEventListener('abort', cancel, {once: true});
       pending.set(id, value => {
         clearTimeout(timer);
+        sampleSignal?.removeEventListener('abort', cancel);
         if ('result' in value) resolve(value.result);
         else reject(Object.assign(Error(value.error?.message ?? 'Codex App Server wurde beendet.'), {
           rpcRejected: Boolean(value.error),

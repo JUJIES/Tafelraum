@@ -13,20 +13,20 @@ const message = (urls = [url], text = answer) => ({
   type: 'agentMessage', phase: 'final_answer', text: JSON.stringify({answer: text, urls}),
 });
 
-function fixture({started = {}, items = [searched, message()], status = 'completed', onTurn} = {}) {
+function fixture({model: selected = model, started = {}, items = [searched, message()], status = 'completed', onTurn} = {}) {
   const events = new EventEmitter();
   const threadId = 'search';
   const turnId = 'turn';
   const calls = [];
   let closed = 0;
   let aborted = false;
-  const chatgpt = {model, async openSearch(signal) {
+  const chatgpt = {model: selected, async openSearch(signal) {
     return {
       events, cwd: '/empty', close() { closed++; aborted = signal.aborted; },
       async request(method, params) {
         calls.push({method, params});
         if (method === 'thread/start') {
-          return {model, modelProvider: 'openai', cwd: '/empty', instructionSources: [],
+          return {model: selected, modelProvider: 'openai', cwd: '/empty', instructionSources: [],
             thread: {id: threadId, ephemeral: true}, activePermissionProfile: {id: 'tafelraum_search'},
             sandbox: {type: 'readOnly', networkAccess: false}, ...started};
         }
@@ -137,4 +137,11 @@ test('interrupted, oversized or failed searches leave no listeners, references o
     if (code === 'stream_limit') assert.equal(f.aborted, true);
     assert.deepEqual(f.events.eventNames(), []);
   }
+});
+
+test('search passes the chosen native model through without a family allowlist', async () => {
+  const f = fixture({model: 'future-text-v2'});
+  await f.run();
+  assert.equal(f.calls[0].params.model, 'future-text-v2');
+  await assert.rejects(fixture({model: 'invalid/model'}).run(), {code: 'missing_grant'});
 });

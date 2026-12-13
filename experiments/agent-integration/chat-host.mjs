@@ -30,7 +30,6 @@ const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs
 
 export const lessonChatPrefix = '/_agent-experiment/';
 // model/list describes native modalities, not support for the separate hosted search endpoint.
-const verifiedSearchModels = new Set([defaultModel, 'gpt-6.2-sol']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -62,6 +61,7 @@ export async function createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring,
   record, lab, external, initialLesson = false, personal = false, persistentAccountDir, openAccount, openAgent = connectAppServer, prepareRuntime, media, searchApproval, captureCanvas,
 }) {
+  const searchAvailable = Boolean(searchApproval && personal && navigation && authoring);
   const archiveRoot = await realpath(archive);
   const checkArchiveRoot = await bindMaterialDirectory(archiveRoot);
   async function checkArchive() {
@@ -186,6 +186,7 @@ export async function createLessonChatHost({
 
   function retire(current) {
     if (!current || current !== connection) return;
+    current.suggestion?.controller.abort();
     connection = undefined;
     // Revoke an active worker synchronously. An idle thread can unload without signing out.
     const stopped = current.agent
@@ -311,7 +312,7 @@ export async function createLessonChatHost({
           canvasCapture: Boolean(captureCanvas), labCanvas: Boolean(lab?.page),
           audioInput: current.audioInput,
           mediaEnabled: Boolean(media && navigation && authoring),
-          searchEnabled: Boolean(searchApproval && personal && navigation && authoring && verifiedSearchModels.has(account.chatgpt?.model)),
+          searchEnabled: searchAvailable,
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
           checkAccess: navigation ? () => checkAccess(current)
             : live ? () => current === connection && current.login === login && !closing : undefined,
@@ -422,7 +423,7 @@ export async function createLessonChatHost({
     const model = login?.chatgpt?.model;
     const effort = login?.effort ?? status.models?.find(item => item.slug === model)?.defaultEffort;
     return {...status, model, effort, ...(status.phase === 'connected' && {
-      searchAvailable: Boolean(searchApproval && personal && navigation && authoring && verifiedSearchModels.has(model)),
+      searchAvailable,
     })};
   }
 
@@ -652,7 +653,7 @@ export async function createLessonChatHost({
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -668,6 +669,7 @@ export async function createLessonChatHost({
           return json(409, {error: 'Dieses Gespräch wird gerade bearbeitet.'});
         }
         if (removesSource) accessVersion++;
+        if (changesStatus || op === 'select' || op === 'create') connection?.suggestion?.controller.abort();
         conversationChange = (async () => {
           const previous = chats.get(conversationId);
           if (removesSource && previous && previous.revision === change.revision
@@ -690,10 +692,34 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((['collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((['collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer', 'suggest'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && !(action === 'logout' && !login && session?.status().canDisconnect && !req.headers['x-tafelraum-chat-connection'])
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      }
+      if (action === 'suggest') {
+        const current = connection;
+        const source = current?.suggestion;
+        const {conversationId, turnId} = await readJson(req, 1024);
+        const valid = () => current === connection && current.login === login && !busy && !closing
+          && current.suggestion === source && !source.controller.signal.aborted
+          && source.version === accessVersion && source.mode === workModeVersion
+          && chats.selectedId === conversationId && chats.get(conversationId)?.status === 'active';
+        if (!source || source.used || conversationId !== current.conversationId || turnId !== source.turnId
+          || !valid()) return json(200, {});
+        // One sample per confirmed turn. Never take a prompt or native ID from the renderer.
+        source.used = true;
+        const cancel = () => source.controller.abort();
+        res.once('close', cancel);
+        try {
+          const text = await current.agent.suggest(source.nativeId, source.controller.signal);
+          if (!res.destroyed) return json(200, text && valid() && await checkAccess(current) && valid() ? {text} : {});
+        } catch {
+          if (!res.destroyed) return json(200, {});
+        } finally {
+          res.off('close', cancel);
+        }
+        return;
       }
       if (action === 'artifact-preview' || action === 'artifact-open' || action === 'artifact-adopt') {
         const account = login;
@@ -747,7 +773,6 @@ export async function createLessonChatHost({
         if (model === status.model) return json(200, {model, effort, searchAvailable: status.searchAvailable, chatVersion: ++chatVersion});
         // Keep the login and archive receipts, but retire transient context.
         retire(connection);
-        if (!verifiedSearchModels.has(model)) automation?.revoke('search');
         account.chatgpt = {...account.chatgpt, model};
         return json(200, {model, effort, searchAvailable: connectionStatus().searchAvailable, chatVersion: ++chatVersion});
       }
@@ -764,9 +789,6 @@ export async function createLessonChatHost({
         }
         if (!enabled) grants.revoke(kind);
         else {
-          if (kind === 'search' && !verifiedSearchModels.has(login.chatgpt?.model)) {
-            return json(409, {error: 'Websuche ist mit diesem Modell nicht verfügbar.'});
-          }
           if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
           enabling = grants;
           try {
@@ -1013,6 +1035,7 @@ export async function createLessonChatHost({
         || (selectedEffort !== undefined && selectedEffort !== connectionStatus().effort)) {
         return json(409, {error: 'Das ChatGPT-Modell wurde geändert. Prüfe die Auswahl und sende erneut.'});
       }
+      connection?.suggestion?.controller.abort();
       busy = true;
       const assignedWorkModeVersion = workModeVersion;
       let settleAcceptance;
@@ -1398,7 +1421,7 @@ export async function createLessonChatHost({
             return result;
           },
         };
-        const web = searchApproval && personal && navigation && authoring && verifiedSearchModels.has(current.login.chatgpt?.model)
+        const web = searchAvailable
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
             checkAccess: () => checkAccess(current)}) : undefined;
         const reopened = new Map();
@@ -1587,7 +1610,7 @@ export async function createLessonChatHost({
               return savedFile;
             },
           },
-          attached, uploadIds: new Set(uploads.map(file => file.id)), liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
+          attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
           accountSession: live,
           async trackMaterial(id, path) {
             const observed = current.materials.get(id);
@@ -1728,7 +1751,13 @@ export async function createLessonChatHost({
           progress.push('Prüfprotokoll konnte nicht geschrieben werden.');
         }
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        return respond(200, turnResponse(conversationId, exchange, chatVersion + 1));
+        const responseData = turnResponse(conversationId, exchange, chatVersion + 1);
+        if (completed.nativeThread && result.turnId && current.agent.suggest && !current.temporaryRights) {
+          current.suggestion = {turnId, nativeId: result.turnId, version: accessVersion,
+            mode: assignedWorkModeVersion, controller: new AbortController()};
+          responseData.canSuggest = true;
+        }
+        return respond(200, responseData);
       } catch (error) {
         // Never persist raw error text, provider payloads, arguments or file paths.
         const code = ['ENOSPC', 'EACCES', 'EIO', 'ECONNRESET', 'ETIMEDOUT',

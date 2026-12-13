@@ -22,10 +22,14 @@ export async function readCodexModels(rpc) {
   return models;
 }
 
+export function validModelSlug(slug) {
+  return typeof slug === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(slug);
+}
+
 function modelOptions(entries) {
   const models = [];
   for (const [slug, entry] of entries) {
-    if (typeof slug !== 'string' || !/^[a-zA-Z0-9._-]{1,100}$/.test(slug)) continue;
+    if (!validModelSlug(slug)) continue;
     const efforts = entry.supportedReasoningEfforts.map(option => option.reasoningEffort)
       .filter(value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,40}$/.test(value));
     const defaultEffort = efforts.includes('medium') ? 'medium'

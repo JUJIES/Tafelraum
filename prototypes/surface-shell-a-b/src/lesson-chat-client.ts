@@ -128,6 +128,10 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
 
 export function useLessonChat(lessonId: string, viewLessonId?: string) {
   // Session-only presentation state. The host remains the sole authority for every grant.
+  const [suggestions, setSuggestions] = useState(() => {
+    try { return localStorage.getItem('tafelraum.chat.suggestions') !== 'off'; }
+    catch { return true; }
+  });
   const [manualConnection, setManualConnection] = useState<string>();
   const [snapshot, setSnapshot] = useState<ChatState>();
   const [selection, setSelection] = useState<string>();
@@ -381,7 +385,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       if (recipient.current?.connectionId !== connectionId) throw Error('Die ChatGPT-Verbindung wurde geändert.');
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
       attempts.current.set(clientTurnId, {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision});
-      const request = chatAction<{conversationId: string; turnId: string}>('turn', {
+      const request = chatAction<{conversationId: string; turnId: string; canSuggest?: boolean}>('turn', {
         conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
@@ -395,6 +399,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         await flushDraft(id, edit);
       }
       setRecallSelection(current => current?.conversationId === id && current.indices === recall ? undefined : current);
+      if (result.canSuggest && suggestions) return clientTurnId;
     } finally {
       pendingRef.current = undefined;
       setPending(undefined);
@@ -411,6 +416,11 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const running = snapshot?.running;
   return {
     enabled: Boolean(lessonChatMode),
+    suggestions, toggleSuggestions() {
+      setSuggestions(!suggestions);
+      try { localStorage.setItem('tafelraum.chat.suggestions', suggestions ? 'off' : 'on'); }
+      catch { /* The preference still applies in this window. */ }
+    },
     status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
     automation: snapshot?.status.phase === 'connected' ? snapshot.automation : undefined,
     undoEffectId: snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,

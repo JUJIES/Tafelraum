@@ -37,8 +37,8 @@ An effort-only change keeps the thread and permission grants. The host
 validates each selection, rejects stale sends and supplies `turn/start.effort`.
 Changing the model
 clears transient workspaces and model context, including temporary media.
-Saved conversations, material offers, undo and media permission remain. Automatic
-search expires on switching to an unverified search model. Reconnecting
+Saved conversations, material offers, undo and connection-scoped media and
+search grants survive a model change. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
@@ -126,8 +126,10 @@ input need their own hardware check.
 - Codex owns transport and retries. The host checks access before model work,
   steering, tool dispatch and returning results. A source removal revokes
   affected work. Retiring a running managed turn stops the entire process.
-  A reported stream retry after tool dispatch interrupts the turn, since a
-  reissued operation may have a different call ID. The host cannot inspect
+  Native stream retries may continue after kit, status and local QR file
+  reads. Worksheet proofs may require a separate source grant. Once any other dynamic tool is dispatched, a reported retry
+  interrupts the turn. A new call ID could repeat an edit or payment.
+  The host cannot inspect
   each internal network retry. Never blindly replay uncertain writes.
 - One teacher-level controller owns the selection, drafts, status polling and
   pending send. The sidebar can switch conversations while one assignment is
@@ -257,6 +259,23 @@ offers and later revisions. A capture showing an external frame or a
 material outside the granted source scope is limited to that turn.
 The next turn starts from verified history in a fresh runtime.
 
+### Composer suggestions
+
+In the personal host a completed turn with a saved, reusable native thread
+offers one optional suggestion. Only a visible, empty composer requests it.
+The host validates the connection, conversation, turn and source permissions.
+It supplies the native turn ID and fixed prompt to experimental
+`thread/sample` with MCP disabled. No new conversation turn or tool action
+is authorized. Ignore failures, stale responses, abstentions and long output.
+A new turn or dismissal cancels a pending sample. The UI never sends a
+sample as a draft update until the teacher accepts it.
+
+Enter copies the grey placeholder into the editable draft. A separate
+Enter sends it. Holding Enter cannot send, Shift+Enter inserts a newline,
+and Escape dismisses the suggestion. **Agentenrechte → Eingabevorschläge**
+controls the local preference (default on). Each request may use additional
+ChatGPT plan quota. Sample usage is separate from the main turn counters.
+
 ### Working on a lesson
 
 The shield and the connection settings share one **Agentenrechte** view.
@@ -289,9 +308,9 @@ and media allowances remain separate.
   rights. If the destination remains ambiguous, prepare private drafts and
   ask in chat before assigning them. A complete lesson request may include
   archiving, placing, arranging, checking and revising its materials.
-  An upload supplied with this request may become a lesson material.
-  Promoting an existing private context file still needs a decision.
-  Saving an attachment as persistent context is a separate choice. A request
+  On request, save an attachment as persistent context or import a current
+  attachment or authorized stored context into the target without a second
+  write prompt. Source rights and target checks still apply. A request
   for ideas alone calls for discussion. The model interprets the assignment.
 
 A stricter mode stops the active assignment. The next assignment can use
@@ -314,8 +333,8 @@ returns to the originating turn. Move focus to the question on request,
 preserving the reading position until then.
 
 Ordinary assumptions and asynchronous questions may appear as progress.
-A blocking model clarification has a 15-second window. An unanswered question
-supplies no answer. Product consent still requires an affirmative decision
+A blocking model clarification pauses the turn clock until resolved or
+cancelled. Cancellation supplies no answer. Product consent still requires an affirmative decision
 where applicable. The personal authoring turn has a 20-minute ceiling,
 including time spent on corrections. Provider and write deadlines remain
 independent.
@@ -536,7 +555,10 @@ Do not describe a browser proof as a native print or archive the test PDF.
 
 ### Web research with managed Codex
 
-The personal host with GPT-6.3 Astra or GPT-6.2 Sol exposes `search_web` inside an authoring turn.
+The personal host exposes `search_web` for the selected native text model.
+Availability in the UI means the search service is wired. The isolated
+thread must actually return search evidence for a successful result.
+There is no model allowlist or silent fallback to another model.
 The model formulates a public question. The default is a confirmation of
 the exact question. The web search switch permits searches across conversations
 for one connection. Tafelraum applies no per-connection search count. Turning

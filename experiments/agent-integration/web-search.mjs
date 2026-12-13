@@ -1,3 +1,5 @@
+import {validModelSlug} from './codex-session.mjs';
+
 const maxQueryLength = 400;
 const maxStreamBytes = 1024 * 1024;
 const maxAnswerLength = 8_000;
@@ -140,7 +142,7 @@ export async function searchWeb({query, chatgpt, checkAccess, signal}) {
     throw new SearchError('Prüfe die freigegebene öffentliche Suchfrage.', 'invalid_query');
   }
   const {model} = chatgpt ?? {};
-  if (typeof model !== 'string' || !/^gpt-[a-zA-Z0-9._-]{1,80}$/.test(model)
+  if (!validModelSlug(model)
     || typeof chatgpt.openSearch !== 'function') {
     throw new SearchError('Die ChatGPT-Verbindung ist für die Recherche nicht verfügbar.', 'missing_grant');
   }

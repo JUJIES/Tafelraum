@@ -174,10 +174,15 @@ async function connectedFixture(page, origin) {
       return route.fulfill({json: {ok: true}});
     }
     if (url.pathname.endsWith('/reference')) return route.fulfill({json: change});
+    if (url.pathname.endsWith('/suggest')) {
+      assert.equal(change.turnId, turns.at(-1).clientTurnId);
+      assert.equal(change.conversationId, selected);
+      return route.fulfill({json: {text: 'Erstelle eine Musterlösung mit Rechenweg.'}});
+    }
     if (url.pathname.endsWith('/turn')) {
       assert.equal(change.model, model);
       turns.push(change);
-      return route.fulfill({json: {conversationId: selected, turnId: change.clientTurnId}});
+      return route.fulfill({json: {conversationId: selected, turnId: change.clientTurnId, canSuggest: !change.recall}});
     }
     assert.equal(url.pathname, '/_agent-experiment/conversation');
     const record = records.get(change.conversationId);
@@ -381,6 +386,11 @@ try {
       if (workspace) await button('Zur Seitenleiste', 'Back to sidebar').click();
       await settingsEntry.click();
       await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
+      const predictions = rightsDialog.getByRole('switch', {name: de ? 'Eingabevorschläge' : 'Message suggestions'});
+      assert.equal(await predictions.getAttribute('aria-checked'), 'true');
+      await predictions.click();
+      assert.equal(await predictions.getAttribute('aria-checked'), 'false');
+      await predictions.click();
       const mediaSwitch = rightsDialog.locator('[data-grant="media"] [role="switch"]');
       await mediaSwitch.waitFor();
       assert.equal(await rightsDialog.locator('[data-grant] select').count(), 0);
@@ -543,6 +553,30 @@ try {
       assert.equal('canvasRevision' in fixture.turns.at(-1), false);
       assert.equal('legacyRecallConfirmed' in fixture.turns.at(-1), false);
       assert.equal('recall' in fixture.turns.at(-1), false);
+
+      const suggested = page.locator('textarea[data-suggestion]');
+      await suggested.waitFor();
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await composer.screenshot({
+        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Vorschlag-' + lang + '.png')});
+      assert.equal(await message.inputValue(), '');
+      assert.equal(await button('Senden', 'Send').isDisabled(), true);
+      await message.focus();
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      assert.equal(await message.inputValue(), 'Erstelle eine Musterlösung mit Rechenweg.');
+      assert.equal(fixture.turns.length, 2);
+      await Promise.all([
+        page.waitForResponse(response => response.url().endsWith('/_agent-experiment/turn')),
+        message.press('Enter'),
+      ]);
+      assert.equal(fixture.turns.at(-1).text, 'Erstelle eine Musterlösung mit Rechenweg.');
+      await suggested.waitFor();
+      await message.press('Shift+Enter');
+      assert.equal(await message.inputValue(), '\n');
+      await message.fill('Eigene Nachricht');
+      await message.fill('');
+      assert.equal(await suggested.count(), 0);
 
       if (!await consent.isVisible()) await openLegacy();
       await consent.check();
@@ -738,7 +772,7 @@ try {
       await page.locator('.lesson-chat-steering-history').getByText('Bitte kürzer.', {exact: true}).waitFor();
       assert.equal(await steer.inputValue(), '');
       assert.equal(fixture.guidance.at(-1).text, 'Bitte kürzer.');
-      assert.equal(fixture.turns.length, 2);
+      assert.equal(fixture.turns.length, 3);
       await button('Auftrag abbrechen', 'Stop task').waitFor();
       fixture.rejectSteer();
       await steer.fill('Das als Folgeauftrag behalten.');
@@ -750,7 +784,7 @@ try {
       await button('Als Folgenachricht verwenden', 'Use as a follow-up').click();
       assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');
       assert.equal(fixture.guidance.length, 2);
-      assert.equal(fixture.turns.length, 2);
+      assert.equal(fixture.turns.length, 3);
       fixture.startTurn();
       await steer.waitFor();
       await steer.fill('Bitte mit einer Auswertung.');

@@ -2,6 +2,22 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Optional next-message suggestions
+
+Use a single native `thread/sample` for eligible completed lesson turns.
+Keep the suggestion out of history and the draft until acceptance. The
+first Enter accepts, a separate Enter sends. Never substitute a full
+agent turn if sampling is unavailable. See [composer suggestions](../../experiments/agent-integration/LESSON_CHAT.md#composer-suggestions).
+
+## 2026-12-13 · Lesson chat permissions and recovery
+
+Apply the selected work mode to authorized context saves and imports.
+Keep archive, media and web permissions independent. Preserve the search
+grant on model changes and require native search evidence from the selected
+model. Allow Codex to retry streams after repeatable local lookups. Stop
+after possible side effects to avoid duplicate charges or edits.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-13 · Native sign-in and local media capabilities
 
 Use the Codex App Server for all live lesson chat sessions. The personal
