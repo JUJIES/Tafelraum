@@ -29,6 +29,7 @@ async function fixture(t, overrides = {}) {
   const call = createMediaTurn({workspace, staging, previews, liveTurn, checkAccess: async () => true,
     recordEffect: async effect => events.push(effect), ...overrides});
   return {workspace, staging, previews, events, liveTurn,
+    retake: args => call('retake_dialogue_line', args, liveTurn.signal),
     call: (args = speech) => call(args?.prompt !== undefined ? 'generate_image' : 'synthesize_speech', args, liveTurn.signal)};
 }
 
@@ -431,4 +432,41 @@ test('one automatic dialogue hands off only previous PCM, preserves sessions and
   assert.equal(f.events.filter(e => e.status === 'confirmed').length, 8);
   await assert.rejects(f.call(batch), /reserviert/);
   assert.equal(sockets.length, 2);
+  const args = {path: files[3].path, direction: 'A slower question'};
+  for (const invalid of [{...args, path: 'other.wav'}, {...args, voice: 'ash'}, {...args, direction: ''}]) {
+    await assert.rejects(f.retake(invalid), /Originaldatei/);
+  }
+  const other = await fixture(t, {automation, media: personalMedia({})});
+  await assert.rejects(other.retake(args), /Originaldatei/);
+  const retake = await f.retake(args);
+  assert.equal(retake.files.length, 1);
+  assert.notEqual(retake.files[0].path, args.path);
+  assert.equal(sockets.length, 3);
+  assert.equal(sockets[2].voice, 'marin');
+  assert.equal(sockets[2].readyState, 3);
+  assert.deepEqual(inputs.at(-1), inputs[3]);
+  assert.ok(requests.at(-1).response.instructions.endsWith('Scene: At the market\nSpeaker: Curious\nTurn: A slower question'));
+  await assert.rejects(f.retake(args), /reserviert/);
+  await assert.rejects(f.retake({...args, path: retake.files[0].path}), /Originaldatei/);
+  await writeFile(join(f.workspace, files[2].path), 'modified');
+  await assert.rejects(f.retake({...args, direction: 'Again'}), /verändert/);
+  assert.equal(requests.length, 9);
+  await f.retake({...args, path: files[2].path});
+  assert.deepEqual(inputs.at(-1), inputs[2]);
+  assert.equal(requests.length, 10);
+});
+
+test('a dialogue retake never borrows a manual grant or accepts an independent take', async t => {
+  let approvals = 0;
+  const media = {async approve() {
+    approvals++;
+    return {maximumUsd: 0.5, send: async () => audio};
+  }};
+  const independent = await fixture(t, {media});
+  const solo = await independent.call();
+  await assert.rejects(independent.retake({path: solo.files[0].path, direction: 'Gentler'}), /Originaldatei/);
+  const manual = await fixture(t, {media});
+  const batch = await manual.call({dialogue: true, voice: 'marin', segments: ['Ready?', {voice: 'cedar', text: 'Yes.'}]});
+  await assert.rejects(manual.retake({path: batch.files[1].path, direction: 'Gentler'}), /Medienautomatik/);
+  assert.equal(approvals, 2);
 });

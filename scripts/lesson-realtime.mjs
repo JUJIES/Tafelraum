@@ -245,8 +245,8 @@ export function synthesizeSpeech(options) {
 }
 
 /** Scoped to one authorized batch. The host still approves and records each send. */
-export function createSpeechDialogue(signal) {
-  const dialogue = {sockets: new Map()};
+export function createSpeechDialogue(signal, previous) {
+  const dialogue = {sockets: new Map(), previous};
   let closed = false;
   let busy = false;
   function close() {

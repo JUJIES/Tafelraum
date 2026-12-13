@@ -36,6 +36,11 @@ export const mediaTools = [
       }},
     ]}},
   }, ['voice', 'segments']),
+  tool('retake_dialogue_line', [
+    'Paid alternative for one original dialogue WAV from this turn with automatic media approval. Use for unclear words or acting after listening.',
+    'Pass its returned path and a revised turn direction. Keeps text, voice, scene and profile. A fresh session hears the preceding partner take if present.',
+    'Compare in context for voice drift. Keep the original if better. For isolated rushing with clear words, consider local pitch-preserving tempo editing first.',
+  ].join(' '), {path: {type: 'string'}, direction}),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
 
@@ -100,8 +105,32 @@ export async function generatedMediaFile(current, path) {
 // and fixed providers. No argument from the model selects a transport.
 export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, previews, recordEffect, checkpoint, checkAccess, prior = [], automation}) {
   const attempted = new Set();
+  // Only fully confirmed original dialogues in this turn can supply a cue.
+  const originals = new Map();
+  async function retake(args, signal) {
+    const source = originals.get(args?.path);
+    if (!source || !validText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction'].includes(key))) {
+      throw Error('Wähle die Originaldatei aus diesem Dialog und eine neue Sprechregie.');
+    }
+    const {batch, index, previous} = source;
+    const {text, voice} = spokenLine(batch, index);
+    const profile = batch.profiles?.[voice];
+    const request = Object.freeze({kind: 'speech', dialogue: true, voice,
+      ...(batch.direction && {direction: batch.direction}),
+      ...(profile && {profiles: Object.freeze({[voice]: profile})}),
+      segments: Object.freeze([Object.freeze({text, direction: args.direction})]),
+      retake: Object.freeze({original: source.sha256, cue: previous?.sha256})});
+    if (!previous) return {request};
+    const partner = spokenLine(batch, index - 1);
+    const cue = await withMaterialSnapshot({sourceRoot: workspace, sourcePath: previous.path,
+      stagingRoot: staging, maxBytes, timeout: 10000, signal}, async file => {
+      const bytes = await readFile(file);
+      if (sha256(bytes) !== previous.sha256) throw Error('Die vorherige Dialogaufnahme wurde verändert.');
+      return {text: partner.text, voice: partner.voice, pcm: bytes.subarray(44)};
+    });
+    return {request, cue};
+  }
   return async (name, args, cancellation) => {
-    const spec = validate(name, args);
     let signal = AbortSignal.any([cancellation, liveTurn.signal]);
     if (automation) signal = automation.requestSignal('media', signal);
     const checkWorkspace = await bindMaterialDirectory(workspace);
@@ -112,6 +141,8 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       signal.throwIfAborted();
     };
     await verify();
+    const alternative = name === 'retake_dialogue_line' ? await retake(args, signal) : undefined;
+    const spec = alternative?.request ?? validate(name, args);
     // Freeze reference bytes before approval. A workspace change cannot swap them during consent.
     const references = [];
     const inputs = [];
@@ -144,6 +175,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       throw new AutomationDecision('Frühere Kosten für diese Medienanfrage sind unklar. Entscheide vor einer Wiederholung einzeln.');
     }
     if (!reservation) {
+      if (alternative) throw new AutomationDecision('Eine zusätzliche Dialogaufnahme im selben Auftrag erfordert die aktive Medienautomatik.');
       if (attempted.has(request.kind)) throw Error('Für diesen Auftrag wurde diese Medienaktion schon angefragt. Nicht wiederholen.');
       attempted.add(request.kind);
     } else {
@@ -152,7 +184,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
     let uncertain = false;
     let grant;
     try {
-      grant = await media.approve({chatgpt, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
+      grant = await media.approve({chatgpt, dialogueCue: alternative?.cue, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
         .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
       if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
@@ -208,6 +240,13 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
           const completed = files.length + Number(confirmed);
           throw Error('Medienauftrag unterbrochen. ' + completed + ' von ' + count + ' Dateien bestätigt.'
             + (uncertain ? ' Kosten des letzten Schritts unklar. Nicht erneut senden.' : ' Kein weiterer Versand.'));
+        }
+      }
+      if (request.dialogue && !alternative) {
+        for (const [index, file] of files.entries()) {
+          const partner = index > 0 && spokenLine(request, index - 1).voice !== spokenLine(request, index).voice;
+          originals.set(file.path, {batch: request, index, sha256: file.sha256,
+            previous: partner ? {path: files[index - 1].path, sha256: files[index - 1].sha256} : undefined});
         }
       }
       return {files};

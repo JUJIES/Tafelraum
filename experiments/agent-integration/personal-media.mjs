@@ -15,7 +15,7 @@ export function personalMedia(approval, imageProvider = generateImage) {
       const speech = request.kind === 'speech' ? await import(packaged
         ? new URL('scripts/lesson-realtime.mjs', kitRoot) : '../../scripts/lesson-realtime.mjs') : undefined;
       const manual = reservation ? undefined : await approveMedia({...options, signal: cancellation, approval});
-      const dialogue = request.dialogue ? speech.createSpeechDialogue(cancellation) : undefined;
+      const dialogue = request.dialogue ? speech.createSpeechDialogue(cancellation, options.dialogueCue) : undefined;
       let next = 0;
       const expires = performance.now() + 8 * 60_000;
       return {

@@ -66,6 +66,10 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
   Schlüsselstelle zwei lokale Schnitte, darunter bei überraschenden
   Nachrichten oder Entscheidungen eine Fassung mit mehr Denkzeit.
   Behalte die glaubwürdigere Fassung und höre den Übergang im fertigen Mix.
+  Bei lokalem Tempoproblem nur die betroffene Wortgruppe mit `atempo`
+  vergleichen. Bei undeutlichen Wörtern oder unpassender Betonung kann
+  `retake_dialogue_line` mit aktiver Medienautomatik eine kostenpflichtige
+  Alternative aufnehmen. Stimme, Rolle und Übergänge im Dialog gegenhören.
   Eine Text- oder Pegelprüfung ist keine Hörprobe.
 - **HTML** — der [HTML-Skill](../tafelraum-interactive-html/SKILL.md) erläutert Paket, Fähigkeiten und Prüfung.
 

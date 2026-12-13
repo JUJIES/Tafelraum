@@ -656,8 +656,8 @@ verified against the media clock in Chromium and WebKit.
 
 ### Media in the personal Mac integration
 
-The optional personal desktop host advertises `generate_image` and
-`synthesize_speech` only when the native approval pipe is available.
+The optional personal desktop host advertises `generate_image`,
+`synthesize_speech` and `retake_dialogue_line` only when the native approval pipe is available.
 They work without a selected lesson. The model can plan a package, request
 media, run the existing local Kit scripts and check the result. The tools
 cannot open external URLs, select a provider endpoint or install material.
@@ -696,6 +696,14 @@ Previous audio and retained history can add input charges. Duplicate checks
 still apply per spoken line. Completion, failure or revocation closes the
 sessions. A dropped connection never triggers an automatic resend.
 The agent chooses script and timing with ideas from the [media guide](../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
+
+An additional paid `retake_dialogue_line` requires active media automation.
+Only a completed original dialogue in this turn can supply the target.
+The host resolves its script, voice, scene and profile, replaces the turn
+note and verifies a snapshot of the preceding partner WAV against the
+original receipt before reuse. No arbitrary reference or live socket is
+accepted. A fresh session receives just that cue. Duplicate, cancellation
+and receipt handling use the same path as synthesis.
 
 The host checks the transcript and returns ordered WAVs for local assembly. Native approval binds automation to
 the capability and connection, and individual approval to the turn and

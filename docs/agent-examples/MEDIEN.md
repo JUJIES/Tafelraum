@@ -162,9 +162,24 @@ When available, use `listen_to_audio` on the mix for two distinct checks.
 and consistent accents. Replay a dense phrase alongside a calmer line by
 the same speaker. Check for sudden bursts, swallowed syllables and rushed
 endings, especially around answer cues. Longer gaps cannot repair rushed
-articulation. If words blur, identify the line and suggest a focused retake
-with a clearer delivery note under the usual approval rules. If you fix a
-word, still review the exchanges.
+articulation. If you fix a word, still review the exchanges.
+
+**Repair the smallest useful unit.** Choose by ear. Preserve the originals.
+
+- If words are clear but one phrase rushes, compare a pitch-preserving
+  local FFmpeg `atempo` edit with the original. Cut at natural boundaries
+  around the phrase, preserve breaths and consonants, rejoin cleanly and
+  check both joins. Reserve whole-mix tempo changes for a scene-wide issue.
+- If syllables are missing or acting is off, an authorized paid
+  `retake_dialogue_line` can replace one line. Pass the original WAV
+  `path` from this turn and a revised `direction` including any turn cue
+  still needed. It retains script, scene, role and voice. A new session
+  receives the preceding partner audio and script on a voice change.
+  It cannot hear the full history. Use automatic media permission only
+  while active. Never repeat an uncertain charge.
+- Audition the alternative between the unchanged neighbours. Compare
+  accent, timbre, energy and rhythm against another line from that voice.
+  Keep the original if it fits better. Recheck wording and caption sync.
 
 **Interaction.** Listen to the cue and reply together. Raw take boundaries
 reflect recording conditions. Decide where each reply belongs in the scene,
@@ -195,7 +210,7 @@ even when the words are clear. A transcript cannot settle this question.
   in context, keeping the original if it works better. Apply useful edits
   to the final mix and listen again around the join. Keep comparisons local.
   If the delivery itself is wrong, flag it separately. Listening does
-  not authorize another paid generation.
+  not by itself authorize another paid generation.
 
 If the original mix was already offered, reopen it and offer the improved
 version as a revision. Report only checks actually performed.

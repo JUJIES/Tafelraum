@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Local dialogue repairs
+
+Compare local tempo edits for isolated rushing. For a paid alternative
+with media automation, [retake one original line](../../experiments/agent-integration/LESSON_CHAT.md#media-in-the-personal-mac-integration)
+within the same turn using a verified partner cue. Keep both versions.
+No persistent voice sessions, automatic retries or new manual grants.
+
 ## 2026-12-13 · Multi-turn direction
 
 In dialogue mode, combine scene, speaker and turn notes for approval and
