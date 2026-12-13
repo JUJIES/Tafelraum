@@ -298,3 +298,20 @@ test('manual dialogue approval binds the audio handoff and every voice to one re
   assert.equal(bound, hash(turn.id, media));
   assert.notEqual(bound, hash(turn.id, {...media, dialogue: false}));
 });
+
+test('dialogue approval signs the exact combined notes per speaker, including default-voice strings', async () => {
+  const request = {...speech, dialogue: true, direction: 'On the phone', profiles: {marin: 'Warm'},
+    segments: ['Still there?', {voice: 'cedar', text: 'Yes.', direction: 'Relieved'}]};
+  let bound;
+  const {turn, proposal, result} = start({confirm(_id, digest) { bound = digest; return syntheticKey; }}, request);
+  const {id, media} = await proposal();
+  assert.equal(media.direction, undefined);
+  assert.deepEqual(media.segments, [
+    {voice: 'marin', text: 'Still there?', direction: 'Scene: On the phone\nSpeaker: Warm'},
+    {voice: 'cedar', text: 'Yes.', direction: 'Scene: On the phone\nTurn: Relieved'},
+  ]);
+  turn.answer(id, {mediaAction: randomUUID()});
+  await result;
+  assert.equal(bound, hash(turn.id, media));
+  assert.notEqual(bound, hash(turn.id, {...media, segments: request.segments}));
+});

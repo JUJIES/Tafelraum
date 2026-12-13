@@ -36,7 +36,7 @@ the assistant shell.
 | Tool | Input | Local result |
 | --- | --- | --- |
 | `generate_image` | `{prompt, size, background?, references?}`. Use `transparent` for cutouts, omit or use `auto` for scenes. Prompt up to 1800 characters. Requested size `1024x1024`, `1536x1024` or `1024x1536`. | One PNG. |
-| `synthesize_speech` | `{voice, direction?, dialogue?, segments}`. Choose 1–6 independent takes or 2–8 turns in [dialogue](#spoken-dialogue). Supply strings or `{text, voice?, direction?}` entries in order, at most 500 characters each and 1800 in total. | Ordered mono PCM16 WAVs at 24 kHz. |
+| `synthesize_speech` | `{voice, direction?, dialogue?, profiles?, segments}`. Choose 1–6 independent takes or 2–8 turns in [dialogue](#spoken-dialogue). Supply strings or `{text, voice?, direction?}` entries in order, at most 500 characters each and 1800 in total. | Ordered mono PCM16 WAVs at 24 kHz. |
 
 For continuity or edits, pass up to four authorized workspace PNG, JPEG or
 WebP paths (4 MiB each) in `references`. Codex receives only the approved
@@ -48,7 +48,7 @@ Use optional free-form `direction` (up to 500 characters) to guide natural
 pace, accent, expression, pronunciation or pauses. Keep it separate from
 the exact spoken script. Prefer directing the performance to slowing down
 a finished recording. For a dialogue, keep a consistent voice per role.
-A line can override the default voice and direction. For example:
+In independent takes a line can override the default voice and direction. For example:
 
 ```json
 {"voice":"marin","segments":[{"text":"Six? Are you sure?","direction":"British English, surprised, pause briefly after six."},{"voice":"cedar","text":"Yes. You've got time.","direction":"Warm British English, gently reassuring."}]}
@@ -80,55 +80,86 @@ material when it serves the task.
 
 ## Spoken dialogue
 
-For a listening task, interview, audio drama or conversation in a film,
-choose independent takes when precise replacement or clean narration matters.
-If reacting to the other speaker helps, `synthesize_speech` accepts
-`dialogue: true` in the integrated chat. Use at least two distinct voices.
-Each voice keeps one session for this batch. When the voice changes, the
-next speaker hears the preceding generated take. The host supplies the audio.
-No recording paths are needed. Context can add input charges. A new batch
-starts fresh. The standalone CLI produces independent takes.
+Use this guide for multi-turn scenes such as interviews, drama, role-play,
+tutorials or listening tasks. Keep single-voice narration, pronunciation
+samples and other independent takes free of dialogue conventions.
 
-**Writing.** Decide what each person knows, notices or wants. A tentative
-guess, a short acknowledgement or a self-correction can make a scene feel
-spoken. When free to write the script, put audible hesitations like “Hmm”
-or “Erm” in the words themselves if they fit the language and level.
-Keep acting notes in `direction`. Preserve a supplied verbatim script,
-answer cues and caption text. Check that the task still has the intended
-answers. For instance, a sound might prompt a listener to look up.
+### Plan the exchange
+
+Decide what each person knows and wants, what changes and which words
+trigger the next response. Read both roles together. Give each a distinct
+way of speaking. A tentative guess, self-correction or brief “mhm” can
+signal uncertainty, recognition or encouragement. Use these only when
+they serve a purpose and the script is yours to write. Preserve supplied
+verbatim text, key details and any required captions or answer cues.
+
+### Direct GPT-Realtime-2.1
+
+Choose independent takes for isolated or replaceable lines. For audible
+reactions, the integrated `synthesize_speech` tool offers `dialogue: true`
+with two to eight turns and at least two voices. Each voice keeps one
+session per batch. At a voice change, the next speaker receives the
+preceding take and its text. Context can add input charges. Start a new
+batch at a scene break if needed. The standalone CLI uses independent takes.
+
+For a multi-turn performance, use the layers that help the scene. The
+tool combines them in order. Each note can contain up to 500 characters.
+
+- **Scene** — shared `direction` sets the relationship, place, language
+  and register. Describe the intended rhythm in words.
+- **Speaker** — `profiles` maps voice names used in this batch to stable
+  acting notes. Describe accent, phrasing or temperament. These are text
+  cues for built-in voices. Keep the same voice for a returning role.
+- **Turn** — a segment's `direction` adds what this person just heard
+  or noticed and how it changes delivery. Give pivotal lines individual
+  cues. Keep them compatible with the scene and role.
+
+Put only words to be spoken in `text`, including intentional hesitations.
+Keep stage directions and effects out of the spoken script.
 
 ```json
 {
   "dialogue": true,
   "voice": "marin",
+  "direction": "Two friends on a quiet phone call. Everyday British English, close and informal.",
+  "profiles": {
+    "marin": "Jo speaks in quick connected phrases, with a dry sense of humour.",
+    "cedar": "Sam is soft-spoken and tends to think aloud."
+  },
   "segments": [
-    {"text": "Hmm, let's see… Where did you last have it?", "direction": "Think aloud, gently. Give the question room."},
-    {"voice": "cedar", "text": "Erm… by the window, I think.", "direction": "Reconstruct the moment, still uncertain."},
-    {"text": "Oh! There it is.", "direction": "Spot it across the room. A small lift of surprise."}
+    {"text": "You're still coming tonight, right?", "direction": "Expect a simple yes."},
+    {"voice": "cedar", "text": "Well, I've got the tickets…"},
+    {"text": "But?", "direction": "Catch the hesitation. Invite Sam to finish."},
+    {"voice": "cedar", "text": "Erm… they're for tomorrow.", "direction": "Admit the mistake quietly. Let tomorrow land."},
+    {"text": "Oh. Well, that gives me time to find my keys.", "direction": "Take in the date, then let a smile soften the joke."}
   ]
 }
 ```
 
-**Listening for reactions.** When `listen_to_audio` is available, listen
-to the assembled dialogue. Include the lead-in and reply on both sides
-of a cut. Even when speakers heard each other during synthesis, the joins
-may sound rushed, mechanical or disconnected. Could the speaker have
-heard the key words, understood them and reacted? Does the delivery fit
-the other person's tone? A quick “right” can feel natural. Remembering a
-detail, changing one's mind or looking for something may need room.
-Listen for distinct voices, clear words and a pace that fits the learners.
-A pause for learners to answer serves a different purpose.
+### Listen and edit in context
 
-**Editing by ear.** Keep convincing exchanges as they are. If an answer
-arrives early, give it room. If the scene loses momentum, tighten the gap.
-For a repetitive rhythm, consider what each speaker is doing before
-changing individual entrances. Avoid fixed intervals or variation for
-its own sake. Use the saved takes locally, counting existing silence and
-preserving breaths, soft consonants and any caption or scene alignment.
-Listen again in context and keep the stronger edit. If the delivery itself
-sounds wrong, flag that separately. A timing edit needs no paid synthesis.
+When available, use `listen_to_audio` on the mix. Listen for distinct
+voices, intelligibility, consistent accents and a believable change of
+emotion. Check the exchange around each doubtful cut. A correct transcript
+or a clean waveform cannot establish that a reply sounds convincing.
+
+- Find the decisive cue. Jo can pick up on Sam's hesitation before the
+  sentence ends. The wrong date becomes clear only on “tomorrow”. Allow
+  for that difference. Count breaths and existing silence at both edges.
+  A pause for learners to answer serves a different purpose.
+- Note the approximate location, what sounds wrong and the smallest
+  useful edit. For a rushed answer give it room. Tighten a gap that drains
+  momentum. A brief acknowledgement can overlap a trailing sound if it
+  fits the scene and leaves both voices clear. Protect important words,
+  soft consonants and caption sync. Avoid uniform gaps or random jitter.
+- If unsure, compare two local cuts of the same exchange using the saved
+  takes. Change one thing, listen again with the surrounding lines and
+  keep the more convincing version. Leave natural exchanges intact.
+  If the delivery itself is wrong, flag it separately. Listening does
+  not authorize another paid generation.
+
 If the original mix was already offered, reopen it and offer the improved
-version as a revision so the listener receives the edit.
+version as a revision. Report only checks actually performed.
 
 ## Worksheet cutouts
 

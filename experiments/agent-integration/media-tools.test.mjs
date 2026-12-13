@@ -396,9 +396,15 @@ test('one automatic dialogue hands off only previous PCM, preserves sessions and
   const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
   await automation.enable({kind: 'media', action: randomUUID()});
   const f = await fixture(t, {automation, media: personalMedia({})});
-  const batch = {dialogue: true, voice: 'marin', segments: Array.from('abbababa', (role, i) =>
-    ({text: 'Line ' + i, voice: role === 'a' ? 'marin' : 'cedar', direction: 'Gentle'}))};
-  for (const invalid of [{...batch, dialogue: 'true'}, {...batch, segments: ['Solo']},
+  const batch = {dialogue: true, voice: 'marin', direction: 'At the market',
+    profiles: {marin: 'Curious', cedar: 'Quiet'},
+    segments: Array.from('abbababa', (role, i) =>
+      ({text: 'Line ' + i, voice: role === 'a' ? 'marin' : 'cedar', direction: i ? 'Gentle' : 'a'.repeat(500)}))};
+  for (const invalid of [
+    {...batch, dialogue: false, segments: ['Solo']},
+    ...[null, [], 'invalid', {ash: 'Unused'}, {custom: 'Unknown'}, {marin: ' '}, {marin: 'a'.repeat(501)},
+      {marin: 'x\u202ey'}].map(profiles => ({...batch, profiles})),
+    {...batch, dialogue: 'true'}, {...batch, segments: ['Solo']},
     {...batch, segments: [...batch.segments, 'Too many']}, {...batch, audio: 'external.wav'}]) {
     await assert.rejects(f.call(invalid), /Format/);
   }
@@ -417,7 +423,10 @@ test('one automatic dialogue hands off only previous PCM, preserves sessions and
     ]);
     assert.equal(requests[i].type, 'response.create');
     assert.equal(requests[i].response.conversation, undefined);
-    assert.match(requests[i].response.instructions, /Gentle/);
+    const line = batch.segments[i];
+    const expected = 'Scene: At the market\nSpeaker: ' + batch.profiles[line.voice] + '\nTurn: ' + line.direction;
+    assert.ok(requests[i].response.instructions.endsWith(expected));
+    assert.ok(!requests[i].response.instructions.includes(line.voice === 'marin' ? 'Quiet' : 'Curious'));
   }
   assert.equal(f.events.filter(e => e.status === 'confirmed').length, 8);
   await assert.rejects(f.call(batch), /reserviert/);

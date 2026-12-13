@@ -17,8 +17,18 @@ export const mediaTools = [
     references: {type: 'array', minItems: 1, maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
-  tool('synthesize_speech', 'Use GPT-Realtime-2.1. Choose voice and optional free-form direction for natural delivery (emotion, pace, emphasis, accent, pronunciation, pauses, speaker role). Keep notes out of the spoken text. Prefer directing pace before time stretching. Send ordered {text, voice, direction} segments with optional per-line overrides. Default: 1–6 independent takes. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost). See docs/agent-examples/MEDIEN.md#spoken-dialogue for script and timing ideas. When available, use listen_to_audio on the dialogue mix. Judge whether each reaction fits the scene. If timing feels off, edit the saved takes locally and listen again in context. Maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
-    voice, direction, dialogue: {type: 'boolean'}, segments: {type: 'array', minItems: 1, maxItems: dialogueLimit, items: {anyOf: [
+  tool('synthesize_speech', [
+    'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Prefer directing pace before time stretching.',
+    'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
+    'For multi-turn scenes see docs/agent-examples/MEDIEN.md#spoken-dialogue. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
+    'Only in dialogue mode, combine optional scene direction, profiles keyed by voice for stable roles, and each line’s direction for the immediate reaction. Up to 500 characters per note.',
+    'For dialogue, listen to the mix when available. Locate unnatural exchanges and compare local edits by ear. Preserve convincing timing.',
+    'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
+    'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
+  ].join(' '), {
+    voice, direction, dialogue: {type: 'boolean'},
+    profiles: {type: 'object', additionalProperties: false, properties: Object.fromEntries(voices.map(name => [name, direction]))},
+    segments: {type: 'array', minItems: 1, maxItems: dialogueLimit, items: {anyOf: [
       {type: 'string', maxLength: 500},
       {type: 'object', additionalProperties: false, required: ['text'], properties: {
         text: {type: 'string', maxLength: 500}, voice, direction,
@@ -42,10 +52,11 @@ function validate(name, args) {
     return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size, ...(args.references && {references: Object.freeze([...args.references])}),
       ...(args.background === 'transparent' && {background: args.background})});
   }
-  if (name === 'synthesize_speech' && args && Object.keys(args).every(key => ['voice', 'segments', 'direction', 'dialogue'].includes(key))
+  if (name === 'synthesize_speech' && args && Object.keys(args).every(key => ['voice', 'segments', 'direction', 'dialogue', 'profiles'].includes(key))
     && validSpeech(args)) {
     const segments = args.segments.map(part => typeof part === 'string' ? part : Object.freeze({...part}));
-    return Object.freeze({kind: 'speech', voice: args.voice, ...(args.dialogue && {dialogue: true}), ...(args.direction && {direction: args.direction}), segments: Object.freeze(segments)});
+    return Object.freeze({kind: 'speech', voice: args.voice, ...(args.dialogue && {dialogue: true}),
+      ...(args.profiles && {profiles: Object.freeze({...args.profiles})}), ...(args.direction && {direction: args.direction}), segments: Object.freeze(segments)});
   }
   throw Error('Prüfe Text, Umfang und Format der Medienanfrage.');
 }

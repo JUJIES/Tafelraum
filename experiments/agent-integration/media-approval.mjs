@@ -17,12 +17,23 @@ function visibleText(value, limit) {
 
 export function spokenLine(request, index) {
   const part = request.segments[index];
-  return {text: typeof part === 'string' ? part : part.text,
-    voice: part.voice ?? request.voice, direction: part.direction ?? request.direction};
+  const text = typeof part === 'string' ? part : part.text;
+  const voice = part.voice ?? request.voice;
+  if (!request.dialogue) return {text, voice, direction: part.direction ?? request.direction};
+
+  // Resolve each line identically for consent, duplicate checks and dispatch.
+  const profile = request.profiles?.[voice];
+  const notes = [
+    request.direction && 'Scene: ' + request.direction,
+    profile && 'Speaker: ' + profile,
+    part.direction && 'Turn: ' + part.direction,
+  ].filter(Boolean);
+  const direction = notes.length > 1 ? notes.join('\n') : part.direction ?? profile ?? request.direction;
+  return {text, voice, direction};
 }
 
 export function validSpeech(request) {
-  const {voice, direction, segments, dialogue = false} = request;
+  const {voice, direction, segments, profiles, dialogue = false} = request;
   if (typeof dialogue !== 'boolean') return false;
   if (!voices.includes(voice) || (direction !== undefined && !visibleText(direction, 500))
     || !Array.isArray(segments) || !segments.length || segments.length > (dialogue ? dialogueLimit : 6)) return false;
@@ -36,8 +47,13 @@ export function validSpeech(request) {
     if (!visibleText(text, 500)) return false;
     length += text.length;
   }
-  return length <= 1800 && (!dialogue || segments.some((_, i) =>
-    spokenLine(request, i).voice !== spokenLine(request, 0).voice));
+  if (length > 1800) return false;
+  if (!dialogue) return profiles === undefined;
+  const cast = new Set(segments.map(part => part.voice ?? voice));
+  if (cast.size < 2) return false;
+  return profiles === undefined || (profiles !== null && typeof profiles === 'object'
+    && !Array.isArray(profiles) && Object.entries(profiles).every(([name, notes]) =>
+      cast.has(name) && visibleText(notes, 500)));
 }
 
 function describe(request, previousUncertainCents, previousUncertain) {
@@ -48,8 +64,12 @@ function describe(request, previousUncertainCents, previousUncertain) {
       ...(request.background && {background: request.background}), ...(request.references && {references: request.references}), ...risk};
   }
   if (request?.kind === 'speech' && validSpeech(request)) {
-    return {scopeId: randomUUID(), kind: 'speech', voice: request.voice, segments: request.segments,
-      ...(request.direction && {direction: request.direction}), ...(request.dialogue && {dialogue: true}),
+    // The existing approval UI displays a line direction OR the default.
+    // Present the effective notes whenever a profile or layering is involved.
+    const layered = request.dialogue && (request.profiles || (request.direction && request.segments.some(part => part.direction)));
+    const segments = layered ? request.segments.map((_, index) => spokenLine(request, index)) : request.segments;
+    return {scopeId: randomUUID(), kind: 'speech', voice: request.voice, segments,
+      ...(!layered && request.direction && {direction: request.direction}), ...(request.dialogue && {dialogue: true}),
       estimatedCents: (request.dialogue ? dialogueSegmentCents : speechSegmentCents) * request.segments.length, ...risk};
   }
   throw Error('Die Medienanfrage ist ungültig.');

@@ -683,7 +683,12 @@ A string uses the default voice and optional direction. An object with text
 can override either. Exact script and performance notes are sent separately.
 
 Optional `dialogue: true` binds two to eight takes and at least two voices
-to the same approval. Each voice retains one Realtime session for this
+to the same approval. In dialogue mode, `spokenLine` combines shared
+direction, optional `profiles` keyed by a participating voice, and a
+line-specific cue. Each note is limited to 500 characters. Consent,
+duplicate checks and dispatch use the same effective direction. Profiles
+are batch-local acting notes. Independent takes keep their override
+semantics and reject profiles. Each voice retains one Realtime session for this
 batch. With automatic turn detection disabled, only an authorized dispatch
 creates a response. On a voice change, the trusted adapter supplies the
 previous take as raw PCM and its script from memory. It accepts no external audio paths.

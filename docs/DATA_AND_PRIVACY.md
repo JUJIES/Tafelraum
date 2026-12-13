@@ -91,7 +91,9 @@ The personal Mac assistant sends image prompts and optional approved
 reference images through the connected ChatGPT account in a separate
 temporary Codex thread. Limits may apply. There is no image API fallback.
 The paid Realtime API receives each spoken passage with the chosen voice
-and any delivery notes. Optional dialogue keeps a session per voice for
+and any delivery notes. Dialogue notes can include shared scene instructions,
+a text profile for that voice and a cue for the line. Profiles apply only to
+the current batch. Optional dialogue keeps a session per voice for
 one batch. When the voice changes, Tafelraum sends the preceding generated
 audio and its script to the next voice as context. This can add input
 charges. The handoff cannot read other files. Individual approval is the default. The shared
