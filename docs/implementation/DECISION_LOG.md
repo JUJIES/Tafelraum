@@ -14,6 +14,9 @@ at a surprise or decision. The agent chooses timing in context without
 fixed durations and decides whether to keep an edit. The material skill
 names the exact Markdown headings so a local search reaches the full
 guide. Review the rhythm across turns as well as individual transitions.
+Direct articulation within phrases through the existing scene and turn
+notes. Listen for bursts separately from pause timing. Keep playback
+speed, independent narration and approval rules unchanged.
 
 ## 2026-12-13 · Optional dialogue in speech batches
 

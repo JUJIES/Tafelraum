@@ -93,6 +93,11 @@ signal uncertainty, recognition or encouragement. Use these only when
 they serve a purpose and the script is yours to write. Preserve supplied
 verbatim text, key details and any required captions or answer cues.
 
+When writing to a duration, leave room for the speakers to breathe. Read
+dense lines aloud in thought groups. For learners, simplify the wording
+or drop incidental detail before asking a voice to fit too much into a turn.
+Keep any required wording and learning targets intact.
+
 ### Direct GPT-Realtime-2.1
 
 Choose independent takes for isolated or replaceable lines. For audible
@@ -106,7 +111,11 @@ For a multi-turn performance, use the layers that help the scene. The
 tool combines them in order. Each note can contain up to 500 characters.
 
 - **Scene** — shared `direction` sets the relationship, place, language
-  and register. Describe the intended rhythm in words.
+  and register. Give a concrete pacing cue for speech *within* phrases.
+  A words-per-minute average can hide rushed speech between long pauses.
+  For learners, try “Speak in short, connected thought groups at an easy,
+  steady pace. Give small words and phrase endings room. Let excitement
+  come through pitch and emphasis.” Adapt to the scene and audience.
 - **Speaker** — `profiles` maps voice names used in this batch to stable
   acting notes. Describe accent, phrasing or temperament. These are text
   cues for built-in voices. Keep the same voice for a returning role.
@@ -117,6 +126,12 @@ tool combines them in order. Each note can contain up to 500 characters.
   profile. For instance, let disbelief turn into a teasing concession.
   Ordinary lines can rely on scene and role alone.
 
+Use compatible cues across all three layers. A quick reaction can start
+early while the words themselves remain unhurried. Use a turn note for
+a dense question, a time or a contrast that must land clearly. Follow
+[OpenAI’s pacing guidance](https://developers.openai.com/api/docs/guides/voice-prompting#speed-instructions)
+when directing delivery. Playback speed changes the whole recording.
+
 Put only words to be spoken in `text`, including intentional hesitations.
 Keep stage directions and effects out of the spoken script.
 
@@ -124,9 +139,9 @@ Keep stage directions and effects out of the spoken script.
 {
   "dialogue": true,
   "voice": "marin",
-  "direction": "Two friends on a quiet phone call. Everyday British English, close and informal.",
+  "direction": "Two friends on a quiet phone call. Everyday British English, close and informal. Speak in easy thought groups. Keep question endings clear even when excited.",
   "profiles": {
-    "marin": "Jo speaks in quick connected phrases, with a dry sense of humour.",
+    "marin": "Jo has a dry sense of humour and a light, conversational lilt.",
     "cedar": "Sam is soft-spoken and tends to think aloud."
   },
   "segments": [
@@ -144,7 +159,12 @@ Keep stage directions and effects out of the spoken script.
 When available, use `listen_to_audio` on the mix for two distinct checks.
 
 **Clarity.** Check intelligibility, wording, pronunciation, distinct voices
-and consistent accents. If you fix a word, still review the exchanges.
+and consistent accents. Replay a dense phrase alongside a calmer line by
+the same speaker. Check for sudden bursts, swallowed syllables and rushed
+endings, especially around answer cues. Longer gaps cannot repair rushed
+articulation. If words blur, identify the line and suggest a focused retake
+with a clearer delivery note under the usual approval rules. If you fix a
+word, still review the exchanges.
 
 **Interaction.** Listen to the cue and reply together. Raw take boundaries
 reflect recording conditions. Decide where each reply belongs in the scene,

@@ -46,6 +46,9 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
   `## Spoken dialogue` bis zur nächsten Überschrift derselben Ebene,
   einschließlich `### Listen and edit in context`.
   Wähle Einzelaufnahmen oder gegenseitiges Zuhören mit `dialogue: true`.
+  Beschreibe in der gemeinsamen Regie das Sprechtempo innerhalb der Sätze.
+  Für Lernende kurze, gut sprechbare Sinneinheiten schreiben. Auch kleine
+  Wörter und Satzenden sollen bei lebhaften Reaktionen verständlich bleiben.
   Ergänze bei Wendepunkten die gemeinsame Regie und die Rollenprofile
   (`profiles`) durch eine eigene `direction` im jeweiligen Beitrag. Was
   hört die Figur gerade und wie verändert das ihre Stimme? Für andere
@@ -53,8 +56,9 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
   `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
   wenn das für die Aufgabe hilfreich ist. Prüfe bei Dialogen die
-  Verständlichkeit und die Sprecherwechsel getrennt. Ab welchem Wort
-  versteht die Figur, was sich ändert? Gib ihr Zeit, das Gehörte zu
+  Verständlichkeit und die Sprecherwechsel getrennt. Höre auf hastige
+  Wortgruppen zwischen langen Pausen, besonders bei Fragen und Details.
+  Ab welchem Wort versteht die Figur, was sich ändert? Gib ihr Zeit, das Gehörte zu
   verarbeiten und eine Antwort zu finden. Ein spontanes „Oh“ kann sofort
   kommen, der neue Plan erst nach kurzem Überlegen. Höre mehrere Wechsel
   am Stück. Folgen eine vertraute Zusage und eine unerwartete Entscheidung
