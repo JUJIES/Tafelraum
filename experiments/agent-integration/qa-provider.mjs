@@ -17,8 +17,8 @@ export async function openTestProvider({binary, home, workspace, shellPath, medi
     'shell_environment_policy.set.TMPDIR = ' + JSON.stringify(workspace),
     // zsh uses TMPPREFIX, independently of TMPDIR, for here documents.
     'shell_environment_policy.set.TMPPREFIX = ' + JSON.stringify(join(workspace, '.zsh')),
-    'default_permissions = "tafelraum_fixture"',
-    '[permissions.tafelraum_fixture.filesystem]',
+    'default_permissions = "tafelraum_workspace"',
+    '[permissions.tafelraum_workspace.filesystem]',
     '":minimal" = "read"',
     '":slash_tmp" = "none"',
     JSON.stringify(process.execPath) + ' = "read"',
@@ -26,7 +26,7 @@ export async function openTestProvider({binary, home, workspace, shellPath, medi
     '"/System/Library/OpenSSL/openssl.cnf" = "read"',
     JSON.stringify(workspace) + (navigation ? ' = "write"' : ' = "read"'),
     JSON.stringify(kit.root) + ' = "read"',
-    '[permissions.tafelraum_fixture.network]',
+    '[permissions.tafelraum_workspace.network]',
     'enabled = false',
   ].join('\n') + '\n', {mode: 0o600, flag: 'wx'});
   await rename(configFile, join(home, 'config.toml'));

@@ -73,10 +73,9 @@ type SendAttempt = {
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type WorkMode = 'draft' | 'confirm' | 'prepare';
-export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
-  lessonId: string; status: {phase: string; detail?: string; model?: string; effort?: string; searchAvailable?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; accounts?: ChatAccount[]; activeAccountId?: string; canDisconnect?: boolean}; busy: boolean;
-  chatVersion: number; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
+  lessonId: string; status: {phase: string; detail?: string; model?: string; effort?: string; searchAvailable?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; email?: string; canDisconnect?: boolean}; busy: boolean;
+  chatVersion: number; suggestionTurnId?: string; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
 };
@@ -429,6 +428,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     manualRights: Boolean(snapshot?.connectionId && manualConnection === snapshot.connectionId),
     setManualRights: (manual: boolean) => setManualConnection(manual ? snapshot?.connectionId : undefined),
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
+    suggestionTurnId: snapshot?.suggestionTurnId,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],

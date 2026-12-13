@@ -61,6 +61,7 @@ const server = await createServer({
 async function connectedFixture(page, origin) {
   let selected = 'current';
   let chatVersion = 0;
+  let suggestionTurnId;
   let connectionId = 'alpha';
   const models = [{slug: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']}, {slug: 'gpt-6.1-sol', label: 'GPT-6.1 Sol'}];
   let model = models[0].slug;
@@ -112,9 +113,8 @@ async function connectedFixture(page, origin) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable: model === models[0].slug, activeAccountId: connectionId,
-          accounts: [{id: connectionId, number: 1, email: connectionId + '@example.invalid'}]},
-        busy, connectionId, chatVersion, workMode, workModeError, collection, automation, conversationId: current.id,
+        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable: model === models[0].slug, email: connectionId + '@example.invalid'},
+        busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
@@ -182,6 +182,7 @@ async function connectedFixture(page, origin) {
     if (url.pathname.endsWith('/turn')) {
       assert.equal(change.model, model);
       turns.push(change);
+      suggestionTurnId = change.recall ? undefined : change.clientTurnId;
       return route.fulfill({json: {conversationId: selected, turnId: change.clientTurnId, canSuggest: !change.recall}});
     }
     assert.equal(url.pathname, '/_agent-experiment/conversation');
@@ -212,6 +213,7 @@ async function connectedFixture(page, origin) {
   });
   return {
     mutations, turns, modes, guidance, interrupts,
+    revokeSource() { suggestionTurnId = undefined; },
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
     rejectSteer() { rejectingSteer = true; },
@@ -572,6 +574,11 @@ try {
       ]);
       assert.equal(fixture.turns.at(-1).text, 'Erstelle eine Musterlösung mit Rechenweg.');
       await suggested.waitFor();
+      fixture.revokeSource();
+      await suggested.waitFor({state: 'detached'});
+      await message.press('Enter');
+      assert.equal(await message.inputValue(), '');
+      assert.equal(fixture.turns.length, 3);
       await message.press('Shift+Enter');
       assert.equal(await message.inputValue(), '\n');
       await message.fill('Eigene Nachricht');

@@ -15,7 +15,7 @@ import {connectAppServer, listNativeModels} from './app-server.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {kitRoot, vendor} from './host-layout.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
-import {readJson} from './model-fixture.mjs';
+import {readJson} from './request-json.mjs';
 import {createInterface} from 'node:readline';
 
 const nativeMac = process.platform === 'darwin' && process.arch === 'arm64';
@@ -884,8 +884,7 @@ test('Native account replacement drains the old connection and requires fresh ap
   const selectedMode = await state();
   assert.equal(selectedMode.workMode, 'prepare');
   assert.equal(selectedMode.collection, false);
-  const accountA = first.status.activeAccountId;
-  assert.ok(accountA);
+  assert.ok(!('activeAccountId' in first.status) && !('accounts' in first.status));
   const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra'};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
     turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)]);
@@ -966,10 +965,9 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal(oldAgent.home, undefined);
   assert.deepEqual(revoked, ['Account A']);
 
-  assert.equal((await post('login', {accountId: accountA})).status, 400);
+  assert.equal((await post('login', {accountId: randomUUID()})).status, 400);
   await signIn('Account A');
   const repeated = await waitForPhase('connected');
-  assert.notEqual(repeated.status.activeAccountId, accountA);
   assert.equal(repeated.status.model, 'gpt-6.3-astra');
   assert.notEqual(repeated.connectionId, first.connectionId);
   assert.equal(repeated.workMode, 'prepare');
@@ -998,10 +996,10 @@ test('Native account replacement drains the old connection and requires fresh ap
   await signIn('Account B', false);
   const recoveringB = await waitForPhase('error');
   assert.equal(recoveringB.connectionId, undefined);
-  assert.equal(recoveringB.status.activeAccountId, undefined);
+  assert.equal(recoveringB.status.email, undefined);
   await signIn('Account B');
   const second = await waitForPhase('connected');
-  assert.notEqual(second.status.activeAccountId, accountA);
+  assert.notEqual(second.connectionId, first.connectionId);
   assert.equal(second.status.model, 'gpt-6.2-sol');
   assert.equal(second.status.searchAvailable, true);
   assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);

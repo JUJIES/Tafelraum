@@ -22,8 +22,7 @@ const shortModeLabels = {
 const workModes = Object.entries(workModeLabels) as [WorkMode, string][];
 
 export function chatRecipient(chat: LessonChat) {
-  const account = chat.status?.accounts?.find(candidate => candidate.id === chat.status?.activeAccountId);
-  return account?.email ?? (account ? t('Konto {0}', account.number) : t('Verbundenes ChatGPT-Konto'));
+  return chat.status?.email ?? t('Verbundenes ChatGPT-Konto');
 }
 
 export function AgentRightsEntry({chat, settings, onOpen, iconOnly}: {
@@ -188,7 +187,7 @@ function Rights({chat}: {chat: LessonChat}) {
           onChange={event => void changeMode(workMode === 'draft' ? 'confirm' : 'draft', true, event.currentTarget)}/>
         <AgentRightRow label={t('Ohne Rückfrage ändern')} checked={workMode === 'prepare'}
           disabled={!!saving || workMode === 'draft'}
-          help={t('Gilt für beauftragte Änderungen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.')}
+          help={t('Erlaubt auch, Anhänge als Kontext zu speichern und freigegebene Kontextdateien als Unterrichtsmaterial zu übernehmen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.')}
           onChange={event => void changeMode(workMode === 'prepare' ? 'confirm' : 'prepare', true, event.currentTarget)}/>
       </>}
       <div className="agent-rights-services">

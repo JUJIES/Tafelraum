@@ -1,3 +1,4 @@
+import {readJson} from './request-json.mjs';
 // Fixed local test double for the Responses wire protocol. No inference.
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -57,17 +58,18 @@ async function streamExample(response, id) {
 }
 
 function basicTurn(body, user, prompt, id, input) {
-  const alreadyCalled = body.input?.slice(body.input.lastIndexOf(user) + 1)
-    .some(item => item.type === 'function_call_output');
+  const result = body.input?.slice(body.input.lastIndexOf(user) + 1)
+    .findLast(item => item.type === 'function_call_output');
+  const receipt = Array.isArray(result?.output) ? result.output.map(item => item.text).join(' ') : result?.output;
   const revision = /satzanfang|satzhilfe|überarbeite|ändere/i.test(prompt);
   const recognised = revision || /arbeitsblatt/i.test(prompt);
-  const item = !alreadyCalled && recognised ? {
+  const item = !result && recognised ? {
     type: 'function_call', call_id: id, name: 'prepare_worksheet',
     arguments: JSON.stringify({revision}),
   } : {
     type: 'message', id, role: 'assistant',
-    content: [{type: 'output_text', text: alreadyCalled
-      ? 'Der gespeicherte Stand ist im Lehrer-Canvas sichtbar. Die Lösung liegt im Materialarchiv.'
+    content: [{type: 'output_text', text: result
+      ? receipt + ' Der gespeicherte Stand ist im Lehrer-Canvas sichtbar. Die Lösung liegt im Materialarchiv.'
       : 'Für diese Vorschau kannst du das Arbeitsblatt anlegen oder einen Satzanfang für die Begründung ergänzen.'}],
   };
   const requiredSkills = [
@@ -137,15 +139,4 @@ h1{font-size:24pt;margin:0}header p{margin:0;color:#185c68}h2{font-size:15pt;mar
 section{margin-top:5mm}textarea,.answer{display:block;width:100%;height:44mm;margin:0;padding:4mm;border:1px solid #567880;background:white;color:#17333d;font:inherit;resize:none}
 @page{size:A4 portrait;margin:15mm}@media print{main{width:180mm;min-height:0;padding:0}textarea{height:44mm!important}}`,
   };
-}
-
-export async function readJson(request, limit) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > limit) throw Error('Anfrage zu groß.');
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }

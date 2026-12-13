@@ -344,7 +344,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     JSON.stringify([conversationId, lessonId, chat.connectionId, chat.status?.model, chat.workMode, chat.collection]),
     !!(showConversation && chat.suggestions && chat.connected && editing && !chat.switchingModel && !chat.draftError
       && !draft.text && !draft.attachments.length && !draft.saved.length && !chat.recall.length && !reading),
-    !chat.busy && !chat.pending && !running, conversationId, chat.connectionId);
+    !chat.busy && !chat.pending && !running, chat.suggestionTurnId, conversationId, chat.connectionId);
   const input = useChatInput(draft.text || suggestion.text, conversation?.status === 'active' && !active);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();

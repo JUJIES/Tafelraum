@@ -65,8 +65,8 @@ test('managed login binds the current account and pages through native capabilit
   await grants[0].verifyAccount();
   const state = session.status();
   assert.equal(state.phase, 'connected');
-  assert.equal(state.accounts[0].email, account.account.email);
-  assert.equal(state.activeAccountId, state.accounts[0].id);
+  assert.equal(state.email, account.account.email);
+  assert.ok(!('accounts' in state) && !('activeAccountId' in state));
   assert.equal(state.model, 'gpt-audio');
   assert.deepEqual(state.models.map(m => m.slug), ['gpt-test', 'gpt-audio']);
   assert.equal(state.models[1].defaultEffort, 'medium');
@@ -82,7 +82,7 @@ test('managed login binds the current account and pages through native capabilit
   await done;
   assert.deepEqual(calls.slice(-2), ['account/logout', 'close']);
   assert.equal(session.status().phase, 'disconnected');
-  assert.equal(session.status().accounts, undefined);
+  assert.equal(session.status().email, undefined);
 });
 
 test('different workspace with identical email and user cannot reuse a native grant', async () => {

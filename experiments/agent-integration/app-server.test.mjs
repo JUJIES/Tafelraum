@@ -222,7 +222,7 @@ test('native stream retries survive local reads but stop after a potential effec
       events, provider: 'openai', send({id}) { replies.push(id); },
       async request(method) {
         if (method === 'thread/start') return {model, modelProvider: 'openai', cwd: workspace,
-          thread: {id: threadId}, activePermissionProfile: {id: 'tafelraum_fixture'},
+          thread: {id: threadId}, activePermissionProfile: {id: 'tafelraum_workspace'},
           sandbox: {type: 'workspaceWrite', networkAccess: false}};
         if (method === 'turn/interrupt') { interrupts++; complete('interrupted'); return; }
         if (method === 'turn/start') {

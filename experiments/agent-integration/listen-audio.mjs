@@ -7,7 +7,7 @@ import {kitRoot, packaged, mediaRuntime} from './host-layout.mjs';
 import {withMaterialSnapshot, withMaterialStaging, copyMaterialSource, bindMaterialDirectory} from './workspace-material.mjs';
 
 const exec = promisify(execFile);
-export const maxClipSeconds = 180; // 8.64 MB PCM before base64, within the plan transport's 32 MiB request.
+export const maxClipSeconds = 180; // Bound local decoding and per-clip context size (8.64 MB PCM before base64).
 const maxSourceBytes = 128 * 1024 * 1024;
 export const mediaTypes = new Map([
   ['.mp3', 'audio/mpeg'], ['.m4a', 'audio/mp4'], ['.aac', 'audio/aac'],

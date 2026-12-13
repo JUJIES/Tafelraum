@@ -173,7 +173,8 @@ An empty lesson chat composer can request a follow-up suggestion from
 Codex using a temporary copy of the authorized thread. This extra model
 request uses the connected ChatGPT plan. Disable it in **Agentenrechte**
 under **Eingabevorschläge**. The local preference stores only the switch
-state. Ignored suggestions never become lesson chat messages or drafts.
+state. A permissions change invalidates the suggestion on the next chat
+state refresh. Ignored suggestions never become lesson chat messages or drafts.
 
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible

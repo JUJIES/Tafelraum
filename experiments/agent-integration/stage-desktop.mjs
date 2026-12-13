@@ -10,9 +10,15 @@ const dependencies = new URL('../../prototypes/surface-shell-a-b/node_modules/',
 const scripts = [
   'app-server.mjs', 'canvas-browser.mjs', 'canvas-undo.mjs', 'chat-host.mjs', 'codex-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
   'document-read.mjs', 'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
-  'model-fixture.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
+  'request-json.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
   'qr-code.mjs', 'qr-codec.mjs', 'media-approval.mjs', 'listen-audio.mjs', 'automation-grants.mjs', 'automatic-recall.mjs', 'native-history.mjs', 'material-results.mjs', 'working-copy.mjs', 'studio.mjs', 'web-search.mjs', 'search-turn.mjs', 'media-tools.mjs', 'worksheet-check.mjs', 'worksheet-proofs.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
 ];
+
+export async function stageLessonChatScripts(experiment, personal) {
+  const entries = personal ? ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs'] : ['preview-profile.mjs', 'start.mjs', 'qa-provider.mjs', 'qa-lesson.mjs', 'model-fixture.mjs'];
+  for (const script of [...scripts, ...entries]) await copyFile(new URL(script, import.meta.url), join(experiment, script));
+  if (!personal) await cp(new URL('fixtures/', import.meta.url), join(experiment, 'fixtures'), {recursive: true});
+}
 
 export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
   const runtime = runtimeDir ? pathToFileURL(join(runtimeDir, 'node_modules') + '/') : qaRuntime;
@@ -20,9 +26,7 @@ export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
   const modules = join(experiment, 'runtime', 'node_modules');
   await mkdir(join(modules, '@openai'), {recursive: true});
   await mkdir(join(resources, 'scripts'));
-  const entries = runtimeDir ? ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs'] : ['preview-profile.mjs', 'start.mjs', 'qa-provider.mjs'];
-  for (const script of [...scripts, ...entries]) await copyFile(new URL(script, import.meta.url), join(experiment, script));
-  if (!runtimeDir) await cp(new URL('fixtures/', import.meta.url), join(experiment, 'fixtures'), {recursive: true});
+  await stageLessonChatScripts(experiment, Boolean(runtimeDir));
   await copyFile(new URL('../../scripts/worksheet-print-browser-host.mjs', import.meta.url), join(resources, 'scripts', 'worksheet-print-browser-host.mjs'));
   await writeFile(join(experiment, 'worksheet-print.browser.js'), await compilePrintHost(), {flag: 'wx'});
   for (const [source, name, version] of [

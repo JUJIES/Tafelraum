@@ -10,7 +10,7 @@ import test from 'node:test';
 import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectAppServer, openCodexAccount, defaultModel} from './app-server.mjs';
 import {vendor} from './host-layout.mjs';
-import {readJson} from './model-fixture.mjs';
+import {readJson} from './request-json.mjs';
 
 const nativeMac = process.platform === 'darwin' && process.arch === 'arm64';
 const runtime = vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
@@ -153,7 +153,12 @@ async function managedTeacher(t, persistent) {
     assert.deepEqual(await (await suggest(receipt.turnId)).json(), {});
     assert.equal(prompts.length, 2);
     assert.match(prompts.at(-1), /wahrscheinlichste nächste Nachricht/);
-    assert.equal((await state()).messages.length, 1);
+    const sampled = await state();
+    assert.equal(sampled.messages.length, 1);
+    assert.equal(sampled.suggestionTurnId, receipt.turnId);
+    host.sourcesRemoved([lesson.id], 'deleted-source.png');
+    assert.equal((await state()).suggestionTurnId, undefined);
+    assert.deepEqual(await (await suggest(receipt.turnId)).json(), {});
     const profile = rpc.profile;
     await host.close();
     assert.ok(rpc.stopped);

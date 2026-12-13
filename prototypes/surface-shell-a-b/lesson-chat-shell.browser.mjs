@@ -35,10 +35,9 @@ try {
         assert.equal(request.headers()['x-tafelraum-lesson-chat'], 'synthetic');
         if (action === 'state') {
           const connected = phase === 'connected';
-          const account = {id: 'teacher', email: 'lehrkraft@example.invalid', number: 1};
           return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase,
             ...(phase === 'error' && {canDisconnect: true, detail: 'Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.'}),
-            ...(connected && {accounts: [account], activeAccountId: account.id, model: 'GPT-6.2 Sol'})},
+            ...(connected && {email: 'lehrkraft@example.invalid', model: 'GPT-6.2 Sol'})},
             busy: false, chatVersion: calls.length, messages: [], context: [], connectionId: connected ? 'connection' : undefined,
             ...(phase !== 'disabled' && {conversationId: 'synthetic', conversations: [{id: 'synthetic', status: 'active', title: 'Taupunkt am Glas', revision: 1}], draftVersion: 0}),
             ...(connected && {collection: false, workMode: 'prepare'})}});

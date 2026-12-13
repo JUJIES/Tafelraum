@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {readFile, stat, writeFile} from 'node:fs/promises';
 import {mediaTypes} from './listen-audio.mjs';
 import {basename, dirname, extname, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
@@ -16,8 +16,6 @@ function materialProof(lesson, result) {
   const material = materialWriteProof(result, lesson);
   if (material) return {path: material.path, title: material.title};
 }
-const priorTitle = 'Satzmuster für begründete Entscheidungen';
-const currentTitle = 'Zwei Wege zur Bücherei';
 
 export async function connectLessons({origin, archive, workspace, navigation = false, seed, synthetic = true}) {
   const response = await fetch(origin + '/api/agent-kit', {headers: {'X-Tafelraum-Agent': '1'}});
@@ -26,36 +24,9 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   const status = await teaching('status');
   if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
   const checkArchive = await bindMaterialDirectory(archive);
-  let {previousID, targetID} = seed ?? {};
-  if (synthetic && !seed) {
-    const prior = await teaching('create', '--series', 'series-start', '--title', priorTitle, '--date', '2026-11-30');
-    const current = await teaching('create', '--series', 'series-start', '--title', currentTitle, '--date', '2026-12-06');
-    previousID = prior.lesson.id;
-    targetID = current.lesson.id;
-
-    const priorSource = join(workspace, 'satzmuster');
-    await mkdir(priorSource, {recursive: true});
-    await writeFile(join(priorSource, 'manifest.json'), JSON.stringify({
-      format: 'tafelraum-interactive-html', schemaVersion: 1, id: 'satzmuster', title: priorTitle, entry: 'index.html',
-    }));
-    await writeFile(join(priorSource, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>Satzmuster</title><p>Zuerst eine Beobachtung nennen. Dann mit „weil“ begründen.</p></html>');
-    const priorImport = await teaching('install-html', '--lesson', previousID, '--source-dir', priorSource, '--mode', 'digital');
-    if (!priorImport.persisted) throw Error('Das frühere Material ist nicht bestätigt.');
-    if (navigation) {
-      // Real archive items in separate lessons. The chat receives no seed contents.
-      for (const sample of [
-        {lesson: 'Datenwerkstatt · Messnotizen', id: 'messprotokoll', title: 'Messprotokoll vom Schulhof', body: 'Auf dem Pausenhof wurde je eine Minute lang gemessen: Schattenplatz 18 °C, unter dem Vordach 21 °C, besonnter Asphalt 29 °C. Merksatz: Messwert, Einheit und Messort gehören zusammen.'},
-        {lesson: 'Datenwerkstatt · Aus Messwerten lernen', id: 'auswertungskarte', title: 'Karte für die gemeinsame Auswertung', body: 'Ordnet zuerst die Beobachtungen. Erklärt anschließend eine Auffälligkeit anhand von zwei Messwerten.'},
-      ]) {
-        const created = await teaching('create', '--series', 'series-start', '--title', sample.lesson);
-        const folder = join(workspace, sample.id);
-        await mkdir(folder);
-        await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html', schemaVersion: 1, id: sample.id, title: sample.title, entry: 'index.html'}));
-        await writeFile(join(folder, 'index.html'), '<!doctype html><html lang="de"><meta charset="utf-8"><title>' + sample.title + '</title><h1>' + sample.title + '</h1><p>' + sample.body + '</p></html>');
-        await teaching('install-html', '--lesson', created.lesson.id, '--source-dir', folder, '--mode', 'digital');
-      }
-    }
-  }
+  const fixture = synthetic ? await import('./qa-lesson.mjs') : undefined;
+  if (!fixture && !navigation) throw Error('Ein echtes Archiv benötigt die Unterrichtsnavigation.');
+  const {previousID, targetID} = seed ?? await fixture?.seedLessons({teaching, workspace, navigation}) ?? {};
 
   async function runWithSignal(signal, script, ...args) {
     signal?.throwIfAborted();
@@ -96,15 +67,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       ...(navigation ? {className, subjectName, seriesName, classId, subjectId, seriesId} : {})};
   }
 
-  async function previousMaterial() {
-    const listing = await archiveCommand('materials', {lesson: previousID});
-    const material = listing.materials.find(item => item.kind === 'interactive' && item.path.endsWith('/satzmuster'));
-    if (!material) throw Error('Früheres Material fehlt.');
-    const {source, text} = await readMaterial(previousID, material.path);
-    const reference = /<p>([^<]+)<\/p>/.exec(text)?.[1];
-    if (!reference) throw Error('Satzmuster fehlt.');
-    return {lesson: source.lesson, material: source.path, reference};
-  }
+  const previousMaterial = navigation ? undefined : () => fixture.previousMaterial(previousID, archiveCommand, readMaterial);
 
   async function authoringContext() {
     const status = await teaching('status');
@@ -204,7 +167,10 @@ export async function connectLessons({origin, archive, workspace, navigation = f
             sources.push(await snapshotPackage({workspace, directory: relative(workspace, directory), staging, signal}));
           }
         }
-        sources ??= await prepareWorksheet(kit.root, staging, earlier.reference, revision);
+        if (!sources) {
+          if (!fixture || !earlier) throw Error('Geprüfte Materialquellen fehlen.');
+          sources = await fixture.prepareWorksheet(kit.root, staging, earlier.reference, revision);
+        }
         const validations = [];
         for (const source of sources) {
           validations.push(await runWithSignal(signal, 'check-interactive-material.mjs', '--source-dir', source, '--require-print'));
@@ -553,50 +519,4 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         editCanvas(lesson, command, signal, requestId, session, stagingRoot, mutation),
     };
   }};
-}
-
-async function prepareWorksheet(kitRoot, workspace, reference, revision) {
-  const template = join(kitRoot, 'docs/agent-examples/starter-worksheet');
-  const baseManifest = JSON.parse(await readFile(join(template, 'manifest.json'), 'utf8'));
-  const baseHtml = await readFile(join(template, 'index.html'), 'utf8');
-  const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const heading = 'Zwei Wege zur Bücherei';
-  const suffix = revision ? ' · Satzhilfe' : '';
-  const secondPrompt = escape(revision
-    ? 'Entscheide dich für den Weg mit weniger Querungen. Begründe mit „weil“ und nenne beide Zahlen. Satzanfang: Ich wähle Weg …, weil …'
-    : 'Welcher Weg hat weniger Querungen? Empfiehl diesen Weg. Verwende „weil“ und nenne beide Zahlen.');
-  const firstPrompt = escape('Vergleiche die Länge der Wege und die Anzahl der Querungen.');
-  const sourceText = 'Weg A: 600 m, 2 Straßenquerungen. Weg B: 800 m, 1 Straßenquerung.';
-  const firstAnswer = escape('Weg A ist mit 600 m kürzer als Weg B mit 800 m. Weg A hat zwei Querungen, Weg B eine.');
-  const secondAnswer = escape('Ich wähle Weg B, weil er nur eine Straßenquerung hat und Weg A zwei hat.');
-  const source = '<p>' + escape(sourceText) + '</p>';
-  const introduction = source + (sourceText.includes(reference) ? '' : '<p>' + escape(reference) + '</p>');
-  const worksheet = '<h1>' + escape(heading) + '</h1>' + introduction
-    + '<label for="observation"><b>1.</b> ' + firstPrompt + '</label><textarea id="observation" name="observation"></textarea>'
-    + '<label for="reason"><b>2.</b> ' + secondPrompt + '</label><textarea id="reason" name="reason"></textarea>';
-  const solution = '<h1>' + escape(heading) + ' · Lösung</h1>' + introduction
-    + '<p class="task"><b>1.</b> ' + firstPrompt + '</p>'
-    + '<p class="answer">' + firstAnswer + '</p>'
-    + '<p class="task"><b>2.</b> ' + secondPrompt + '</p>'
-    + '<p class="answer">' + secondAnswer + '</p>';
-  const stem = revision ? 'integriert-wege-v2' : 'integriert-wege-v1';
-  const packages = [];
-  for (const [id, title, content] of [
-    [stem, heading + suffix, worksheet],
-    [stem + '-loesung', heading + ' · Lösung' + suffix, solution],
-  ]) {
-    const dir = join(workspace, id);
-    await mkdir(dir, {recursive: true});
-    await writeFile(join(dir, 'manifest.json'), JSON.stringify({...baseManifest, id, title}));
-    await writeFile(join(dir, 'index.html'), baseHtml
-      .replace('<title>Arbeitsblatt – technische Vorlage</title>', () => '<title>' + escape(title) + '</title>')
-      .replace('</style>', `label,.task{margin:5mm 0 0}
-textarea,.answer{min-height:40mm;height:40mm}
-.answer{margin:0;padding:1rem;border:1px solid #65747b}
-@media print{textarea{height:40mm!important;min-height:40mm!important;max-height:40mm!important}}
-</style>`)
-      .replace(/<main[^>]*>.*<\/main>/s, () => '<main class="page" data-tafelraum-page>' + content + '</main>'));
-    packages.push(dir);
-  }
-  return packages;
 }

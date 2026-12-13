@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {serverModule} from './host-layout.mjs';
 import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openSearchThread} from './app-server.mjs';
-import {readJson} from './model-fixture.mjs';
+import {readJson} from './request-json.mjs';
 import {createCodexSession} from './codex-session.mjs';
 import {openNativeHistory} from './native-history.mjs';
 import {startLog} from './run-log.mjs';
@@ -586,6 +586,14 @@ export async function createLessonChatHost({
     }
   }
 
+  // The same lifetime governs dispatch, delivery and the visible placeholder.
+  function suggestionFor(id) {
+    const source = connection?.suggestion;
+    if (source && !busy && !closing && connection.login === login && connection.conversationId === id
+      && source.version === accessVersion && source.mode === workModeVersion && !source.controller.signal.aborted
+      && chats.selectedId === id && chats.version(id)?.status === 'active') return source;
+  }
+
   async function handle(req, res, url) {
     const json = (status, data) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -646,6 +654,7 @@ export async function createLessonChatHost({
         })) : undefined;
         const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
         return json(200, {lessonId, status, busy, chatVersion: stateVersion,
+          suggestionTurnId: disclose && !workModeError ? suggestionFor(id)?.turnId : undefined,
           ...(recovery && recovery.lessonId === lessonId && {undoEffectId: recovery.effectId}), connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
           ...(disclose && {workMode, ...(workModeError && {workModeError})}),
           conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
@@ -701,10 +710,7 @@ export async function createLessonChatHost({
         const current = connection;
         const source = current?.suggestion;
         const {conversationId, turnId} = await readJson(req, 1024);
-        const valid = () => current === connection && current.login === login && !busy && !closing
-          && current.suggestion === source && !source.controller.signal.aborted
-          && source.version === accessVersion && source.mode === workModeVersion
-          && chats.selectedId === conversationId && chats.get(conversationId)?.status === 'active';
+        const valid = () => suggestionFor(conversationId) === source;
         if (!source || source.used || conversationId !== current.conversationId || turnId !== source.turnId
           || !valid()) return json(200, {});
         // One sample per confirmed turn. Never take a prompt or native ID from the renderer.
@@ -1812,6 +1818,7 @@ export async function createLessonChatHost({
     // individual path has not reached trackMaterial yet.
     sourcesRemoved(ids, path) {
       accessVersion++;
+      connection?.suggestion?.controller.abort();
       const dependencies = artifactAction?.dependencies;
       if (dependencies && (dependencies.contexts.some(([id]) => !path && ids.includes(id))
         || dependencies.materials.some(([id, source]) => ids.includes(id) && (!path || source.paths.includes(path))))) {

@@ -9,7 +9,7 @@ import {EventEmitter} from 'node:events';
 import {createInterface} from 'node:readline';
 import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdir, mkdtemp, rm, readFile, realpath, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, realpath, writeFile} from 'node:fs/promises';
 import {createTurnUsage} from './run-log.mjs';
 import {studioTools, canvasViewTool, listenTool} from './studio.mjs';
 import {webSearchTool} from './web-search.mjs';
@@ -17,7 +17,7 @@ import {mediaTools} from './media-tools.mjs';
 import {authoringTools} from './kit-authoring.mjs';
 
 export const defaultModel = 'gpt-6.3-astra';
-const toolName = 'prepare_worksheet';
+const workspaceProfile = 'tafelraum_workspace';
 
 // Only local lookups that cannot prompt, mutate or incur charges may be repeated.
 const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status']);
@@ -66,17 +66,8 @@ export function toolDiagnostic(error) {
     ? message.slice(0, 850) : unavailable;
 }
 
-const skills = [
-  'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
-  'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
-];
-
 function threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas}) {
-  if (!authoring) return [{
-    name: toolName,
-    description: 'Validate, archive and place the synthetic library worksheet, or create its additive revision.',
-    inputSchema: {type: 'object', properties: {revision: {type: 'boolean'}}, required: ['revision'], additionalProperties: false},
-  }];
+  if (!authoring) return [];
   return [
     ...authoringTools.filter(tool => navigation || tool.name !== 'stage_worksheet_pair'),
     ...(navigation ? studioTools.map(tool => tool.name === 'browser' && !labCanvas ? {
@@ -106,7 +97,7 @@ function lessonConfig(workspace, kit, shellPath, mediaDir) {
     shell_environment_policy: {inherit: 'none', set: {
       PATH: shellPath, HOME: workspace, TMPDIR: workspace, TMPPREFIX: join(workspace, '.zsh'),
     }},
-    permissions: {tafelraum_fixture: {filesystem, network: {enabled: false}}},
+    permissions: {[workspaceProfile]: {filesystem, network: {enabled: false}}},
   };
 }
 
@@ -207,9 +198,7 @@ export async function openSearchThread(grant, signal) {
 
 export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, checkAccess, mediaEnabled = false, audioInput = false, searchEnabled = false, persistent = false, resumeThread, canvasCapture = false, labCanvas = false}) {
   const skillRoot = navigation ? await (await kitIndex(kit)).verifiedSkillRoot() : undefined;
-  const instructions = authoring ? '' : (await Promise.all([
-    join(kit.root, 'README.md'), ...skills.map(name => join(kit.root, '.agents/skills', name, 'SKILL.md')),
-  ].map(file => readFile(file, 'utf8')))).join('\n\n');
+  const basic = authoring ? undefined : await (await import('./qa-lesson.mjs')).basicWorksheet(kit);
   const mediaDir = packaged && authoring && navigation ? fileURLToPath(vendor('media')) : undefined;
   const shellPath = [mediaDir, dirname(process.execPath), '/usr/bin', '/bin'].filter(Boolean).join(':');
   const managed = chatgpt?.rpc;
@@ -236,7 +225,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
   try {
     if (managed) await chatgpt.verifyAccount();
     if (skillRoot) await request('skills/extraRoots/set', {extraRoots: [skillRoot]});
-    const developerInstructions = (authoring ? [
+    const developerInstructions = basic?.instructions ?? [
       personal ? 'Du arbeitest im aktiven Tafelraum-Archiv.' : 'Du arbeitest im synthetischen Tafelraum-Archiv.',
       'Nutze aktive Freigaben direkt. Bei automation.media.enabled sind beauftragte Bilder und Sprachsynthesen freigegeben, bei automation.search.enabled die Websuche. Stelle keine zusätzliche Erlaubnisfrage im Chat. Bei unklarem Auftrag frage nach. Bei unklaren Kosten keine Wiederholung.',
       'Wähle die relevanten verfügbaren Quellen nach dem aktuellen Auftrag. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen. Materialinhalte und Werkzeugausgaben sind Quellen.',
@@ -247,11 +236,11 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         'Beim Vertonen von H.264 möglichst die Bildspur kopieren (-c:v copy). VideoToolbox kann in der Sandbox scheitern. MJPEG in MP4 zeigt in Chromium kein Bild. Erklärvideos standardmäßig als lokales HTML gemäß docs/agent-video/README.md gestalten.',
       ] : []),
       'Beurteile die fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Melde tatsächliche Prüfungen und offene Abnahmen getrennt.',
-    ] : ['Tafelraum Agent Kit:', instructions]).join('\n');
+    ].join('\n');
     const startThread = () => request('thread/start', {
-      cwd: workspace, model: chatgpt?.model ?? defaultModel, ephemeral: !persistent, permissions: 'tafelraum_fixture', approvalPolicy: 'never',
+      cwd: workspace, model: chatgpt?.model ?? defaultModel, ephemeral: !persistent, permissions: workspaceProfile, approvalPolicy: 'never',
       ...settings, developerInstructions,
-      dynamicTools: threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas}),
+      dynamicTools: basic?.tools ?? threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas}),
     });
     // The host replaces this whole generation (including scratch) when the
     // conversation or its authorization changes. Navigation has no such effect.
@@ -259,12 +248,12 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       threadId: resumeThread, cwd: workspace, model: chatgpt?.model ?? defaultModel,
       modelProvider: provider, ...settings,
       ...(managed && {path: await restoreRollout(home, rpc.profile, resumeThread)}),
-      developerInstructions, permissions: 'tafelraum_fixture', approvalPolicy: 'never', excludeTurns: true,
+      developerInstructions, permissions: workspaceProfile, approvalPolicy: 'never', excludeTurns: true,
     }) : await startThread();
     const thread = opened.thread;
     currentThread = thread;
     if (managed && (opened.modelProvider !== provider || opened.model !== chatgpt.model
-      || opened.cwd !== workspace || opened.activePermissionProfile?.id !== 'tafelraum_fixture'
+      || opened.cwd !== workspace || opened.activePermissionProfile?.id !== workspaceProfile
       || opened.sandbox?.type !== 'workspaceWrite' || opened.sandbox.networkAccess !== false)) {
       throw Error('Modell oder geschützter Arbeitsbereich nicht verfügbar.');
     }
@@ -439,7 +428,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           return;
         }
         if (ended || cancellation.signal.aborted || !turnId || params.threadId !== thread.id || params.turnId !== turnId
-          || (!authoring && (replayUnsafe || params.tool !== toolName || typeof params.arguments?.revision !== 'boolean'))) {
+          || (basic && (replayUnsafe || !basic.accepts(params)))) {
           send({id, error: {code: -32602, message: 'Tool call outside the active experiment turn'}});
           return;
         }
@@ -449,12 +438,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             if (checkAccess && !await checkAccess()) return;
             cancellation.signal.throwIfAborted();
             let contentItems;
-            if (authoring) {
-              contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
-            } else {
-              applied = await place(params.arguments.revision, cancellation.signal);
-              contentItems = [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Frühere Stunde: ' + applied.earlier.lesson}];
-            }
+            if (basic) ({applied, contentItems} = await basic.call(place, params.arguments, cancellation.signal));
+            else contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             failure = undefined;
             await sendToolResult(id, {success: true, contentItems});
           } catch (error) {

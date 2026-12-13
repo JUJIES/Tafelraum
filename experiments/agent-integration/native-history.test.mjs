@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {connectAppServer, openCodexAccount} from './app-server.mjs';
 import {vendor} from './host-layout.mjs';
-import {readJson} from './model-fixture.mjs';
+import {readJson} from './request-json.mjs';
 import {restoreRollout, saveRollout} from './native-history.mjs';
 
 const rollout = (id, cwd = '/old/scratch') =>

@@ -1,4 +1,5 @@
 {
+  "Erlaubt auch, Anhänge als Kontext zu speichern und freigegebene Kontextdateien als Unterrichtsmaterial zu übernehmen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.": "Also allows saving attachments as context and adding authorized context files as lesson materials. Archive access, web search and media remain separate settings.",
   "Eingabevorschläge": "Message suggestions",
   "Vorschlag mit Enter übernehmen": "Press Enter to accept the suggestion",
   "Nach einer Antwort kann Codex über deinen ChatGPT-Plan eine nächste Nachricht vorschlagen. Enter übernimmt den Text, ein zweites Enter sendet ihn.": "After a reply, Codex can use your ChatGPT plan to suggest a follow-up. Press Enter to accept the text and Enter again to send it.",
@@ -963,7 +964,6 @@
   "Synthetische Inhalte werden über deinen ChatGPT-Plan verarbeitet.": "Synthetic content is processed through your ChatGPT plan.",
   "ChatGPT trennen": "Disconnect ChatGPT",
   "Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.": "Connection lost. Try again or disconnect ChatGPT.",
-  "Konto {0}": "Account {0}",
   "Die ChatGPT-Anmeldung konnte nicht bestätigt werden.": "Could not verify the ChatGPT sign-in.",
   "Die ChatGPT-Verbindung ist abgelaufen. Verbinde ChatGPT erneut.": "Your ChatGPT connection has expired. Reconnect ChatGPT.",
   "Lokal getrennt. Prüfe den Widerruf in den ChatGPT-Einstellungen.": "Disconnected locally. Check your ChatGPT settings to confirm access was revoked.",
@@ -1076,7 +1076,6 @@
   "Unterricht ändern": "Edit lessons",
   "Ohne Rückfrage ändern": "Edit without asking",
   "Erlaubt Änderungen an Stunden, Materialien und Tafel. Ausgeschaltet bleiben Ergebnisse als Entwürfe im Chat.": "Allows changes to lessons, materials and boards. When off, results stay in the chat as drafts.",
-  "Gilt für beauftragte Änderungen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.": "Applies to requested changes. Archive access, web search and media are managed separately.",
   "Archiv durchsuchen": "Search the archive",
   "Passende Inhalte an ChatGPT · bis zum Widerruf": "Relevant content sent to ChatGPT · until revoked",
   "Bilder und Sprache automatisch": "Automatic images and speech",

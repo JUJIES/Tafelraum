@@ -116,8 +116,9 @@ input need their own hardware check.
   The host forwards `item/agentMessage/delta`, compact plan
   and stage updates, and supported non-secret `item/tool/requestUserInput`
   requests. The stop button calls `turn/interrupt` and cancels pending local
-  work. The native sandbox and approval policy remain in effect. Saved context
-  mutations requested by a tool get a teacher confirmation in the chat.
+  work. The native sandbox and approval policy remain in effect. Saving or
+  importing authorized context follows the work mode. Read-only blocks
+  the change, ask mode requests confirmation and full access permits it.
 - A blocking native question stays open until a valid answer, native
   resolution or turn cancellation. Time spent waiting does not consume the
   turn deadline. Nonblocking questions appear in chat. In Codex 0.174.0 the
@@ -267,7 +268,9 @@ The host validates the connection, conversation, turn and source permissions.
 It supplies the native turn ID and fixed prompt to experimental
 `thread/sample` with MCP disabled. No new conversation turn or tool action
 is authorized. Ignore failures, stale responses, abstentions and long output.
-A new turn or dismissal cancels a pending sample. The UI never sends a
+A new turn or dismissal cancels a pending sample. The host rechecks
+source permissions and the work mode on state refresh. The composer clears
+the suggestion when its eligible turn ID disappears or changes. The UI never sends a
 sample as a draft update until the teacher accepts it.
 
 Enter copies the grey placeholder into the editable draft. A separate
@@ -704,6 +707,12 @@ store and restricted capabilities with `config/read`. The native user ID and
 selected workspace ID form the recipient digest. Recheck identity before
 new work and on account changes. Codex uses a dedicated home. The chat
 login uses neither the teacher’s CLI profile nor the media API key.
+The native login window handles account selection. The UI receives only
+the connected email for display. It cannot select a stored account.
+
+The personal package excludes the synthetic lessons, worksheet tool and
+QA model server. Its local sandbox probe still uses a temporary test peer
+to check file and network isolation before live work.
 
 The personal Mac host selects `keyring`. Under `lesson-chat/account` outside
 the archive, `connection.json` holds a random profile ID and the recipient

@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Native account and test boundaries
+
+Codex owns account selection. Keep the recipient check for saved threads
+and the sandbox probe in the personal package. Ship the synthetic lesson,
+worksheet tool and QA model only in test previews. Revalidate suggested
+messages against current permissions on chat refresh.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-13 · Optional next-message suggestions
 
 Use a single native `thread/sample` for eligible completed lesson turns.
@@ -31,12 +39,16 @@ worksheet proofs. [Examples](../agent-examples/MEDIEN.md).
 
 ## 2026-12-13 · Media capabilities in composed results
 
+> Historical note on MP3 encoding. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
+
 Check embedded MP4 sound in verified interactive packages when no standalone
 audio asset is present. Use the same stream check as for a video offer and
 keep previews if detection times out. Tell the model that the bundled tools
 can read MP3 and offer WAV or M4A for output. [Media workflow](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
 
 ## 2026-12-13 · Managed Codex login in personal Mac lesson chat
+
+> Historical note on credential lifetime and QA transport. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
 
 Use one ephemeral Codex login per connection with a separate sandbox for each
 conversation. Keep only the verified thread rollout in the archive. Recheck
@@ -48,6 +60,8 @@ preview. [Lifecycle and migration](../../experiments/agent-integration/LESSON_CH
 
 ## 2026-12-13 · Shared media handoff and native listening
 
+> Historical note on audio rejection handling. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
+
 Use the existing private offer, working copy and adoption receipt for media.
 Allow explicit reconciliation of uncertain image, video, audio and digital
 package imports. Preserve a lone generation as a usable result. Keep sampling
@@ -56,6 +70,8 @@ checked native thread so resume does not replay rejected audio. A local
 fixture proves transport behavior only. See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
 
 ## 2026-12-13 · Narrated HTML in lesson chat
+
+> Historical note on audio rejection handling. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
 
 Use the verified package inventory to group confirmed speech previews under
 a completed interactive offer with audio. Preserve warnings and interrupted

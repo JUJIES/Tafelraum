@@ -240,8 +240,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
       }
       await connect({recipient, model, rpc: current.rpc, verifyAccount});
       if (current !== active) return;
-      const id = randomUUID();
-      state = {phase: 'connected', model, models, accounts: [{id, number: 1, email}], activeAccountId: id};
+      state = {phase: 'connected', model, models, email};
     }
     current.completed = async event => {
       if (current !== active || !current.loginId || event.loginId !== current.loginId) return;
@@ -295,8 +294,7 @@ export function createCodexSession({openAccount, persistentAccountDir, preferred
 
   return {status,
     disconnect: stopLocal => closing ?? disconnect(stopLocal),
-    async begin(accountId) {
-      if (accountId !== undefined) throw Error('Wähle das Konto im ChatGPT-Anmeldefenster.');
+    async begin() {
       if (state.phase === 'authorizing') await disconnect();
       return start(false);
     },
