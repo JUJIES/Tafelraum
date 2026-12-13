@@ -15,7 +15,8 @@ import {connectAppServer, listNativeModels} from './app-server.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {kitRoot, vendor} from './host-layout.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
-import {readJson} from './request-json.mjs';
+import {readJson} from './read-json.mjs';
+import {replyAsFixture} from './model-fixture.mjs';
 import {createInterface} from 'node:readline';
 
 const nativeMac = process.platform === 'darwin' && process.arch === 'arm64';
@@ -73,6 +74,37 @@ test('bundled model/list reports Astra effort and distinct input and service cap
   assert.ok(astra.inputModalities.includes('audio'));
   assert.ok(!astra.inputModalities.includes('video'));
   assert.ok(models.has('gpt-6.2-sol'));
+});
+
+test('the offline starter exercises native tool dispatch for a worksheet and its revision', {skip: !nativeMac, timeout: 30_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-starter-')));
+  const home = join(root, 'home');
+  const workspace = join(root, 'workspace');
+  const fixture = createServer((req, res) => replyAsFixture(req, res)).listen(0, '127.0.0.1');
+  let agent;
+  t.after(async () => {
+    await agent?.close();
+    fixture.closeAllConnections();
+    fixture.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  await once(fixture, 'listening');
+  await Promise.all([mkdir(home), mkdir(workspace)]);
+  agent = await connectAppServer({binary: await realpath(runtime), home, workspace, kit: {root: fileURLToPath(kitRoot)},
+    modelEndpoint: 'http://127.0.0.1:' + fixture.address().port});
+  const revisions = [];
+  const earlier = {lesson: 'Probe', reference: 'Zuerst eine Beobachtung nennen'};
+  for (const text of ['Erstelle ein Arbeitsblatt.', 'Ergänze einen Satzanfang.']) {
+    const result = await agent.turn({conversationId: 'starter', context: {earlier}, text,
+      async place(revision, signal) {
+        signal.throwIfAborted();
+        revisions.push(revision);
+        return {earlier, persisted: true};
+      }});
+    assert.equal(result.applied.persisted, true);
+    assert.equal(result.authoring, undefined);
+  }
+  assert.deepEqual(revisions, [false, true]);
 });
 
 test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_000}, async t => {
@@ -229,7 +261,7 @@ test('native model requests follow the host connection and current source rights
     const call = (name, args) => ({type: 'function_call', call_id: randomUUID(), name, arguments: JSON.stringify(args)});
     const shell = script => call('exec_command', {cmd: "node -e '" + script + "'", login: false, yield_time_ms: 5000});
     requests.push({prompt, body: JSON.stringify(body)});
-    if (prompt.startsWith('stream until ') || (prompt === 'search old chat then trash' && toolResult)) {
+    if (prompt.startsWith('stream until ') || (prompt === 'search collection then trash' && toolResult)) {
       heldResponse = res;
       res.writeHead(200, {'Content-Type': 'text/event-stream'});
       res.flushHeaders();
@@ -239,6 +271,10 @@ test('native model requests follow the host connection and current source rights
     let item = {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Synthetische Antwort'}]};
     if (!toolResult && prompt.startsWith('read foreign')) {
       item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'foreign.pdf'})};
+    } else if (!toolResult && prompt === 'confirm link') {
+      item = call('archive_request', {action: 'link', optionsJson: JSON.stringify({lesson: a.id, link: 'https://example.org'})});
+    } else if (!toolResult && prompt === 'search collection then trash') {
+      item = call('search_lesson_chats', {scope: 'collection', query: 'SYNTHETIC_OTHER_CHAT'});
     } else if (!toolResult && prompt === 'browser structured actions') {
       item = call('browser', {target: 'kit', path: 'docs/agent-references/english-drug-harm-reading',
         actions: [{type: 'read', offset: 1}]});
@@ -357,7 +393,10 @@ test('native model requests follow the host connection and current source rights
     assert.ok(!requests.some(item => item.body.includes(oldChatMarker)));
     assert.match(requests.find(item => item.prompt === 'legitimate follow-up').body, /warm start/);
 
-    const success = turn('read foreign with approval');
+    assert.equal((await turn('read foreign without archive')).status, 200);
+    assert.ok(requests.some(item => item.prompt === 'read foreign without archive' && item.body.includes('ohne Rückfrage')));
+    assert.ok(!requests.some(item => item.body.includes(sourceMarker)));
+    const success = turn('confirm link');
     const pending = await approval();
     const redacted = {id: pending.turnId, conversationId, pendingRequestId: pending.requestId, pendingApprovalId: pending.requestId};
     assert.equal((await post('conversation', {op: 'select', conversationId: foreignId})).status, 200);
@@ -367,9 +406,14 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await post('interrupt', {conversationId: foreignId, turnId: pending.turnId})).status, 409);
     const originState = await get(a.id, conversationId);
     assert.equal((await post('conversation', {op: 'trash', conversationId, revision: originState.revision})).status, 409);
-    assert.equal((await post('answer', pending)).status, 200);
+    assert.equal((await post('answer', {...pending, value: false})).status, 200);
     assert.equal((await success).status, 200);
-    assert.ok(requests.some(item => item.prompt === 'read foreign with approval' && item.body.includes(sourceMarker)));
+    const connectionId = (await get(a.id, conversationId)).connectionId;
+    const setArchive = async granted => assert.equal((await post('collection', {granted}, connectionId)).status, 200);
+    await setArchive(true);
+    assert.equal((await turn('read foreign with archive')).status, 200);
+    assert.ok(requests.some(item => item.prompt === 'read foreign with archive' && item.body.includes(sourceMarker)));
+    await setArchive(false);
     assert.equal((await turn('new generation')).status, 200);
     assert.notEqual(staged.at(-1), oldStage);
     assert.ok(!requests.find(item => item.prompt === 'new generation').body.includes(sourceMarker));
@@ -378,9 +422,9 @@ test('native model requests follow the host connection and current source rights
     let releaseTool;
     holdTool = new Promise(resolve => { releaseTool = resolve; });
     const reading = new Promise(resolve => { toolStarted = resolve; });
+    await setArchive(true);
     const revoked = turn('read foreign then revoke');
     try {
-      assert.equal((await post('answer', await approval())).status, 200);
       await reading;
       trash.push({kind: 'series', id: b.seriesId});
       await persistCatalog();
@@ -390,6 +434,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal(requests.filter(item => item.prompt === 'read foreign then revoke').length, 1);
     assert.ok(!requests.some(item => item.prompt === 'read foreign then revoke' && item.body.includes(sourceMarker)));
 
+    await setArchive(false);
     const streaming = turn('stream until revoked', {saved: [file.id], contextLessonId: a.id});
     await Promise.race([until(() => heldResponse), streaming.then(async response => {
       assert.fail('Streaming ended early: ' + response.status + ' ' + await response.clone().text());
@@ -441,29 +486,22 @@ test('native model requests follow the host connection and current source rights
     const reconnected = requests.find(item => item.prompt === 'after reconnect').body;
     assert.ok(!reconnected.includes('stream until reconnect'));
     assert.ok(!reconnected.includes(oldChatMarker));
-    const deniedSearch = turn('search old chat without permission');
-    assert.equal((await post('answer', {...await approval(), value: false})).status, 200);
-    assert.equal((await deniedSearch).status, 200);
-    assert.ok(!requests.some(item => item.prompt === 'search old chat without permission' && item.body.includes(oldChatMarker)));
-    const allowedSearch = turn('search old chat with permission');
-    assert.equal((await post('answer', await approval())).status, 200);
-    assert.equal((await allowedSearch).status, 200);
-    assert.ok(requests.some(item => item.prompt === 'search old chat with permission' && item.body.includes(oldChatMarker)));
+    const reconnectedId = (await get(a.id, conversationId)).connectionId;
+    assert.equal((await post('collection', {granted: true}, reconnectedId)).status, 200);
+    assert.equal((await turn('search old chat with archive')).status, 200);
+    assert.ok(!requests.some(item => item.prompt === 'search old chat with archive' && item.body.includes(oldChatMarker)));
+    assert.equal((await turn('SYNTHETIC_OTHER_CHAT', {conversationId: foreignId})).status, 200);
     heldResponse = undefined;
-    const searchBeforeTrash = turn('search old chat then trash');
-    assert.equal((await post('answer', await approval())).status, 200);
+    const searchBeforeTrash = turn('search collection then trash');
     await until(() => heldResponse);
-    assert.ok(requests.some(item => item.prompt === 'search old chat then trash' && item.body.includes(oldChatMarker)));
-    const legacy = await get('', offline.conversationId);
-    assert.equal((await post('conversation', {op: 'trash', conversationId: legacy.conversationId, revision: legacy.revision})).status, 200);
+    assert.ok(requests.some(item => item.prompt === 'search collection then trash' && item.body.includes('SYNTHETIC_OTHER_CHAT')));
+    const otherSource = await get('', foreignId);
+    assert.equal((await post('conversation', {op: 'trash', conversationId: foreignId, revision: otherSource.revision})).status, 200);
     assert.equal((await searchBeforeTrash).status, 409);
     await until(() => heldResponse.destroyed);
-    const trashed = await get('', legacy.conversationId);
-    assert.equal((await post('conversation', {op: 'restore', conversationId: legacy.conversationId, revision: trashed.revision})).status, 200);
-    const afterSearch = turn('search old chat after expiration');
-    assert.equal((await post('answer', {...await approval(), value: false})).status, 200);
-    assert.equal((await afterSearch).status, 200);
-    assert.ok(!requests.some(item => item.prompt === 'search old chat after expiration' && item.body.includes(oldChatMarker)));
+    const trashed = await get('', foreignId);
+    assert.equal((await post('conversation', {op: 'restore', conversationId: foreignId, revision: trashed.revision})).status, 200);
+    assert.equal((await post('collection', {granted: false}, reconnectedId)).status, 200);
     assert.equal((await turn('export and read own material')).status, 200);
     const exportedRequests = requests.filter(item => item.prompt === 'export and read own material');
     assert.equal(exportedRequests.length, 3);
@@ -697,7 +735,7 @@ test('native model requests follow the host connection and current source rights
   }
 });
 
-test('Native account replacement drains the old connection and requires fresh approval for archived context', {timeout: 30_000}, async t => {
+test('Native account replacement drains the old connection and isolates archive access without read prompts', {timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-accounts-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -743,9 +781,11 @@ test('Native account replacement drains the old connection and requires fresh ap
   });
   let conversationId;
   const turn = (connectionId, text, data) => post('turn', {conversationId, clientTurnId: randomUUID(), lessonId: a.id, text, ...data}, connectionId);
-  const nextApproval = async () => until(async () => {
+  const nextQuestion = async () => until(async () => {
     const {running} = await state();
-    if (running?.pending) return {conversationId: running.conversationId, turnId: running.id, requestId: running.pending.id, value: true};
+    if (!running?.pending) return;
+    assert.equal(running.pending.kind, 'questions');
+    return {conversationId: running.conversationId, turnId: running.id, requestId: running.pending.id, value: {topic: 'Licht'}};
   });
   await Promise.all([mkdir(archive), mkdir(workspace)]);
   const files = await openLessonFiles(archive);
@@ -785,7 +825,7 @@ test('Native account replacement drains the old connection and requires fresh ap
       const rpc = peer = {
         events: new EventEmitter(),
         async request(method) {
-          if (method === 'account/read') return rpc.user ? {account: {type: 'chatgpt'},
+          if (method === 'account/read') return rpc.user ? {account: {type: 'chatgpt', email: rpc.user === 'Account A' ? 'a@example.test' : 'b@example.test'},
             userId: rpc.user, workspaceRouting: {chatgptAccountId: 'fixture'}} : {account: null};
           if (method === 'account/login/start') return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'attempt'};
           if (method === 'account/logout') { revoked.push(rpc.user); return {}; }
@@ -833,6 +873,10 @@ test('Native account replacement drains the old connection and requires fresh ap
             await writeFile(join(archive, 'synthetic-effect-' + effect.id + '.txt'), 'confirmed synthetic result', {flag: 'wx'});
             await recordEffect({...effect, status: 'confirmed', path: 'synthetic-effect-' + effect.id + '.txt'});
             await recordEffect({id: randomUUID(), kind: 'place', lessonId: a.id, status: 'pending'});
+          }
+          // Keep the synthetic turn open for account and work-mode changes, independently of read access.
+          if (text.startsWith('context awaiting') || text === 'search B') {
+            await liveTurn.ask({kind: 'questions', questions: [{id: 'topic', question: 'Welches Thema?'}]});
           }
           const query = text === 'search after restart' ? 'SYNTHETIC_TURN_OF_A' : '';
           const config = text.startsWith('collection lookup') ? ['search_lesson_chats', {scope: 'collection', query: ''}]
@@ -884,7 +928,7 @@ test('Native account replacement drains the old connection and requires fresh ap
   const selectedMode = await state();
   assert.equal(selectedMode.workMode, 'prepare');
   assert.equal(selectedMode.collection, false);
-  assert.ok(!('activeAccountId' in first.status) && !('accounts' in first.status));
+  assert.equal(first.status.email, 'a@example.test');
   const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra'};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
     turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)]);
@@ -933,14 +977,14 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.3-astra'})).status, 409);
 
   const active = turn(first.connectionId, 'context awaiting revocation');
-  const staleApproval = await nextApproval();
+  const staleQuestion = await nextQuestion();
   assert.equal(agents.at(-1).model, 'gpt-6.1-terra');
   assert.equal(agents.at(-1).searchEnabled, true);
   assert.equal((await post('model', {model: 'gpt-6.3-astra'}, first.connectionId)).status, 409);
   const whilePending = await state();
-  const pending = whilePending.messages.find(message => message.turnId === staleApproval.turnId);
+  const pending = whilePending.messages.find(message => message.turnId === staleQuestion.turnId);
   assert.deepEqual(pending.effects.map(effect => effect.status), ['confirmed', 'pending']);
-  const duplicate = await turn(first.connectionId, 'context awaiting revocation', {clientTurnId: staleApproval.turnId});
+  const duplicate = await turn(first.connectionId, 'context awaiting revocation', {clientTurnId: staleQuestion.turnId});
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).status, 'running');
   assert.equal(acceptedTurns, 2);
@@ -952,7 +996,7 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal(draining.status.models, undefined);
   assert.equal(draining.running, undefined);
   assert.equal(await oldAgent.checkAccess(), false);
-  assert.equal((await post('answer', staleApproval, first.connectionId)).status, 409);
+  assert.equal((await post('answer', staleQuestion, first.connectionId)).status, 409);
   assert.equal((await post('login')).status, 409);
   assert.equal((await active).status, 409);
   assert.doesNotMatch(JSON.stringify(results.get('context awaiting revocation') ?? []), new RegExp(attachmentMarker));
@@ -965,14 +1009,15 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal(oldAgent.home, undefined);
   assert.deepEqual(revoked, ['Account A']);
 
-  assert.equal((await post('login', {accountId: randomUUID()})).status, 400);
+  assert.equal((await post('login', {accountId: 'legacy-selection'})).status, 400);
   await signIn('Account A');
   const repeated = await waitForPhase('connected');
+  assert.equal(repeated.status.email, first.status.email);
   assert.equal(repeated.status.model, 'gpt-6.3-astra');
   assert.notEqual(repeated.connectionId, first.connectionId);
   assert.equal(repeated.workMode, 'prepare');
   const changing = turn(repeated.connectionId, 'context awaiting mode change');
-  const withdrawn = await nextApproval();
+  const withdrawn = await nextQuestion();
   assert.equal((await setWorkMode(repeated.connectionId, 'confirm', 'prepare')).status, 200);
   assert.equal((await post('answer', withdrawn, repeated.connectionId)).status, 409);
   assert.equal((await changing).status, 409);
@@ -982,15 +1027,14 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.deepEqual(interrupted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
 
   const searchA = turn(repeated.connectionId, 'search A');
-  assert.equal((await post('answer', await nextApproval(), repeated.connectionId)).status, 200);
   assert.equal((await searchA).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search A')), /SYNTHETIC_TURN_OF_A/);
-  assert.match(JSON.stringify(results.get('search A')), new RegExp(oldChatMarker));
+  assert.match(JSON.stringify(results.get('search A')), /ausgeschlossen/);
   assert.equal((await post('collection', {granted: true}, repeated.connectionId)).status, 200);
   assert.equal((await state()).collection, true);
   assert.equal((await turn(repeated.connectionId, 'collection lookup A')).status, 200);
   assert.match(JSON.stringify(results.get('collection lookup A')), /SYNTHETIC_TURN_OF_A/);
-  assert.doesNotMatch(JSON.stringify(results.get('collection lookup A')), new RegExp(oldChatMarker + '|search A'));
+  assert.doesNotMatch(JSON.stringify(results.get('collection lookup A')), new RegExp(oldChatMarker));
   assert.equal((await post('logout', {}, repeated.connectionId)).status, 200);
 
   await signIn('Account B', false);
@@ -999,7 +1043,8 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal(recoveringB.status.email, undefined);
   await signIn('Account B');
   const second = await waitForPhase('connected');
-  assert.notEqual(second.connectionId, first.connectionId);
+  assert.equal(second.status.email, 'b@example.test');
+  assert.notEqual(second.connectionId, repeated.connectionId);
   assert.equal(second.status.model, 'gpt-6.2-sol');
   assert.equal(second.status.searchAvailable, true);
   assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
@@ -1012,22 +1057,19 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
   assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
   for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection']) {
-    assert.equal((await post(action, staleApproval, first.connectionId)).status, 409, action);
+    assert.equal((await post(action, staleQuestion, first.connectionId)).status, 409, action);
   }
   assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
   const searchB = turn(second.connectionId, 'search B');
-  const pendingSearch = await nextApproval();
+  const pendingSearch = await nextQuestion();
   assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft')).status, 409);
   assert.equal((await state()).workMode, 'draft');
-  assert.equal((await post('answer', {...pendingSearch, value: false}, second.connectionId)).status, 200);
+  assert.equal((await post('answer', pendingSearch, second.connectionId)).status, 200);
   assert.equal((await searchB).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
   assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
 
-  const approvedSearchB = turn(second.connectionId, 'search B with permission');
-  assert.equal((await post('answer', await nextApproval(), second.connectionId)).status, 200);
-  assert.equal((await approvedSearchB).status, 200);
-  assert.doesNotMatch(JSON.stringify(results.get('search B with permission')), /SYNTHETIC_TURN_OF_A/);
+  assert.match(JSON.stringify(results.get('search B')), /ausgeschlossen/);
   const local = await state();
   const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
   assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 200);
@@ -1039,14 +1081,18 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal((await turn(second.connectionId, 'legacy with consent', informed)).status, 200);
 
   const contextB = turn(second.connectionId, 'context without consent');
-  assert.equal((await post('answer', {...await nextApproval(), value: false}, second.connectionId)).status, 200);
   assert.equal((await contextB).status, 200);
+  assert.match(JSON.stringify(results.get('context without consent')), /ohne Rückfrage/);
   assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
   assert.equal((await post('collection', {granted: true}, second.connectionId)).status, 200);
   assert.equal((await turn(second.connectionId, 'collection lookup B')).status, 200);
   assert.match(JSON.stringify(results.get('collection lookup B')), /context without consent/);
   assert.doesNotMatch(JSON.stringify(results.get('collection lookup B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|legacy with consent'));
+  assert.equal((await turn(second.connectionId, 'context with archive')).status, 200);
+  assert.match(JSON.stringify(results.get('context with archive')), new RegExp(attachmentMarker));
   assert.equal((await post('collection', {granted: false}, second.connectionId)).status, 200);
+  assert.equal((await turn(second.connectionId, 'context after revocation')).status, 200);
+  assert.match(JSON.stringify(results.get('context after revocation')), /ohne Rückfrage/);
   assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
   await host.close();
   assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
@@ -1054,7 +1100,7 @@ test('Native account replacement drains the old connection and requires fresh ap
   host = await createLessonChatHost(hostOptions);
   const restarted = await state();
   assert.equal(restarted.status.phase, 'disconnected');
-  const persisted = restarted.messages.find(message => message.turnId === staleApproval.turnId);
+  const persisted = restarted.messages.find(message => message.turnId === staleQuestion.turnId);
   assert.equal(persisted.status, 'interrupted');
   assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
   await signIn('Account B');
@@ -1062,7 +1108,6 @@ test('Native account replacement drains the old connection and requires fresh ap
   assert.equal(reopened.workMode, 'draft');
   assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
   const afterRestart = turn(reopened.connectionId, 'search after restart');
-  assert.equal((await post('answer', await nextApproval(), reopened.connectionId)).status, 200);
   assert.equal((await afterRestart).status, 200);
   assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
 

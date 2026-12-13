@@ -187,7 +187,7 @@ function Rights({chat}: {chat: LessonChat}) {
           onChange={event => void changeMode(workMode === 'draft' ? 'confirm' : 'draft', true, event.currentTarget)}/>
         <AgentRightRow label={t('Ohne Rückfrage ändern')} checked={workMode === 'prepare'}
           disabled={!!saving || workMode === 'draft'}
-          help={t('Erlaubt auch, Anhänge als Kontext zu speichern und freigegebene Kontextdateien als Unterrichtsmaterial zu übernehmen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.')}
+          help={t('Auf deinen Auftrag darf der Assistent auch Anhänge speichern und freigegebene private Kontextdateien als Unterrichtsmaterial übernehmen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.')}
           onChange={event => void changeMode(workMode === 'prepare' ? 'confirm' : 'prepare', true, event.currentTarget)}/>
       </>}
       <div className="agent-rights-services">

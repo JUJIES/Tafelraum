@@ -1,14 +1,48 @@
 import {spawn} from 'node:child_process';
 import {join} from 'node:path';
-import {writeFile, rename} from 'node:fs/promises';
+import {readFile, writeFile, rename} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+
+const skills = [
+  'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
+  'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
+];
+
+// Only the original offline rehearsal supplies a fixed worksheet tool.
+async function worksheetFixture(kit) {
+  const instructions = (await Promise.all([
+    join(kit.root, 'README.md'), ...skills.map(name => join(kit.root, '.agents/skills', name, 'SKILL.md')),
+  ].map(file => readFile(file, 'utf8')))).join('\n\n');
+  const tools = [{
+    name: 'prepare_worksheet',
+    description: 'Validate, archive and place the synthetic library worksheet, or create its additive revision.',
+    inputSchema: {type: 'object', properties: {revision: {type: 'boolean'}}, required: ['revision'], additionalProperties: false},
+  }];
+  return {
+    tools, instructions: 'Tafelraum Agent Kit:\n' + instructions,
+    accepts: params => params.tool === tools[0].name && typeof params.arguments?.revision === 'boolean',
+    author(place) {
+      let applied;
+      return {
+        async call(_tool, args, signal) {
+          applied = await place(args.revision, signal);
+          return [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Frühere Stunde: ' + applied.earlier.lesson}];
+        },
+        evidence: () => ({applied}),
+        close() {},
+      };
+    },
+  };
+}
+
 // Only synthetic tests use a local Responses peer. No credentials or external endpoints.
 export async function openTestProvider({binary, home, workspace, shellPath, mediaDir, navigation, kit,
-  modelEndpoint = 'http://127.0.0.1:0', initializeServer}) {
+  modelEndpoint = 'http://127.0.0.1:0', initializeServer, authoring, lessonPermissions}) {
   const url = new URL(modelEndpoint);
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password || url.search || url.hash) {
     throw Error('Ungültige Testadresse.');
   }
+  const fixture = authoring ? undefined : await worksheetFixture(kit);
   const configFile = join(home, '.config-' + randomUUID());
   await writeFile(configFile, [
     'shell_environment_policy.inherit = "none"',
@@ -17,8 +51,8 @@ export async function openTestProvider({binary, home, workspace, shellPath, medi
     'shell_environment_policy.set.TMPDIR = ' + JSON.stringify(workspace),
     // zsh uses TMPPREFIX, independently of TMPDIR, for here documents.
     'shell_environment_policy.set.TMPPREFIX = ' + JSON.stringify(join(workspace, '.zsh')),
-    'default_permissions = "tafelraum_workspace"',
-    '[permissions.tafelraum_workspace.filesystem]',
+    'default_permissions = ' + JSON.stringify(lessonPermissions),
+    '[permissions.' + lessonPermissions + '.filesystem]',
     '":minimal" = "read"',
     '":slash_tmp" = "none"',
     JSON.stringify(process.execPath) + ' = "read"',
@@ -26,7 +60,7 @@ export async function openTestProvider({binary, home, workspace, shellPath, medi
     '"/System/Library/OpenSSL/openssl.cnf" = "read"',
     JSON.stringify(workspace) + (navigation ? ' = "write"' : ' = "read"'),
     JSON.stringify(kit.root) + ' = "read"',
-    '[permissions.tafelraum_workspace.network]',
+    '[permissions.' + lessonPermissions + '.network]',
     'enabled = false',
   ].join('\n') + '\n', {mode: 0o600, flag: 'wx'});
   await rename(configFile, join(home, 'config.toml'));
@@ -54,5 +88,5 @@ export async function openTestProvider({binary, home, workspace, shellPath, medi
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   const rpc = await initializeServer(child, navigation);
-  return {rpc, provider};
+  return {rpc, provider, fixture};
 }

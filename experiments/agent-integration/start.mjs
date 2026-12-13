@@ -77,7 +77,7 @@ const teacher = await createDesktopServer({
   sentenceRequest: () => { throw Error('Externe Dienste sind für diese Vorschau deaktiviert.'); },
 });
 const teacherOrigin = 'http://127.0.0.1:' + teacher.address().port;
-const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation, seed: launch.seed});
+const lessons = await connectLessons({origin: teacherOrigin, archive, workspace, navigation, synthetic: true, seed: launch.seed});
 if (!launch.seed) await launch.saveSeed(lessons.seed);
 const teacherHtml = (await readFile(join(webRoot, 'index.html'), 'utf8')).replace('</head>',
   '<meta name="tafelraum-lesson-chat" content="' + (live ? 'chatgpt' : 'fixture') + '">\n'

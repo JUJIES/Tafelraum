@@ -143,5 +143,8 @@ test('search passes the chosen native model through without a family allowlist',
   const f = fixture({model: 'future-text-v2'});
   await f.run();
   assert.equal(f.calls[0].params.model, 'future-text-v2');
+  const unsupported = fixture({model: 'future-text-v2', items: [message()]});
+  await assert.rejects(unsupported.run(), {code: 'search_not_confirmed'});
+  assert.deepEqual(unsupported.calls.filter(call => call.method === 'thread/start').map(call => call.params.model), ['future-text-v2']);
   await assert.rejects(fixture({model: 'invalid/model'}).run(), {code: 'missing_grant'});
 });

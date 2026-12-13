@@ -1,4 +1,8 @@
 {
+  "0.1.149": [
+    "Control access to other lessons and saved private context with the archive search switch. The assistant skips unavailable sources without asking for individual permissions.",
+    "Review optional follow-up suggestions in an empty lesson chat. Press Enter to edit a suggestion and press Enter again to send it."
+  ],
   "0.1.148": [
     "Reconnect to your ChatGPT account through Codex on Mac. Disconnect in settings to end the saved sign-in.",
     "Create MP3 recordings, generate QR codes and check their contents on rendered worksheet pages."

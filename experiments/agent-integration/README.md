@@ -86,8 +86,8 @@ record directory printed by the launcher:
 node experiments/agent-integration/check-studio.mjs RECORD_DIRECTORY
 ```
 
-Run this once in a fresh profile with one teacher window and review the
-requested source approvals there. Optionally append
+Run this once in a fresh profile with one teacher window and enable **Archiv durchsuchen**
+for the synthetic archive before starting. Optionally append
 `--wait-for-login` to wait up to 30 minutes before starting. Five live turns
 exercise a series agreement, archive discovery and canvas preparation, recall
 from a selected earlier exchange, a freely themed worksheet and a targeted follow-up.
@@ -139,20 +139,19 @@ the teacher canvas without starting Room.
 ## Evaluating the studio
 
 Signed-in QA runs bind to the initial connection. Keep the teacher view
-available for source approvals, including explicit retrieval of prior
-exchanges. Restart the check after a change of account.
+available for write approvals. Select prior exchanges explicitly. Restart the check after a change of account.
 
 The private archive holds drafts and exchanges per conversation. The tests bind
 to the selected conversation and verify the turn ID across lesson changes.
 Confirmed operations carry their own target references. A manual switch
 invalidates operations that require the previous active teacher view.
-Use **Archivzugriff** in the teacher assistant to allow collection reads for
+Use **Archiv durchsuchen** in the teacher assistant to allow collection reads for
 the current account. Test a lesson change within one warm conversation, a
 cold search of an archived conversation, and revocation during a request.
 Check that the same file name and timestamp cannot mask changed file bytes.
 The [teacher contract](LESSON_CHAT.md#personal-host-boundaries) defines
-eligibility and the separate historical search. In the synthetic studio, legacy retrieval can use the same class and series or
-subject, up to five lessons and three excerpts each. The personal host checks current
+eligibility. Only the teacher can select imported passages for sharing.
+The personal host checks current
 source permissions before resuming a compatible thread or restoring eligible
 question and answer text.
 

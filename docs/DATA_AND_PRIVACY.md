@@ -173,8 +173,9 @@ An empty lesson chat composer can request a follow-up suggestion from
 Codex using a temporary copy of the authorized thread. This extra model
 request uses the connected ChatGPT plan. Disable it in **Agentenrechte**
 under **Eingabevorschläge**. The local preference stores only the switch
-state. A permissions change invalidates the suggestion on the next chat
-state refresh. Ignored suggestions never become lesson chat messages or drafts.
+state. Source revocation cancels pending sampling and withdraws the
+placeholder on the next status update. Ignored suggestions never become
+lesson chat messages or drafts.
 
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
@@ -186,8 +187,12 @@ bound to the archive and profile directories, permission version and verified
 recipient. The consent covers eligible new dialogue, including archived
 conversations, saved context and visible teaching content. It excludes
 private student notes, trash, drafts and imported dialogue. Ordinary
-materials may still contain personal information. Imported excerpts require
-a separate explicit decision. Product changes keep their own approvals.
+materials may still contain personal information. The assistant chooses
+which accessible sources to read without individual prompts. With archive
+access off, the start lesson's materials and board, visible catalogue,
+current chat, attachments and explicitly supplied context remain available.
+Imported excerpts require explicit selection by the teacher and cannot be
+requested through an agent read prompt. Changes follow the work mode.
 Revoke access in the same control, including during a turn. Ending access blocks
 future use of the retired connection. Previously transmitted content is subject to
 the provider's handling. Check institutional requirements before sharing

@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {personal, kitRoot, serverModule, vendor} from './host-layout.mjs';
 import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectLessons} from './lesson.mjs';
-import {readJson} from './request-json.mjs';
+import {readJson} from './read-json.mjs';
 import {checkSandbox} from './sandbox-check.mjs';
 import {personalMedia} from './personal-media.mjs';
 

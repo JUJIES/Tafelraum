@@ -209,7 +209,15 @@ test('teaching job receipts do not hide the diagnostic or expose CLI paths', () 
 });
 
 test('native stream retries survive local reads but stop after a potential effect', async () => {
-  for (const tools of [['read_kit', 'search_kit'], ['synthesize_speech', 'read_kit'], ['edit_canvas'], ['view_proof'], ['read_qr_code'], ['unknown']]) {
+  for (const {tools, args = {}, retry = false} of [
+    {tools: ['read_kit', 'search_kit', 'lesson_status'], retry: true},
+    {tools: ['read_qr_code'], args: {path: 'code.png'}, retry: true},
+    {tools: ['read_qr_code'], args: {page: 'worksheet'}},
+    {tools: ['view_proof'], args: {page: 'worksheet'}},
+    {tools: ['synthesize_speech', 'read_kit']},
+    {tools: ['edit_canvas']},
+    {tools: ['unknown']},
+  ]) {
     const events = new EventEmitter();
     const threadId = 'synthetic';
     const turnId = 'assignment';
@@ -222,13 +230,13 @@ test('native stream retries survive local reads but stop after a potential effec
       events, provider: 'openai', send({id}) { replies.push(id); },
       async request(method) {
         if (method === 'thread/start') return {model, modelProvider: 'openai', cwd: workspace,
-          thread: {id: threadId}, activePermissionProfile: {id: 'tafelraum_workspace'},
+          thread: {id: threadId}, activePermissionProfile: {id: 'tafelraum_lesson'},
           sandbox: {type: 'workspaceWrite', networkAccess: false}};
         if (method === 'turn/interrupt') { interrupts++; complete('interrupted'); return; }
         if (method === 'turn/start') {
           events.emit('rpc:turn/started', {threadId, turn: {id: turnId}});
           for (const tool of tools) await rpc.activeTurn({id: tool, method: 'item/tool/call',
-            params: {threadId, turnId, tool, arguments: {page: 'worksheet'}}});
+            params: {threadId, turnId, tool, arguments: args}});
           await delay(0);
           assert.deepEqual(replies, tools);
           for (let i = 0; i < 3; i++) events.emit('rpc:error', {threadId, turnId, willRetry: true});
@@ -244,7 +252,7 @@ test('native stream retries survive local reads but stop after a potential effec
     const agent = await connectAppServer({workspace, kit: {root: workspace}, chatgpt: {model, rpc, verifyAccount() {}}});
     const result = agent.turn({conversationId: 'test', context: {}, text: 'test',
       author: {call() { return []; }, evidence() {}, close() {}}});
-    if (tools[0] === 'read_kit') assert.equal((await result).text, 'Recovered');
+    if (retry) assert.equal((await result).text, 'Recovered');
     else {
       await assert.rejects(result, /interrupted/);
       assert.equal(interrupts, 1);

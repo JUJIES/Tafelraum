@@ -70,7 +70,7 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const server = await createDesktopServer({archiveRoot: archive, webRoot});
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const connected = await connectLessons({origin, archive, workspace, navigation: true});
+  const connected = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
   const receipts = [];
   const lessons = connected.withWorkspace(staging, {async recordEffect(effect) { receipts.push(effect); }});
   const lab = await openLabTeacher(origin, lessons);
@@ -116,11 +116,11 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const observations = [];
   const approvals = [];
   const adapter = withStudioTools({}, bindLesson(lessons, target), undefined, workspace, lab.page, {
-    personal: true,
+    personal: true, collection: true,
     trackMaterial(id, path) { observations.push([id, path]); },
     liveTurn: {async ask(request) {
       approvals.push(request.text);
-      if (approvals.length === 2) await writeFile(onDisk, injected);
+      if (approvals.length === 1) await writeFile(onDisk, injected);
       return true;
     }},
   });
@@ -128,7 +128,8 @@ test('reads, copies, exports and inspects synthetic archive material through pro
     from: source, target, path: selectedPath,
   }, signal))[0].text);
   assert.ok((await requestCopy(path)).verified);
-  assert.match(approvals[1], /Probe\.pdf.*vorliegenden Stand/);
+  assert.equal(approvals.length, 1);
+  assert.match(approvals[0], /Probe\.pdf.*vorliegenden Stand/);
   assert.deepEqual(observations.slice(0, 2), [[source, path], [target, path]]);
   assert.match((await lessons.readMaterial(source, path, signal)).text, /Fremde Testdatei/);
   assert.match((await lessons.readMaterial(target, path, signal)).text, new RegExp(marker));
@@ -136,7 +137,7 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const removableFile = join(archive, initial.basis.archivePath, removable);
   await writeFile(removableFile, bytes);
   const deleting = withStudioTools({}, bindLesson(lessons, target), undefined, workspace, lab.page, {
-    personal: true,
+    personal: true, collection: true,
     liveTurn: {async ask(request) {
       if (request.text.includes('vorliegenden Stand')) await rm(removableFile);
       return true;
@@ -308,7 +309,9 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {server.close(); server.closeAllConnections();});
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const connected = await connectLessons({origin, archive, workspace, navigation: true, synthetic: false});
+  const connected = await connectLessons({origin, archive, workspace});
+  assert.equal(connected.seed, undefined);
+  assert.equal(connected.previousMaterial, undefined);
   const bound = bindLesson(connected.withWorkspace(staging), 'target');
   const adapter = withStudioTools({}, bound);
   const controller = new AbortController();

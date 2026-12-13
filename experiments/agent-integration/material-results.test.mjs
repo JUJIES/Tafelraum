@@ -182,7 +182,7 @@ async function lessonFixture(t) {
   const desktop = await createDesktopServer({archiveRoot: archive, webRoot});
   t.after(() => { desktop.close(); desktop.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + desktop.address().port;
-  const lessons = await connectLessons({origin, archive, workspace, navigation: true});
+  const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
   return {archive, workspace, lessons, destination: lessons.seed.targetID};

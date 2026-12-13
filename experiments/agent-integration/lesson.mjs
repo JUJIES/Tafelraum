@@ -17,16 +17,16 @@ function materialProof(lesson, result) {
   if (material) return {path: material.path, title: material.title};
 }
 
-export async function connectLessons({origin, archive, workspace, navigation = false, seed, synthetic = true}) {
+export async function connectLessons({origin, archive, workspace, navigation = true, seed, synthetic = false}) {
   const response = await fetch(origin + '/api/agent-kit', {headers: {'X-Tafelraum-Agent': '1'}});
   if (!response.ok) throw Error('Das Agentenpaket der Vorschau fehlt.');
   const kit = await response.json();
   const status = await teaching('status');
   if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
   const checkArchive = await bindMaterialDirectory(archive);
-  const fixture = synthetic ? await import('./qa-lesson.mjs') : undefined;
-  if (!fixture && !navigation) throw Error('Ein echtes Archiv benötigt die Unterrichtsnavigation.');
-  const {previousID, targetID} = seed ?? await fixture?.seedLessons({teaching, workspace, navigation}) ?? {};
+  const fixture = synthetic ? await (await import('./qa-lessons.mjs')).createLessonFixture({
+    teaching, workspace, navigation, seed, archiveCommand, readMaterial,
+  }) : undefined;
 
   async function runWithSignal(signal, script, ...args) {
     signal?.throwIfAborted();
@@ -54,8 +54,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
 
   async function context({open = false, navigationOnly = false, signal} = {}) {
     let {context: active} = await teachingWithSignal(signal, 'context');
-    if (!navigation && open && active.ready && active.lessonId === 'lesson-start') {
-      ({context: active} = await teachingWithSignal(signal, 'open', '--lesson', targetID));
+    if (fixture && !navigation && open && active.ready && active.lessonId === 'lesson-start') {
+      ({context: active} = await teachingWithSignal(signal, 'open', '--lesson', fixture.seed.targetID));
     }
     if (navigationOnly) return {ready: active.ready, id: active.lessonId};
     if (!active.ready || !active.lessonId) return {ready: false};
@@ -67,14 +67,12 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       ...(navigation ? {className, subjectName, seriesName, classId, subjectId, seriesId} : {})};
   }
 
-  const previousMaterial = navigation ? undefined : () => fixture.previousMaterial(previousID, archiveCommand, readMaterial);
-
   async function authoringContext() {
     const status = await teaching('status');
     if (status.archiveRoot !== archive) throw Error('Unerwartetes Archiv.');
     const active = await context();
     const available = active.ready ? (await canvas('sessions')).filter(session => session.lessonId === active.id) : [];
-    return {archive: synthetic ? 'synthetic-archive' : 'unterrichtsarchiv', active, canvasSessions: available.length, ...(!navigation ? {earlier: await previousMaterial()} : {})};
+    return {archive: synthetic ? 'synthetic-archive' : 'unterrichtsarchiv', active, canvasSessions: available.length, ...(fixture?.previousMaterial && {earlier: await fixture.previousMaterial()})};
   }
 
   async function beginWork(signal, scope = 'canvas', expectedLesson, expectedSession) {
@@ -145,7 +143,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }
     try {
       await checkPlacement();
-      const earlier = navigation ? undefined : await previousMaterial();
+      const earlier = await fixture?.previousMaterial?.();
       if (earlier) progress('Frühere Stunde gelesen: ' + earlier.lesson);
       await withMaterialStaging('tafelraum-worksheet-placement-', async staging => {
         let sources;
@@ -168,7 +166,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
           }
         }
         if (!sources) {
-          if (!fixture || !earlier) throw Error('Geprüfte Materialquellen fehlen.');
+          if (!earlier) throw Error('Für die Übergabe fehlt das geprüfte Arbeitsblattpaar.');
           sources = await fixture.prepareWorksheet(kit.root, staging, earlier.reference, revision);
         }
         const validations = [];
@@ -250,23 +248,19 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         await work('cancel').catch(() => {});
         return {...evidence, created: {worksheet: [placed.id]}, revision: before.state.revision, existing: true};
       }
+      const layout = !replaceElementId && fixture?.layout?.(before.state.objects, {external, revision});
       const operations = [{
         type: 'material', key: 'worksheet', path: installed[0].path,
         ...(replaceElementId ? {replaceElementId} : {
-          x: position?.x ?? (navigation ? Math.max(25, ...before.state.objects.map(item => item.x + item.width + 70)) : external ? 1115 : revision ? 570 : 25),
+          x: position?.x ?? layout?.x ?? Math.max(25, ...before.state.objects.map(item => item.x + item.width + 70)),
           y: position?.y ?? 120,
         }),
       }];
-      const originalLabel = before.state.objects.find(item => item.type === 'text' && item.text === 'Wegwahl · Erstfassung');
-      if (!replaceElementId && !navigation && revision && originalLabel) {
-        operations.push({type: 'text', key: 'revised-heading', text: 'Wegwahl · Mit Satzhilfe', fontSize: 28, x: 570, y: 65});
-      } else if (!replaceElementId && !navigation && !external && !revision) {
-        operations.push({type: 'text', key: 'heading', text: 'Wegwahl · Erstfassung', fontSize: 28, x: 25, y: 65});
-      }
+      if (layout?.heading) operations.push(layout.heading);
       progress('Arbeitsblatt und Lösung geprüft und archiviert.');
       const applied = await editCanvas(lesson, {
         type: 'apply', expectedRevision: before.state.revision, operations,
-        ...(replaceElementId || navigation || external || revision ? {} : {viewport: {scrollX: 48, scrollY: 28, zoom: 0.62}}),
+        ...(layout?.viewport && {viewport: layout.viewport}),
       }, signal, workId, session, stagingRoot, mutation, installed[0].path, verifyArchivedPair);
       const placement = {...evidence, created: applied.created, replaced: applied.replaced,
         commitRevision: applied.commitRevision === applied.state?.revision ? applied.commitRevision : undefined};
@@ -502,7 +496,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }
   }
 
-  const lessons = {kit, seed: {previousID, targetID}, context, previousMaterial, authoringContext, beginWork, place,
+  const lessons = {kit, seed: fixture?.seed, context, previousMaterial: fixture?.previousMaterial, authoringContext, beginWork, place,
     archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
   return {...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
     const mutation = effectRecorder(recordEffect);

@@ -61,7 +61,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
         <AgentRightRow label={media ? t('Bilder und Sprache automatisch') : t('Websuche automatisch')}
           help={help} checked={enabled} disabled={unavailable || !!waiting || (!enabled && chat.busy)}
           onChange={event => void change(event, kind, !enabled)}>
-          {unavailable ? <span>{t('Mit diesem Modell nicht verfügbar')}</span>
+          {unavailable ? <span>{t('Websuche derzeit nicht verfügbar')}</span>
             : waiting === kind ? <span role="status">{t('Warte auf Bestätigung…')}</span>
               : media ? <span>{t('Kostenpflichtig über OpenAI')}</span> : null}
         </AgentRightRow>

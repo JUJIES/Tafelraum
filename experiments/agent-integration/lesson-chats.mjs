@@ -354,48 +354,6 @@ export async function createConversations(files) {
     }
   });
 
-  async function search(lessons, lessonId, scope, query, canRead = () => true, {after, passage} = {}) {
-    if (!['lesson', 'series', 'subject'].includes(scope) || typeof query !== 'string' || query.length > 200) {
-      throw Error('Wähle Stunde, Reihe oder Fach und einen kurzen Suchtext.');
-    }
-    checkCursor(after ?? passage);
-    const {lesson} = await lessons.archiveCommand('resolve', {lesson: lessonId});
-    const selectors = {class: lesson.classId, subject: lesson.subjectId};
-    if (scope === 'series') selectors.series = lesson.seriesId;
-    const candidates = scope === 'lesson' ? [lesson] :
-      (await lessons.archiveCommand('find', selectors)).lessons.filter(item => item.id !== lesson.id);
-    const allowed = candidates.filter(item => canRead(item.id));
-    const visible = new Map(allowed.map(item => [item.id, item]));
-    const needle = fold(query.trim());
-    const page = searchPage();
-    const ids = allowed.map(item => stableId(createHash('sha256').update(item.id).digest('hex')));
-    const legacy = (ids.length ? await files.readConversations(ids) : []).map(([id, record]) => checkedRecord(id, record))
-      .filter(record => record.status !== 'trash' && visible.has(record.legacyLessonId)).sort(byActivity('legacyUpdatedAt'));
-    let waiting = Boolean(after);
-    outer: for (const record of legacy) {
-      const item = visible.get(record.legacyLessonId);
-      for (let index = record.legacyMessageCount - 1; index >= 0; index--) {
-        if (waiting) {
-          if (record.legacyLessonId === after.id && index === after.index) waiting = false;
-          continue;
-        }
-        const {question, answer} = record.messages[index];
-        const info = {id: item.id, title: item.title, series: item.seriesName};
-        if (passage) {
-          if (passage.id !== item.id || passage.index !== index) continue;
-          if (!['question', 'answer'].includes(passage.field)) throw Error('Wähle question oder answer.');
-          page.append(info, {index, passage: {...textSection(record.messages[index][passage.field], passage.offset), field: passage.field}});
-          break outer;
-        }
-        if ([item.title, question, answer].some(text => matchesText(text, needle)) &&
-          !page.append(info, excerptTurn({question, answer}, index, needle))) break outer;
-      }
-    }
-    if (waiting || (passage && !page.matches.length)) throw Error('Der Gesprächsausschnitt wurde geändert oder ist nicht verfügbar.');
-    return {scope, corpus: 'legacy', limited: allowed.length !== candidates.length,
-      truncated: Boolean(page.next), next: page.next, matches: page.matches};
-  }
-
   async function searchCollection(query, canRead, conversationId, {after, passage, receipts, readEffects} = {}) {
     if (typeof query !== 'string' || query.length > 200) throw Error('Gib einen Suchtext mit bis zu 200 Zeichen ein.');
     if (typeof canRead !== 'function') throw Error('Für die Sammlungssuche fehlt die Quellenprüfung.');
@@ -461,7 +419,7 @@ export async function createConversations(files) {
       return {inFlight: last?.status === 'running', generation: last?.nativeThread?.generation};
     },
     purgedIds: () => [...records.values()].filter(record => record.status === 'purged').map(record => record.id),
-    skippedLegacy, change, putTurn, search, searchCollection};
+    skippedLegacy, change, putTurn, searchCollection};
 }
 
 function questionTitle(question) {

@@ -60,11 +60,12 @@ const server = await createServer({
 
 async function connectedFixture(page, origin) {
   let selected = 'current';
-  let chatVersion = 0;
   let suggestionTurnId;
+  let chatVersion = 0;
   let connectionId = 'alpha';
   const models = [{slug: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']}, {slug: 'gpt-6.1-sol', label: 'GPT-6.1 Sol'}];
   let model = models[0].slug;
+  let searchAvailable = true;
   let effort = 'medium';
   let busy = false;
   let collection = true;
@@ -75,7 +76,7 @@ async function connectedFixture(page, origin) {
   let request;
   let stopping = false;
   const interrupts = [];
-  const automation = {media: {enabled: true, needsDecision: false}, search: {enabled: false}};
+  const automation = {media: {enabled: true, needsDecision: false}, search: {enabled: true}};
   const records = new Map([
     ['current', {id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active', draftVersion: 0, messages: [
       {turnId: 'earlier', status: 'completed', question: 'Woher kommen die Tropfen?', answer: '**Wasserdampf** kondensiert am kalten Glas.', progress: ['Versuch abgeglichen.']},
@@ -113,7 +114,7 @@ async function connectedFixture(page, origin) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable: model === models[0].slug, email: connectionId + '@example.invalid'},
+        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, email: connectionId + '@example.invalid'},
         busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
@@ -129,7 +130,7 @@ async function connectedFixture(page, origin) {
       assert.ok(models.some(entry => entry.slug === change.model));
       model = change.model;
       effort = change.effort;
-      return route.fulfill({json: {model, effort, searchAvailable: model === models[0].slug, chatVersion: ++chatVersion}});
+      return route.fulfill({json: {model, effort, chatVersion: ++chatVersion}});
     }
     if (url.pathname.endsWith('/automation')) {
       assert.deepEqual(change, {kind: 'media', enabled: false});
@@ -213,7 +214,9 @@ async function connectedFixture(page, origin) {
   });
   return {
     mutations, turns, modes, guidance, interrupts,
+    disableSearchService() { searchAvailable = false; chatVersion++; },
     revokeSource() { suggestionTurnId = undefined; },
+    replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
     rejectSteer() { rejectingSteer = true; },
@@ -360,6 +363,8 @@ try {
       await page.locator('.chat-model-list').waitFor({state: 'hidden'});
       await modelChoice.click();
       assert.equal(await page.locator('.chat-model-effort select').inputValue(), 'high');
+      await page.getByText(de ? 'Die automatische Websuche bleibt beim Modellwechsel freigegeben.'
+        : 'Automatic web search stays authorized when you switch models.').waitFor();
       await button('GPT-6.1 Sol', 'GPT-6.1 Sol').click();
       await page.locator('.chat-model-trigger[title="GPT-6.1 Sol"]').waitFor();
       assert.equal(await field.inputValue(), 'Warum beschlägt das Glas?');
@@ -397,7 +402,12 @@ try {
       await mediaSwitch.waitFor();
       assert.equal(await rightsDialog.locator('[data-grant] select').count(), 0);
       assert.equal(await rightsDialog.getByText(de ? /Restbudget|12 Suchfragen/ : /Budget remaining|12 searches/).count(), 0);
-      assert.equal(await rightsDialog.locator('[data-grant="search"] [role="switch"]').getAttribute('aria-disabled'), 'true');
+      const searchSwitch = rightsDialog.locator('[data-grant="search"] [role="switch"]');
+      assert.equal(await searchSwitch.isChecked(), true);
+      assert.equal(await searchSwitch.isEnabled(), true);
+      fixture.disableSearchService();
+      await rightsDialog.getByText(de ? 'Websuche derzeit nicht verfügbar' : 'Web search currently unavailable').waitFor();
+      assert.equal(await searchSwitch.getAttribute('aria-disabled'), 'true');
       const mediaEnabled = await mediaSwitch.isChecked();
       await prepare.click();
       await rightsDialog.getByRole('button', {name: de ? 'Selbstständig vorbereiten' : 'Prepare independently', pressed: true}).waitFor();
@@ -576,9 +586,18 @@ try {
       await suggested.waitFor();
       fixture.revokeSource();
       await suggested.waitFor({state: 'detached'});
+      // A stale poll cannot reinstate a withdrawn placeholder or request another sample.
+      fixture.replayEligibility();
+      const statePoll = () => page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/_agent-experiment/state'));
+      await statePoll();
+      await statePoll();
+      assert.equal(await suggested.count(), 0);
       await message.press('Enter');
       assert.equal(await message.inputValue(), '');
       assert.equal(fixture.turns.length, 3);
+      await message.fill('Neue Frage');
+      await message.press('Enter');
+      await suggested.waitFor();
       await message.press('Shift+Enter');
       assert.equal(await message.inputValue(), '\n');
       await message.fill('Eigene Nachricht');
@@ -779,7 +798,7 @@ try {
       await page.locator('.lesson-chat-steering-history').getByText('Bitte kürzer.', {exact: true}).waitFor();
       assert.equal(await steer.inputValue(), '');
       assert.equal(fixture.guidance.at(-1).text, 'Bitte kürzer.');
-      assert.equal(fixture.turns.length, 3);
+      assert.equal(fixture.turns.length, 4);
       await button('Auftrag abbrechen', 'Stop task').waitFor();
       fixture.rejectSteer();
       await steer.fill('Das als Folgeauftrag behalten.');
@@ -791,7 +810,7 @@ try {
       await button('Als Folgenachricht verwenden', 'Use as a follow-up').click();
       assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');
       assert.equal(fixture.guidance.length, 2);
-      assert.equal(fixture.turns.length, 3);
+      assert.equal(fixture.turns.length, 4);
       fixture.startTurn();
       await steer.waitFor();
       await steer.fill('Bitte mit einer Auswertung.');

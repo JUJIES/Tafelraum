@@ -2,17 +2,29 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
-## 2026-12-13 · Native account and test boundaries
+## 2026-12-13 · Archive access governs assistant reads
 
-Codex owns account selection. Keep the recipient check for saved threads
-and the sandbox probe in the personal package. Ship the synthetic lesson,
-worksheet tool and QA model only in test previews. Revalidate suggested
-messages against current permissions on chat refresh.
-See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+Use **Archiv durchsuchen** for reads outside the starting scope. Skip
+unavailable sources without prompting. Keep imported text teacher-selected,
+recheck access on revocation and keep write, web and paid media controls
+independent. See [personal host boundaries](../../experiments/agent-integration/LESSON_CHAT.md#personal-host-boundaries).
+
+## 2026-12-13 · One Codex account and separate QA resources
+
+The teacher chooses an account in Codex. The UI shows its email when
+available. A fresh connection ID rejects stale requests. The verified
+user and workspace identify the recipient of private records. Start and resume with the `tafelraum_lesson` sandbox.
+The old profile name is still used by the local test provider. Only QA
+ships seeded lessons and the fixed worksheet rehearsal. Keep native
+tool selection and the sandbox self-check in the personal host.
+[Runtime boundaries](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
 ## 2026-12-13 · Optional next-message suggestions
 
 Use a single native `thread/sample` for eligible completed lesson turns.
+Use the host's current local turn ID to withdraw stale suggestions on
+source changes, even when the transcript is unchanged. Cancel pending
+samples on revocation and check access before dispatch and delivery.
 Keep the suggestion out of history and the draft until acceptance. The
 first Enter accepts, a separate Enter sends. Never substitute a full
 agent turn if sampling is unavailable. See [composer suggestions](../../experiments/agent-integration/LESSON_CHAT.md#composer-suggestions).
@@ -30,7 +42,9 @@ See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
 
 Use the Codex App Server for all live lesson chat sessions. The personal
 Mac profile uses a dedicated system keychain binding. QA uses temporary
-credentials or a local test peer. Remove the older grant exchange, model
+credentials or a local test peer. Package the scripted model only in QA.
+Keep the independent sandbox self-check in the personal runtime.
+Remove the older grant exchange, model
 relay, audio substitution and stored account selection. Revalidate account,
 workspace and sources on resume. Existing protected results retain their
 original recipient. Use the existing FFmpeg sandbox for MP3 encoding.
@@ -39,16 +53,15 @@ worksheet proofs. [Examples](../agent-examples/MEDIEN.md).
 
 ## 2026-12-13 · Media capabilities in composed results
 
-> Historical note on MP3 encoding. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
-
 Check embedded MP4 sound in verified interactive packages when no standalone
 audio asset is present. Use the same stream check as for a video offer and
-keep previews if detection times out. Tell the model that the bundled tools
-can read MP3 and offer WAV or M4A for output. [Media workflow](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
+keep previews if detection times out. The original WAV/M4A output limit
+was superseded by [bundled MP3 encoding](#2026-12-13--native-sign-in-and-local-media-capabilities). [Media workflow](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
 
 ## 2026-12-13 · Managed Codex login in personal Mac lesson chat
 
-> Historical note on credential lifetime and QA transport. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
+Historical design. [Native sign-in](#2026-12-13--native-sign-in-and-local-media-capabilities)
+replaced ephemeral personal login and removed the QA OAuth and relay paths.
 
 Use one ephemeral Codex login per connection with a separate sandbox for each
 conversation. Keep only the verified thread rollout in the archive. Recheck
@@ -60,8 +73,6 @@ preview. [Lifecycle and migration](../../experiments/agent-integration/LESSON_CH
 
 ## 2026-12-13 · Shared media handoff and native listening
 
-> Historical note on audio rejection handling. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
-
 Use the existing private offer, working copy and adoption receipt for media.
 Allow explicit reconciliation of uncertain image, video, audio and digital
 package imports. Preserve a lone generation as a usable result. Keep sampling
@@ -70,8 +81,6 @@ checked native thread so resume does not replay rejected audio. A local
 fixture proves transport behavior only. See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
 
 ## 2026-12-13 · Narrated HTML in lesson chat
-
-> Historical note on audio rejection handling. See [native sign-in and local media capabilities](#2026-12-13--native-sign-in-and-local-media-capabilities) for current behavior.
 
 Use the verified package inventory to group confirmed speech previews under
 a completed interactive offer with audio. Preserve warnings and interrupted
@@ -155,8 +164,8 @@ duplicate or ambiguous dispatches. Show that provider charges may apply.
 
 Draft autosave stays quiet and still surfaces write failures. Chat scrolling
 follows the end while the reader is at the bottom, based on the visible layout.
-A selected ChatGPT account renews its access token in memory near expiry and
-keeps the active conversation. Invalid grants require fresh sign-in.
+In-memory renewal by the host was superseded by [Codex account
+management](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
 ## 2026-12-08 · Editable material and revision
 
@@ -255,10 +264,9 @@ persistence checks.
 ## 2026-12-07 · Use hosted search within a Sol turn
 
 The sign-in host verified a completed Sol 6.2 Responses web search with a
-structured NASA citation. Use the same endpoint, model and grant for an
-approved public question. Codex standalone search can include prior messages
-and attachments and requires a separate provider endpoint. It stays off.
-See [web research](../../experiments/agent-integration/LESSON_CHAT.md#web-research-with-the-connected-plan).
+structured NASA citation. This model-specific relay was replaced by
+[isolated native research](../../experiments/agent-integration/LESSON_CHAT.md#web-research-with-managed-codex)
+using the selected model and verified search results.
 
 ## 2026-12-07 · Allow time for a native Keychain prompt
 

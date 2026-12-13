@@ -38,7 +38,9 @@ validates each selection, rejects stale sends and supplies `turn/start.effort`.
 Changing the model
 clears transient workspaces and model context, including temporary media.
 Saved conversations, material offers, undo and connection-scoped media and
-search grants survive a model change. Reconnecting
+search grants survive a model change. The picker shows an active search
+grant. Search availability comes from connection state, independently of
+the model selection response. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
@@ -116,22 +118,22 @@ input need their own hardware check.
   The host forwards `item/agentMessage/delta`, compact plan
   and stage updates, and supported non-secret `item/tool/requestUserInput`
   requests. The stop button calls `turn/interrupt` and cancels pending local
-  work. The native sandbox and approval policy remain in effect. Saving or
-  importing authorized context follows the work mode. Read-only blocks
-  the change, ask mode requests confirmation and full access permits it.
+  work. The native sandbox and approval policy remain in effect. Context saves
+  and imports follow the [work mode](#working-on-a-lesson). Reading stored
+  private context still requires source access, including in prepare mode.
 - A blocking native question stays open until a valid answer, native
   resolution or turn cancellation. Time spent waiting does not consume the
-  turn deadline. Nonblocking questions appear in chat. In Codex 0.174.0 the
-  built-in tool issues blocking requests in Plan mode. The normal Tafelraum
-  collaboration mode and separate product approvals remain unchanged.
+  turn deadline. Nonblocking questions appear in chat. Native questions
+  and product approvals have independent lifetimes.
 - Codex owns transport and retries. The host checks access before model work,
   steering, tool dispatch and returning results. A source removal revokes
   affected work. Retiring a running managed turn stops the entire process.
   Native stream retries may continue after kit, status and local QR file
-  reads. Worksheet proofs may require a separate source grant. Once any other dynamic tool is dispatched, a reported retry
-  interrupts the turn. A new call ID could repeat an edit or payment.
-  The host cannot inspect
-  each internal network retry. Never blindly replay uncertain writes.
+  reads. Direct proof reads and QR reads from a proof depend on current
+  lesson permissions and mutable draft state. After either of those or any other potentially consequential call,
+  a reported retry interrupts the turn. A new call ID could repeat an edit
+  or payment. The host cannot inspect each internal network retry. Never
+  blindly replay uncertain writes.
 - One teacher-level controller owns the selection, drafts, status polling and
   pending send. The sidebar can switch conversations while one assignment is
   running. Another conversation receives only a pointer to the running request.
@@ -181,8 +183,8 @@ order and known update time. Unknown creation and message times stay unknown.
 Imported conversations start archived. The former lesson ID records where a
 file was found and cannot establish the true origin of an old quote. Existing
 V2 records and deletion markers win on every retry. A damaged neighbor is
-reported separately. Only the original imported portion participates in the
-legacy lesson search, subject to visibility and authorization. V1 context
+reported separately. Imported messages remain available for explicit
+teacher selection and stay outside automatic searches. V1 context
 files remain in their lesson folders and keep their content addresses.
 
 Trash is reversible. Permanent deletion from trash requires confirmation and
@@ -208,7 +210,9 @@ lesson is tracked for continued visibility, including titles from catalogue
 searches, references and status. This does not grant file access. Removing
 one of these lessons can invalidate the whole exchange. With collection
 access off, the selected start view supplies the existing material and canvas
-scope. Additional sources require the corresponding per-turn permission.
+scope. Current attachments and explicitly selected context travel with the
+assignment. The model chooses among available sources. Out-of-scope reads
+return a restriction without asking the teacher or adding a temporary grant.
 With collection access enabled under **Agentenrechte**, the assistant can read visible lessons,
 material, saved context and canvas content within the existing tool boundaries.
 Opening a lesson and confirming a write remain distinct operations.
@@ -241,7 +245,8 @@ transition. A manual view change never grants a different write destination.
 
 `search_lesson_chats` uses the selected corpus. Conversation searches
 cover the current V2 chat, collection searches require the collection
-read grant, and lesson, series and subject search approved legacy imports.
+read grant. Imported V1 passages are excluded from both searches. The teacher
+can still explicitly include selected old text in the composer.
 Authorized completed exchanges include accepted steering. The tool
 returns bounded passages and reports continuation with `truncated` and
 `next`. Use `passage` for a specific field or text offset. Rights and
@@ -265,12 +270,15 @@ The next turn starts from verified history in a fresh runtime.
 In the personal host a completed turn with a saved, reusable native thread
 offers one optional suggestion. Only a visible, empty composer requests it.
 The host validates the connection, conversation, turn and source permissions.
-It supplies the native turn ID and fixed prompt to experimental
+Even unchanged chat polls report the eligible local turn ID. The composer
+waits for that ID before sampling and drops the placeholder as soon as a
+poll withdraws it, including after a source removal. Native IDs stay private.
+Changes to source permissions, a mode downgrade or an unreadable work
+mode cancel pending samples. The host checks access before sampling and
+again before returning text. It supplies the native turn ID and fixed prompt to experimental
 `thread/sample` with MCP disabled. No new conversation turn or tool action
 is authorized. Ignore failures, stale responses, abstentions and long output.
-A new turn or dismissal cancels a pending sample. The host rechecks
-source permissions and the work mode on state refresh. The composer clears
-the suggestion when its eligible turn ID disappears or changes. The UI never sends a
+A new turn or dismissal cancels a pending sample. The UI never sends a
 sample as a draft update until the teacher accepts it.
 
 Enter copies the grey placeholder into the editable draft. A separate
@@ -278,6 +286,8 @@ Enter sends it. Holding Enter cannot send, Shift+Enter inserts a newline,
 and Escape dismisses the suggestion. **Agentenrechte → Eingabevorschläge**
 controls the local preference (default on). Each request may use additional
 ChatGPT plan quota. Sample usage is separate from the main turn counters.
+`native-history.test.mjs` checks input and cache counts across a sample
+after restoring a thread with the previous permission profile.
 
 ### Working on a lesson
 
@@ -380,7 +390,7 @@ lesson while the original authorized connection is still available.
 Ordinary Canvas inspection, selection and editing leave the thread eligible
 for reuse under the current source rights. Old Canvas states are historical
 observations. Mutations still require a fresh revision and Undo a live proof.
-Interrupted work, one-time grants and captures outside normal source
+Interrupted work, manually selected history and captures outside normal source
 authorization cannot produce a checkpoint. The text fallback checks the
 same source rights. The visible local conversation can still show those
 exchanges. Ordinary chat uploads stay with the native conversation.
@@ -707,12 +717,11 @@ store and restricted capabilities with `config/read`. The native user ID and
 selected workspace ID form the recipient digest. Recheck identity before
 new work and on account changes. Codex uses a dedicated home. The chat
 login uses neither the teacher’s CLI profile nor the media API key.
-The native login window handles account selection. The UI receives only
-the connected email for display. It cannot select a stored account.
 
-The personal package excludes the synthetic lessons, worksheet tool and
-QA model server. Its local sandbox probe still uses a temporary test peer
-to check file and network isolation before live work.
+Codex selects one account in its browser login. The UI displays the
+optional email or a generic account label. Each connection gets a fresh
+local request ID. The email never determines access. Login requests with
+legacy account selectors are rejected before reaching Codex.
 
 The personal Mac host selects `keyring`. Under `lesson-chat/account` outside
 the archive, `connection.json` holds a random profile ID and the recipient
@@ -724,7 +733,11 @@ automation. Explicit disconnect or disabling the service removes the local
 binding and requests `account/logout`. If revocation cannot be confirmed,
 check the ChatGPT account settings.
 
-Each conversation gets a fresh scratch directory with its own sandbox.
+Each conversation gets a fresh scratch directory. Start and resume specify
+`tafelraum_lesson` and verify the effective workspace and network restriction.
+This also applies to rollouts created under the old `tafelraum_fixture`
+permission name. The loopback provider still uses that name. Approved
+searches keep the separate `tafelraum_search` profile.
 Store the verified durable rollout by atomic replacement. Drop its temporary
 working copy with `thread/delete` on release, since `thread/unsubscribe` alone
 can leave a runtime loaded. Restore only a matching archive snapshot into
@@ -733,7 +746,13 @@ loaded until process exit. Search threads have no dynamic tools. The main
 thread accepts tool requests only for the active turn.
 
 Live QA uses `ephemeral` storage. Offline QA uses only a local Responses
-fixture on loopback. Neither mode restores a personal login. The host has
+fixture on loopback. Only QA ships the scripted model, `qa-provider.mjs`
+and `qa-lessons.mjs`. Seed creation requires explicit `synthetic: true`.
+The original offline exercise supplies the fixed worksheet tool and layout.
+All variants share the same archive validation and canvas placement.
+Both hosts use the bounded reader in `read-json.mjs`. The personal host
+retains a separate loopback sandbox self-check before login.
+Neither QA mode restores a personal login. The host has
 no separate OAuth client or Responses proxy for live requests.
 See [Codex authentication](https://developers.openai.com/codex/auth) and
 [App Server auth](https://developers.openai.com/codex/app-server#auth-endpoints)

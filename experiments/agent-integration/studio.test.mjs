@@ -39,7 +39,7 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const server = await createDesktopServer({archiveRoot: archive, webRoot});
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const lessons = await connectLessons({origin, archive, workspace, navigation: true});
+  const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
   const {page} = lab;
@@ -242,35 +242,6 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal((await prepareCall('inspect_canvas', {lesson})).state.revision, existingCanvas.state.revision);
 });
 
-test('lesson chat lookup scopes imported exchanges to visible lessons in the same series or subject', async t => {
-  const excerpt = {question: 'Beobachtung', answer: 'Messwert', sources: []};
-  const chats = await migrateHistory(t, [
-    ['prior', [excerpt, {question: 'Noch eine Frage', answer: 'a'.repeat(1200) + ' Blauer Kompass'}], '2026-01-01'],
-    ['other', [excerpt], '2026-01-02'], ['hidden', [excerpt]],
-  ]);
-  const lessons = {
-    async archiveCommand(action, options) {
-      if (action === 'resolve') return {lesson: {id: options.lesson, classId: 'class', subjectId: 'subject', seriesId: 'series'}};
-      assert.equal(options.class, 'class');
-      assert.equal(options.subject, 'subject');
-      const ids = options.series === 'series' ? ['prior', 'current'] : ['prior', 'current', 'other'];
-      return {lessons: ids.map(id => ({id, title: id, seriesName: 'Reihe'}))};
-    },
-  };
-  assert.ok(!chats.list().some(item => item.legacyLessonId === 'current'));
-  assert.deepEqual((await chats.search(lessons, 'current', 'series', 'messwert')).matches.map(hit => hit.id), ['prior']);
-  assert.deepEqual((await chats.search(lessons, 'current', 'subject', '')).matches.map(hit => hit.id), ['other', 'prior']);
-  assert.deepEqual(await chats.search(lessons, 'current', 'subject', 'messwert', () => false),
-    {scope: 'subject', corpus: 'legacy', limited: true, truncated: false, next: undefined, matches: []});
-  const hits = await chats.search(lessons, 'current', 'subject', 'Kompass');
-  assert.match(hits.matches[0].excerpts[0].answer, /Blauer Kompass/);
-  const migrated = chats.list().find(item => item.legacyLessonId === 'prior');
-  await chats.putTurn(migrated.id, {turnId: randomUUID(), requestHash: 'a'.repeat(64), status: 'completed',
-    question: 'Neuer Beitrag', answer: 'Auch Messwert', sources: []});
-  assert.deepEqual((await chats.search(lessons, 'current', 'subject', 'Neuer Beitrag')).matches, []);
-  assert.equal((await chats.search(lessons, 'current', 'subject', '')).matches[0].id, 'other');
-});
-
 test('personal studio keeps navigation, source types and saved excerpts independent', async t => {
   const makeLesson = (id, seriesId) => ({id, title: 'Stunde ' + id, classId: 'class', subjectId: 'subject',
     seriesId, materialBasis: {archivePath: 'NICHT_IM_KATALOG'}});
@@ -346,7 +317,7 @@ test('personal studio keeps navigation, source types and saved excerpts independ
     checkAccess: async () => valid,
   };
   const author = {async call(name) { effects.push([name]); return [{type: 'inputText', text: marker}]; }};
-  const adapter = withStudioTools(author, bound, chats, undefined, undefined, contextFiles);
+  let adapter = withStudioTools(author, bound, chats, undefined, undefined, contextFiles);
   const call = async (name, args) => (await adapter.call(name, args, signal, () => {}))[0].text;
   const request = (action, options) => call('archive_request', {action, optionsJson: JSON.stringify(options)});
 
@@ -356,7 +327,7 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   assert.equal(adapter.destination, 'b');
   assert.equal(bound.originId, 'a');
   assert.match(await call('lesson_context', {action: 'list'}), /A\.txt/);
-  const denied = /nicht zugestimmt/;
+  const denied = /ohne Rückfrage/;
   for (const [name, args] of [
     ['read_material', {lesson: 'b', path: material.path}],
     ['export_material', {lesson: 'b', path: material.path}],
@@ -367,7 +338,6 @@ test('personal studio keeps navigation, source types and saved excerpts independ
     ['reference_lesson_object', {kind: 'clip', lesson: 'b', locator: 'clip'}],
     ['read_worksheet_source', {sourceId: 'vorhandene-id'}],
     ['view_proof', {page: 'worksheet-print'}],
-    ['search_lesson_chats', {scope: 'lesson', query: oldChat}],
   ]) {
     assert.match(await call(name, args), denied, name);
   }
@@ -375,9 +345,10 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   await assert.rejects(call('read_material', {lesson: 'hidden', path: material.path}), /nicht gefunden/);
   assert.deepEqual(effects, [['context', 'a']]);
   assert.deepEqual(notifications, []);
-  const broad = JSON.parse(await call('search_lesson_chats', {scope: 'series', query: oldChat}));
-  assert.equal(broad.limited, true);
-  assert.deepEqual(broad.matches, []);
+  for (const scope of ['lesson', 'series', 'subject']) {
+    assert.match(await call('search_lesson_chats', {scope, query: oldChat}), /ausgeschlossen/);
+  }
+  assert.deepEqual(asks, []);
 
   decision = true;
   const link = JSON.parse(await request('link', {lesson: 'Stunde b', link: 'https://example.invalid/synthetisch'}));
@@ -387,20 +358,19 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   assert.match(asks.at(-1), /example\.invalid.*Stunde b/);
   assert.deepEqual(notifications, []);
 
+  assert.match(await call('read_material', {lesson: 'b', path: material.path}), denied);
+  const approvalCount = asks.length;
+  adapter = withStudioTools(author, bound, chats, undefined, undefined, {...contextFiles, collection: true});
   assert.match(await call('read_material', {lesson: 'b', path: material.path}), new RegExp(marker));
   assert.deepEqual(notifications, ['b']);
-  const approvalCount = asks.length;
+  const receipt = await request('link', {lesson: 'b', link: 'https://example.invalid/zweiter-link'});
+  assert.match(receipt, new RegExp(marker));
+  assert.deepEqual(notifications, ['b', 'b']);
   assert.match(await request('materials', {lesson: 'b'}), new RegExp(marker));
-  assert.equal(asks.length, approvalCount);
-  decision = false;
-  assert.match(await call('lesson_context', {action: 'list', lesson: 'b'}), denied);
-  assert.match(await call('search_lesson_chats', {scope: 'lesson', lesson: 'b', query: oldChat}), denied);
-  decision = true;
-  assert.match(await call('search_lesson_chats', {scope: 'lesson', lesson: 'b', query: oldChat}), new RegExp(marker));
-  const related = JSON.parse(await call('search_lesson_chats', {scope: 'series', query: oldChat}));
-  assert.equal(related.limited, false);
-  assert.deepEqual(related.matches.map(item => item.id), ['b']);
-  assert.doesNotMatch(JSON.stringify(related), /GESPERRTE_REIHE/);
+  assert.match(await call('lesson_context', {action: 'list', lesson: 'b'}), new RegExp(marker));
+  assert.match(await call('search_lesson_chats', {scope: 'lesson', query: oldChat}), /ausgeschlossen/);
+  assert.equal(asks.length, approvalCount + 1);
+  assert.match(asks.at(-1), /zweiter-link/);
 
   duringApproval = () => { material.modifiedAt = '2026-01-03'; };
   await assert.rejects(request('rename', {lesson: 'Stunde b', path: material.path, name: 'Neuer Name', 'previous-name': marker}),
@@ -418,8 +388,6 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   await request('open', {lesson: 'a'});
   assert.equal(adapter.destination, 'a');
   assert.equal(bound.originId, 'a');
-  assert.match(await call('search_lesson_chats', {scope: 'lesson', query: oldChat}), new RegExp(marker));
-  assert.match(asks.at(-1), /Stunde a.*ChatGPT/);
   finishRead = () => { valid = false; };
   const usedSources = adapter.sources.size;
   await assert.rejects(call('read_material', {lesson: 'b', path: 'material-nach-widerruf'}), /widerrufen/);
@@ -485,7 +453,7 @@ test('collection grants allow visible reads and global chat search without grant
     personal: true, accountSession: true, attached,
     files: {async listContext() { return [{name: 'Synthetische Kontextdatei'}]; }},
     liveTurn: {async ask({text}) { observed.push(['approval', text]); return false; }},
-    authorizeSource(id, grant) { observed.push(['source', id, grant]); },
+    authorizeSource(id) { observed.push(['source', id]); },
     trackMaterial(id, path, proof) { observed.push(['material', id, path, proof]); },
     checkAccess: async () => valid,
   };
@@ -494,16 +462,16 @@ test('collection grants allow visible reads and global chat search without grant
     return async (name, args) => (await adapter.call(name, args, signal, () => {}))[0].text;
   };
   const call = makeCall(true);
-  await assert.rejects(makeCall(false)('search_lesson_chats', {scope: 'collection', query: 'Spule'}), /Lesefreigabe/);
+  assert.match(await makeCall(false)('search_lesson_chats', {scope: 'collection', query: 'Spule'}), /ohne Rückfrage/);
   assert.deepEqual(JSON.parse(await call('search_lesson_chats', {scope: 'collection', query: 'Spule'})), result);
-  await assert.rejects(call('search_lesson_chats', {scope: 'collection', query: 'Spule', lesson: 'physics'}), /konkrete Quelle/);
+  await assert.rejects(call('search_lesson_chats', {scope: 'collection', query: 'Spule', lesson: 'physics'}), /einzelne Unterrichtsstunde/);
   assert.match(await call('lesson_context', {action: 'list', lesson: 'physics'}), /Kontextdatei/);
   const material = await call('read_material', {lesson: 'physics', path: 'material.md'});
   assert.match(material, /Synthetisches Material/);
   assert.doesNotMatch(material, /interner Nachweis/);
   await assert.rejects(call('read_material', {lesson: 'hidden', path: 'material.md'}), /nicht gefunden/);
   assert.deepEqual(observed, [
-    ['search', 'Spule'], ['source', 'physics', {collection: true}], ['source', 'physics', {collection: true}],
+    ['search', 'Spule'], ['source', 'physics'], ['source', 'physics'],
     ['material', 'physics', 'material.md', 'interner Nachweis'],
   ]);
 
@@ -511,8 +479,6 @@ test('collection grants allow visible reads and global chat search without grant
   await call('archive_request', {action: 'open', optionsJson: '{"lesson":"physics"}'});
   assert.match(await call('lesson_context', {action: 'save', lesson: 'physics', id: 'attachment'}), /nicht zugestimmt/);
   assert.match(observed.at(-1)[1], /Anhang.txt.*Sichtbare Stunde/);
-  assert.match(await call('search_lesson_chats', {scope: 'lesson', query: 'Spule', lesson: 'physics'}), /nicht zugestimmt/);
-  assert.match(observed.at(-1)[1], /Gespeicherte Gesprächsauszüge/);
   await assert.rejects(call('search_lesson_chats', {scope: 'collection', query: 'Widerruf'}), /widerrufen/);
 });
 
@@ -969,7 +935,6 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   let objects = [];
   let materialReads = [];
   let creationIsNew = false;
-  let allowMaterials = false;
   const effects = [];
   const approvals = [];
   const server = createServer((request, response) => {
@@ -1024,7 +989,7 @@ test('prepare binds a newly created lesson from an empty view without expanding 
     personal: true, workMode: 'prepare', async checkWorkMode() {},
     liveTurn: {async ask(approval) {
       approvals.push(approval.text);
-      return allowMaterials && /Materialliste/.test(approval.text);
+      assert.fail(approval.text);
     }},
     async recordEffect(effect) { effects.push(effect); },
   });
@@ -1049,11 +1014,8 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   await assert.rejects(request('open', {lesson: existing.id}), /neuen Auftrag/);
   assert.equal((await request('link', {lesson: created.id, link: 'https://example.org'})).material.path, link.path);
   const denied = async (name, args) => (await studio.call(name, args, AbortSignal.timeout(5000)))[0].text;
-  assert.match(await denied('read_material', {lesson: created.id, path: link.path}), /nicht zugestimmt/);
-  assert.match(approvals[0], /Material links\/own-link lesen/);
-  allowMaterials = true;
-  assert.deepEqual((await request('materials', {lesson: created.id})).materials, [link, foreign]);
-  assert.equal((await call('read_material', {lesson: created.id, path: link.path})).text, 'Quelle');
+  assert.match(await denied('read_material', {lesson: created.id, path: link.path}), /ohne Rückfrage/);
+  assert.match(await denied('archive_request', {action: 'materials', optionsJson: JSON.stringify({lesson: created.id})}), /ohne Rückfrage/);
 
   const inspect = () => call('inspect_canvas', {lesson: created.id});
   const edit = expectedRevision => call('edit_canvas', {lesson: created.id, commandJson: JSON.stringify({
@@ -1067,7 +1029,7 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   const second = await edit(first.value.state.revision);
   assert.equal(second.state.revision, 'r3');
   assert.equal((await inspect()).state.revision, 'r3');
-  assert.equal(approvals.length, 2);
+  assert.equal(approvals.length, 0);
   assert.ok(effects.some(effect => effect.kind === 'link' && effect.status === 'confirmed'));
 
   const selection = await call('edit_canvas', {lesson: created.id, commandJson: JSON.stringify({
@@ -1075,8 +1037,7 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   })});
   assert.equal(selection.selectionOnly, true);
   assert.equal(selection.state, undefined);
-  assert.match(await denied('inspect_canvas', {lesson: created.id}), /nicht zugestimmt/);
-  assert.match(approvals[2], /Canvas und Clips lesen/);
+  assert.match(await denied('inspect_canvas', {lesson: created.id}), /ohne Rückfrage/);
 });
 
 test('studio draft blocks navigation and product writes, and checks revocation after a confirmation', async () => {
@@ -1160,7 +1121,7 @@ test('studio undo uses the exact host-owned canvas proof and conceals its ID', a
   await assert.rejects(undo(), /keine eigene Änderung/);
 });
 
-for (const workMode of ['prepare', 'confirm']) test(workMode + ' applies to fresh, earlier and stored context', async () => {
+for (const workMode of ['draft', 'prepare', 'confirm']) test(workMode + ' applies to fresh, earlier and stored context', async () => {
   const lesson = {id: 'target', title: 'Probe'};
   const upload = {id: 'upload', name: 'Frischer Anhang.pdf'};
   const older = {id: 'older', name: 'Älterer Anhang.pdf'};
@@ -1178,7 +1139,7 @@ for (const workMode of ['prepare', 'confirm']) test(workMode + ' applies to fres
     },
   }, lesson.id);
   const studio = withStudioTools({}, lessons, undefined, undefined, undefined, {
-    personal: true, workMode, async checkWorkMode() {},
+    personal: true, accountSession: true, collection: true, workMode, async checkWorkMode() {},
     attached: [upload, older],
     files: {
       async readContext(id, fileId) {
@@ -1194,19 +1155,25 @@ for (const workMode of ['prepare', 'confirm']) test(workMode + ' applies to fres
     liveTurn: {async ask(approval) { approvals.push(approval.text); return true; }},
   });
   const call = (action, id) => studio.call('lesson_context', {action, id, lesson: lesson.id}, AbortSignal.timeout(5000));
+  if (workMode === 'draft') {
+    await assert.rejects(call('import', stored.id), /Nur entwerfen/);
+    await assert.rejects(call('save', upload.id), /Nur entwerfen/);
+    assert.deepEqual([approvals, imported, saved], [[], [], []]);
+    return;
+  }
   await call('import', upload.id);
   if (workMode === 'confirm') assert.match(approvals.shift(), /Frischer Anhang.*Unterrichtsmaterial/);
   assert.deepEqual(approvals, []);
   await call('import', older.id);
+  if (workMode === 'confirm') assert.match(approvals.shift(), /Älterer Anhang.*Unterrichtsmaterial/);
   await call('import', stored.id);
   await call('save', upload.id);
   assert.deepEqual(imported, [[lesson.id, upload.id], [lesson.id, older.id], [lesson.id, stored.id]]);
   assert.deepEqual(saved, [[lesson.id, upload.id]]);
   if (workMode === 'prepare') return assert.deepEqual(approvals, []);
-  assert.equal(approvals.length, 3);
-  assert.match(approvals[0], /Älterer Anhang.*Unterrichtsmaterial/);
-  assert.match(approvals[1], /Gespeicherte Datei.*Kontextdateien.*Unterrichtsmaterial/);
-  assert.match(approvals[2], /Frischer Anhang.*als Kontext speichern/);
+  assert.equal(approvals.length, 2);
+  assert.match(approvals[0], /Gespeicherte Datei.*Kontextdateien.*Unterrichtsmaterial/);
+  assert.match(approvals[1], /Frischer Anhang.*als Kontext speichern/);
 });
 
 test('private folder pair, proof and offer share the draft queue without opening a lesson', async () => {

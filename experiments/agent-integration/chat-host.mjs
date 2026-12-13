@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {serverModule} from './host-layout.mjs';
 import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openSearchThread} from './app-server.mjs';
-import {readJson} from './request-json.mjs';
+import {readJson} from './read-json.mjs';
 import {createCodexSession} from './codex-session.mjs';
 import {openNativeHistory} from './native-history.mjs';
 import {startLog} from './run-log.mjs';
@@ -29,7 +29,6 @@ const {resolveLessonMaterialBasis} = await import(serverModule('archive-material
 const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs'));
 
 export const lessonChatPrefix = '/_agent-experiment/';
-// model/list describes native modalities, not support for the separate hosted search endpoint.
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -182,6 +181,21 @@ export async function createLessonChatHost({
     const {lesson} = await lessons.archiveCommand('resolve', {lesson: id});
     if (lesson.id !== id) throw Error('Ungültige Stunden-ID.');
     return lesson;
+  }
+
+  function invalidateAccess() {
+    accessVersion++;
+    connection?.suggestion?.controller.abort();
+  }
+
+  // Share the same authorization between sample dispatch and the visible placeholder.
+  // Only the local receipt ID may leave the host, including on incremental polls.
+  function suggestionFor(conversationId) {
+    const source = connection?.suggestion;
+    if (source && connection.login === login && !busy && !closing && !source.controller.signal.aborted
+        && source.version === accessVersion && source.mode === workModeVersion
+        && connection.conversationId === conversationId && chats.selectedId === conversationId
+        && chats.version(conversationId)?.status === 'active') return source;
   }
 
   function retire(current) {
@@ -586,14 +600,6 @@ export async function createLessonChatHost({
     }
   }
 
-  // The same lifetime governs dispatch, delivery and the visible placeholder.
-  function suggestionFor(id) {
-    const source = connection?.suggestion;
-    if (source && !busy && !closing && connection.login === login && connection.conversationId === id
-      && source.version === accessVersion && source.mode === workModeVersion && !source.controller.signal.aborted
-      && chats.selectedId === id && chats.version(id)?.status === 'active') return source;
-  }
-
   async function handle(req, res, url) {
     const json = (status, data) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -635,6 +641,7 @@ export async function createLessonChatHost({
             workModeError = blockedWorkModes.has(startLogin.recipient);
           } catch { workModeError = true; }
         }
+        if (workModeError && startLogin === login) connection?.suggestion?.controller.abort();
         const status = connectionStatus();
         const disclose = startLogin === login && status.phase === 'connected';
         const collection = Boolean(granted && disclose && permissionVersion === accessVersion && !collectionChange);
@@ -654,10 +661,10 @@ export async function createLessonChatHost({
         })) : undefined;
         const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
         return json(200, {lessonId, status, busy, chatVersion: stateVersion,
-          suggestionTurnId: disclose && !workModeError ? suggestionFor(id)?.turnId : undefined,
           ...(recovery && recovery.lessonId === lessonId && {undoEffectId: recovery.effectId}), connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
           ...(disclose && {workMode, ...(workModeError && {workModeError})}),
           conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
+          suggestionTurnId: disclose ? suggestionFor(id)?.turnId : undefined,
           running: disclose ? liveTurn?.snapshot(id) : undefined,
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
@@ -677,8 +684,8 @@ export async function createLessonChatHost({
         if (conversationChange || (changesStatus && (artifactAction || conversationId === turnReservation?.conversationId))) {
           return json(409, {error: 'Dieses Gespräch wird gerade bearbeitet.'});
         }
-        if (removesSource) accessVersion++;
-        if (changesStatus || op === 'select' || op === 'create') connection?.suggestion?.controller.abort();
+        if (removesSource) invalidateAccess();
+        else if (changesStatus || op === 'select' || op === 'create') connection?.suggestion?.controller.abort();
         conversationChange = (async () => {
           const previous = chats.get(conversationId);
           if (removesSource && previous && previous.revision === change.revision
@@ -773,14 +780,15 @@ export async function createLessonChatHost({
           || (effort !== undefined && !option.efforts?.includes(effort))) {
           return json(400, {error: 'Dieses Modell steht für das verbundene ChatGPT-Konto nicht zur Auswahl.'});
         }
-        if (model === status.model && effort === status.effort) return json(200, {model, effort, searchAvailable: status.searchAvailable, chatVersion});
+        if (model === status.model && effort === status.effort) return json(200, {model, effort, chatVersion});
         if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
         account.effort = effort;
-        if (model === status.model) return json(200, {model, effort, searchAvailable: status.searchAvailable, chatVersion: ++chatVersion});
-        // Keep the login and archive receipts, but retire transient context.
-        retire(connection);
-        account.chatgpt = {...account.chatgpt, model};
-        return json(200, {model, effort, searchAvailable: connectionStatus().searchAvailable, chatVersion: ++chatVersion});
+        if (model !== status.model) {
+          // Model context belongs to the thread. Service grants belong to the login.
+          retire(connection);
+          account.chatgpt = {...account.chatgpt, model};
+        }
+        return json(200, {model, effort, chatVersion: ++chatVersion});
       }
       if (action === 'automation') {
         const grants = automation;
@@ -841,6 +849,7 @@ export async function createLessonChatHost({
             if (difference > 0 && busy) return {error: 'Der Auftrag läuft. Wähle den Arbeitsmodus nach Abschluss.'};
             if (difference < 0) {
               ++workModeVersion;
+              connection?.suggestion?.controller.abort();
               if (busy) retire(connection);
               blockedWorkModes.add(account.recipient);
             }
@@ -868,7 +877,7 @@ export async function createLessonChatHost({
           return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
         }
         if (collectionChange) return json(409, {error: 'Die Sammlungsfreigabe wird geändert.'});
-        accessVersion++;
+        invalidateAccess();
         collectionChange = (async () => {
           // Revoke the live generation before waiting on archive persistence.
           if (!granted && artifactAction?.dependencies.collection) artifactAction.controller.abort();
@@ -941,7 +950,7 @@ export async function createLessonChatHost({
           if (typeof value.id !== 'string' || !/^[a-f0-9]{64}$/.test(value.id)) return json(400, {error: 'Unbekannte Kontextdatei.'});
           if (contextRemoval) return json(409, {error: 'Der Stundenkontext wird geändert.'});
           let settled;
-          accessVersion++;
+          invalidateAccess();
           contextRemoval = new Promise(resolve => { settled = resolve; });
           try {
             if (artifactAction?.dependencies.contexts.some(([id, known]) => id === lesson.id && known.includes(value.id))) {
@@ -1410,22 +1419,6 @@ export async function createLessonChatHost({
         const scopedChats = {
           searchCurrent: (query, options) => searchSavedChats(query, true, options),
           searchCollection: (query, options) => searchSavedChats(query, false, options),
-          async search(...args) {
-            const before = new Map(chats.list().filter(item => item.legacyLessonId && item.status !== 'trash')
-              .map(item => [item.legacyLessonId, item]));
-            const result = await chats.search(...args);
-            await conversationChange;
-            for (const item of result.matches) {
-              const source = before.get(item.id);
-              if (!source || chats.version(source.id)?.revision !== source.revision || current !== connection) {
-                throw Error('Eine Gesprächsquelle wurde geändert.');
-              }
-              trackChatSource(source.id);
-              current.temporaryRights = true;
-            }
-            if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-            return result;
-          },
         };
         const web = searchAvailable
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
@@ -1627,10 +1620,9 @@ export async function createLessonChatHost({
             trackMaterial(id, resolveLessonMaterialBasis(lesson).archivePath, path);
           },
           trackCatalog: trackLesson,
-          authorizeSource(id, {collection = false} = {}) {
-            if (collection && !current.collection) throw Error('Die Sammlungsfreigabe fehlt.');
-            if (collection) current.usedCollection = true;
-            else current.temporaryRights = true;
+          authorizeSource(id) {
+            if (!current.collection) throw Error('Die Sammlungsfreigabe fehlt.');
+            current.usedCollection = true;
             trackLesson(id);
           },
           captureCanvas,
@@ -1670,7 +1662,7 @@ export async function createLessonChatHost({
         const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace: current.staging, sourceWorkspace: navigation ? current.agent.workspace : undefined, lessons: target,
           worksheetHistory: current.worksheetHistory, navigation, trackMaterial: contextFiles.trackMaterial, allowPrivateDraft: Boolean(materialResults)}) : undefined;
         const author = navigation ? withStudioTools(provider, target, scopedChats, current.agent.workspace, lab?.page, contextFiles) : provider;
-        const earlier = navigation || !active.ready ? undefined : await lessons.previousMaterial();
+        const earlier = active.ready ? await lessons.previousMaterial?.() : undefined;
         const {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} = active;
         const activeContext = personal && ready
           ? {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} : active;
@@ -1817,8 +1809,7 @@ export async function createLessonChatHost({
     // at the archive commit as well, including an in-flight read whose
     // individual path has not reached trackMaterial yet.
     sourcesRemoved(ids, path) {
-      accessVersion++;
-      connection?.suggestion?.controller.abort();
+      invalidateAccess();
       const dependencies = artifactAction?.dependencies;
       if (dependencies && (dependencies.contexts.some(([id]) => !path && ids.includes(id))
         || dependencies.materials.some(([id, source]) => ids.includes(id) && (!path || source.paths.includes(path))))) {

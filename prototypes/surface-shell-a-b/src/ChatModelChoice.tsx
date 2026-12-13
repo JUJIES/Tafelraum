@@ -65,7 +65,7 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
         <bdi>{item.label}</bdi>{model === item.slug && <Check size={16} aria-hidden="true"/>}
       </button>)}
       <small>{t('Beim Wechsel bleibt der Chat erhalten. Das neue Modell startet mit einem leeren Arbeitsbereich.')}</small>
-      <small>{t('Bei einem Wechsel zu einem Modell ohne Websuche endet die automatische Suchfreigabe.')}</small>
+      {chat.automation?.search.enabled && <small>{t('Die automatische Websuche bleibt beim Modellwechsel freigegeben.')}</small>}
       {error && <small role="alert">{t('Modellwechsel fehlgeschlagen. Prüfe die Verbindung.')}</small>}
     </div>}
   </div>;

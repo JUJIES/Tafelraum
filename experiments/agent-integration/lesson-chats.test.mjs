@@ -198,31 +198,18 @@ process.kill(process.pid, 'SIGKILL');`;
   assert.deepEqual((await reopen()).get(id), recovered.get(id));
 });
 
-test('legacy search requires approved visible origins and omits new exchanges, trash and purge', async t => {
-  const {files, seed, reopen} = await fixture(t);
-  await seed('lesson:one');
+test('imported text remains selectable but is excluded from current and archive searches', async t => {
+  const {files, seed} = await fixture(t);
+  await seed('legacy', {messages: [{question: 'V1 Geheimtext', answer: 'Altbestand'}]});
   const chats = await createConversations(files);
   const id = chats.selectedId;
-  const lesson = {id: 'lesson:one', title: 'Versuch', classId: 'a', subjectId: 'b', seriesId: 'c'};
-  let visible = true;
-  const catalog = {async archiveCommand(command) {
-    if (command === 'resolve' && visible) return {lesson};
-    throw Error('Stunde fehlt.');
-  }};
-  const search = (query, canRead = () => true) => chats.search(catalog, lesson.id, 'lesson', query, canRead);
-  assert.deepEqual((await search('messwerte', () => false)).matches, []);
-  assert.equal((await search('messwerte')).matches.length, 1);
-  await chats.putTurn(id, turn('new'));
-  assert.deepEqual((await search('neuer inhalt')).matches, []);
-  visible = false;
-  await assert.rejects(search('messwerte'), /Stunde fehlt/);
-  visible = true;
-  assert.equal((await search('messwerte')).matches.length, 1);
-  const peer = await reopen();
-  await peer.change({op: 'trash', conversationId: id, revision: peer.get(id).revision});
-  assert.deepEqual((await search('messwerte')).matches, []);
-  await peer.change({op: 'purge', conversationId: id, revision: peer.get(id).revision, confirmed: true});
-  assert.deepEqual((await search('messwerte')).matches, []);
+  assert.equal(chats.get(id).messages[0].answer, 'Altbestand');
+  await chats.putTurn(id, turn('new', {question: 'V2 Geheimtext'}));
+  for (const scope of [undefined, id]) {
+    const result = await chats.searchCollection('Geheimtext', () => true, scope);
+    assert.match(JSON.stringify(result.matches), /V2 Geheimtext/);
+    assert.doesNotMatch(JSON.stringify(result.matches), /V1 Geheimtext|Altbestand/);
+  }
 });
 
 test('collection search returns only complete authorized V2 exchanges from active and archived conversations', async t => {

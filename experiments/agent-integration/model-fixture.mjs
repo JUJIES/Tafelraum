@@ -1,5 +1,5 @@
-import {readJson} from './request-json.mjs';
 // Fixed local test double for the Responses wire protocol. No inference.
+import {readJson} from './read-json.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -58,18 +58,17 @@ async function streamExample(response, id) {
 }
 
 function basicTurn(body, user, prompt, id, input) {
-  const result = body.input?.slice(body.input.lastIndexOf(user) + 1)
-    .findLast(item => item.type === 'function_call_output');
-  const receipt = Array.isArray(result?.output) ? result.output.map(item => item.text).join(' ') : result?.output;
+  const alreadyCalled = body.input?.slice(body.input.lastIndexOf(user) + 1)
+    .some(item => item.type === 'function_call_output');
   const revision = /satzanfang|satzhilfe|überarbeite|ändere/i.test(prompt);
   const recognised = revision || /arbeitsblatt/i.test(prompt);
-  const item = !result && recognised ? {
+  const item = !alreadyCalled && recognised ? {
     type: 'function_call', call_id: id, name: 'prepare_worksheet',
     arguments: JSON.stringify({revision}),
   } : {
     type: 'message', id, role: 'assistant',
-    content: [{type: 'output_text', text: result
-      ? receipt + ' Der gespeicherte Stand ist im Lehrer-Canvas sichtbar. Die Lösung liegt im Materialarchiv.'
+    content: [{type: 'output_text', text: alreadyCalled
+      ? 'Der gespeicherte Stand ist im Lehrer-Canvas sichtbar. Die Lösung liegt im Materialarchiv.'
       : 'Für diese Vorschau kannst du das Arbeitsblatt anlegen oder einen Satzanfang für die Begründung ergänzen.'}],
   };
   const requiredSkills = [

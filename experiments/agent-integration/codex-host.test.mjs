@@ -10,7 +10,7 @@ import test from 'node:test';
 import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectAppServer, openCodexAccount, defaultModel} from './app-server.mjs';
 import {vendor} from './host-layout.mjs';
-import {readJson} from './request-json.mjs';
+import {readJson} from './read-json.mjs';
 
 const nativeMac = process.platform === 'darwin' && process.arch === 'arm64';
 const runtime = vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
@@ -42,6 +42,7 @@ async function managedTeacher(t, persistent) {
   let host, rpc, held, workspaceId = 'SYNTHETIC_A';
   const calls = [];
   const prompts = [];
+  let onSample;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin);
     if (url.pathname === '/api/archive/status') return res.end(JSON.stringify({available: true, archiveRoot: archive}));
@@ -96,7 +97,7 @@ async function managedTeacher(t, persistent) {
       const {config} = await request('config/read', {});
       assert.equal(config.cli_auth_credentials_store, persistent ? 'keyring' : 'ephemeral');
       assert.equal((await request('account/read', {refreshToken: false})).account, null);
-      account.request = async (method, params) => {
+      account.request = async (method, params, signal) => {
         calls.push(method);
         if (method === 'account/read') return accounts.has(key)
           ? {account: {type: 'chatgpt', email: 'teacher@example.test'}, userId: 'SYNTHETIC_USER',
@@ -107,7 +108,9 @@ async function managedTeacher(t, persistent) {
           return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'login'};
         }
         if (method === 'account/logout') { accounts.delete(key); return {}; }
-        return request(method, params);
+        const result = await request(method, params, signal);
+        if (method === 'thread/sample') onSample?.(signal);
+        return result;
       };
       return account;
     },
@@ -156,9 +159,13 @@ async function managedTeacher(t, persistent) {
     const sampled = await state();
     assert.equal(sampled.messages.length, 1);
     assert.equal(sampled.suggestionTurnId, receipt.turnId);
-    host.sourcesRemoved([lesson.id], 'deleted-source.png');
-    assert.equal((await state()).suggestionTurnId, undefined);
-    assert.deepEqual(await (await suggest(receipt.turnId)).json(), {});
+    // An archive change can invalidate the sample without changing chatVersion.
+    host.sourcesRemoved(['other-lesson']);
+    const poll = await fetch(origin + lessonChatPrefix + 'state?lesson=' + lesson.id + '&version=' + sampled.chatVersion,
+      {headers: {'X-Tafelraum-Agent': '1'}}).then(response => response.json());
+    assert.equal(poll.status.phase, 'connected');
+    assert.equal(poll.messages, undefined);
+    assert.equal(poll.suggestionTurnId, undefined);
     const profile = rpc.profile;
     await host.close();
     assert.ok(rpc.stopped);
@@ -170,11 +177,25 @@ async function managedTeacher(t, persistent) {
     assert.equal(restored.conversationId, conversationId);
     assert.notEqual(restored.connectionId, first.connectionId);
     assert.equal((await turn(first.connectionId, 'STALE')).status, 409);
-    assert.equal((await turn(restored.connectionId, 'FURTHER_QUESTION')).status, 200);
+    const further = await turn(restored.connectionId, 'FURTHER_QUESTION');
+    assert.equal(further.status, 200);
     assert.doesNotMatch(prompts.at(-1), /wahrscheinlichste nächste Nachricht/);
     assert.equal(calls.filter(method => method === 'account/login/start').length, 1);
     assert.ok(calls.includes('thread/resume'));
     assert.ok(!calls.includes('thread/inject_items'));
+    // Revoke the actual source while a successful native sample is returning.
+    let revoked = false;
+    onSample = signal => {
+      host.sourcesRemoved(['other-lesson']);
+      assert.ok(signal.aborted);
+      host.sourcesRemoved([lesson.id]);
+      revoked = true;
+    };
+    const next = await further.json();
+    assert.equal(next.canSuggest, true);
+    assert.deepEqual(await (await suggest(next.turnId, restored.connectionId)).json(), {});
+    assert.ok(revoked);
+    assert.equal((await state()).suggestionTurnId, undefined);
     assert.equal((await post('logout', {}, restored.connectionId)).status, 200);
     assert.equal(accounts.size, 0);
     assert.deepEqual(await readdir(persistentAccountDir), []);

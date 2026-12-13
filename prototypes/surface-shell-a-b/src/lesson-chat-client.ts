@@ -340,10 +340,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const {connectionId} = snapshot;
     setSwitchingModel(true);
     try {
-      const result = await chatAction<{model: string; effort?: string; searchAvailable: boolean}>('model', {model, effort}, connectionId);
+      const result = await chatAction<{model: string; effort?: string}>('model', {model, effort}, connectionId);
       if (result.model !== model) throw Error();
       setSnapshot(current => current?.connectionId === connectionId
-        ? {...current, status: {...current.status, model, effort: result.effort, searchAvailable: result.searchAvailable}} : current);
+        ? {...current, status: {...current.status, model, effort: result.effort}} : current);
     } finally {
       setSwitchingModel(false);
       refresh();
@@ -415,6 +415,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const running = snapshot?.running;
   return {
     enabled: Boolean(lessonChatMode),
+    suggestionTurnId: snapshot?.suggestionTurnId,
     suggestions, toggleSuggestions() {
       setSuggestions(!suggestions);
       try { localStorage.setItem('tafelraum.chat.suggestions', suggestions ? 'off' : 'on'); }
@@ -428,7 +429,6 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     manualRights: Boolean(snapshot?.connectionId && manualConnection === snapshot.connectionId),
     setManualRights: (manual: boolean) => setManualConnection(manual ? snapshot?.connectionId : undefined),
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
-    suggestionTurnId: snapshot?.suggestionTurnId,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],

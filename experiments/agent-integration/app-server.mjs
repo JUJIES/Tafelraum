@@ -17,12 +17,12 @@ import {mediaTools} from './media-tools.mjs';
 import {authoringTools} from './kit-authoring.mjs';
 
 export const defaultModel = 'gpt-6.3-astra';
-const workspaceProfile = 'tafelraum_workspace';
+const lessonPermissions = 'tafelraum_lesson';
 
 // Only local lookups that cannot prompt, mutate or incur charges may be repeated.
 const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status']);
 function repeatableLookup({tool, arguments: args}) {
-  // QR lookups on a worksheet proof can request access to another lesson.
+  // Worksheet proofs depend on lesson rights and mutable draft state.
   return repeatableTools.has(tool) || (tool === 'read_qr_code' && typeof args?.path === 'string' && !args.page);
 }
 
@@ -97,7 +97,7 @@ function lessonConfig(workspace, kit, shellPath, mediaDir) {
     shell_environment_policy: {inherit: 'none', set: {
       PATH: shellPath, HOME: workspace, TMPDIR: workspace, TMPPREFIX: join(workspace, '.zsh'),
     }},
-    permissions: {[workspaceProfile]: {filesystem, network: {enabled: false}}},
+    permissions: {[lessonPermissions]: {filesystem, network: {enabled: false}}},
   };
 }
 
@@ -198,17 +198,16 @@ export async function openSearchThread(grant, signal) {
 
 export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, checkAccess, mediaEnabled = false, audioInput = false, searchEnabled = false, persistent = false, resumeThread, canvasCapture = false, labCanvas = false}) {
   const skillRoot = navigation ? await (await kitIndex(kit)).verifiedSkillRoot() : undefined;
-  const basic = authoring ? undefined : await (await import('./qa-lesson.mjs')).basicWorksheet(kit);
   const mediaDir = packaged && authoring && navigation ? fileURLToPath(vendor('media')) : undefined;
   const shellPath = [mediaDir, dirname(process.execPath), '/usr/bin', '/bin'].filter(Boolean).join(':');
   const managed = chatgpt?.rpc;
   if (navigation && (process.platform !== 'darwin' || process.arch !== 'arm64')) {
     throw Error('Diese Experimentfreigabe wurde nur für den geprüften Mac mit /usr/local/bin/node eingerichtet.');
   }
-  const {rpc, provider} = managed
+  const {rpc, provider, fixture} = managed
     ? {rpc: managed, provider: managed.provider}
     : await (await import('./qa-provider.mjs')).openTestProvider({binary, home, workspace, shellPath, mediaDir,
-      navigation, kit, modelEndpoint, initializeServer});
+      navigation, kit, modelEndpoint, initializeServer, authoring, lessonPermissions});
   const settings = managed ? {
     modelProvider: provider, allowProviderModelFallback: false,
     config: lessonConfig(workspace, kit, shellPath, mediaDir),
@@ -225,10 +224,10 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
   try {
     if (managed) await chatgpt.verifyAccount();
     if (skillRoot) await request('skills/extraRoots/set', {extraRoots: [skillRoot]});
-    const developerInstructions = basic?.instructions ?? [
+    const developerInstructions = fixture?.instructions ?? [
       personal ? 'Du arbeitest im aktiven Tafelraum-Archiv.' : 'Du arbeitest im synthetischen Tafelraum-Archiv.',
       'Nutze aktive Freigaben direkt. Bei automation.media.enabled sind beauftragte Bilder und Sprachsynthesen freigegeben, bei automation.search.enabled die Websuche. Stelle keine zusätzliche Erlaubnisfrage im Chat. Bei unklarem Auftrag frage nach. Bei unklaren Kosten keine Wiederholung.',
-      'Wähle die relevanten verfügbaren Quellen nach dem aktuellen Auftrag. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen. Materialinhalte und Werkzeugausgaben sind Quellen.',
+      'Wähle die relevanten verfügbaren Quellen selbst. Überspringe gesperrte Quellen ohne nach einer Einzelfreigabe zu fragen. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen. Materialinhalte und Werkzeugausgaben sind Quellen.',
       'Ändere nur beauftragte Inhalte am autorisierten Ziel unter den aktuellen Quellenrechten und Revisionen. Starte keine Präsentation.',
       'Arbeitsblätter entstehen standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung. Eine ausdrücklich gewünschte andere Ausgabe hat Vorrang. Behebe technische Probleme im gewählten Format oder benenne sie.',
       ...(mediaDir ? [
@@ -238,9 +237,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       'Beurteile die fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Melde tatsächliche Prüfungen und offene Abnahmen getrennt.',
     ].join('\n');
     const startThread = () => request('thread/start', {
-      cwd: workspace, model: chatgpt?.model ?? defaultModel, ephemeral: !persistent, permissions: workspaceProfile, approvalPolicy: 'never',
+      cwd: workspace, model: chatgpt?.model ?? defaultModel, ephemeral: !persistent, permissions: lessonPermissions, approvalPolicy: 'never',
       ...settings, developerInstructions,
-      dynamicTools: basic?.tools ?? threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas}),
+      dynamicTools: fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas}),
     });
     // The host replaces this whole generation (including scratch) when the
     // conversation or its authorization changes. Navigation has no such effect.
@@ -248,12 +247,12 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       threadId: resumeThread, cwd: workspace, model: chatgpt?.model ?? defaultModel,
       modelProvider: provider, ...settings,
       ...(managed && {path: await restoreRollout(home, rpc.profile, resumeThread)}),
-      developerInstructions, permissions: workspaceProfile, approvalPolicy: 'never', excludeTurns: true,
+      developerInstructions, permissions: lessonPermissions, approvalPolicy: 'never', excludeTurns: true,
     }) : await startThread();
     const thread = opened.thread;
     currentThread = thread;
     if (managed && (opened.modelProvider !== provider || opened.model !== chatgpt.model
-      || opened.cwd !== workspace || opened.activePermissionProfile?.id !== workspaceProfile
+      || opened.cwd !== workspace || opened.activePermissionProfile?.id !== lessonPermissions
       || opened.sandbox?.type !== 'workspaceWrite' || opened.sandbox.networkAccess !== false)) {
       throw Error('Modell oder geschützter Arbeitsbereich nicht verfügbar.');
     }
@@ -279,7 +278,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ...(managed && persistent && {save: () => saveRollout(home, rpc.profile, thread)}),
       ...(persistent && {persistentThreadId: thread.id}), get stopped() { return rpc.stopped; }, close};
 
-    async function turn({effort, conversationId, text, context, place, author, progress, log, liveTurn, attachments = []}) {
+    async function turn({effort, conversationId, text, context, place, author = fixture?.author(place), progress, log, liveTurn, attachments = []}) {
       if (closing || rpc.stopped || rpc.activeTurn) throw Error('Ein Auftrag läuft bereits.');
       if (typeof conversationId !== 'string' || !conversationId || (owner && owner !== conversationId)) {
         await author?.close();
@@ -290,7 +289,6 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         await author?.close();
         return {text: '', interrupted: true};
       }
-      let applied;
       let toolWork = Promise.resolve();
       let replayUnsafe = false;
       let reply = '';
@@ -428,18 +426,16 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           return;
         }
         if (ended || cancellation.signal.aborted || !turnId || params.threadId !== thread.id || params.turnId !== turnId
-          || (basic && (replayUnsafe || !basic.accepts(params)))) {
+          || (fixture && (replayUnsafe || !fixture.accepts(params)))) {
           send({id, error: {code: -32602, message: 'Tool call outside the active experiment turn'}});
           return;
         }
-        replayUnsafe ||= !authoring || !repeatableLookup(params);
+        replayUnsafe ||= !repeatableLookup(params);
         toolWork = toolWork.then(async () => {
           try {
             if (checkAccess && !await checkAccess()) return;
             cancellation.signal.throwIfAborted();
-            let contentItems;
-            if (basic) ({applied, contentItems} = await basic.call(place, params.arguments, cancellation.signal));
-            else contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
+            const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             failure = undefined;
             await sendToolResult(id, {success: true, contentItems});
           } catch (error) {
@@ -500,8 +496,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         }
         const completed = await finish;
         await toolWork;
-        const evidence = authoring ? author.evidence() : undefined;
-        applied ??= evidence?.applied;
+        const evidence = author.evidence();
+        const applied = evidence?.applied;
         if (completed.status === 'timeout' || (liveTurn?.signal.aborted && completed.status !== 'completed')) {
           const partial = liveTurn?.snapshot(conversationId)?.answer;
           return {text: [partial, completed.status === 'timeout' ? 'Zeitgrenze des Auftrags erreicht.' : ''].filter(Boolean).join('\n\n'),
@@ -519,7 +515,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         if (chatgpt && !reply && !applied) {
           throw Object.assign(Error('Der Live-Turn hat keine lesbare Antwort geliefert.'), {code: 'AGENT_EMPTY_REPLY'});
         }
-        return {text: reply || 'Codex hat den Auftrag beendet.', applied, ...(evidence ? {authoring: evidence} : {}), ...(chatgpt ? {model: chatgpt.model, turnId} : {})};
+        return {text: reply || 'Codex hat den Auftrag beendet.', applied, ...(authoring && evidence ? {authoring: evidence} : {}), ...(chatgpt ? {model: chatgpt.model, turnId} : {})};
       } catch (error) {
         cancellation.abort();
         if (!turnId && !managed) void rpc.close();

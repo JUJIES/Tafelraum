@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {connectAppServer, openCodexAccount} from './app-server.mjs';
 import {vendor} from './host-layout.mjs';
-import {readJson} from './request-json.mjs';
+import {readJson} from './read-json.mjs';
 import {restoreRollout, saveRollout} from './native-history.mjs';
 
 const rollout = (id, cwd = '/old/scratch') =>
@@ -106,7 +106,7 @@ test('the bundled server isolates conversations and resumes the last saved turn 
     inputs.push(JSON.stringify((await readJson(req, 2 * 1024 * 1024)).input));
     const id = randomUUID();
     const item = {type: 'message', role: 'assistant', id, content: [{type: 'output_text', text: 'Confirmed'}]};
-    const usage = {input_tokens: 1000, output_tokens: 100, total_tokens: 1100};
+    const usage = {input_tokens: 1000, input_tokens_details: {cached_tokens: 400}, output_tokens: 100, total_tokens: 1100};
     res.writeHead(200, {'Content-Type': 'text/event-stream'});
     for (const event of [{type: 'response.created', response: {id}}, {type: 'response.output_item.done', item},
       {type: 'response.completed', response: {id, usage}}]) {
@@ -160,4 +160,37 @@ test('the bundled server isolates conversations and resumes the last saved turn 
   assert.match(inputs.at(-1), /SYNTHETIC_NEXT/);
   assert.doesNotMatch(inputs.at(-1), /SYNTHETIC_UNSAVED|SYNTHETIC_OTHER/);
   assert.deepEqual(counts, [1000, 1000, 1000, 1000, 1000]);
+
+  // A 0.1.148 thread used the fixture name even for the lesson sandbox.
+  // Produce a genuine old rollout and resume it with today's permissions.
+  const cwd = await mkdtemp(join(root, 'old-workspace-'));
+  const legacy = await mkdtemp(join(root, 'legacy-'));
+  const model = 'gpt-6.3-astra';
+  const opened = await rpc.request('thread/start', {
+    cwd, model, modelProvider: rpc.provider, approvalPolicy: 'never', permissions: 'tafelraum_fixture',
+    config: {permissions: {tafelraum_fixture: {
+      filesystem: {':minimal': 'read', ':slash_tmp': 'none', [cwd]: 'write'}, network: {enabled: false},
+    }}},
+  });
+  assert.equal(opened.activePermissionProfile.id, 'tafelraum_fixture');
+  const threadId = opened.thread.id;
+  const completed = once(rpc.events, 'rpc:turn/completed');
+  await rpc.request('turn/start', {threadId, input: [{type: 'text', text: 'SYNTHETIC_LEGACY'}]});
+  assert.equal((await completed)[0].turn.status, 'completed');
+  await saveRollout(legacy, rpc.profile, opened.thread);
+  await rpc.close();
+  rpc = await login();
+  const agent = await connectAppServer({binary, kit, home: legacy, persistent: true, resumeThread: threadId,
+    workspace: await mkdtemp(join(root, 'new-workspace-')), checkAccess: () => true,
+    chatgpt: {rpc, model, async verifyAccount() {}}});
+  const usage = [];
+  const send = text => agent.turn({conversationId: 'legacy', text, context: {},
+    author: {evidence() {}, close() {}}, log: {usage(value) { usage.push([value?.inputTokens, value?.cachedInputTokens]); }}});
+  const first = await send('SYNTHETIC_BEFORE_SAMPLE');
+  assert.match(inputs.at(-1), /SYNTHETIC_LEGACY/);
+  assert.equal(await agent.suggest(first.turnId, AbortSignal.timeout(5000)), 'Confirmed');
+  await send('SYNTHETIC_AFTER_SAMPLE');
+  assert.doesNotMatch(inputs.at(-1), /wahrscheinlichste nächste Nachricht/);
+  assert.deepEqual(usage, [[1000, 400], [1000, 400]]);
+  await agent.close();
 });
