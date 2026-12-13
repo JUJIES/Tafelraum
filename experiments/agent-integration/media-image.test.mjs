@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {deflateSync} from 'node:zlib';
 import {chunk, header, png, signature} from './media-png-fixture.mjs';
-import {generateImage} from './media-image.mjs';
-
-const request = {apiKey: 'synthetic-key', prompt: '  Synthetisches Motiv  ', size: '1024x1024'};
-const invalidResult = /^Error: Image generation did not return a valid result\.$/;
+import {checkedImage, generateImage} from './media-image.mjs';
 
 function uints(...values) {
   const data = Buffer.alloc(values.length * 4);
@@ -24,116 +21,6 @@ function provenance(payload = Buffer.from('synthetic manifest payload')) {
 }
 
 const square = png();
-function result(bytes = square, extra = {}) {
-  return {data: [{b64_json: bytes.toString('base64')}], ...extra};
-}
-
-test('sends one exact low-quality PNG request for each allowed size', async t => {
-  for (const size of ['1024x1024', '1536x1024', '1024x1536']) {
-    await t.test(size, async t => {
-      const [width, height] = size.split('x').map(Number);
-      const bytes = png(width, height);
-      const usage = {
-        input_tokens: 14, output_tokens: 824, total_tokens: 838,
-        input_tokens_details: {text_tokens: 14, image_tokens: 0},
-      };
-      const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
-        ...result(bytes),
-        size, output_format: 'png', quality: 'low',
-        usage: {...usage, output_tokens_details: {image_tokens: 'synthetic-key', text_tokens: -1}, secret: 'raw metadata'},
-      }));
-      assert.deepEqual(await generateImage({...request, size}), {png: bytes, width, height, usage});
-      assert.equal(fetch.mock.callCount(), 1);
-      const [url, options] = fetch.mock.calls[0].arguments;
-      assert.equal(url, 'https://api.openai.com/v1/images/generations');
-      assert.equal(options.method, 'POST');
-      assert.equal(options.redirect, 'error');
-      assert.equal(options.headers.Authorization, 'Bearer synthetic-key');
-      assert.deepEqual(JSON.parse(options.body), {
-        model: 'gpt-image-2.6-flare', prompt: request.prompt, size, quality: 'low',
-        n: 1, output_format: 'png', stream: false,
-      });
-    });
-  }
-});
-
-test('rejects invalid input and a pre-cancelled call before sending', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected network request'));
-  for (const change of [{size: 'auto'}, {size: '2048x2048'}, {prompt: ' '}, {prompt: 'a'.repeat(1801)}, {prompt: null}]) {
-    await assert.rejects(generateImage({...request, ...change}), /Invalid image generation request/);
-  }
-  await assert.rejects(generateImage({...request, apiKey: 'synthetic\r\nsecret'}), /credentials are unavailable/);
-  await assert.rejects(generateImage({...request, signal: AbortSignal.abort(request.apiKey)}), /^Error: Image generation was cancelled\.$/);
-  assert.equal(fetch.mock.callCount(), 0);
-});
-
-test('sanitizes a transport failure and HTTP rejection without retry or reading the error body', async t => {
-  let cancelled = false;
-  const response = new Response(new ReadableStream({
-    cancel() { cancelled = true; },
-  }), {status: 429, headers: {'x-request-id': request.apiKey}});
-  const fetch = t.mock.method(globalThis, 'fetch', async () => {
-    if (fetch.mock.callCount() === 0) throw new Error(request.apiKey, {cause: request});
-    return response;
-  });
-  await assert.rejects(generateImage(request), invalidResult);
-  assert.equal(fetch.mock.callCount(), 1);
-  await assert.rejects(generateImage(request), invalidResult);
-  assert.equal(fetch.mock.callCount(), 2);
-  assert.equal(cancelled, true);
-});
-
-test('passes cancellation to the transport and hides the caller reason', async t => {
-  const controller = new AbortController();
-  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
-    controller.abort(new Error(request.apiKey));
-    options.signal.throwIfAborted();
-  });
-  await assert.rejects(generateImage({...request, signal: controller.signal}), /^Error: Image generation was cancelled\.$/);
-  assert.equal(fetch.mock.callCount(), 1);
-});
-
-test('sets a transport deadline and reports timeout without retry', async t => {
-  const controller = new AbortController();
-  const timeout = t.mock.method(AbortSignal, 'timeout', () => controller.signal);
-  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
-    controller.abort(new Error(request.apiKey));
-    options.signal.throwIfAborted();
-  });
-  await assert.rejects(generateImage(request), /^Error: Image generation timed out\.$/);
-  assert.deepEqual(timeout.mock.calls[0].arguments, [150_000]);
-  assert.equal(fetch.mock.callCount(), 1);
-});
-
-test('bounds streamed bytes even without Content-Length and cancels oversized bodies', async t => {
-  let cancelled = false;
-  const block = new Uint8Array(1024 * 1024);
-  const body = new ReadableStream({
-    pull(controller) { controller.enqueue(block); },
-    cancel() { cancelled = true; },
-  });
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(body));
-  await assert.rejects(generateImage(request), invalidResult);
-  assert.equal(cancelled, true);
-  assert.equal(fetch.mock.callCount(), 1);
-});
-
-test('rejects malformed or contradictory response envelopes', async t => {
-  const bytes = square.toString('base64');
-  const invalid = [
-    null, {data: []}, {data: [{url: 'https://example.invalid/synthetic.png'}]},
-    {data: [result().data[0], result().data[0]]},
-    {data: [{b64_json: bytes + '!'}]},
-    {data: [{b64_json: Buffer.alloc(16 * 1024 * 1024 + 1).toString('base64')}]},
-    result(square, {output_format: 'jpeg'}), result(square, {size: '1536x1024'}),
-    result(square, {quality: 'high'}),
-  ];
-  let output;
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(output));
-  for (output of invalid) await assert.rejects(generateImage(request), invalidResult);
-  assert.equal(fetch.mock.callCount(), invalid.length);
-});
-
 test('validates PNG structure and zlib scanlines through IEND', async t => {
   const badCrc = Buffer.from(square);
   badCrc[29] ^= 1;
@@ -141,7 +28,7 @@ test('validates PNG structure and zlib scanlines through IEND', async t => {
   const badFiles = new Map([
     ['wrong signature', Buffer.from('synthetic image')],
     ['header only', square.subarray(0, 33)],
-    ['wrong dimensions', png(1024, 1536)],
+    ['oversized dimensions', png(5000, 1)],
     ['invalid CRC', badCrc],
     ['missing IEND', square.subarray(0, -12)],
     ['trailing bytes', Buffer.concat([square, Buffer.from('trailing')])],
@@ -156,8 +43,7 @@ test('validates PNG structure and zlib scanlines through IEND', async t => {
   ]);
   for (const [label, invalid] of badFiles) {
     await t.test(label, async t => {
-      t.mock.method(globalThis, 'fetch', async () => Response.json(result(invalid)));
-      await assert.rejects(generateImage(request), invalidResult);
+      assert.throws(() => checkedImage(invalid));
     });
   }
 });
@@ -176,12 +62,11 @@ test('validates color palette and interlaced rows, preserving provenance and spl
       chunk('IDAT', idat.subarray(0, 4)), chunk('IDAT', idat.subarray(4)), chunk('IEND'),
     ]);
   };
-  t.mock.method(globalThis, 'fetch', async () => Response.json(result(makePng())));
-  assert.deepEqual(await generateImage(request), {png: makePng(), width: 1024, height: 1024, usage: null});
+  assert.deepEqual(checkedImage(makePng()), {png: makePng(), width: 1024, height: 1024});
 
   raw[0] = 1; // Sub filter: first byte is still reconstructed to a palette index of 1.
   raw[1] = 0x80;
-  await assert.rejects(generateImage(request), invalidResult);
+  assert.throws(() => checkedImage(makePng()));
 });
 
 test('preserves checked PNG metadata and C2PA bytes without rewriting the image', async t => {
@@ -193,8 +78,7 @@ test('preserves checked PNG metadata and C2PA bytes without rewriting the image'
     chunk('caBX', provenance()),
   ];
   const image = png(1024, 1024, {beforeImage: metadata});
-  t.mock.method(globalThis, 'fetch', async () => Response.json(result(image)));
-  const output = await generateImage(request);
+  const output = checkedImage(image);
   assert.deepEqual(output.png, image);
 });
 
@@ -224,14 +108,12 @@ test('rejects compressed PNG metadata, unknown chunks and invalid provenance env
   for (const [label, beforeImage] of vectors) {
     await t.test(label, async t => {
       const image = png(1024, 1024, {beforeImage});
-      t.mock.method(globalThis, 'fetch', async () => Response.json(result(image)));
-      await assert.rejects(generateImage(request), invalidResult);
+      assert.throws(() => checkedImage(image));
     });
   }
   await t.test('C2PA must precede IDAT', async t => {
     const image = png(1024, 1024, {otherChunks: [caBX]});
-    t.mock.method(globalThis, 'fetch', async () => Response.json(result(image)));
-    await assert.rejects(generateImage(request), invalidResult);
+    assert.throws(() => checkedImage(image));
   });
 });
 
@@ -246,18 +128,72 @@ test('transparent requests check decoded alpha, including filtered rows, without
     if (hole) raw[stride + 4] = 1;
     return Buffer.concat([signature, header(1024, 1024, {colorType: 6}), chunk('IDAT', deflateSync(raw)), chunk('IEND')]);
   };
-  let bytes;
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(result(bytes)));
   const keyed = png(1024, 1024, {beforeImage: [chunk('tRNS', Buffer.alloc(6))], raw: raw => { raw[1] = 100; }});
   const cases = [[square, false], [rgba(255, false), false], [rgba(0, false), false],
     [rgba(255, true), true], [keyed, true]];
   for (const [file, expected] of cases) {
-    bytes = file;
-    const output = await generateImage({...request, background: 'transparent'});
-    assert.equal(JSON.parse(fetch.mock.calls.at(-1).arguments[1].body).background, 'transparent');
+    const output = checkedImage(file, true);
     assert.equal(output.hasTransparentPixels, expected);
     assert.deepEqual(output.png, file);
   }
-  await assert.rejects(generateImage({...request, background: 'green'}), /Invalid image generation request/);
-  assert.equal(fetch.mock.callCount(), cases.length);
+});
+
+test('native image worker accepts only one matching checked PNG and cleans up', async t => {
+  const {EventEmitter} = await import('node:events');
+  const {mkdir, mkdtemp, writeFile, rm, realpath, symlink, stat} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {randomUUID} = await import('node:crypto');
+  const profile = await realpath(await mkdtemp(join(tmpdir(), 'image-worker-')));
+  t.after(() => rm(profile, {recursive: true, force: true}));
+  const external = join(profile, 'unrelated.png');
+  await writeFile(external, square);
+  for (const mode of ['ok', 'wrong-turn', 'outside', 'symlink', 'duplicate', 'quota', 'retry', 'revoked', 'text-only']) {
+    await t.test(mode, async () => {
+      const threadId = randomUUID();
+      const turnId = randomUUID();
+      const directory = join(profile, 'generated_images', threadId);
+      const path = join(directory, 'exec-synthetic.png');
+      const events = new EventEmitter();
+      let closed = false, calls = 0, allowed = true;
+      const model = 'gpt-6.3-astra';
+      const references = [{type: 'image', url: 'data:image/png;base64,' + square.toString('base64')}];
+      const chatgpt = {model, openIsolated: async () => ({
+        profile, cwd: profile, events, close() { closed = true; },
+        async request(method, params) {
+          if (method === 'thread/start') {
+            assert.equal(params.config.features.image_generation, true);
+            assert.equal(params.config.features.shell_tool, false);
+            assert.equal(params.ephemeral, true);
+            assert.deepEqual(params.dynamicTools, []);
+            return {model, cwd: profile, instructionSources: [], thread: {ephemeral: true, id: threadId},
+              modelProvider: 'openai', activePermissionProfile: {id: 'tafelraum_search'}, sandbox: {type: 'readOnly', networkAccess: false}};
+          }
+          assert.equal(method, 'turn/start');
+          assert.deepEqual(params.input.slice(1), references);
+          calls++;
+          await mkdir(directory, {recursive: true});
+          if (mode === 'symlink') await symlink(external, path);
+          else await writeFile(path, square);
+          if (mode === 'retry') events.emit('rpc:error', {threadId, willRetry: true});
+          if (mode === 'revoked') allowed = false;
+          const item = {type: 'imageGeneration', status: 'completed', savedPath: mode === 'outside' ? external : path,
+            ...(mode === 'quota' && {failure: {type: 'usageLimitExceeded'}})};
+          if (mode !== 'text-only') events.emit('rpc:item/completed', {threadId, turnId: mode === 'wrong-turn' ? randomUUID() : turnId, item});
+          if (mode === 'duplicate') events.emit('rpc:item/completed', {threadId, turnId, item});
+          events.emit('rpc:turn/completed', {threadId, turn: {id: turnId, status: 'completed'}});
+          return {turn: {id: turnId}};
+        },
+      })};
+      const response = generateImage({chatgpt, request: {prompt: 'Test', size: '1024x1024'}, references,
+        signal: new AbortController().signal, checkAccess: async () => allowed});
+      if (mode === 'ok') assert.deepEqual((await response).png, square);
+      else await assert.rejects(response);
+      assert.equal(calls, 1);
+      assert.equal(closed, true);
+      assert.deepEqual(events.eventNames(), []);
+      assert.ok(await stat(external));
+      await assert.rejects(stat(directory), {code: 'ENOENT'});
+    });
+  }
 });

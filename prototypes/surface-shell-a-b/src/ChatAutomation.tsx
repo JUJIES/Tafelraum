@@ -52,7 +52,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
       const media = kind === 'media';
       const unavailable = !media && chat.status?.searchAvailable === false;
       const help = [
-        media ? t('OpenAI erhält Bildbeschreibungen und Sprechtexte über deinen API-Key. Bei automatischer Nutzung können Anbietergebühren ohne Tafelraum-Budgetgrenze anfallen.')
+        media ? t('Bilder und Vorlagen nutzen deinen ChatGPT-Zugang. Sprachaufnahmen mit Sprechregie laufen kostenpflichtig über deinen OpenAI-API-Key, ohne Tafelraum-Budgetgrenze.')
           : t('Der Assistent kann ohne Rückfrage über deinen ChatGPT-Plan suchen. Die Suchfragen können Angaben aus dem Gespräch enthalten.'),
         t('Gilt für alle Gespräche bis zum Ausschalten, Trennen oder Neustart. Ohne Freigabe fragt der Assistent einzeln nach.'),
         t('Anfragen können personenbezogene Angaben aus Auftrag, Anhängen, Archiv und früheren Beiträgen enthalten. Nur für freigegebene Inhalte aktivieren.'),
@@ -63,7 +63,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
           onChange={event => void change(event, kind, !enabled)}>
           {unavailable ? <span>{t('Websuche derzeit nicht verfügbar')}</span>
             : waiting === kind ? <span role="status">{t('Warte auf Bestätigung…')}</span>
-              : media ? <span>{t('Kostenpflichtig über OpenAI')}</span> : null}
+              : media ? <span>{t('ChatGPT · Sprache per API')}</span> : null}
         </AgentRightRow>
         {media && automation.media.needsDecision && <p role="status">
           {t('Medien pausiert. Prüfe den letzten Versand und schalte die Freigabe bei Bedarf erneut ein.')}

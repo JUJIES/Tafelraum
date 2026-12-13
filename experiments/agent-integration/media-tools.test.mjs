@@ -166,13 +166,14 @@ test('atomic publication cannot overwrite an existing file or follow a substitut
 test('personal provider keeps the native secret out of receipts, previews, tool errors and model output', async t => {
   const key = 'sk-' + randomUUID();
   let sent = 0;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
+  const f = await fixture(t, {media: personalMedia({async confirm(_id, _digest, _signal, protocol) {
+    assert.equal(protocol, 'image-v1');
+    return true;
+  }}, async options => {
     sent++;
-    assert.equal(url, 'https://api.openai.com/v1/images/generations');
-    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+    assert.ok(!('apiKey' in options));
     throw Error(key);
-  });
-  const f = await fixture(t, {media: personalMedia({async confirm() { return key; }})});
+  })});
   const pending = f.call(image);
   t.after(() => f.liveTurn.stop());
   let proposal;
@@ -223,11 +224,11 @@ test('automatic personal image keeps a rejected delivery charged and out of late
   const approval = {confirm: () => key};
   const automation = createAutomationGrants({connectionId: 'session', approval});
   await automation.enable({kind: 'media', action: randomUUID()});
-  const provider = t.mock.method(globalThis, 'fetch', async (_, options) => {
-    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+  const provider = t.mock.fn(async options => {
+    assert.ok(!('apiKey' in options));
     throw Error(key);
   });
-  const f = await fixture(t, {media: personalMedia(approval), automation});
+  const f = await fixture(t, {media: personalMedia(approval, provider), automation});
   await assert.rejects(f.call(image), error => !error.message.includes(key) && /unklar/.test(error.message));
   await assert.rejects(f.call(), /neue Entscheidung/);
   assert.equal(provider.mock.callCount(), 1);
@@ -255,7 +256,7 @@ test('native key management revokes a manually approved credential before provid
   const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected provider request'));
   const f = await fixture(t, {media: personalMedia(approval),
     recordEffect: async effect => { if (effect.status === 'pending') native.abort(); }});
-  const pending = f.call(image);
+  const pending = f.call(speech);
   t.after(() => f.liveTurn.stop());
   let proposal;
   for (let i = 0; i < 100 && !proposal; i++) {
@@ -270,11 +271,10 @@ test('native key management revokes a manually approved credential before provid
 
 test('cutout option reaches approval and provider, and an opaque file remains a confirmed result', async t => {
   let sent;
-  t.mock.method(globalThis, 'fetch', async (_, options) => {
-    sent = JSON.parse(options.body);
-    return Response.json({data: [{b64_json: png().toString('base64')}]});
-  });
-  const f = await fixture(t, {media: personalMedia({async confirm() { return 'sk-' + randomUUID(); }})});
+  const f = await fixture(t, {media: personalMedia({async confirm() { return true; }}, async options => {
+    sent = options.request;
+    return {png: png(), width: 1024, height: 1024, hasTransparentPixels: false};
+  })});
   t.after(() => f.liveTurn.stop());
   await assert.rejects(f.call({...image, background: 'white'}), /Prüfe/);
   await assert.rejects(f.call({...image, background: 'transparent', quality: 'high'}), /Prüfe/);
@@ -304,4 +304,52 @@ test('automatic speech reaches the personal provider without a second consent di
   }}});
   f.liveTurn.ask = () => assert.fail('Unexpected prompt');
   assert.equal((await f.call()).files.length, speech.segments.length);
+});
+
+test('the actual voice and direction of each line determine replay protection', async t => {
+  const {spokenLine, voices} = await import('./media-approval.mjs');
+  const {speechVoices} = await import('../../scripts/lesson-realtime.mjs');
+  assert.deepEqual(voices, speechVoices);
+  const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
+  assert.equal(await automation.enable({kind: 'media', action: randomUUID()}), true);
+  const lines = [];
+  const f = await fixture(t, {automation, media: {async approve({request, reservation}) {
+    return {send(index) {
+      reservation.begin(index);
+      lines.push(spokenLine(request, index));
+      return audio;
+    }};
+  }}});
+  const batch = {voice: 'ash', direction: 'Calm', segments: ['Six?', {text: 'Six?', voice: 'coral', direction: 'Surprised'}]};
+  await f.call(batch);
+  assert.deepEqual(lines, [{voice: 'ash', text: 'Six?', direction: 'Calm'}, batch.segments[1]]);
+  await assert.rejects(f.call(batch), /reserviert/);
+  await assert.rejects(f.call({...batch, segments: [{text: 'No', direction: 'x'.repeat(501)}]}), /Format/);
+  assert.equal(lines.length, 2);
+});
+
+test('image approval binds reference bytes before editing and never requests a key', async t => {
+  const bytes = png();
+  const media = personalMedia({confirm(_id, _digest, _signal, protocol) {
+    assert.equal(protocol, 'image-v1');
+    return true;
+  }}, async options => {
+    assert.equal(options.references[0].url, 'data:image/png;base64,' + bytes.toString('base64'));
+    return {png: bytes, width: 1024, height: 1024};
+  });
+  const f = await fixture(t, {media});
+  const path = join(f.workspace, 'source.png');
+  await writeFile(path, bytes);
+  await assert.rejects(f.call({...image, references: ['../outside.png']}));
+  const pending = f.call({...image, references: ['source.png']});
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert.equal(proposal.media.references[0].path, 'source.png');
+  assert.equal(proposal.media.estimatedCents, undefined);
+  await writeFile(path, 'changed');
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  assert.equal((await pending).files.length, 1);
 });

@@ -168,13 +168,13 @@ async function unloadThread(rpc, threadId, persistent = false) {
   } catch { await rpc.close(); }
 }
 
-// The search worker shares authentication, never the main conversation.
-export async function openSearchThread(grant, signal) {
+// An isolated search or image worker shares authentication, never the main conversation.
+export async function openIsolatedThread(grant, signal) {
   const {rpc} = grant;
   await grant.verifyAccount();
   signal.throwIfAborted();
   let threadId, turnId;
-  return {provider: rpc.provider, cwd: rpc.cwd, events: rpc.events,
+  return {profile: rpc.profile, provider: rpc.provider, cwd: rpc.cwd, events: rpc.events,
     async request(method, params) {
       signal.throwIfAborted();
       if (method === 'thread/start' && !threadId) {
@@ -187,7 +187,7 @@ export async function openSearchThread(grant, signal) {
         turnId = response.turn.id;
         return response;
       }
-      throw Error('Ungültiger Suchauftrag.');
+      throw Error('Ungültiger Einzelauftrag.');
     },
     async close() {
       if (threadId && turnId && signal.aborted) await rpc.request('turn/interrupt', {threadId, turnId}).catch(() => {});

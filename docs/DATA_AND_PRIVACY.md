@@ -87,11 +87,13 @@ Use only recordings
 cleared for this processing. The paid speech-generation switch controls
 synthesis, not listening to existing audio.
 
-The personal Mac assistant can separately request a paid image or a batch
-of spoken passages from OpenAI. The default is individual approval.
-Alternatively, a teacher can enable automatic submission of image prompts
-and speech texts across conversations. This switch has no spending cap.
-Provider charges may apply. Automatic grants end on revocation, disconnection or restart.
+The personal Mac assistant sends image prompts and optional approved
+reference images through the connected ChatGPT account in a separate
+temporary Codex thread. Limits may apply. There is no image API fallback.
+The paid Realtime API receives each spoken passage with the chosen voice
+and any delivery notes. Individual approval is the default. The shared
+automatic media switch covers both paths across conversations and requires
+the OpenAI API key for speech. It has no spending cap. Automatic grants end on revocation, disconnection or restart.
 ChatGPT sign-in, archive read permission
 and sentence checking do not authorize these requests. The host passes a
 credential to the fixed provider adapter in memory only. The model receives

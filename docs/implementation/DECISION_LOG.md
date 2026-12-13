@@ -2,6 +2,15 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Native images and directed dialogue
+
+Use one approved native Codex thread per image, with optional frozen
+references. Keep generation off in the main chat and search threads.
+Never fall back to a billable image API. Speech uses GPT-Realtime-2.1
+with a default voice and optional delivery notes, overridable per line.
+Preserve separate WAVs, transcript checks and per-take receipts.
+See [media tools](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).
+
 ## 2026-12-13 · Archive access governs assistant reads
 
 Use **Archiv durchsuchen** for reads outside the starting scope. Skip
@@ -282,7 +291,7 @@ local use. The native teacher channel binds a single action to the complete
 image request or ordered speech batch. Each dispatch has a durable receipt.
 Uncertain dispatches stop the batch. Realtime speech and the existing
 HTML/SVG generator share the Kit WAV path. No new player, school backend
-or research service is introduced. See [media boundaries](../../experiments/agent-integration/LESSON_CHAT.md#paid-media-in-the-personal-mac-integration).
+or research service is introduced. See [media boundaries](../../experiments/agent-integration/LESSON_CHAT.md#media-in-the-personal-mac-integration).
 
 ## 2026-12-07 · Share one assistant across teacher layouts
 

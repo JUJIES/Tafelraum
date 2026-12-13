@@ -229,6 +229,10 @@ async function connectedFixture(page, origin) {
       records.set('spare', {id: 'spare', title: 'Testgespräch ohne Auftrag', revision: 1, status: 'active', draftVersion: 0, messages: []});
       chatVersion++;
     },
+    askMedia(media) {
+      request = {id: 'media-' + media.kind, kind: 'approval', text: 'Medien an OpenAI senden?', media};
+      chatVersion++;
+    },
     askQuestion() {
       request = {id: 'clarification', kind: 'questions', questions: [{id: 'dauer', question: 'Wie lange soll der Versuch dauern?'}]};
       chatVersion++;
@@ -833,6 +837,17 @@ try {
       await needsReply.press('Enter');
       await needsReply.waitFor({state: 'hidden'});
       assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
+      fixture.askMedia({kind: 'speech', voice: 'marin', direction: 'Surprised', segments: [
+        'Six?', {voice: 'cedar', direction: 'Reassuring', text: 'Yes, six.'},
+      ]});
+      const preview = page.locator('.lesson-chat-media-text');
+      await preview.getByText(/Reassuring/).waitFor();
+      assert.deepEqual(await preview.locator('strong').allTextContents(), ['marin', 'cedar']);
+      assert.match(await preview.textContent(), /Surprised/);
+      fixture.askMedia({kind: 'image', prompt: 'Suitcase', size: '1536x1024', references: [{path: 'station.png'}]});
+      await preview.getByText(/station.png/).waitFor();
+      assert.match(await page.locator('.lesson-chat-media-request').textContent(), /ChatGPT/);
+      assert.doesNotMatch(await page.locator('.lesson-chat-media-request').textContent(), /API[- ]/);
       const stop = button('Auftrag abbrechen', 'Stop task');
       await stop.click();
       await requestCard.waitFor({state: 'hidden'});

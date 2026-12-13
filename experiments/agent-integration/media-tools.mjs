@@ -3,20 +3,28 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
+import {voices, spokenLine, validSpeech} from './media-approval.mjs';
 
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
-const voices = ['marin', 'cedar'];
+const voice = {type: 'string', enum: voices};
+const direction = {type: 'string', maxLength: 500};
 const tool = (name, description, properties, required = Object.keys(properties)) => ({
   name, description, inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
 export const mediaTools = [
-  tool('generate_image', 'Generate one OpenAI PNG. For isolated worksheet illustrations (freigestellt, ohne Bildkasten), set background="transparent" and describe a complete subject without a backdrop. Check files[].hasTransparentPixels and inspect edges. Use stage_worksheet_pair with local assets. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
+  tool('generate_image', 'Generate or edit a PNG through native ChatGPT. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths). Without these the image tool sees only your prompt. For isolated worksheet illustrations (freigestellt, ohne Bildkasten), set background="transparent" and describe a complete subject without a backdrop. Check files[].hasTransparentPixels and inspect edges. Use stage_worksheet_pair with local assets. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
     prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: sizes},
+    references: {type: 'array', minItems: 1, maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
-  tool('synthesize_speech', 'Request one batch of 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
-    voice: {type: 'string', enum: voices}, segments: {type: 'array', minItems: 1, maxItems: 6, items: {type: 'string', maxLength: 500}},
-  }),
+  tool('synthesize_speech', 'Use GPT-Realtime-2.1. Choose voice and optional free-form direction for natural delivery (emotion, pace, emphasis, accent, pronunciation, pauses, speaker role). Keep notes out of the spoken text. Prefer directing pace before time stretching. For dialogue, send ordered {text, voice, direction} segments in one batch. Per-line choices override defaults. Assemble the individual takes with natural turn timing. Request 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
+    voice, direction, segments: {type: 'array', minItems: 1, maxItems: 6, items: {anyOf: [
+      {type: 'string', maxLength: 500},
+      {type: 'object', additionalProperties: false, required: ['text'], properties: {
+        text: {type: 'string', maxLength: 500}, voice, direction,
+      }},
+    ]}},
+  }, ['voice', 'segments']),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
 
@@ -27,17 +35,17 @@ function validText(value, limit) {
 
 function validate(name, args) {
   if (name === 'generate_image' && sizes.includes(args?.size) && validText(args.prompt, 1800)
-    && Object.keys(args).every(key => ['prompt', 'size', 'background'].includes(key))
+    && Object.keys(args).every(key => ['prompt', 'size', 'background', 'references'].includes(key))
+    && (args.references === undefined || (Array.isArray(args.references) && args.references.length > 0
+      && args.references.length <= 4 && args.references.every(path => validText(path, 512) && !path.includes('\n'))))
     && [undefined, 'auto', 'transparent'].includes(args.background)) {
-    return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size,
+    return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size, ...(args.references && {references: Object.freeze([...args.references])}),
       ...(args.background === 'transparent' && {background: args.background})});
   }
-  if (args && typeof args === 'object' && Object.keys(args).length === 2) {
-    if (name === 'synthesize_speech' && voices.includes(args.voice) && Array.isArray(args.segments)
-      && args.segments.length > 0 && args.segments.length <= 6 && args.segments.every(text => validText(text, 500))
-      && args.segments.join('').length <= 1800) {
-      return Object.freeze({kind: 'speech', voice: args.voice, segments: Object.freeze([...args.segments])});
-    }
+  if (name === 'synthesize_speech' && args && Object.keys(args).every(key => ['voice', 'segments', 'direction'].includes(key))
+    && validSpeech(args)) {
+    const segments = args.segments.map(part => typeof part === 'string' ? part : Object.freeze({...part}));
+    return Object.freeze({kind: 'speech', voice: args.voice, ...(args.direction && {direction: args.direction}), segments: Object.freeze(segments)});
   }
   throw Error('Prüfe Text, Umfang und Format der Medienanfrage.');
 }
@@ -78,10 +86,10 @@ export async function generatedMediaFile(current, path) {
 
 // Instantiate once per accepted turn. The host injects a credential broker
 // and fixed providers. No argument from the model selects a transport.
-export function createMediaTurn({media, liveTurn, workspace, staging, previews, recordEffect, checkpoint, checkAccess, prior = [], automation}) {
+export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, previews, recordEffect, checkpoint, checkAccess, prior = [], automation}) {
   const attempted = new Set();
   return async (name, args, cancellation) => {
-    const request = validate(name, args);
+    const spec = validate(name, args);
     let signal = AbortSignal.any([cancellation, liveTurn.signal]);
     if (automation) signal = automation.requestSignal('media', signal);
     const checkWorkspace = await bindMaterialDirectory(workspace);
@@ -92,13 +100,32 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
       signal.throwIfAborted();
     };
     await verify();
+    // Freeze reference bytes before approval. A workspace change cannot swap them during consent.
+    const references = [];
+    const inputs = [];
+    for (const path of spec.references ?? []) {
+      await withMaterialSnapshot({sourceRoot: workspace, sourcePath: path, stagingRoot: staging,
+        maxBytes: 4 * 1024 * 1024, timeout: 10000, signal}, async file => {
+        const bytes = await readFile(file);
+        const type = bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' ? 'png'
+          : bytes.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'jpeg'
+          : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'webp' : undefined;
+        if (!type) throw Error('Die Bildvorlage muss PNG, JPEG oder WebP sein.');
+        references.push({path, sha256: sha256(bytes)});
+        inputs.push({type: 'image', url: 'data:image/' + type + ';base64,' + bytes.toString('base64')});
+      });
+    }
+    const request = references.length ? {...spec, references} : spec;
     const requestDigest = sha256(JSON.stringify(request));
     const previousUncertain = prior.filter(item => item.status === 'uncertain' && item.requestDigest === requestDigest);
     const previousUncertainCents = previousUncertain.reduce((sum, item) =>
       Number.isSafeInteger(item.estimatedCents) && item.estimatedCents > 0 ? sum + item.estimatedCents : sum, 0);
     const image = request.kind === 'image';
-    const units = image ? [JSON.stringify(['image', request.size, automationText(request.prompt)])]
-      : request.segments.map(text => JSON.stringify(['speech', request.voice, automationText(text)]));
+    const units = image ? [JSON.stringify(['image', request.size, automationText(request.prompt), ...references.map(item => item.sha256)])]
+      : request.segments.map((_, index) => {
+        const {voice, text, direction} = spokenLine(request, index);
+        return JSON.stringify(['speech', voice, automationText(text), ...(direction ? [automationText(direction)] : [])]);
+      });
     const reservation = automation?.reserveMedia(units, signal);
     if (reservation && previousUncertain.length > 0) {
       reservation.finish();
@@ -112,10 +139,10 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
     }
     let uncertain = false;
     try {
-      const grant = await media.approve({liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
+      const grant = await media.approve({chatgpt, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
         .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
-      if (!grant || typeof grant.send !== 'function' || (!reservation && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
+      if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
         throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
       }
       if (grant.signal) signal = grant.signal;
@@ -126,7 +153,7 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
         await verify();
         const id = randomUUID();
         const effect = {kind: 'media-' + request.kind, id, batchId, index, count, requestDigest,
-          ...(!reservation && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
+          ...(!reservation && !image && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
             ...(index === 0 && {reservedUsd: grant.maximumUsd})}),
           title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count};
         await recordEffect({...effect, status: 'pending'});

@@ -58,7 +58,7 @@ test('Realtime sends one isolated text input and assembles the matched PCM strea
   });
   const result = await synthesizeSpeech(request);
   assert.deepEqual(calls.opens, [{
-    url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini',
+    url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1',
     options: {headers: {Authorization: 'Bearer synthetic-key'}},
   }]);
   assert.equal(calls.sends.length, 1);
@@ -119,7 +119,7 @@ test('transcript comparison allows case, punctuation and Unicode composition, de
 
 test('inputs and preemptive cancellation never open a socket', async t => {
   const calls = fakeSocket(t, () => assert.fail('Unexpected send'));
-  for (const input of [{voice: 'alloy'}, {text: ' '}, {text: 'a'.repeat(501)}, {text: 'x\0'}, {apiKey: ''}]) {
+  for (const input of [{voice: 'unknown'}, {direction: ' '}, {direction: 'a'.repeat(501)}, {text: ' '}, {text: 'a'.repeat(501)}, {text: 'x\0'}, {apiKey: ''}]) {
     await assert.rejects(synthesizeSpeech({...request, ...input}), /Ungültiger Auftrag/);
   }
   await assert.rejects(synthesizeSpeech({...request, signal: AbortSignal.abort(Error('synthetic-key'))}),
@@ -222,4 +222,20 @@ test('the bundled Node WebSocket sends the bearer header once and rejects a redi
   });
   await assert.rejects(synthesizeSpeech(request), /Realtime-Verbindung/);
   assert.deepEqual(observed, [{url: '/realtime', authorization: 'Bearer synthetic-key'}]);
+});
+
+test('delivery notes stay out of spoken text and the chosen voice reaches Realtime', async t => {
+  const calls = fakeSocket(t, emit => {
+    emit(start);
+    emit(delta(Buffer.alloc(48000, 19)));
+    emit(audioDone);
+    emit(done({audio: {output: {...response.audio.output, voice: 'alloy'}}}));
+  });
+  const direction = 'Curious, then relieved. Leave a beat before York.';
+  await synthesizeSpeech({...request, direction, voice: 'alloy'});
+  const sent = calls.sends[0].response;
+  assert.equal(sent.audio.output.voice, 'alloy');
+  assert.ok(sent.instructions.endsWith(direction));
+  assert.equal(sent.input[0].content[0].text, request.text);
+  assert.match(sent.instructions, /verbatim/);
 });

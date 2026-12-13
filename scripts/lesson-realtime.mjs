@@ -1,7 +1,7 @@
 import {waveHeader} from './lesson-audio.mjs';
 
-export const speechModel = 'gpt-realtime-2.1-mini';
-export const speechVoices = Object.freeze(['marin', 'cedar']);
+export const speechModel = 'gpt-realtime-2.1';
+export const speechVoices = Object.freeze(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
 export const speechMaxCharacters = 500;
 export const speechMaxOutputTokens = 1536;
 export const speechTimeoutMs = 60_000;
@@ -43,13 +43,15 @@ function copyUsage(usage) {
   };
 }
 
-function responseRequest(text, voice) {
+function responseRequest(text, voice, direction) {
   return JSON.stringify({
     type: 'response.create',
     response: {
       conversation: 'none',
       input: [{type: 'message', role: 'user', content: [{type: 'input_text', text}]}],
-      instructions,
+      instructions: direction
+        ? instructions + ' Apply these delivery notes only to performance. Never read them aloud or change the script: ' + direction
+        : instructions,
       output_modalities: ['audio'],
       audio: {output: {format, voice}},
       reasoning: {effort: 'minimal'},
@@ -189,16 +191,18 @@ function collectAudio(apiKey, message, voice, signal) {
 }
 
 /** One authorized segment. Only the trusted host or the explicit CLI supplies a key. */
-export async function synthesizeSpeech({apiKey, text, voice, signal}) {
+export async function synthesizeSpeech({apiKey, text, voice, direction, signal}) {
   if (typeof apiKey !== 'string' || !apiKey || typeof text !== 'string' ||
-      !text.trim() || text.length > speechMaxCharacters || text.includes('\0') || !speechVoices.includes(voice)) {
+      !text.trim() || text.length > speechMaxCharacters || text.includes('\0') || !speechVoices.includes(voice)
+      || (direction !== undefined && (typeof direction !== 'string' || !direction.trim() || direction.length > 500
+        || !direction.isWellFormed() || /[\p{Cc}\p{Cf}]/u.test(direction.replaceAll('\n', ''))))) {
     throw new Error('Ungültiger Auftrag für die Realtime-Sprachausgabe.');
   }
   const deadline = AbortSignal.timeout(speechTimeoutMs);
   const cancellation = signal ? AbortSignal.any([signal, deadline]) : deadline;
   if (cancellation.aborted) throw new Error('Sprachsynthese vor dem Verbindungsaufbau abgebrochen.');
   try {
-    return await collectAudio(apiKey, responseRequest(text, voice), voice, cancellation);
+    return await collectAudio(apiKey, responseRequest(text, voice, direction), voice, cancellation);
   } catch (error) {
     // The opening handshake can throw synchronously with a credential-bearing value.
     if (error instanceof SpeechError) throw error;

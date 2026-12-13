@@ -69,7 +69,7 @@ Under **Einstellungen → Verbindungen**, **Lokalen Agenten verbinden** opens
 the starter prompt. The **ChatGPT** switch shows the active account.
 Disconnect before choosing another account in the sign-in window. After an
 interrupted restore the teacher can retry or explicitly disconnect.
-**KI-Anschluss** manages the separate media API key where available.
+**KI-Anschluss** manages the separate speech API key where available.
 
 In the sidebar, the arrow beside the conversation title opens the overview.
 Select a row to return. The conversation menu handles renaming, archiving,
@@ -654,7 +654,7 @@ Private HTML previews serve audio and video byte ranges from their authorized
 snapshot. The offline checker shares the range logic so a paused seek can be
 verified against the media clock in Chromium and WebKit.
 
-### Paid media in the personal Mac integration
+### Media in the personal Mac integration
 
 The optional personal desktop host advertises `generate_image` and
 `synthesize_speech` only when the native approval pipe is available.
@@ -666,12 +666,23 @@ See the [media guide](../../docs/agent-examples/MEDIEN.md).
 In manual mode the host accepts one image and one speech batch per turn.
 Each requires a separate gesture for the displayed request. The media switch
 authorizes automatic image and speech requests for the active connection.
-The provider can charge for each dispatch. Tafelraum applies no estimated
+An individual image uses a credential-free `image-v1` gesture. The assistant
+cannot start unapproved images in the main thread. The host enables native
+image generation in a temporary read-only Codex thread with no archive tools,
+shell or web search. It sends the prompt and optional frozen reference images,
+accepts one matching completed native image, checks the returned PNG and
+removes the thread output directory. ChatGPT usage limits apply. No API image
+fallback is available. The shared automatic switch still requires a speech key.
+
+OpenAI can charge for each speech dispatch. Tafelraum applies no estimated
 spending limit. The host prevents duplicate automatic requests across
 conversations and pauses automation after an ambiguous dispatch. Disabling,
 disconnecting or closing ends the grant. Editing the native key revokes
 media access before the management dialog. The speech batch covers up to
-six ordered passages with one voice. Native approval binds automation to
+six passages. A string uses the default voice and optional direction.
+An object with text can override either. Each take uses its own Realtime
+connection. Exact script and performance notes are sent separately.
+The host checks the transcript and returns ordered WAVs for local assembly. Native approval binds automation to
 the capability and connection, and individual approval to the turn and
 displayed request. Ordinary chat approval cannot retrieve a credential. Only the
 trusted provider adapter receives the credential, in memory. No access to
@@ -800,7 +811,7 @@ and retrieved sources. Navigation changes the teacher view. Operations
 stay in the originating conversation and reference their actual targets.
 Private student notes have no chat tool. Drafts and conversations live in
 `_private/lesson-agent/conversations`. Saved context stays with its lesson.
-The personal host omits QA run logs. Paid media uses a separate credential.
+The personal host omits QA run logs. Speech uses a separate credential.
 
 ### Reusing an unchanged worksheet
 

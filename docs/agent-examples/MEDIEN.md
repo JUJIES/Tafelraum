@@ -27,15 +27,36 @@ Offer the file or include it as a local asset. Keep the original for editing.
 
 Use these tools when they are listed for the current conversation and the
 requested material benefits from a generated image or voice. The teacher authorizes specific requests or enables
-automatic media for the current connection. Provider charges can apply to each request.
+automatic media for the current connection. Images use ChatGPT through Codex.
+Speech uses the separate paid OpenAI API. No automatic provider fallback.
 Keep student data and private recordings out of tool inputs. Use only material
 cleared for external processing. Never ask for a key or call a provider from
 the assistant shell.
 
 | Tool | Input | Local result |
 | --- | --- | --- |
-| `generate_image` | `{prompt, size, background?}`. Use `transparent` for cutouts, omit or use `auto` for scenes. Prompt up to 1800 characters. Size `1024x1024`, `1536x1024` or `1024x1536`. | One PNG. |
-| `synthesize_speech` | `{voice, segments}`. Voice `marin` or `cedar`. Provide 1–6 non-empty strings in order, at most 500 characters each and 1800 in total. | Ordered mono PCM16 WAVs at 24 kHz. |
+| `generate_image` | `{prompt, size, background?, references?}`. Use `transparent` for cutouts, omit or use `auto` for scenes. Prompt up to 1800 characters. Requested size `1024x1024`, `1536x1024` or `1024x1536`. | One PNG. |
+| `synthesize_speech` | `{voice, direction?, segments}`. Provide 1–6 strings or `{text, voice?, direction?}` entries in order, at most 500 characters each and 1800 in total. | Ordered mono PCM16 WAVs at 24 kHz. |
+
+For continuity or edits, pass up to four authorized workspace PNG, JPEG or
+WebP paths (4 MiB each) in `references`. Codex receives only the approved
+prompt and snapshots. Check actual dimensions and inspect the resulting PNG.
+
+Choose the voice and delivery for the teaching goal. GPT-Realtime-2.1 offers
+`alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse`, `marin` and `cedar`.
+Use optional free-form `direction` (up to 500 characters) to guide natural
+pace, accent, expression, pronunciation or pauses. Keep it separate from
+the exact spoken script. Prefer directing the performance to slowing down
+a finished recording. For a dialogue, keep a consistent voice per role.
+A line can override the default voice and direction. For example:
+
+```json
+{"voice":"marin","segments":[{"text":"Six? Are you sure?","direction":"British English, surprised, pause briefly after six."},{"voice":"cedar","text":"Yes. You've got time.","direction":"Warm British English, gently reassuring."}]}
+```
+
+One approved batch creates separate takes in order. Allow for existing
+silence when joining them. Check the mix for pace, transitions, clear
+contrasts and text fidelity. Review flagged lines before reuse.
 
 Use the returned `files[].path` relative to the writable working directory.
 Keep the files local and review the result before including it in a package.
@@ -51,8 +72,7 @@ archive request can run directly after the host verifies the target and write
 rights. **Vor Änderungen fragen** requests confirmation.
 Individual approval allows one batch per media type per turn. Automatic
 approval allows distinct, task-relevant revisions. Submit the intended
-segments together, with the exact words to speak. A dialogue can use approved
-local recordings or separate voice batches when needed. Local preview, package
+segments together, with the exact words to speak. Split longer scripts into batches at natural breaks. Local preview, package
 or browser errors can be fixed using available files. After a denial, an
 uncertain charge or an unconfirmed product write, report what is confirmed.
 Any new provider request follows the active approval. Reuse cleared local
@@ -65,8 +85,7 @@ For a new illustration on the paper itself, call `generate_image` with e.g.
 A file with `hasTransparentPixels: true` contains both clear and visible pixels.
 Inspect the silhouette on light and dark backgrounds. If the check fails,
 report the limitation and keep the layout usable without the picture.
-Do not repeat a paid request to fix it automatically. This tool generates
-new images only. Keep an existing original intact.
+Do not retry automatically. Keep an existing original intact.
 Copy the approved PNG into each package that needs it under `assets/`.
 Use relative image paths, alt text and HTML labels. Run `stage_worksheet_pair`
 on both complete directories and check the screen and A4 proofs.
@@ -139,7 +158,7 @@ arguments, packages, archives and version control. The local preview needs no ke
 
 | Provider | Variable | Voice | Output |
 | --- | --- | --- | --- |
-| [OpenAI](https://developers.openai.com/api/docs/guides/realtime-conversations) | `OPENAI_API_KEY` | `marin` or `cedar` | Realtime, PCM 24 kHz |
+| [OpenAI](https://developers.openai.com/api/docs/guides/realtime-conversations) | `OPENAI_API_KEY` | Any listed Realtime voice | Realtime, PCM 24 kHz |
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) | `ELEVENLABS_API_KEY` | Available voice ID | `eleven_multilingual_v2`, PCM 24 kHz |
 
 ```sh

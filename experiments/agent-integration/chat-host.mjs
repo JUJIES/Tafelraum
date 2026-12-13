@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {serverModule} from './host-layout.mjs';
-import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openSearchThread} from './app-server.mjs';
+import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openIsolatedThread} from './app-server.mjs';
 import {readJson} from './read-json.mjs';
 import {createCodexSession} from './codex-session.mjs';
 import {openNativeHistory} from './native-history.mjs';
@@ -390,7 +390,7 @@ export async function createLessonChatHost({
       connect: async ({recipient, ...grant}) => {
         if (closing) throw Error('Die Vorschau wird beendet.');
         endAutomation();
-        grant.openSearch = signal => openSearchThread(grant, signal);
+        grant.openIsolated = signal => openIsolatedThread(grant, signal);
         login = {chatgpt: grant, recipient, id: randomUUID()};
         if (personal && navigation && authoring && recipient && media && searchApproval) {
           automationLifetime = new AbortController();
@@ -1587,7 +1587,7 @@ export async function createLessonChatHost({
           offerMaterial: materialResults ? (request, signal) => saveResult(request, signal) : undefined,
           searchWeb: web?.search,
           generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
-          media: media && navigation && authoring ? createMediaTurn({automation, media, liveTurn, workspace: current.agent.workspace,
+          media: media && navigation && authoring ? createMediaTurn({automation, media, chatgpt: current.login.chatgpt, liveTurn, workspace: current.agent.workspace,
             prior: conversation.messages.filter(item => item.recipient === startingLogin.recipient).flatMap(item => item.effects ?? []),
             checkpoint: (effect, file, signal) => saveResult({kind: 'file', title: effect.title,
               files: [{root: current.agent.workspace, path: file.path, packageFolder: false}]}, signal, effect),

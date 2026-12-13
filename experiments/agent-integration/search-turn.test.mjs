@@ -11,7 +11,7 @@ const query = 'Wie lange dauert ein Mondphasenzyklus?';
 const url = 'https://science.example.org/moon';
 function nativeSearch(onTurn) {
   const model = 'gpt-6.2-sol';
-  return {model, openSearch(signal) {
+  return {model, openIsolated(signal) {
     const events = new EventEmitter();
     const cwd = '/empty';
     return {events, cwd, close() {}, async request(method, params) {

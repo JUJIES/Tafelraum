@@ -30,9 +30,8 @@ The public [preview build](../preview/README.md) has its own read-only hosting p
 
 ### Use the optional speech CLI
 
-The OpenAI provider uses `gpt-realtime-2.1-mini` through the Realtime API.
-Choose `marin` or `cedar` when rerunning an older command that used a
-Speech API voice. ElevenLabs still takes its provider voice ID. Preview
+The OpenAI provider uses `gpt-realtime-2.1` through the Realtime API.
+Choose a supported [Realtime voice](../docs/agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant). ElevenLabs still takes its provider voice ID. Preview
 locally by omitting `--send`. With `--send`, each scene is sent once and
 saved as a numbered 24 kHz mono PCM16 WAV. If the CLI reports scene numbers
 in `transcriptReview`, listen to those WAVs before using them. The model

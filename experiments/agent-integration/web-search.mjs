@@ -143,7 +143,7 @@ export async function searchWeb({query, chatgpt, checkAccess, signal}) {
   }
   const {model} = chatgpt ?? {};
   if (!validModelSlug(model)
-    || typeof chatgpt.openSearch !== 'function') {
+    || typeof chatgpt.openIsolated !== 'function') {
     throw new SearchError('Die ChatGPT-Verbindung ist für die Recherche nicht verfügbar.', 'missing_grant');
   }
   const timeout = AbortSignal.timeout(45_000);
@@ -164,7 +164,7 @@ export async function searchWeb({query, chatgpt, checkAccess, signal}) {
   let rpc;
   let result;
   try {
-    rpc = await chatgpt.openSearch(cancellation);
+    rpc = await chatgpt.openIsolated(cancellation);
     verifyCancellation();
     result = await research(rpc, model, query, cancellation, verifyAccess);
   } catch (error) {

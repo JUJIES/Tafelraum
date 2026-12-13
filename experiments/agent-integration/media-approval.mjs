@@ -1,16 +1,38 @@
 import {createHash, randomUUID} from 'node:crypto';
 
-const protocol = 'media-v1';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 // Local reservation estimates, never provider-enforced dollar limits.
-const imageCents = 7;
-const speechSegmentCents = 11;
-const voices = ['marin', 'cedar'];
+// Up to 1536 output tokens at $64/M plus the bounded script and delivery notes.
+const speechSegmentCents = 13;
+export const voices = Object.freeze(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
 
 function visibleText(value, limit) {
   return typeof value === 'string' && value.length <= limit && value.trim().length > 0
     && value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value.replaceAll("\n", ""));
+}
+
+export function spokenLine(request, index) {
+  const part = request.segments[index];
+  return {text: typeof part === 'string' ? part : part.text,
+    voice: part.voice ?? request.voice, direction: part.direction ?? request.direction};
+}
+
+export function validSpeech(request) {
+  const {voice, direction, segments} = request;
+  if (!voices.includes(voice) || (direction !== undefined && !visibleText(direction, 500))
+    || !Array.isArray(segments) || !segments.length || segments.length > 6) return false;
+  let length = 0;
+  for (const part of segments) {
+    if (typeof part !== 'string' && (!part || typeof part !== 'object'
+      || Object.keys(part).some(key => !['text', 'voice', 'direction'].includes(key))
+      || (part.voice !== undefined && !voices.includes(part.voice))
+      || (part.direction !== undefined && !visibleText(part.direction, 500)))) return false;
+    const text = typeof part === 'string' ? part : part.text;
+    if (!visibleText(text, 500)) return false;
+    length += text.length;
+  }
+  return length <= 1800;
 }
 
 function describe(request, previousUncertainCents, previousUncertain) {
@@ -18,20 +40,17 @@ function describe(request, previousUncertainCents, previousUncertain) {
   if (request?.kind === 'image' && sizes.includes(request.size)
     && [undefined, 'transparent'].includes(request.background) && visibleText(request.prompt, 1800)) {
     return {scopeId: randomUUID(), kind: 'image', size: request.size, prompt: request.prompt,
-      ...(request.background && {background: request.background}), estimatedCents: imageCents, ...risk};
+      ...(request.background && {background: request.background}), ...(request.references && {references: request.references}), ...risk};
   }
-  if (request?.kind === 'speech' && voices.includes(request.voice) && Array.isArray(request.segments)) {
-    const segments = [...request.segments];
-    if (segments.length >= 1 && segments.length <= 6 && segments.every(text => visibleText(text, 500))
-      && segments.reduce((length, text) => length + text.length, 0) <= 1800) {
-      return {scopeId: randomUUID(), kind: 'speech', voice: request.voice, segments, estimatedCents: speechSegmentCents * segments.length, ...risk};
-    }
+  if (request?.kind === 'speech' && validSpeech(request)) {
+    return {scopeId: randomUUID(), kind: 'speech', voice: request.voice, segments: request.segments,
+      ...(request.direction && {direction: request.direction}), estimatedCents: speechSegmentCents * request.segments.length, ...risk};
   }
   throw Error('Die Medienanfrage ist ungültig.');
 }
 
 // Both the HTTP answer and the separate, one-use native response are required.
-// maximumUsd is a conservative reservation, based on fixed request limits.
+// Only paid speech needs a dollar estimate and the native Keychain exchange.
 export async function approveMedia({approval, liveTurn, signal, turnId, checkAccess, request, previousUncertainCents = 0, previousUncertain = false}) {
   if (typeof approval?.confirm !== 'function' || typeof turnId !== 'string' || turnId !== liveTurn?.id) {
     throw Error('Der geschützte Medienzugang ist nicht verfügbar.');
@@ -40,6 +59,7 @@ export async function approveMedia({approval, liveTurn, signal, turnId, checkAcc
     throw Error('Die Medienkosten konnten nicht ermittelt werden.');
   }
   const media = describe(request, previousUncertainCents, previousUncertain);
+  const protocol = media.kind === 'image' ? 'image-v1' : 'media-v1';
   const digest = createHash('sha256').update(JSON.stringify([protocol, turnId, media])).digest('hex');
   const current = async () => !signal?.aborted && !liveTurn.signal?.aborted && !liveTurn.revoked
     && await checkAccess() === true && !signal?.aborted && !liveTurn.signal?.aborted && !liveTurn.revoked;
@@ -49,8 +69,13 @@ export async function approveMedia({approval, liveTurn, signal, turnId, checkAcc
     throw Error('Der Medienauftrag wurde nicht freigegeben.');
   }
   if (!await current()) throw Error('Der Medienzugang ist abgelaufen.');
-  const apiKey = await approval.confirm(result.mediaAction, digest, signal ?? liveTurn.signal, protocol);
+  const proof = await approval.confirm(result.mediaAction, digest, signal ?? liveTurn.signal, protocol);
   if (!await current()) throw Error('Der Medienzugang ist abgelaufen.');
+  if (media.kind === 'image') {
+    if (proof !== true) throw Error('Die native Medienfreigabe fehlt.');
+    return {};
+  }
+  const apiKey = proof;
   if (typeof apiKey !== 'string' || !/^sk-[a-zA-Z0-9_-]{16,509}$/.test(apiKey)) {
     throw Error('Die native Medienfreigabe oder der KI-Anschluss fehlt.');
   }

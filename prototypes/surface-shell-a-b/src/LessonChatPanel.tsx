@@ -160,7 +160,7 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
   }
   if (request.kind === 'approval' && (request.search || request.media)) {
     const {media, search} = request;
-    const protocol = search ? 'search-v1' : 'media-v1';
+    const protocol = search ? 'search-v1' : media?.kind === 'image' ? 'image-v1' : 'media-v1';
     async function send(event: MouseEvent<HTMLButtonElement>) {
       if (!event.isTrusted || submitted || stopping) return;
       setSubmitted(true);
@@ -183,15 +183,27 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
         <p>{media.kind === 'image' ? media.background === 'transparent'
           ? t('1 Bild · {0} px · transparenter Hintergrund', media.size.replace('x', ' × '))
           : t('1 Bild · {0} px', media.size.replace('x', ' × '))
+          : media.segments.some(part => typeof part !== 'string') ? t('{0} Sprachabschnitte', media.segments.length)
           : media.segments.length === 1 ? t('1 Sprachabschnitt · Stimme {0}', media.voice)
             : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
-        <p>{t('OpenAI kann diese Anfrage über deinen API-Key berechnen.')}</p>
+        <p>{media.kind === 'image' ? t('Die Bildgenerierung nutzt deinen ChatGPT-Zugang.')
+          : t('OpenAI kann diese Anfrage über deinen API-Key berechnen.')}</p>
         {(media.previousUncertain || !!media.previousUncertainCents) && <p>
           {t('Der Anbieter kann frühere Versuche zusätzlich berechnet haben.')}
         </p>}
         <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Text für OpenAI')}>
-          {media.kind === 'image' ? <p dir="auto">{media.prompt}</p>
-            : <ol>{media.segments.map((text, index) => <li key={index}><p dir="auto">{text}</p></li>)}</ol>}
+          {media.kind === 'image' ? <>
+            {media.references?.map(({path}, index) => <p key={index}>{t('Bildvorlage: {0}', path)}</p>)}
+            <p dir="auto">{media.prompt}</p>
+          </> : <ol>{media.segments.map((part, index) => {
+            const line = typeof part === 'string' ? {text: part} : part;
+            const direction = line.direction ?? media.direction;
+            return <li key={index}>
+              <strong>{line.voice ?? media.voice}</strong>
+              {direction && <p dir="auto">{t('Sprechregie: {0}', direction)}</p>}
+              <p dir="auto">{line.text}</p>
+            </li>;
+          })}</ol>}
         </div>
       </>}
       {approvalError && <p role="alert">{t(search

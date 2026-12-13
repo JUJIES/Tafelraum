@@ -545,6 +545,11 @@ mod tests {
             super::teacher_ai_query(&line.replace("tafelraum-v1", "lesson-chat-v1"), 49317).unwrap();
         assert!(!chat_direct);
         assert!(chat_script.contains("tafelraumConsumeLessonChatAccess"));
+        let (_, image_script, image_direct) =
+            super::teacher_ai_query(&line.replace("tafelraum-v1", "image-v1"), 49317).unwrap();
+        assert!(!image_direct);
+        assert!(image_script.contains("image-v1") && image_script.contains("document.hasFocus()"));
+
         let search_line = line.replace("tafelraum-v1", "search-v1");
         let (search_challenge, search_script, search_direct) =
             super::teacher_ai_query(&search_line, 49317).unwrap();
@@ -633,7 +638,7 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
     let action = fields.next()?;
     let digest = fields.next()?;
     let protocol = fields.next()?;
-    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1" | "media-v1" | "search-v1") {
+    if !matches!(protocol, "tafelraum-v1" | "video-lab-v1" | "lesson-chat-v1" | "media-v1" | "search-v1" | "image-v1") {
         return None;
     }
     let is_id = |id: &str| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
