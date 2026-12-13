@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readFile, realpath} from 'node:fs/promises';
+import {readFile, readdir, realpath} from 'node:fs/promises';
 import {join, posix, sep} from 'node:path';
 
 const referenceIndex = 'docs/agent-references/README.md';
@@ -38,11 +38,29 @@ export async function kitIndex(kit) {
     if (createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw Error('Die Kit-Datei wurde seit dem Start verändert.');
     return bytes.toString('utf8');
   }
-  async function skills() {
-    return Promise.all([...files.keys()].filter(path => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(path))
-      .map(async path => ({path, description: (await read(path)).match(/^description:\s*(.+)$/m)?.[1]})));
+  async function verifiedSkillRoot() {
+    const prefix = '.agents/skills';
+    const expected = new Set(manifest.files.map(file => file.path).filter(path => path.startsWith(prefix + '/')));
+    if (!expected.size) return undefined; // Minimal synthetic kits have no skills.
+    async function verifyDirectory(path) {
+      const absolute = join(root, path);
+      if (await realpath(absolute) !== absolute) throw Error('Unerwarteter Skill-Ordner im Agent Kit.');
+      for (const entry of await readdir(absolute, {withFileTypes: true})) {
+        const name = path + '/' + entry.name;
+        if (entry.isDirectory() && [...expected].some(file => file.startsWith(name + '/'))) {
+          await verifyDirectory(name);
+        } else if (entry.isFile() && expected.delete(name)) {
+          await read(name);
+        } else {
+          throw Error('Unerwartete Skill-Datei im Agent Kit.');
+        }
+      }
+    }
+    await verifyDirectory(prefix);
+    if (expected.size) throw Error('Das Skill-Verzeichnis des Agent Kits ist unvollständig.');
+    return join(root, prefix);
   }
-  async function lookup({query, path, line}) {
+  async function lookup({query = '', path = '', line = 1}) {
     if (typeof query !== 'string' || query.length > 120 || typeof path !== 'string'
       || !Number.isSafeInteger(line) || line < 1) throw Error('Ungültige Suche im Agent Kit.');
     const needle = query.trim().toLowerCase();
@@ -77,5 +95,5 @@ export async function kitIndex(kit) {
       }
     }
   }
-  return {files, read, skills, lookup, verifyReference};
+  return {files, read, verifiedSkillRoot, lookup, verifyReference};
 }

@@ -1,11 +1,11 @@
 import {kitIndex} from './kit-index.mjs';
 import {createHash, randomUUID} from 'node:crypto';
-import {lstat, mkdir, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
-import {basename, isAbsolute, join, relative, sep} from 'node:path';
+import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
+import {basename, dirname, isAbsolute, join, relative, sep} from 'node:path';
 import {packaged, packagedPrint, playwrightModule, serverModule} from './host-layout.mjs';
 import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialStaging} from './workspace-material.mjs';
 import {checkWorksheet} from './worksheet-check.mjs';
-import {bindWorksheetProofs, viewWorksheetProof, worksheetPreview, worksheetProofReply} from './worksheet-proofs.mjs';
+import {bindWorksheetProofs, proofFields, viewWorksheetProof, worksheetPreview, worksheetProofReply} from './worksheet-proofs.mjs';
 
 const {interactiveMaterialFolderName, parseInteractiveMaterialManifest}
   = await import(serverModule('interactive-material.mjs'));
@@ -27,36 +27,34 @@ export const authoringTools = [
     paths: {type: 'array', minItems: 1, maxItems: 6, items: textValue},
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
-  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild.', {
-    page: {type: 'string', enum: roles.flatMap(role => ['screen', 'print', 'filled'].map(kind => role + '-' + kind))},
-    number: {type: 'integer', minimum: 1},
-    proofId: textValue,
-  }, ['page']),
-  tool('begin_worksheet', 'Start a live Tafelraum work phase for an explicit worksheet archive and placement request. To draft a private result for later adoption, use stage_worksheet or stage_worksheet_pair directly.'),
-  tool('stage_worksheet', 'Stage two full HTML documents with a shared local stylesheet and run the worksheet and solution checks. Review the rendered pages. To use optional Kit references in references, read the named HTML or CSS files with read_kit in this turn.', {
+  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild.', proofFields, ['page']),
+  tool('begin_worksheet', 'Start a live work phase if needed for an authorized handoff. The integrated assistant can draft and check without a work phase. place_worksheet starts one as needed.'),
+  tool('stage_worksheet', 'Check a NEW worksheet and solution from two complete HTML documents with a shared stylesheet (revision=false). To edit archived packages use export_material and stage_worksheet_pair or revise_worksheet. Returns rendered proofs. If you used a Kit layout reference, you may name its verified HTML or CSS path and describe what you adapted.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     revision: {type: 'boolean'},
     references: {type: 'array', items: {
       type: 'object', properties: {
-        path: {...textValue, description: 'Exact Kit path of an HTML or CSS file directly under docs/agent-references/<package>/, read with read_kit in this turn.'},
+        path: {...textValue, description: 'Exact Kit path of an HTML or CSS file directly under docs/agent-references/<package>/.'},
         adaptation: {...textValue, description: 'Describe in 1–260 characters what you adapted from that file for the draft.'},
       }, required: ['path', 'adaptation'], additionalProperties: false,
     }},
   }, [...Object.keys(draftLimits), 'revision']),
-  tool('stage_worksheet_pair', 'Stage two complete worksheet and solution package folders from the agent workspace. Use relative paths. Local styles, scripts and media may be part of each package. Runs the same checks as stage_worksheet and prepares the pair for offer_material or authorized place_worksheet.', {
+  tool('stage_worksheet_pair', 'Stage two complete worksheet and solution package folders from the agent workspace. Use relative paths. Include local media in each package that uses them. New A4 packages require print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page on each page. Use revision=false for an unchanged reopened pair to reuse verified proofs. Changes need fresh checks. Prepares the pair for offer_material or authorized place_worksheet.', {
     worksheetPath: textValue, solutionPath: textValue, revision: {type: 'boolean'},
   }),
-  tool('read_worksheet_source', 'Read archived worksheet and solution HTML from the active lesson. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
-  tool('revise_worksheet', 'Stage targeted text replacements in the pair selected with read_worksheet_source. Copy each exact find string from a single text node of the selected HTML page. Each find must occur once in that page. Replace with plain text. Review the same screen and A4 proofs as for a new worksheet before using place_worksheet.', {
+  tool('read_worksheet_source', 'Read both full archived HTML documents from the active lesson for revise_worksheet. For local search and patching, export_material on each package avoids reading full HTML here. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
+  tool('revise_worksheet', 'Check targeted replacements in the selected, version-bound worksheet pair. Match once in editable body text. Optional element selects the direct parent tag (e.g. h1). Replacement is plain text. Returns screen and A4 proofs for the new version.', {
     sourceId: textValue,
     edits: {type: 'array', minItems: 1, maxItems: 12, items: {
       type: 'object', properties: {
         target: {type: 'string', enum: ['worksheet', 'solution']},
-        find: textValue, replace: textValue,
+        find: textValue, replace: textValue, element: {...textValue, pattern: '^[a-z][a-z0-9-]*$'},
       }, required: ['target', 'find', 'replace'], additionalProperties: false,
     }},
   }),
-  tool('place_worksheet', 'Install the most recently checked worksheet and solution through the existing Tafelraum archive installer, then place the worksheet only. Call after inspecting the rendered worksheet and solution and only when archive and placement belong to the requested task, including complete lesson setup in prepare mode. In draft mode offer the pair instead.'),
+  tool('place_worksheet', 'Archive the current checked worksheet pair and place only the worksheet at the confirmed target. Requires an explicit archive and placement task and the same checked versions. Omit replaceElementId for a separate placement. To update a placementReplaceable object in place, pass its replaceElementId and current expectedRevision. Earlier files stay archived.', {
+    replaceElementId: {...textValue, minLength: 1}, expectedRevision: {...textValue, minLength: 1},
+  }, []),
 ];
 
 function worksheetManifest(id, title) {
@@ -96,73 +94,96 @@ function isWithin(parent, child) {
   return !isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep);
 }
 
-function prepareRevision({draft}, edits) {
+async function prepareRevision(browser, {draft}, edits) {
   if (!Array.isArray(edits) || edits.length < 1 || edits.length > 12) throw Error('Gib ein bis zwölf gezielte Textänderungen an.');
   const changes = {worksheet: [], solution: []};
   for (const edit of edits) {
-    const {target, find, replace} = edit ?? {};
+    const {target, find, replace, element} = edit ?? {};
     if (!Object.hasOwn(changes, target) || typeof find !== 'string' || typeof replace !== 'string'
         || !find.trim() || find.length > 2000 || replace.length > 2000 || /[<>]/.test(find) || find === replace) {
       throw Error('Erwartet werden eine Seite, ein kurzer HTML-Textausschnitt und ein Ersatz als Klartext.');
     }
-    const html = draft[target + 'Html'];
-    const start = html.indexOf(find);
-    if (start === -1 || html.indexOf(find, start + 1) !== -1) {
-      throw Error('Der Textausschnitt muss in der gewählten HTML-Seite genau einmal vorkommen.');
+    if (element !== undefined && (typeof element !== 'string' || !/^[a-z][a-z0-9-]*$/.test(element))) {
+      throw Error('Gib als element den direkten HTML-Tag in Kleinbuchstaben an, etwa h1.');
     }
-    changes[target].push({start, end: start + find.length, replace});
+    const html = draft[target + 'Html'];
+    const starts = [];
+    for (let start = html.indexOf(find); start !== -1; start = html.indexOf(find, start + 1)) {
+      starts.push(start);
+    }
+    if (!starts.length) throw Error('Der Text muss genau einmal vorkommen. Kein Treffer in ' + target + '. Prüfe die HTML-Schreibweise.');
+    changes[target].push({starts, length: find.length, replace, element});
   }
-
+  await selectEditableText(browser, draft, changes);
   const revised = {...draft, revision: true};
-  const checks = [];
   for (const [target, ranges] of Object.entries(changes)) {
     if (!ranges.length) continue;
     const key = target + 'Html';
     const html = draft[key];
     let updated = html;
-    let marked = html;
     let boundary = html.length;
-    const markers = [];
     for (const {start, end, replace} of ranges.sort((a, b) => b.start - a.start)) {
       if (end > boundary) throw Error('Die Textänderungen dürfen sich nicht überschneiden.');
       boundary = start;
-      const marker = 'tafelraum-text-' + randomUUID();
-      markers.push(marker);
-      marked = marked.slice(0, start) + marker + '-start-' + html.slice(start, end) + marker + '-end-' + marked.slice(end);
       const escaped = replace.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
       updated = updated.slice(0, start) + escaped + updated.slice(end);
     }
     if (updated === html) throw Error('Die Ersetzungen müssen den Text der gewählten Seite ändern.');
     revised[key] = updated;
-    checks.push({html, marked, markers});
   }
-  return {revised, checks};
+  return revised;
 }
 
-async function verifyEditableText(browser, checks) {
+async function selectEditableText(browser, draft, changes) {
   const page = await browser.newPage();
   try {
     await page.route('**/*', route => route.abort());
-    const matches = await page.evaluate(checks => checks.every(({html, marked, markers}) => {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(marked, 'text/html');
-      // Inert markers identify the original text node without reserializing the HTML.
-      // Splitting an entity would change the parsed text even after stripping the markers.
-      const unmarked = markers.reduce((text, marker) => text.replace(marker + '-start-', '').replace(marker + '-end-', ''),
-        doc.body.textContent);
-      if (unmarked !== parser.parseFromString(html, 'text/html').body.textContent) return false;
-      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-      const found = new Set();
-      while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (node.parentElement.closest('script, style, textarea, template, noscript, svg, math, [hidden]')) continue;
-        for (const marker of markers) {
-          if (node.data.includes(marker + '-start-') && node.data.includes(marker + '-end-')) found.add(marker);
+    for (const [target, ranges] of Object.entries(changes)) {
+      if (!ranges.length) continue;
+      const matches = await page.evaluate(({html, marker, ranges}) => {
+        const parser = new DOMParser();
+        const original = parser.parseFromString(html, 'text/html').body.textContent;
+        const token = new RegExp(marker + '([se])([0-9]+)-', 'g');
+        return ranges.map(({starts, length, element}) => {
+          // Parse once per edit, including overlapping raw matches. The two
+          // markers must survive in one editable text node without changing
+          // the decoded content (e.g. by splitting a character reference).
+          const boundaries = starts.flatMap(start => [[start, 's', start], [start + length, 'e', start]]);
+          let cursor = 0;
+          let marked = '';
+          for (const [offset, kind, start] of boundaries.sort((a, b) => a[0] - b[0])) {
+            marked += html.slice(cursor, offset) + marker + kind + start + '-';
+            cursor = offset;
+          }
+          const doc = parser.parseFromString(marked + html.slice(cursor), 'text/html');
+          if (doc.body.textContent.replace(token, '') !== original) return [];
+          const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+          const found = [];
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const tag = node.parentElement.localName;
+            if ((element && tag !== element) || node.parentElement.closest('script, style, textarea, template, noscript, svg, math, [hidden]')) continue;
+            const opened = new Set();
+            for (const [, kind, start] of node.data.matchAll(token)) {
+              if (kind === 's') opened.add(start);
+              else if (opened.has(start)) found.push({start: Number(start), tag});
+            }
+          }
+          return found;
+        });
+      }, {html: draft[target + 'Html'], marker: 'tafelraum-text-' + randomUUID(), ranges});
+      for (const [index, starts] of matches.entries()) {
+        if (!starts.length) throw Error('Jede Änderung muss innerhalb eines Textknotens im Seiteninhalt liegen. Kein bearbeitbarer Treffer in ' + target + '.');
+        if (starts.length > 1) {
+          const tags = [...new Set(starts.map(hit => hit.tag))].join(', ').slice(0, 100);
+          throw Error('Der Text muss genau einmal vorkommen. ' + starts.length + ' Treffer in ' + target
+            + ' (' + tags + '). Grenze mit element oder mehr Kontext ein oder bearbeite die exportierten Pakete.');
         }
+        const range = ranges[index];
+        range.start = starts[0].start;
+        range.end = range.start + range.length;
       }
-      return found.size === markers.length;
-    }), checks);
-    if (!matches) throw Error('Jede Änderung muss innerhalb eines Textknotens im Seiteninhalt liegen.');
+    }
   } finally {
     await page.close();
   }
@@ -175,6 +196,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
   const checkStaging = workspace && await bindMaterialDirectory(workspace);
   const checkSource = sourceWorkspace && await bindMaterialDirectory(sourceWorkspace);
   const loaded = new Set();
+  const reopened = new Map();
   let selected;
   let current;
   let phase;
@@ -257,15 +279,16 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
 
   async function begin(signal, progress) {
     phase = await lessons.beginWork(signal);
-    progress('Arbeitsphase für die bestätigte Stunde gestartet.');
+    progress('Arbeitsphase für die Platzierung begonnen. Erst das Ergebnis bestätigt die Übernahme.');
   }
 
-  function draftReferences(items) {
+  async function draftReferences(items) {
     if (items === undefined) return [];
     if (!Array.isArray(items) || items.some(item => (
-      !loaded.has(item?.path) || !/^docs\/agent-references\/[^/]+\/[^/]+\.(?:html|css)$/.test(item.path)
+      !index.files.has(item?.path) || !/^docs\/agent-references\/[^/]+\/[^/]+\.(?:html|css)$/.test(item.path)
       || typeof item.adaptation !== 'string' || !item.adaptation.trim() || item.adaptation.length > 260
-    ))) throw Error('Nenne in references nur HTML- oder CSS-Dateien aus der Kit-Sammlung, die du mit read_kit gelesen hast. Beschreibe je Datei mit 1–260 Zeichen, was du übernommen hast.');
+    ))) throw Error('Nenne in references nur HTML- oder CSS-Dateien aus der freigegebenen Kit-Sammlung. Beschreibe je Datei mit 1–260 Zeichen, was du übernommen hast.');
+    await Promise.all(items.map(item => index.read(item.path)));
     return structuredClone(items);
   }
 
@@ -310,7 +333,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     await checkStaging();
     const versions = [];
     for (const path of sources) {
-      versions.push(await copyMaterialSource({sourceRoot: workspace, sourcePath: basename(path),
+      versions.push(await copyMaterialSource({sourceRoot: dirname(path), sourcePath: basename(path),
         destinationRoot: '', packageFolder: true, signal, timeout: 30_000}));
     }
     await checkStaging();
@@ -324,17 +347,45 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     }
   }
 
-  async function checkPair({revision, references = [], source, checks, prepare}, signal) {
+  async function restorePair(paths, signal) {
+    const original = reopened.get(paths[0]);
+    if (!original || original.solutionPath !== paths[1]) return;
+    await checkStaging();
+    const directory = await mkdtemp(join(workspace, 'worksheet-original-'));
+    try {
+      const sources = paths.map(path => join(directory, basename(path)));
+      const versions = [];
+      for (const [index, path] of paths.entries()) {
+        const version = await copyMaterialSource({sourceRoot: sourceWorkspace, sourcePath: path,
+          destinationRoot: directory, packageFolder: true, signal, timeout: 30_000});
+        if (version !== original.versions[index]) return;
+        versions.push(version);
+      }
+      await checkSource();
+      const proofs = await original.restore(directory, signal);
+      if (!proofs) return;
+      const {manifest} = await readManifest(sources[0], signal);
+      await checkStaging();
+      signal?.throwIfAborted();
+      current = {sources, assets: directory, versions, proofs, title: manifest.title, references: [],
+        revision: false, lessonId: phase?.lesson};
+      return [{type: 'inputText', text: 'Geprüftes Original bereit. Beide Pakete und alle Renderbelege unverändert. '
+        + 'Beleg-ID ' + proofs.id + '. Ansichten mit view_proof. Die native Druckabnahme in Tafelraum steht aus.'}];
+    } finally {
+      if (current?.assets !== directory) await checkStaging().then(() => rm(directory, {recursive: true, force: true}));
+    }
+  }
+
+  async function checkPair({revision, references = [], source, prepare}, signal) {
     if (typeof revision !== 'boolean') throw Error('Die Arbeitsblattfassung ist nicht angegeben.');
     const stem = 'live-kit-' + randomUUID();
     const sources = [stem, stem + '-loesung'].map(name => join(workspace, name));
     const assets = join(workspace, stem + '-proof');
-    const lessonId = phase?.lesson;
+    const lessonId = source?.lessonId ?? phase?.lesson;
     await checkStaging();
     signal?.throwIfAborted();
     try {
-      const title = await prepare(sources);
-      const versions = await sourceVersions(sources, signal);
+      let title, versions;
       await mkdir(assets, {mode: 0o700});
       const browser = await chromium.launch({chromiumSandbox: true});
       const closeBrowser = () => { void browser.close().catch(() => {}); };
@@ -342,7 +393,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       let proofs;
       try {
         signal?.throwIfAborted();
-        if (checks) await verifyEditableText(browser, checks);
+        title = await prepare(sources, browser);
+        versions = await sourceVersions(sources, signal);
         const reports = [];
         for (const [index, path] of sources.entries()) {
           reports.push(await checkWorksheet({browser, printScript, root, nodeBinary: kit.nodeBinary,
@@ -358,7 +410,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       await checkStaging();
       signal?.throwIfAborted();
       current = {sources, assets, versions, proofs, title, references, revision, source, lessonId};
-      reply[0].text += '\nDie native Druckabnahme in Tafelraum steht aus. Biete einen privaten Entwurf mit offer_material an. Verwende place_worksheet, wenn Archivierung und Platzierung zum Auftrag gehören.';
+      reply[0].text += '\nDie native Druckabnahme in Tafelraum steht aus.';
       return reply;
     } catch (error) {
       await checkStaging().then(() => Promise.allSettled([...sources, assets].map(path => rm(path, {recursive: true, force: true})))).catch(() => {});
@@ -377,14 +429,24 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     }
   }
 
-  function requireDraftAccess() {
+  async function requireDraftAccess() {
+    if (allowPrivateDraft) {
+      if (lessons.targetId) await discardDisplacedWork(lessons.targetId);
+      return;
+    }
     if (lessons.targetId && phase && phase.lesson !== lessons.targetId) {
       throw Error('Die Arbeitsphase gehört zu einer anderen Stunde. Starte zuerst die neue Arbeitsphase.');
     }
-    if (!phase && !allowPrivateDraft) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
+    if (!phase) throw Error('Starte zuerst die Tafelraum-Arbeitsphase.');
   }
 
   return {
+    rememberWorksheetCopy(copy, artifact, restore) {
+      if (artifact.kind === 'worksheet' && artifact.proofs && artifact.files?.length === 2) {
+        reopened.set(copy.worksheetPath, {solutionPath: copy.solutionPath,
+          versions: artifact.files.map(file => file.version), restore});
+      }
+    },
     async call(name, args, signal, progress = () => {}) {
       signal?.throwIfAborted();
       switch (name) {
@@ -396,8 +458,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           if (checking || placing) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
           if (lessons.targetId) await discardDisplacedWork(lessons.targetId);
           if (phase) throw Error('Eine Arbeitsphase ist bereits geöffnet.');
-          current = undefined;
           await begin(signal, progress);
+          if (current?.placed || (current?.lessonId && current.lessonId !== phase.lesson)) current = undefined;
           return [{type: 'inputText', text: 'Die Tafelraum-Arbeitsphase ist offen.'}];
         case 'view_proof': {
           const active = await lessons.context();
@@ -411,16 +473,16 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           return viewWorksheetProof(proof.proofs, args, signal);
         }
         case 'stage_worksheet':
-          return newDraft(() => {
-            requireDraftAccess();
-            if (navigation && args.revision === true) throw Error('Verwende revise_worksheet für Änderungen an einem archivierten Arbeitsblatt.');
+          return newDraft(async () => {
+            await requireDraftAccess();
+            if (navigation && args.revision === true) throw Error('stage_worksheet benötigt revision=false für neue Entwürfe. Für Änderungen nutze export_material und stage_worksheet_pair oder revise_worksheet.');
             validateDraftText(args);
-            return checkPair({revision: args.revision, references: draftReferences(args.references),
+            return checkPair({revision: args.revision, references: await draftReferences(args.references),
               prepare: sources => writeInlinePair(sources, args)}, signal);
           });
         case 'stage_worksheet_pair':
           return newDraft(async () => {
-            requireDraftAccess();
+            await requireDraftAccess();
             if (!checkSource || isWithin(sourceWorkspace, workspace) || isWithin(workspace, sourceWorkspace)) {
               throw Error('Paketkopien benötigen getrennte Arbeits- und Materialbereiche.');
             }
@@ -431,6 +493,10 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
               throw Error('Verwende relative Paketunterordner im Arbeitsbereich.');
             }
             await checkSource();
+            if (args.revision === false) {
+              const restored = await restorePair(paths, signal);
+              if (restored) return restored;
+            }
             return checkPair({revision: args.revision, prepare: async sources => {
               const title = await copyPair(sources, sourceWorkspace, paths, signal);
               await checkSource();
@@ -452,7 +518,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             }))})}];
           }
           const {draft, fingerprint} = await loadPair(context, sourceId, signal);
-          selected = {lessonId, sourceId, fingerprint};
+          selected = {lessonId, sourceId, fingerprint, materialPath: archiveMaterialPath(context.basis.archivePath, sourceId)};
           return [{type: 'inputText', text: JSON.stringify({
             lessonId, sourceId,
             worksheet: {path: sourceId, title: draft.title, html: draft.worksheetHtml},
@@ -464,20 +530,26 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             const source = selected;
             if (!source || args.sourceId !== source.sourceId) throw Error('Lies zuerst das zuletzt bestätigte oder ausdrücklich gewählte Arbeitsblattpaar.');
             return verifySource(source, signal, async (entry, staging, paths) => {
-              const {revised, checks} = prepareRevision(entry, args.edits);
               if (lessons.targetId) await discardDisplacedWork(source.lessonId);
-              if (!phase) await begin(signal, progress);
-              if (phase.lesson !== source.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
-              return checkPair({revision: true, references: revised.references, source, checks,
-                prepare: sources => copyPair(sources, staging, paths, signal, async (directory, index, manifest) => {
-                  const key = roles[index] + 'Html';
-                  if (revised[key] !== entry.draft[key]) await writeFile(join(directory, manifest.entry), revised[key]);
-                })}, signal);
+              if (phase && phase.lesson !== source.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
+              return checkPair({revision: true, references: entry.draft.references, source,
+                prepare: async (sources, browser) => {
+                  const revised = await prepareRevision(browser, entry, args.edits);
+                  return copyPair(sources, staging, paths, signal, async (directory, index, manifest) => {
+                    const key = roles[index] + 'Html';
+                    if (revised[key] !== entry.draft[key]) await writeFile(join(directory, manifest.entry), revised[key]);
+                  });
+                }}, signal);
             });
           });
         case 'place_worksheet': {
           if (placing || checking) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
           if (!current || current.placed) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
+          const {replaceElementId, expectedRevision} = args;
+          if (replaceElementId !== undefined && (typeof replaceElementId !== 'string' || !replaceElementId || !expectedRevision)
+              || expectedRevision !== undefined && (typeof expectedRevision !== 'string' || !expectedRevision)) {
+            throw Error('Zum Ersetzen werden replaceElementId und die aktuelle expectedRevision benötigt.');
+          }
           const draft = current;
           placing = true;
           try {
@@ -496,7 +568,8 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
                 throw error;
               }
               if (draft.source) await verifySource(draft.source, signal);
-              result = await lessons.place({authored: draft.sources, versions: draft.versions, phase: work, revision: draft.revision, signal, progress});
+              result = await lessons.place({authored: draft.sources, versions: draft.versions, phase: work, revision: draft.revision,
+                replaceElementId, expectedRevision, sourceMaterialPath: draft.source?.materialPath, signal, progress});
             } catch (error) {
               await work.close(true);
               throw error;
@@ -509,7 +582,13 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
               assets: draft.assets, proofs: draft.proofs, references: draft.references,
               installed: result.installed.map((item, index) => ({...item, materialVersion: draft.versions[index]})),
             });
-            return [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Arbeitsblatt: ' + result.installed[0].path}];
+            return [{type: 'inputText', text: JSON.stringify({
+              persisted: result.persisted, worksheet: result.installed[0].path,
+              elementId: result.replaced?.worksheet ?? result.created?.worksheet?.[0],
+              revision: result.existing ? result.revision : result.commitRevision,
+              ...(result.replaced?.worksheet ? {replaced: true} : {}),
+              ...(result.existing ? {existing: true} : {}), statusNote: result.statusNote,
+            })}];
           } finally {
             placing = false;
           }
@@ -527,7 +606,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       await checkStaging();
       if (current !== draft || placing) return;
       return {
-        files: draft.sources.map((path, index) => ({root: workspace, path: basename(path),
+        files: draft.sources.map((path, index) => ({root: dirname(path), path: basename(path),
           packageFolder: true, version: draft.versions[index]})),
         preview: worksheetPreview(draft.proofs), proofs: draft.proofs,
       };

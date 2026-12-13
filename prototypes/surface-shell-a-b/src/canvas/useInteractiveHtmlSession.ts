@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { JsonValue } from "../../../../shared/live-canvas/protocol";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
-import { applyInteractiveHtmlState, getInteractiveHtmlState, requestInteractiveHtmlState,
+import { applyInteractiveHtmlState, getInteractiveHtmlState, interactiveHtmlApplyPending, requestInteractiveHtmlState,
   resetInteractiveHtmlState, subscribeInteractiveHtmlState } from "./interactive-html-live";
 import { countUnsavedInteractiveHtmlChanges, withInteractiveHtmlState, withoutInteractiveHtmlState,
   type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
@@ -16,7 +16,6 @@ export function useInteractiveHtmlSession(
   const interactiveHtmlInitialStatesRef = useRef(new Map<string, JsonValue>());
   const interactiveHtmlCurrentStatesRef = useRef(new Map<string, JsonValue>());
   const interactiveHtmlPersistenceDisabledIdsRef = useRef(new Set<string>());
-  const hydratedInteractiveHtmlIds = useRef(new Set<string>());
   const readyInteractiveHtmlIds = useRef(new Set<string>());
   const [, setInteractiveHtmlStateVersion] = useState(0);
   const [interactiveHtmlResetTarget, setInteractiveHtmlResetTarget] = useState<string | null>(null);
@@ -27,7 +26,6 @@ export function useInteractiveHtmlSession(
     setInteractiveHtmlStateVersion(version => version + 1);
   }, []);
   const loadStoredStates = useCallback((states: StoredInteractiveHtmlStates) => {
-    hydratedInteractiveHtmlIds.current.clear();
     readyInteractiveHtmlIds.current.clear();
     replaceStoredStates(states);
   }, [replaceStoredStates]);
@@ -51,9 +49,18 @@ export function useInteractiveHtmlSession(
     );
   }, [api]);
 
+  const canReplaceHtml = useCallback((elementId: string) => {
+    if (interactiveHtmlApplyPending(elementId)) return false;
+    return !interactiveHtmlPersistenceDisabledIdsRef.current.has(elementId)
+      || countUnsavedInteractiveHtmlChanges(new Set([elementId]),
+        interactiveHtmlInitialStatesRef.current, interactiveHtmlCurrentStatesRef.current) === 0;
+  }, []);
+
   useEffect(() => subscribeInteractiveHtmlState((change) => {
     if (change.lessonId !== lessonId) return;
-    if (!interactiveHtmlInitialStatesRef.current.has(change.elementId)) {
+    // Source replacement and undo keep the element ID, but start a new frame
+    // revision sequence. Rehydrate each fresh frame once, including after removal.
+    if (change.stateRevision === 1) {
       interactiveHtmlInitialStatesRef.current.set(change.elementId, change.state);
     }
     interactiveHtmlCurrentStatesRef.current.set(change.elementId, change.state);
@@ -62,10 +69,7 @@ export function useInteractiveHtmlSession(
       setInteractiveHtmlStateVersion(version => version + 1);
     }
     const stored = interactiveHtmlStatesRef.current[change.elementId];
-    if (!hydratedInteractiveHtmlIds.current.has(change.elementId)) {
-      hydratedInteractiveHtmlIds.current.add(change.elementId);
-      if (stored && applyInteractiveHtmlState(change.elementId, stored.state)) return;
-    }
+    if (change.stateRevision === 1 && stored && applyInteractiveHtmlState(change.elementId, stored.state)) return;
     if (interactiveHtmlPersistenceDisabledIdsRef.current.has(change.elementId)) return;
     storeInteractiveHtmlStates(withInteractiveHtmlState(
       interactiveHtmlStatesRef.current,
@@ -88,7 +92,6 @@ export function useInteractiveHtmlSession(
       setCanvasActionError("Das interaktive Material ist noch nicht bereit.");
       return;
     }
-    hydratedInteractiveHtmlIds.current.add(elementId);
     storeInteractiveHtmlStates(withInteractiveHtmlState(interactiveHtmlStatesRef.current, elementId, state));
   }, [setCanvasActionError, storeInteractiveHtmlStates]);
 
@@ -113,7 +116,7 @@ export function useInteractiveHtmlSession(
   }, [interactiveHtmlResetTarget]);
 
   return {
-    getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount,
+    getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
     isHtmlReady: (id: string) => readyInteractiveHtmlIds.current.has(id),
     isHtmlRemembered: (id: string) => !interactiveHtmlPersistenceDisabledIdsRef.current.has(id),
     toggleInteractiveHtmlPersistence, interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,

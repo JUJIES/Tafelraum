@@ -52,6 +52,13 @@ await writeFile(path.join(worksheetSource,'index.html'),`<!doctype html><meta ch
 const {material:worksheet}=await installInteractiveMaterial({
   archiveRoot:archive,lessonId:'lesson-next',sourceDirectory:worksheetSource,requirePrint:true,
 });
+const revisionAsset = id => ({...asset,id,title:id,lessonId:'lesson-next',archiveMaterialPath:'next-material/interaktiv/'+id});
+for(const id of ['original','revision','incompatible']){
+  const dir=path.join(archive,revisionAsset(id).archiveMaterialPath);
+  await mkdir(dir,{recursive:true});
+  await writeFile(path.join(dir,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,...asset,id,title:id}));
+  await writeFile(path.join(dir,'index.html'),`<!doctype html><h1>${id}</h1><textarea name="${id==='incompatible'?'other':'response'}"></textarea>`);
+}
 const server=await createServer({configFile:false,root,cacheDir:path.join(temporary,'vite'),
   define:{__TAFELRAUM_VERSION__:JSON.stringify('state-test')},server:{host:'127.0.0.1',port:0,hmr:false},
   plugins:[react(),localExcalidrawFonts(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
@@ -540,6 +547,63 @@ try {
   await waitForValue(teacherAnswer,'A');
   assert.deepEqual(await answers.evaluateAll(fields=>fields.map(field=>field.value)),['A',otherEdit]);
   console.log('Auf das zusammengefasste Echo A → B → A → B folgt ein echtes Lehrer-A, auch nach Reload.');
+  // Same native placement, new source. Hold a real Room edit until its
+  // originating frame is gone, then verify both replacement and undo.
+  await openFixture('lesson-next');
+  const placement=await page.evaluate(async asset=>{
+    const {api,port}=window.clipFixture;
+    await port.placeInteractiveHtml(asset,{clientX:440,clientY:440});
+    return api.getSceneElements().find(e=>e.customData?.interactiveHtmlId===asset.id).id;
+  },revisionAsset('original'));
+  const teacherFrame=sheet(placement).frameLocator('iframe');
+  const revisionPopup=page.waitForEvent('popup');
+  await page.getByRole('button',{name:'Raumansicht starten'}).click();
+  const revisionRoom=await revisionPopup;
+  await page.getByRole('button',{name:/^Room Canvas,/}).click();
+  await page.getByRole('button',{name:'Tafelfläche live zeigen'}).click();
+  const roomFrame=revisionRoom.locator(`[data-room-material-id="${placement}"]`).frameLocator('iframe');
+  const replace=id=>page.evaluate(({placement,asset})=>{
+    const {port}=window.clipFixture;
+    return port.executeAgentCommand({type:'apply',expectedRevision:port.inspectAgentCanvas().revision,
+      operations:[{type:'material',key:'updated',path:asset.id,replaceElementId:placement}]},
+      new Map([[asset.id,{kind:'interactive',asset}]]));
+  },{placement,asset:revisionAsset(id)});
+  await teacherFrame.locator('textarea').fill('Antwort');
+  await teacherFrame.locator('textarea').blur();
+  await waitForValue(roomFrame.locator('textarea'),'Antwort');
+  const incompatible=await replace('incompatible');
+  assert.equal(incompatible.applied,false);
+  assert.match(incompatible.error,/Eingabefelder/);
+  await revisionRoom.evaluate(()=>{
+    const send=BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage=function(message){
+      if(message.type!=='material-state')return send.call(this,message);
+      BroadcastChannel.prototype.postMessage=send;
+      this.addEventListener('message',event=>{
+        if(event.data.type==='material-error'&&event.data.instanceId===message.instanceId)window.staleEditRejected=true;
+      });
+      window.releaseStaleEdit=()=>send.call(this,message);
+    };
+  });
+  await revisionRoom.bringToFront();
+  await roomFrame.locator('textarea').fill('Verspätet');
+  await revisionRoom.waitForFunction(()=>!!window.releaseStaleEdit);
+  const updated=await replace('revision');
+  assert.ok(updated.persisted&&updated.undo,JSON.stringify(updated));
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'revision'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'Antwort');
+  }
+  await revisionRoom.evaluate(()=>window.releaseStaleEdit());
+  await revisionRoom.waitForFunction(()=>window.staleEditRejected);
+  const undone=await page.evaluate(({revision,id})=>window.clipFixture.port.executeAgentCommand({
+    type:'undo',expectedRevision:revision,undoId:id}),updated.undo);
+  assert.ok(undone.persisted,JSON.stringify(undone));
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'original'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'Antwort');
+  }
+  console.log('HTML-Quellenwechsel und Undo in Regie und Room, veraltete Eingabe und unvereinbare Fassung abgewiesen.');
 } finally {
   await browser?.close();
   await server.close();

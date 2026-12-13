@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {listInteractiveMaterialFiles} from '../prototypes/surface-shell-a-b/interactive-material.mjs';
+import {mediaByteResponse} from '../prototypes/surface-shell-a-b/archive-server.mjs';
 import {checkInteractiveMaterial} from './check-interactive-material.mjs';
 
 export async function checkExplanationBrowser(browser, directory, inspect) {
@@ -17,7 +18,13 @@ export async function checkExplanationBrowser(browser, directory, inspect) {
   try {
     const errors = new Set();
     context.on('weberror', event => errors.add(event.error().message));
-    context.on('requestfailed', request => errors.add(request.url()));
+    context.on('requestfailed', request => {
+      // Chromium cancels the metadata range when it has read enough. A real
+      // decoding failure is reported by the media element's error listener.
+      if (request.resourceType() === 'media' && request.headers().range &&
+          request.failure()?.errorText === 'net::ERR_ABORTED') return;
+      errors.add(request.url());
+    });
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       let file;
@@ -27,7 +34,9 @@ export async function checkExplanationBrowser(browser, directory, inspect) {
         errors.add(url.href);
         return route.abort();
       }
-      return route.fulfill({...file, headers:{'Content-Security-Policy':
+      const response = /^(audio|video)\//.test(file.contentType)
+        ? mediaByteResponse(file.body, route.request().headers().range) : file;
+      return route.fulfill({...response, contentType:file.contentType, headers:{...response.headers, 'Content-Security-Policy':
         "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'"}});
     });
     const page = await context.newPage();

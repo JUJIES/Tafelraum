@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
@@ -16,6 +17,7 @@ import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
 import {copyMaterialSource, materialVersion} from './workspace-material.mjs';
 import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
+import {mediaRuntime} from './host-layout.mjs';
 import {workingCopy} from './working-copy.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQD6sFAAGKAPP3WdHFAAAAAElFTkSuQmCC', 'base64');
@@ -52,6 +54,39 @@ async function worksheetPair(workspace, label, pageCounts) {
     return {root: workspace, path, version: await versionOf(workspace, path, true), packageFolder: true};
   }));
 }
+
+test('interactive offers detect a nested MP4 soundtrack and preserve silent and older offers', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-video-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const folder = join(workspace, 'intro');
+  const assets = join(folder, 'assets');
+  await Promise.all([mkdir(archive), mkdir(assets, {recursive: true})]);
+  await openLessonFiles(archive, workspace);
+  const results = await createMaterialResults({archive, checkArchive: async () => {},
+    getKit: () => ({root: resolve('.'), nodeBinary: process.execPath})});
+  const conversationId = randomUUID();
+  const offer = signal => results.offer(conversationId, {kind: 'interactive', title: 'Intro',
+    files: [{root: workspace, path: 'intro', packageFolder: true}]}, signal);
+  const signal = new AbortController().signal;
+  await writeFile(join(folder, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html',
+    schemaVersion: 1, title: 'Intro', id: 'intro', entry: 'index.html'}));
+  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><video controls src="assets/a.mp4"></video>');
+  await cp(video, join(assets, 'a.mp4'));
+  const silent = await offer(signal);
+  assert.equal(projectMaterialResult(silent, true).hasAudio, undefined);
+  await assert.rejects(offer(AbortSignal.abort()), {name: 'AbortError'});
+  if (!mediaRuntime) return;
+  await writeFile(join(workspace, 'track.wav'), wav);
+  execFileSync(join(mediaRuntime, 'ffmpeg'), ['-v', 'error', '-i', 'intro/assets/a.mp4', '-i', 'track.wav',
+    '-c:v', 'copy', '-c:a', 'aac', 'intro/assets/b.mp4'], {cwd: workspace});
+  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><video controls src="assets/b.mp4"></video>');
+  const narrated = await offer(signal);
+  assert.equal(projectMaterialResult(narrated, true).hasAudio, true);
+  assert.equal(projectMaterialResult(narrated, false).hasAudio, undefined);
+  assert.equal(projectMaterialResult(silent, true).hasAudio, undefined);
+});
 
 test('a substituted or missing worksheet thumbnail preserves both frozen HTML roles', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-worksheet-')));
@@ -165,20 +200,58 @@ test('private results survive generation and host replacement and adopt via the 
   await once(api, 'listening');
   const apiOrigin = 'http://127.0.0.1:' + api.address().port;
   t.after(async () => { await host.close(); api.closeAllConnections(); api.close(); });
-  let revisionSource, savedProof;
+  let revisionSource, savedProof, canvasScratch, beforeImageOffer, afterImageOffer, protectedOffer;
   const options = {previewOrigin: apiOrigin, archive, workspace, lessons, navigation: true, authoring: true, personal: true,
+    captureCanvas: async (lesson, elementId) => {
+      assert.equal(lesson, destination);
+      return {image: 'data:image/png;base64,' + png.toString('base64'), revision: 'r1', persistent: elementId !== 'external', materialPaths: []};
+    },
     async openAgent({workspace: scratch}) {
       return {
         workspace: scratch,
         async close() {},
         async turn({text, context, author, liveTurn}) {
-          assert.equal(context.active.ready, ['Ergebnis aus Quelle', 'Fertiges Teilergebnis'].includes(text));
+          const hasLesson = ['Ergebnis aus Quelle', 'Fertiges Teilergebnis', 'Vor der Aufnahme', 'Nur betrachten',
+            'Nach der Aufnahme', 'Bildabhängiges Ergebnis', 'Angebote wieder öffnen', 'Unterbrechung fortsetzen'].includes(text);
+          assert.equal(context.active.ready, hasLesson);
+          if (hasLesson) {
+            assert.equal(context.active.id, destination);
+            assert.ok(context.active.classId && context.active.className && context.active.subjectId && context.active.subjectName);
+            assert.ok(context.active.seriesId && context.active.seriesName);
+            assert.equal(context.writeTargetId, destination);
+          }
           const call = (name, args) => author.call(name, args, liveTurn.signal, () => {}).catch(error => {
             t.diagnostic(error.stack);
             throw error;
           });
           const offer = (kind, title, path) => call('offer_material', {kind, title, path});
-          if (text === 'Arbeitsblatt und Karte') {
+          if (['Vor der Aufnahme', 'Nach der Aufnahme', 'Bildabhängiges Ergebnis'].includes(text)) {
+            if (text === 'Nach der Aufnahme') assert.equal(scratch, canvasScratch);
+            if (text !== 'Vor der Aufnahme') await call('view_canvas', {lesson: destination,
+              ...(text === 'Bildabhängiges Ergebnis' ? {elementId: 'external'} : {})});
+            await writeFile(join(scratch, 'Neu.png'), png);
+            await offer('file', text, 'Neu.png');
+          } else if (text === 'Nur betrachten') {
+            canvasScratch = scratch;
+            assert.equal((await call('view_canvas', {lesson: destination}))[1].type, 'inputImage');
+          } else if (text === 'Angebote wieder öffnen') {
+            const listed = JSON.parse((await call('reopen_material_result', {}))[0].text);
+            assert.ok(listed.some(item => item.id === beforeImageOffer));
+            assert.ok(listed.some(item => item.id === afterImageOffer));
+            assert.ok(!listed.some(item => item.id === protectedOffer));
+            await assert.rejects(call('reopen_material_result', {id: protectedOffer}), /nicht zur Weiterbearbeitung/);
+            for (const id of [beforeImageOffer, afterImageOffer]) {
+              const copy = JSON.parse((await call('reopen_material_result', {id}))[0].text);
+              assert.deepEqual(await readFile(join(scratch, copy.path)), png);
+            }
+          } else if (text === 'Unterbrechung fortsetzen') {
+            const result = JSON.parse((await call('search_lesson_chats', {
+              scope: 'conversation', query: 'Fertiges Teilergebnis', receipts: true,
+            }))[0].text);
+            const [entry] = result.matches[0].excerpts;
+            assert.equal(entry.status, 'interrupted');
+            assert.deepEqual(entry.effects.map(effect => [effect.kind, effect.status]), [['link', 'confirmed']]);
+          } else if (text === 'Arbeitsblatt und Karte') {
             const first = 'docs/agent-references/physik-fahrzeit/index.html';
             await call('read_kit', {paths: [first]});
             const staged = await call('stage_worksheet', {
@@ -198,6 +271,7 @@ test('private results survive generation and host replacement and adopt via the 
             await writeFile(join(folder, 'run.js'), `const button = document.querySelector("button");
               window.tafelraumLive = {getState() {return {label: button.textContent}}, applyState(state) {button.textContent = state.label}};
               button.onclick = () => button.textContent = "Fertig";`);
+            await writeFile(join(folder, 'narration.wav'), wav);
             await offer('interactive', 'Messkarte', 'messkarte');
           } else if (text === 'Freies Arbeitsblatt') {
             const [sheet, solution] = await worksheetPair(scratch, 'frei', [2, 1]);
@@ -214,6 +288,12 @@ test('private results survive generation and host replacement and adopt via the 
               path: 'Verfrueht.png', revisionOf: revisionSource}, liveTurn.signal), /Ausgangsfassung zuerst/);
             const copy = JSON.parse((await call('reopen_material_result', {id: revisionSource}))[0].text);
             assert.equal(copy.id, revisionSource);
+            assert.equal(copy.staged, false);
+            const pair = {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath, revision: false};
+            const restored = await call('stage_worksheet_pair', pair);
+            assert.equal(restored.length, 1);
+            assert.ok(restored[0].text.includes(copy.proofId));
+            assert.equal((await call('view_proof', {page: 'worksheet-print', number: 2}))[0].imageUrl === savedProof, true);
             assert.ok(copy.proofId && copy.pages.some(item => item.page === 'worksheet-print' && item.number === 2));
             const pageTwo = {proofId: copy.proofId, page: 'worksheet-print', number: 2};
             assert.ok(savedProof?.startsWith('data:image/png'));
@@ -230,12 +310,19 @@ test('private results survive generation and host replacement and adopt via the 
             const solutionHtml = await readFile(solutionEntry, 'utf8');
             assert.match(solutionHtml, /loesung 1/);
             await writeFile(solutionEntry, solutionHtml.replace('loesung 1', 'Überarbeitete Lösung'));
-            await call('stage_worksheet_pair', {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath, revision: true});
+            const changed = await call('stage_worksheet_pair', pair);
+            assert.ok(changed.some(block => block.type === 'inputImage'));
+            assert.ok(!changed[0].text.includes(copy.proofId));
+            await call('stage_worksheet_pair', {...pair, revision: true});
             assert.equal((await call('view_proof', pageTwo))[0].imageUrl === savedProof, true);
             await call('offer_material', revisedOffer);
           } else if (text === 'Fertiges Teilergebnis') {
             await writeFile(join(scratch, 'Teil.png'), png);
             await offer('file', 'Teil', 'Teil.png');
+            const receiptOptions = {lesson: destination, title: 'Synthetische Wirkung'};
+            liveTurn.ask = async () => true;
+            await call('archive_request', {action: 'link',
+              optionsJson: JSON.stringify({...receiptOptions, link: 'https://example.invalid/tafelraum-recovery'})});
             return {text: 'Zeitgrenze', interrupted: true};
           } else if (text === 'Ergebnis aus Quelle') {
             await call('read_material', {lesson: destination, path: 'Messung.pdf'});
@@ -274,21 +361,37 @@ test('private results survive generation and host replacement and adopt via the 
   for (const text of ['Dateien und Link', 'Arbeitsblatt und Karte', 'Freies Arbeitsblatt']) {
     await success(await post('turn', {clientTurnId: randomUUID(), text}));
   }
-  const offered = (await state()).messages.flatMap(message => message.artifacts);
+  const offered = (await state()).messages.flatMap(message => message.artifacts ?? []);
   assert.deepEqual(offered.map(item => item.kind), ['image', 'audio', 'file', 'video', 'link', 'worksheet', 'interactive', 'worksheet']);
   assert.ok(offered.every(item => item.status === 'ready'));
   assert.ok(offered.every(item => !item.files && !item.url));
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 0);
 
+  await lessons.archiveCommand('open', {lesson: destination});
+  const runOnBoard = async text => success(await post('turn', {clientTurnId: randomUUID(), text, lessonId: destination}));
+  async function makeBoardOffer(text) {
+    await runOnBoard(text);
+    return (await state()).messages.at(-1).artifacts[0].id;
+  }
+  beforeImageOffer = await makeBoardOffer('Vor der Aufnahme');
+  await runOnBoard('Nur betrachten');
+  afterImageOffer = await makeBoardOffer('Nach der Aufnahme');
+  protectedOffer = await makeBoardOffer('Bildabhängiges Ergebnis');
+  await runOnBoard('Angebote wieder öffnen');
+
   await host.close();
   host = await createLessonChatHost(options);
   await host.startFixture(apiOrigin + '/different-fixture');
   connectionId = (await state()).connectionId;
-  assert.ok((await state()).messages.flatMap(message => message.artifacts).every(item => item.status === 'unavailable'));
+  assert.ok((await state()).messages.flatMap(message => message.artifacts ?? []).every(item => item.status === 'unavailable'));
   const [image, audio, document, film, link, worksheet, interactive, freeWorksheet] = offered;
+  assert.equal(interactive.hasAudio, true);
+  assert.equal(offered.filter(item => item.hasAudio).length, 1);
+  assert.ok((await state()).messages.flatMap(message => message.artifacts ?? []).every(item => !item.hasAudio));
   assert.equal((await post('artifact-preview', {artifactId: image.id})).status, 409);
   await host.startFixture(localModel);
   connectionId = (await state()).connectionId;
+  await runOnBoard('Angebote wieder öffnen');
   const preview = artifactId => post('artifact-preview', {artifactId}).then(success);
   assert.deepEqual(Buffer.from((await preview(image.id)).data, 'base64'), png);
   assert.deepEqual(Buffer.from((await preview(audio.id)).data, 'base64'), wav);
@@ -330,6 +433,12 @@ test('private results survive generation and host replacement and adopt via the 
   for (const old of [freeSheetUrl, freeKeyUrl]) assert.equal((await fetch(old)).status, 404);
   assert.match(await (await fetch(sheetUrl)).text(), /Messung/);
   const browserUrl = await openPackage(interactive.id);
+  const clipUrl = new URL('narration.wav', browserUrl);
+  const portion = await fetch(clipUrl, {headers: {range: 'bytes=8-11'}});
+  assert.equal(portion.status, 206);
+  assert.equal(portion.headers.get('content-range'), 'bytes 8-11/' + wav.length);
+  assert.equal(await portion.text(), 'WAVE');
+  assert.equal((await fetch(clipUrl, {headers: {range: 'bytes=9999-'}})).status, 416);
   const html = await fetch(browserUrl);
   assert.match(html.headers.get('content-security-policy'), /sandbox allow-scripts/);
   assert.match(await html.text(), /29 Grad/);
@@ -360,6 +469,27 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal(savedImage.references.length, 1);
   await lessons.archiveCommand('link', {lesson: destination, link: 'https://example.invalid/lehrprobe', title: 'Vorhandener Linktitel'});
   for (const artifact of [audio, document, film, link, worksheet, freeWorksheet, interactive]) {
+    if (artifact === film || artifact === interactive) {
+      const method = artifact === film ? 'importMaterialFile' : 'installDigitalPackage';
+      const original = lessons[method];
+      let writes = 0;
+      lessons[method] = async (...args) => {
+        writes++;
+        await original(...args);
+        throw Error('Bestätigung verloren');
+      };
+      try {
+        assert.equal((await adopt(artifact.id)).status, 409);
+        const pending = (await success(await adopt(artifact.id))).artifact;
+        assert.equal(pending.recoverable, true);
+        const recovered = await success(await post('artifact-adopt',
+          {artifactId: artifact.id, lessonId: destination, recoverMaterial: true}));
+        assert.equal(recovered.artifact.status, 'confirmed');
+        assert.equal(writes, 1);
+      } finally {
+        lessons[method] = original;
+      }
+    }
     const saved = (await success(await adopt(artifact.id))).artifact;
     assert.equal(saved.status, 'confirmed');
     assert.equal(saved.references.length, artifact.kind === 'worksheet' ? 2 : 1);
@@ -383,8 +513,7 @@ test('private results survive generation and host replacement and adopt via the 
   const sourced = (await state()).messages.at(-1).artifacts[0];
   const archiveSource = join(archive, inventory.basis.archivePath, 'Messung.pdf');
   await writeFile(archiveSource, await readFile(video));
-  assert.equal((await post('artifact-preview', {artifactId: sourced.id})).status, 409);
-  assert.equal((await adopt(sourced.id)).status, 409);
+  assert.deepEqual(Buffer.from((await preview(sourced.id)).data, 'base64'), png);
   await cp(pdf, archiveSource);
 
   const card = (await success(await adopt(interactive.id))).artifact.references[0];
@@ -407,6 +536,7 @@ test('private results survive generation and host replacement and adopt via the 
   const partial = (await state()).messages.at(-1);
   assert.equal(partial.status, 'interrupted');
   assert.equal(partial.artifacts.length, 1);
+  await runOnBoard('Unterbrechung fortsetzen');
   const piece = partial.artifacts[0];
   assert.deepEqual(Buffer.from((await preview(piece.id)).data, 'base64'), png);
   assert.equal((await success(await adopt(piece.id))).artifact.status, 'confirmed');
@@ -430,14 +560,78 @@ test('private results survive generation and host replacement and adopt via the 
   host = await createLessonChatHost(options);
   await assert.rejects(readFile(privateImage), {code: 'ENOENT'});
   await success(await post('conversation', {op: 'purge', revision: trash.revision, confirmed: true}));
-  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 1);
+  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 2);
+});
+
+test('audio recovery checks the target before importing and reconciles lost acknowledgements', {timeout: 45_000}, async t => {
+  const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
+  const {archive, workspace, lessons, destination} = await lessonFixture(t);
+  const conversations = await createConversations(await openLessonFiles(archive, workspace));
+  const conversationId = conversations.selectedId;
+  const results = await createMaterialResults({archive, checkArchive: async () => {}});
+  await writeFile(join(workspace, 'Ton.wav'), wav);
+  const audio = await results.offer(conversationId, {kind: 'file', title: 'Ton',
+    files: [{root: workspace, path: 'Ton.wav', packageFolder: false}]}, new AbortController().signal);
+  let host;
+  const server = createServer((req, res) => host.handle(req, res, new URL(req.url, origin))).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => { await host?.close(); server.closeAllConnections(); server.close(); });
+  const recipient = createHash('sha256').update(JSON.stringify(['fixture', origin])).digest('hex');
+  // Older chats can have an uncertain receipt without the original archive path.
+  await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
+    question: 'Ton?', answer: 'Fertig.', recipient,
+    artifacts: [{...audio, adoption: {status: 'uncertain', lessonId: destination}}],
+    dependencies: {contexts: [], materials: [], conversations: [], collection: false, shareable: true}});
+  await lessons.archiveCommand('open', {lesson: destination});
+  const other = Buffer.from(wav);
+  other[other.length - 1] ^= 1;
+  await writeFile(join(workspace, 'Ton.wav'), other);
+  await lessons.importMaterialFile(destination, join(workspace, 'Ton.wav'), {});
+  let imports = 0;
+  const importFile = lessons.importMaterialFile;
+  lessons.importMaterialFile = async (...args) => {
+    imports++;
+    await importFile(...args);
+    throw Error('Bestätigung verloren');
+  };
+  host = await createLessonChatHost({archive, workspace, lessons, navigation: true, authoring: true, previewOrigin: origin});
+  await host.startFixture(origin);
+  const {connectionId} = await fetch(origin + lessonChatPrefix + 'state?conversationId=' + conversationId,
+    {headers: {'X-Tafelraum-Agent': '1'}}).then(response => response.json());
+  const post = (action, data = {}) => fetch(origin + lessonChatPrefix + action, {method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: origin, 'X-Tafelraum-Chat-Connection': connectionId},
+    body: JSON.stringify({conversationId, artifactId: audio.id, lessonId: destination, ...data})});
+  const retry = () => post('artifact-adopt', {recoverAudio: true});
+  assert.equal((await (await post('artifact-adopt')).json()).artifact.status, 'uncertain');
+  assert.equal((await post('artifact-adopt', {recoverAudio: true, lessonId: lessons.seed.previousID})).status, 409);
+  assert.equal(imports, 0);
+  assert.equal((await retry()).status, 409);
+  assert.equal(imports, 1);
+  assert.equal((await (await post('artifact-preview')).json()).data, wav.toString('base64'));
+  const recovered = await retry();
+  const body = await recovered.json();
+  assert.equal(recovered.status, 200, JSON.stringify(body));
+  assert.equal(body.artifact.status, 'confirmed');
+  const {basis, materials} = await lessons.archiveCommand('materials', {lesson: destination});
+  assert.equal(materials.length, 2);
+  assert.deepEqual(await readFile(join(archive, basis.archivePath, body.artifact.references[0].path)), wav);
+  assert.equal((await retry()).status, 200);
+  assert.equal(imports, 1);
 });
 
 test('direct placement rejects changed roles and retries a partial archive with verified bytes', {timeout: 75000}, async t => {
   const {archive, workspace, lessons: base, destination} = await lessonFixture(t);
   const receipts = [];
+  let loseSolutionAck = true;
   const lessons = base.withWorkspace(await mkdtemp(join(workspace, '..', 'staging-')), {
-    recordEffect: async receipt => receipts.push(receipt),
+    recordEffect: async receipt => {
+      if (receipt.kind === 'solution' && receipt.status === 'confirmed' && loseSolutionAck) {
+        loseSolutionAck = false;
+        throw Error('Synthetisch verlorene Quittung nach Lösungsimport.');
+      }
+      receipts.push(receipt);
+    },
   });
   await lessons.archiveCommand('open', {lesson: destination});
   const files = await worksheetPair(workspace, 'direkt', [1, 2]);
@@ -467,14 +661,20 @@ test('direct placement rejects changed roles and retries a partial archive with 
   // archive must still receive the version that was checked and approved.
   await assert.rejects(lessons.place({...request,
     beforeWrite: () => writeFile(solutionAsset, Buffer.concat([png, Buffer.of(0)])),
-    async verify() {
-      if ((await directPaths()).includes(solutionPath)) throw Error('Synthetischer Widerruf vor Platzierung.');
-    },
-  }), /Bereits archiviert .*direkt-blatt.*direkt-loesung.*Synthetischer Widerruf/);
+  }), /Bereits archiviert .*direkt-blatt.*verlorene Quittung/);
   assert.deepEqual((await directPaths()).sort(), [sheetPath, solutionPath]);
   assert.equal((await lessons.inspectCanvas(destination)).state.revision, directBefore.state.revision);
   await writeFile(solutionAsset, png);
+  const unclear = receipts.find(item => item.kind === 'solution' && item.status === 'uncertain');
+  assert.ok(unclear);
+  const savedSolutionAsset = join(archive, (await listing()).basis.archivePath, solutionPath, 'asset.png');
+  await writeFile(savedSolutionAsset, Buffer.concat([png, Buffer.of(0)]));
+  await assert.rejects(lessons.place(request), /bereits gespeicherte Material wurde geändert/);
+  assert.equal((await lessons.inspectCanvas(destination)).state.revision, directBefore.state.revision);
+  await writeFile(savedSolutionAsset, png);
   const direct = await lessons.place(request);
+  assert.equal(receipts.filter(item => item.kind === 'solution' && item.status === 'pending').length, 1);
+  assert.equal(receipts.find(item => item.kind === 'solution' && item.status === 'confirmed').id, unclear.id);
   assert.deepEqual(receipts.filter(item => item.status === 'confirmed').map(item => item.kind),
     ['worksheet', 'solution', 'placement']);
   assert.deepEqual(direct.installed.map(item => item.path), [sheetPath, solutionPath]);

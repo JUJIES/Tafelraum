@@ -8,6 +8,7 @@ import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
 import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
 import {withStudioTools} from './studio.mjs';
+import {png} from './media-png-fixture.mjs';
 import {personalMedia} from './personal-media.mjs';
 import {bindMaterialDirectory, publishMediaFile} from './workspace-material.mjs';
 
@@ -28,7 +29,7 @@ async function fixture(t, overrides = {}) {
   const call = createMediaTurn({workspace, staging, previews, liveTurn, checkAccess: async () => true,
     recordEffect: async effect => events.push(effect), ...overrides});
   return {workspace, staging, previews, events, liveTurn,
-    call: (args = speech) => call(args === image ? 'generate_image' : 'synthesize_speech', args, liveTurn.signal)};
+    call: (args = speech) => call(args?.prompt !== undefined ? 'generate_image' : 'synthesize_speech', args, liveTurn.signal)};
 }
 
 test('validation, denial and a missing pending receipt prevent dispatch', async t => {
@@ -265,4 +266,29 @@ test('native key management revokes a manually approved credential before provid
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
   await assert.rejects(pending, /Kein weiterer Versand/);
   assert.equal(provider.mock.callCount(), 0);
+});
+
+test('cutout option reaches approval and provider, and an opaque file remains a confirmed result', async t => {
+  let sent;
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    sent = JSON.parse(options.body);
+    return Response.json({data: [{b64_json: png().toString('base64')}]});
+  });
+  const f = await fixture(t, {media: personalMedia({async confirm() { return 'sk-' + randomUUID(); }})});
+  t.after(() => f.liveTurn.stop());
+  await assert.rejects(f.call({...image, background: 'white'}), /Prüfe/);
+  await assert.rejects(f.call({...image, background: 'transparent', quality: 'high'}), /Prüfe/);
+  const pending = f.call({...image, background: 'transparent'});
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert.equal(proposal.media.background, 'transparent');
+  assert.equal(sent, undefined);
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  const {files} = await pending;
+  assert.equal(sent.background, 'transparent');
+  assert.equal(files[0].hasTransparentPixels, false);
+  assert.deepEqual(f.events.map(event => event.status), ['pending', 'confirmed']);
 });

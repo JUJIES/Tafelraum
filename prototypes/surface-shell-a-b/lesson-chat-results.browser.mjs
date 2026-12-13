@@ -24,9 +24,11 @@ const server = await createServer({
     load(id) {
       if (id !== entry) return;
       return `
+        import {useState} from 'react';
+        import {canvasMaterialUsageFromElements} from './src/canvas/material-usage';
         import {createRoot} from 'react-dom/client';
         import {LessonChatPanel} from './src/LessonChatPanel';
-        import {useLessonChat} from './src/lesson-chat-client';
+        import {chatAction, useLessonChat} from './src/lesson-chat-client';
         import {setUiLocale} from './src/i18n/locale';
         import './src/styles.css';
         const params = new URLSearchParams(location.search);
@@ -37,10 +39,15 @@ const server = await createServer({
         const lessonName = id => id === 'lesson' ? ${JSON.stringify(lessonTitle)} : undefined;
         function Fixture() {
           const chat = useLessonChat('lesson', 'lesson');
+          const [scene, setScene] = useState({lessonId: 'lesson', elements: []});
+          window.setScene = setScene;
           return <div style={{'--lesson-chat-width': width + 'px'}}>
-            <LessonChatPanel chat={chat} lessonId="lesson" open width={width} lessonName={lessonName}
+            <LessonChatPanel chat={chat} lessonId={scene.lessonId} canvasUsage={canvasMaterialUsageFromElements(scene.elements)} open width={width} lessonName={lessonName}
               workspace={params.has('workspace')} onResize={noop} onOpenChange={noop} onWorkspaceChange={noop}
-              onFollow={async reference => { window.openedReference = reference; }} onAgentRights={noop}/>
+              onFollow={async reference => { window.openedReference = reference; }} onAgentRights={noop}
+              materialActions={{onDrag: offer => { if (offer) window.dragged = offer.artifactId; },
+                onPlace: ({connectionId, conversationId, artifactId, lessonId, recoverMaterial}) =>
+                  chatAction('artifact-adopt', {conversationId, artifactId, lessonId, recoverMaterial}, connectionId)}}/>
           </div>;
         }
         createRoot(document.querySelector('#root')).render(<Fixture/>);
@@ -136,6 +143,8 @@ async function assertFirstPdfPage(button, scan) {
     }
     return {ratio: canvas.width / canvas.height, ink, color: color(.25, .28)};
   });
+  const frame = await button.boundingBox();
+  assert.ok(Math.abs(frame.width - frame.height * rendered.ratio) < 1, 'PDF frame follows page one');
   assert.equal(rendered.ratio, 180 / 260, 'rendered portrait page one rather than landscape page two');
   assert.ok(rendered.ink > 300, 'rendered actual page content');
   assert.deepEqual(rendered.color, scan ? [35, 101, 146] : [255, 255, 255]);
@@ -158,7 +167,7 @@ async function preparePreviews(page) {
     ].map(([id, bg, fg, label]) => {
       const canvas = document.createElement('canvas');
       canvas.width = 352;
-      canvas.height = 220;
+      canvas.height = id === 'sheet' ? 498 : 220;
       const paint = canvas.getContext('2d');
       paint.fillStyle = bg;
       paint.fillRect(0, 0, canvas.width, canvas.height);
@@ -182,7 +191,7 @@ async function preparePreviews(page) {
   });
 }
 function silence() {
-  const wav = Buffer.alloc(8044);
+  const wav = Buffer.alloc(40044);
   wav.write('RIFF', 0);
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.write('WAVEfmt ', 8);
@@ -212,12 +221,13 @@ async function run(browser, engine, workspace, origin, width) {
   let proofViews = 0;
   let delayFirstPreview;
   const delayedPreview = new Promise(resolve => { delayFirstPreview = resolve; });
+  const archivedAudio = {kind: 'audio', name: 'probe.wav', path: 'material/probe.wav'};
   const archivedPdf = {kind: 'pdf', id: 'pdf-text', name: pdfs['pdf-text'].title, path: 'material/karten.pdf', modifiedAt: 1};
   const archived = [
     {kind: 'interactive', id: 'sheet', name: 'Tau am Glas: Beobachtung und Auswertung', path: 'html/sheet', entry: 'index.html',
       print: {entry: 'druck.html', page: 'A4', orientation: 'portrait', mode: 'template'}, defaultViewport: {width: 794, height: 1123}},
     {kind: 'interactive', id: 'solution', name: 'Tau am Glas: Lösung', path: 'html/solution', entry: 'index.html',
-      print: {entry: 'druck.html', page: 'A4', orientation: 'portrait', mode: 'template'}, defaultViewport: {width: 794, height: 1123}},
+      defaultViewport: {width: 794, height: 1123}},
   ];
   let version = 0;
   let includeMixed = false;
@@ -240,7 +250,8 @@ async function run(browser, engine, workspace, origin, width) {
       return route.fulfill({contentType: 'application/pdf', body: pdfs[id].bytes});
     }
     if (url.pathname === '/api/archive/lessons/lesson/materials') {
-      return route.fulfill({json: {materials: [
+      return route.fulfill({json: {lessonId: 'lesson', basis: {archivePath: 'basis'}, materials: [
+        archivedAudio,
         ...(artifacts[0].status === 'confirmed' ? archived : []),
         ...(artifacts.some(item => item.id === archivedPdf.id && item.status === 'confirmed') ? [archivedPdf] : []),
       ]}});
@@ -259,7 +270,11 @@ async function run(browser, engine, workspace, origin, width) {
       conversationId: 'current', revision: 1, draftVersion: 0,
       conversations: [{id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active'}],
       messages: [{turnId: 'earlier', status: 'completed', question: 'Erstelle Material zur Kondensation.',
+        steering: ['Bitte kurz halten.', 'Mit einem Bild.', 'Für Klasse sechs.'].map((text, id) => ({id: String(id), text, status: 'accepted'})),
         answer: 'Hier ist das Material zur Beobachtung am kalten Glas.',
+        effects: Array.from({length: artifacts[2].hasAudio ? 4 : 1}, (_, index) => ({
+          kind: 'media-speech', status: 'confirmed', id: 'clip-' + index, index, count: 4, transcriptCheck: 'review',
+        })),
         artifacts: includeMixed ? artifacts : artifacts.slice(0, offerCount),
         webSources: [{title: 'Übersicht zur Kondensation', url: 'https://example.org/kondensation'}],
       }],
@@ -276,7 +291,7 @@ async function run(browser, engine, workspace, origin, width) {
       return route.fulfill({json: {type: 'application/pdf', data: pdfs[body.artifactId].bytes.toString('base64')}});
     }
     if (url.pathname.endsWith('/artifact-preview')) return route.fulfill({json: body.artifactId === 'audio'
-      ? {type: 'audio/wav', data: silence()} : {type: 'image/png', data: previews[body.artifactId]}});
+      ? {name: 'probe.wav', type: 'audio/wav', data: silence()} : {type: 'image/png', data: previews[body.artifactId]}});
     if (url.pathname.endsWith('/artifact-open') && pdfs[body.artifactId]) {
       assert.equal(body.conversationId, 'current');
       assert.equal(body.role, undefined);
@@ -287,6 +302,18 @@ async function run(browser, engine, workspace, origin, width) {
     if (url.pathname.endsWith('/artifact-adopt')) {
       assert.equal(body.conversationId, 'current');
       assert.equal(body.lessonId, 'lesson');
+      if (body.artifactId === 'audio') {
+        if (artifacts[3].status === 'ready') {
+          Object.assign(artifacts[3], {status: 'uncertain', lessonId: 'lesson', recoverable: true});
+          version++;
+          return route.fulfill({status: 409, json: {error: 'Import unterbrochen'}});
+        }
+        assert.equal(body.recoverMaterial, true);
+        Object.assign(artifacts[3], {status: 'confirmed', lessonId: 'lesson',
+          references: [{kind: 'material', lessonId: 'lesson', path: archivedAudio.path, title: archivedAudio.name}]});
+        version++;
+        return route.fulfill({json: {ok: true}});
+      }
       if (body.artifactId === 'pdf-text') {
         const item = artifacts.find(artifact => artifact.id === body.artifactId);
         item.status = 'confirmed';
@@ -321,8 +348,7 @@ async function run(browser, engine, workspace, origin, width) {
   if (offerCount === 2) {
     await cloud.locator('img').evaluate(img => img.decode());
     assert.equal(await cards.count(), 2);
-    assert.ok(await cards.first().locator('.chat-result-adopt').isVisible());
-    assert.ok(await cards.nth(1).getByText('Übernehmen', {exact: true}).isVisible());
+    assert.equal(await cards.locator('.chat-result-preview[draggable=true]').count(), 2);
     await screenshots(page, stem + '-Zwei-Angebote');
     offerCount = 3;
     version++;
@@ -337,33 +363,36 @@ async function run(browser, engine, workspace, origin, width) {
   await exchange.locator('.lesson-chat-question').scrollIntoViewIfNeeded();
   const previewBoxes = await results.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
   assert.equal(previewBoxes.length, 3);
-  assert.ok(previewBoxes.every(rect => rect.width >= 110 && rect.width <= 176 && rect.height >= 48));
+  assert.ok(Math.abs(previewBoxes[0].height - previewBoxes[1].height) < 1);
+  assert.ok(Math.abs(previewBoxes[0].width - previewBoxes[0].height * 352 / 498) < 1);
+  assert.ok(previewBoxes.slice(1).every(rect => rect.width >= 110 && rect.width <= 176 && rect.height >= 48));
   if (workspace) assert.ok(Math.abs(previewBoxes[2].top - previewBoxes[0].top) < 1);
   else assert.ok(previewBoxes[2].top > previewBoxes[0].bottom);
   assert.ok(Math.abs(previewBoxes[1].top - previewBoxes[0].top) < 1);
-  const target = exchange.locator('.chat-result-target');
-  assert.equal(await target.count(), 1);
-  assert.equal(await target.locator('bdi').getAttribute('title'), lessonTitle);
-  assert.equal(await target.locator('bdi').textContent(), lessonTitle);
-  assert.ok((await target.boundingBox()).height < 25, 'the destination fits on one line');
-  if (!workspace) assert.ok(await target.locator('bdi').evaluate(name => name.scrollWidth > name.clientWidth));
-  const adopt = card => card.locator('.chat-result-adopt');
+  assert.equal(await exchange.getByText(lessonTitle).count(), 0);
+  const notes = exchange.locator('.lesson-chat-steering-history');
+  assert.deepEqual(await notes.locator('small').allTextContents(), ['Hinweise']);
+  assert.equal(await notes.getByRole('listitem').count(), 3);
+  const noteBox = await notes.boundingBox();
+  assert.ok((await exchange.locator('.lesson-chat-answer').boundingBox()).y - noteBox.y - noteBox.height >= 14);
+  const header = page.locator('.lesson-chat-header');
+  assert.ok((await header.boundingBox()).height <= 50);
+  assert.ok(await header.evaluate(node => node.scrollWidth <= node.clientWidth));
+  const adopt = card => card.locator('.chat-keyboard-place');
   const first = cards.first();
   const firstAdoption = adopt(first);
   const adoptionName = `„${offers[0].title}“ in die Stunde „${lessonTitle}“ übernehmen`;
   assert.equal(await firstAdoption.getAttribute('aria-label'), adoptionName);
-  assert.equal(await firstAdoption.getAttribute('title'), adoptionName);
-  const buttonBox = await firstAdoption.boundingBox();
-  assert.ok(buttonBox.width >= 48 && buttonBox.height >= 48);
+  assert.equal(await firstAdoption.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+  assert.equal(await exchange.locator('.chat-speech').count(), 1);
   const firstPreview = await sheet.boundingBox();
   const firstTitle = await first.locator('.chat-result-title').boundingBox();
   assert.ok(firstTitle.y - firstPreview.y - firstPreview.height <= 8);
-  assert.ok(buttonBox.y - firstTitle.y - firstTitle.height <= 8);
+
   const key = first.getByRole('button', {name: 'Lösung zu „' + offers[0].title + '“ im Browser öffnen'});
   const keyBox = await key.boundingBox();
   assert.ok(keyBox.width >= 48 && keyBox.height >= 48);
-  assert.ok(Math.abs(keyBox.y - buttonBox.y) < 1);
-  assert.equal(await firstAdoption.getByText('Übernehmen', {exact: true}).isVisible(), firstPreview.width > 168);
+  assert.ok(keyBox.y >= firstPreview.y && keyBox.y + keyBox.height <= firstPreview.y + firstPreview.height);
   await screenshots(page, stem + '-Drei-Angebote');
   const popupPromise = page.waitForEvent('popup');
   await sheet.click();
@@ -381,6 +410,14 @@ async function run(browser, engine, workspace, origin, width) {
   assert.equal(await exchange.getByRole('dialog').count(), 0);
   assert.equal(requests.filter(request => request.path.endsWith('/artifact-adopt')).length, 0);
 
+  // A silent package must not take over a separate speech result. A package
+  // with an audio asset carries the warning instead of four extra players.
+  artifacts[2].hasAudio = true;
+  version++;
+  await cards.nth(2).getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.').waitFor();
+  assert.equal(await exchange.locator('.chat-speech').count(), 0);
+  assert.equal(await exchange.locator('.chat-audio').count(), 0);
+  if (screenshotDir) await cards.nth(2).screenshot({path: join(screenshotDir, stem + '-Narration.png')});
   includeMixed = true;
   version++;
   await cards.nth(offers.length - 1).waitFor();
@@ -391,13 +428,20 @@ async function run(browser, engine, workspace, origin, width) {
   }
   for (const index of [4, 5, 6]) {
     const row = cards.nth(index);
-    const title = await row.locator('.chat-result-title').boundingBox();
-    const action = await adopt(row).boundingBox();
-    assert.ok(action.width >= 48 && action.height >= 48);
-    assert.equal(await adopt(row).getByText('Übernehmen', {exact: true}).isVisible(), workspace || width > 280);
+    assert.equal(await row.locator('.chat-result-title').getAttribute('draggable'), 'true');
     assert.equal(await adopt(row).getAttribute('aria-label'), `„${offers[index].title}“ in die Stunde „${lessonTitle}“ übernehmen`);
-    assert.ok(Math.abs(title.y + title.height / 2 - action.y - action.height / 2) < 2);
   }
+  for (const index of [1, 2, 6]) {
+    Object.assign(artifacts[index], {status: 'uncertain', lessonId: 'lesson', recoverable: true});
+  }
+  version++;
+  for (const index of [1, 2, 6]) {
+    const card = cards.nth(index);
+    await card.getByRole('button', {name: 'Prüfen und platzieren'}).waitFor();
+    assert.equal(await card.locator('.chat-result-title').getAttribute('draggable'), 'true');
+    Object.assign(artifacts[index], offers[index], {status: 'ready', recoverable: false, lessonId: undefined});
+  }
+  version++;
   const unavailable = cards.nth(7);
   await unavailable.getByText('Ergebnis nicht verfügbar').waitFor();
   assert.equal(await adopt(unavailable).count(), 0);
@@ -406,18 +450,53 @@ async function run(browser, engine, workspace, origin, width) {
   assert.equal(await uncertain.locator('.chat-result-status-target').textContent(), lessonTitle);
   assert.equal(await adopt(uncertain).count(), 0);
   const audio = cards.nth(3);
-  assert.equal(await audio.getByRole('button', {name: 'Anhören'}).count(), 1);
-  await audio.getByRole('button', {name: 'Anhören'}).click();
-  await audio.locator('audio').evaluate(audio => new Promise((resolve, reject) => {
-    if (audio.readyState >= 1) resolve();
-    else {
-      audio.addEventListener('loadedmetadata', resolve, {once: true});
-      audio.addEventListener('error', reject, {once: true});
-    }
-  }));
+  assert.equal(await exchange.locator('.chat-speech, .chat-result details, audio[controls]').count(), 0);
+  await audio.getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.').waitFor();
+  const play = audio.getByRole('button', {name: 'Anhören'});
+  await play.hover();
+  await play.locator('.lucide-play').waitFor();
+  if (screenshotDir) await audio.screenshot({path: join(screenshotDir, stem + '-Play.png')});
+  // A short viewport scrolls the question into view between mousedown and
+  // dragstart, moving a different card under the pointer. Use the fixed header.
+  await play.dragTo(header);
+  assert.equal(await page.evaluate(() => window.dragged), 'audio');
+  assert.equal(requests.filter(r => r.body.artifactId === 'audio').length, 0);
+  await play.click();
+  const pause = audio.getByRole('button', {name: 'Pausieren'});
+  await pause.waitFor();
+  await page.waitForFunction(() => document.querySelector('.chat-result audio')?.currentTime > 0);
+  await pause.click();
+  await play.waitFor();
+  assert.equal(await audio.getByRole('alert').count(), 0);
+  await play.press('Space');
+  await pause.waitFor();
+  await pause.press('Space');
+  await play.waitFor();
+  assert.equal(requests.filter(r => r.body.artifactId === 'audio').length, 1);
+  const track = audio.getByRole('slider', {name: 'Wiedergabeposition'});
+  await track.press('Home');
+  await track.press('ArrowRight');
+  await page.waitForFunction(() => Math.abs(document.querySelector('.chat-result audio').currentTime - 0.1) < 0.01);
+  await track.click();
+  await page.waitForFunction(() => Math.abs(document.querySelector('.chat-result audio').currentTime - 2.5) < 0.2);
+  const saving = page.waitForEvent('download');
+  await audio.getByRole('button', {name: 'Audio herunterladen'}).click();
+  const file = await saving;
+  assert.equal(file.suggestedFilename(), 'probe.wav');
+  assert.equal((await readFile(await file.path())).toString('base64'), silence());
+  assert.equal(requests.filter(r => r.body.artifactId === 'audio').length, 1);
+  if (screenshotDir && workspace) {
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+    await audio.locator('.chat-audio').screenshot({path: join(screenshotDir, stem + '-Player.png')});
+    await page.evaluate(() => document.documentElement.dataset.theme = 'light');
+  }
+  await play.evaluate(button => button.blur());
+  assert.ok(await audio.locator('audio').evaluate(el => el.paused && !el.controls));
   await page.mouse.move(1, 1);
   await screenshots(page, stem + '-Gemischt');
-  await adopt(cards.nth(1)).click();
+  await adopt(cards.nth(1)).focus();
+  await page.keyboard.press('Enter');
   await cards.nth(1).getByRole('alert').getByText('Übernahme nicht bestätigt.', {exact: false}).waitFor();
   assert.equal(await adopt(cards.nth(1)).isEnabled(), true);
   await firstAdoption.focus();
@@ -428,11 +507,11 @@ async function run(browser, engine, workspace, origin, width) {
   await first.getByText('Übernommen', {exact: true}).waitFor();
   assert.equal(await first.locator('.chat-result-title bdi').textContent(), offers[0].title);
   assert.equal(await first.getByText(lessonTitle).count(), 0);
-  assert.equal(await firstAdoption.count(), 0);
+  assert.equal(await firstAdoption.count(), 1, 'allow placing again');
   await first.locator('.chat-preview iframe').first().waitFor();
   assert.equal(await first.locator('.chat-adopted-references .chat-preview').count(), 2);
   const pair = await first.locator('.chat-adopted-references .chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
-  assert.ok(pair.every(box => box.width >= 76 && box.height >= 48 && Math.abs(box.y - pair[0].y) < 1));
+  assert.ok(pair.every(box => box.width >= 48 && Math.abs(box.width - box.height * 210 / 297) < 1 && box.height >= 48 && Math.abs(box.y - pair[0].y) < 1));
   const adoptedReference = first.getByRole('button', {name: offers[0].title + ' in der Stunde zeigen', exact: true});
   assert.equal(await adoptedReference.evaluate(button => button === document.activeElement), true);
   await page.keyboard.press('Enter');
@@ -441,8 +520,53 @@ async function run(browser, engine, workspace, origin, width) {
   await first.scrollIntoViewIfNeeded();
   await page.mouse.move(1, 1);
   await screenshots(page, stem + '-Uebernommen');
+  const mark = card => card.getByRole('img', {name: 'Im Canvas'});
+  const scene = (elements, lessonId = 'lesson') => page.evaluate(value => window.setScene(value), {lessonId, elements});
+  const student = {type: 'rectangle', customData: {archiveMaterialPath: 'basis/html/sheet', materialKind: 'interactive-html'}};
+  assert.equal(await mark(first).count(), 0, 'archive adoption alone has no canvas check');
+  await scene([student]);
+  await mark(first).waitFor();
+  assert.equal(await mark(first.locator('.chat-preview').first()).count(), 1);
+  assert.equal(await mark(first.locator('.chat-preview').last()).count(), 0);
+  await scene([student], 'other');
+  await mark(first).waitFor({state: 'detached'});
+  await scene([student]);
+  await mark(first).waitFor();
+  await scene([{...student, isDeleted: true}]);
+  await mark(first).waitFor({state: 'detached'});
+  await adopt(audio).focus();
+  await page.keyboard.press('Enter');
+  const retry = audio.getByRole('button', {name: 'Prüfen und platzieren'});
+  await retry.waitFor();
+  await audio.getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.').waitFor();
+  assert.equal(await exchange.locator('.chat-speech').count(), 0);
+  await play.click();
+  await pause.click();
+  const recoveredDownload = page.waitForEvent('download');
+  await audio.getByRole('button', {name: 'Audio herunterladen'}).click();
+  assert.equal((await readFile(await (await recoveredDownload).path())).toString('base64'), silence());
+  if (screenshotDir) await audio.screenshot({path: join(screenshotDir, stem + '-Recovery.png')});
+  await retry.click();
+  await audio.locator('.chat-audio-reference').waitFor();
+  assert.equal(await mark(audio).count(), 0);
+  const clip = {type: 'rectangle', customData: {archiveMaterialPath: 'basis/material/probe.wav', materialKind: 'audio'}};
+  await scene([student, clip]);
+  await mark(audio).waitFor();
+  await mark(first).waitFor();
+  await play.click();
+  await pause.click();
+  if (screenshotDir && workspace) {
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+    await first.screenshot({path: join(screenshotDir, stem + '-Blatt.png')});
+    await audio.locator('.chat-audio-reference').screenshot({path: join(screenshotDir, stem + '-Audio.png')});
+  }
+  await scene([student]);
+  await mark(audio).waitFor({state: 'detached'});
   if (!workspace && width === 280) {
-    artifacts.push(...structuredClone(pdfOffers));
+    // The delayed PDF must be able to leave the viewport even in screenshot mode.
+    await page.setViewportSize({...viewport, height: 760});
+    artifacts.push(...structuredClone(pdfOffers.filter(item => item.id !== 'pdf-delayed')));
     version++;
     const pdfButton = id => exchange.getByRole('button', {name: pdfs[id].title + ' im Browser öffnen', exact: true});
     const card = id => cards.filter({has: page.locator('.chat-result-title bdi', {hasText: pdfs[id].title})});
@@ -484,6 +608,9 @@ async function run(browser, engine, workspace, origin, width) {
     await large.getByRole('status').getByText('Vorschau nicht verfügbar').waitFor();
     await openPdf('pdf-large');
     assert.deepEqual(openedPdfs, ['pdf-text', 'pdf-scan', 'pdf-large']);
+    // Start the cancellation case only after navigating the other PDFs.
+    artifacts.push(structuredClone(pdfOffers.find(item => item.id === 'pdf-delayed')));
+    version++;
     const delayed = card('pdf-delayed');
     await Promise.all([
       proofViews || page.waitForRequest(request =>
@@ -503,7 +630,10 @@ async function run(browser, engine, workspace, origin, width) {
     await page.keyboard.press('Enter');
     await adopted.getByText('Übernommen', {exact: true}).waitFor();
     const reference = adopted.getByRole('button', {name: pdfs['pdf-text'].title + ' in der Stunde zeigen'});
+    await reference.scrollIntoViewIfNeeded();
     await assertFirstPdfPage(reference, false);
+    await scene([{type: 'image', customData: {archiveMaterialPath: 'basis/' + archivedPdf.path}}]);
+    await mark(adopted).waitFor();
     assert.equal(await reference.evaluate(button => button === document.activeElement), true);
     assert.equal(await adopted.locator('.chat-preview').count(), 1, 'one archive reference replaces the private preview');
     if (screenshotDir) {

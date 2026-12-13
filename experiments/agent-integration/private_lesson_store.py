@@ -74,7 +74,7 @@ def open_store(path, expected, command):
         # Multiple helpers from the host share this lock. It is not a lock on
         # unrelated processes with the same OS identity.
         mutation = command in ("save-context", "remove-context", "write-conversation",
-                               "select-conversation", "conversations", "set-collection", "set-work-mode", "write-oauth-registration")
+                               "select-conversation", "conversations", "set-collection", "set-work-mode")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -361,13 +361,6 @@ def main(path, expected, command, name="", key=""):
             emit(ids)
         elif command in ("collection", "set-collection", "work-mode", "set-work-mode"):
             profile_access(command, name, key, verify)
-        elif command == "oauth-registration":
-            emit(read_record(store, "oauth-registration.json", 16384))
-        elif command == "write-oauth-registration":
-            data, record = read_input(16384)
-            if not isinstance(record, dict):
-                raise ValueError("Ungültige lokale ChatGPT-Registrierung.")
-            write_record(store, "oauth-registration.json", 16384, verify, data)
         elif command == "histories":
             legacy_histories(store, verify)
         elif command == "conversations":

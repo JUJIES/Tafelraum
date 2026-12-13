@@ -86,6 +86,21 @@ function parseByteRange(rangeHeader, size) {
   return { valid: true, start, end: Math.min(requestedEnd, size - 1) };
 }
 
+// Verified in-memory chat previews and the offline film checker must support
+// the same byte seeks as archived files. Keep the caller's security headers.
+export function mediaByteResponse(bytes, rangeHeader) {
+  const size = bytes.length;
+  const range = parseByteRange(rangeHeader, size);
+  const headers = {"accept-ranges": "bytes"};
+  if (!range) return {status: 200, headers, body: bytes};
+  if (!range.valid) {
+    return {status: 416, headers: {...headers, "content-range": `bytes */${size}`}, body: Buffer.alloc(0)};
+  }
+  const {start, end} = range;
+  return {status: 206, headers: {...headers, "content-range": `bytes ${start}-${end}/${size}`},
+    body: bytes.subarray(start, end + 1)};
+}
+
 async function streamMaterialFile(request, response, filePath) {
   const size = (await stat(filePath)).size;
   const range = parseByteRange(request.headers.range, size);
@@ -448,7 +463,7 @@ async function interactivePackageRoot(archiveRoot, basis, materialId) {
   return directory;
 }
 
-async function listLessonMaterials(archiveRoot, materialRoot) {
+async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, removals = []} = {}) {
   if (!(await archiveDirectoryAvailable(archiveRoot, materialRoot))) return [];
   const basisPath = path.relative(archiveRoot, materialRoot);
   archiveRoot = await realpath(archiveRoot);
@@ -513,16 +528,20 @@ async function listLessonMaterials(archiveRoot, materialRoot) {
   await visit(materialRoot);
   const { names } = await readMaterialNames(archiveRoot, materialRoot);
   const order = new Map((await readMaterialOrder(archiveRoot, materialRoot)).map((item, index) => [item, index]));
-  return [...materials, ...await listLessonMaterialLinks(archiveRoot, materialRoot)].map(material => ({
+  const listed = [...materials, ...await listLessonMaterialLinks(archiveRoot, materialRoot)].map(material => ({
     ...material,
     ...(Object.hasOwn(names, material.path) ? { displayName: names[material.path] } : {}),
   })).sort((left, right) => (order.get(left.path) ?? Infinity) - (order.get(right.path) ?? Infinity));
+  if (!matchContent) return listed;
+  const removed = new Set(removals.map(record => record.archiveMaterialPath));
+  const basis = basisPath.split(path.sep).join("/");
+  return matchContent(materialRoot, listed.filter(item => !removed.has(path.posix.join(basis, item.path))));
 }
 
 // Canonical removal records also prevent stale board/outbox saves resurrecting sources.
-async function readMaterialRemovals(archiveRoot) {
+async function readMaterialRemovalDocument(archiveRoot) {
   const file = path.join(archiveRoot, ".material-removals.json");
-  if (!(await exists(file))) return [];
+  if (!(await exists(file))) return {removals: [], revoked: {}};
   const document = await readMaterialJson(archiveRoot, file);
   if (document.schemaVersion !== 1 || !Array.isArray(document.removals)
       || document.removals.some(record => typeof record.archiveMaterialPath !== "string"
@@ -532,10 +551,23 @@ async function readMaterialRemovals(archiveRoot) {
           || Object.values(record.elementIdsByLesson).some(ids => !Array.isArray(ids) || ids.some(id => typeof id !== "string"))))) {
     throw new Error("Material-Entfernungen im Archiv sind ungültig.");
   }
-  return document.removals;
+  const revoked = document.revoked ?? {};
+  if (!revoked || typeof revoked !== "object" || Array.isArray(revoked)
+    || Object.values(revoked).some(value => typeof value !== "string" || !/^[a-f0-9-]{36}$/.test(value))) {
+    throw new Error("Die Materialfreigaben im Archiv sind ungültig.");
+  }
+  return {removals: document.removals, revoked};
 }
-async function writeMaterialRemovals(archiveRoot, removals) {
-  await writeAtomicJson(path.join(archiveRoot, ".material-removals.json"), {schemaVersion: 1, removals}, {
+async function readMaterialRemovals(archiveRoot) {
+  return (await readMaterialRemovalDocument(archiveRoot)).removals;
+}
+export async function materialRevocations(archiveRoot) {
+  return new Map(Object.entries((await readMaterialRemovalDocument(archiveRoot)).revoked));
+}
+async function writeMaterialRemovals(archiveRoot, removals, revokePath) {
+  const {revoked} = await readMaterialRemovalDocument(archiveRoot);
+  const next = revokePath ? {...revoked, [revokePath]: randomUUID()} : revoked;
+  await writeAtomicJson(path.join(archiveRoot, ".material-removals.json"), {schemaVersion: 1, removals, revoked: next}, {
     historyRoot: path.join(archiveRoot, "_history", "material-removals"),
   });
 }
@@ -572,7 +604,7 @@ const interactiveMaterialCsp = [
   "style-src 'self' 'unsafe-inline'",
 ].join("; ");
 
-const interactiveMaterialBridge = `<script>(()=>{
+const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   if(window.__tafelraumBridge)return;
   window.__tafelraumBridge=true;
   const interactiveSelector=[
@@ -846,7 +878,7 @@ function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackL
   const styleOffset = insertionPoint >= 0 ? insertionPoint : doctypeEnd;
   html = `${html.slice(0, styleOffset)}${interactiveMaterialScrollbarStyle}${html.slice(styleOffset)}`;
   const bridge = interactiveMaterialBridge
-    + `<script>(${installInteractiveHtmlStateBridge.toString()})()</script>`
+    + `<script data-tafelraum-bridge>(${installInteractiveHtmlStateBridge.toString()})()</script>`
     + (playbackOutput || playbackLocal ? playbackOutputScript(playbackLocal) : '')
     + (sentenceCheck ? sentenceCheckBridgeScript() : '');
   const bodyEnd = html.toLowerCase().lastIndexOf("</body>");
@@ -1038,9 +1070,52 @@ function copyFileName(fileName, copyNumber) {
   return `${stem} – Kopie${copyNumber > 1 ? ` ${copyNumber}` : ""}${extension}`;
 }
 
-async function sha256File(filePath) {
+// Group only visible single-file materials within one inventory response.
+// Keep digests private and reuse in-flight reads across concurrent chat previews.
+function createContentMatcher() {
+  const cache = new Map();
+  async function digest(file) {
+    return checkedMetadata(file, false, async handle => {
+      const stat = await handle.stat({bigint: true});
+      const version = [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(":");
+      const cached = cache.get(file);
+      if (cached?.version === version) return cached.value;
+      const value = sha256Stream(handle.createReadStream({autoClose: false}));
+      if (cache.size >= 512) cache.delete(cache.keys().next().value);
+      cache.set(file, {version, value});
+      try { return await value; }
+      catch (error) {
+        if (cache.get(file)?.value === value) cache.delete(file);
+        throw error;
+      }
+    });
+  }
+
+  return async (root, materials) => {
+    const candidates = new Map();
+    for (const material of materials) {
+      if (!["image", "pdf", "audio", "video"].includes(material.kind) || !material.size) continue;
+      const key = material.mimeType + ":" + material.size;
+      if (!candidates.has(key)) candidates.set(key, []);
+      candidates.get(key).push(material);
+    }
+    for (const files of candidates.values()) {
+      if (files.length < 2) continue;
+      const first = new Map();
+      for (const material of files) {
+        const hash = await digest(path.join(root, material.path)).catch(() => undefined);
+        if (!hash) continue; // An unreadable or changing file retains only its own identity.
+        if (first.has(hash)) material.sameContentAs = first.get(hash);
+        else first.set(hash, material.path);
+      }
+    }
+    return materials;
+  };
+}
+
+async function sha256Stream(stream) {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  for await (const chunk of stream) hash.update(chunk);
   return hash.digest("hex");
 }
 
@@ -1075,7 +1150,7 @@ async function saveLessonMaterialStream(materialRoot, requestedName, request) {
       const filePath = path.join(materialRoot, fileName);
       if (await exists(filePath)) {
         const metadata = await stat(filePath);
-        if (metadata.size === size && await sha256File(filePath) === checksum) {
+        if (metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
           await unlink(temporaryPath);
           return { created: false, fileName };
         }
@@ -1721,6 +1796,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
 }
 
 export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway,onSourcesRemoved} = {}) {
+  const matchContent = createContentMatcher();
   const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
   const direct=directSentenceGateway??createDirectSentenceGateway();
@@ -1899,8 +1975,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
             label: basis.label,
             scope: basis.scope,
           },
-          materials: (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
-            record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))),
+          materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent, removals}),
         });
         return;
       }
@@ -1968,7 +2043,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           record.elementIdsByLesson = elementIdsByLesson;
           const removals = [...previous.filter(item => item.archiveMaterialPath !== archiveMaterialPath), record];
           // Commit the guard first: interrupted cleanup remains recoverable and cannot resurrect a board.
-          await writeMaterialRemovals(archiveRoot, removals);
+          await writeMaterialRemovals(archiveRoot, removals, archiveMaterialPath);
           onSourcesRemoved?.(record.lessonIds, material.path);
           try {
             if (material.kind === "link") {

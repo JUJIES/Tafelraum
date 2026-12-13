@@ -71,3 +71,19 @@ test("material moves insert before or after stable paths without changing source
   assert.deepEqual(moveLessonMaterial(original, "missing", "a.png", "before"), original);
   assert.deepEqual(original.map(item => item.path), ["a.png", "b.png", "c.png"]);
 });
+
+test("identical files follow the placed copy only within the current basis", () => {
+  const first = material("original.png");
+  const second = {...material("folder/copy.png"), sameContentAs: first.path};
+  const third = {...material("other.png"), sameContentAs: first.path};
+  const list = (archivePaths: string[], legacyFileNames: string[] = []) =>
+    lessonMaterialsWithUsage([first, second, third], "basis", {archivePaths, legacyFileNames});
+  const placed = list(["basis/folder/copy.png"]);
+  assert.deepEqual(placed.map(row => row.used), [true, true, true]);
+  assert.equal(placed[0].usedCopy?.archivePath, "basis/folder/copy.png");
+  assert.equal(placed[1].usedCopy, undefined);
+  assert.equal(list(["basis/original.png", "basis/folder/copy.png"])[1].usedCopy, undefined);
+  assert.equal(list([], ["original.png"])[1].usedCopy?.path, first.path);
+  assert.ok(list(["different/folder/copy.png"]).every(row => !row.used));
+  assert.ok(list([]).every(row => !row.used));
+});

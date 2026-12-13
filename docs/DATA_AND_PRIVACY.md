@@ -49,8 +49,9 @@ must not be treated as secret.
 
 ## Can an AI assistant read my data?
 
-Tafelraum does not require an AI account. Connecting an assistant provides local
-instructions and tools; it does not itself choose a cloud provider. The normal
+Tafelraum does not require an AI account. Connecting an external assistant provides
+local instructions and tools. The external assistant selects its provider.
+The optional built-in lesson chat uses ChatGPT. The normal
 canvas tools do not expose private lesson notes. However, an assistant with file
 access may read archive files, including private notes, through that separate
 permission. A cloud-backed assistant may send content it reads to its provider.
@@ -60,31 +61,50 @@ for trials and public bug reports, and review the provider's own data settings.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
 Optional web research uses individual approval by default. The teacher can
-authorize up to 12 assistant-written queries across conversations in the
+authorize assistant-written queries across conversations in the
 current ChatGPT connection. Disable automation to review each question.
 Assistant-written search queries, image prompts and narration can contain
 personal information from instructions, attachments, archive files and prior
 messages. Automatic mode does not classify or redact sensitive information.
 Only enable it for material cleared for this processing. OpenAI receives that question and fixed
-instructions through the connected ChatGPT plan. It can reformulate the
+instructions through a separate temporary Codex search thread. It can reformulate the
 question for search. Review the text for private details before agreeing.
 Search results return to the same assistant. Source titles and URLs are
 stored in the local conversation. Opening a source contacts its website.
 
+The lesson assistant can generate and scan QR codes locally. Scanning
+returns decoded text to the connected model without opening links. A code
+can contain private information. The text may remain in model history.
+Converting a recording to MP3 with the bundled encoder also runs locally.
+
+For audio-capable models, the Mac lesson assistant can choose to send a
+workspace recording or excerpt to the connected ChatGPT model for listening.
+This includes synthesized speech, reopened results and authorized material
+exports, including the first audio track of an MP4. Audio attachments initially
+supply metadata. The agent can request a private working copy for editing or
+listening. Audio may remain in private model history even after a rejection.
+Use only recordings
+cleared for this processing. The paid speech-generation switch controls
+synthesis, not listening to existing audio.
+
 The personal Mac assistant can separately request a paid image or a batch
 of spoken passages from OpenAI. The default is individual approval.
 Alternatively, a teacher can enable automatic submission of image prompts
-and speech texts with an estimated spending limit across conversations.
-The host reserves estimated amounts before dispatch. Actual billing can
-differ. Automatic grants end on revocation, disconnection or restart.
+and speech texts across conversations. This switch has no spending cap.
+Provider charges may apply. Automatic grants end on revocation, disconnection or restart.
 ChatGPT sign-in, archive read permission
 and sentence checking do not authorize these requests. The host passes a
 credential to the fixed provider adapter in memory only. The model receives
-relative file names and results. Files expire with the runtime unless offered
-as a private conversation result or archived. Private offers stay in the
+relative file names and results. The host temporarily checkpoints verified
+PNG and WAV outputs as private conversation results. An interrupted turn
+retains these copies. Successful turns release the checkpoints after saving,
+keeping explicit offers, archived material and a sole standalone generation
+when no offer or import exists. Private offers stay in the
 archive under `_private/lesson-agent` until purged with their conversation.
 Local conversation receipts retain request and output digests,
-estimates, status, timing and available usage counters. Media tool argument
+estimates, status, timing and available usage counters. For unexpected failures
+the local turn may include a processing phase and an allowlisted error category.
+It excludes raw error messages and stack traces. Media tool argument
 text and raw provider responses are excluded from tool diagnostics.
 Questions and answers can still contain the same words.
 
@@ -104,8 +124,23 @@ The local profile owns its conversations. Compatible native threads keep a
 private local copy of model history including tool outputs. The copy is under
 `_private/lesson-agent/native-threads`, backed up with the archive and removed
 on permanent conversation deletion. Before reuse, the host checks the same
-verified account, tool configuration and current source rights. The local
-host and OAuth registration identifiers persist separately from credentials.
+verified account, tool configuration and current source rights. The saved
+history can include sensitive tool results and audio.
+
+The personal Mac assistant uses Codex sign-in and the macOS Keychain.
+Closing the app keeps the login. A private profile outside the archive
+stores a random identifier and a digest of the verified user and workspace.
+On restart the host checks that same identity before reconnecting. Temporary
+Codex files are cleaned up separately. Credentials stay outside archive
+backups. Permissions and protected offers from the previous login system
+do not transfer automatically.
+
+Use **ChatGPT trennen** to remove the local binding and request logout.
+If the app cannot confirm revocation, check the ChatGPT account settings.
+Disconnecting leaves local conversations and archived materials intact.
+Live QA uses a temporary sign-in with a synthetic archive. Offline tests
+use a local model fixture.
+
 When starting a fresh native thread, the assistant can send checked text from
 the current conversation to the newly connected ChatGPT account. The same
 rules apply after restarting the app or changing accounts. Current access
@@ -133,9 +168,8 @@ opens a temporary local link in the system browser. The browser may retain
 its history. Opening the link does not import the package.
 A connected model can receive the prompt,
 attachments, ongoing model context and retrieved content. Changing the visible
-lesson does not grant access to other conversations. A new ChatGPT connection
-starts a fresh native thread from the checked text of the selected local
-conversation. The teacher may enable persistent read access to the visible
+lesson does not grant access to other conversations.
+The teacher may enable persistent read access to the visible
 teaching collection for the connected account under **Agentenrechte**.
 The decision is held outside the archive in the local host profile. It is
 bound to the archive and profile directories, permission version and verified

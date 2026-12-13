@@ -6,14 +6,15 @@ import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMater
 
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 const voices = ['marin', 'cedar'];
-const tool = (name, description, properties) => ({
-  name, description, inputSchema: {type: 'object', properties, required: Object.keys(properties), additionalProperties: false},
+const tool = (name, description, properties, required = Object.keys(properties)) => ({
+  name, description, inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
 export const mediaTools = [
-  tool('generate_image', 'Request one low-quality OpenAI PNG for a teaching purpose. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
+  tool('generate_image', 'Generate one OpenAI PNG. For isolated worksheet illustrations (freigestellt, ohne Bildkasten), set background="transparent" and describe a complete subject without a backdrop. Check files[].hasTransparentPixels and inspect edges. Use stage_worksheet_pair with local assets. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
     prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: sizes},
-  }),
-  tool('synthesize_speech', 'Request one batch of 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
+    background: {type: 'string', enum: ['auto', 'transparent']},
+  }, ['prompt', 'size']),
+  tool('synthesize_speech', 'Request one batch of 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
     voice: {type: 'string', enum: voices}, segments: {type: 'array', minItems: 1, maxItems: 6, items: {type: 'string', maxLength: 500}},
   }),
 ];
@@ -25,10 +26,13 @@ function validText(value, limit) {
 }
 
 function validate(name, args) {
+  if (name === 'generate_image' && sizes.includes(args?.size) && validText(args.prompt, 1800)
+    && Object.keys(args).every(key => ['prompt', 'size', 'background'].includes(key))
+    && [undefined, 'auto', 'transparent'].includes(args.background)) {
+    return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size,
+      ...(args.background === 'transparent' && {background: args.background})});
+  }
   if (args && typeof args === 'object' && Object.keys(args).length === 2) {
-    if (name === 'generate_image' && sizes.includes(args.size) && validText(args.prompt, 1800)) {
-      return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size});
-    }
     if (name === 'synthesize_speech' && voices.includes(args.voice) && Array.isArray(args.segments)
       && args.segments.length > 0 && args.segments.length <= 6 && args.segments.every(text => validText(text, 500))
       && args.segments.join('').length <= 1800) {
@@ -74,7 +78,7 @@ export async function generatedMediaFile(current, path) {
 
 // Instantiate once per accepted turn. The host injects a credential broker
 // and fixed providers. No argument from the model selects a transport.
-export function createMediaTurn({media, liveTurn, workspace, staging, previews, recordEffect, checkAccess, prior = [], automation}) {
+export function createMediaTurn({media, liveTurn, workspace, staging, previews, recordEffect, checkpoint, checkAccess, prior = [], automation}) {
   const attempted = new Set();
   return async (name, args, cancellation) => {
     const request = validate(name, args);
@@ -145,7 +149,8 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
           }, staging);
           await verify();
           const file = {path, sha256: sha256(bytes), type: image ? 'image/png' : 'audio/wav',
-            ...(image ? {width: result.width, height: result.height} : {
+            ...(image ? {width: result.width, height: result.height,
+              ...(request.background && {hasTransparentPixels: result.hasTransparentPixels})} : {
               durationMs: result.durationMs, transcriptCheck: ['match', 'review'].includes(result.transcriptCheck) ? result.transcriptCheck : 'unavailable',
             })};
           await recordEffect({...effect, status: 'confirmed', sha256: file.sha256,
@@ -153,6 +158,8 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
             ...(image ? {} : {durationMs: file.durationMs, transcriptCheck: file.transcriptCheck})});
           confirmed = true;
           signal.throwIfAborted();
+          await checkpoint?.(effect, file, signal);
+          await verify();
           previews.set(id, file);
           files.push(file);
         } catch {

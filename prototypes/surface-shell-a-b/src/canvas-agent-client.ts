@@ -1,3 +1,5 @@
+import {invoke} from '@tauri-apps/api/core';
+import {lessonChatMode} from './lesson-chat-client';
 import {releaseAgentSession} from './agent-session';
 import { t } from "./i18n/translate.ts";
 import {useEffect} from 'react';
@@ -22,45 +24,60 @@ export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string
   const release=()=>{if(session){releaseAgentSession(base,session);session=null;}};
   const onPageHide=(event:PageTransitionEvent)=>{if(!event.persisted)release();};
   window.addEventListener('pagehide',onPageHide);
+  const capture = lessonChatMode === 'personal' && '__TAURI_INTERNALS__' in window;
   const run=async()=>{
    try{
-    session=await request('/hosts',{lessonId,title},undefined,AbortSignal.timeout(5000));
+    session=await request('/hosts',{lessonId,title,capture},undefined,AbortSignal.timeout(5000));
     if(closed){release();return;}
     while(!closed&&session){
      const {job}=await request(`/sessions/${session.id}/poll`,{},session.token,controller.signal);
      if(!job)continue;
      let result,imageCount=0;
      try{
-      const command=readCanvasAgentCommand(job.command);
       if(closed||Date.now()>job.expiresAt)throw new Error('Agentauftrag ist abgelaufen oder die Stunde wurde gewechselt.');
-      if(command.type==='inspect'){
-       const collection=await loadLessonMaterials(lessonId);
-       result={ok:true,applied:false,state:port.inspectAgentCanvas(),lessonId,title,materials:collection.materials.map(m=>({path:m.path,name:m.displayName??m.name,kind:m.kind}))};
-      }else{
-       activeJob=job.id;
-       show(lessonId,job.id,command.type==='clip'?'Ordnet die Clips':'Ordnet den Canvas','working',job.expiresAt);
-       const materialSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,job.expiresAt-Date.now()))]);
-       const placements=command.type==='apply'?command.operations.filter(op=>op.type==='material'):[];
-       const materials=await resolveAgentMaterials(lessonId,placements,items=>{
-         if(closed||Date.now()>=job.expiresAt)return;
-         if(items.length&&items.every(item=>item.kind==='image')){
-           const count=items.length;
-           show(lessonId,job.id,count===1?'Platziert 1 Bild':'Platziert {0} Bilder','working',job.expiresAt,{source:'canvas',imageCount:count});
-         }
-         clearPreview=port.previewAgentMaterials(items);
-         window.setTimeout(clearPreview,Math.max(0,job.expiresAt-Date.now()));
-       },materialSignal);
-       if(closed||Date.now()>job.expiresAt)throw new Error('Agentauftrag ist abgelaufen oder die Stunde wurde gewechselt.');
-       const pictureKeys=placements.filter(op=>{
-         const material=materials.get(op.path);
-         return material?.kind==='images'&&material.assets.every(asset=>asset.source.kind==='image');
-       }).map(op=>op.key);
-       const applied=await port.executeAgentCommand(command,materials,job.expiresAt,()=>{
-         clearPreview?.();clearPreview=undefined;
-         if(!isSelectionOnly(command))show(lessonId,job.id,'Speichert den Canvas','working',job.expiresAt);
-       });
-       imageCount=pictureKeys.reduce((sum,key)=>sum+(applied.created?.[key]?.length??0),0);
-       result=applied;
+      if (job.command.type === 'capture') {
+       if (!capture) throw new Error('Native Canvasaufnahme nicht verfügbar.');
+       const before = port.inspectAgentCanvas();
+       const observation = port.agentCanvasCrop(job.command.elementId);
+       const image = await invoke<string>('capture_teacher_canvas', {rect: observation.rect});
+       const after = port.inspectAgentCanvas();
+       if (closed || Date.now() > job.expiresAt || before.revision !== after.revision
+         || JSON.stringify(before.viewport) !== JSON.stringify(after.viewport)
+         || JSON.stringify(observation) !== JSON.stringify(port.agentCanvasCrop(job.command.elementId))) {
+        throw new Error('Die sichtbare Tafel wurde während der Aufnahme geändert.');
+       }
+       result = {ok:true, applied:false, persisted:false, image, revision:after.revision, persistent:observation.persistent, materialPaths:observation.materialPaths};
+      } else {
+       const command=readCanvasAgentCommand(job.command);
+       if(command.type==='inspect'){
+        const collection=await loadLessonMaterials(lessonId);
+        result={ok:true,applied:false,state:port.inspectAgentCanvas(),lessonId,title,materials:collection.materials.map(m=>({path:m.path,name:m.displayName??m.name,kind:m.kind}))};
+       }else{
+        activeJob=job.id;
+        show(lessonId,job.id,command.type==='clip'?'Ordnet die Clips':'Ordnet den Canvas','working',job.expiresAt);
+        const materialSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,job.expiresAt-Date.now()))]);
+        const placements=command.type==='apply'?command.operations.filter(op=>op.type==='material'):[];
+        const materials=await resolveAgentMaterials(lessonId,placements,items=>{
+          if(closed||Date.now()>=job.expiresAt)return;
+          if(items.length&&items.every(item=>item.kind==='image')){
+            const count=items.length;
+            show(lessonId,job.id,count===1?'Platziert 1 Bild':'Platziert {0} Bilder','working',job.expiresAt,{source:'canvas',imageCount:count});
+          }
+          clearPreview=port.previewAgentMaterials(items);
+          window.setTimeout(clearPreview,Math.max(0,job.expiresAt-Date.now()));
+        },materialSignal);
+        if(closed||Date.now()>job.expiresAt)throw new Error('Agentauftrag ist abgelaufen oder die Stunde wurde gewechselt.');
+        const pictureKeys=placements.filter(op=>{
+          const material=materials.get(op.path);
+          return material?.kind==='images'&&material.assets.every(asset=>asset.source.kind==='image');
+        }).map(op=>op.key);
+        const applied=await port.executeAgentCommand(command,materials,job.expiresAt,()=>{
+          clearPreview?.();clearPreview=undefined;
+          if(!isSelectionOnly(command))show(lessonId,job.id,'Speichert den Canvas','working',job.expiresAt);
+        });
+        imageCount=pictureKeys.reduce((sum,key)=>sum+(applied.created?.[key]?.length??0),0);
+        result=applied;
+       }
       }
      }catch(error){result={ok:false,applied:false,persisted:false,error:error instanceof Error?error.message:String(error)};}
      clearPreview?.();clearPreview=undefined;

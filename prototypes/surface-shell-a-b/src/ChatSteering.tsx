@@ -7,13 +7,16 @@ import {chatAction, type ActiveChatTurn, type ChatSteeringEntry, type LessonChat
 
 export function ChatSteeringHistory({entries}: {entries?: ChatSteeringEntry[]}) {
   if (!entries?.length) return null;
-  return <ul className="lesson-chat-steering-history" aria-label={t('Hinweise zum Auftrag')}>
-    {entries.map(entry => <li key={entry.id}>
-      <small>{t(entry.status === 'accepted' ? 'Hinweis angekommen'
-        : entry.status === 'uncertain' ? 'Eingang des Hinweises unklar' : 'Hinweis wird gesendet …')}</small>
-      <div dir="auto">{entry.text}</div>
-    </li>)}
-  </ul>;
+  return <div className="lesson-chat-steering-history">
+    <small>{t(entries.length === 1 ? 'Hinweis' : 'Hinweise')}</small>
+    <ul aria-label={t('Hinweise zum Auftrag')}>
+      {entries.map(entry => <li key={entry.id}>
+        <div dir="auto">{entry.text}</div>
+        {entry.status !== 'accepted' && <small>{t(entry.status === 'uncertain'
+          ? 'Eingang des Hinweises unklar' : 'Hinweis wird gesendet …')}</small>}
+      </li>)}
+    </ul>
+  </div>;
 }
 
 export const stoppingTask = 'Auftrag wird abgebrochen …';

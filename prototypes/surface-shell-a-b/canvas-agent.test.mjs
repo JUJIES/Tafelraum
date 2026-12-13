@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {createCanvasAgentBroker} from './canvas-agent-server.mjs';
+import {createCanvasAgentBroker,createTeachingAgentBroker} from './canvas-agent-server.mjs';
 import {readCanvasAgentCommand} from './canvas-agent-protocol.mjs';
 
 test('commands reject invalid geometry, arbitrary engine payloads and ambiguous keys',()=>{
@@ -121,4 +121,98 @@ test('undo requires a confirmed change from the same broker session',async t=>{
  assert.equal((await submit(other,'undo',undo)).status,409);
  assert.equal((await submit(host,'undo',{...undo,expectedRevision:'r1'})).status,409);
  assert.equal((await submit(host,'undo',undo)).status,202);
+});
+
+test('canvas capture is only requested in process and the image never appears in job polling', async t => {
+  const broker = createCanvasAgentBroker({pollMs:5});
+  const server = createServer((req,res) => void broker.middleware(req,res,() => res.end()));
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  t.after(() => {broker.close(); server.closeAllConnections(); server.close();});
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/canvas-agent';
+  const send = (path, method, data, token) => fetch(base+path,{
+    method, headers:{'X-Tafelraum-Agent':'1','Content-Type':'application/json',...(token && {Authorization:'Bearer '+token})},
+    body:data === undefined ? undefined : JSON.stringify(data),
+  });
+  const host = await (await send('/hosts','POST',{lessonId:'test',title:'Test',capture:true})).json();
+  const session = '/sessions/' + host.id;
+  await send(session+'/poll','POST',{},host.token);
+  const external = await send(session+'/jobs','POST',{lessonId:'test',requestId:'external',command:{type:'capture'}});
+  assert.equal(external.status,400);
+  const pending = broker.capture('test','frame-1');
+  const {job} = await (await send(session+'/poll','POST',{},host.token)).json();
+  assert.deepEqual(job.command,{type:'capture',elementId:'frame-1'});
+  const path = session+'/jobs/'+job.id;
+  assert.equal((await send(path,'GET')).status,404);
+  const result = {image:'data:image/jpeg;base64,AAAA',revision:'r1',persistent:true,materialPaths:['lesson/material/example.htmlpack']};
+  assert.equal((await send(path,'PUT',{...result,ok:true})).status,403);
+  assert.equal((await send(path,'PUT',{...result,ok:true},host.token)).status,200);
+  assert.deepEqual(await pending,result);
+  assert.equal((await send(path,'GET')).status,404);
+});
+
+for(const [name,create,read,write] of [
+  ['teaching',createTeachingAgentBroker,{type:'context'},
+    {type:'openLesson',lessonId:'next',expectedLessonId:'current',expectedRevision:'r'}],
+  ['canvas',createCanvasAgentBroker,{type:'inspect'},
+    {type:'clip',expectedRevision:'r',number:1,rect:{x:0,y:0,width:20,height:30}}],
+]) test(name+' broker keeps working beyond 256 jobs without replaying retired IDs',async t=>{
+  let clock=0;
+  const broker=create({now:()=>clock,leaseMs:120000,pollMs:1});
+  const server=createServer((req,res)=>void broker.middleware(req,res,()=>res.end()));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{broker.close();server.closeAllConnections();server.close();});
+  const base='http://127.0.0.1:'+server.address().port+'/api/'+name+'-agent';
+  const lessonId='teacher';
+  let token;
+  async function send(path,body,method='POST'){
+    const response=await fetch(base+path,{method,headers:{'X-Tafelraum-Agent':'1','Content-Type':'application/json',
+      ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+    return {status:response.status,value:await response.json()};
+  }
+  const host=(await send('/hosts',{lessonId,title:'Test'})).value;
+  token=host.token;
+  const jobs='/sessions/'+host.id+'/jobs';
+  const submit=(requestId,command)=>send(jobs,{lessonId,requestId,command});
+  const deliver=async(id,command)=>{
+    assert.equal((await submit(id,command)).status,202);
+    assert.equal((await send('/sessions/'+host.id+'/poll',{})).value.job.id,id);
+  };
+  const ack=(id,result={ok:true})=>send(jobs+'/'+id,result,'PUT');
+  const get=id=>send(jobs+'/'+id,undefined,'GET');
+  const change={ok:true,applied:true,persisted:true,undo:{id:'saved',revision:'r2'}};
+  await deliver('write',write);
+  await ack('write',change);
+  await deliver('old-read',read);
+  clock+=30001;
+  await deliver('check',read);
+  await ack('check');
+  await deliver('missing',write);
+  clock+=30001;
+  assert.equal((await ack('old-read')).status,200);
+  assert.equal((await submit('unsafe',write)).value.code,'inspection_required');
+  for(let i=0;i<260;i++){
+    await deliver('read'+i,read);
+    assert.equal((await ack('read'+i)).status,200);
+  }
+  assert.equal((await get('write')).value.code,'result_expired');
+  assert.equal((await submit('write',write)).status,410);
+  assert.equal((await submit('read0',write)).status,410);
+  assert.equal((await submit('read259',read)).value.status,'completed');
+  assert.equal((await get('missing')).value.status,'unconfirmed');
+  assert.equal((await ack('missing',{ok:false})).status,200);
+  assert.equal((await submit('missing',write)).value.status,'completed');
+  await deliver('next',name==='canvas'?{type:'undo',undoId:'saved',expectedRevision:'r2'}:write);
+  assert.equal((await ack('next')).status,200);
+});
+
+test('material swaps require an unambiguous placement and preserve normal additions', () => {
+ const swap={type:'material',key:'new',path:'interaktiv/new',replaceElementId:'sheet'};
+ const drop={type:'remove',mode:'placement',elementIds:['sheet']};
+ const apply=(...operations)=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations});
+ const add={type:'material',key:'extra',path:swap.path,x:25,y:40};
+ const command=apply(swap,add);
+ assert.deepEqual(command.operations,[{...swap,x:0,y:0},add]);
+ assert.deepEqual(readCanvasAgentCommand(command),command);
+ assert.deepEqual(apply(drop).operations,[drop]);
+ for(const ops of [[drop,swap],[swap,drop],[swap,{...swap,key:'again'}],[{...swap,replaceElementId:''}],[{...swap,replaceElementId:'*'}]])assert.throws(()=>apply(...ops));
 });

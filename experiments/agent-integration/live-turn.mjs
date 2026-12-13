@@ -46,21 +46,21 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
         answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request,
         steerable: this.steerable, steering: this.steeringEntries()};
     },
-    async ask(request, {timeout = 120_000, nativeRequestId, signal} = {}) {
+    async ask(request, {timeout = 120_000, nativeRequestId, signal, validate} = {}) {
       controller.signal.throwIfAborted();
       signal?.throwIfAborted();
       if (pending) throw Error('Eine Rückfrage ist bereits offen.');
       const listener = new AbortController();
       try {
         return await new Promise(resolve => {
-          const timer = setTimeout(() => finish(null), timeout);
+          const timer = timeout === null ? undefined : setTimeout(() => finish(null), timeout);
           const finish = value => {
             if (pending?.finish !== finish) return;
             pending = undefined;
             clearTimeout(timer);
             resolve(value);
           };
-          pending = {request: {...request, id: randomUUID()}, nativeRequestId, finish};
+          pending = {request: {...request, id: randomUUID()}, nativeRequestId, finish, validate};
           const cancel = () => finish(null);
           controller.signal.addEventListener('abort', cancel, {once: true, signal: listener.signal});
           signal?.addEventListener('abort', cancel, {once: true, signal: listener.signal});
@@ -73,7 +73,7 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       if (pending?.nativeRequestId === id) pending?.finish(null);
     },
     answer(id, value) {
-      if (controller.signal.aborted || !pending || pending.request.id !== id) return false;
+      if (controller.signal.aborted || !pending || pending.request.id !== id || (pending.validate && !pending.validate(value))) return false;
       pending.finish(value);
       return true;
     },

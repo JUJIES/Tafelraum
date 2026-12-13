@@ -27,8 +27,8 @@ For a voiced build, run `create-explanation.mjs --text SOURCE.js` first.
 Use its ordered filenames and exact narration. With `synthesize_speech`, submit
 the needed scenes as an ordered batch within the [tool limits](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).
 Copy the checked WAVs to the generator's numbered filenames in a clean audio
-directory. For a longer script, keep the full scene-to-file map and have each
-further batch authorized separately. Pass the audio directory and the selected
+directory. For a longer script, keep the full scene-to-file map. Further batches use the
+active automatic authorization or individual approval when required. Pass the audio directory and the selected
 images to the existing generator. Follow the [format contract](FORMAT.md#optionale-sprache)
 for sample rates, captions and animation cues.
 
@@ -59,6 +59,6 @@ external package according to that package's actual format.
 
 ## Before handoff
 
-- Verify the content independently, including calculations and units where relevant. Check that the visible action and result match the explanation. Keep answers out of the picture and captions while learners should still be thinking.
-- In the browser, watch the beginning, middle and end of the film, seek in both directions, pause and reload. Check legibility, contrast, edges and captions on a small viewport and at board size. Listen to the full audio when present and check scene boundaries and cues against it. Label silent versions as text versions. Use cleared local media and keep credentials, private chats and recordings without clear rights out of the package.
-- Use `--mode digital` for handoff through the HTML skill and the existing lesson and canvas workflow. Test teacher and Room controls. For a film, click pause and seek in the material clip as well. Keep the bottom centre clear for the tool button. Route sound only for an audio version and to the intended output. For self-paced material, test view changes and restored progress. Report any checks still pending.
+- Verify the content independently, including calculations and units where relevant. Check that the visible action and result match the explanation. If learners are meant to solve a question independently, keep the answer out of the visible material until the intended reveal.
+- Inspect representative playback states and affected transitions, including pause, seek or reload where relevant. Check legibility, contrast, edges and captions at the intended sizes. For narration, consider a [listening check](../agent-examples/MEDIEN.md#optional-listening-in-the-lesson-chat) with `listen_to_audio` on a scene or the assembled track when judging speech, pauses or transitions. Label silent versions as text versions. Use cleared local media and keep credentials, private chats and recordings without clear rights out of the package.
+- Use `--mode digital` for handoff through the HTML skill and the existing lesson and canvas workflow. Test teacher and Room controls. Timed playback uses the shared player contract, including clear access to the board controls. Route sound only for an audio version and to the intended output. For self-paced material, test view changes and restored progress. Report any checks still pending.

@@ -558,7 +558,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, [persistLatestSnapshot]);
 
   const {
-    getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount,
+    getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
     isHtmlReady, isHtmlRemembered, toggleInteractiveHtmlPersistence,
     interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,
   } = useInteractiveHtmlSession(api, lessonId, scheduleHtmlSnapshot, setCanvasActionError);
@@ -1964,7 +1964,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
         || isImageRotating() || isTextMoving() || isProjectedMediaMoving() || getMovingAnnotationId()
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },
-      getClips:() => clipsRef.current, getHtmlState:getStoredStates,
+      getClips:() => clipsRef.current, getHtmlState:getStoredStates, canReplaceHtml,
       commitClips:next => {if(!agentClipCommit.current)throw new Error(t("Clipsteuerung noch nicht bereit.")); agentClipCommit.current(next);},
       buildMaterial:(material:AgentMaterial,x,y) => {
         switch(material.kind){
@@ -1984,6 +1984,54 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     return {
       previewAgentMaterials:items=>previewAgentMaterials(api,rootRef.current,items),
       inspectAgentCanvas:agent.inspect,
+      agentCanvasCrop(elementId) {
+        const root = rootRef.current;
+        if (!root || root.closest("[inert]")) throw new Error("Die sichtbare Tafel ist nicht verfügbar. Öffne die Lehreransicht.");
+        const bounds = root.getBoundingClientRect();
+        let {left, top, right, bottom} = bounds;
+        const scene = agent.inspect();
+        const state = api.getAppState();
+        function objectBounds(object: typeof scene.objects[number]) {
+          const frame = root?.querySelector(`[data-canvas-element-id="${CSS.escape(object.id)}"]`);
+          if (frame) return frame.getBoundingClientRect();
+          const {x, y, width, height, angle} = object;
+          const halfWidth = (width * Math.abs(Math.cos(angle)) + height * Math.abs(Math.sin(angle))) / 2;
+          const halfHeight = (width * Math.abs(Math.sin(angle)) + height * Math.abs(Math.cos(angle))) / 2;
+          const first = sceneCoordsToViewportCoords({sceneX: x + width / 2 - halfWidth, sceneY: y + height / 2 - halfHeight}, state);
+          const last = sceneCoordsToViewportCoords({sceneX: x + width / 2 + halfWidth, sceneY: y + height / 2 + halfHeight}, state);
+          return new DOMRect(first.x, first.y, last.x - first.x, last.y - first.y);
+        }
+        if (elementId) {
+          const object = scene.objects.find(item => item.id === elementId);
+          if (!object || (!object.materialPath && !["image", "interactive", "video", "audio", "youtube", "pdf"].includes(object.type))) {
+            throw new Error("Wähle die ID eines sichtbaren Materialobjekts.");
+          }
+          const detail = objectBounds(object);
+          left = Math.max(left, detail.left);
+          top = Math.max(top, detail.top);
+          right = Math.min(right, detail.right);
+          bottom = Math.min(bottom, detail.bottom);
+        }
+        left = Math.ceil(Math.max(left, 0));
+        top = Math.ceil(Math.max(top, 0));
+        right = Math.floor(Math.min(right, window.innerWidth));
+        bottom = Math.floor(Math.min(bottom, window.innerHeight));
+        if (right <= left || bottom <= top) throw new Error("Das Material liegt außerhalb der sichtbaren Tafel.");
+        const intersects = (rect: DOMRect) => rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top;
+        const materialPaths = [...new Set(scene.objects.flatMap(object =>
+          object.materialPath && intersects(objectBounds(object)) ? [object.materialPath] : []))].sort();
+        // Only ordinary local material frames are covered by the canvas grant.
+        const persistent = [...root.querySelectorAll('iframe')].every(frame => {
+          if (!intersects(frame.getBoundingClientRect())) return true;
+          const url = new URL(frame.src, window.location.href);
+          return url.origin === window.location.origin &&
+            (/^\/api\/archive\/lessons\/[^/]+\/materials\/interactive\/[^/]+\/.+/.test(url.pathname) ||
+              /^\/__material\/[a-f0-9]{64}\/[^/]+\/[^/]+\/.+/.test(url.pathname)) &&
+            frame.classList.contains('interactive-html-canvas-frame__content') &&
+            frame.getAttribute('sandbox') === 'allow-scripts';
+        });
+        return {rect: [left, top, right - left, bottom - top], persistent, materialPaths};
+      },
       executeAgentCommand:agent.execute,
       selectTool: toolCommands.selectTool,
       rotateSelection: (direction) => {
@@ -2101,7 +2149,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         }
       },
     };
-  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.

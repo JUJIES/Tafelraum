@@ -19,7 +19,9 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | [@types/react](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.18 | MIT | App, devDependencies |
 | [@types/react-dom](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.5 | MIT | App, devDependencies |
 | [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react) | 6.1.1 | MIT | App, devDependencies |
+| [jsqr](https://github.com/cozmo/jsQR) | 1.4.0 | Apache-2.0 | App, devDependencies, offline QR reading in lesson chat |
 | [playwright](https://github.com/microsoft/playwright) | 1.64.1 | Apache-2.0 | App, devDependencies |
+| [pngjs](https://github.com/lukeapage/pngjs) | 5.0.0 | MIT | App, devDependencies, PNG decoding in lesson chat |
 | [typescript](https://github.com/microsoft/TypeScript) | 7.0.2 | Apache-2.0 | App, devDependencies |
 | [vite](https://github.com/vitejs/vite) | 8.2.4 | MIT | App, devDependencies |
 
@@ -27,6 +29,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 
 | Component | Notice or source | Scope |
 | --- | --- | --- |
+| Lesson chat QR tools | The desktop staging step includes the original package notices in `qrcode/license`, `dijkstrajs/LICENSE.md`, `pngjs/LICENSE` and `jsqr/LICENSE` under the chat runtime’s `node_modules`. | Includes the transitive dependency `dijkstrajs` 1.0.3 (MIT). |
 | Fluent icons | [Original MIT notice](prototypes/surface-shell-a-b/src/icons/NOTICE.md) | Preserve the notice when distributing the icon geometry. |
 | rrweb | [Original MIT text](prototypes/surface-shell-a-b/public/licenses/rrweb-2.2.0-MIT.txt) | The recorded version is 2.2.0. |
 | DocRes adapter | [Included licence](prototypes/surface-shell-a-b/document-image/LICENSE.DocRes), [upstream project](https://github.com/ZZZHANG-jx/DocRes) | The public source does not include the private Python runtime or model weights. |

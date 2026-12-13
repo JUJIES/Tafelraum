@@ -151,8 +151,11 @@ Aktivierungsbelege oben sind keine universelle Agenten-/Plattformabnahme.
 
 ## Continuous lesson preparation (local development)
 
-The [organisation skill](../../.agents/skills/tafelraum-unterricht-organisieren/SKILL.md#sichtbare-arbeitsphase-in-tafelraum)
-defines when agents must use this lifecycle. This section describes the protocol.
+The integrated assistant uses the product’s work-phase lifecycle when it
+runs a requested archive or canvas handoff. The instructions below are for
+the external CLI. For a canvas change or a multi-step preparation with
+handoff, start the phase once the target is confirmed and before preparing
+the material. A draft without handoff uses ordinary chat updates.
 
 A model-independent work phase links several existing material/canvas commands in one teacher window. It changes only transient teacher activity. The existing local broker registers the teacher session and binds the work UUID to a lesson in that session. The agent supplies the same lifecycle messages regardless of model, without an account or a provider key. Only one active phase per lesson is accepted in that window. Other windows have separate phases; existing archive revision checks still protect writes. The status below the teacher's canvas actions shows a current phase even when the target lesson is closed. Selecting the target uses the ordinary lesson switch, with its save and presentation checks.
 

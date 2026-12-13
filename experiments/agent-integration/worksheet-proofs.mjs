@@ -7,6 +7,11 @@ import {
 
 const roles = ['worksheet', 'solution'];
 const kinds = ['screen', 'print', 'filled'];
+export const proofFields = {
+  page: {type: 'string', enum: roles.flatMap(role => kinds.map(kind => role + '-' + kind))},
+  number: {type: 'integer', minimum: 1},
+  proofId: {type: 'string'},
+};
 const roleLabels = {worksheet: 'Arbeitsblatt', solution: 'Lösung'};
 const kindLabels = {screen: 'Bildschirm', print: 'A4-Druck', filled: 'Bildschirm mit Testantworten'};
 const versionPattern = /^h:[0-9a-f]{64}$/;

@@ -1,6 +1,6 @@
 [package]
 name = "tafelraum"
-version = "0.1.141"
+version = "0.1.148"
 description = "Lokale Unterrichts- und Präsentationsumgebung"
 authors = ["JUJIES"]
 license-file = "../../../LICENSE"
@@ -17,10 +17,10 @@ tauri-build = { version = "2", features = [] }
 cc = "1"
 
 [dev-dependencies]
-base64 = "0.22"
 minisign-verify = "0.2"
 
 [dependencies]
+base64 = "0.22"
 # WKWebView media fullscreen; keep app.macOSPrivateApi enabled in tauri.conf.json.
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"

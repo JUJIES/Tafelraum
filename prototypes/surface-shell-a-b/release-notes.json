@@ -1,4 +1,33 @@
 {
+  "0.1.148": [
+    "Reconnect to your ChatGPT account through Codex on Mac. Disconnect in settings to end the saved sign-in.",
+    "Create MP3 recordings, generate QR codes and check their contents on rendered worksheet pages."
+  ],
+  "0.1.147": [
+    "Keep playing and downloading a finished track after an unconfirmed drop. Drag it again or choose Check and place to reuse a matching recording in the lesson."
+  ],
+  "0.1.146": [
+    "The assistant can edit local audio with bundled FFmpeg and inspect recordings with ffprobe.",
+    "Recover generated clips after interrupted tasks and seek within video previews.",
+    "Matching board materials share their check mark. Worksheet previews follow their page size and permissions have a separate button."
+  ],
+  "0.1.145": [
+    "Play, seek and save chat audio. Supported models can listen to selected excerpts when helpful.",
+    "See which materials are on the current board. Worksheet previews keep their page proportions beside related images.",
+    "Follow active tasks with a subtle shimmer. Guidance is grouped and repeated save confirmations are hidden."
+  ],
+  "0.1.144": [
+    "Generate new worksheet illustrations with transparent backgrounds. The assistant checks the PNG for clear and visible pixels.",
+    "Use the conversation title to manage chats, the plus button for attachments and permissions, and copy replies as Markdown.",
+    "Preview solutions, play audio in the chat and drag material previews onto the board. Expand confirmed board actions for details."
+  ],
+  "0.1.143": [
+    "Choose an available chat model and reasoning level. The assistant can revise a worksheet in place or remove a placement while keeping the archived material.",
+    "Longer board sessions retain pending operations and discard older completed job results."
+  ],
+  "0.1.142": [
+    "Use the Mac system dictation button in the chat and drag material offers onto the board. The assistant can also inspect the visible board, including local HTML materials."
+  ],
   "0.1.141": [
     "The assistant resumes compatible Codex conversations across restarts and can look up earlier exchanges in the current chat."
   ],

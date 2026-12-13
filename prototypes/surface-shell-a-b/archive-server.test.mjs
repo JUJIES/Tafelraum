@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
-import { createArchiveMiddleware } from "./archive-server.mjs";
+import { createArchiveMiddleware, materialRevocations } from "./archive-server.mjs";
 import { spawn } from "node:child_process";
 
 test("Windows atomic board replacement tolerates short locks and preserves data on persistent locks", {skip:process.platform!=="win32",timeout:20000}, async () => {
@@ -345,6 +345,17 @@ test("persists catalog, canvas and assets additively and archives a reset", asyn
     await writeFile(path.join(invalidInteractiveRoot, "index.html"), "<!doctype html><title>Ungültig</title>");
     await writeFile(path.join(seriesRoot, "stunden", "lesson-test", "assets", "canvas.png"), Buffer.from("canvas asset"));
 
+    const copy = path.join(materialRoot, "Kopie.png");
+    const lookupCopy = async () => {
+      const response = await fetch(`${origin}/api/archive/lessons/lesson-test/materials`);
+      const {materials} = await response.json();
+      return materials.find(item => item.path === "Kopie.png");
+    };
+    await writeFile(copy, "source image");
+    assert.equal((await lookupCopy()).sameContentAs, "arbeitsblaetter/output/Starter.png");
+    await writeFile(copy, "source imAge");
+    assert.equal((await lookupCopy()).sameContentAs, undefined);
+    await unlink(copy);
     const materialsResponse = await fetch(`${origin}/api/archive/lessons/lesson-test/materials`);
     assert.equal(materialsResponse.status, 200);
     const materials = await materialsResponse.json();
@@ -390,7 +401,7 @@ test("persists catalog, canvas and assets additively and archives a reset", asyn
     assert.ok(interactiveHtml.indexOf("data-tafelraum-scrollbars") < interactiveHtml.indexOf("<body>"));
     assert.match(interactiveHtml, /data-tafelraum-scrollbars>@media screen/);
     assert.equal(await readFile(path.join(interactiveRoot, "index.html"), "utf8"), "<!doctype html><html><body><button>Motor starten</button></body></html>");
-    for (const script of interactiveHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(script[1]);
+    for (const script of interactiveHtml.matchAll(/<script(?: data-tafelraum-bridge)?>([\s\S]*?)<\/script>/g)) new Script(script[1]);
     assert.match(interactiveHtml, /tafelraum:interactive-zoom/);
     assert.match(interactiveHtml, /tafelraum:interactive-wheel-pan/);
     assert.match(interactiveHtml, /tafelraum:interactive-scroll/);
@@ -836,6 +847,8 @@ test("archive material removal cleans all referencing boards and blocks stale re
     const revision = (await fetch(boardUrl)).headers.get("etag");
     assert.notEqual(previous, revision);
     assert.deepEqual((await removal.json()).boardChange, { previous, revision });
+    const revoked = (await materialRevocations(archiveRoot)).get(sourcePath);
+    assert.match(revoked, /^[a-f0-9-]{36}$/);
     assert.deepEqual((await (await fetch(`${origin}/lessons/lesson-test/materials`)).json()).materials.map(item => item.path), ["Keep.png"]);
     assert.equal((await fetch(`${origin}/lessons/lesson-test/materials/file?path=Audio.mp3`)).status, 404);
     for (const id of ["lesson-test", "lesson-copy"]) {
@@ -854,6 +867,7 @@ test("archive material removal cleans all referencing boards and blocks stale re
     const upload = await fetch(`${origin}/lessons/lesson-test/materials/file?name=Audio.mp3`, {method: "PUT", body: "new source"});
     assert.equal(upload.status, 201);
     assert.equal((await (await fetch(`${origin}/material-removals`)).json()).removals.length, 0);
+    assert.equal((await materialRevocations(archiveRoot)).get(sourcePath), revoked);
     const link = await (await fetch(`${origin}/lessons/lesson-test/materials/links`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url: "https://example.com"})})).json();
     assert.equal((await remove(link.material.path)).status, 200);
     assert.ok(!(await (await fetch(`${origin}/lessons/lesson-test/materials`)).json()).materials.some(item => item.path === link.material.path));

@@ -114,7 +114,9 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   }
   assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), board);
 
-  const readFrame = path => call('browser', {target: 'canvas', path, actionsJson: '[{"type":"read"}]'});
+  await assert.rejects(call('archive_request', {action: 'find', optionsJson: '[}privat'}), /^Error: optionsJson muss ein gültiges JSON-Objekt sein\.$/);
+  await assert.rejects(call('edit_canvas', {lesson, commandJson: '[]'}), /commandJson muss ein gültiges JSON-Objekt sein/);
+  const readFrame = path => call('browser', {target: 'canvas', path, actions: [{type: 'read'}]});
   assert.match((await readFrame(card.path)).results[0].text, /Auffälligkeit/);
   await assert.rejects(readFrame('../archive.json'));
   await assert.rejects(readFrame(first.path), /genau einmal/);
@@ -145,8 +147,8 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   await edit({type: 'apply', expectedRevision: (await inspect()).revision, operations: [
     {type: 'material', key: 'interactive', path, x: 32, y: 24},
   ]});
-  const actionsJson = JSON.stringify([{type: 'click', target: {role: 'button', name: 'Weiter'}}, {type: 'read'}, {type: 'screenshot'}]);
-  const clicked = await call('browser', {target: 'canvas', path, actionsJson});
+  const actions = [{type: 'click', target: {role: 'button', name: 'Weiter'}}, {type: 'read'}, {type: 'screenshot'}];
+  const clicked = await call('browser', {target: 'canvas', path, actions});
   assert.match(clicked.results[1].text, /Wolke 47/);
   assert.ok((await readFile(join(scratch, clicked.results[2].path))).length > 100);
 
@@ -259,7 +261,7 @@ test('lesson chat lookup scopes imported exchanges to visible lessons in the sam
   assert.deepEqual((await chats.search(lessons, 'current', 'series', 'messwert')).matches.map(hit => hit.id), ['prior']);
   assert.deepEqual((await chats.search(lessons, 'current', 'subject', '')).matches.map(hit => hit.id), ['other', 'prior']);
   assert.deepEqual(await chats.search(lessons, 'current', 'subject', 'messwert', () => false),
-    {scope: 'subject', limited: true, matches: []});
+    {scope: 'subject', corpus: 'legacy', limited: true, truncated: false, next: undefined, matches: []});
   const hits = await chats.search(lessons, 'current', 'subject', 'Kompass');
   assert.match(hits.matches[0].excerpts[0].answer, /Blauer Kompass/);
   const migrated = chats.list().find(item => item.legacyLessonId === 'prior');
@@ -359,7 +361,7 @@ test('personal studio keeps navigation, source types and saved excerpts independ
     ['read_material', {lesson: 'b', path: material.path}],
     ['export_material', {lesson: 'b', path: material.path}],
     ['inspect_canvas', {lesson: 'b'}],
-    ['browser', {target: 'canvas', path: material.path, actionsJson: '[{"type":"read"}]'}],
+    ['browser', {target: 'canvas', path: material.path, actions: [{type: 'read'}]}],
     ['lesson_context', {action: 'list', lesson: 'b'}],
     ['reference_lesson_object', {kind: 'material', lesson: 'b', locator: material.path}],
     ['reference_lesson_object', {kind: 'clip', lesson: 'b', locator: 'clip'}],
@@ -690,6 +692,10 @@ test('global confirm mode ignores legacy grants and rechecks the teacher session
   assert.match(approvals.at(-1), /Startansicht/);
   assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', x: 10, y: 10})), /nicht zugestimmt/);
   assert.match(approvals.at(-1), /Material Bild\.png .*platzieren/);
+  assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', replaceElementId: 'old'})), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Quelle von Objekt old durch Bild\.png ersetzen/);
+  assert.match(await edit(studio, apply(remove('placement', 'old'))), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /vom Canvas entfernen.*im Archiv behalten/);
 
   revision = 'r2';
   assert.match(await edit(studio, change), /nicht zugestimmt/);
@@ -774,6 +780,10 @@ test('a fresh approval rebinds the checked worksheet to the replacement teacher 
   active = lesson.id;
   session = 'teacher-returned';
   revision = 'r2';
+  await assert.rejects(adapter.call('place_worksheet', {replaceElementId: 'board', expectedRevision: 'r1'},
+    AbortSignal.timeout(5000)), /expectedRevision/);
+  assert.equal(approvals, 1);
+  assert.deepEqual(actions, []);
   await adapter.call('place_worksheet', {}, AbortSignal.timeout(5000));
   assert.equal(approvals, 2);
   assert.deepEqual(actions, [
@@ -859,6 +869,42 @@ test('a free prepare turn keeps the unready teacher ID through target resolution
   teacherSwitch = undefined;
   await select();
   assert.equal(studio.destination, destination.id);
+});
+
+test('an explicit return uses the observed view without inheriting the teacher’s manual target', async () => {
+  let active = 'a';
+  let duringResolve = () => {};
+  const lessons = {
+    context: async () => ({ready: true, id: active}),
+    authoringContext: async () => ({active: {ready: true, id: active}, canvasSessions: 1}),
+    async archiveCommand(action, options) {
+      if (action === 'resolve') {
+        duringResolve();
+        return {lesson: {id: options.lesson, title: options.lesson}};
+      }
+      assert.equal(action, 'open');
+      assert.equal(options['from-lesson'], active);
+      active = options.lesson;
+      return {opened: true, context: {ready: true, lessonId: active}};
+    },
+    inspectCanvas: async lesson => ({state: {lesson}}),
+  };
+  const bound = bindLesson(lessons, 'a');
+  const studio = withStudioTools({}, bound, undefined, undefined, undefined,
+  {personal: true, workMode: 'prepare', collection: true, async checkWorkMode() {}});
+  const signal = AbortSignal.timeout(5000);
+  const open = lesson => studio.call('archive_request', {action: 'open', optionsJson: JSON.stringify({lesson})}, signal);
+  active = 'c';
+  const status = await studio.call('lesson_status', {}, signal);
+  assert.match(status[0].text, /"id":"c"/);
+  assert.equal(studio.destination, 'a');
+  await assert.rejects(studio.call('edit_canvas', {lesson: 'c', commandJson: '{}'}, signal), /Zielstunde/);
+  duringResolve = () => { active = 'd'; };
+  await assert.rejects(open('a'), /Stunde gewechselt/);
+  duringResolve = () => {};
+  await open('a');
+  assert.equal(active, 'a');
+  assert.equal(studio.destination, 'a');
 });
 
 test('prepare checks archive consent and the selected lesson before granting a write destination', async () => {

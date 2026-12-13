@@ -3,7 +3,7 @@ import {runActions, serveSnapshotAsset} from './material-browser.mjs';
 import {withMaterialSnapshot} from './workspace-material.mjs';
 
 const {chromium} = await import(playwrightModule);
-const {listInteractiveMaterialFiles, readInteractiveMaterialPackage} = await import(serverModule('interactive-material.mjs'));
+const {interactiveMaterialFolderName, listInteractiveMaterialFiles, readInteractiveMaterialPackage} = await import(serverModule('interactive-material.mjs'));
 const labPages = new WeakMap();
 
 // The lab must never forward these URLs to the product's path-based file server.
@@ -20,7 +20,7 @@ function materialRoute(url) {
 
 // Only the lab owns a browser. Material frames start with a placeholder until
 // the tool binds one visible frame to a checked snapshot for the operation.
-export async function openLabTeacher(origin) {
+export async function openLabTeacher(origin, lessons) {
   const browser = await chromium.launch({chromiumSandbox: true, env: {PATH: '/usr/bin:/bin'}});
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 940}, serviceWorkers: 'block', acceptDownloads: false});
@@ -32,7 +32,24 @@ export async function openLabTeacher(origin) {
       if (url.origin !== origin || url.pathname.startsWith('/__material/')) return route.abort();
       const asset = materialRoute(url);
       const frame = request.frame();
-      if (frame === page.mainFrame()) return asset ? route.abort() : route.continue();
+      if (frame === page.mainFrame()) {
+        if (!asset) return route.continue();
+        // HTML compatibility checks may read the active lesson's entry only.
+        // As for embedded inspection, serve an isolated snapshot, never the archive path.
+        if (!lessons || request.method() !== 'GET' || request.resourceType() !== 'fetch') return route.abort();
+        try {
+          if ((await lessons.context({navigationOnly: true})).id !== asset.lesson) return route.abort();
+          const path = interactiveMaterialFolderName + '/' + asset.material;
+          const {material, sourceRoot, sourcePath, stagingRoot} = await lessons.locateMaterial(asset.lesson, path);
+          if (material.kind !== 'interactive' || material.entry !== asset.resource) return route.abort();
+          return await withMaterialSnapshot({sourceRoot, sourcePath, stagingRoot, packageFolder: true}, async directory => {
+            const current = await readInteractiveMaterialPackage(directory, path);
+            if (current.id !== asset.material || current.entry !== asset.resource) return route.abort();
+            const file = (await listInteractiveMaterialFiles(directory)).find(item => item.path === current.entry);
+            return file ? serveSnapshotAsset(route, directory, file) : route.abort();
+          });
+        } catch { return route.abort(); }
+      }
       if (frame.parentFrame() !== page.mainFrame() || request.method() !== 'GET' || !asset) return route.abort();
       const snapshot = snapshots.get(frame);
       if (!snapshot) {

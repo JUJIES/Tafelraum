@@ -32,6 +32,8 @@ mod room_fullscreen;
 mod room_display;
 
 mod desktop_print;
+mod chat_audio;
+mod canvas_snapshot;
 
 mod system_open;
 mod teacher_ai;
@@ -861,6 +863,8 @@ pub fn run() {
             desktop_update_overview,
             request_desktop_update_check,
             desktop_print::print_desktop_webview,
+            chat_audio::save_chat_audio,
+            canvas_snapshot::capture_teacher_canvas,
             open_external_web_url,
             room_display_inventory,
             room_display_transition,

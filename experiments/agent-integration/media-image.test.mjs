@@ -1,38 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {crc32, deflateSync} from 'node:zlib';
+import {deflateSync} from 'node:zlib';
+import {chunk, header, png, signature} from './media-png-fixture.mjs';
 import {generateImage} from './media-image.mjs';
 
-const signature = Buffer.from('89504e470d0a1a0a', 'hex');
 const request = {apiKey: 'synthetic-key', prompt: '  Synthetisches Motiv  ', size: '1024x1024'};
 const invalidResult = /^Error: Image generation did not return a valid result\.$/;
-
-function chunk(type, data = Buffer.alloc(0)) {
-  const part = Buffer.alloc(data.length + 12);
-  part.writeUInt32BE(data.length);
-  part.write(type, 4, 'ascii');
-  data.copy(part, 8);
-  part.writeUInt32BE(crc32(part.subarray(4, -4)), part.length - 4);
-  return part;
-}
-
-function header(width, height, {bitDepth = 8, colorType = 2, interlace = 0} = {}) {
-  const bytes = Buffer.alloc(13);
-  bytes.writeUInt32BE(width);
-  bytes.writeUInt32BE(height, 4);
-  bytes.set([bitDepth, colorType, 0, 0, interlace], 8);
-  return chunk('IHDR', bytes);
-}
-
-function png(width = 1024, height = 1024, change = {}) {
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  change.raw?.(raw);
-  const compressed = change.compressed?.(raw) ?? deflateSync(raw);
-  return Buffer.concat([
-    signature, header(width, height), ...(change.beforeImage ?? []), chunk('IDAT', compressed),
-    ...(change.otherChunks ?? []), chunk('IEND'),
-  ]);
-}
 
 function uints(...values) {
   const data = Buffer.alloc(values.length * 4);
@@ -260,4 +233,31 @@ test('rejects compressed PNG metadata, unknown chunks and invalid provenance env
     t.mock.method(globalThis, 'fetch', async () => Response.json(result(image)));
     await assert.rejects(generateImage(request), invalidResult);
   });
+});
+
+test('transparent requests check decoded alpha, including filtered rows, without retrying or rewriting', async t => {
+  const rgba = (alpha, hole) => {
+    const stride = 1024 * 4 + 1;
+    const raw = Buffer.alloc(stride * 1024);
+    // Sub on the first row and Up thereafter. Zero residuals can be opaque.
+    raw[0] = 1;
+    raw[4] = alpha;
+    for (let row = 1; row < 1024; row++) raw[row * stride] = 2;
+    if (hole) raw[stride + 4] = 1;
+    return Buffer.concat([signature, header(1024, 1024, {colorType: 6}), chunk('IDAT', deflateSync(raw)), chunk('IEND')]);
+  };
+  let bytes;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(result(bytes)));
+  const keyed = png(1024, 1024, {beforeImage: [chunk('tRNS', Buffer.alloc(6))], raw: raw => { raw[1] = 100; }});
+  const cases = [[square, false], [rgba(255, false), false], [rgba(0, false), false],
+    [rgba(255, true), true], [keyed, true]];
+  for (const [file, expected] of cases) {
+    bytes = file;
+    const output = await generateImage({...request, background: 'transparent'});
+    assert.equal(JSON.parse(fetch.mock.calls.at(-1).arguments[1].body).background, 'transparent');
+    assert.equal(output.hasTransparentPixels, expected);
+    assert.deepEqual(output.png, file);
+  }
+  await assert.rejects(generateImage({...request, background: 'green'}), /Invalid image generation request/);
+  assert.equal(fetch.mock.callCount(), cases.length);
 });

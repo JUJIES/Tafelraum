@@ -10,12 +10,12 @@ export type AgentMaterial = {kind:'audio';asset:CanvasAudioAsset}|{kind:'video';
 export async function resolveAgentMaterials(lessonId:string,placements:MaterialPlacement[],onPreparing:(items:PendingMaterial[])=>void,signal?:AbortSignal) {
  if(!placements.length)return new Map<string,AgentMaterial>();
  const collection=await loadLessonMaterials(lessonId,signal),result=new Map<string,AgentMaterial>();
- const pending=placements.map(({key,path,x,y})=>{
+ const pending=placements.filter(item=>!item.replaceElementId).map(({key,path,x,y})=>{
   const material=collection.materials.find(item=>item.path===path);
   if(!material)throw new Error(t("Material ist nicht im Stundenarchiv: {0}",path));
   return {key,x,y,kind:material.kind,name:material.displayName??material.name};
  });
- onPreparing(pending);
+ if(pending.length)onPreparing(pending);
  for(const path of new Set(placements.map(item=>item.path))){
   signal?.throwIfAborted();
   const m=collection.materials.find(m=>m.path===path);if(!m)throw new Error(t("Material ist nicht im Stundenarchiv: {0}", path));

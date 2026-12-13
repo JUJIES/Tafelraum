@@ -26,8 +26,8 @@ export function chatRecipient(chat: LessonChat) {
   return account?.email ?? (account ? t('Konto {0}', account.number) : t('Verbundenes ChatGPT-Konto'));
 }
 
-export function AgentRightsEntry({chat, settings, onOpen}: {
-  chat: LessonChat; settings?: boolean; onOpen(trigger: HTMLButtonElement): void;
+export function AgentRightsEntry({chat, settings, onOpen, iconOnly}: {
+  chat: LessonChat; settings?: boolean; iconOnly?: boolean; onOpen(trigger: HTMLButtonElement): void;
 }) {
   const state = chat.workModeError ? 'locked' : chat.workMode ?? (chat.connected || chat.status?.phase === 'unavailable' ? 'locked' : 'offline');
   const status = state === 'locked' ? t('Schreibrechte nicht verfügbar')
@@ -39,11 +39,11 @@ export function AgentRightsEntry({chat, settings, onOpen}: {
   </button>;
   const shortStatus = state === 'locked' || state === 'offline' || chat.manualRights ? status : t(shortModeLabels[state]);
   return <AgentRightsQuickEntry key={`${chat.connected}/${chat.connectionId ?? ''}`} chat={chat} state={state}
-    label={label} shortStatus={shortStatus} onOpen={onOpen}/>;
+    iconOnly={iconOnly} label={label} shortStatus={shortStatus} onOpen={onOpen}/>;
 }
 
-function AgentRightsQuickEntry({chat, label, shortStatus, state, onOpen}: {
-  chat: LessonChat; label: string; shortStatus: string; state: WorkMode | 'locked' | 'offline';
+function AgentRightsQuickEntry({chat, label, shortStatus, state, onOpen, iconOnly}: {
+  iconOnly?: boolean; chat: LessonChat; label: string; shortStatus: string; state: WorkMode | 'locked' | 'offline';
   onOpen(trigger: HTMLButtonElement): void;
 }) {
   const [open, setOpen] = useState(false);
@@ -74,10 +74,11 @@ function AgentRightsQuickEntry({chat, label, shortStatus, state, onOpen}: {
     event.stopPropagation();
     closeAndRestoreFocus();
   }}>
-    <button ref={trigger} className="action-button agent-rights-shield" type="button" data-mode={state} aria-label={label}
+    <button ref={trigger} className={`action-button agent-rights-shield${iconOnly ? " icon-only" : ""}`} type="button" data-mode={state} aria-label={label}
       title={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => open ? closeAndRestoreFocus() : setOpen(true)}>
-      <Icon size={19} aria-hidden="true"/><span className="agent-rights-current">{shortStatus}</span>
+      <Icon size={19} aria-hidden="true"/>
+      {!iconOnly && <span className="agent-rights-current">{shortStatus}</span>}
     </button>
     {open && <QuickRights chat={chat} id={id} onChoose={closeAndRestoreFocus} onOpen={() => {
       if (!trigger.current) return;
@@ -88,49 +89,28 @@ function AgentRightsQuickEntry({chat, label, shortStatus, state, onOpen}: {
 }
 
 function useRightsActions(chat: LessonChat, onChoose?: () => void) {
-  const [disclosure, setDisclosure] = useState<{from: WorkMode; manual: boolean}>();
   const [saving, setSaving] = useState<'mode' | 'collection'>();
   const [error, setError] = useState('');
   const {workMode, workModeError, connected, connectionId, collection} = chat;
-  const choice = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
-  // The pending confirmation belongs to the exact mode shown when it opened.
-  const pending = connected && !workModeError && disclosure?.from === workMode ? disclosure : undefined;
   useLayoutEffect(() => {
-    if (pending) choice.current?.focus();
-    else if (disclosure) setDisclosure(undefined);
-  }, [disclosure, pending]);
-
-  useLayoutEffect(() => {
-    if (saving || disclosure) return;
+    if (saving) return;
     returnFocus.current?.focus();
     returnFocus.current = null;
-  }, [disclosure, saving]);
-
-  function cancelChoice() {
-    setDisclosure(undefined);
-  }
+  }, [saving]);
 
   async function changeMode(mode: WorkMode, manual: boolean, trigger?: HTMLButtonElement) {
     if (!connected || !workMode || workModeError || !connectionId || saving) return;
     if (mode === workMode) {
-      setDisclosure(undefined);
       chat.setManualRights(manual);
       onChoose?.();
       return;
     }
-    const confirmed = !trigger && mode === 'prepare' && !!pending;
     if (trigger) returnFocus.current = trigger;
-    if (mode === 'prepare' && !confirmed) {
-      setDisclosure({from: workMode, manual});
-      setError('');
-      return;
-    }
     setSaving('mode');
     setError('');
     try {
-      await chatAction('work-mode', {mode, expectedMode: workMode, ...(confirmed && {confirmed: true})}, connectionId);
-      setDisclosure(undefined);
+      await chatAction('work-mode', {mode, expectedMode: workMode}, connectionId);
       chat.setManualRights(manual);
       onChoose?.();
     } catch (reason) {
@@ -156,8 +136,7 @@ function useRightsActions(chat: LessonChat, onChoose?: () => void) {
     }
   }
 
-  return {disclosure: pending, saving, error, choice,
-    cancelChoice, changeMode, changeCollection};
+  return {saving, error, changeMode, changeCollection};
 }
 
 type RightsActions = ReturnType<typeof useRightsActions>;
@@ -173,18 +152,6 @@ function ModeChoices({chat, actions, quick}: {chat: LessonChat; actions: RightsA
   </fieldset>;
 }
 
-function PrepareDisclosure({actions}: {actions: RightsActions}) {
-  const {disclosure, choice, saving, changeMode, cancelChoice} = actions;
-  if (!disclosure) return null;
-  return <div className="agent-rights-confirm">
-    <p>{t('Der Assistent darf Stunden anlegen, Materialien archivieren, neu mitgeschickte Anhänge als Material übernehmen sowie Tafel und Präsentationsausschnitte bearbeiten. Mit Archivzugriff darf er auch andere eindeutig beauftragte Stunden selbst auswählen und bearbeiten. Für bereits gespeicherten privaten Kontext ist eine gesonderte Freigabe nötig. Diese Arbeitsweise gilt für dieses Archiv und Konto bis zur Änderung.')}</p>
-    <div className="lesson-chat-access-actions">
-      <button ref={choice} type="button" className="action-button" onClick={cancelChoice}>{t('Abbrechen')}</button>
-      <button type="button" className="action-button" disabled={!!saving} onClick={() => void changeMode('prepare', disclosure.manual)}>{t('Selbstständig vorbereiten erlauben')}</button>
-    </div>
-  </div>;
-}
-
 function QuickRights({chat, id, onChoose, onOpen}: {chat: LessonChat; id: string; onChoose(): void; onOpen(): void}) {
   const popover = useRef<HTMLDivElement>(null);
   const actions = useRightsActions(chat, () => { if (popover.current) onChoose(); });
@@ -195,7 +162,6 @@ function QuickRights({chat, id, onChoose, onOpen}: {chat: LessonChat; id: string
   }, []);
   return <div ref={popover} className="agent-rights-popover" id={id} role="dialog" aria-label={t('Agentenrechte')}>
     <ModeChoices chat={chat} actions={actions} quick/>
-    <PrepareDisclosure actions={actions}/>
     {actions.error && <p role="alert">{t(actions.error)}</p>}
     <button type="button" className="action-button agent-rights-all" onClick={onOpen}>
       {t('Alle Agentenrechte')}<ChevronRight size={16} aria-hidden="true"/>
@@ -206,7 +172,7 @@ function QuickRights({chat, id, onChoose, onOpen}: {chat: LessonChat; id: string
 function Rights({chat}: {chat: LessonChat}) {
   const actions = useRightsActions(chat);
   const {workMode, collection} = chat;
-  const {disclosure, saving, error, changeMode, changeCollection} = actions;
+  const {saving, error, changeMode, changeCollection} = actions;
   return <>
     {chat.connected ? <>
       <div className="agent-rights-scope"><span>{chatRecipient(chat)}</span>
@@ -217,18 +183,17 @@ function Rights({chat}: {chat: LessonChat}) {
         <p className="agent-mode-note">{workMode === 'draft' ? t('Erstellt Entwürfe. Du entscheidest, was du übernimmst.')
           : workMode === 'confirm' ? t('Fragt vor Änderungen an Unterricht und Tafel.')
           : t('Erstellt Stunden, legt Material ab und gestaltet die Tafel selbstständig.')}</p>
-        <PrepareDisclosure actions={actions}/>
-        <AgentRightRow label={t('Unterricht ändern')} checked={workMode !== 'draft'} disabled={!!saving || !!disclosure}
+            <AgentRightRow label={t('Unterricht ändern')} checked={workMode !== 'draft'} disabled={!!saving}
           help={t('Erlaubt Änderungen an Stunden, Materialien und Tafel. Ausgeschaltet bleiben Ergebnisse als Entwürfe im Chat.')}
           onChange={event => void changeMode(workMode === 'draft' ? 'confirm' : 'draft', true, event.currentTarget)}/>
         <AgentRightRow label={t('Ohne Rückfrage ändern')} checked={workMode === 'prepare'}
-          disabled={!!saving || !!disclosure || workMode === 'draft'}
+          disabled={!!saving || workMode === 'draft'}
           help={t('Gilt für beauftragte Änderungen. Archivzugriff, Websuche und Medien bleiben separat einstellbar.')}
           onChange={event => void changeMode(workMode === 'prepare' ? 'confirm' : 'prepare', true, event.currentTarget)}/>
       </>}
       <div className="agent-rights-services">
         {collection !== undefined && <AgentRightRow label={t('Archiv durchsuchen')} checked={collection}
-          disabled={!!saving || !!disclosure} onChange={() => void changeCollection()}
+          disabled={!!saving} onChange={() => void changeCollection()}
           help={[
             t('Der Assistent darf das gesamte lokale Archiv einschließlich früherer freigegebener Gespräche und gespeicherter Kontextdateien durchsuchen und relevante Inhalte an ChatGPT übermitteln. Die Freigabe gilt bis zum Widerruf.'),
             t('Zum Archiv gehören Fächer, Reihen, Stunden, Materialien und Tafelbilder. Die Freigabe gilt für dieses Archiv und Konto, auch nach einem Neustart.'),

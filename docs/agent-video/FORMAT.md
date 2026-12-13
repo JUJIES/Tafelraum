@@ -34,7 +34,7 @@ new authorized recording.
 
 ## Timed captions and exercises
 
-Optional scene fields use fractions of the measured scene duration. `captions: [[0,0],[0.45,13]]` shows one phrase at a time. Each pair gives the start fraction and the UTF-16 offset of the first character in the original narration. Start at zero, use increasing word boundaries and omit `reveal` in that scene. For example, in “Find a verb. Check it.” the second phrase starts at offset 13. Align each phrase and visual cue with the recorded speech. Never display the answer during a question.
+Optional scene fields use fractions of the measured scene duration. `captions: [[0,0],[0.45,13]]` shows one phrase at a time. Each pair gives the start fraction and the UTF-16 offset of the first character in the original narration. Start at zero, use increasing word boundaries and omit `reveal` in that scene. For example, in “Find a verb. Check it.” the second phrase starts at offset 13. Align each phrase and visual cue with the recorded speech. Keep the answer hidden when a scene asks learners to solve the question before the intended reveal.
 
 Use `pauseAt: 0.94` in a quiet tail after the question. The player stops before rendering the next scene. Provide `lesson.isSolved(index)` for checked answers. Play repeats an unfinished task, Next cannot bypass it. Explicit seek and chapter selection remain available to the teacher. Use `lesson.getResponses()` and `lesson.applyResponses(value)` for JSON answers and attempts, and emit `tafelraum:statechange` after local edits. Applying a remote response must be idempotent, preserve the input cursor and emit no edit. Do not override the player state bridge. Never save animation frames or audio objects.
 

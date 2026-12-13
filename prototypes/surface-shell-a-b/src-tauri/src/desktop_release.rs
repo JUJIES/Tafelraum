@@ -49,12 +49,14 @@ impl DesktopRelease {
     }
 
     fn validate_ai_capability(cap: &Value, port: u16) -> Result<(), String> {
+        let permissions = if port == 49317 { serde_json::json!(["allow-manage-ai-connection", "allow-save-chat-audio", "allow-capture-teacher-canvas"]) }
+            else { serde_json::json!(["allow-manage-ai-connection", "allow-save-chat-audio"]) };
         if cap["windows"] != serde_json::json!(["main"]) || cap["local"] != false
             || cap["remote"]["urls"] != serde_json::json!([format!("http://127.0.0.1:{port}/*")])
             || cap["platforms"] != serde_json::json!(["macOS"])
-            || cap["permissions"] != serde_json::json!(["allow-manage-ai-connection"])
+            || cap["permissions"] != permissions
             || cap.get("webviews").is_some_and(|v| v != &serde_json::json!([])) {
-            return Err("Invalid teacher Keychain capability".into());
+            return Err("Invalid teacher Mac capability".into());
         }
         Ok(())
     }

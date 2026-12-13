@@ -6,6 +6,27 @@ import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {kitIndex} from './kit-index.mjs';
 
+test('native skill discovery only opens manifest-listed and unchanged files', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-skill-root-'));
+  t.after(() => rm(root, {force: true, recursive: true}));
+  const path = '.agents/skills/synthetic/SKILL.md';
+  const file = join(root, path);
+  const source = '---\nname: synthetic\ndescription: A synthetic test skill.\n---\n';
+  await mkdir(dirname(file), {recursive: true});
+  await writeFile(file, source);
+  await writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision: 'demo', files: [
+    {path, sha256: createHash('sha256').update(source).digest('hex')},
+  ]}));
+  const index = await kitIndex({root, revision: 'demo'});
+  assert.match(await index.verifiedSkillRoot(), /\/.agents\/skills$/);
+  const extra = join(dirname(file), 'unexpected.md');
+  await writeFile(extra, 'Not selected');
+  await assert.rejects(index.verifiedSkillRoot(), /Unerwartete Skill-Datei/);
+  await rm(extra);
+  await writeFile(file, 'changed');
+  await assert.rejects(index.verifiedSkillRoot(), /verändert/);
+});
+
 test('Kit lookup provides bounded protocol excerpts and rejects unrelated or modified files', async t => {
   const root = await mkdtemp(join(tmpdir(), 'kit-index-'));
   t.after(() => rm(root, {force: true, recursive: true}));

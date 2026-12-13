@@ -51,7 +51,7 @@ export async function browserSnapshot(staged, origin) {
 }
 
 const actionKeys = {
-  click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], read: ['target'],
+  click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], read: ['target', 'offset'],
   screenshot: [], check: ['target', 'checked'], select: ['target', 'value'], drag: ['target', 'to'],
 };
 const namedKeys = new Set([
@@ -81,9 +81,10 @@ function validateActions(actions) {
         || Object.keys(action).some(key => key !== 'type' && !actionKeys[action.type].includes(key))) {
       throw Error('Unbekannte Materialaktion oder zusätzliche Felder.');
     }
-    const {type, target, key, value, checked, to} = action;
+    const {type, target, key, value, checked, to, offset} = action;
     if (type !== 'screenshot' && (type !== 'read' || Object.hasOwn(action, 'target'))) validateTarget(target);
     if (type === 'drag') validateTarget(to);
+    if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) throw Error('read.offset muss eine nichtnegative Ganzzahl sein.');
     if (type === 'check' && checked !== undefined && typeof checked !== 'boolean') throw Error('checked muss boolesch sein.');
     if (type === 'fill' && !shortText(value, 4_000)) throw Error('fill erwartet einen Textwert.');
     if (type === 'select' && !shortText(value, 500)
@@ -153,7 +154,7 @@ export async function runActions({page, frame, actions, workspace, signal}) {
     const options = {timeout: stepTimeout};
     for (const action of actions) {
       checkFrame();
-      const {type, target, value, checked, key, to} = action;
+      const {type, target, value, checked, key, to, offset = 0} = action;
       if (type === 'screenshot') {
         await checkDestination();
         results.push(await screenshot(frame, workspace, signal));
@@ -162,22 +163,43 @@ export async function runActions({page, frame, actions, workspace, signal}) {
         continue;
       }
       const element = locate(frame, target);
-      let result = {type};
-      switch (type) {
-        case 'read':
-          result = await element.evaluate((node, limit) => ({
-            type: 'read',
-            text: (node.innerText ?? node.textContent ?? '').slice(0, limit),
-            ...(['INPUT', 'SELECT', 'TEXTAREA'].includes(node.tagName) && node.type !== 'password'
-              ? {value: node.value.slice(0, limit)} : {}),
-          }), readLimit, options);
-          break;
-        case 'click': await element.click(options); break;
-        case 'fill': await element.fill(value, options); break;
-        case 'press': await element.press(key, options); break;
-        case 'check': await element.setChecked(checked ?? true, options); break;
-        case 'select': await element.selectOption(value, options); break;
-        case 'drag': await element.dragTo(locate(frame, to), options); break;
+      let result = {type, executed: true};
+      try {
+        switch (type) {
+          case 'read':
+            result = await element.evaluate((node, {limit, offset}) => {
+              function section(value) {
+                const start = Math.min(offset, value.length);
+                let end = Math.min(start + limit, value.length);
+                if (end < value.length && /[\uDC00-\uDFFF]/.test(value[end])) end--;
+                return [value.slice(start, end), {offset: start, end, totalCharacters: value.length,
+                  ...(end < value.length ? {nextOffset: end} : {})}];
+              }
+              const [text, textCoverage] = section(node.innerText ?? node.textContent ?? '');
+              const observed = {type: 'read', text, textCoverage};
+              if (['INPUT', 'SELECT', 'TEXTAREA'].includes(node.tagName) && node.type !== 'password') {
+                [observed.value, observed.valueCoverage] = section(node.value);
+              }
+              return observed;
+            }, {limit: readLimit, offset}, options);
+            break;
+          case 'click': await element.click(options); break;
+          case 'fill': await element.fill(value, options); break;
+          case 'press': await element.press(key, options); break;
+          case 'check': await element.setChecked(checked ?? true, options); break;
+          case 'select': await element.selectOption(value, options); break;
+          case 'drag': await element.dragTo(locate(frame, to), options); break;
+        }
+      } catch (error) {
+        checkFrame();
+        const step = results.length + 1;
+        if (error.name === 'TimeoutError') {
+          throw Error(`Browseraktion ${step} (${type}): Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe den sichtbaren Zustand und den Selektor.`);
+        }
+        if (error.message.includes('strict mode violation')) {
+          throw Error(`Browseraktion ${step} (${type}): Ziel ist mehrdeutig. Wähle einen eindeutigen Selektor.`);
+        }
+        throw Error(`Browseraktion ${step} (${type}): Ziel oder Eingabe passt nicht zur Aktion. Prüfe den sichtbaren Zustand und die Aktionsparameter.`);
       }
       checkFrame();
       results.push(result);

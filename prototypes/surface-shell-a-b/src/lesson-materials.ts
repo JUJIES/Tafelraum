@@ -14,6 +14,7 @@ export type LessonAudioMimeType =
 export type LessonVideoMimeType = "video/mp4";
 
 type LessonMaterialBase = {
+  sameContentAs?: string; // Relative path in this listing only.
   displayName?: string;
   path: string;
   name: string;
@@ -102,30 +103,58 @@ export type LessonMaterialUsage = {
   legacyFileNames: readonly string[];
 };
 
+type MaterialTarget = {path: string; archivePath: string; legacyFileName?: string};
+export type MaterialIdentity = MaterialTarget & {copies?: readonly MaterialTarget[]};
+
 export type LessonMaterialWithUsage = {
   material: LessonMaterial;
   used: boolean;
+  usedCopy?: MaterialTarget;
 };
+
+// Older scenes identify a material by name. Resolve that name only within its full collection.
+export function lessonMaterialIdentities(materials: readonly LessonMaterial[], basisArchivePath: string) {
+  const fileNameCounts = new Map<string, number>();
+  for (const material of materials) {
+    fileNameCounts.set(material.name, (fileNameCounts.get(material.name) ?? 0) + 1);
+  }
+  const target = (material: LessonMaterial): MaterialTarget => ({
+    path: material.path,
+    archivePath: lessonMaterialArchivePath(basisArchivePath, material.path),
+    legacyFileName: fileNameCounts.get(material.name) === 1 ? material.name : undefined,
+  });
+  const copies = new Map<string, MaterialTarget[]>();
+  for (const material of materials) {
+    if (material.sameContentAs) copies.set(material.sameContentAs, []);
+  }
+  for (const material of materials) {
+    copies.get(material.sameContentAs ?? material.path)?.push(target(material));
+  }
+  return (material: LessonMaterial): MaterialIdentity => ({
+    ...target(material), copies: copies.get(material.sameContentAs ?? material.path),
+  });
+}
+
+export function lessonMaterialUsageLookup(usage: LessonMaterialUsage) {
+  const paths = new Set(usage.archivePaths);
+  const names = new Set(usage.legacyFileNames);
+  const placed = ({archivePath, legacyFileName}: MaterialTarget) =>
+    paths.has(archivePath) || (legacyFileName !== undefined && names.has(legacyFileName));
+  return (identity: MaterialIdentity) => placed(identity) ? identity : identity.copies?.find(placed);
+}
 
 export function lessonMaterialsWithUsage(
   materials: readonly LessonMaterial[],
   basisArchivePath: string,
   usage: LessonMaterialUsage,
 ): LessonMaterialWithUsage[] {
-  const usedArchivePaths = new Set(usage.archivePaths);
-  const fileNameCounts = new Map<string, number>();
-  for (const material of materials) {
-    fileNameCounts.set(material.name, (fileNameCounts.get(material.name) ?? 0) + 1);
-  }
-  const unambiguousLegacyFileNames = new Set(
-    usage.legacyFileNames.filter((fileName) => fileNameCounts.get(fileName) === 1),
-  );
-
-  return materials.map((material) => ({
-    material,
-    used: usedArchivePaths.has(lessonMaterialArchivePath(basisArchivePath, material.path))
-      || unambiguousLegacyFileNames.has(material.name),
-  }));
+  const identity = lessonMaterialIdentities(materials, basisArchivePath);
+  const lookup = lessonMaterialUsageLookup(usage);
+  return materials.map(material => {
+    const match = lookup(identity(material));
+    return match && match.path !== material.path
+      ? {material, used: true, usedCopy: match} : {material, used: !!match};
+  });
 }
 
 export function lessonMaterialArchivePath(basisArchivePath: string, materialPath: string) {

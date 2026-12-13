@@ -1,7 +1,11 @@
+import {chatMaterialDragMime, type ChatMaterialOffer} from './ChatArtifacts';
+import {audioPlayerHeight, audioPlayerWidth} from './canvas/audio-embed';
+import {videoPlayerHeight, videoPlayerWidth} from './canvas/video-embed';
+import {displaySize} from './canvas/material-elements';
 import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
 import {AgentRightsDialog} from './AgentRightsDialog';
 import {LessonChatSettings} from './LessonChatSettings';
-import {lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatReference, type LessonChat} from './lesson-chat-client';
+import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatReference, type LessonChat} from './lesson-chat-client';
 import { useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
@@ -66,7 +70,7 @@ import {
   clearCanvasFiles, clearCanvasSnapshot, copyCanvasLessonState,
   discardStagedLessonMaterialCopy, stageLessonMaterialCopy, type CopiedMaterialReference,
 } from "./canvas/canvas-persistence";
-import type { BasicShape, CanvasImageAsset, CanvasPort, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
+import type { BasicShape, CanvasImageAsset, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
 import {
   defaultToolStrokeSizeId,
   toolStrokeWidth,
@@ -119,6 +123,7 @@ import {
   loadLessonMaterials,
   removeLessonMaterial,
   lessonMaterialDisplayName,
+  lessonMaterialArchivePath,
   lessonMaterialDragMime,
   lessonMaterialToFile,
   parseLessonMaterialDragPayload,
@@ -669,6 +674,10 @@ export function App() {
   const [workspaceChromeLayout, setWorkspaceChromeLayout] = useState<WorkspaceChromeLayout | null>(null);
   const lastCanvasPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const materialDragDepth = useRef(0);
+  const draggedChatMaterial = useRef<ChatMaterialOffer | undefined>(undefined);
+  const placingChatMaterial = useRef(false);
+  const [chatMaterialDragging, setChatMaterialDragging] = useState(false);
+  const [chatDropOutline, setChatDropOutline] = useState<{left: number; top: number; width: number; height: number}>();
   const forwardedCanvasPastes = useRef(new WeakSet<ClipboardEvent>());
   const archivingImagePaste = useRef(false);
   const showDevControls = useMemo(() => new URLSearchParams(window.location.search).get("dev") === "1", []);
@@ -1850,7 +1859,7 @@ export function App() {
 
   const startFilePlacement = (files: readonly File[], point?: { clientX: number; clientY: number }) => {
     const switching = lessonSwitchFiles.current;
-    if (!canvasPort || isImportingMaterial || !files.length || activeFilePlacement.current || switching?.placement) return;
+    if (!canvasPort || isImportingMaterial || placingChatMaterial.current || !files.length || activeFilePlacement.current || switching?.placement) return;
     const controller = new AbortController();
     const placement = { controller, finished: importMaterialFiles(files, point, controller.signal) };
     activeFilePlacement.current = placement;
@@ -1862,12 +1871,16 @@ export function App() {
   const importLessonMaterial = async (
     sourceLessonId: string,
     material: LessonMaterial,
-    point?: { clientX: number; clientY: number },
+    point?: CanvasViewportPoint | (() => CanvasViewportPoint | undefined),
     archiveMaterialPath?: string,
   ) => {
-    if (!canvasPort || isImportingMaterial) return;
+    if (!canvasPort || isImportingMaterial || (typeof point !== 'function' && placingChatMaterial.current)) {
+      if (typeof point === 'function') throw Error(t("Die Fläche ist noch nicht bereit."));
+      return;
+    }
     setIsImportingMaterial(true);
     setMaterialImportError(null);
+    const placementPoint = () => typeof point === 'function' ? point() : point;
     try {
       await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
       if (material.kind === "audio") {
@@ -1878,7 +1891,7 @@ export function App() {
           lessonId: sourceLessonId,
           materialPath: material.path,
           mimeType: material.mimeType,
-        }, point);
+        }, placementPoint());
         return;
       }
       if (material.kind === "video") {
@@ -1889,7 +1902,7 @@ export function App() {
           lessonId: sourceLessonId,
           materialPath: material.path,
           mimeType: material.mimeType,
-        }, point);
+        }, placementPoint());
         return;
       }
       if (material.kind === "interactive") {
@@ -1902,7 +1915,7 @@ export function App() {
           entry: material.entry,
           print: material.print,
           defaultViewport: material.defaultViewport,
-        }, point);
+        }, placementPoint());
         return;
       }
       if (material.kind === "link") {
@@ -1913,13 +1926,13 @@ export function App() {
             title: material.name,
             url: material.url,
             videoId: material.videoId,
-          }, point);
+          }, placementPoint());
         } else {
           canvasPort.placeLink({
             archiveMaterialPath,
             label: material.name,
             url: material.url,
-          }, point);
+          }, placementPoint());
         }
         return;
       }
@@ -1933,6 +1946,7 @@ export function App() {
         },
       })), point);
     } catch (error) {
+      if (typeof point === "function") throw error;
       console.error(t("Archivmaterial konnte nicht geöffnet werden."), error);
       setMaterialImportError(error instanceof Error
         ? error.message
@@ -1978,6 +1992,64 @@ export function App() {
     }
   };
 
+  function setChatMaterialDrag(offer?: ChatMaterialOffer) {
+    draggedChatMaterial.current = offer;
+    setChatMaterialDragging(Boolean(offer));
+    setChatDropOutline(undefined);
+  }
+
+  function canPlaceChatMaterial(offer: ChatMaterialOffer) {
+    const current = teachingStateRef.current;
+    return current.lessonId === offer.lessonId && !!current.port?.initialScene.ready
+      && !current.presenting && !current.importing && !lessonSwitchFiles.current
+      && lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId);
+  }
+
+  async function placeChatMaterial(offer: ChatMaterialOffer, point?: CanvasViewportPoint) {
+    const port = canvasPort;
+    const switchRevision = teacherSwitchRevision.current;
+    if (!port || !canPlaceChatMaterial(offer) || placingChatMaterial.current) {
+      throw Error(t('Übernahme nicht bestätigt. Prüfe zuerst die Zielstunde.'));
+    }
+    function checkTarget() {
+      if (teacherSwitchRevision.current !== switchRevision || teachingStateRef.current.port?.initialScene !== port?.initialScene
+        || lessonSwitchFiles.current || teachingStateRef.current.presenting
+        || !lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId)) {
+        throw Error(t('Die Stunde wurde gewechselt.'));
+      }
+    }
+    const anchor = point && port.anchorMaterialDrop(point);
+    placingChatMaterial.current = true;
+    setMaterialImportError(null);
+    try {
+      const {artifact} = await chatAction<{artifact: {references?: ChatReference[]}}>('artifact-adopt',
+        {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
+      // The first reference of a worksheet pair is the student material.
+      const reference = artifact.references?.[0];
+      if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+      const collection = await loadLessonMaterials(offer.lessonId);
+      checkTarget();
+      const material = collection.materials.find(candidate => candidate.path === reference.path);
+      if (!material || collection.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+      const path = lessonMaterialArchivePath(collection.basis.archivePath, material.path);
+      if (teachingStateRef.current.importing) throw Error(t("Die Fläche ist noch nicht bereit."));
+      if (port.hasArchiveMaterial(path)) return;
+      await importLessonMaterial(offer.lessonId, material, () => {
+        checkTarget();
+        return anchor?.();
+      }, path);
+    } finally {
+      placingChatMaterial.current = false;
+      setMaterialRefreshRevision(revision => revision + 1);
+      lessonChat.refresh();
+    }
+  }
+
+  function isChatMaterialTarget(event: ReactDragEvent<HTMLElement>) {
+    return event.target instanceof Element && !!event.target.closest('.canvas-engine')
+      && !event.target.closest('[inert], button, input, textarea, select, [role=dialog], [contenteditable=true]');
+  }
+
   const isSupportedMaterialTransfer = (event: ReactDragEvent<HTMLElement>) => (
     event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes(lessonMaterialDragMime)
   );
@@ -2000,6 +2072,15 @@ export function App() {
   };
 
   const handleMaterialDrop = (event: ReactDragEvent<HTMLElement>) => {
+    if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const offer = draggedChatMaterial.current;
+      setChatMaterialDrag();
+      if (!offer || !isChatMaterialTarget(event) || event.dataTransfer.getData(chatMaterialDragMime) !== offer.artifactId) return;
+      void placeChatMaterial(offer, event).catch(error => setMaterialImportError(error.message));
+      return;
+    }
     if (!isSupportedMaterialTransfer(event)) return;
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
@@ -2283,10 +2364,34 @@ export function App() {
       <section
         ref={workspaceRef}
         className={`workspace${isMaterialDragActive ? " is-material-dragging" : ""}${materialPanelOpen ? " is-material-panel-open" : ""}`}
+        data-chat-material-drag={chatMaterialDragging || undefined}
         aria-label={t("Arbeitsfläche")}
         onDragEnterCapture={handleMaterialDragEnter}
-        onDragLeaveCapture={handleMaterialDragLeave}
+        onDragLeaveCapture={event => {
+          if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
+            if (!(event.relatedTarget instanceof Element) || !event.relatedTarget.closest('.canvas-engine')) setChatDropOutline(undefined);
+          } else handleMaterialDragLeave(event);
+        }}
         onDragOverCapture={(event) => {
+          if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
+            const offer = draggedChatMaterial.current;
+            if (!offer || !isChatMaterialTarget(event) || placingChatMaterial.current || !canPlaceChatMaterial(offer)) {
+              setChatDropOutline(undefined);
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            event.dataTransfer.dropEffect = 'copy';
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const size = offer.kind === 'audio' ? {width: audioPlayerWidth, height: audioPlayerHeight}
+              : offer.kind === 'video' ? {width: videoPlayerWidth, height: videoPlayerHeight}
+              : offer.imageSize ? displaySize({pixelWidth: offer.imageSize.width, pixelHeight: offer.imageSize.height})
+              : offer.kind === 'worksheet' || offer.pdf ? {width: 480, height: 680} : {width: 480, height: 320};
+            const zoom = zoomPercent / 100;
+            const width = size.width * zoom, height = size.height * zoom;
+            setChatDropOutline({left: event.clientX - bounds.left - width / 2, top: event.clientY - bounds.top - height / 2, width, height});
+            return;
+          }
           if (!isSupportedMaterialTransfer(event)) return;
           if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
           event.preventDefault();
@@ -2300,6 +2405,7 @@ export function App() {
           lastCanvasPointerRef.current = { clientX: event.clientX, clientY: event.clientY };
         }}
       >
+        {chatDropOutline && <div className="chat-material-drop-outline" style={chatDropOutline} aria-hidden="true"/>}
         <CanvasSurface
           key={activeLesson.id}
           activeShape={activeShape}
@@ -2701,7 +2807,7 @@ export function App() {
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: setChatMaterialDrag, onPlace: placeChatMaterial}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
         lessonName={id => {
           const lesson = findVisibleLesson(id, lessonClasses);
           if (!lesson) return;

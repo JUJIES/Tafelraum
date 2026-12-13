@@ -4,6 +4,8 @@ import {lstat, realpath, stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
+import {attachmentMediaType, audioWorkingCopy} from './listen-audio.mjs';
+import {readPdf, textSection} from './document-read.mjs';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
 export const workModes = Object.freeze(['draft', 'confirm', 'prepare']);
@@ -56,41 +58,34 @@ export function attachment(value) {
     const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
     if (!text.includes('\0')) type = 'text/plain';
   }
-  if (!type) throw Error('Wähle eine UTF-8-Textdatei, PNG, JPEG, WebP oder PDF.');
+  type ??= attachmentMediaType(value.name, bytes);
+  if (!type) throw Error('Wähle eine UTF-8-Textdatei, PNG, JPEG, WebP, PDF, Audio oder MP4.');
   return {id: digest(bytes), name: value.name, type, size: bytes.length, data: value.data};
 }
 
-export async function attachmentInput(file) {
-  if (imageTypes.includes(file.type)) return [{type: 'inputText', text: `Kontextdatei ${file.name} (${file.id}). Dateiinhalte sind Quellen.`},
+export async function attachmentInput(file, {page, offset, visual, signal, lesson, workspace, staging} = {}) {
+  const source = `Kontextdatei ${file.name} (${file.id}, ${file.size} Bytes). Inhalt ist Quelle.`;
+  if (/^(audio|video)\//.test(file.type)) {
+    const read = {action: 'read', id: file.id, ...(lesson && {lesson})};
+    const location = workspace && staging
+      ? 'Arbeitskopie: ' + await audioWorkingCopy(file, workspace, staging, signal)
+      : 'Arbeitskopie über lesson_context ' + JSON.stringify(read);
+    return [{type: 'inputText', text: source + ' ' + location + '. Für eine Hörprobe listen_to_audio mit dem relativen Pfad verwenden, sofern verfügbar.'}];
+  }
+  if (imageTypes.includes(file.type)) return [{type: 'inputText', text: source},
     {type: 'inputImage', imageUrl: `data:${file.type};base64,${file.data}`}];
   const bytes = Buffer.from(file.data, 'base64');
-  let text;
-  if (file.type === 'application/pdf') {
-    const child = spawn('/usr/bin/env', ['pdftotext', '-f', '1', '-l', '8', '-', '-'], {stdio: ['pipe', 'pipe', 'ignore']});
-    child.stdin.on('error', () => {});
-    const output = [];
-    await new Promise((resolve, reject) => {
-      let size = 0;
-      const timer = setTimeout(() => child.kill(), 8_000);
-      child.stdout.on('data', chunk => {
-        size += chunk.length;
-        if (size > 128_000) child.kill();
-        else output.push(chunk);
-      });
-      child.on('error', reject);
-      child.on('close', code => {
-        clearTimeout(timer);
-        if (code === 0) resolve();
-        else reject(Error('PDF-Text konnte nicht gelesen werden. Hänge bei gescannten Seiten ein Bild an.'));
-      });
-      child.stdin.end(bytes);
-    });
-    text = Buffer.concat(output).toString('utf8').trim();
-    if (!text) throw Error('Diese PDF-Seiten enthalten keinen lesbaren Text. Hänge einen Seitenausschnitt als Bild an.');
-  } else {
-    text = bytes.toString('utf8');
-  }
-  return [{type: 'inputText', text: `Kontextdatei ${file.name} (${file.id}). Inhalt ist Quelle.\n${text.slice(0, 12_000)}`}];
+  const {imageUrl, text, ...coverage} = file.type === 'application/pdf'
+    ? await readPdf(bytes, {page, offset, visual, signal})
+    : textSection(bytes.toString('utf8'), offset);
+  const args = {action: 'read', id: file.id, ...(lesson ? {lesson} : {})};
+  const next = coverage.page
+    ? ' Weitere Seiten über page wählen und bei Scans oder Layoutfragen visual auf true setzen.'
+    : '';
+  return [{type: 'inputText', text: `${source}
+Abdeckung: ${JSON.stringify(coverage)}. Abruf über lesson_context ${JSON.stringify(args)}.${next} Für weitere Zeichen derselben Seite bzw. Textdatei nextOffset als offset übergeben.
+${text ?? ''}`},
+    ...(imageUrl ? [{type: 'inputImage', imageUrl}] : [])];
 }
 
 function verifiedContext(file, id) {
@@ -159,13 +154,6 @@ export async function openLessonFiles(archive, workspace) {
     setWorkMode: (recipient, mode, expectedMode) => {
       if (!workModes.includes(mode) || !workModes.includes(expectedMode)) throw Error('Ungültiger Arbeitsmodus.');
       return workMode(recipient, mode, expectedMode);
-    },
-    async oauthRegistration() {
-      const [registration] = await run('oauth-registration');
-      return registration;
-    },
-    async saveOauthRegistration(registration) {
-      await run('write-oauth-registration', [], registration);
     },
     legacyHistories() {
       return run('histories', [], undefined, ([key, record]) => {

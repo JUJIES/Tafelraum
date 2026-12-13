@@ -13,17 +13,16 @@ Angaben klären, keine frühere Reihe oder Unterrichtspraxis erfinden.
 
 Eigene Regeln bleiben maßgeblich in ihrem benannten Geltungsbereich:
 
-- Die aktive Archivbasis mit `node scripts/tafelraum-unterricht.mjs status --url "$APP_URL"`
-  bestimmen. `APP_URL` ist die Adresse aus dem Startauftrag der gewünschten
-  Instanz. Darin vorhandene `_rules/source/ARBEITSWEISE_UNTERRICHT.md` und
-  `_rules/source/SPIEGELMODELL_V0_1.md` vor entsprechender Unterrichtsarbeit
-  vollständig lesen. Weitere ausdrücklich benannte eigene Regeln ebenso beachten.
+- Die laufende Lehrer-App stellt die aktive Archivbasis bereit. Der
+  externe Zugang verwendet dafür `status --url "$APP_URL"` mit der
+  Adresse aus dem Startauftrag. Einschlägige eigene Regeln aus
+  `_rules/source/` oder dem Auftrag im jeweiligen Geltungsbereich anwenden.
 - Im persönlichen Entwicklungsbestand vorhandene Herkunftskopien unter
   `data/unterrichtsarchiv/_rules/source/` gelten weiterhin für die dazugehörige
   Unterrichtsarbeit. Das ist eine lokale Kontextquelle, kein Rückfallziel für
   Archivbefehle und keine öffentliche Installationsvoraussetzung.
 - Vorhandene reihenlokale Dokumente wie `reihenspiegel.md`, `README.md`, Reflexionen
-  und Feedback nur für die betreffende Reihe und in ihrem benannten Umfang lesen.
+  und Feedback können bei Bedarf im Geltungsbereich der betreffenden Reihe helfen.
   Ohne solche Dokumente aus Auftrag und tatsächlichem Archivbestand weiterarbeiten;
   weder einen Reihenspiegel als Voraussetzung anlegen noch vergangenen Unterricht
   rekonstruieren oder als gehalten ausgeben.
@@ -44,21 +43,21 @@ Ein Termin, ein gespeicherter Clip oder ein ausgefülltes Feld allein belegt
 weder Durchführung noch Lernerfolg. Nutze gezielt den vereinbarten Reihenstand
 und passende Rückmeldungen. Bei fachlichem Bedarf kann schon eine frühere
 Stunde aus dem freigegebenen Archiv eine hilfreiche Darstellung zeigen.
-Sobald die Frage beantwortet ist, beende die Suche. Keine Archiv-Rundschau.
+Nutze nur den für den Auftrag relevanten Zusammenhang.
 
 Entscheide aus dem nächsten Lernziel, ob Übernehmen, Anpassen, Kombinieren oder
 ein neuer Ansatz mehr hilft. Was brauchen Lernende beim Wechsel des Mediums?
 Bei geänderter Gruppengröße oder Reihenfolge auch betroffene Aufträge, Lösungen
-und Clipziele abgleichen. Persönliche Vorlieben bleiben in ihrem Geltungsbereich.
+und Clipziele abgleichen. Persönliche Vorlieben bleiben in ihrem Geltungsbereich. Ein aktueller ausdrücklicher Wunsch kann bisherige Präferenzen ändern.
 
 Beispiel: Für Kurzvorträge über erfundene Inseln könnte eine Probeerzählung
 zeigen, welche Unterschiede sich beim Zuhören tatsächlich notieren lassen.
 Für eine freie Diskussion wäre vielleicht eine gemeinsame Karte ergiebiger.
 Weder Tabelle noch Vortrag sind Vorgaben.
 
-## Material zuerst: verbindliche Autorisierungsstufen
+## Materialentwurf und autorisierte Änderungen
 
-Unterrichtsmaterial wird standardmäßig zunächst ausschließlich im Ausgabebereich erstellt, geprüft und mit der Lehrkraft abgestimmt. Ein Auftrag wie `erstelle`, `überarbeite`, `bereite vor` oder `prüfe das Material` autorisiert deshalb weder die Anlage einer Stunde noch die Übernahme in ein Stundenarchiv oder auf eine Unterrichtsfläche.
+Der Ausgabebereich steht für Entwurf, Prüfung und Überarbeitung zur Verfügung. Ein Auftrag wie `erstelle`, `überarbeite`, `bereite vor` oder `prüfe das Material` autorisiert deshalb weder die Anlage einer Stunde noch die Übernahme in ein Stundenarchiv oder auf eine Unterrichtsfläche.
 
 Die drei Stufen sind getrennt:
 
@@ -110,14 +109,19 @@ Die Regel gilt für alle Fächer, ausdrücklich auch für Englisch.
 
 ## Verbindliche Druckbarkeit von Arbeitsblättern
 
-Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` umfasst grundsätzlich eine druckbare Ausgabe. Bei HTML muss das Paket eine echte `print`-Fähigkeit mit A4-Vorlage besitzen. Ausnahme: ausdrücklich bestellte rein digitale Fassung oder anderes Ausgabeformat. Aktuelle Canvas-Nutzung, ein früherer digitaler Bogen oder vorläufig kein geplanter Ausdruck sind keine stillschweigende Ausnahme. Ausgabeweg, Soll-Seitenzahl und eine bewusste Ausnahme mit Nutzerquelle werden vor Erstellung im Brief festgehalten.
+Ein Auftrag für ein `Arbeitsblatt`, `AB` oder `Hybrid-Arbeitsblatt` ergibt
+standardmäßig ein digital ausfüllbares und druckbares HTML-Arbeitsblatt mit
+separater Lösung. Eine ausdrücklich gewünschte rein digitale oder andere
+Ausgabe hat Vorrang. Aktuelle Canvas-Nutzung oder ein vorläufig ungeplanter
+Ausdruck ändern den Standard nicht. Die Seitenzahl ergibt sich aus
+Lernhandlung, Inhalt und Schreibbedarf.
 
 Für HTML-Arbeitsblätter sind `check-interactive-material.mjs --require-print` und bei freigegebener Übernahme `install-interactive-material.mjs --require-print` verbindlich. Der gemeinsame Paketleser bricht bei fehlender Druckfähigkeit ab und prüft deklarierte A4-Einstellungen sowie die lokale Einstiegsdatei. Der bisherige Basischeck bleibt für digitale Tools und ausdrücklich digitale Arbeitsblätter nutzbar; sein Erfolg allein belegt keine Arbeitsblattfreigabe. Keine Titel-/Ordnerheuristik und keine neue Materialkategorie im Manifest.
 
 Zur Vorprüfung gehören technische Paket- und A4-Checks sowie die agentische
 Qualitätskontrolle der aktuellen Fassung. Bei neuen oder druckrelevant
-geänderten Arbeitsblättern alle betroffenen gerenderten Druckseiten beider
-Fassungen und die relevanten digitalen Zustände ansehen. Inhalt, Lesefluss,
+geänderten Arbeitsblättern die betroffenen gerenderten Druckseiten beider
+Fassungen und die relevanten digitalen Zustände beurteilen. Inhalt, Lesefluss,
 Seitenumbrüche und Schreibraum anhand des Auftrags beurteilen. Technische
 Fehler vor der Übergabe beheben. Automatisch erzeugte Prüf-PDFs sind
 vorübergehende Hilfsmittel. Archiviert werden die beiden HTML-Fassungen.
@@ -137,7 +141,6 @@ kommt regulär die Schülerfassung.
 
 Die Nutzerentscheidung vom 14. Oktober 2026 gilt standardmäßig für neue Hybrid-ABs im Tafelraum-HTML-Workflow. Die Lehrkraft muss die technischen Layoutdetails nicht bei jedem Materialauftrag erneut angeben. Sie legt Inhalt, Lernziel und gegebenenfalls Ausgabeformat fest; die Standardpipeline übernimmt den Papier-/Interaktionsvertrag.
 
-- `tafelraum-unterrichtsmaterial` führt in den Reihenkontext und übergibt HTML an `tafelraum-interactive-html`. Das ist der gemeinsame Einstieg, keine dritte Materialpipeline.
 - Neue hybride HTML-Pakete deklarieren `print.layout = shared-pages`, denselben Bildschirm-/Druck-Entry und vollständige `data-tafelraum-page`-Abschnitte. Initial sind Seitenproportionen, Aufgabenanordnung und Seitenumbrüche in Lehrer-/Room Canvas und Druck gleich. Die erste vollständige A4-Seite bildet den Ausgangsviewport; weitere Seiten scrollen im Dokument.
 - Zugehörige Lösungsblätter, ausgefüllte Fassungen und Musterantworten übernehmen diesen Modus automatisch: ebenfalls gemeinsame A4-Seiten, dieselbe Orientierung, korrespondierendes Grundlayout und gleiche Aufgabenbezüge. Keine gesonderte responsive Lösungsansicht. Falls längere Musterantworten mehr Platz brauchen, Fortsetzungsseiten bewusst planen und druckprüfen, statt Inhalte abzuschneiden oder kleinzuskalieren. Lösungen zu ausdrücklich digitalen Tools bleiben im passenden digitalen Modus.
 - Der äußere Blattträger wird proportional am Eckgriff skaliert. Digitale Antwortfelder dürfen anschließend manuell nach unten wachsen und innen scrollen. Folgeaufgaben dürfen dadurch digital nach unten rücken; Papier-Schreibraum, Druckseiten und frische leere Vorlage bleiben unverändert. Mehr digitaler Platz ersetzt keine ausreichende Handschriftkapazität im Ausdruck.
@@ -196,31 +199,22 @@ Unterrichtsauftrag mit ausdrücklich freigegebener Stundenanlage
 
 Ein vorhandener Reihenspiegel bleibt die lesbare inhaltliche Kontinuität; seine Anlage ist keine Voraussetzung für einen Tafelraum-Eintrag. `archive.json` und `lesson.json` machen dieselbe Stunde in der Anwendung sichtbar und adressierbar.
 
-## Verbindlicher Agentenablauf
+## Voraussetzungen für Archiv- und Canvasänderungen
 
-1. Die tatsächliche Archivbasis mit `status --url "$APP_URL"` lesen.
-   Für Entwicklung die getrennte Testserveradresse verwenden.
-   Zielklasse, Fach, Reihe und Stunde eindeutig auflösen. Kein stiller Wechsel
-   zum persönlichen Desktoparchiv oder zur Entwicklungsreferenz unter `data/`.
-2. Den passenden Kontext über die aufgelöste Hierarchie und `materialBasis`
-   bestimmen. Einschlägige vorhandene eigene Regeln und Reihendokumente gemäß
-   dem Einstieg oben lesen. Fehlende optionale Altdateien blockieren kein neues Archiv.
-3. Eine ausdrücklich beauftragte neue Stunde mit `create --url "$APP_URL"`
-   und der bestätigten Archivwurzel und Reihen-ID anlegen. Titel aus dem Auftrag; Datum nur bei
-   bekanntem Termin, kein erfundener Termin. Beispiele/Befehle stehen in
-   [Unterrichtsorganisation47](../implementation/47_TEACHING_AGENT.md).
-4. Material im Ausgabebereich erstellen und prüfen. Bei beauftragter Übernahme
-   `import`, `link` beziehungsweise `install-html` mit ausdrücklicher Ziel-ID
-   verwenden; sie nutzen die bestehende additive Archivpipeline. Ein Import ist
-   noch keine Canvasplatzierung. Worksheet-/Druckregeln gelten unverändert.
-5. Bei beauftragter Canvasvorbereitung die Stunde mit `open` öffnen, frische
-   Canvas-Agent-Sitzung/Revision lesen und den Canvas-Skill verwenden.
-   Bestätigte Archivierung, bestätigte Canvas-Speicherung und Präsentation
-   getrennt berichten. Ein Cacheeintrag allein ist keine Archivbestätigung.
-6. Einen vorhandenen vereinbarten Reihenspiegel/Stundenstand nur mit dem
-   tatsächlich erreichten Stand aktualisieren; Beobachtung, Nutzerbestätigung,
-   Rekonstruktion und Planung unterscheiden. Ohne eigene Spiegeldatei kein
-   zweites Planungsmodell für den Agentenzugang anlegen.
+- Vor Änderungen müssen Archivbasis und ausdrücklich beauftragtes Ziel
+  eindeutig sein. Die Entwicklung nutzt ein getrenntes Testarchiv.
+  Bei einer beauftragten neuen Stunde gehören eine bestätigte Reihe und
+  der gewünschte Titel zum Auftrag. Datum nur verwenden, wenn es feststeht.
+- Die Übernahme verwendet die additive Archivpipeline und eine geprüfte
+  Materialfassung. Die Platzierung erfordert zusätzlich die passende
+  Lehreransicht und die aktuelle bestätigte Canvasrevision.
+- Der integrierte Assistent kann ohne Arbeitsphase entwerfen und prüfen.
+  Die Produktwerkzeuge starten benötigte Phasen für Archiv- und Canvasarbeit.
+  Für den externen Zugang gelten die [CLI-Verträge](../implementation/47_TEACHING_AGENT.md).
+- Bestätigte Archivierung, bestätigte Canvas-Speicherung und Präsentation
+  getrennt berichten. Einen vereinbarten Reihenspiegel nur mit dem tatsächlich
+  erreichten Stand aktualisieren. Beobachtung, Nutzerbestätigung,
+  Rekonstruktion und Planung unterscheiden.
 
 Das historische `create-archive-lesson.mjs` bleibt ein explizites Migrations-/
 Offlinewerkzeug; der normale Agenteneinstieg verwendet den laufenden lokalen

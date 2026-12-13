@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {tokenDelta, startLog} from './run-log.mjs';
+import {createTurnUsage, tokenDelta, startLog} from './run-log.mjs';
 
 test('usage is per turn and missing or reset counters remain unknown', () => {
   const a = {totalTokens: 13, inputTokens: 10, cachedInputTokens: 7, outputTokens: 3, reasoningOutputTokens: 1};
@@ -13,6 +13,34 @@ test('usage is per turn and missing or reset counters remain unknown', () => {
   for (const [previous, total] of [[null, b], [a, undefined], [b, a], [a, {}]]) {
     assert.equal(tokenDelta(previous, total), null);
   }
+});
+
+const counters = n => ({totalTokens: n * 13, inputTokens: n * 10, cachedInputTokens: n * 7,
+  outputTokens: n * 3, reasoningOutputTokens: n});
+
+test('one baseline covers all responses of a resumed turn, including duplicates', () => {
+  const turn = createTurnUsage(null);
+  turn.update({total: counters(6), last: counters(3)});
+  assert.deepEqual(turn.counts, counters(3));
+  turn.update({total: counters(6), last: counters(3)});
+  turn.update({total: counters(10), last: counters(4)});
+  assert.deepEqual(turn.counts, counters(7));
+  const following = createTurnUsage(turn.total);
+  following.update({total: counters(15)});
+  assert.deepEqual(following.counts, counters(5));
+});
+
+test('missing samples, impossible baselines and intermediate resets leave usage unknown', () => {
+  for (const samples of [[], [undefined], [{total: counters(4)}],
+    [{total: counters(4), last: counters(5)}], [{total: counters(5), last: {}}],
+    [{total: counters(4), last: counters(1)}, {total: counters(2)}, {total: counters(8)}]]) {
+    const turn = createTurnUsage(null);
+    for (const sample of samples) turn.update(sample);
+    assert.equal(turn.counts, null);
+    assert.equal(turn.total, null);
+  }
+  assert.equal(tokenDelta({}, counters(2)), null);
+  assert.equal(tokenDelta(counters(-1), counters(2)), null);
 });
 
 test('failure record omits tool arguments and synthetic usage', async t => {

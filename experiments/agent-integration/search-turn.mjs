@@ -1,8 +1,8 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {searchWeb, validWebQuery} from './web-search.mjs';
 
-// Keep the plan grant in the host. The query is not chat context or a local URL to fetch.
-export function createSearchTurn({chatgpt, liveTurn, checkAccess, fetchRequest = fetch, approval, automation}) {
+// Keep the isolated Codex session in the host. The query is not chat context or a local URL to fetch.
+export function createSearchTurn({chatgpt, liveTurn, checkAccess, approval, automation}) {
   const sources = new Map();
   const asked = new Set();
 
@@ -29,7 +29,7 @@ export function createSearchTurn({chatgpt, liveTurn, checkAccess, fetchRequest =
       && !signal.aborted && !liveTurn.revoked;
     if (!await current()) throw Error('Der Zugriff ist abgelaufen.');
     if (!automation?.allowsSearch()) await approveQuery(query, signal, current);
-    const result = await searchWeb({query, chatgpt, checkAccess: current, signal, fetchRequest});
+    const result = await searchWeb({query, chatgpt, checkAccess: current, signal});
     if (!await current()) throw Error('Der Zugriff ist abgelaufen.');
     for (const source of result.sources) sources.set(source.url, source);
     return result;

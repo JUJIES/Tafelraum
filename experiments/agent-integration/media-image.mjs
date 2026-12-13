@@ -36,13 +36,12 @@ function paeth(left, above, diagonal) {
   return aboveDistance <= diagonalDistance ? above : diagonal;
 }
 
-// Only indexed rows need reconstruction: every other color type permits all sample values.
-function validatePaletteRow(row, previous, filter, pixels, bitDepth, paletteSize) {
-  const mask = (1 << bitDepth) - 1;
+// Reconstruct packed samples once for palette validation and cutout checks.
+function unfilter(row, previous, filter, stride) {
   for (let column = 0; column < row.length; column++) {
-    const left = column ? row[column - 1] : 0;
+    const left = row[column - stride] ?? 0;
     const above = previous?.[column] ?? 0;
-    const diagonal = column ? previous?.[column - 1] ?? 0 : 0;
+    const diagonal = previous?.[column - stride] ?? 0;
     switch (filter) {
       case 1: row[column] += left; break;
       case 2: row[column] += above; break;
@@ -50,14 +49,9 @@ function validatePaletteRow(row, previous, filter, pixels, bitDepth, paletteSize
       case 4: row[column] += paeth(left, above, diagonal); break;
     }
   }
-  for (let pixel = 0; pixel < pixels; pixel++) {
-    const bitOffset = pixel * bitDepth;
-    const sample = (row[bitOffset >>> 3] >>> (8 - bitDepth - (bitOffset & 7))) & mask;
-    requirePng(sample < paletteSize);
-  }
 }
 
-function validateImageData(compressed, image, paletteSize) {
+function validateImageData(compressed, image, paletteSize, transparency, checkAlpha) {
   const {width, height, colorType, bitDepth, channels, interlace} = image;
   const passes = (interlace ? adam7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => {
     const pixels = Math.ceil((width - x) / dx);
@@ -69,20 +63,48 @@ function validateImageData(compressed, image, paletteSize) {
   const {buffer: raw, engine} = inflateSync(compressed, {info: true, maxOutputLength: expectedBytes});
   requirePng(raw.length === expectedBytes && engine.bytesWritten === compressed.length);
 
+  const stride = Math.ceil(channels * bitDepth / 8);
+  const keyed = transparency && colorType !== 3;
+  const inspect = checkAlpha && (transparency || colorType === 4 || colorType === 6);
+  let clear = false;
+  let visible = false;
   let offset = 0;
   for (const {pixels, rows, rowBytes} of passes) {
     let previous;
     for (let row = 0; row < rows; row++) {
       const filter = raw[offset++];
       requirePng(filter <= 4);
-      if (colorType === 3) {
+      if (colorType === 3 || (inspect && !(clear && visible))) {
         const samples = raw.subarray(offset, offset + rowBytes);
-        validatePaletteRow(samples, previous, filter, pixels, bitDepth, paletteSize);
+        unfilter(samples, previous, filter, stride);
         previous = samples;
+        for (let pixel = 0; pixel < pixels; pixel++) {
+          const start = pixel * stride;
+          let alpha;
+          if (colorType === 3 || bitDepth < 8) {
+            const bit = pixel * bitDepth;
+            const value = (samples[bit >>> 3] >>> (8 - bitDepth - (bit & 7))) & ((1 << bitDepth) - 1);
+            if (colorType === 3) {
+              requirePng(value < paletteSize);
+              alpha = transparency?.[value] ?? 255;
+            } else alpha = value === transparency.readUInt16BE() ? 0 : 255;
+          } else if (keyed) {
+            alpha = 0;
+            for (let c = 0; c < channels; c++) {
+              const value = samples.readUIntBE(start + c * bitDepth / 8, bitDepth / 8);
+              if (value !== transparency.readUInt16BE(c * 2)) alpha = 255;
+            }
+          } else {
+            alpha = samples.readUIntBE(start + stride - bitDepth / 8, bitDepth / 8);
+          }
+          clear ||= alpha === 0;
+          visible ||= alpha > 0;
+        }
       }
       offset += rowBytes;
     }
   }
+  return clear && visible;
 }
 
 // Only inspect the C2PA store envelope. Raster consumers do not open its manifests.
@@ -133,13 +155,13 @@ function validateMetadata(type, data, paletteSize) {
   }
 }
 
-function validatePng(png, width, height) {
+function validatePng(png, width, height, checkAlpha) {
   requirePng(png.subarray(0, pngSignature.length).equals(pngSignature));
   let compressed;
   let compressedLength = 0;
   let image;
   let paletteSize = 0;
-  let transparency = false;
+  let transparency;
   const metadata = new Set();
   let imageDataEnded = false;
   for (let offset = pngSignature.length; offset + 12 <= png.length;) {
@@ -182,7 +204,7 @@ function validatePng(png, width, height) {
             requirePng(data.readUInt16BE(sample * 2) < 2 ** image.bitDepth);
           }
         }
-        transparency = true;
+        transparency = data;
         break;
       }
       case 'IDAT':
@@ -193,8 +215,7 @@ function validatePng(png, width, height) {
         break;
       case 'IEND':
         requirePng(length === 0 && compressedLength > 0 && end + 4 === png.length);
-        validateImageData(compressed.subarray(0, compressedLength), image, paletteSize);
-        return;
+        return validateImageData(compressed.subarray(0, compressedLength), image, paletteSize, transparency, checkAlpha);
       default:
         requirePng(!compressed && !metadata.has(type));
         validateMetadata(type, data, paletteSize);
@@ -246,8 +267,9 @@ function readUsage(source) {
 }
 
 // Trusted host only. The caller owns consent, billing reservations and file publication.
-export async function generateImage({apiKey, prompt, size, signal}) {
-  if (typeof prompt !== 'string' || prompt.length > 1800 || !prompt.trim() || !prompt.isWellFormed() || !sizes.has(size)) {
+export async function generateImage({apiKey, prompt, size, background, signal}) {
+  if (typeof prompt !== 'string' || prompt.length > 1800 || !prompt.trim() || !prompt.isWellFormed() || !sizes.has(size)
+    || (background !== undefined && background !== 'transparent')) {
     throw new Error('Invalid image generation request.');
   }
   if (typeof apiKey !== 'string' || !apiKey || /[^!-~]/.test(apiKey)) {
@@ -262,7 +284,7 @@ export async function generateImage({apiKey, prompt, size, signal}) {
       headers: {Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json'},
       redirect: 'error',
       signal: active,
-      body: JSON.stringify({model, prompt, size, quality, n: 1, output_format: 'png', stream: false}),
+      body: JSON.stringify({model, prompt, size, background, quality, n: 1, output_format: 'png', stream: false}),
     });
     const output = await readJson(response, active);
     active.throwIfAborted();
@@ -281,8 +303,8 @@ export async function generateImage({apiKey, prompt, size, signal}) {
       throw new Error('Invalid encoded image');
     }
     const [width, height] = size.split('x').map(Number);
-    validatePng(png, width, height);
-    return {png, width, height, usage: readUsage(output.usage)};
+    const hasTransparentPixels = validatePng(png, width, height, Boolean(background));
+    return {png, width, height, ...(background && {hasTransparentPixels}), usage: readUsage(output.usage)};
   } catch {
     // A provider error, abort reason, response body or header can contain sensitive data.
     if (signal?.aborted) throw new Error('Image generation was cancelled.');

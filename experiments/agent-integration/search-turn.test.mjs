@@ -1,5 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
 import {test} from 'node:test';
 import {createSearchTurn} from './search-turn.mjs';
 import {createLiveTurn} from './live-turn.mjs';
@@ -8,7 +9,28 @@ import {withStudioTools} from './studio.mjs';
 
 const query = 'Wie lange dauert ein Mondphasenzyklus?';
 const url = 'https://science.example.org/moon';
-function fixture(automation, fetchFailure) {
+function nativeSearch(onTurn) {
+  const model = 'gpt-6.2-sol';
+  return {model, openSearch(signal) {
+    const events = new EventEmitter();
+    const cwd = '/empty';
+    return {events, cwd, close() {}, async request(method, params) {
+      if (method === 'thread/start') return {model, modelProvider: 'openai', cwd, instructionSources: [],
+        thread: {id: 'web', ephemeral: true}, activePermissionProfile: {id: 'tafelraum_search'},
+        sandbox: {type: 'readOnly', networkAccess: false}};
+      onTurn(params, signal);
+      const threadId = params.threadId;
+      const turnId = 'question';
+      const items = [{type: 'webSearch', action: {type: 'search'}, results: [{type: 'text_result', title: 'Mondphasen', url}]},
+        {type: 'agentMessage', text: JSON.stringify({answer: 'Rund 29,5 Tage.', urls: [url]})}];
+      for (const item of items) events.emit('rpc:item/completed', {threadId, turnId, item});
+      events.emit('rpc:turn/completed', {threadId, turn: {id: turnId, status: 'completed'}});
+      return {turn: {id: turnId}};
+    }};
+  }};
+}
+
+function fixture(automation, searchFailure) {
   let access = true;
   const liveTurn = createLiveTurn('test', 'privater Kontext', ['private Datei']);
   const sent = [];
@@ -16,16 +38,11 @@ function fixture(automation, fetchFailure) {
   let digest;
   const approval = {confirm: (id, hash, signal, protocol) =>
     id === action && hash === digest && !signal.aborted && protocol === 'search-v1'};
-  const web = createSearchTurn({liveTurn, approval, automation, chatgpt: {model: 'gpt-6.2-sol', accessToken: 'synthetic'},
-    checkAccess: () => access,
-    fetchRequest: async (_, options) => {
-      sent.push(JSON.parse(options.body));
-      if (fetchFailure) throw Error(fetchFailure);
-      const output = [{type: 'web_search_call', status: 'completed', action: {type: 'search'}},
-        {type: 'message', role: 'assistant', content: [{type: 'output_text', text: 'Rund 29,5 Tage.',
-          annotations: [{type: 'url_citation', url, title: 'Mondphasen'}]}]}];
-      return new Response('data: ' + JSON.stringify({type: 'response.completed', response: {output}}) + '\n\n');
-    }});
+  const web = createSearchTurn({liveTurn, approval, automation, checkAccess: () => access,
+    chatgpt: nativeSearch(params => {
+      sent.push(params);
+      if (searchFailure) throw Error(searchFailure);
+    })});
   const author = withStudioTools({}, {}, {}, '.', undefined, {liveTurn, searchWeb: web.search, checkAccess: () => access});
   const call = (args = {query}) => author.call('search_web', args, liveTurn.signal);
   async function consent(answer) {
@@ -44,7 +61,7 @@ test('approved question returns sources to the same turn without transcript or a
   const response = call();
   await consent('gesture');
   assert.equal(JSON.parse((await response)[0].text).sources[0].url, url);
-  assert.deepEqual(sent[0].input.filter(item => item.role === 'user'), [{role:'user', content: query}]);
+  assert.deepEqual(sent[0].input, [{type: 'text', text: query}]);
   assert.doesNotMatch(JSON.stringify(sent), /private/);
   assert.equal(web.sources.get(url).title, 'Mondphasen');
   assert.deepEqual(author.toolCalls[0].args, {});
@@ -71,7 +88,7 @@ test('automatic search stays on across conversations without a quota and sends o
   await first.call();
   assert.equal(first.liveTurn.snapshot(first.liveTurn.conversationId).pending, undefined);
   assert.doesNotMatch(JSON.stringify(first.sent), /privater Kontext|private Datei/);
-  assert.deepEqual(first.sent[0].input.filter(item => item.role === 'user'), [{role: 'user', content: query}]);
+  assert.deepEqual(first.sent[0].input, [{type: 'text', text: query}]);
   const second = fixture(automation);
   for (let i = 1; i <= 16; i++) await second.call({query: 'Öffentliche Frage Nummer ' + i});
   await second.call();
@@ -102,12 +119,8 @@ test('turning off automatic web search aborts a dispatched request', async () =>
   const liveTurn = createLiveTurn('test', 'search', []);
   let observeSend;
   const sent = new Promise(resolve => { observeSend = resolve; });
-  const web = createSearchTurn({automation, liveTurn, chatgpt: {model: 'gpt-6.2-sol', accessToken: 'synthetic'},
-    checkAccess: () => true, fetchRequest: (_, {signal}) => new Promise((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), {once: true});
-      observeSend(signal);
-    }),
-  });
+  const web = createSearchTurn({automation, liveTurn, checkAccess: () => true,
+    chatgpt: nativeSearch((_, signal) => observeSend(signal))});
   const result = assert.rejects(web.search({query}, liveTurn.signal), {code: 'search_aborted'});
   const request = await sent;
   automation.revoke('search');

@@ -1,28 +1,29 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, ArrowLeft, ArrowUp, Ellipsis, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {ChatDictation} from './ChatDictation';
 import {ChatModelChoice} from './ChatModelChoice';
 import {useChatInput} from './useChatInput';
-import {MaterialReference} from './ChatPreview';
-import {GeneratedMedia} from './GeneratedMedia';
+import {lessonMaterialUsageLookup, type LessonMaterialUsage} from './lesson-materials';
+import {ChatCanvas, ChatImage, chatMaterialLoader, MaterialReference} from './ChatPreview';
+import {ChatAudio} from './ChatAudio';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
 import {ChatSteering, ChatSteeringHistory, stoppingTask} from './ChatSteering';
-import {ChatArtifacts} from './ChatArtifacts';
+import {ChatArtifacts, type ChatMaterialActions} from './ChatArtifacts';
 import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown} from './lesson-chat-markdown';
 import {openExternalWebUrl} from './canvas/external-link';
 import './lesson-chat.css';
 
-const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp';
+const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp,.wav,.mp3,.m4a,.mp4,.flac,.ogg,.opus,.oga,.webm,.aac';
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
-const boardEffectLabels = new Map<string, [string, string]>([
-  ['canvas', ['Tafeländerung', 'Tafel geändert']],
-  ['placement', ['Tafelplatzierung', 'Material auf der Tafel platziert']],
-  ['clip', ['Präsentationsausschnitt', 'Präsentationsausschnitt gespeichert']],
-  ['canvasUndo', ['Rücknahme', 'Tafeländerung rückgängig gemacht']],
+const boardEffectLabels = new Map([
+  ['canvas', 'Tafeländerung'],
+  ['placement', 'Tafelplatzierung'],
+  ['clip', 'Präsentationsausschnitt'],
+  ['canvasUndo', 'Rücknahme'],
 ]);
 
 function WebSources({sources}: {sources: ChatExchange['webSources']}) {
@@ -53,7 +54,8 @@ function speechWarning(effect?: ChatEffect) {
   if (effect.transcriptCheck === 'unavailable') return t('Der Textabgleich fehlt. Bitte Aufnahme anhören.');
 }
 
-function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, lessonName, undoHintEffectId}: {
+function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, lessonName, undoHintEffectId, materialActions}: {
+  materialActions: ChatMaterialActions;
   mediaPreview?: {connectionId: string; conversationId: string};
   anchor?: string; undoHintEffectId?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void;
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
@@ -68,12 +70,30 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   const effects = exchange.effects?.filter(effect => effect.status !== 'confirmed' || !effect.path
     || effect.kind === 'placement' || !materialReferences.some(reference => reference.kind === 'material'
       && reference.lessonId === effect.lessonId && reference.path === effect.path)) ?? [];
-  const offeredMedia = new Map(artifacts.flatMap(item =>
-    chat.connected && chat.conversation?.id && item.status === 'ready' && item.preview && item.mediaEffectId
-      ? [[item.mediaEffectId, item.id] as const] : []));
-  const boardChanges = effects.filter(effect => effect.status === 'confirmed' && boardEffectLabels.has(effect.kind));
-  const combineBoard = boardChanges.length > 1 && boardChanges.every(effect =>
-    effect.lessonId === boardChanges[0].lessonId && effect.kind !== 'canvasUndo');
+  // Once adopted, the archive reference replaces the private generation preview.
+  const representedMedia = new Map(artifacts.flatMap(item => {
+    const preview = chat.connected && chat.conversation?.id && (item.status === 'ready' || item.kind === 'audio') && item.preview;
+    const archivedImage = item.kind === 'image' && item.status === 'confirmed'
+      && item.references?.some(ref => ref.kind === 'material' && ref.path);
+    return item.mediaEffectId && (preview || archivedImage) ? [[item.mediaEffectId, item.id] as const] : [];
+  }));
+  // A composed track has no one-to-one mediaEffectId. Keep the receipts in
+  // the conversation, including their warnings, but present one listening result.
+  const finalAudio = complete && (
+    artifacts.find(item => item.kind === 'audio' && !item.mediaEffectId
+      && ((item.preview && chat.connected) || item.status === 'confirmed'))
+    ?? artifacts.find(item => item.hasAudio && item.status !== 'unavailable')
+  );
+  // Keep receipts for undo and warnings. Only actionable results need a second row.
+  const visibleEffects = effects.filter(effect => {
+    if (effect.status !== 'confirmed') return true;
+    if (boardEffectLabels.has(effect.kind) || representedMedia.has(effect.id)) return false;
+    if (effect.previewAvailable === false) return false;
+    if (effect.kind === 'media-speech') return !finalAudio && exchange.status !== 'running';
+    return effect.kind === 'media-image' || (effect.lessonId && effect.path);
+  });
+  const speechWarnings = finalAudio ? [...new Set(effects.filter(effect => !representedMedia.has(effect.id))
+    .map(speechWarning).filter(Boolean))].join(' ') : undefined;
   return <li className="lesson-chat-exchange" data-exchange={anchor}>
     <div className="lesson-chat-question">
       {exchange.question}
@@ -81,38 +101,27 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
     </div>
     <ChatSteeringHistory entries={exchange.steering}/>
     {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
-    <WebSources sources={exchange.webSources}/>
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
-    {!!artifacts.length && <ChatArtifacts items={artifacts} warningFor={item =>
-      item.mediaEffectId && offeredMedia.get(item.mediaEffectId) === item.id
+    {!!artifacts.length && <ChatArtifacts {...materialActions} items={artifacts} warningFor={item =>
+      item === finalAudio ? speechWarnings : item.mediaEffectId && representedMedia.get(item.mediaEffectId) === item.id
         ? speechWarning(effects.find(effect => effect.id === item.mediaEffectId)) : undefined} chat={chat} lessonId={lessonId} lessonName={lessonName} onOpen={onOpen}/>}
-    {!!effects.length && <ul className="lesson-chat-effects" aria-label={t('Teilergebnisse')}>
-      {effects.map(effect => {
+    {(!!visibleEffects.length || !!references.length) && <ul className={visibleEffects.length ? 'lesson-chat-effects' : 'lesson-chat-references'} aria-label={t('Teilergebnisse')}>
+      {visibleEffects.map(effect => {
         const board = boardEffectLabels.get(effect.kind);
-        if (board && combineBoard && effect.status === 'confirmed') {
-          if (effect !== boardChanges[0]) return null;
-          return <li className="chat-board-summary" key={effect.id}>
-            {[...new Set(boardChanges.map(item => item.kind))].map(kind => {
-              const count = boardChanges.filter(item => item.kind === kind).length;
-              const plural = kind === 'placement' ? t('{0} Materialien platziert', count)
-                : kind === 'clip' ? t('{0} Ausschnitte gespeichert', count) : t('{0} Tafeländerungen', count);
-              return <span key={kind}>{count > 1 ? plural : t(boardEffectLabels.get(kind)![1])}</span>;
-            })}
-          </li>;
-        }
-        if (board) return <li key={effect.id}>{effect.status === 'confirmed' ? t(board[1])
-          : t(effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}', t(board[0]))}</li>;
+        if (board) return <li key={effect.id}>
+          {t(effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}', t(board))}
+        </li>;
         const media = effect.kind === 'media-image' || effect.kind === 'media-speech';
         const title = effect.kind === 'media-image' ? t('Bild') : effect.kind === 'media-speech'
           ? (effect.index !== undefined && effect.count !== undefined ? t('Sprachabschnitt {0}/{1}', effect.index + 1, effect.count) : t('Sprachaufnahme'))
           : effect.title ?? effect.path ?? t('Archivaktion');
         const speech = effect.kind === 'media-speech';
-        if (offeredMedia.has(effect.id) && effect.status === 'confirmed') return null;
         const warning = speechWarning(effect);
         if (media && effect.status === 'confirmed') return <li key={effect.id} className={speech ? 'chat-speech' : 'chat-generated-image'}>
-          <span>{speech ? title : t('Erzeugt: {0}', title)}</span>
+          {speech && mediaPreview ? <ChatAudio key={mediaPreview.connectionId + '/' + mediaPreview.conversationId} title={title} id={effect.id} chat={chat} speech/>
+            : (speech || !mediaPreview) && <span>{title}</span>}
           {warning && <small>{warning}</small>}
-          {mediaPreview && <GeneratedMedia key={mediaPreview.connectionId} id={effect.id} kind={effect.kind} {...mediaPreview}/>}
+          {!speech && mediaPreview && <ChatImage key={mediaPreview.connectionId} title={title} id={effect.id} media {...mediaPreview}/>}
         </li>;
         if (media && effect.status === 'uncertain') return <li key={effect.id}>
           <span>{t('Ausgang unklar: {0}', title)}</span>
@@ -121,22 +130,19 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
         return <li key={effect.id}>
           {effect.status === 'confirmed' && effect.lessonId && effect.path
             ? <MaterialReference onOpen={onOpen} reference={{
-              kind: 'material', lessonId: effect.lessonId!, path: effect.path!, title: effect.title ?? effect.path!,
-            }} label={t('Gespeichert: {0}', effect.title ?? effect.path)}/>
-            : <span>{t(effect.status === 'confirmed' ? 'Gespeichert: {0}'
-                : effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}',
-              title)}</span>}
+              kind: 'material', lessonId: effect.lessonId, path: effect.path, title: effect.title ?? effect.path,
+            }}/>
+            : <span>{t(effect.status === 'uncertain' ? 'Ausgang unklar: {0}' : 'In Arbeit: {0}', title)}</span>}
         </li>;
       })}
-    </ul>}
-    {undoHintEffectId && effects.some(effect => effect.id === undoHintEffectId) && <p className="lesson-chat-undo-hint">
-      {t('Solange die Tafel unverändert bleibt, kann ich den letzten Schritt zurücknehmen.')}
-    </p>}
-    {!!references.length && <ul className="lesson-chat-references">
       {references.map(reference => <li key={JSON.stringify(reference)}>
         <MaterialReference reference={reference} onOpen={onOpen}/>
       </li>)}
     </ul>}
+    {undoHintEffectId && effects.some(effect => effect.id === undoHintEffectId) && <p className="lesson-chat-undo-hint">
+      {t('Solange die Tafel unverändert bleibt, kann ich den letzten Schritt zurücknehmen.')}
+    </p>}
+    <WebSources sources={exchange.webSources}/>
   </li>;
 }
 
@@ -173,7 +179,9 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
       {search ? <div className="lesson-chat-media-text" tabIndex={0} role="region" aria-label={t('Suchfrage für OpenAI')}>
         <p dir="auto">{search.query}</p>
       </div> : media && <>
-        <p>{media.kind === 'image' ? t('1 Bild · {0} px', media.size.replace('x', ' × '))
+        <p>{media.kind === 'image' ? media.background === 'transparent'
+          ? t('1 Bild · {0} px · transparenter Hintergrund', media.size.replace('x', ' × '))
+          : t('1 Bild · {0} px', media.size.replace('x', ' × '))
           : media.segments.length === 1 ? t('1 Sprachabschnitt · Stimme {0}', media.voice)
             : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
         <p>{t('OpenAI kann diese Anfrage über deinen API-Key berechnen.')}</p>
@@ -219,7 +227,6 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
         </>}
       </label>)}
       <div className="lesson-chat-approval-actions">
-        <button type="button" className="action-button" onClick={() => void answer({})}>{t('Ohne Antwort weiter')}</button>
         <button type="submit" className="action-button">{t('Antwort senden')}</button>
       </div>
     </fieldset>
@@ -235,6 +242,10 @@ function FilePreview({file}: {file: DraftFile}) {
   }
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     return <a className="action-button" download={file.name} href={`data:application/pdf;base64,${file.data}`}>{t('PDF herunterladen')}</a>;
+  }
+  if (/\.(wav|mp3|m4a|mp4|flac|ogg|opus|oga|webm|aac)$/i.test(file.name)) {
+    const type = extension === 'mp3' ? 'mpeg' : extension === 'm4a' ? 'mp4' : extension;
+    return <audio controls preload="metadata" style={{maxWidth: '100%'}} aria-label={file.name} src={`data:audio/${type};base64,${file.data}`}/>;
   }
   const bytes = Uint8Array.from(atob(file.data.slice(0, 8000)), character => character.charCodeAt(0));
   return <pre>{new TextDecoder().decode(bytes)}{file.data.length > 8000 && '…'}</pre>;
@@ -262,11 +273,17 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
     }}/>;
 }
 
-export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onFollow, onAgentRights}: {
+export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onFollow, onAgentRights, materialActions}: {
+  canvasUsage?: LessonMaterialUsage;
+  materialRevision?: number;
+  materialActions: ChatMaterialActions;
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; workspace: boolean; width: number;
   onAgentRights(trigger: HTMLButtonElement): void;
   onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
 }) {
+  const load = useMemo(() => lessonId ? chatMaterialLoader(lessonId) : undefined, [lessonId, materialRevision]);
+  const canvas = useMemo(() => lessonId && canvasUsage && load
+    ? {lessonId, load, lookup: lessonMaterialUsageLookup(canvasUsage)} : undefined, [lessonId, canvasUsage, load]);
   const [overview, setOverview] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
@@ -323,8 +340,8 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
   }, 0);
   const input = useChatInput(draft.text, conversation?.status === 'active' && !active);
-  const rights = (chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable')
-    && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>;
+  const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
+  const attach = () => fileInput.current?.click();
   const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
     && reading !== conversationId && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
@@ -607,6 +624,17 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     </ul>;
   }
 
+  const compactHeader = showConversation && !!conversation && !workspace && width < 330;
+  const newChat = <button type="button" className={compactHeader ? 'action-button' : 'action-button icon-only'}
+    aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
+    disabled={chat.changing || !chat.status || chat.status.phase === 'disabled' || chat.status.phase === 'unavailable'}
+    onClick={() => {
+      if (compactHeader) closeMenu();
+      change({op: 'create'}, true);
+    }}>
+    <Plus size={21} aria-hidden="true"/>{compactHeader && t('Neues Gespräch')}
+  </button>;
+
   return <aside ref={panel} className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
     data-workspace={workspace || undefined} role={workspace ? 'dialog' : undefined} aria-modal={workspace || undefined}
     data-dragging={dragging || undefined} onDragOver={event => {
@@ -659,11 +687,55 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
     </button>
     <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
       <header className="lesson-chat-header">
-        <h2><Bot size={19} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span></h2>
-        <button type="button" className="action-button icon-only" aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
-          disabled={chat.changing || !chat.status || chat.status.phase === 'disabled' || chat.status.phase === 'unavailable'} onClick={() => change({op: 'create'}, true)}>
-          <Plus size={21} aria-hidden="true"/>
-        </button>
+        {showConversation && (conversation || (!workspace && chat.conversations.length > 0)) ? <div className="lesson-chat-conversation-heading">
+          {!workspace && chat.status?.phase !== 'disabled' && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
+            aria-label={t('Gespräche öffnen')} aria-controls="lesson-chat-overview" title={t('Gespräche öffnen')}
+            onClick={() => showOverview(true)}><ArrowLeft size={19} aria-hidden="true"/></button>}
+          {conversation && <div ref={menu} className="lesson-chat-management" onBlur={event => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+          }} onKeyDown={event => {
+            if (!menuOpen || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.lesson-chat-menu button:not(:disabled)'));
+            if (!buttons.length) return;
+            event.preventDefault();
+            const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            const step = event.key === 'ArrowUp' ? -1 : 1;
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+              : (current + step + buttons.length) % buttons.length;
+            buttons[next]?.focus();
+          }}>
+            <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1} aria-label={conversation.title}>
+              <button ref={menuButton} className="action-button" type="button" aria-label={t('Gespräch verwalten')}
+              title={conversation.title + ' · ' + t('Gespräch verwalten')} aria-expanded={menuOpen} aria-controls="lesson-chat-management-actions"
+              onClick={() => setMenuOpen(!menuOpen)}>
+                <bdi>{conversation.title}</bdi><ChevronDown size={15} aria-hidden="true"/>
+              </button>
+            </h3>
+            <div id="lesson-chat-management-actions" className="lesson-chat-menu" role="group" aria-label={t('Gespräch verwalten')} hidden={!menuOpen}>
+              {conversation.status !== 'trash' && <button className="action-button" type="button" disabled={!canManage}
+                onClick={() => {
+                  closeMenu();
+                  setRename({id: conversation.id, revision: conversation.revision, title: conversation.title});
+                }}><Pencil size={17} aria-hidden="true"/>{t('Umbenennen')}</button>}
+              {conversation.status === 'active'
+                ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('archive')}>
+                  <Archive size={17} aria-hidden="true"/>{t('Archivieren')}</button>
+                : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>
+                  <RotateCcw size={17} aria-hidden="true"/>{t('Wiederherstellen')}</button>}
+              {!!saved.length && lessonId && <button className="action-button" type="button"
+                onClick={() => { closeMenu(); setContextView('files'); }}>{t('Gespeicherte Kontextdateien')}</button>}
+              {!!legacyExchanges.length && <button className="action-button" type="button"
+                onClick={() => { closeMenu(); setContextView('legacy'); }}>{t('Alte Beiträge freigeben')}</button>}
+              {compactHeader && newChat}
+              <button className="action-button lesson-chat-destructive" type="button" disabled={!canManage}
+                onClick={() => manage(conversation.status === 'trash' ? 'purge' : 'trash')}>
+                <Trash2 size={17} aria-hidden="true"/>
+                {t(conversation.status === 'trash' ? 'Endgültig löschen' : 'In den Papierkorb')}
+              </button>
+            </div>
+          </div>}
+        </div> : <h2><Bot size={19} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span></h2>}
+        {!compactHeader && newChat}
         {workspace
           ? <button ref={backButton} type="button" className="action-button lesson-chat-back" onClick={() => showWorkspace(false)}>
             <Minimize size={18} aria-hidden="true"/>{t('Zur Seitenleiste')}
@@ -690,50 +762,6 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
           {showList && !workspace && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         </section>
         <div className="lesson-chat-conversation" hidden={!showConversation}>
-          {(conversation || (!workspace && chat.conversations.length > 0)) && <div className="lesson-chat-conversation-heading">
-            {!workspace && showConversation && chat.status?.phase !== 'disabled' && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
-              aria-label={t('Gespräche öffnen')} aria-controls="lesson-chat-overview" title={t('Gespräche öffnen')}
-              onClick={() => showOverview(true)}><ArrowLeft size={19} aria-hidden="true"/></button>}
-            {conversation && <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1}>{conversation.title}</h3>}
-            {conversation && <div ref={menu} className="lesson-chat-management" onBlur={event => {
-              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
-            }} onKeyDown={event => {
-              if (!menuOpen || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.lesson-chat-menu button:not(:disabled)'));
-              if (!buttons.length) return;
-              event.preventDefault();
-              const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-              const step = event.key === 'ArrowUp' ? -1 : 1;
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-                : (current + step + buttons.length) % buttons.length;
-              buttons[next]?.focus();
-            }}>
-              <button ref={menuButton} className="action-button icon-only" type="button" aria-label={t('Gespräch verwalten')}
-                title={t('Gespräch verwalten')} aria-expanded={menuOpen} aria-controls="lesson-chat-management-actions"
-                onClick={() => setMenuOpen(!menuOpen)}><Ellipsis size={20} aria-hidden="true"/></button>
-              <div id="lesson-chat-management-actions" className="lesson-chat-menu" role="group" aria-label={t('Gespräch verwalten')} hidden={!menuOpen}>
-                {conversation.status !== 'trash' && <button className="action-button" type="button" disabled={!canManage}
-                  onClick={() => {
-                    closeMenu();
-                    setRename({id: conversation.id, revision: conversation.revision, title: conversation.title});
-                  }}><Pencil size={17} aria-hidden="true"/>{t('Umbenennen')}</button>}
-                {conversation.status === 'active'
-                  ? <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('archive')}>
-                    <Archive size={17} aria-hidden="true"/>{t('Archivieren')}</button>
-                  : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>
-                    <RotateCcw size={17} aria-hidden="true"/>{t('Wiederherstellen')}</button>}
-                {!!saved.length && lessonId && <button className="action-button" type="button"
-                  onClick={() => { closeMenu(); setContextView('files'); }}>{t('Gespeicherte Kontextdateien')}</button>}
-                {!!legacyExchanges.length && <button className="action-button" type="button"
-                  onClick={() => { closeMenu(); setContextView('legacy'); }}>{t('Alte Beiträge freigeben')}</button>}
-                <button className="action-button lesson-chat-destructive" type="button" disabled={!canManage}
-                  onClick={() => manage(conversation.status === 'trash' ? 'purge' : 'trash')}>
-                  <Trash2 size={17} aria-hidden="true"/>
-                  {t(conversation.status === 'trash' ? 'Endgültig löschen' : 'In den Papierkorb')}
-                </button>
-              </div>
-            </div>}
-          </div>}
           {conversation && rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
             event.preventDefault();
             if (!canManage || !rename.title.trim()) return;
@@ -773,16 +801,18 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
           });
         }}>
+          <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-            {chat.messages.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+            {chat.messages.map((exchange, index) => <ChatReply materialActions={materialActions} key={conversationId + ':' + (exchange.turnId ?? index)}
               anchor={exchange.turnId ?? String(index)} undoHintEffectId={undoHintEffectId} mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
               exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}
               onOpen={reference => void openReference(reference)}/>)}
             {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
+              <ChatReply materialActions={materialActions} mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
                 exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}
                 onOpen={reference => void openReference(reference)}/>}
           </ol>
+          </ChatCanvas.Provider>
           {request && active && <div ref={requestCard} tabIndex={-1} id="lesson-chat-current-request" className="lesson-chat-request-card"
             role="group" aria-label={t('Antwort nötig')}>
             <span ref={requestStart} className="lesson-chat-request-start" aria-hidden="true"/>
@@ -790,7 +820,9 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               isCurrent={() => chat.isCurrent(active.conversationId, chat.connectionId)}
               onAnswer={value => action('answer', {conversationId: active.conversationId, turnId: active.id, requestId: request.id, value})}/>
           </div>}
-          {active && !request && !stopping && <p className="lesson-chat-status" role="status">{t(active.progress)}</p>}
+          {chat.connected && active && !requestId && !stopping && <p className="lesson-chat-status" role="status">
+            <span className="lesson-chat-progress">{t(active.progress)}</span>
+          </p>}
         </div>
         {contextView !== 'legacy' && !!chat.recall.length && <button className="action-button" type="button"
           onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}
@@ -841,7 +873,7 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             {t(requestId || stopping ? runningLabel : 'Zum laufenden Auftrag')}
           </button>}
         </div>
-        <ChatSteering key={chat.connectionId} chat={chat} stopping={stopping} active={active} rights={rights} onStop={stop}
+        <ChatSteering key={chat.connectionId} chat={chat} stopping={stopping} active={active} rights={hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>} onStop={stop}
           onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>
         {conversation?.status === 'active' && !active && <form className="lesson-chat-composer" onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
@@ -877,6 +909,21 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
             })}
           </ul>}
           <textarea ref={input} rows={1} maxLength={2000} value={draft.text} readOnly={!editing}
+            onPaste={event => {
+              if (!editing) return;
+              const image = (type: string) => /^image\/(png|jpeg|webp)$/.test(type);
+              const files = [...event.clipboardData.files].filter(file => image(file.type));
+              if (!files.length) {
+                for (const item of event.clipboardData.items) {
+                  if (item.kind !== 'file' || !image(item.type)) continue;
+                  const file = item.getAsFile();
+                  if (file) files.push(file);
+                }
+              }
+              if (!files.length) return;
+              event.preventDefault();
+              void addFiles(files);
+            }}
             aria-label={t('Nachricht')} placeholder={t('Nachricht …')} onChange={event => edit({text: event.target.value})}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -894,11 +941,11 @@ export function LessonChatPanel({chat, lessonId, lessonName, open, width, onResi
               if (event.currentTarget.files) void addFiles(event.currentTarget.files);
               event.currentTarget.value = '';
             }}/>
-            <button className="action-button icon-only" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
-              disabled={!editing} onClick={() => fileInput.current?.click()}><Plus size={18} aria-hidden="true"/></button>
-            {rights}
+            <button className="action-button icon-only chat-attach" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
+              disabled={!editing} onClick={attach}><Plus size={18} aria-hidden="true"/></button>
+            {hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
+            <ChatModelChoice chat={chat} disabled={!editing}/>
             <div className="chat-composer-end">
-              <ChatModelChoice chat={chat} disabled={!editing}/>
               <ChatDictation input={input} disabled={!editing}/>
               <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend} aria-label={t('Senden')}
                 title={t('Senden')}><ArrowUp size={16}/></button>

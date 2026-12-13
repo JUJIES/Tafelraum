@@ -57,6 +57,7 @@ test('runs semantic actions against linked script and stylesheet in a nested dig
   ]});
   assert.deepEqual(result.material, {id: 'experiment', title: 'Synthetische Übung', entry});
   assert.match(result.results[0].text, /Übung/);
+  assert.deepEqual(result.results[5], {type: 'click', executed: true});
   assert.equal(result.results[6].text, '38 | 2 | true | rgb(1, 2, 3)');
   assert.equal(result.results[7].value, '38');
   const screenshot = result.results[8].path;
@@ -65,6 +66,26 @@ test('runs semantic actions against linked script and stylesheet in a nested dig
   assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
   assert.equal(bytes.readUInt32BE(16), 500);
   assert.deepEqual((await readdir(source)).sort(), ['feedback.mjs', 'lesson.mjs', 'manifest.json', 'styles.css', 'ui']);
+});
+
+test('reads the remaining browser text and field value by reported offset', darwin, async t => {
+  const beginning = 'x'.repeat(12_000);
+  const {workspace, directory} = await fixture(t,
+    `<p data-testid="long">${beginning}Ende des Texts</p><label for="long-field">Langfeld</label><textarea id="long-field">${beginning}Ende des Felds</textarea>`);
+  const result = await inspectMaterial({workspace, directory, actions: [
+    {type: 'read', target: {testId: 'long'}},
+    {type: 'read', target: {label: 'Langfeld'}},
+    {type: 'read', target: {testId: 'long'}, offset: beginning.length},
+    {type: 'read', target: {label: 'Langfeld'}, offset: beginning.length},
+  ]});
+  const [text, field, textEnd, fieldEnd] = result.results;
+  assert.equal(text.textCoverage.nextOffset, beginning.length);
+  assert.equal(field.valueCoverage.nextOffset, beginning.length);
+  assert.equal(textEnd.text, 'Ende des Texts');
+  assert.equal(fieldEnd.value, 'Ende des Felds');
+  assert.equal(textEnd.textCoverage.nextOffset, undefined);
+  assert.equal(fieldEnd.valueCoverage.nextOffset, undefined);
+  await assert.rejects(inspectMaterial({workspace, directory, actions: [{type: 'read', offset: -1}]}), /read.offset/);
 });
 
 test('denies popup, parent DOM, workspace siblings, network and local-file resources', darwin, async t => {
@@ -120,7 +141,7 @@ test('shared actions reject the top page, arbitrary selectors and key shortcuts'
   await assert.rejects(runActions({page, frame, actions: [{type: 'click', target: {selector: 'button'}}]}), /Materialziel/);
   await assert.rejects(runActions({page, frame, actions: [{type: 'press', target: {role: 'button'}, key: 'Control+L'}]}), /Inhaltstaste/);
   await assert.rejects(runActions({page, frame, actions: [{type: 'screenshot', path: '../escape.png'}]}), /zusätzliche Felder/);
-  assert.deepEqual(await runActions({page, frame, actions: [{type: 'read'}]}), [{type: 'read', text: 'Material'}]);
+  assert.deepEqual(await runActions({page, frame, actions: [{type: 'read'}]}), [{type: 'read', text: 'Material', textCoverage: {offset: 0, end: 8, totalCharacters: 8}}]);
   await page.locator('iframe').evaluate(element => element.setAttribute('sandbox', 'allow-scripts allow-same-origin'));
   await assert.rejects(runActions({page, frame, actions: [{type: 'read'}]}), /ausschließlich mit allow-scripts/);
 });

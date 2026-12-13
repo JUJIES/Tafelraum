@@ -5,11 +5,33 @@ export function tokenDelta(previous, total) {
   if (!total || previous === null) return null;
   const counts = {};
   for (const key of ['totalTokens', 'inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningOutputTokens']) {
-    const count = total[key] - (previous?.[key] ?? 0);
-    if (!Number.isSafeInteger(count) || count < 0) return null;
-    counts[key] = count;
+    const before = previous === undefined ? 0 : previous[key];
+    if (!Number.isSafeInteger(before) || before < 0 || !Number.isSafeInteger(total[key]) || total[key] < before) return null;
+    counts[key] = total[key] - before;
   }
   return counts;
+}
+
+// A resumed thread can replay its old usage before the first turn starts.
+// Only take samples for the current turn. When the prior total is unknown,
+// its first response establishes the baseline. Subsequent tool rounds and
+// duplicate notifications are covered by the final cumulative difference.
+export function createTurnUsage(previous) {
+  let baseline = previous;
+  let total;
+  let invalid = false;
+  return {
+    update(usage) {
+      if (total === undefined && baseline === null) {
+        baseline = usage?.last ? tokenDelta(usage.last, usage.total) : null;
+      }
+      const next = usage?.total;
+      if (!tokenDelta(total ?? baseline, next)) invalid = true;
+      total = next ?? null;
+    },
+    get counts() { return invalid ? null : tokenDelta(baseline, total); },
+    get total() { return invalid ? null : total ?? null; },
+  };
 }
 
 export function startLog(record, {model, test, lessonId}) {

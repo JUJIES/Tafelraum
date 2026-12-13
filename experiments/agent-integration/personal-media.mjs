@@ -27,7 +27,7 @@ export function personalMedia(approval) {
           }
           next++;
           const apiKey = reservation ? reservation.begin(index) : manual.apiKey;
-          if (!speech) return generateImage({apiKey, signal: cancellation, prompt: request.prompt, size: request.size});
+          if (!speech) return generateImage({apiKey, signal: cancellation, prompt: request.prompt, size: request.size, background: request.background});
           const text = request.segments[index];
           const {wav, durationMs, usage, transcript} = await speech.synthesizeSpeech({apiKey, text, voice: request.voice, signal: cancellation});
           return {wav, durationMs, usage, transcriptCheck: !transcript ? 'unavailable'

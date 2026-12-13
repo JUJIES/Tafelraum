@@ -1,6 +1,5 @@
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const proofVersion = /^[mh]:[a-f0-9]{64}$/;
-export const proofKind = version => version[0];
 
 export function validCollectionDependencies({contexts, materials, conversations, collection} = {}) {
   const nonempty = value => typeof value === 'string' && value.length > 0;
@@ -10,15 +9,11 @@ export function validCollectionDependencies({contexts, materials, conversations,
   const pair = (value, check) => Array.isArray(value) && value.length === 2 && check(...value);
   return typeof collection === 'boolean'
     && all(contexts, value => pair(value, (id, files) => validId(id) && all(files, validFileId)))
-    && all(materials, value => pair(value, (id, source) => {
-      if (!validId(id) || !nonempty(source?.archivePath) || !all(source.paths, nonempty)
-        || !all(source.versions, item => pair(item, (path, version) => nonempty(path)
-          && typeof version === 'string' && proofVersion.test(version)))) return false;
-      const paths = new Set(source.paths);
-      return new Set(source.versions.map(([path]) => path)).size === paths.size
-        && new Set(source.versions.map(([path, version]) => JSON.stringify([path, proofKind(version)]))).size === source.versions.length
-        && source.versions.every(([path]) => paths.has(path));
-    }))
+    && all(materials, value => pair(value, (id, source) =>
+      validId(id) && nonempty(source?.archivePath) && all(source.paths, nonempty)
+      && (source.revocations === undefined || all(source.revocations, item =>
+        pair(item, (path, token) => source.paths.includes(path) && typeof token === 'string' && uuid.test(token)))
+        && new Set(source.revocations.map(([path]) => path)).size === source.revocations.length)))
     && all(conversations, id => typeof id === 'string' && uuid.test(id));
 }
 
@@ -36,7 +31,8 @@ export function eligibleRecall(message, {collection, scope, restrictToLesson}) {
   const destination = message.destination ?? undefined;
   const attachments = message.attachments ?? [];
   const destinationFiles = new Set(dependencies.contexts.filter(([id]) => id === destination).flatMap(([, files]) => files));
-  if (!Array.isArray(attachments) || attachments.length > destinationFiles.size) return false;
+  if (!Array.isArray(attachments)
+    || (dependencies.chatAttachments !== true && attachments.length > destinationFiles.size)) return false;
   if (collection) return true;
   if (dependencies.collection || dependencies.conversations.length) return false;
   if (!restrictToLesson) return true;

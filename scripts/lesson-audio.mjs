@@ -37,7 +37,7 @@ async function readAt(file, position, length) {
   return buffer;
 }
 
-async function parseWave(file, size, name) {
+export async function parseWave(file, size, name) {
   const invalid = () => new Error(`${name}: Ungültige WAV-Datei. Erwartet wird Mono-PCM16.`);
   if (size < 44) throw invalid();
   const riff = await readAt(file, 0, 12);

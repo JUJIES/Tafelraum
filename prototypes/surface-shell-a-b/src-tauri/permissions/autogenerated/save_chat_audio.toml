@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-chat-audio"
+description = "Enables the save_chat_audio command without any pre-configured scope."
+commands.allow = ["save_chat_audio"]
+
+[[permission]]
+identifier = "deny-save-chat-audio"
+description = "Denies the save_chat_audio command without any pre-configured scope."
+commands.deny = ["save_chat_audio"]

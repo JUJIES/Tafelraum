@@ -170,7 +170,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   // Only personal builds that stage the preview include this module.
   const lessonChat = await exists(lessonChatModule)
     ? await (await import(lessonChatModule)).createPersonalLessonChat(path.resolve(archiveRoot),
-      () => `http://127.0.0.1:${server.address().port}`, nativeSession?.approval)
+      () => `http://127.0.0.1:${server.address().port}`, nativeSession?.approval, nativeSession ? canvasAgent.capture : undefined)
     : undefined;
   const archive = createArchiveMiddleware(path.resolve(archiveRoot), {
     directSentenceGateway: gateway, sentenceGateway: companion,
@@ -201,11 +201,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
       request.interactiveAssetSource = `http://${request.headers.host}/__material/${token}/${lesson}/${material}/`;
       request.url = `/api/archive/lessons/${lesson}/materials/interactive/${material}/${resource}${requestUrl.search}`;
       archive(request, response, () => json(response, 404, { error: "Material nicht gefunden." }));
-      return;
-    }
-    // OAuth is an external top-level navigation and authenticates with its one-time state.
-    if (lessonChat && pathname === '/auth/callback' && request.method === 'GET') {
-      void lessonChat.handle(request, response, requestUrl);
       return;
     }
     if (!localRequestOnly(request, response)) return;

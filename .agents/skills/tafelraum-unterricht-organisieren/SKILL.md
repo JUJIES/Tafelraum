@@ -11,27 +11,20 @@ und Zielstunde dürfen aus unterschiedlichen Zusammenhängen stammen.
 
 ## Einstieg und Ziel
 
-Die Wurzel des geöffneten Tafelraum-Checkouts oder des von der App genannten
-Agentenpakets bestimmen (`README.md`, beim Paket zusätzlich `agent-kit.json`).
-Pfade in diesem Skill beziehen sich darauf; keine persönliche Plugininstallation
-voraussetzen. Die App nennt im Startauftrag ihre Adresse und Node-Laufzeit.
-Bei jedem Verbindungsbefehl diese Adresse ausdrücklich als `--url` mitgeben.
-Helfer von dieser Wurzel ausführen:
-`node scripts/tafelraum-unterricht.mjs --help`.
-Vertrag und Befehle bei Bedarf:
-[Unterricht organisieren](../../../docs/implementation/47_TEACHING_AGENT.md).
-Vor produktiven Schreibschritten die Regeln in [AGENTS.md](../../../AGENTS.md)
-beachten, auch wenn der Chat außerhalb dieses Repositorys liegt.
-Die laufende Desktop-App liefert die aktive Archivbasis; kein stiller Rückfall
-auf `data/unterrichtsarchiv`, einen Chatordner oder ein anderes Archiv.
+Im integrierten Assistenten liefern der sichtbare Katalog und
+`archive_request` die verfügbaren Stunden, Materialien und bestätigten
+Zustände. Die laufende Lehrer-App bestimmt das aktive Archiv. Für den
+externen Zugang gelten die [CLI-Anleitung und Arbeitsphasen](../../../docs/implementation/47_TEACHING_AGENT.md).
+Vor direkten produktiven Dateiänderungen gelten die Sicherungsregeln in
+[AGENTS.md](../../../AGENTS.md).
 
 1. Eine im aktuellen Auftrag genannte Zielstunde hat Vorrang. Sonst ein im
    Gespräch eindeutig festgelegtes Ziel übernehmen, auch bei „füg hinzu“ oder
    „bereite jetzt den Canvas vor“. Ein Reihenchat allein bezeichnet keine Stunde.
    Die offene App-Stunde ist nur dann Ziel, wenn der Nutzer darauf Bezug nimmt
    oder die Zuordnung im Gespräch eindeutig ist. Sie ersetzt kein genanntes Ziel.
-2. Mit `find --query "…"` und optional Klasse/Fach/Reihe im realen Archiv suchen.
-   Anschließend `resolve --lesson "Titel oder ID"` verwenden. Die Antwort enthält
+2. Eine bekannte Stunde kann direkt mit `resolve` geprüft werden. Zur Suche
+   bietet `find` Titel, Klasse, Fach und Reihe an. Die Antwort enthält
    stabile IDs und den vollständigen Pfad Klasse → Fach → Reihe → Stunde.
    Für Folgebefehle die bestätigte ID benutzen; bei ausdrücklicher Zieländerung
    neu auflösen. Keine dauerhafte Chatzuordnungsdatei anlegen.
@@ -44,11 +37,8 @@ auf `data/unterrichtsarchiv`, einen Chatordner oder ein anderes Archiv.
 
 ## Autorisierten Schritt ausführen
 
-Die vorhandene Arbeitsblattpipeline bleibt zuständig für Inhalt, Gestaltung,
-Lösungen, HTML-/Room-Vertrag und Druckabnahme. `tafelraum-unterrichtsmaterial`
-und bei HTML `tafelraum-interactive-html` weiter verwenden. Dieser Skill ergänzt
-die Organisation danach; er erzeugt weder eine zweite Pipeline noch zusätzliche
-Gestaltungsregeln.
+Bei einer beauftragten Übernahme die passende geprüfte Materialfassung
+verwenden. Organisation und Materialentwicklung können unabhängig beginnen.
 
 - **Erstellen/überarbeiten:** allein ein Materialauftrag; weiterhin im
   Ausgabebereich arbeiten. Keine automatische Stunde, Archivierung oder Platzierung.
@@ -61,15 +51,13 @@ Gestaltungsregeln.
   gleichen Titel/Termin; kein ungefragtes Duplikat.
 - **Datei/Link hinzufügen:** `import` bzw. `link` mit Ziel-ID. Upload ist additiv
   und nutzt den normalen Materialimport. Er verändert keinen Canvas.
-  Word-Dateien zuerst als PDF exportieren und dieses PDF importieren.
-  Bereits archivierte Word-PDFs über `materials` als PDF weiterverwenden.
 - **HTML hinzufügen:** `install-html --mode worksheet` für ABs/Hybridmaterial;
   nutzt unverändert den vorhandenen Installer mit `require-print`. `digital`
   nur für digitale Tools oder eine ausdrückliche rein digitale Fassung. Keine
   Umdeklaration, um Prüfungen zu umgehen. Die tatsächliche Druckabnahme bleibt
   separat verbindlich. Geänderte bestehende Pakete werden nicht überschrieben.
-- **Benennen/sortieren:** zuerst `materials` lesen, dann `rename` mit bisherigem
-  Namen bzw. `order` mit bisheriger vollständiger Pfadliste. Vorhandene
+- **Benennen/sortieren:** `rename` braucht den aktuellen Namen und `order` die
+  aktuelle vollständige Pfadliste. `materials` liefert diese bei Bedarf. Vorhandene
   Konfliktprüfung erhalten. Löschen, Verschieben, Duplizieren und Paketupdates
   gehören noch nicht zum neuen Befehlsumfang; nicht über Dateimanipulation emulieren.
 
@@ -80,46 +68,16 @@ der dortigen Regel sichern. Dieser Skill führt keine neue Bestätigungspflicht 
 
 ## Sichtbare Arbeitsphase in Tafelraum
 
-Bei jedem beauftragten Canvas-Schreibauftrag sowie bei mehrstufiger
-Unterrichtsvorbereitung mit Archiv- oder Canvasübernahme die vorhandene
-Arbeitsphase als Teil des Auftrags führen. Sobald Zielstunde und Lehreransicht
-feststehen, vor der ersten eigentlichen Vorbereitung mit
-`work-start --lesson ID --work-id UUID` beginnen. Ist Materialerstellung samt
-Übernahme beauftragt und das Ziel bereits bekannt, startet die Phase vor der
-Materialerstellung. Die Anlage einer neuen Stunde selbst geht der Phase voraus.
-Für reine Entwürfe ohne bestätigte Zielstunde gelten die normalen Chat-Updates.
-
-- Eindeutige Lehreransicht, lokales `--url`, geprüfte `--archive-root` und dieselbe
-  `--work-id` durchgängig verwenden. Bei mehreren Fenstern die betroffene
-  Organisationssitzung explizit wählen. Die Canvas-Sitzungs-ID ist separat.
-- Spätestens alle 30 Sekunden aktiver Arbeit `work-heartbeat` senden, auch
-  während längerer Materialerstellung, Prüfungen und getrennt laufender Befehle.
-  Bei längeren Tools früh zurückkehren und zwischen den Prüfungen das nächste
-  Lebenszeichen senden. Die App zeigt konkrete Import- und Canvasaktionen aus
-  den echten Befehlen und zwischen ihnen „Bereitet Materialien vor“.
-- `work-finish` erst nach Bestätigung aller beauftragten Schritte verwenden.
-  Bei Canvasarbeit muss die Zielstunde geöffnet und gespeichert sein. Bei Abbruch
-  `work-cancel` senden und bei unbestätigtem Schreiben den vorhandenen
-  Auftragsstatus prüfen. Kein Lebenszeichen nach Ende des Auftrags senden.
-- Für reine Materialerstellung mit Archivübernahme `--work-scope archive` bei
-  `work-start` und dieselbe `--work-id` auch bei jedem Import, Link oder
-  HTML-Installer angeben. Die App bestätigt den Abschluss anhand des
-  Materialbestands auch in einer geschlossenen Zielstunde. Unterstützt ein
-  älterer Host den Archivabschluss noch nicht, verwende den regulären
-  Importstatus und melde die Anzeigegrenze. Für die Statusanzeige die
-  laufende Stunde oder Präsentation nicht wechseln.
-- Fehlende, abgelaufene oder nicht eindeutig zuordenbare Anzeige als solche
-  benennen. Archiv-/Canvasbestätigung und Sichtbarkeit getrennt behandeln.
-  Eine fehlende Anzeige ist kein Grund, bestätigte Schreibbefehle zu wiederholen.
-
-Der [Organisationsvertrag](../../../docs/implementation/47_TEACHING_AGENT.md#continuous-lesson-preparation-local-development)
-beschreibt Lebensdauer und Abschlussbedingungen.
+Der integrierte Assistent kann ohne Arbeitsphase entwerfen und prüfen.
+Die Produktwerkzeuge führen die Arbeitsphase für beauftragte Schreibschritte. Prüfe deren bestätigte Ergebnisse. Eine fehlende
+Fortschrittsanzeige ist kein Grund, bestätigte Schritte zu wiederholen.
+Beim externen CLI-Zugang gelten [Start, Heartbeat und Abschluss](../../../docs/implementation/47_TEACHING_AGENT.md#continuous-lesson-preparation-local-development).
 
 ## Canvas und Präsentation
 
-Bei „bereite den Canvas vor“ oder „clippe die Materialien“ dieselbe Zielregel
-anwenden, Materialbestand lesen und die Zielstunde mit `open` öffnen, wenn nötig.
-Dann `tafelraum-canvas-vorbereiten` verwenden. Vorhandene Objekte und Clips prüfen,
+Für eine beauftragte Canvasvorbereitung müssen Zielstunde, Materialbestand und
+Tafelzustand ausreichend geklärt sein. Der Canvas-Skill bietet bei Bedarf
+Details zu Objekten, Clips und Speicherung. Vorhandene Platzierungen prüfen,
 statt Materialien erneut zu platzieren. Die Lernhandlung bestimmt Anordnung und
 Clipfolge; Lösungen nicht ungefragt in eine Schüler-Präsentationsfolge aufnehmen.
 
@@ -134,8 +92,8 @@ ist kein Bestandteil der Vorbereitung.
 `materials` bestätigt Bestand und Zuordnung. Eine Importantwort mit
 `persisted:true` und `view.refreshed:false` bedeutet: archiviert, aber die offene
 Liste nicht aktualisiert. Nur `refresh` wiederholen, nicht den Import.
-Bei unbestätigten Aufträgen zuerst `job` mit derselben Sitzung/requestId lesen;
-kein blinder Retry und kein App-/Cache-/Outbox-Reset.
+Bei unbestätigten Aufträgen zuerst den aktuellen Zustand prüfen. Beim externen
+Zugang zusätzlich `job` mit derselben Sitzung und Request-ID abfragen.
 
 Kurz berichten, was erreicht wurde, einschließlich Zielpfad. Archiviert, Canvas
 vorbereitet und tatsächlich präsentiert sind unterschiedliche Zustände. Eine

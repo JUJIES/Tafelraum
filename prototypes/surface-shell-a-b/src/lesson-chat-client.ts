@@ -11,10 +11,11 @@ export type ContextFile = {id: string; name: string; type: string; size: number}
 export type PreviewFile = Pick<ContextFile, 'name' | 'type'> & {data: string};
 type Question = {id: string; question: string; isOther: boolean; options: {label: string; description: string}[] | null};
 type ChatMediaApproval = {scopeId: string; estimatedCents: number; previousUncertainCents?: number; previousUncertain?: boolean} & (
-  {kind: 'image'; size: string; prompt: string} | {kind: 'speech'; voice: string; segments: string[]}
+  {kind: 'image'; size: string; prompt: string; background?: 'transparent'} | {kind: 'speech'; voice: string; segments: string[]}
 );
 export type ChatRequest = {id: string} & ({kind: 'approval'; text: string; media?: ChatMediaApproval; search?: {scopeId: string; query: string}} | {kind: 'questions'; questions: Question[]});
 export type ChatEffect = {
+  previewAvailable?: boolean;
   estimatedCents?: number; index?: number; count?: number; transcriptCheck?: 'match' | 'review' | 'unavailable';
   id: string; kind: string; status: 'pending' | 'confirmed' | 'uncertain'; lessonId?: string; title?: string; path?: string;
 };
@@ -68,13 +69,13 @@ type ConversationChange =
   | {op: 'select'; conversationId: string}
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type SendAttempt = {
-  draft: ChatDraft; model?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
+  draft: ChatDraft; model?: string; effort?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type WorkMode = 'draft' | 'confirm' | 'prepare';
 export type ChatAccount = {id: string; number: number; email?: string};
 type ChatState = {
-  lessonId: string; status: {phase: string; detail?: string; model?: string; searchAvailable?: boolean; models?: {slug: string; label: string}[]; accounts?: ChatAccount[]; activeAccountId?: string; retryId?: string}; busy: boolean;
+  lessonId: string; status: {phase: string; detail?: string; model?: string; effort?: string; searchAvailable?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; accounts?: ChatAccount[]; activeAccountId?: string; canDisconnect?: boolean}; busy: boolean;
   chatVersion: number; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
@@ -330,16 +331,16 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     }
   }
 
-  async function changeModel(model: string) {
+  async function changeModel(model: string, effort?: string) {
     if (switchingModel || pendingRef.current || snapshot?.busy || !snapshot?.connectionId ||
         snapshot.status.phase !== 'connected' || !snapshot.status.models?.some(item => item.slug === model)) throw Error();
     const {connectionId} = snapshot;
     setSwitchingModel(true);
     try {
-      const result = await chatAction<{model: string; searchAvailable: boolean}>('model', {model}, connectionId);
+      const result = await chatAction<{model: string; effort?: string; searchAvailable: boolean}>('model', {model, effort}, connectionId);
       if (result.model !== model) throw Error();
       setSnapshot(current => current?.connectionId === connectionId
-        ? {...current, status: {...current.status, model, searchAvailable: result.searchAvailable}} : current);
+        ? {...current, status: {...current.status, model, effort: result.effort, searchAvailable: result.searchAvailable}} : current);
     } finally {
       setSwitchingModel(false);
       refresh();
@@ -350,6 +351,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const id = selected;
     if (!id || !edit || switchingModel || pendingRef.current || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
     const connectionId = snapshot.connectionId;
+    const effort = snapshot.status.effort;
     const model = snapshot.status.models?.length ? snapshot.status.model : undefined;
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
@@ -363,7 +365,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         const fresh = await reconcileSend(id, edit, clientTurnId);
         if (!fresh) return;
         const previous = attempts.current.get(clientTurnId);
-        if (!previous || previous.draft !== turnDraft || previous.model !== model || (model && model !== fresh.status.model) || previous.connectionId !== connectionId
+        if (!previous || previous.draft !== turnDraft || previous.model !== model || previous.effort !== effort || fresh.status.effort !== effort
+          || (model && model !== fresh.status.model) || previous.connectionId !== connectionId
           || fresh.connectionId !== connectionId || fresh.status.phase !== 'connected' || previous.lessonId !== viewLessonId
           || previous.revision !== revision || (recall.length && revision !== fresh.revision)
           || previous.recall.join(',') !== recall.join(',')) {
@@ -377,9 +380,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       await flushDraft(id, edit);
       if (recipient.current?.connectionId !== connectionId) throw Error('Die ChatGPT-Verbindung wurde geändert.');
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
-      attempts.current.set(clientTurnId, {draft: turnDraft, model, connectionId, lessonId: viewLessonId, recall, revision});
+      attempts.current.set(clientTurnId, {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision});
       const request = chatAction<{conversationId: string; turnId: string}>('turn', {
-        conversationId: id, text: text.trim(), clientTurnId, ...(model && {model}), lessonId: viewLessonId, attachments, saved, keep,
+        conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);

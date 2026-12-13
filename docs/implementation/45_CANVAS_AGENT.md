@@ -75,10 +75,21 @@ Auswahlinstrument. Es ist einmal am Ende eines `apply`-Auftrags möglich und
 akzeptiert bis zu 500 eindeutige IDs. Eine leere Liste hebt die Auswahl auf.
 `remove {mode,elementIds}` entfernt ausschließlich die angegebenen Elemente.
 `erase` verwendet die Tafelraum-Radierregel für radierbare Tinte, einschließlich
-gebundener Striche. `object` entfernt freie ungebundene Objekte. Materialplatzierungen
-sind geschützt. Die Löschmenge umfasst höchstens 500 eindeutige IDs im ganzen
+gebundener Striche. `object` entfernt freie ungebundene Objekte. Für Materialplatzierungen ist
+`placement` mit `placementRemovable` erforderlich. Die Archivdateien bleiben
+erhalten. Clipziele, Markierungsverbünde und Sperren schützen vor Entfernung. Die Löschmenge umfasst höchstens 500 eindeutige IDs im ganzen
 Auftrag. Entfernte IDs können im selben Auftrag weder bearbeitet noch ausgewählt
 werden. Ein ungültiges Ziel weist den gesamten Auftrag ab.
+
+Bei `placementReplaceable` kann eine Operation `material` mit `key`, `path`
+und `replaceElementId` die Quelle wechseln. Die bisherige Geometrie gilt.
+`replaced` ordnet den Schlüssel der erhaltenen ID zu. Ohne Ersatzziel
+entsteht wie bisher eine zusätzliche Platzierung. Nur gleichartige Einzelobjekte
+mit passendem Seitenformat kommen infrage. HTML-Formulare erfordern
+kompatible benannte Felder. Für eigene Skriptzustände separate Fassungen nutzen.
+Eine Arbeitsblattrevision kann über `place_worksheet` mit Ziel-ID und aktueller
+Revision beide Pakete archivieren und nur das Schülerblatt austauschen.
+Undo betrifft den Canvas, die Archivhistorie bleibt erhalten.
 
 Clips sind ein eigenständiger Befehl über den bestehenden ClipLayer-Verlauf:
 
@@ -121,18 +132,18 @@ Inhaltsauftrag mit abschließender Auswahl übernimmt beides gemeinsam. Undo kan
 dabei die Auswahl mitändern.
 
 Im persönlichen Stundenchat gelten Quellenzugriff und Canvas-Schreibfreigabe
-getrennt. Eine reine Auswahl benötigt die Autorisierung der Canvasquelle. Eine
-ausdrückliche Freigabe am Chat-Eingabefeld erlaubt für diesen Turn einen Batch
-aus Auswählen, Entfernen, Transformieren, Textänderung sowie neuen Formen und
-Texten. Studio prüft Zielstunde, Lehreransicht, Revision und Zugriff und
-verbraucht die Freigabe direkt vor dem Aufruf. Platzierungen, Clips, Änderungen
-der Startansicht und weitere Schreibaufträge folgen der jeweiligen
-Einzelbestätigung im persönlichen Stundenchat.
+getrennt. Eine reine Auswahl benötigt die Autorisierung der Canvasquelle. In der Arbeitsweise
+„Nur entwerfen“ bleiben Änderungen gesperrt. „Vor Änderungen fragen“ verlangt
+eine Bestätigung. „Selbstständig vorbereiten“ erlaubt beauftragte Änderungen
+am eindeutigen Ziel. Studio prüft Zielstunde, Lehreransicht, Revision und Zugriff.
 
 Transport: Hosts pollen mit 20s-Longpoll, 45s-Lease; Aufträge dürfen vor Ausführung
 höchstens 30s alt sein. Eine requestId pro Sitzung bezeichnet unveränderlich genau
-einen Auftrag. Zustellung wird nie automatisch wiederholt. Bis 256 IDs werden
-in einer Sitzung gehalten, danach neue Aufträge abgewiesen. Bei verlorener
+einen Auftrag. Zustellung wird nie automatisch wiederholt. Die beiden Broker halten je
+Sitzung die letzten 256 Endergebnisse sowie offene und unbestätigte Aufträge.
+Ältere IDs bleiben bis zum Sitzungsende gesperrt. HTTP 410 `result_expired`
+verlangt eine Prüfung des aktuellen Stands. Die jüngste bestätigte
+Undo-Referenz bleibt unabhängig vom Ergebnisfenster erhalten. Bei verlorener
 Antwort Status derselben ID lesen; ein abgelaufener Host bedeutet unbestätigten
 Ausgang, keine Erlaubnis zur Wiederholung mit neuer ID. Maximal acht Hosts und
 100 Operationen pro Batch. Hostresultate sind flüchtig; kein Archiv-Commandlog.

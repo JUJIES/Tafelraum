@@ -46,5 +46,4 @@
   margin-block-start: 4px;
   border-block-start: 1px solid var(--line);
 }
-.agent-rights-popover .agent-rights-confirm { padding: 4px; }
 .agent-rights-popover [role="alert"] { margin: 8px; color: var(--danger); }

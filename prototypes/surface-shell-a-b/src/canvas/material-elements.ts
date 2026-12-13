@@ -29,7 +29,7 @@ export function interactiveHtmlMaterialSize(asset: CanvasInteractiveHtmlAsset) {
     : getInteractiveHtmlPlacementSize(asset.defaultViewport, asset.print);
 }
 
-export function displaySize(asset: CanvasImageAsset) {
+export function displaySize(asset: Pick<CanvasImageAsset, "pixelWidth" | "pixelHeight">) {
   const scale = Math.min(
     importedImageMaxWidth / asset.pixelWidth,
     importedImageMaxHeight / asset.pixelHeight,

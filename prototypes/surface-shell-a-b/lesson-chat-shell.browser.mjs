@@ -1,4 +1,4 @@
-// Run after the web build. The archive, teacher access and OAuth replies are synthetic.
+// Run after the web build. The archive, teacher access and ChatGPT replies are synthetic.
 import assert from 'node:assert/strict';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -36,8 +36,9 @@ try {
         if (action === 'state') {
           const connected = phase === 'connected';
           const account = {id: 'teacher', email: 'lehrkraft@example.invalid', number: 1};
-          return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase, accounts: phase === 'disabled' ? [] : [account],
-            activeAccountId: connected ? account.id : undefined, model: connected ? 'GPT-6.2 Sol' : undefined},
+          return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase,
+            ...(phase === 'error' && {canDisconnect: true, detail: 'Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.'}),
+            ...(connected && {accounts: [account], activeAccountId: account.id, model: 'GPT-6.2 Sol'})},
             busy: false, chatVersion: calls.length, messages: [], context: [], connectionId: connected ? 'connection' : undefined,
             ...(phase !== 'disabled' && {conversationId: 'synthetic', conversations: [{id: 'synthetic', status: 'active', title: 'Taupunkt am Glas', revision: 1}], draftVersion: 0}),
             ...(connected && {collection: false, workMode: 'prepare'})}});
@@ -45,10 +46,13 @@ try {
         calls.push(action);
         if (action === 'enable') phase = 'disconnected';
         else if (action === 'login') {
+          assert.deepEqual(request.postDataJSON(), {});
+          const resume = phase === 'error';
           phase = 'connected';
-          return route.fulfill({json: {authorizationUrl: origin + '/#synthetic'}});
+          return route.fulfill({json: resume ? {} : {authorizationUrl: origin + '/#synthetic'}});
         } else if (action === 'logout') {
-          assert.equal(request.headers()['x-tafelraum-chat-connection'], 'connection');
+          assert.deepEqual(request.postDataJSON(), {});
+          assert.equal(request.headers()['x-tafelraum-chat-connection'], phase === 'connected' ? 'connection' : undefined);
           phase = 'disconnected';
         } else throw Error(action);
         return route.fulfill({json: {ok: true}});
@@ -145,7 +149,30 @@ try {
       await toggle.click();
       await page.locator('.lesson-chat-account[aria-checked="false"]').waitFor();
       assert.deepEqual(calls, ['enable', 'login', 'logout']);
-      assert.equal(await page.locator('.lesson-chat-account-select option').count(), 2);
+      const settings = page.locator('.lesson-chat-settings');
+      const disconnect = settings.getByRole('button', {name: 'ChatGPT trennen', exact: true});
+      assert.equal(await settings.locator('select').count(), 0);
+      assert.doesNotMatch(await settings.innerText(), /lehrkraft@example.invalid/);
+      assert.equal(await disconnect.count(), 0);
+      await toggle.click();
+      await page.locator('.lesson-chat-account[aria-checked="true"]').waitFor();
+      const beforeResume = page.url();
+      phase = 'error';
+      await disconnect.waitFor();
+      assert.match(await toggle.innerText(), /Verbindung unterbrochen/);
+      assert.doesNotMatch(await settings.innerText(), /lehrkraft@example.invalid/);
+      assert.ok((await disconnect.boundingBox()).height >= 48);
+      if (evidence) await settings.screenshot({path: join(evidence, 'Unterbrochen-' + engine.name() + '.png')});
+      await toggle.press('Enter');
+      await page.locator('.lesson-chat-account[aria-checked="true"]').waitFor();
+      assert.equal(page.url(), beforeResume);
+      assert.match(await toggle.innerText(), /lehrkraft@example.invalid/);
+      phase = 'error';
+      await disconnect.waitFor();
+      await disconnect.click();
+      await disconnect.waitFor({state: 'detached'});
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      assert.deepEqual(calls, ['enable', 'login', 'logout', 'login', 'login', 'logout']);
       await page.keyboard.press('Escape');
       await page.locator('.lesson-chat-panel').waitFor();
       for (const width of [1360, 960]) {

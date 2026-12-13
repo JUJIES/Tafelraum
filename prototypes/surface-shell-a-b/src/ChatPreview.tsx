@@ -1,11 +1,30 @@
-import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {ArrowUpRight, FileText, FolderOpen, X} from 'lucide-react';
+import {createContext, useContext, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {ArrowUpRight, Check, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ChatReference} from './lesson-chat-client';
-import {lessonInteractiveMaterialUrl, lessonMaterialFileUrl, loadLessonMaterials, type LessonMaterial} from './lesson-materials';
+import {ChatAudio} from './ChatAudio';
+import {lessonMaterialIdentities, type lessonMaterialUsageLookup, type MaterialIdentity, lessonInteractiveMaterialUrl, lessonMaterialFileUrl, loadLessonMaterials, type LessonMaterial} from './lesson-materials';
 import {renderPdfMaterialPreview} from './material-import';
-import {LessonMaterialThumbnail} from './LessonMaterialPreview';
+import {interactivePreviewSize, LessonMaterialThumbnail} from './LessonMaterialPreview';
 import {openExternalWebUrl} from './canvas/external-link';
+
+// A material refresh can wake every mounted preview. Share only concurrent reads.
+export function chatMaterialLoader(lessonId: string) {
+  let pending: ReturnType<typeof loadLessonMaterials> | undefined;
+  return () => pending ??= loadLessonMaterials(lessonId).finally(() => { pending = undefined; });
+}
+
+export const ChatCanvas = createContext<{
+  lessonId: string;
+  load: ReturnType<typeof chatMaterialLoader>;
+  lookup: ReturnType<typeof lessonMaterialUsageLookup>;
+} | undefined>(undefined);
+
+function CanvasCheck() {
+  return <span className="chat-canvas-check" role="img" aria-label={t('Im Canvas')}>
+    <Check aria-hidden="true" size={14} strokeWidth={3.5}/>
+  </span>;
+}
 
 // Defer previews from older replies. For private PDFs, also track when they leave the viewport.
 function useNearView(visibleOnly = false) {
@@ -23,11 +42,13 @@ function useNearView(visibleOnly = false) {
   return {ref, near};
 }
 
-function Preview({title, src, open, follow, children, action, pdf}: {
+function Preview({title, src, open, follow, children, action, pdf, onCanvas}: {
+  onCanvas?: boolean;
   title: string; action?: boolean; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
   follow?: () => void; children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [pageRatio, setPageRatio] = useState<number>();
   const opening = useRef<AbortController>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,8 +88,17 @@ function Preview({title, src, open, follow, children, action, pdf}: {
   }
   return <>
     <button className={action ? 'action-button chat-answer-key' : pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
-      type="button" aria-label={label} title={label} disabled={busy} onClick={() => void activate()}>
-      {children ?? (src ? <img src={src} alt=""/> : label)}
+      style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}
+      data-page={pageRatio ? true : undefined}
+      onLoadCapture={pdf || (open && src) ? event => {
+        const image = event.target;
+        if (image instanceof HTMLImageElement && image.naturalHeight) {
+          setPageRatio(image.naturalWidth / image.naturalHeight);
+        }
+      } : undefined}
+      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy} onClick={() => void activate()}>
+      {onCanvas && <CanvasCheck/>}
+      {children ?? (src ? <img src={src} alt="" draggable={false}/> : label)}
     </button>
     {failed && <small role="alert">{t(pdf ? 'PDF konnte nicht geöffnet werden.' : 'Link konnte nicht geöffnet werden.')}</small>}
     {!open && !follow && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
@@ -79,41 +109,62 @@ function Preview({title, src, open, follow, children, action, pdf}: {
   </>;
 }
 
-export function MaterialReference({reference, onOpen, label, pdf: expectedPdf}: {
-  reference: ChatReference; onOpen(ref: ChatReference): void; label?: string; pdf?: boolean;
+export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: {
+  audio?: ComponentProps<typeof ChatAudio>;
+  reference: ChatReference; onOpen(ref: ChatReference): void; pdf?: boolean;
 }) {
   const {ref, near} = useNearView();
-  const [resolved, setResolved] = useState<{lessonId: string; material?: LessonMaterial}>();
+  const canvas = useContext(ChatCanvas);
+  const [resolved, setResolved] = useState<{lessonId: string; material?: LessonMaterial;
+    identity?: MaterialIdentity}>();
   const {lessonId, title} = reference;
+  const load = canvas?.lessonId === lessonId ? canvas.load : undefined;
   const path = reference.kind === 'material' ? reference.path : undefined;
   const material = resolved?.lessonId === lessonId && resolved?.material?.path === path ? resolved.material : undefined;
   useEffect(() => {
     if (!near || !path) return;
     const controller = new AbortController();
-    void loadLessonMaterials(lessonId, controller.signal).then(result => {
-      if (!controller.signal.aborted) setResolved({lessonId, material: result.materials.find(item => item.path === path)});
+    void (load ? load() : loadLessonMaterials(lessonId, controller.signal)).then(result => {
+      if (controller.signal.aborted) return;
+      const material = result.materials.find(item => item.path === path);
+      const identity = material && result.lessonId === lessonId && result.basis?.archivePath
+        ? lessonMaterialIdentities(result.materials, result.basis.archivePath)(material) : undefined;
+      setResolved({lessonId, material, identity});
     }).catch(() => {}); // The normal reference action still handles removed items.
     return () => controller.abort();
-  }, [near, lessonId, path]);
+  }, [near, lessonId, path, load]);
+  const match = material && resolved?.identity && canvas?.lessonId === lessonId ? canvas.lookup(resolved.identity) : undefined;
+  const onCanvas = !!match;
+  const locate = () => onOpen(match && reference.kind === 'material' && match.path !== path
+    ? {...reference, path: match.path} : reference);
+  if (audio) return <div ref={ref} className="chat-audio-reference">
+    <ChatAudio {...audio} onLocate={locate}/>
+    {onCanvas && <CanvasCheck/>}
+  </div>;
   const pdf = material?.kind === 'pdf' || (expectedPdf && !material);
+  const size = interactivePreviewSize(material);
+  const pageRatio = size && (size.width < size.height || (material?.kind === 'interactive' && material.print))
+    ? size.width / size.height : undefined;
   const visual = material?.kind === 'image' || material?.kind === 'interactive' || pdf;
-  return <div ref={ref} className={visual ? 'chat-visual-reference' : undefined}
-    data-print={material?.kind === 'interactive' ? material.print?.orientation : undefined}>
-    {material?.kind === 'image' && <Preview title={title} src={lessonMaterialFileUrl(lessonId, material.path)}/>}
-    {material?.kind === 'interactive' && <Preview title={title}
+  return <div ref={ref} className={visual ? 'chat-visual-reference' : 'chat-file-reference'}
+    data-page={pageRatio ? true : undefined}
+    style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}>
+    {material?.kind === 'image' && <Preview onCanvas={onCanvas} title={title} src={lessonMaterialFileUrl(lessonId, material.path)}/>}
+    {material?.kind === 'interactive' && <Preview onCanvas={onCanvas} title={title}
       open={async () => lessonInteractiveMaterialUrl(lessonId, material.id, material.entry) + '?chat-preview=1'}>
       <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
     </Preview>}
-    {pdf && <Preview pdf title={title} follow={() => onOpen(reference)}>
+    {pdf && <Preview onCanvas={onCanvas} pdf title={title} follow={locate}>
       {material?.kind === 'pdf' ? <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
         : <FileText size={24} aria-hidden="true"/>}
     </Preview>}
+    {!visual && onCanvas && <CanvasCheck/>}
     {!pdf && <button type="button" className={visual ? 'action-button icon-only chat-locate' : 'action-button'}
-      onClick={() => onOpen(reference)} title={visual ? t('{0} in der Stunde zeigen', title) : undefined}
+      onClick={locate} title={visual ? t('{0} in der Stunde zeigen', title) : undefined}
       aria-label={visual ? t('{0} in der Stunde zeigen', title) : undefined}>
       {visual ? <ArrowUpRight size={16} aria-hidden="true"/> : <>
         {reference.kind === 'lesson' ? <FolderOpen size={18} aria-hidden="true"/> : <FileText size={18} aria-hidden="true"/>}
-        {label ?? title}
+        {title}
       </>}
     </button>}
   </div>;
@@ -172,5 +223,5 @@ export function AnswerKey({title, id, connectionId, conversationId}: {
   title: string; id: string; connectionId?: string; conversationId: string;
 }) {
   return <Preview action title={t('Lösung zu „{0}“', title)}
-    open={signal => artifactPath(conversationId, id, connectionId, signal, 'solution')}>{t('Lösung')}</Preview>;
+    open={signal => artifactPath(conversationId, id, connectionId, signal, 'solution')}><KeyRound aria-hidden="true"/></Preview>;
 }

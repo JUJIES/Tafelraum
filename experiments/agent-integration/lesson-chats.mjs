@@ -1,5 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {attachment} from './lesson-files.mjs';
+import {textSection} from './document-read.mjs';
 
 const defaultTitle = 'Neues Gespräch';
 const statuses = ['active', 'archived', 'trash'];
@@ -10,6 +11,63 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function stableId(name) {
   const hash = createHash('sha256').update('tafelraum/conversations/v2/' + name).digest('hex');
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+const fold = text => text.toLocaleLowerCase('de');
+const matchesText = (text, needle) => fold(text).includes(needle);
+const acceptedHints = message => (message.steering ?? []).filter(item => item.status === 'accepted')
+  .map(item => item.text).join('\n');
+
+function excerpt(text, needle, limit) {
+  const offset = Math.max(0, fold(text).indexOf(needle) - 100);
+  if (!offset && text.length <= limit) return {text};
+  return {text: (offset ? '…' : '') + text.slice(offset, offset + limit) + (offset + limit < text.length ? '…' : ''),
+    coverage: {offset, end: Math.min(offset + limit, text.length), totalCharacters: text.length}};
+}
+
+function excerptTurn(message, index, needle) {
+  const result = {index, turnId: message.turnId};
+  for (const [field, text, limit] of [
+    ['question', message.question, 400], ['answer', message.answer, 900], ['steering', acceptedHints(message), 500],
+  ]) {
+    if (!text && field === 'steering') continue;
+    const part = excerpt(text, needle, limit);
+    result[field] = part.text;
+    if (part.coverage) (result.coverage ??= {})[field] = part.coverage;
+  }
+  return result;
+}
+
+function checkCursor(cursor) {
+  if (cursor && (typeof cursor.id !== 'string' || !Number.isSafeInteger(cursor.index) || cursor.index < 0)) {
+    throw Error('Verwende die Gesprächs-ID und den Beitragsindex aus dem Suchergebnis.');
+  }
+}
+
+// Keep the existing per-conversation and response bounds. Inspect one
+// additional authorized hit to distinguish a complete page from a partial one.
+function searchPage() {
+  const matches = [];
+  let last;
+  let next;
+  let remaining = 16_000;
+  return {matches, get next() { return next; }, append(info, item) {
+    let group = matches.at(-1);
+    const newGroup = group?.id !== info.id;
+    const length = JSON.stringify(item).length;
+    if (last && ((newGroup ? matches.length >= 5 : group.excerpts.length >= 3) || length > remaining)) {
+      next = last;
+      return false;
+    }
+    if (newGroup) {
+      group = {...info, excerpts: []};
+      matches.push(group);
+    }
+    group.excerpts.push(item);
+    remaining -= length;
+    last = {id: info.id, index: item.index};
+    return true;
+  }};
 }
 
 function newConversation(id, now = new Date().toISOString()) {
@@ -296,79 +354,105 @@ export async function createConversations(files) {
     }
   });
 
-  async function search(lessons, lessonId, scope, query, canRead = () => true) {
+  async function search(lessons, lessonId, scope, query, canRead = () => true, {after, passage} = {}) {
     if (!['lesson', 'series', 'subject'].includes(scope) || typeof query !== 'string' || query.length > 200) {
       throw Error('Wähle Stunde, Reihe oder Fach und einen kurzen Suchtext.');
     }
+    checkCursor(after ?? passage);
     const {lesson} = await lessons.archiveCommand('resolve', {lesson: lessonId});
     const selectors = {class: lesson.classId, subject: lesson.subjectId};
     if (scope === 'series') selectors.series = lesson.seriesId;
     const candidates = scope === 'lesson' ? [lesson] :
       (await lessons.archiveCommand('find', selectors)).lessons.filter(item => item.id !== lesson.id);
     const allowed = candidates.filter(item => canRead(item.id));
-    const needle = query.trim().toLocaleLowerCase('de');
-    const results = [];
     const visible = new Map(allowed.map(item => [item.id, item]));
-    const excerpt = (text, limit) => {
-      const offset = Math.max(0, text.toLocaleLowerCase('de').indexOf(needle) - 100);
-      return text.slice(offset, offset + limit);
-    };
+    const needle = fold(query.trim());
+    const page = searchPage();
     const ids = allowed.map(item => stableId(createHash('sha256').update(item.id).digest('hex')));
     const legacy = (ids.length ? await files.readConversations(ids) : []).map(([id, record]) => checkedRecord(id, record))
       .filter(record => record.status !== 'trash' && visible.has(record.legacyLessonId)).sort(byActivity('legacyUpdatedAt'));
-    for (const record of legacy) {
+    let waiting = Boolean(after);
+    outer: for (const record of legacy) {
       const item = visible.get(record.legacyLessonId);
-      const hits = record.messages.slice(0, record.legacyMessageCount).filter(({question, answer}) =>
-        [item.title, question, answer].some(value => value.toLocaleLowerCase('de').includes(needle)));
-      if (hits.length) results.push({id: item.id, title: item.title, series: item.seriesName,
-        excerpts: hits.slice(-3).map(({question, answer}) => ({question: excerpt(question, 400), answer: excerpt(answer, 900)}))});
-      if (results.length === 5) break;
+      for (let index = record.legacyMessageCount - 1; index >= 0; index--) {
+        if (waiting) {
+          if (record.legacyLessonId === after.id && index === after.index) waiting = false;
+          continue;
+        }
+        const {question, answer} = record.messages[index];
+        const info = {id: item.id, title: item.title, series: item.seriesName};
+        if (passage) {
+          if (passage.id !== item.id || passage.index !== index) continue;
+          if (!['question', 'answer'].includes(passage.field)) throw Error('Wähle question oder answer.');
+          page.append(info, {index, passage: {...textSection(record.messages[index][passage.field], passage.offset), field: passage.field}});
+          break outer;
+        }
+        if ([item.title, question, answer].some(text => matchesText(text, needle)) &&
+          !page.append(info, excerptTurn({question, answer}, index, needle))) break outer;
+      }
     }
-    return {scope, limited: allowed.length !== candidates.length, matches: results};
+    if (waiting || (passage && !page.matches.length)) throw Error('Der Gesprächsausschnitt wurde geändert oder ist nicht verfügbar.');
+    return {scope, corpus: 'legacy', limited: allowed.length !== candidates.length,
+      truncated: Boolean(page.next), next: page.next, matches: page.matches};
   }
 
-  async function searchCollection(query, canRead, conversationId) {
+  async function searchCollection(query, canRead, conversationId, {after, passage, receipts, readEffects} = {}) {
     if (typeof query !== 'string' || query.length > 200) throw Error('Gib einen Suchtext mit bis zu 200 Zeichen ein.');
     if (typeof canRead !== 'function') throw Error('Für die Sammlungssuche fehlt die Quellenprüfung.');
-
-    const needle = query.trim().toLocaleLowerCase('de');
-    // Read through the private store so a deletion by a peer wins over our
-    // cached record. The startup scan also cleans temporary writes.
+    checkCursor(after ?? passage);
+    const needle = fold(query.trim());
     const knownIds = conversationId ? [conversationId] : [...records.keys()];
     const candidates = (knownIds.length ? await files.readConversations(knownIds) : [])
       .map(([id, record]) => checkedRecord(id, record))
       .filter(record => record.status === 'active' || record.status === 'archived')
       .sort(byActivity('updatedAt'));
-    const matches = [];
-    let remaining = 16000;
-    for (const record of candidates) {
-      const excerpts = [];
+    const page = searchPage();
+    let waiting = Boolean(after);
+    outer: for (const record of candidates) {
       for (let index = record.messages.length - 1; index >= (record.legacyMessageCount ?? 0); index--) {
+        if (waiting) {
+          if (record.id === after.id && index === after.index) waiting = false;
+          continue;
+        }
         const message = record.messages[index];
         const {question, answer} = message;
-        const length = question.length + answer.length;
-        if (!message.turnId || message.status !== 'completed' || message.interrupted
-          || length > remaining || !question.trim() || !answer.trim()) continue;
-        if (![question, answer].some(text => text.toLocaleLowerCase('de').includes(needle))) continue;
+        if (!message.turnId) continue;
+        if (passage && (passage.id !== record.id || passage.index !== index)) continue;
+        if (receipts) {
+          if (!['completed', 'interrupted'].includes(message.status) || !message.effects?.length
+            || !matchesText(question, needle)) continue;
+        } else if (message.status !== 'completed' || message.interrupted || !question.trim() || !answer.trim() ||
+          (!passage && ![question, answer, acceptedHints(message)].some(text => matchesText(text, needle)))) continue;
         if (await canRead(record, message, index) !== true) continue;
-        excerpts.push({index, question, answer});
-        remaining -= length;
-        if (excerpts.length === 3 || remaining === 0) break;
-      }
-      if (excerpts.length) matches.push({id: record.id, revision: record.revision, excerpts});
-      if (matches.length === 5 || remaining === 0) break;
-    }
 
-    if (matches.length) {
-      const latest = new Map(await files.readConversations(matches.map(({id}) => id)));
-      for (const {id, revision} of matches) {
+        const info = {id: record.id, revision: record.revision};
+        if (receipts) {
+          const details = await readEffects(message, passage?.offset ?? 0);
+          if (!details.effects.length) continue;
+          if (!page.append(info, {index, turnId: message.turnId, status: message.status,
+            ...details}) || passage) break outer;
+        } else if (passage) {
+          const field = passage.field;
+          if (!['question', 'answer', 'steering'].includes(field)) throw Error('Wähle question, answer oder steering.');
+          const text = field === 'steering' ? acceptedHints(message) : message[field];
+          page.append(info, {index, turnId: message.turnId, passage: {...textSection(text, passage.offset), field}});
+          break outer;
+        } else if (!page.append(info, excerptTurn(message, index, needle))) break outer;
+      }
+    }
+    if (waiting || (passage && !page.matches.length)) throw Error('Der Gesprächsausschnitt wurde geändert oder ist nicht verfügbar.');
+
+    if (page.matches.length) {
+      const latest = new Map(await files.readConversations(page.matches.map(({id}) => id)));
+      for (const {id, revision} of page.matches) {
         const record = latest.has(id) && checkedRecord(id, latest.get(id));
         if (!record || record.revision !== revision || record.status === 'trash' || record.status === 'purged') {
           throw Error('Eine Gesprächsquelle wurde während der Suche geändert.');
         }
       }
     }
-    return {scope: conversationId ? 'conversation' : 'collection', matches};
+    return {scope: conversationId ? 'conversation' : 'collection', corpus: 'v2',
+      ...(receipts ? {receipts: true} : {}), truncated: Boolean(page.next), next: page.next, matches: page.matches};
   }
 
   return {list, version, get: id => structuredClone(get(id)), get selectedId() { return selectedId(); },

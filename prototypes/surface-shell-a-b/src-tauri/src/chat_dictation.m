@@ -27,9 +27,18 @@ static BOOL IsTeacherDocument(NSURL *url) {
         reply(@NO, nil);
         return;
     }
+    // The focused HTML field reaches WebKit's UI process asynchronously.
+    // Starting before AppKit has its context makes Dictation reject the request.
+    NSTextInputContext *context = ((NSView *)responder).inputContext;
+    if (!context || context != NSTextInputContext.currentInputContext) {
+        reply(@"waiting", nil);
+        return;
+    }
     SEL action = NSSelectorFromString(@"startDictation:");
     id target = [NSApp targetForAction:action to:nil from:nil];
-    reply(@(target && [NSApp sendAction:action to:target from:nil]), nil);
+    // WebKit exposes numeric NSNumber values as numbers, not as JS booleans.
+    BOOL dispatched = target && [NSApp sendAction:action to:target from:nil];
+    reply(dispatched ? @YES : @NO, nil);
 }
 @end
 

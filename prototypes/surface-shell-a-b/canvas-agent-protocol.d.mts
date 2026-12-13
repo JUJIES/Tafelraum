@@ -3,10 +3,10 @@ export type AgentRect = {x:number;y:number;width:number;height:number};
 export function isSelectionOnly(command:AgentCommand):boolean;
 export type AgentOperation =
  | {type:'select';elementIds:string[]}
- | {type:'remove';mode:'erase'|'object';elementIds:string[]}
+ | {type:'remove';mode:'erase'|'object'|'placement';elementIds:string[]}
  | {type:'text';key:string;x:number;y:number;text:string;fontSize:number;color?:string}
  | ({type:'shape';key:string;shape:'rectangle'|'ellipse'|'diamond';color?:string;fill:string}&AgentRect)
- | {type:'material';key:string;path:string;x:number;y:number}
+ | {type:'material';key:string;path:string;replaceElementId?:string;x:number;y:number}
  | ({type:'transform';elementId:string;angle?:number}&AgentRect)
  | {type:'setText';elementId:string;text:string};
 export type AgentCommand = {type:'inspect'}

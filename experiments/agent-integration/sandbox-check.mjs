@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {connectAppServer} from './app-server.mjs';
+import {connectAppServer, openCodexAccount, defaultModel} from './app-server.mjs';
 
 // A synthetic Responses peer exercises the actual App Server tool router.
 // No model, credentials, teacher session or user files enter this probe.
@@ -13,7 +13,7 @@ export async function checkSandbox({binary, kit}) {
   const shared = await mkdtemp('/private/tmp/tafelraum-check-');
   const workspace = join(root, 'scratch');
   const home = join(root, 'home');
-  let agent;
+  let agent, rpc;
   let calls = 0;
   let escaped = false;
   const server = createServer(async (req, res) => {
@@ -39,7 +39,8 @@ export async function checkSandbox({binary, kit}) {
     await once(server, 'listening');
     const modelEndpoint = 'http://127.0.0.1:' + server.address().port;
     await Promise.all([mkdir(workspace), mkdir(home)]);
-    const paths = [join(root, 'sentinel'), join(shared, 'sentinel'), join(home, 'sentinel')];
+    rpc = await openCodexAccount({binary, workspace: root, modelEndpoint});
+    const paths = [join(rpc.profile, 'sentinel'), join(root, 'sentinel'), join(shared, 'sentinel'), join(home, 'sentinel')];
     for (const path of paths) await writeFile(path, 'untouched');
     await symlink(paths[0], join(workspace, 'alias'));
     await writeFile(join(workspace, 'check.cjs'), `
@@ -58,7 +59,8 @@ export async function checkSandbox({binary, kit}) {
         fs.writeFileSync('verified', 'seatbelt');
       });
     `);
-    agent = await connectAppServer({binary, home, workspace, kit, modelEndpoint, authoring: true, navigation: true});
+    agent = await connectAppServer({binary, home, workspace, kit,
+      chatgpt: {model: defaultModel, rpc, verifyAccount: async () => {}}, authoring: true, navigation: true});
     await agent.turn({conversationId: randomUUID(), text: 'Isolationstest', context: {active: {id: 'synthetic'}},
       author: {toolCalls: [], evidence() {}, close() {}}});
     if (escaped || calls !== 2 || await readFile(join(workspace, 'verified'), 'utf8') !== 'seatbelt') {
@@ -67,6 +69,7 @@ export async function checkSandbox({binary, kit}) {
     for (const file of paths) if (await readFile(file, 'utf8') !== 'untouched') throw Error('Testdatei verändert.');
   } finally {
     await agent?.close();
+    await rpc?.close();
     server.close();
     server.closeAllConnections();
     for (const dir of [root, shared]) await rm(dir, {recursive: true, force: true});

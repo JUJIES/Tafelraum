@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {stageChatFFmpeg} from '../../scripts/prepare-chat-ffmpeg.mjs';
 import {compilePrintHost} from '../../scripts/worksheet-print-browser-host.mjs';
 
 const qaRuntime = new URL('../../local-data/agent-experiment/runtime/node_modules/', import.meta.url);
 const dependencies = new URL('../../prototypes/surface-shell-a-b/node_modules/', import.meta.url);
 const scripts = [
-  'app-server.mjs', 'canvas-browser.mjs', 'canvas-undo.mjs', 'chat-host.mjs', 'chatgpt-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
-  'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
-  'model-fixture.mjs', 'plan-transport.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
-  'media-approval.mjs', 'automation-grants.mjs', 'automatic-recall.mjs', 'native-history.mjs', 'material-results.mjs', 'working-copy.mjs', 'studio.mjs', 'web-search.mjs', 'search-turn.mjs', 'media-tools.mjs', 'worksheet-check.mjs', 'worksheet-proofs.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
+  'app-server.mjs', 'canvas-browser.mjs', 'canvas-undo.mjs', 'chat-host.mjs', 'codex-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
+  'document-read.mjs', 'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
+  'model-fixture.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
+  'qr-code.mjs', 'qr-codec.mjs', 'media-approval.mjs', 'listen-audio.mjs', 'automation-grants.mjs', 'automatic-recall.mjs', 'native-history.mjs', 'material-results.mjs', 'working-copy.mjs', 'studio.mjs', 'web-search.mjs', 'search-turn.mjs', 'media-tools.mjs', 'worksheet-check.mjs', 'worksheet-proofs.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
 ];
 
 export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
@@ -19,17 +20,20 @@ export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
   const modules = join(experiment, 'runtime', 'node_modules');
   await mkdir(join(modules, '@openai'), {recursive: true});
   await mkdir(join(resources, 'scripts'));
-  const entries = runtimeDir ? ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs'] : ['preview-profile.mjs', 'start.mjs'];
+  const entries = runtimeDir ? ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs'] : ['preview-profile.mjs', 'start.mjs', 'qa-provider.mjs'];
   for (const script of [...scripts, ...entries]) await copyFile(new URL(script, import.meta.url), join(experiment, script));
   if (!runtimeDir) await cp(new URL('fixtures/', import.meta.url), join(experiment, 'fixtures'), {recursive: true});
   await copyFile(new URL('../../scripts/worksheet-print-browser-host.mjs', import.meta.url), join(resources, 'scripts', 'worksheet-print-browser-host.mjs'));
   await writeFile(join(experiment, 'worksheet-print.browser.js'), await compilePrintHost(), {flag: 'wx'});
   for (const [source, name, version] of [
-    [runtime, '@openai/codex-darwin-arm64', '0.174.0-darwin-arm64'], [runtime, 'jose', '6.3.0'],
+    [runtime, '@openai/codex-darwin-arm64', '0.177.3-darwin-arm64'],
+    [dependencies, 'qrcode', '1.5.4'], [dependencies, 'dijkstrajs', '1.0.3'],
+    [dependencies, 'pngjs', '5.0.0'], [dependencies, 'jsqr', '1.4.0'],
     [dependencies, 'playwright', '1.64.1'], [dependencies, 'playwright-core', '1.64.1'],
   ]) {
     const manifest = JSON.parse(await readFile(new URL(`${name}/package.json`, source), 'utf8'));
     assert.equal(manifest.version, version, `Unexpected lesson chat runtime version for ${name}`);
     await cp(new URL(name + '/', source), join(modules, name), {recursive: true});
   }
+  await stageChatFFmpeg(resources);
 }

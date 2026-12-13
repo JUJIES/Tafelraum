@@ -30,6 +30,7 @@ export function readCanvasAgentCommand(value) {
   requireValue(value.type === 'apply' && Array.isArray(value.operations) && value.operations.length <= 100, 'Maximal 100 Canvasoperationen je Auftrag.');
   const keys = new Set();
   const removed = new Set();
+  const replaced = new Set();
   const operations = value.operations.map((op,index) => {
     requireValue(object(op), 'Ungültige Canvasoperation.');
     if (op.type === 'select' || op.type === 'remove') {
@@ -39,7 +40,7 @@ export function readCanvasAgentCommand(value) {
         requireValue(index === value.operations.length - 1 && (index > 0 || value.viewport === undefined), 'Auswahl nur am Ende und als Einzeloperation ohne Kamera.');
         return {type:'select',elementIds:[...ids]};
       }
-      requireValue(['erase','object'].includes(op.mode) && ids.length > 0 && removed.size + ids.length <= 500 && !ids.some(key => removed.has(key)), 'Ungültiger Löschmodus oder mehrdeutige Löschziele (1 bis 500).');
+      requireValue(['erase','object','placement'].includes(op.mode) && ids.length > 0 && removed.size + ids.length <= 500 && !ids.some(key => removed.has(key)), 'Ungültiger Löschmodus oder mehrdeutige Löschziele (1 bis 500).');
       for (const key of ids) removed.add(key);
       return {type:'remove',mode:op.mode,elementIds:[...ids]};
     }
@@ -50,6 +51,11 @@ export function readCanvasAgentCommand(value) {
     if (op.type === 'setText') {
       requireValue(id(op.elementId) && typeof op.text === 'string' && op.text.trim().length > 0 && op.text.length <= 10000, 'Ungültiger Text.');
       return {type:op.type,elementId:op.elementId,text:op.text};
+    }
+    if (op.replaceElementId !== undefined) {
+      requireValue(op.type === 'material' && id(op.replaceElementId) && !replaced.has(op.replaceElementId) && base.expectedRevision.length > 0, 'Aktuelle Revision und eindeutiges Materialziel erforderlich.');
+      replaced.add(op.replaceElementId);
+      op = {...op, x:0, y:0}; // Existing object owns its geometry.
     }
     requireValue(id(op.key) && !keys.has(op.key) && finite(op.x) && finite(op.y), 'Eindeutiger Objektschlüssel und gültige Position erforderlich.'); keys.add(op.key);
     const position = {key:op.key,x:op.x,y:op.y};
@@ -62,10 +68,10 @@ export function readCanvasAgentCommand(value) {
       return {...position,...geometry(op),type:'shape',shape:op.shape ?? 'rectangle',...(op.color ? {color:op.color} : {}),fill:op.fill ?? 'transparent'};
     }
     requireValue(op.type === 'material' && typeof op.path === 'string' && op.path.length <= 1000 && op.path.length > 0 && !op.path.split('/').includes('..'), 'Unbekannte Operation oder ungültiger Materialpfad.');
-    return {...position,type:'material',path:op.path};
+    return {...position,type:'material',path:op.path,...(op.replaceElementId ? {replaceElementId:op.replaceElementId} : {})};
   });
   for (const op of operations) {
-    requireValue(!removed.has(op.elementId) && !(op.type === 'select' && op.elementIds.some(key => removed.has(key))), 'Entfernte Objekte können nicht zugleich geändert oder ausgewählt werden.');
+    requireValue(!removed.has(op.elementId) && !removed.has(op.replaceElementId) && !(op.type === 'select' && op.elementIds.some(key => removed.has(key))), 'Entfernte Objekte können nicht zugleich geändert oder ausgewählt werden.');
   }
   let viewport;
   if (value.viewport !== undefined) {

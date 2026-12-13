@@ -89,10 +89,13 @@ const server = createServer(async (req, res) => {
       return json({lessonId: '', status: {phase: 'connected'}, busy: Boolean(running), chatVersion: 1,
         connectionId, conversationId, conversations: [{id: conversationId, title: 'Synthetische Medien', revision: 1, status: 'active'}],
         draftVersion: 1, running, messages: grant ? [{
-          question: 'Zeige ein Beispiel.', answer: 'Synthetischer Prüffall.',
+          question: 'Zeige ein Beispiel.', answer: 'Synthetischer Prüffall.', status: 'interrupted', interrupted: true,
           artifacts: [{id: 'audio-offer', kind: 'audio', title: 'Einstieg', status: 'ready', preview: true, mediaEffectId: offeredSpeechId}],
           webSources: [{title: 'Taupunkt', url: 'https://example.org/tau'}, {title: 'Versuch', url: 'https://example.org/test'}],
-          effects: [{id: offeredSpeechId, status: 'confirmed', kind: 'media-speech', transcriptCheck: 'unavailable'},
+          effects: [{id: offeredSpeechId, status: 'confirmed', kind: 'media-speech', previewAvailable: false, transcriptCheck: 'unavailable'},
+            {id: 'expired', status: 'confirmed', kind: 'media-speech', previewAvailable: false},
+            {id: 'saved', status: 'confirmed', kind: 'material', title: 'Spam Musubi'},
+            {id: 'unclear', status: 'uncertain', kind: 'canvas', lessonId: 'target'},
             {id: 'a', status: 'confirmed', kind: 'canvas', lessonId: 'target'},
             {id: 'b', status: 'confirmed', kind: 'canvas', lessonId: 'target'},
             {id: previewId, status: 'confirmed', kind: 'media-image', title: 'Bild'},
@@ -108,6 +111,10 @@ const server = createServer(async (req, res) => {
         assert.equal(value.turnId, turn.id);
         const accepted = turn.answer(value.requestId, value.value);
         return json({ok: accepted}, accepted ? 200 : 409);
+      }
+      if (url.pathname === '/_agent-experiment/artifact-preview') {
+        assert.equal(value.artifactId, 'audio-offer');
+        return json({type: 'audio/wav', data: wav});
       }
       if (url.pathname === '/_agent-experiment/media-preview') {
         const {id, ...scope} = value;
@@ -182,7 +189,8 @@ try {
         });
         await opened.addInitScript(() => {
           window.isTauri = true;
-          window.__TAURI_INTERNALS__ = {metadata: {currentWindow: {label: 'main'}}, async invoke(command) {
+          window.__TAURI_INTERNALS__ = {metadata: {currentWindow: {label: 'main'}}, async invoke(command, args) {
+            if (command === 'save_chat_audio') { window.savedClip = args; return; }
             if (command === 'desktop_update_overview') return {updateChannel: 'colleagues'};
             throw Error(command);
           }};
@@ -204,11 +212,12 @@ try {
         return box;
       }
 
-      const box = await propose(image);
+      const box = await propose({...image, background: 'transparent'});
+      assert.match(await box.innerText(), /transparenter Hintergrund/);
       const content = box.getByRole('region', {name: 'Text für OpenAI'});
       assert.equal(await content.locator('p').textContent(), image.prompt);
       assert.equal(await content.locator('em').count(), 0);
-      assert.match(await box.innerText(), /1 Bild.*1536 × 1024[\s\S]*0,07\s+USD/);
+      assert.match(await box.innerText(), /1 Bild.*1536 × 1024[\s\S]*OpenAI kann diese Anfrage über deinen API-Key berechnen/);
       const send = box.getByRole('button', {name: 'Einmal an OpenAI senden'});
       assert.ok((await send.boundingBox()).height >= 48);
       await send.evaluate(button => button.click());
@@ -220,18 +229,21 @@ try {
       assert.equal(Object.keys(lastAnswer.value).join(','), 'mediaAction');
       assert.ok(!JSON.stringify(lastAnswer).includes(syntheticKey));
       assert.ok(!await page.evaluate(() => window.tafelraumConsumeTeacherAiAction));
-      await page.getByText('Erzeugt: Bild', {exact: true}).waitFor({state: 'attached'});
+      const generated = page.locator('.chat-generated-image');
+      await generated.waitFor({state: 'attached'});
+      assert.equal(await page.getByText('Erzeugt: Bild', {exact: true}).count(), 0);
       await page.getByText('Sprachabschnitt 1/2', {exact: true}).waitFor();
-      assert.equal(await page.locator('.chat-board-summary').innerText(), '2 Tafeländerungen');
+      assert.doesNotMatch(await page.locator('.lesson-chat-effects').innerText(), /Tafeländerungen|Tafel geändert|Gespeichert:|Spam Musubi/);
+      await page.getByText('Ausgang unklar: Tafeländerung', {exact: true}).waitFor();
       assert.deepEqual(await page.locator('.chat-link-title').allTextContents(), ['Taupunkt', 'Versuch']);
       assert.equal(await page.locator('.chat-speech').count(), 1);
       const offer = page.locator('.chat-result');
       await offer.getByRole('button', {name: 'Anhören'}).waitFor();
       await offer.getByText('Der Textabgleich fehlt. Bitte Aufnahme anhören.', {exact: true}).waitFor();
       await page.getByText('Der erkannte Text weicht ab. Bitte Aufnahme anhören.', {exact: true}).waitFor();
-      await page.getByText(/Mögliche Abrechnung, geschätzt bis 0,11/).waitFor();
+      await page.getByText(/Der Anbieter kann diese Anfrage berechnet haben/).waitFor();
       const preview = page.locator('.lesson-chat-effects .chat-preview');
-      await page.getByText('Erzeugt: Bild', {exact: true}).locator('..').scrollIntoViewIfNeeded();
+      await generated.scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.querySelector('.lesson-chat-effects .chat-preview img')?.naturalWidth === 1);
       const before = previewRequests;
       await preview.click();
@@ -239,16 +251,24 @@ try {
       await page.keyboard.press('Escape');
       await page.locator('.chat-image-dialog[open]').waitFor({state: 'detached'});
       await preview.waitFor();
-      await page.getByText('Sprachabschnitt 1/2', {exact: true}).locator('..')
-        .getByRole('button', {name: 'Anhören'}).click();
+      const clip = page.getByRole('group', {name: 'Sprachabschnitt 1/2'});
+      await clip.getByRole('button', {name: 'Audio herunterladen'}).click();
+      await page.waitForFunction(() => window.savedClip);
+      assert.deepEqual(await page.evaluate(() => window.savedClip), {name: 'Sprachabschnitt 1-2.wav', data: wav});
+      assert.ok(await clip.locator('audio').evaluate(audio => audio.paused));
+      await clip.getByRole('button', {name: 'Anhören'}).click();
       await page.waitForFunction(() => document.querySelector('.lesson-chat-effects audio')?.duration === 0.05);
       assert.equal(previewRequests, before + 1);
+
+      await offer.getByRole('button', {name: 'Anhören'}).click();
+      await page.waitForFunction(() => document.querySelector('.chat-result audio')?.duration === 0.05);
+      assert.equal(previewRequests, before + 1, 'recovered audio uses the private result, never the expired session');
 
       const speechBox = await propose(speech, {language: 'en', previousUncertainCents: 11});
       assert.deepEqual(await speechBox.locator('ol li p').allTextContents(), speech.segments);
       assert.match(await speechBox.innerText(), /3 speech segments · voice marin/);
-      assert.match(await speechBox.innerText(), /USD\s+0\.33/);
-      assert.match(await speechBox.innerText(), /Earlier attempts may be charged up to an additional USD\s+0\.11/);
+      assert.match(await speechBox.innerText(), /OpenAI may charge for this request through your API key/);
+      assert.match(await speechBox.innerText(), /The provider may have charged separately for earlier attempts/);
       if (evidence) await speechBox.screenshot({path: join(evidence, 'A-' + engine.name() + '-sprache.png')});
       await speechBox.getByRole('button', {name: 'Decline'}).click();
       assert.match(await outcome, /nicht freigegeben/);

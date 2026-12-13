@@ -1,8 +1,8 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {once} from 'node:events';
+import {EventEmitter, once} from 'node:events';
 import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, writeFile} from 'node:fs/promises';
-import {createServer, request} from 'node:http';
+import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createArchiveMiddleware} from '../../prototypes/surface-shell-a-b/archive-server.mjs';
 import {createLessonChatHost, lessonChatPrefix as prefix} from './chat-host.mjs';
-import {connectAppServer} from './app-server.mjs';
+import {connectAppServer, listNativeModels} from './app-server.mjs';
+import {createLiveTurn} from './live-turn.mjs';
 import {kitRoot, vendor} from './host-layout.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
 import {readJson} from './model-fixture.mjs';
@@ -64,7 +65,17 @@ async function until(get) {
   assert.fail('Expected host state did not arrive');
 }
 
-test('native ChatGPT plan transport forwards the selected model slug', {skip: !nativeMac, timeout: 30_000}, async t => {
+test('bundled model/list reports Astra effort and distinct input and service capabilities', {skip: !nativeMac}, async () => {
+  const models = await listNativeModels(await realpath(runtime));
+  const astra = models.get('gpt-6.3-astra');
+  assert.ok(astra.supportedReasoningEfforts.some(entry => entry.reasoningEffort === 'persistent'));
+  assert.ok(astra.serviceTiers.some(tier => tier.id === 'priority'));
+  assert.ok(astra.inputModalities.includes('audio'));
+  assert.ok(!astra.inputModalities.includes('video'));
+  assert.ok(models.has('gpt-6.2-sol'));
+});
+
+test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-model-')));
   const home = join(root, 'home');
   const kit = join(root, 'kit');
@@ -88,20 +99,103 @@ test('native ChatGPT plan transport forwards the selected model slug', {skip: !n
   agent = await connectAppServer({
     binary: await realpath(runtime), home, workspace, kit: {root: kit, revision: 'synthetic'},
     navigation: true, personal: true, checkAccess: () => true,
-    chatgpt: {model, accessToken: 'synthetic-grant', send(url, options, respond) {
-      assert.equal(url, 'https://api.openai.com/v1/responses');
-      return request('http://127.0.0.1:' + fixture.address().port + '/responses', options, respond);
-    }},
+    chatgpt: {model}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
   });
-  const result = await agent.turn({conversationId: randomUUID(), text: 'Synthetische Modellwahl prüfen.', context: {},
+  const result = await agent.turn({conversationId: randomUUID(), effort: 'medium', text: 'Synthetische Modellwahl prüfen.', context: {},
     author: {evidence() {}, close() {}}, progress() {}});
   assert.equal(result.text, 'Synthetische Modellantwort.');
   assert.equal(result.model, model);
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].authorization, 'Bearer synthetic-grant');
+  assert.equal(requests[0].authorization, undefined);
   assert.equal(requests[0].model, model);
   assert.equal(requests[0].store, false);
   assert.equal(requests[0].stream, true);
+  assert.equal(requests[0].reasoning.effort, 'medium');
+});
+
+test('native fixture retries retain confirmed results, revocation blocks the next turn', {skip: !nativeMac, timeout: 45_000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-native-retry-')));
+  const home = join(root, 'home');
+  const kit = join(root, 'kit');
+  const workspace = join(root, 'workspace');
+  await Promise.all([home, kit, workspace].map(path => mkdir(path)));
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  let allowed = true;
+  let mode = 'retry';
+  let calls = 0;
+  let effects = 0;
+  let reportAttempt;
+  let dropToolStream;
+  const tool = id => ({type: 'function_call', call_id: id, name: 'inspect_canvas', arguments: '{"lesson":"synthetic"}'});
+  const answer = {id: 'answer', type: 'message', role: 'assistant', content: [{type: 'output_text', text: 'Recovered'}]};
+  const fixture = createServer(async (req, res) => {
+    const body = await readJson(req, 2 * 1024 * 1024);
+    calls++;
+    reportAttempt?.();
+    if (mode === 'incomplete tool stream') {
+      res.writeHead(200, {'Content-Type': 'text/event-stream'});
+      res.write('data: ' + JSON.stringify({type: 'response.output_item.done', item: tool('incomplete')}) + '\n\n');
+      dropToolStream = () => res.end();
+      return;
+    }
+    if (mode === 'interrupt') {
+      res.writeHead(200, {'Content-Type': 'text/event-stream'}).flushHeaders();
+      return;
+    }
+    if (calls === 1) return req.socket.destroy();
+    if (calls === 2) return res.writeHead(503).end();
+    const recorded = body.input.some(item => item.type === 'function_call_output' && item.call_id === 'confirmed');
+    if (calls === 3) return modelReply(res, tool('confirmed'));
+    assert.equal(recorded, true);
+    if (calls === 4) return res.writeHead(503).end();
+    modelReply(res, answer);
+  }).listen(0, '127.0.0.1');
+  await once(fixture, 'listening');
+  let agent;
+  t.after(async () => {
+    await agent?.close();
+    fixture.closeAllConnections();
+    await new Promise(resolve => fixture.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const conversationId = randomUUID();
+  agent = await connectAppServer({
+    binary: await realpath(runtime), home, workspace, kit: {root: kit, revision: 'synthetic'},
+    navigation: true, personal: true, checkAccess: () => allowed,
+    chatgpt: {model: 'gpt-6.1-sol'}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
+  });
+  function turn(liveTurn) {
+    return agent.turn({conversationId, text: mode, context: {}, liveTurn,
+      author: {call() {
+        effects++;
+        dropToolStream?.();
+        return [{type: 'inputText', text: 'synthetic product effect confirmed'}];
+      }, evidence() {}, close() {}}});
+  }
+  assert.equal((await turn()).text, 'Recovered');
+  assert.equal(calls, 5);
+  assert.equal(effects, 1);
+
+  mode = 'interrupt';
+  const liveTurn = createLiveTurn(conversationId, mode, []);
+  const started = new Promise(resolve => { reportAttempt = resolve; });
+  const interrupted = turn(liveTurn);
+  await started;
+  liveTurn.stop();
+  assert.equal((await interrupted).interrupted, true);
+  assert.equal(calls, 6);
+  assert.equal(effects, 1);
+
+  mode = 'incomplete tool stream';
+  await assert.rejects(turn(), /Agentenauftrag/);
+  assert.equal(calls, 7);
+  assert.equal(effects, 2);
+
+  const beforeRevoke = calls;
+  allowed = false;
+  await assert.rejects(turn(), /Quellenzugriff/);
+  assert.equal(calls, beforeRevoke);
+  assert.equal(effects, 2);
 });
 
 test('native model requests follow the host connection and current source rights', {skip: !nativeMac, timeout: 90_000}, async () => {
@@ -145,6 +239,13 @@ test('native model requests follow the host connection and current source rights
     let item = {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Synthetische Antwort'}]};
     if (!toolResult && prompt.startsWith('read foreign')) {
       item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'foreign.pdf'})};
+    } else if (!toolResult && prompt === 'browser structured actions') {
+      item = call('browser', {target: 'kit', path: 'docs/agent-references/english-drug-harm-reading',
+        actions: [{type: 'read', offset: 1}]});
+    } else if (!toolResult && prompt === 'inspect before restart') {
+      item = call('inspect_canvas', {lesson: a.id});
+    } else if (!toolResult && ['private canvas pixels', 'external canvas pixels'].includes(prompt)) {
+      item = call('view_canvas', {lesson: a.id, elementId: prompt === 'private canvas pixels' ? 'fixture-material' : 'external'});
     } else if (!toolResult && prompt === 'fresh after restart') {
       item = call('search_lesson_chats', {scope: 'conversation', query: 'SYNTHETIC_RECALL_AFTER_RESTART'});
     } else if (!toolResult && prompt.startsWith('search old chat')) {
@@ -187,10 +288,29 @@ test('native model requests follow the host connection and current source rights
     const file = attachment({name: 'Synthetische Anlage.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
     await files.saveContext(a.id, file);
     const staged = [];
+    const htmlPath = 'interaktiv/arbeitsblatt';
+    const htmlRoot = join(archive, archivePath, htmlPath);
+    await mkdir(htmlRoot, {recursive: true});
+    await writeFile(join(htmlRoot, 'manifest.json'), JSON.stringify({format: 'tafelraum-interactive-html',
+      schemaVersion: 1, id: 'arbeitsblatt', title: 'Synthetisches Blatt', entry: 'index.html',
+      defaultViewport: {width: 800, height: 600}}));
+    await writeFile(join(htmlRoot, 'index.html'), '<p>Erste Fassung</p>');
+    const screenshot = 'data:image/png;base64,' + (await readFile(new URL(
+      '../../prototypes/surface-shell-a-b/public/icons/tafelraum-32.png', import.meta.url))).toString('base64');
+    async function captureCanvas(id, elementId) {
+      assert.equal(id, a.id);
+      assert.ok(['fixture-material', 'external'].includes(elementId));
+      return {image: screenshot, revision: 'snapshot:1', persistent: elementId === 'fixture-material',
+        materialPaths: elementId === 'fixture-material' ? [archivePath + '/' + htmlPath] : []};
+    }
     const kit = {root: fileURLToPath(kitRoot), appUrl: origin,
       revision: JSON.parse(await readFile(new URL('agent-kit.json', kitRoot), 'utf8')).revision};
     const lessons = {
       kit,
+      async inspectCanvas(id) {
+        assert.equal(id, a.id);
+        return {state:{revision:'SYNTHETIC_OLD_CANVAS_REVISION', objects:[], clips:[]}};
+      },
       async context() { if (!active) throw Error('Keine Lehreransicht'); return {...active, ready: true}; },
       async archiveCommand(action, options) {
         assert.equal(action, 'resolve');
@@ -216,7 +336,7 @@ test('native model requests follow the host connection and current source rights
       },
     };
     chat = await createLessonChatHost({previewOrigin: origin, archive, home, workspace, binary: await realpath(runtime),
-      lessons, navigation: true, authoring: true, personal: true});
+      lessons, navigation: true, authoring: true, personal: true, captureCanvas});
     const offline = await get('');
     assert.equal(offline.status.phase, 'disconnected');
     assert.match(JSON.stringify(offline.messages), new RegExp(oldChatMarker));
@@ -287,7 +407,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('switch to B')).status, 200);
     active = a;
     assert.equal((await (await turn('switch back to A')).json()).destination, a.id);
-    assert.notEqual(staged.at(-1), staged.at(-2));
+    assert.equal(staged.at(-1), staged.at(-2));
     assert.match(requests.find(item => item.prompt === 'switch back to A').body, /switch to B/);
     const fixture = await get(a.id, conversationId);
     assert.equal(fixture.collection, false);
@@ -309,7 +429,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await get(a.id, conversationId)).collection, false);
     assert.equal((await turn('collection no longer present')).status, 200);
     assert.notEqual(staged.at(-1), collectionStage);
-    assert.doesNotMatch(requests.find(item => item.prompt === 'collection no longer present').body, /collection starts in A/);
+    assert.match(requests.find(item => item.prompt === 'collection no longer present').body, /collection starts in A/);
     active = a;
     heldResponse = undefined;
     const replaced = turn('stream until reconnect');
@@ -368,6 +488,12 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('read retained material')).status, 200);
     assert.ok(requests.some(item => item.prompt === 'read retained material' && item.body.includes(retainedMarker)));
 
+    const revisionStage = staged.at(-1);
+    await writeFile(join(archive, archivePath, retainedPath), 'SYNTHETIC_CURRENT_VERSION');
+    assert.equal((await turn('after ordinary file revision')).status, 200);
+    assert.equal(staged.at(-1), revisionStage);
+    assert.match(requests.find(item => item.prompt === 'after ordinary file revision').body, new RegExp(retainedMarker));
+
     // Even an immediate reimport at the same path must not restore the old
     // model history. The lesson stays visible and the new file is valid.
     const previousStage = staged.at(-1);
@@ -381,7 +507,7 @@ test('native model requests follow the host connection and current source rights
     assert.notEqual(staged.at(-1), previousStage);
 
     const options = {previewOrigin: origin, archive, home, workspace, binary: await realpath(runtime),
-      lessons, navigation: true, authoring: true, personal: true};
+      lessons, navigation: true, authoring: true, personal: true, captureCanvas};
     active = undefined;
     const clientTurnId = randomUUID();
     assert.equal((await turn('SYNTHETIC_RECALL_AFTER_RESTART', {clientTurnId})).status, 200);
@@ -414,11 +540,32 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('fresh after restart')).status, 200);
     const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
     assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    const nativeSkills = [
+      'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
+      'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
+    ];
+    const originalRequest = requests.find(item => item.prompt === 'SYNTHETIC_RECALL_AFTER_RESTART');
+    for (const packet of [originalRequest, coldRequest]) {
+      const modelInput = JSON.parse(packet.body).input;
+      const catalog = modelInput.find(item => {
+        const value = JSON.stringify(item);
+        return nativeSkills.every(skill => value.includes(skill + '/SKILL.md'));
+      });
+      assert.ok(catalog, 'Codex should supply its native skill catalogue for ' + packet.prompt);
+      for (const skill of nativeSkills) assert.ok(JSON.stringify(catalog).includes(skill));
+      const contextual = modelInput.flatMap(item => item.content ?? []).find(part => part.text?.startsWith('Tafelraum-Kontext: '));
+      assert.ok(contextual);
+      assert.equal(Object.hasOwn(JSON.parse(contextual.text.split('\nAuftrag:')[0].slice('Tafelraum-Kontext: '.length)), 'skills'), false);
+    }
     assert.match(coldRequest.body, /Auftrag: SYNTHETIC_RECALL_AFTER_RESTART/);
     const toolReply = JSON.parse(requests.filter(item => item.prompt === 'fresh after restart').at(-1).body);
     assert.match(JSON.stringify(toolReply.input.filter(item => item.type === 'function_call_output').at(-1)),
       /question.*SYNTHETIC_RECALL_AFTER_RESTART/);
     assert.match(coldRequest.body, /extra stored exchange 5/);
+    assert.equal((await turn('browser structured actions')).status, 200);
+    const browserResponse = JSON.parse(requests.filter(item => item.prompt === 'browser structured actions').at(-1).body);
+    assert.match(JSON.stringify(browserResponse.input.filter(item => item.type === 'function_call_output').at(-1)),
+      /textCoverage.*offset.*1.*totalCharacters/);
     const secondChat = (await (await post('conversation', {op: 'create'})).json()).conversationId;
     assert.equal((await turn('different conversation', {conversationId: secondChat})).status, 200);
     assert.doesNotMatch(requests.find(item => item.prompt === 'different conversation').body, /SYNTHETIC_RECALL_AFTER_RESTART/);
@@ -476,15 +623,62 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('follow-up after restore')).status, 200);
     assert.notEqual(staged.at(-1), warmStage);
     assert.match(requests.find(item => item.prompt === 'follow-up after restore').body, /follow-up while archived/);
-    const temporaryUpload = {name: 'Synthetische Datei.txt', type: 'text/plain',
-      data: Buffer.from('SYNTHETIC_TEMPORARY_UPLOAD').toString('base64')};
-    assert.equal((await turn('with temporary upload', {attachments: [temporaryUpload]})).status, 200);
+    const earlierConversation = conversationId;
+    conversationId = (await (await post('conversation', {op:'create'})).json()).conversationId;
+    active = a;
+    let state = await get(a.id, conversationId);
+    assert.equal((await post('collection', {granted:true}, state.connectionId)).status, 200);
+    assert.equal((await turn('inspect before restart')).status, 200);
+    const canvasThread = await checkpoint(conversationId);
+    assert.ok(canvasThread?.id);
+    await chat.close();
+    chat = await createLessonChatHost(options);
+    await chat.startFixture(origin + '/other-model');
+    assert.equal((await turn('resume after canvas work')).status, 200);
+    assert.equal((await checkpoint(conversationId)).id, canvasThread.id);
+    assert.match(requests.find(item => item.prompt === 'resume after canvas work').body, /SYNTHETIC_OLD_CANVAS_REVISION/);
+    assert.equal((await turn('private canvas pixels')).status, 200);
+    const imageRequest = JSON.parse(requests.filter(item => item.prompt === 'private canvas pixels').at(-1).body);
+    const outputs = imageRequest.input.filter(item => item.type === 'function_call_output').at(-1)?.output;
+    assert.ok(Array.isArray(outputs) && outputs.some(item => item.type === 'input_image'),
+      JSON.stringify(outputs).slice(0, 300));
+    assert.equal((await checkpoint(conversationId)).id, canvasThread.id);
+    await writeFile(join(htmlRoot, 'index.html'), '<p>Zweite Fassung</p>');
+    assert.equal((await turn('warm after pixels')).status, 200);
+    assert.match(requests.find(item => item.prompt === 'warm after pixels').body, /snapshot:1|private canvas pixels/);
+    await chat.close();
+    chat = await createLessonChatHost(options);
+    await chat.startFixture(origin + '/other-model');
+    active = b;
+    assert.equal((await turn('resume after pixels')).status, 200);
+    active = a;
+    assert.match(requests.find(item => item.prompt === 'resume after pixels').body, /snapshot:1/);
+    assert.match(requests.find(item => item.prompt === 'resume after pixels').body, /input_image/);
+    assert.equal((await checkpoint(conversationId)).id, canvasThread.id);
+    state = await get(a.id, conversationId);
+    for (const [mode, expectedMode] of [['prepare', state.workMode], ['draft', 'prepare'], ['confirm', 'draft']]) {
+      assert.equal((await post('work-mode', {mode, expectedMode}, state.connectionId)).status, 200);
+      assert.equal((await turn('continue in ' + mode)).status, 200);
+      assert.equal((await checkpoint(conversationId)).id, canvasThread.id);
+    }
+    assert.equal((await turn('external canvas pixels')).status, 200);
+    assert.equal(await checkpoint(conversationId), undefined);
+    assert.equal((await turn('resume after external pixels')).status, 200);
+    assert.doesNotMatch(requests.find(item => item.prompt === 'resume after external pixels').body, /external canvas pixels/);
+    state = await get(a.id, conversationId);
+    assert.equal((await post('collection', {granted:false}, state.connectionId)).status, 200);
+    conversationId = earlierConversation;
+    active = undefined;
+
+    const chatUpload = {name: 'Synthetische Datei.txt', type: 'text/plain',
+      data: Buffer.from('SYNTHETIC_CHAT_UPLOAD').toString('base64')};
+    assert.equal((await turn('with chat upload', {attachments: [chatUpload]})).status, 200);
     const uploadStage = staged.at(-1);
-    assert.match(requests.find(item => item.prompt === 'with temporary upload').body, /SYNTHETIC_TEMPORARY_UPLOAD/);
-    assert.equal((await turn('after temporary upload')).status, 200);
-    assert.notEqual(staged.at(-1), uploadStage);
-    assert.doesNotMatch(requests.find(item => item.prompt === 'after temporary upload').body,
-      /SYNTHETIC_TEMPORARY_UPLOAD|with temporary upload/);
+    assert.match(requests.find(item => item.prompt === 'with chat upload').body, /SYNTHETIC_CHAT_UPLOAD/);
+    assert.equal((await turn('after chat upload')).status, 200);
+    assert.equal(staged.at(-1), uploadStage);
+    assert.match(requests.find(item => item.prompt === 'after chat upload').body,
+      /SYNTHETIC_CHAT_UPLOAD|with chat upload/);
     active = a;
 
     await rename(archive, join(root, 'displaced-archive'));
@@ -503,7 +697,7 @@ test('native model requests follow the host connection and current source rights
   }
 });
 
-test('OAuth replacement drains the old connection and requires fresh approval for archived context', {timeout: 30_000}, async t => {
+test('Native account replacement drains the old connection and requires fresh approval for archived context', {timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-accounts-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -533,20 +727,15 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
     method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json',
       ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {})}, body: JSON.stringify(data),
   });
-  const setWorkMode = (connectionId, mode, expectedMode, confirmed) =>
-    post('work-mode', {mode, expectedMode, confirmed}, connectionId);
-  const begin = async accountId => {
-    const response = await post('login', {accountId});
+  const setWorkMode = (connectionId, mode, expectedMode) =>
+    post('work-mode', {mode, expectedMode}, connectionId);
+  let peer;
+  async function signIn(user, success = true) {
+    const response = await post('login');
     assert.equal(response.status, 200);
-    return new URL((await response.json()).authorizationUrl);
-  };
-  const keys = new Map();
-  function callback(url, clientId, sub, {exchangeError, omitClient = false} = {}) {
-    const code = randomUUID();
-    keys.set(code, {clientId, sub, nonce: url.searchParams.get('nonce'), exchangeError});
-    const params = new URLSearchParams({code, state: url.searchParams.get('state')});
-    if (!omitClient) params.set('client_id', clientId);
-    assert.equal(host.acceptLogin(params), true);
+    assert.equal((await response.json()).authorizationUrl, 'https://auth.openai.com/synthetic');
+    peer.user = user;
+    peer.events.emit('rpc:account/login/completed', {loginId: 'attempt', success});
   }
   const waitForPhase = phase => until(async () => {
     const value = await state();
@@ -565,7 +754,6 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   await files.saveContext(a.id, saved);
   const revoked = [];
   const agents = [];
-  const probedModels = [];
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=';
   const results = new Map();
   let releaseSearch;
@@ -593,44 +781,29 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
       if (protocol === 'search-v1') return new Promise(resolve => { releaseSearch = resolve; });
       return false;
     }},
-    oauth: {
-      async verifyIdToken(code, audience) {
-        const {clientId, sub, nonce} = keys.get(code);
-        assert.equal(audience, clientId);
-        return {sub, nonce};
-      },
-      async fetchRequest(url, options) {
-        if (url.endsWith('/oauth/token')) {
-          const code = options.body.get('code');
-          const {clientId, sub, exchangeError} = keys.get(code);
-          assert.equal(options.body.get('client_id'), clientId);
-          if (exchangeError) return Response.json({error: exchangeError}, {status: 400});
-          return Response.json({access_token: sub, refresh_token: code, id_token: code,
-            token_type: 'Bearer', scope: 'resource.invoke chatgpt.tokens.use.direct'});
-        }
-        if (url.endsWith('/oauth/revoke')) {
-          assert.equal(options.body.get('client_id'), keys.get(options.body.get('token')).clientId);
-          revoked.push(options.body.get('client_id'));
-          return new Response('');
-        }
-        if (url.endsWith('/models')) return Response.json({models: [
-          {slug: 'gpt-6.2-sol', visibility: 'list', display_name: 'GPT 6.2 Sol'},
-          ...(options.headers.Authorization === 'Bearer Account A' ? [
-            {slug: 'gpt-6.1-terra', visibility: 'list', display_name: 'GPT 6.1 Terra'},
-            {slug: 'gpt-hidden', visibility: 'hidden'},
-            {slug: 'gpt-6.1-terra', visibility: 'list', display_name: 'Duplicate name'},
-            {slug: '../unexpected', visibility: 'list'},
-          ] : []),
-        ]});
-        assert.ok(url.endsWith('/responses'));
-        const {input, model} = JSON.parse(options.body);
-        probedModels.push(model);
-        const marker = input[0].content.match(/TAFELRAUM-\S+/)[0];
-        return new Response('data: ' + JSON.stringify({type: 'response.output_text.delta', delta: marker})
-          + '\n\ndata: {"type":"response.completed"}\n\n');
-      },
+    async openAccount() {
+      const rpc = peer = {
+        events: new EventEmitter(),
+        async request(method) {
+          if (method === 'account/read') return rpc.user ? {account: {type: 'chatgpt'},
+            userId: rpc.user, workspaceRouting: {chatgptAccountId: 'fixture'}} : {account: null};
+          if (method === 'account/login/start') return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'attempt'};
+          if (method === 'account/logout') { revoked.push(rpc.user); return {}; }
+          if (method === 'model/list') {
+            const names = [['gpt-6.2-sol', 'GPT 6.2 Sol'], ...(rpc.user === 'Account A' ?
+              [['gpt-6.3-astra', 'GPT 6.3 Astra'], ['gpt-6.1-terra', 'GPT 6.1 Terra']] : [])];
+            return {data: names.map(([model, displayName]) => ({model, displayName,
+              inputModalities: model === 'gpt-6.3-astra' ? ['text', 'audio'] : ['text'],
+              supportedReasoningEfforts: [{reasoningEffort: 'medium'}, {reasoningEffort: 'high'}]}))};
+          }
+          throw Error(method);
+        },
+        async close() { rpc.stopped = true; },
+      };
+      return rpc;
     },
-    async openAgent({workspace: scratch, home, checkAccess, chatgpt, searchEnabled}) {
+    async openAgent({workspace: scratch, home, checkAccess, chatgpt, searchEnabled, audioInput}) {
+      assert.equal(audioInput, chatgpt.model === 'gpt-6.3-astra');
       const agent = {
         scratch, home, checkAccess, stopped: false, workspace: scratch, model: chatgpt.model, searchEnabled,
         async close() {
@@ -676,7 +849,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
                 liveTurn.signal, () => {});
             }
             if (config) results.set(text, await author.call(...config, liveTurn.signal, () => {}));
-            return {text: 'Synthetische Antwort für ' + await chatgpt.getAccessToken()};
+            return {text: 'Synthetische Antwort für ' + chatgpt.rpc.user};
           } finally {
             await author.close?.();
           }
@@ -689,20 +862,23 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   host = await createLessonChatHost(hostOptions);
 
   conversationId = (await state()).conversationId;
-  const firstUrl = await begin();
-  assert.equal(firstUrl.searchParams.get('client_id'), 'dynamic_agent_client');
-  callback(firstUrl, 'fixture-a', 'Account A');
+  await signIn('Account A');
   const first = await waitForPhase('connected');
-  assert.equal(first.status.model, 'gpt-6.2-sol');
+  assert.equal(first.status.model, 'gpt-6.3-astra');
   assert.equal(first.status.searchAvailable, true);
-  assert.deepEqual(first.status.models, [
-    {slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}, {slug: 'gpt-6.1-terra', label: 'GPT 6.1 Terra'},
+  assert.equal(first.status.effort, 'medium');
+  assert.equal((await post('model', {model: first.status.model, effort: 'high'}, first.connectionId)).status, 200);
+  assert.equal((await state()).status.effort, 'high');
+  assert.equal((await turn(first.connectionId, 'stale effort', {model: first.status.model, effort: 'medium'})).status, 409);
+  assert.equal((await post('model', {model: first.status.model, effort: 'medium'}, first.connectionId)).status, 200);
+  assert.equal((await post('model', {model: first.status.model, effort: 'invalid'}, first.connectionId)).status, 400);
+  assert.deepEqual(first.status.models.map(({slug, label}) => ({slug, label})), [
+    {slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}, {slug: 'gpt-6.3-astra', label: 'GPT 6.3 Astra'}, {slug: 'gpt-6.1-terra', label: 'GPT 6.1 Terra'},
   ]);
   assert.equal((await post('model', {model: 'gpt-hidden'}, first.connectionId)).status, 400);
   assert.equal(first.workMode, 'confirm');
-  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 400);
-  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'draft', true)).status, 409);
-  const grantedMode = await setWorkMode(first.connectionId, 'prepare', 'confirm', true);
+  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'draft')).status, 409);
+  const grantedMode = await setWorkMode(first.connectionId, 'prepare', 'confirm');
   assert.equal(grantedMode.status, 200);
   assert.deepEqual(await grantedMode.json(), {workMode: 'prepare'});
   const selectedMode = await state();
@@ -710,7 +886,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal(selectedMode.collection, false);
   const accountA = first.status.activeAccountId;
   assert.ok(accountA);
-  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.2-sol'};
+  const sent = {clientTurnId: randomUUID(), model: 'gpt-6.3-astra'};
   const sameTurn = await Promise.all([turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent),
     turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)]);
   for (const response of sameTurn) {
@@ -724,7 +900,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.ok(oldState.undoEffectId);
   const [offer] = oldState.messages.find(message => message.turnId === sent.clientTurnId).artifacts;
   assert.equal(offer.status, 'ready');
-  assert.equal(oldAgent.model, 'gpt-6.2-sol');
+  assert.equal(oldAgent.model, 'gpt-6.3-astra');
   assert.equal(oldAgent.searchEnabled, true);
   const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID()}, first.connectionId);
   assert.equal(mediaApproval.status, 200);
@@ -750,18 +926,17 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   const previewBody = await preview.json();
   assert.equal(preview.status, 200, previewBody.error);
   assert.equal(previewBody.data, png);
-  assert.deepEqual(probedModels, ['gpt-6.2-sol']);
   assert.equal(await oldAgent.checkAccess(), false);
   assert.equal(agents.length, 1);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 200);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, model: 'gpt-6.1-terra'})).status, 409);
-  assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.2-sol'})).status, 409);
+  assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.3-astra'})).status, 409);
 
   const active = turn(first.connectionId, 'context awaiting revocation');
   const staleApproval = await nextApproval();
   assert.equal(agents.at(-1).model, 'gpt-6.1-terra');
   assert.equal(agents.at(-1).searchEnabled, false);
-  assert.equal((await post('model', {model: 'gpt-6.2-sol'}, first.connectionId)).status, 409);
+  assert.equal((await post('model', {model: 'gpt-6.3-astra'}, first.connectionId)).status, 409);
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleApproval.turnId);
   assert.deepEqual(pending.effects.map(effect => effect.status), ['confirmed', 'pending']);
@@ -781,27 +956,20 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('login')).status, 409);
   assert.equal((await active).status, 409);
   assert.doesNotMatch(JSON.stringify(results.get('context awaiting revocation') ?? []), new RegExp(attachmentMarker));
-  await until(() => revoked.includes('fixture-a'));
+  await until(() => revoked.includes('Account A'));
   assert.equal((await state()).status.phase, 'disconnecting');
   assert.equal((await post('login')).status, 409);
   releaseClose();
   assert.equal((await logout).status, 200);
   await assert.rejects(stat(oldAgent.scratch), {code: 'ENOENT'});
-  await assert.rejects(stat(oldAgent.home), {code: 'ENOENT'});
-  assert.deepEqual(revoked, ['fixture-a']);
+  assert.equal(oldAgent.home, undefined);
+  assert.deepEqual(revoked, ['Account A']);
 
-  const wrongUrl = await begin(accountA);
-  assert.equal(wrongUrl.searchParams.get('client_id'), 'fixture-a');
-  callback(wrongUrl, 'fixture-a', 'Unexpected account');
-  const failed = await waitForPhase('error');
-  assert.equal(failed.connectionId, undefined);
-  assert.equal(failed.status.activeAccountId, undefined);
-  assert.deepEqual(failed.status.accounts.map(({id}) => id), [accountA]);
-
-  callback(await begin(accountA), 'fixture-a', 'Account A');
+  assert.equal((await post('login', {accountId: accountA})).status, 400);
+  await signIn('Account A');
   const repeated = await waitForPhase('connected');
-  assert.equal(repeated.status.activeAccountId, accountA);
-  assert.equal(repeated.status.model, 'gpt-6.2-sol');
+  assert.notEqual(repeated.status.activeAccountId, accountA);
+  assert.equal(repeated.status.model, 'gpt-6.3-astra');
   assert.notEqual(repeated.connectionId, first.connectionId);
   assert.equal(repeated.workMode, 'prepare');
   const changing = turn(repeated.connectionId, 'context awaiting mode change');
@@ -826,32 +994,21 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.doesNotMatch(JSON.stringify(results.get('collection lookup A')), new RegExp(oldChatMarker + '|search A'));
   assert.equal((await post('logout', {}, repeated.connectionId)).status, 200);
 
-  const otherUrl = await begin();
-  assert.equal(otherUrl.searchParams.get('client_id'), 'dynamic_agent_client');
-  assert.equal(otherUrl.searchParams.get('ext_agent_host_id'), firstUrl.searchParams.get('ext_agent_host_id'));
-  callback(otherUrl, 'fixture-b', 'Account B', {exchangeError: 'invalid_grant'});
+  await signIn('Account B', false);
   const recoveringB = await waitForPhase('error');
   assert.equal(recoveringB.connectionId, undefined);
   assert.equal(recoveringB.status.activeAccountId, undefined);
-  assert.deepEqual(recoveringB.status.accounts.map(({id}) => id), [accountA]);
-  const {retryId} = recoveringB.status;
-  assert.ok(retryId);
-  assert.equal((await post('login', {retryId, accountId: accountA})).status, 400);
-  const retryResponse = await post('login', {retryId});
-  assert.equal(retryResponse.status, 200);
-  const retryUrl = new URL((await retryResponse.json()).authorizationUrl);
-  assert.equal(retryUrl.searchParams.get('client_id'), 'fixture-b');
-  assert.notEqual(retryUrl.searchParams.get('state'), otherUrl.searchParams.get('state'));
-  assert.equal((await post('login', {retryId})).status, 409);
-  callback(retryUrl, 'fixture-b', 'Account B', {omitClient: true});
+  await signIn('Account B');
   const second = await waitForPhase('connected');
   assert.notEqual(second.status.activeAccountId, accountA);
-  assert.deepEqual(second.status.models, [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
+  assert.equal(second.status.model, 'gpt-6.2-sol');
+  assert.equal(second.status.searchAvailable, true);
+  assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
   assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
   assert.equal((await post('model', {model: 'gpt-6.1-terra'}, second.connectionId)).status, 400);
   assert.equal(second.collection, false);
   assert.equal(second.workMode, 'confirm');
-  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm', true)).status, 409);
+  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 409);
   assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
   assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
@@ -861,7 +1018,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
   const searchB = turn(second.connectionId, 'search B');
   const pendingSearch = await nextApproval();
-  assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft', true)).status, 409);
+  assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft')).status, 409);
   assert.equal((await state()).workMode, 'draft');
   assert.equal((await post('answer', {...pendingSearch, value: false}, second.connectionId)).status, 200);
   assert.equal((await searchB).status, 200);
@@ -897,15 +1054,11 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
 
   host = await createLessonChatHost(hostOptions);
   const restarted = await state();
-  assert.equal(restarted.status.accounts.length, 2);
-  assert.equal(restarted.status.accounts[0].id, second.status.activeAccountId);
+  assert.equal(restarted.status.phase, 'disconnected');
   const persisted = restarted.messages.find(message => message.turnId === staleApproval.turnId);
   assert.equal(persisted.status, 'interrupted');
   assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
-  const resumedLogin = await begin(second.status.activeAccountId);
-  assert.equal(resumedLogin.searchParams.get('ext_agent_host_id'), firstUrl.searchParams.get('ext_agent_host_id'));
-  assert.equal(resumedLogin.searchParams.get('client_id'), 'fixture-b');
-  callback(resumedLogin, 'fixture-b', 'Account B', {omitClient: true});
+  await signIn('Account B');
   const reopened = await waitForPhase('connected');
   assert.equal(reopened.workMode, 'draft');
   assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
@@ -928,7 +1081,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
     prepareRuntime: async () => ({lessons})});
   assert.equal((await state()).automation, undefined);
-  callback(await begin(), 'fixture-automation', 'Account B');
+  await signIn('Account B');
   const connected = await waitForPhase('connected');
   const enable = {enabled: true, kind: 'media', action: randomUUID()};
   assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
@@ -936,7 +1089,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
   assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
   assert.equal((await state()).automation.media.enabled, true);
-  assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft', true)).status, 200);
+  assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft')).status, 200);
   assert.equal((await state()).automation.media.enabled, true);
   assert.ok(!JSON.stringify(await state()).includes(proof));
   revoke();
@@ -945,7 +1098,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await state()).automation.search.enabled, true);
   assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
   assert.equal(revoke, undefined);
-  callback(await begin(), 'fixture-other', 'Account C');
+  await signIn('Account C');
   const other = await waitForPhase('connected');
   assert.equal(other.automation.search.enabled, false);
   assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
@@ -960,7 +1113,7 @@ test('OAuth replacement drains the old connection and requires fresh approval fo
   assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
 });
 
-test('material proofs stay independent across recall, collection search and renaming', {timeout: 45_000}, async t => {
+test('authorized material revisions remain available across recall, collection search and renaming', {timeout: 45_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -1063,12 +1216,6 @@ test('material proofs stay independent across recall, collection search and rena
             assert.match(listed[0].title.toLowerCase(), new RegExp(query));
             return {text: 'Titel gefunden'};
           }
-          if (text === 'Automatic recall after source change') {
-            assert.deepEqual(context.recall.map(item => item.question), [listing]);
-            assert.deepEqual(await call('reopen_material_result', {}), []);
-            await assert.rejects(call('reopen_material_result', {id: recalledResult.id}), /nicht zur Weiterbearbeitung/);
-            return {text: 'Nur die weiterhin gültige Liste'};
-          }
           if (text === recall) {
             assert.deepEqual(context.recall.map(item => item.question), [listing, source]);
             return {text: 'Beide Beiträge sind abrufbar'};
@@ -1119,8 +1266,7 @@ test('material proofs stay independent across recall, collection search and rena
   const [artifact] = savedSource.messages.at(-1).artifacts;
   assert.equal(artifact.id, recalledResult.id);
   assert.equal(artifact.dependencies.collection, true);
-  assert.equal(artifact.dependencies.materials[0][1].versions.some(([name, version]) =>
-    name === retainedPath && version.startsWith('h:')), true);
+  assert.ok(artifact.dependencies.materials[0][1].paths.includes(retainedPath));
   const titleId = await create();
   await turn(titleId, 'Save standalone title');
   await turn(titleId, 'Save private title from archive');
@@ -1138,20 +1284,17 @@ test('material proofs stay independent across recall, collection search and rena
   const after = await stat(path);
   assert.equal(after.size, before.size);
   assert.equal(after.mtimeMs, before.mtimeMs);
-  assert.equal((await send(sourceId, recall, await recallSelection())).status, 409);
-  await turn(derivedId, 'Search: unrelated');
-  await turn(sourceId, 'Automatic recall after source change');
-  const unavailable = await post('artifact-preview', {conversationId: sourceId, artifactId: artifact.id}, connectionId);
-  assert.equal(unavailable.status, 409);
-  assert.match((await unavailable.json()).error, /Quellenzugriff/);
+  await turn(sourceId, recall, await recallSelection());
+  const available = await post('artifact-preview', {conversationId: sourceId, artifactId: artifact.id}, connectionId);
+  assert.equal(available.status, 200, await available.text());
 
   const searchId = await create();
   const findSource = 'Search: ' + source;
   const findDerived = 'Search: ' + derived;
   await turn(searchId, findSource);
-  assert.deepEqual(matches(findSource), [listing]);
+  assert.ok(matches(findSource).includes(source));
   await turn(searchId, findDerived);
-  assert.deepEqual(matches(findDerived), []);
+  assert.ok(matches(findDerived).includes(derived));
 
   const renameId = await create();
   await turn(renameId, listing);
@@ -1180,10 +1323,10 @@ test('material proofs stay independent across recall, collection search and rena
     await Promise.race([written, replacedDuringRename.then(() => assert.fail('Rename should be waiting for its result'))]);
     await install('Y'.repeat(retainedMarker.length));
   } finally { release(); }
-  assert.equal((await replacedDuringRename).status, 409);
-  const interrupted = (await state(renameId)).messages.at(-1);
-  assert.equal(interrupted.status, 'interrupted');
-  assert.equal(interrupted.effects[0].status, 'confirmed');
+  assert.equal((await replacedDuringRename).status, 200);
+  const renamed = (await state(renameId)).messages.at(-1);
+  assert.equal(renamed.status, 'completed');
+  assert.equal(renamed.effects[0].status, 'confirmed');
 });
 
 test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 45_000}, async t => {
@@ -1246,6 +1389,12 @@ test('host process loss keeps acknowledged private results and confirmed effects
               await writeFile(join(scratch, copy.path), 'changed revision');
               await call('offer_material', {...revision, path: copy.path});
               return {text: 'Synthetische Revision'};
+            }
+            if (text.startsWith('Reopen ordinary offer ')) {
+              const id = text.slice('Reopen ordinary offer '.length);
+              const copy = await call('reopen_material_result', {id});
+              assert.equal((await readFile(join(scratch, copy.path))).toString('base64'), png);
+              return {text: 'Angebot verfügbar'};
             }
             if (text.startsWith('Unavailable ')) {
               const id = text.slice('Unavailable '.length);
@@ -1389,8 +1538,8 @@ test('host process loss keeps acknowledged private results and confirmed effects
   assert.deepEqual((await readdir(archive)).sort(), ['_private', 'archive.json', 'installed.txt']);
 
   for (const [label, options] of [
-    ['another lesson scope', {lessonId: a.id}],
-    ['an unverifiable context', {attachments: [{name: 'input.png', type: 'image/png', data: png}]}],
+    ['another lesson view', {lessonId: a.id}],
+    ['a chat attachment', {attachments: [{name: 'input.png', type: 'image/png', data: png}]}],
   ]) {
     const {conversationId: scopedId} = await (await reopened.post('conversation', {op: 'create'})).json();
     const offered = await reopened.send({...body, conversationId: scopedId, clientTurnId: randomUUID(),
@@ -1398,7 +1547,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
     assert.equal(offered.status, 200, await offered.text());
     const [scoped] = (await reopened.get(scopedId)).messages[0].artifacts;
     const reopen = await reopened.send({...body, conversationId: scopedId, clientTurnId: randomUUID(),
-      text: 'Unavailable ' + scoped.id});
+      text: 'Reopen ordinary offer ' + scoped.id});
     assert.equal(reopen.status, 200, await reopen.text(), label);
   }
 
@@ -1498,6 +1647,8 @@ test('native media tools bind one approved batch to its turn, preview and non-re
   const effects = messages.at(-1).effects;
   assert.deepEqual(calls, [0, 1]);
   assert.deepEqual(effects.map(item => item.status), ['confirmed', 'confirmed']);
+  assert.equal(messages.at(-1).artifacts, undefined);
+  assert.deepEqual(await readdir(join(archive, '_private', 'lesson-agent', 'material-results', conversationId)), []);
   assert.equal(effects[0].batchId, effects[1].batchId);
   assert.equal(effects[0].reservedUsd, 0.22);
   assert.equal(effects[1].reservedUsd, undefined);
@@ -1517,6 +1668,129 @@ test('native media tools bind one approved batch to its turn, preview and non-re
   assert.equal((await post('turn', payload, reopened.connectionId)).status, 200);
   assert.deepEqual(calls, [0, 1]);
   assert.equal(wire.length, 2);
+});
+
+test('interrupted speech survives host restart, reopens privately and never replays the charge', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-media-host-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([archive, workspace].map(path => mkdir(path)));
+  await writeFile(join(archive, 'archive.json'), JSON.stringify({
+    format: 'tafelraum-unterrichtsarchiv', schemaVersion: 1, classes: [archiveClass],
+    catalog: {subjects: [subject], series: [series], lessons: [a], trash: []},
+  }));
+  const middleware = createArchiveMiddleware(archive);
+  let host;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname.startsWith('/api/archive')) return middleware(req, res, () => res.writeHead(404).end());
+    return host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    await host?.close();
+    server.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  const state = () => fetch(origin + prefix + 'state', {headers: {'X-Tafelraum-Agent': '1'}}).then(res => res.json());
+  const post = (action, body, id) => fetch(origin + prefix + action, {method: 'POST',
+    headers: {Origin: origin, 'Content-Type': 'application/json', 'X-Tafelraum-Chat-Connection': id}, body: JSON.stringify(body)});
+  const kit = {root: fileURLToPath(kitRoot), appUrl: origin,
+    revision: JSON.parse(await readFile(new URL('agent-kit.json', kitRoot), 'utf8')).revision};
+  const calls = [];
+  const {waveHeader, prepareNarration} = await import('../../scripts/lesson-audio.mjs');
+  const segments = Array.from({length: 6}, (_, i) => 'Synthetische Probe ' + i);
+  let original;
+  const standalone = Buffer.concat([waveHeader(24000, 480), Buffer.alloc(480, 7)]);
+  const extension = Buffer.concat([waveHeader(24000, 480), Buffer.alloc(480, 8)]);
+  const media = {async approve() {
+    return {maximumUsd: 0.66, async send(index) {
+      calls.push(index);
+      const wav = calls.length <= 6 ? Buffer.alloc(524, index + 1) : calls.length === 7 ? standalone : extension;
+      return {wav, durationMs: 10, transcriptCheck: 'match'};
+    }};
+  }};
+  let reopened;
+  async function start() {
+    host = await createLessonChatHost({previewOrigin: origin, archive, workspace, media,
+      navigation: true, authoring: true, personal: true,
+      lessons: {kit, async context() { return {...a, ready: true}; }, withWorkspace() { return this; }},
+      async openAgent({workspace: scratch}) {
+        return {workspace: scratch, async close() {}, async turn({text, liveTurn, author}) {
+          const call = async (name, args) => JSON.parse((await author.call(name, args, liveTurn.signal, () => {}))[0].text);
+          if (text === 'Weiter') {
+            const listed = await call('reopen_material_result', {});
+            reopened = [];
+            for (const {id} of listed) {
+              const copy = await call('reopen_material_result', {id});
+              reopened.push((await readFile(join(scratch, copy.path)))[0]);
+            }
+            return {text: 'Weiterbearbeitet'};
+          }
+          if (text === 'Solo' || text === 'Erweitern') {
+            const {files} = await call('synthesize_speech', {voice: 'marin', segments: [text]});
+            if (text === 'Erweitern') {
+              const copy = await call('reopen_material_result', {id: original});
+              const folder = join(scratch, 'parts');
+              await mkdir(folder);
+              await writeFile(join(folder, '01.wav'), await readFile(join(scratch, copy.path)));
+              await writeFile(join(folder, '02.wav'), await readFile(join(scratch, files[0].path)));
+              await prepareNarration(folder, scratch);
+              await call('offer_material', {kind: 'file', title: 'Langfassung', path: 'narration.wav', revisionOf: original});
+            }
+            return {text};
+          }
+          const {files} = await call('synthesize_speech', {voice: 'marin', segments});
+          await call('offer_material', {kind: 'file', title: 'Einstieg', path: files[0].path});
+          throw Object.assign(Error('PRIVATE_DETAIL'), {code: 'ECONNRESET'});
+        }};
+      }});
+    await host.startFixture(origin + '/model');
+    return state();
+  }
+  const {conversationId, connectionId} = await start();
+  const payload = {conversationId, text: 'Synthetischer Abbruch', clientTurnId: randomUUID()};
+  const response = await post('turn', payload, connectionId);
+  assert.equal(response.status, 500, await response.text());
+  assert.deepEqual(calls, [0, 1, 2, 3, 4, 5]);
+  await host.close();
+  const next = await start();
+  const message = next.messages.at(-1);
+  assert.equal(message.status, 'interrupted');
+  assert.equal(message.artifacts?.length, 6);
+  assert.equal(message.artifacts[0].title, 'Einstieg');
+  assert.deepEqual(message.artifacts.map(item => item.mediaEffectId), message.effects.map(item => item.id));
+  assert.equal((await readdir(join(archive, '_private', 'lesson-agent', 'material-results', conversationId))).length, 6);
+  assert.ok(message.effects.every(item => item.previewAvailable === false));
+  const [[, saved]] = await (await openLessonFiles(archive, workspace)).readConversations([conversationId]);
+  assert.deepEqual(saved.messages.at(-1).failure, {phase: 'agent', code: 'ECONNRESET'});
+  assert.doesNotMatch(JSON.stringify(saved), /PRIVATE_DETAIL/);
+  const preview = await post('artifact-preview', {conversationId, artifactId: message.artifacts[5].id}, next.connectionId);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(Buffer.from((await preview.json()).data, 'base64'), Buffer.alloc(524, 6));
+  const resume = await post('turn', {...payload, text: 'Weiter', clientTurnId: randomUUID()}, next.connectionId);
+  assert.equal(resume.status, 200, await resume.text());
+  assert.deepEqual(reopened, [1, 2, 3, 4, 5, 6]);
+  assert.equal(calls.length, 6);
+  const send = async (text, connection) => {
+    const response = await post('turn', {...payload, text, clientTurnId: randomUUID()}, connection);
+    assert.equal(response.status, 200, await response.text());
+    const results = (await state()).messages.at(-1).artifacts;
+    assert.equal(results.length, 1);
+    return results[0];
+  };
+  original = (await send('Solo', next.connectionId)).id;
+  await host.close();
+  const restarted = await start();
+  const revision = await send('Erweitern', restarted.connectionId);
+  assert.equal(revision.revisionOf, original);
+  assert.equal(revision.title, 'Langfassung');
+  const read = async artifactId => Buffer.from((await (await post('artifact-preview',
+    {conversationId, artifactId}, restarted.connectionId)).json()).data, 'base64');
+  assert.deepEqual(await read(original), standalone);
+  assert.deepEqual(await read(revision.id), Buffer.concat([waveHeader(24000, 960), standalone.subarray(44), extension.subarray(44)]));
+  assert.deepEqual(calls, [0, 1, 2, 3, 4, 5, 0, 0]);
 });
 
 test('steering binds hints to the running conversation and persists native acceptance once', {timeout: 30_000}, async t => {
@@ -1615,4 +1889,68 @@ test('steering binds hints to the running conversation and persists native accep
   ]);
   assert.deepEqual(final.effects, [{id: 'placed', kind: 'placement', lessonId: 'target',
     status: 'confirmed', revision: 'v2'}]);
+});
+
+for (const rejectAudio of [false, true]) test(rejectAudio
+  ? 'native listening reports a rejected audio turn without fabricating a review'
+  : 'native listening forwards a WAV excerpt as audio in the active thread without paid media',
+{skip: !nativeMac, timeout: 30000}, async t => {
+  const {waveHeader} = await import('../../scripts/lesson-audio.mjs');
+  const {withStudioTools} = await import('./studio.mjs');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'lesson-listen-')));
+  const [workspace, staging, kit, home] = ['scratch', 'staging', 'kit', 'home'].map(name => join(root, name));
+  const requests = [];
+  let agent;
+  const fixture = createServer(async (req, res) => {
+    requests.push(await readJson(req, 2 * 1024 * 1024));
+    if (rejectAudio && requests.length === 2) {
+      return res.writeHead(400, {'content-type': 'application/json'}).end('{"error":{"code":"private-code","message":"invalid input_audio"}}');
+    }
+    modelReply(res, requests.length === 1
+      ? {type: 'function_call', call_id: 'sample', name: 'listen_to_audio',
+        arguments: JSON.stringify({path: 'mix.wav', startSeconds: 1, durationSeconds: 0.5})}
+      : {id: 'answer', type: 'message', role: 'assistant', content: [{type: 'output_text', text: rejectAudio ? 'Review unavailable' : 'Sample received'}]});
+  }).listen(0, '127.0.0.1');
+  t.after(async () => {
+    await agent?.close();
+    fixture.closeAllConnections();
+    fixture.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  await once(fixture, 'listening');
+  await Promise.all([workspace, staging, kit, home].map(dir => mkdir(dir)));
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  const pcm = Buffer.alloc(96000);
+  pcm.fill(33, 48000, 72000);
+  await writeFile(join(workspace, 'mix.wav'), Buffer.concat([waveHeader(24000, pcm.length), pcm]));
+  const options = {
+    binary: await realpath(runtime), home, workspace, kit: {root: kit, revision: 'synthetic'},
+    persistent: true, navigation: true, personal: true, audioInput: true, checkAccess: () => true,
+    chatgpt: {model: 'gpt-6.3-astra'}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
+  };
+  agent = await connectAppServer(options);
+  const conversationId = randomUUID();
+  const author = withStudioTools({evidence() {}, close() {}}, {}, {}, workspace, null, {audioStaging: staging});
+  const response = agent.turn({conversationId, text: 'Hörprobe', context: {}, author, progress() {}});
+  if (rejectAudio) {
+    await assert.rejects(response, /Agentenauftrag/);
+    assert.equal(author.toolCalls.filter(item => item.name === 'listen_to_audio').length, 1);
+  } else assert.equal((await response).text, 'Sample received');
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[0]), /listen_to_audio/);
+  const output = requests[1].input.find(item => item.type === 'function_call_output' && item.call_id === 'sample');
+  assert.equal(output.output[0].type, 'input_audio');
+  const encoded = JSON.stringify(output).match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)?.[1];
+  assert.ok(encoded);
+  const clip = Buffer.from(encoded, 'base64');
+  assert.equal(clip.length, 24044);
+  assert.ok(clip.subarray(44).equals(pcm.subarray(48000, 72000)));
+  assert.deepEqual(await readdir(staging), []);
+  assert.doesNotMatch(JSON.stringify(author.toolCalls), /base64|mix.wav/);
+  if (rejectAudio) return;
+  const resumeThread = agent.persistentThreadId;
+  await agent.close();
+  agent = await connectAppServer({...options, resumeThread});
+  await agent.turn({conversationId, text: 'Nur Text', context: {}, author, progress() {}});
+  assert.match(JSON.stringify(requests.at(-1).input), /audio\/wav;base64/);
 });

@@ -2,6 +2,116 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Native sign-in and local media capabilities
+
+Use the Codex App Server for all live lesson chat sessions. The personal
+Mac profile uses a dedicated system keychain binding. QA uses temporary
+credentials or a local test peer. Remove the older grant exchange, model
+relay, audio substitution and stored account selection. Revalidate account,
+workspace and sources on resume. Existing protected results retain their
+original recipient. Use the existing FFmpeg sandbox for MP3 encoding.
+Expose local QR creation and decoding to the studio, including authorized
+worksheet proofs. [Examples](../agent-examples/MEDIEN.md).
+
+## 2026-12-13 · Media capabilities in composed results
+
+Check embedded MP4 sound in verified interactive packages when no standalone
+audio asset is present. Use the same stream check as for a video offer and
+keep previews if detection times out. Tell the model that the bundled tools
+can read MP3 and offer WAV or M4A for output. [Media workflow](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
+
+## 2026-12-13 · Managed Codex login in personal Mac lesson chat
+
+Use one ephemeral Codex login per connection with a separate sandbox for each
+conversation. Keep only the verified thread rollout in the archive. Recheck
+the user, workspace and source permissions before resuming. Use a separate
+restricted native thread for approved web queries. Keep paid media behind
+existing approvals. Count fresh usage after resume. The plan transport,
+audio substitution and OAuth callback remain confined to the synthetic QA
+preview. [Lifecycle and migration](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
+
+## 2026-12-13 · Shared media handoff and native listening
+
+Use the existing private offer, working copy and adoption receipt for media.
+Allow explicit reconciliation of uncertain image, video, audio and digital
+package imports. Preserve a lone generation as a usable result. Keep sampling
+independent of paid production and placement. Bind rejected tool calls to the
+checked native thread so resume does not replay rejected audio. A local
+fixture proves transport behavior only. See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
+
+## 2026-12-13 · Narrated HTML in lesson chat
+
+Use the verified package inventory to group confirmed speech previews under
+a completed interactive offer with audio. Preserve warnings and interrupted
+results. A rejected listening request now supplies a bounded status and known
+error code to the same turn. Keep raw provider messages out of model context.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
+## 2026-12-13 · Recover audio placement from a private offer
+
+Keep the final player and speech warnings visible across an unconfirmed drop.
+A new placement gesture in the original lesson reconciles the frozen file
+with the archive before importing. The host owns recovery and the teacher
+canvas owns placement. No model replay. See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
+## 2026-12-13 · Optional media commands in Mac chat previews
+
+Bundle FFmpeg and ffprobe for model-selected local editing through the
+existing sandboxed shell. Keep tool choice, synthesis and listening independent.
+The build carries the pinned source, licence and recipe. See the
+[package checks](../RELEASE_MATRIX.md#mac-chat-previews).
+
+## 2026-12-13 · Keep video playback and listening independent
+
+A generated film can be complete even when a model listening check fails.
+The plan transport can continue a rejected tool audio request once with an
+explicit unavailable result. Never repeat synthesis. Chat media and offline
+film checks now use the archive byte-range parser for accurate seeking.
+See [listening limits](../../experiments/agent-integration/LESSON_CHAT.md#optional-native-listening).
+
+## 2026-12-13 · Recover interrupted media work
+
+Use the existing private material store for verified generated PNGs and WAVs.
+Internal checkpoints do not consume the five explicit offers. Keep them on
+interruption, replace them with matching offers and release unused checkpoints
+after a successful turn. The host can mark expired receipts unavailable and
+record a local failure category without retaining provider text.
+
+## 2026-12-13 · Show adopted images once
+
+A confirmed image with a linked archive reference replaces its generation
+preview in the same reply. Keep the receipt in the conversation for history
+and retain the standalone preview when there is no linked result.
+
+## 2026-12-13 · Separate attachments and permissions
+
+The composer gives the file picker and the permissions shortcut independent
+buttons. Keep the shield next to the plus button and retain the same rights
+dialog and keyboard focus restoration during a task.
+
+## 2026-12-13 · Locate identical material copies
+
+The material list compares visible images, audio, video and PDFs with equal
+MIME type and byte length using SHA-256. A bounded server cache tracks file
+versions. Only a relative path to the first identical entry is returned.
+Chat and drawer can locate a placed copy without a migration. Keep archive
+paths authoritative for changes, removal and placement. Links and HTML
+packages retain their own identities.
+
+## 2026-12-12 · Transparent worksheet illustrations
+
+The existing image request can ask for a transparent PNG. The host checks
+decoded pixels and reports the result separately from billing success.
+Keep the original file, model, quality and approval limits. A failed
+cutout check does not authorize another charge. Stage local assets with
+the complete worksheet pair.
+
+## 2026-12-12 · Single-agent lesson chat
+
+Use `agents.enabled=false` on Codex 0.177.3. Native V2 delegation was
+advertised despite the earlier flag and failed over the ChatGPT plan.
+Keep native thread history, compaction and product permissions unchanged.
+
 ## 2026-12-08 · Web and media switches
 
 Each switch grants access for the active connection. Web search has no
@@ -588,3 +698,66 @@ The Room receiver retains the latest sequenced play state, seek position and
 volume for the current player. The player applies the requested position and
 volume before starting. A later volume change leaves the position and play state
 alone. Commands remain scoped to the current Room session and media.
+
+## 2026-12-12 · Private chat material previews
+
+Drag a preview or title to place material. Keyboard focus exposes the equivalent
+action without a persistent menu. The audio icon toggles playback in place.
+A finished mix replaces confirmed speech previews in its reply. Keep the
+underlying receipts, transcript warnings and interruption recovery unchanged.
+
+## 2026-12-12 · Compact conversation controls
+
+The conversation title now opens management in a single header. Group attachment
+and permissions in the composer, keep dictation beside send, and show sources
+after the reply. The worksheet key opens the solution. A check mark
+indicates adoption. Only confirmed board activity can collapse. Permission,
+placement and archive operations are unchanged.
+
+## 2026-12-12 · Reply text selection
+
+After 0.1.144, remove the whole-reply copy button and its reserved space.
+Keep native selection and copying for reply text and source links.
+
+## 2026-12-12 · Optional native listening
+
+Audio-capable lesson chats may request an authorized local recording or
+excerpt through the native Codex audio tool result. The model decides
+whether a listening pass helps with speech, a finished mix or video narration.
+Keep synthesis permissions independent. Technical checks and transcription
+do not establish that the assistant heard the sound.
+
+## 2026-12-12 · Lesson chat results and guidance
+
+Keep confirmed writes and board changes in the conversation for undo and
+references. Hide redundant success messages in the chat. Group guidance once
+per turn and retain unresolved statuses. Audio offers and speech previews
+share a seekable player. Saving a copy uses the authorized preview and a
+teacher-selected destination, independently of lesson adoption.
+
+## 2026-12-12 · Lesson chat page previews
+
+Size document frames by page proportions at the row height. Use the existing
+print orientation or rendered image size. Combine media and archive references
+within a reply so a completed board action cannot break the row. Preserve
+separate adoption, opening and archive actions. No changes to stored previews.
+
+## 2026-12-12 · Canvas checks on chat materials
+
+Use the active teacher scene's material usage for chat checks. Keep adoption
+as an archive receipt. A worksheet pair can therefore show a check on just
+the student sheet. The drawer and chat share identity matching. No placement
+flag is saved in conversation history.
+
+## 2026-12-12 · Lesson chat activity
+
+Use the existing teacher activity shimmer on the current turn's progress
+text. Drive visibility from the connected turn and its pending or stopping
+state. Keep the existing status announcement and motion preferences.
+
+## 2026-12-13 · Portrait previews without a print entry
+
+An interactive worksheet can have a portrait default viewport without a print
+entry. Use the same dimensions for the chat frame and the embedded preview.
+Keep the print entry authoritative when present. Existing materials need no
+migration.

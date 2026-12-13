@@ -5,40 +5,27 @@ description: Create, revise, validate, or integrate local Tafelraum interactive 
 
 # Local Tafelraum HTML
 
-Use this checkout or the running app’s read-only kit. Follow its
-[AGENTS.md](../../../AGENTS.md) and local checker. Never substitute a global
-worksheet plugin or remote computation. Work in a separate writable directory
-(usually `output/interactive-materials/<id>/` in a checkout). A draft, revision
-or review alone authorises no lesson creation, import or canvas change.
+Use the running app’s read-only kit or this checkout. Use the local checker
+and a separate writable directory (usually `output/interactive-materials/<id>/`
+in a checkout). A draft, revision or review alone authorises no lesson creation,
+import or canvas change.
 
-For any combined handoff resolve the lesson and start the [work phase](../tafelraum-unterricht-organisieren/SKILL.md#sichtbare-arbeitsphase-in-tafelraum)
-before preparation. Keep it active through confirmed saving.
+For a requested handoff resolve the lesson through the product tools and check
+the confirmed saving result. The external CLI uses the
+[standalone kit rules](../../../AGENTS.md) and its own work phase.
 
-## Read by task
+## Reference for the task
 
-For explanations and tutorials follow the [local guide](../../../docs/agent-video/README.md).
-For an unchanged timed player use its generator, package and playback rules,
-D-295 in [contract 04](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md)
-and the checker. For a revision, keep the source package intact and follow the
-[voice and revision guide](../../../docs/agent-video/README.md#add-voice-or-revise-an-existing-film).
-Skip bridge internals unless debugging or changing the player.
-
-For other packages, read applicable technical sections once (German).
-
-- **Every package.** In [projection contract 02](../../../docs/implementation/02_VERTRAG_INTERAKTIVE_MATERIALPROJEKTION.md#unveränderliche-regeln)
-  read the invariants, input, security, release checks and prohibited shortcuts.
-  In [HTML contract 04](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md#kanonisches-paket)
-  read the canonical package and technical author contract, then
-  [authoring rules through checks](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md#autorungsregeln).
-  Consult the specific capability sections below as needed. Skip historical reports.
-- **New teaching decisions.** Use [teaching materials](../tafelraum-unterrichtsmaterial/SKILL.md)
-  if needed. Reuse established context. Skip lesson planning for technical fixes.
-- **Visible or interaction changes.** Apply the relevant [style guide](../../../docs/design/00_UI_UX_STYLEGUIDE.md)
-  rules and [HTML brief](../../../docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md)
-  through “Abnahme” plus applicable updates. Inspect the actual package in a browser.
-- **Optional assets.** See [images or speech](../../../docs/agent-examples/MEDIEN.md)
-  only as needed. If adapting a [starter](../../../docs/agent-examples/README.md),
-  copy it to the work folder with a fresh ID. It carries no print approval.
+The [projection contract](../../../docs/implementation/02_VERTRAG_INTERAKTIVE_MATERIALPROJEKTION.md)
+and [HTML contract](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md)
+define the product requirements. Consult the sections needed for the package's
+capabilities. For QR codes, use a local PNG in the package and check the rendered result
+with `read_qr_code` when available. See [media tools](../../../docs/agent-examples/MEDIEN.md).
+The [local film guide](../../../docs/agent-video/README.md) covers
+timed explanations and revisions. The [HTML design guide](../../../docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md),
+[starter examples](../../../docs/agent-examples/README.md) and
+[media guide](../../../docs/agent-examples/MEDIEN.md) are available when useful.
+A starter carries no print approval. Give an adapted copy a fresh ID.
 
 ## Package and interaction
 
@@ -53,8 +40,7 @@ contract first. Keep layout, language and interaction specific to the task.
   provenance, geometry, clipping, shadow and outer controls. Avoid nested browser
   or paper chrome. Leave neutral areas for pan, use semantic controls and mark
   custom pointer targets with `data-tafelraum-interactive`.
-- **Room.** Read “Lokaler Inhaltszustand” and “Room-Eingabe nach Hostbestätigung”
-  in 04. Ordinary fields use the form bridge. Every scripted package must expose
+- **Room.** Ordinary fields use the form bridge. Every scripted package must expose
   `window.tafelraumLive.getState()` and `applyState(value)`, round-trip bounded
   semantic JSON including phase, feedback and scores, and signal semantic changes
   via `tafelraum:statechange`. Keep focus and scrolling local. Test real actions
@@ -70,12 +56,12 @@ contract first. Keep layout, language and interaction specific to the task.
   sync does not require `live.state = v1`. Keep private data and secret answers
   out of package bytes. A manifest cannot grant host capabilities.
 
-## Choose the output before composing
+## Print and screen
 
 Digital tools, games and simulations need no print capability unless requested.
 For worksheets and solutions follow the [output decision and D-259](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern)
 and D-259 in 02 and 04. Default to hybrid unless explicitly digital or another
-format. Record the exception and its source.
+format. Page count and layout follow the material as it develops.
 
 For hybrid sheets use one entry with `print.layout = shared-pages` and `data-tafelraum-page`
 sections. Keep blank A4 breaks stable as digital fields grow. Set paper and
@@ -89,34 +75,30 @@ migration on a compatible app. The sample CSS is optional.
 
 ## Validate and hand off
 
-1. Before review or installation, inspect the staged package in a local browser
-   and run the local checker. For worksheets the following gate is mandatory.
-   Omit `--require-print` only for digital tools or documented digital-only worksheets.
-   Never drop it to get a passing result.
+Run the technical package check for the current version. A printable worksheet
+and its separate solution require the print gate.
 
-   ```sh
-   node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
-   ```
+```sh
+node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
+```
 
-2. For new or print-relevant changes, review all affected rendered print pages
-   of both roles and the relevant digital states. Inspect the blank worksheet,
-   test representative short and longer answers in an isolated copy, and
-   report any open checks. Formal print acceptance follows the
-   [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial).
-   When that check is pending, report it as pending. Authorised independent
-   archiving and placement may proceed after successful technical preflight
-   and agent quality review. Use isolated QA for writes outside the request.
-3. Only on request, use [lesson organisation](../tafelraum-unterricht-organisieren/SKILL.md)
-   and its confirmed target, work ID and backup rules. Install additively via
-   `scripts/tafelraum-unterricht.mjs install-html --lesson ID --source-dir PACKAGE --mode worksheet --url APP_URL --archive-root ROOT`.
-   Pass the active `--work-id` for a combined handoff. Worksheet mode enforces
-   `--require-print`. Use `--mode digital` for digital-only material.
-   Changed packages cannot overwrite an existing ID. For an authorised new copy, use a fresh ID.
-   Verify the archived package and listing. Stop there for archive-only requests.
-4. For requested placement use [canvas preparation](../tafelraum-canvas-vorbereiten/SKILL.md)
-   and [canvas acceptance](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-canvas-abnahme-für-ausfüllbare-arbeitsblätter).
-   For hybrid worksheets verify installed `shared-pages` and a complete first A4
-   page on fresh insertion, proportional corner sizing and no legacy inner zoom bar.
-   Test input and removal per field type, reflow, pan/zoom handoff, reload,
-   declared capabilities and confirmed saving in Tafelraum. Without placement
-   authorisation use isolated QA and report the production insertion check as open.
+Digital tools or explicitly digital-only worksheets use the base package check.
+Review the affected digital states and rendered print pages of both roles for
+new or print-relevant changes. Scope visual and interaction checks to the
+concrete material. The [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
+defines formal print acceptance. Report an open check as open. Authorised
+archiving and placement may proceed after technical preflight and quality review.
+
+Archive or place only as requested, using the confirmed target and verified
+package. The integrated host starts any necessary work phase for those writes.
+The [external CLI contract](../../../docs/implementation/47_TEACHING_AGENT.md)
+covers its own work IDs and worksheet or digital mode. Changed packages cannot
+overwrite an existing ID. For an authorized new copy, use a fresh ID.
+
+For a requested placement, apply the
+[canvas acceptance criteria](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-canvas-abnahme-für-ausfüllbare-arbeitsblätter).
+Hybrid worksheets show the complete first A4 page on fresh insertion, use
+proportional corner scaling and omit the legacy inner zoom bar. Check the
+relevant input, reflow, pan/zoom, reload and Room behaviour, and confirm saving.
+Without placement authorization, use isolated QA and report the live insertion
+check as open.

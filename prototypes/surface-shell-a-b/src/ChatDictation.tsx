@@ -31,6 +31,9 @@ export function ChatDictation({input, disabled}: {input: RefObject<HTMLTextAreaE
   const label = t('Diktieren');
   return <>
     <button ref={button} className="action-button icon-only chat-dictation" type="button" disabled={disabled}
+      onMouseDown={event => {
+        if (event.button === 0) event.preventDefault();
+      }}
       aria-label={label} title={label} onClick={event => {
         if (!event.nativeEvent.isTrusted) return;
         setFailed(false);

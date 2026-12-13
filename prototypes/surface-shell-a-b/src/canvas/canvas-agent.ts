@@ -3,26 +3,29 @@ import {convertToExcalidrawElements,newElementWith,FONT_FAMILY,CaptureUpdateActi
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
 import {isSelectionOnly,readCanvasAgentCommand,type AgentCommand} from '../../canvas-agent-protocol.mjs';
-import {transformMaterialBundle} from './material-transform';
-import {areaClipElementId,assignMaterialClip,bindAreaClip,canBeMaterialClipElement,isMaterialClip,readClipFrames,resolveAreaClip,type PresentationClip} from './clip-frames';
-import {getInteractiveHtmlScroll} from './interactive-html-live';
-import {richTextOf,richTextImageSourceId} from './rich-text-scene';
-import type {AgentMaterial} from './agent-materials';
-import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from './eraser-policy';
-import {getCanvasAnnotationEditingGroupId,isIndependentCanvasShape,materialAnnotationGroupIds,shapeAnnotationGroupId} from './image-annotation-selection';
-import {isMaterialAnnotationTarget} from './material-annotation-targets';
-import {isImageCoverElement} from './image-cover';
+import {transformMaterialBundle} from './material-transform.ts';
+import {areaClipElementId,assignMaterialClip,bindAreaClip,canBeMaterialClipElement,isMaterialClip,readClipFrames,resolveAreaClip,type PresentationClip} from './clip-frames.ts';
+import {getInteractiveHtmlScroll} from './interactive-html-live.ts';
+import {richTextOf,richTextImageSourceId} from './rich-text-scene.ts';
+import type {AgentMaterial} from './agent-materials.ts';
+import {verifyHtmlReplacement} from './agent-html-replacement.ts';
+import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from './eraser-policy.ts';
+import {getCanvasAnnotationEditingGroupId,isIndependentCanvasShape,materialAnnotationGroupIds,shapeAnnotationGroupId} from './image-annotation-selection.ts';
+import {isMaterialAnnotationTarget} from './material-annotation-targets.ts';
+import {isCanvasMaterialElement} from './material-usage.ts';
+import {isImageCoverElement} from './image-cover.ts';
 
 export type AgentCanvasState = {
  revision:string;busy:boolean;persistence:{archiveRevision:string|null;state:string;pending:boolean};selectedIds:string[];viewport:{scrollX:number;scrollY:number;zoom:number;width:number;height:number};
- objects:{id:string;type:string;x:number;y:number;width:number;height:number;angle:number;locked:boolean;erasable:boolean;removable:boolean;annotationTargetIds:string[];text?:string;materialPath?:string;groupIds:readonly string[]}[];
+ objects:{id:string;type:string;x:number;y:number;width:number;height:number;angle:number;locked:boolean;erasable:boolean;removable:boolean;placementRemovable:boolean;placementReplaceable:boolean;annotationTargetIds:string[];text?:string;materialPath?:string;groupIds:readonly string[]}[];
  clips:PresentationClip[];
 };
 type UndoReference = {id:string;revision:string};
 type CanvasInverse = {elements:ReadonlyMap<string,ExcalidrawElement|null>} | {clips:PresentationClip[]};
 export type AgentCanvasResult = {ok:boolean;applied:boolean;persisted:boolean;state:AgentCanvasState;
- commitRevision?:string;undo?:UndoReference;created?:Record<string,string[]>;selectionOnly?:true;error?:string};
+ commitRevision?:string;undo?:UndoReference;created?:Record<string,string[]>;replaced?:Record<string,string>;selectionOnly?:true;error?:string};
 type Options={persistence():AgentCanvasState['persistence'];api:ExcalidrawImperativeAPI;busy():boolean;active():boolean;theme:'light'|'dark';flush():Promise<void>;
+ canReplaceHtml?(id:string):boolean;
  getClips():PresentationClip[];getHtmlState():unknown;commitClips(clips:PresentationClip[]):void;
  onSelectionTool():void;
  revealCreated?(elements:readonly ExcalidrawElement[]):void;
@@ -33,8 +36,46 @@ function isAgentVisible(element:ExcalidrawElement) {
  return !element.isDeleted && !richTextImageSourceId(element);
 }
 
-function inspectObjectRules(elements:readonly ExcalidrawElement[], clips:readonly PresentationClip[]) {
+function canChangeHtml(element:ExcalidrawElement,canReplaceHtml:Options['canReplaceHtml']) {
+ return element.customData?.materialKind!=='interactive-html'||canReplaceHtml?.(element.id)!==false;
+}
+
+function isEditablePlacement(element:ExcalidrawElement,canReplaceHtml:Options['canReplaceHtml']) {
+ return isAgentVisible(element)&&!element.locked&&isCanvasMaterialElement(element)&&canChangeHtml(element,canReplaceHtml)
+  &&!element.customData?.role&&!element.customData?.surfaceKind
+  &&typeof element.customData?.archiveMaterialPath==='string'&&element.customData.archiveMaterialPath.length>0;
+}
+
+function placementReplaceable(element:ExcalidrawElement,canReplaceHtml:Options['canReplaceHtml']) {
+ // Link cards have a separate label. Image crop coordinates depend on the original bitmap.
+ return isEditablePlacement(element,canReplaceHtml)&&(element.type==='image'?!element.crop:
+  element.type==='rectangle'&&element.customData?.materialKind!=='link');
+}
+
+function replacePlacementSource(element:ExcalidrawElement, built:readonly ExcalidrawElement[]) {
+ const [source]=built;
+ const current=element.customData;
+ const next=source?.customData;
+ if(built.length!==1||!current||!next||element.type!==source.type
+  ||current.materialKind!==next.materialKind||current.sourceKind!==next.sourceKind
+  ||current.sourcePageNumber!==next.sourcePageNumber
+  ||current.interactiveHtmlPageOrientation!==next.interactiveHtmlPageOrientation){
+  throw new Error('Nur einzelne, gleichartige Materialien mit passendem Seitenformat können ausgetauscht werden.');
+ }
+ // Keep the native element and its relations. The shared factory supplies only source data.
+ const customData={...current,...next};
+ if(current.materialKind==='interactive-html'){
+  customData.interactiveHtmlContentZoom=current.interactiveHtmlContentZoom;
+  customData.interactiveHtmlFrameLayout=current.interactiveHtmlFrameLayout;
+ }
+ return element.type==='image'&&source.type==='image'
+  ?newElementWith(element,{customData,fileId:source.fileId,status:source.status})
+  :newElementWith(element,{customData});
+}
+
+function inspectObjectRules(elements:readonly ExcalidrawElement[], clips:readonly PresentationClip[],canReplaceHtml:Options['canReplaceHtml']) {
  const protectedIds=new Set<string>();
+ const groupSizes=new Map<string,number>();
  const annotationGroups=new Map<string,string[]>();
  const claimGroup=(groupId:string,targetId:string)=>{
   const owners=annotationGroups.get(groupId)??[];
@@ -47,6 +88,7 @@ function inspectObjectRules(elements:readonly ExcalidrawElement[], clips:readonl
  }
  for(const element of elements){
   if(element.isDeleted)continue;
+  for(const group of element.groupIds)groupSizes.set(group,(groupSizes.get(group)??0)+1);
   const {id,frameId,boundElements,customData}=element;
   if(frameId){protectedIds.add(frameId);protectedIds.add(id);}
   for(const binding of boundElements??[]){
@@ -90,7 +132,9 @@ function inspectObjectRules(elements:readonly ExcalidrawElement[], clips:readonl
   &&!protectedIds.has(element.id)&&!element.groupIds.length&&!element.customData?.materialKind&&!element.customData?.archiveMaterialPath
   &&!element.customData?.surfaceKind&&!element.customData?.role
   &&(element.type==='text'&&!richTextOf(element)||isIndependentCanvasShape(element));
- return {annotationTargetIds,erasable,removable};
+ const placementRemovable=(element:ExcalidrawElement)=>isEditablePlacement(element,canReplaceHtml)
+  &&!protectedIds.has(element.id)&&element.groupIds.every(group=>groupSizes.get(group)===1);
+ return {annotationTargetIds,erasable,removable,placementRemovable};
 }
 
 function selectionState(elements: readonly ExcalidrawElement[]) {
@@ -115,11 +159,12 @@ function readSelection(elementIds:readonly string[], elements:readonly Excalidra
 function requireRemovalTargets(
  elements:readonly ExcalidrawElement[],
  clips:readonly PresentationClip[],
- mode:'erase'|'object',
+ mode:'erase'|'object'|'placement',
  ids:readonly string[],
+ canReplaceHtml:Options['canReplaceHtml'],
 ) {
- const rules=inspectObjectRules(elements,clips);
- const allowed=mode==='erase'?rules.erasable:rules.removable;
+ const rules=inspectObjectRules(elements,clips,canReplaceHtml);
+ const allowed=mode==='erase'?rules.erasable:mode==='placement'?rules.placementRemovable:rules.removable;
  const byId=new Map(elements.map(element=>[element.id,element]));
  for(const id of ids){
   const element=byId.get(id);
@@ -176,7 +221,7 @@ export function createCanvasAgent(o:Options){
  const inspect=():AgentCanvasState=>{
   const elements=withoutTemporaryEraserState(o.api.getSceneElementsIncludingDeleted());
   const clips=o.getClips();
-  const rules=inspectObjectRules(elements,clips);
+  const rules=inspectObjectRules(elements,clips,o.canReplaceHtml);
   const a=o.api.getAppState();
   const visible=elements.filter(isAgentVisible);
   const visibleIds=new Set(visible.map(e=>e.id));
@@ -187,7 +232,7 @@ export function createCanvasAgent(o:Options){
     const target=isMaterialClip(clip)?clip:resolveAreaClip(clip,elements,getInteractiveHtmlScroll);
     return target?[target]:[];
    }),
-   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
+   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,o.canReplaceHtml),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
  };
  const guard=(command:Exclude<AgentCommand,{type:'inspect'}>,expiresAt:number)=>{
   if(Date.now()>expiresAt)throw new Error('Agentauftrag ist vor der Übernahme abgelaufen.');
@@ -233,7 +278,7 @@ export function createCanvasAgent(o:Options){
     const removals=command.operations.filter(op=>op.type==='remove');
     if(removals.length){
      const canonical=withoutTemporaryEraserState(o.api.getSceneElementsIncludingDeleted());
-     for(const op of removals)requireRemovalTargets(canonical,o.getClips(),op.mode,op.elementIds);
+     for(const op of removals)requireRemovalTargets(canonical,o.getClips(),op.mode,op.elementIds,o.canReplaceHtml);
     }
    }
    await document.fonts.ready;
@@ -244,8 +289,8 @@ export function createCanvasAgent(o:Options){
      throw new Error('Diese Agentenänderung kann nicht mehr rückgängig gemacht werden.');
     }
     const {inverse}=candidate;
-    candidate=undefined;
     if('clips' in inverse){
+     candidate=undefined;
      const expected=signatureOf(o.api.getSceneElementsIncludingDeleted(),inverse.clips);
      o.commitClips(inverse.clips);applied=true;
      return await finishCommit(expected,onSaving);
@@ -254,6 +299,8 @@ export function createCanvasAgent(o:Options){
     const canonical=withoutTemporaryEraserState(engine);
     const elements=canonical.map(element=>{
      const prior=inverse.elements.get(element.id);
+     if(prior!==undefined&&!element.isDeleted&&prior?.customData?.archiveMaterialPath!==element.customData?.archiveMaterialPath
+      &&!canChangeHtml(element,o.canReplaceHtml))throw new Error('Das Material wurde inzwischen bearbeitet: '+element.id);
      return prior===undefined?element:restoreElement(element,prior);
     });
     const appState=o.api.getAppState();
@@ -263,6 +310,7 @@ export function createCanvasAgent(o:Options){
      ?withTemporaryEraserState(elements).map((element,index)=>elements[index]===canonical[index]?engine[index]:element)
      :elements;
     const clips=o.getClips();
+    candidate=undefined;
     const expected=flushSync(()=>{
      o.api.updateScene({elements:next,appState:selection,captureUpdate:CaptureUpdateAction.IMMEDIATELY});
      applied=true;
@@ -294,13 +342,14 @@ export function createCanvasAgent(o:Options){
    let selected:ReturnType<typeof selectionState>|undefined;
    const removed=new Set(command.operations.flatMap(op=>op.type==='remove'?op.elementIds:[]));
    const created:Record<string,string[]>={};
+   const replaced=new Map<string,string>();
    const target=(id:string)=>{const e=elements.find(e=>e.id===id&&!e.isDeleted);if(!e||e.locked)throw new Error('Objekt fehlt oder ist gesperrt: '+id);if(richTextImageSourceId(e))throw new Error('Rekonstruierbare Textgrafik ist kein Bearbeitungsziel.');return e;};
    const ink=o.theme==='dark'?'#f4f3ef':'#202b33';
    for(const op of command.operations){
     if(op.type==='select'){
      selected=readSelection(op.elementIds,elements);
     }else if(op.type==='remove'){
-     requireRemovalTargets(elements,o.getClips(),op.mode,op.elementIds);
+     requireRemovalTargets(elements,o.getClips(),op.mode,op.elementIds,o.canReplaceHtml);
      const ids=new Set(op.elementIds);
      elements=elements.map(element=>ids.has(element.id)?newElementWith(element,{isDeleted:true}):element);
     }else if(op.type==='transform'){
@@ -314,8 +363,25 @@ export function createCanvasAgent(o:Options){
      const e=target(op.elementId);if(e.type!=='text'||richTextOf(e)||e.containerId)throw new Error('Nur freier unformatierter Text kann direkt ersetzt werden.');
      const [measured]=convertToExcalidrawElements([{type:'text',x:e.x,y:e.y,text:op.text,fontFamily:e.fontFamily,fontSize:e.fontSize}]);
      const updated=newElementWith(e,{text:op.text,originalText:op.text,width:measured.width,height:measured.height,autoResize:true});elements=elements.map(item=>item.id===e.id?updated:item);
+    }else if(op.type==='material'){
+     const material=materials.get(op.path);
+     if(!material)throw new Error('Material wurde nicht aufgelöst.');
+     if(op.replaceElementId){
+      const original=target(op.replaceElementId);
+      if(!placementReplaceable(original,o.canReplaceHtml))throw new Error('Materialquelle kann nicht ausgetauscht werden: '+original.id);
+      const updated=replacePlacementSource(original,o.buildMaterial(material,original.x,original.y));
+      if(material.kind==='interactive'){
+       await verifyHtmlReplacement(original,material.asset,o.getHtmlState());
+       guard(command,expiresAt);
+      }
+      elements=elements.map(item=>item===original?updated:item);
+      replaced.set(op.key,original.id);
+     }else{
+      const added=o.buildMaterial(material,op.x,op.y);
+      created[op.key]=added.map(e=>e.id);elements=[...elements,...added];
+     }
     }else{
-     const added=op.type==='material'?(()=>{const m=materials.get(op.path);if(!m)throw new Error('Material wurde nicht aufgelöst.');return o.buildMaterial(m,op.x,op.y);})():convertToExcalidrawElements([op.type==='text'
+     const added=convertToExcalidrawElements([op.type==='text'
       ?{type:'text',x:op.x,y:op.y,text:op.text,fontFamily:FONT_FAMILY.Nunito,fontSize:op.fontSize,strokeColor:op.color??ink}
       :{type:op.shape,x:op.x,y:op.y,width:op.width,height:op.height,strokeColor:op.color??ink,backgroundColor:op.fill,fillStyle:'solid',roughness:0,strokeWidth:1.5}]);
      created[op.key]=added.map(e=>e.id);elements=[...elements,...added];
@@ -323,6 +389,13 @@ export function createCanvasAgent(o:Options){
    }
    if(elements.length>20000)throw new Error('Canvasgrenze überschritten.');
    await o.saveMaterials([...materials.values()]);guard(command,expiresAt); // user edits during async asset work win
+   // Unsaved inputs can change without altering the persisted HTML revision.
+   if(replaced.size||removed.size){
+    const changedIds=new Set([...replaced.values(),...removed]);
+    for(const element of canonical){
+     if(changedIds.has(element.id)&&!canChangeHtml(element,o.canReplaceHtml))throw new Error('Das Material wurde inzwischen bearbeitet: '+element.id);
+    }
+   }
    const current=o.api.getAppState();
    const currentEngine=o.api.getSceneElementsIncludingDeleted();
    const changed=elements.length!==canonical.length||elements.some((element,index)=>element!==canonical[index]);
@@ -361,7 +434,7 @@ export function createCanvasAgent(o:Options){
     if(addedIds.size)o.revealCreated?.(elements.filter(element=>addedIds.has(element.id)));
     onSaving?.();
    },inverse);
-   return {...result,created};
+   return {...result,created,...(replaced.size?{replaced:Object.fromEntries(replaced)}:{})};
   }catch(e){return {ok:false,applied,persisted:false,error:e instanceof Error?e.message:String(e),state:inspect()};}
  };
  return {inspect,execute};

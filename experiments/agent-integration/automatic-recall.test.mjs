@@ -20,14 +20,16 @@ test('automatic recall skips incomplete and ineligible provenance', () => {
     {interrupted: true}, {answer: ' '}, {attachments: ['synthetisch.txt']},
     {dependencies: {shareable: false}}, {dependencies: {collection: true}},
     {dependencies: {contexts: [['another', [file]]]}}, {dependencies: {conversations: [randomUUID()]}},
-    {dependencies: {materials: [['lesson', {archivePath: 'lesson', paths: ['a'], versions: [['a', file]]}]]}},
-    {dependencies: {materials: [['lesson', {archivePath: 'lesson', paths: ['a'], versions: []}]]}},
+    {dependencies: {materials: [['lesson', {archivePath: 'lesson', paths: ['a'], revocations: [['a', file]]}]]}},
+    {dependencies: {materials: [['lesson', {archivePath: 'lesson', paths: ['a'], revocations: [['another', randomUUID()]]}]]}},
   ];
   for (const fields of excluded) assert.equal(eligibleRecall(completed('Frage', fields), access), false, JSON.stringify(fields));
   assert.equal(eligibleRecall(completed('Frage', {recipient: 'other', destination: 'another',
     dependencies: {contexts: [['another', []]]}}), access), true);
   assert.equal(eligibleRecall(completed('Frage', {attachments: ['synthetisch.txt'],
     dependencies: {contexts: [['lesson', [file]]]}}), access), true);
+  assert.equal(eligibleRecall(completed('Frage', {attachments: ['synthetisch.txt'],
+    dependencies: {chatAttachments: true}}), access), true);
   assert.equal(eligibleRecall(completed('Frage', {destination: 'another', dependencies: {collection: true}}),
     {...access, collection: true}), true);
 });

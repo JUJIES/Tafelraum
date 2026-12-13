@@ -60,7 +60,6 @@ function usedTool(turn, name, matches = () => true) {
     'Expected a successful ' + name + ' call for this assignment.');
 }
 
-const model = 'gpt-6.2-sol';
 if (process.argv.includes('--wait-for-login')) {
   const deadline = Date.now() + 30 * 60_000;
   while ((await json('session')).phase !== 'connected') {
@@ -72,9 +71,10 @@ assert.equal((await recordedTurns()).length, 0, 'Use a fresh test profile.');
 const plan = await readRecord('plan-proof.json');
 assert.equal(plan.terminalEvent, 'response.completed');
 assert.equal(plan.markerMatched, true);
-assert.equal(plan.model, model);
+const model = plan.model;
 const session = await json('session');
 assert.equal(session.phase, 'connected');
+assert.ok(session.models.some(entry => entry.slug === model));
 assert.equal(session.model, model);
 const {headers, conversationId} = await previewConnection(address);
 connection = headers;

@@ -21,7 +21,16 @@
     }
     requesting = true;
     try {
-      if (await channel.postMessage('start') !== true) fail();
+      const deadline = performance.now() + 500;
+      do {
+        if (!document.hasFocus() || document.activeElement !== field || field.form !== composer ||
+            field.readOnly || field.disabled || !button.isConnected || button.disabled) return;
+        const result = await channel.postMessage('start');
+        if (result === true) return;
+        if (result !== 'waiting') break;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      } while (performance.now() < deadline);
+      if (document.hasFocus() && document.activeElement === field) fail();
     } catch {
       fail();
     } finally {

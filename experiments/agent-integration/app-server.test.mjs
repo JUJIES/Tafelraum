@@ -5,13 +5,20 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
-import {connectAppServer} from './app-server.mjs';
+import {connectAppServer, toolDiagnostic} from './app-server.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 
 const server = `import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
+assert.ok(process.argv.includes('agents.enabled=false'));
+assert.ok(!process.argv.some(arg => arg.startsWith('features.multi_agent=')));
 const threadId = 'synthetic-thread';
 const turnId = 'native-turn';
+let resumed = false;
+const usage = n => ({inputTokens: n * 1000, cachedInputTokens: n * 100, outputTokens: n * 10,
+  totalTokens: n * 1010, reasoningOutputTokens: n});
+const report = (turnId, total, last) => event('thread/tokenUsage/updated',
+  {turnId, tokenUsage: {total: usage(total), last: usage(last)}});
 const send = packet => process.stdout.write(JSON.stringify(packet) + '\\n');
 const event = (method, params) => send({method, params: {threadId, ...params}});
 const question = {id: 'topic', question: 'Welches Thema?', isOther: true};
@@ -24,10 +31,30 @@ for await (const line of createInterface({input: process.stdin})) {
   const packet = JSON.parse(line);
   const {id, method, params} = packet;
   if (method === 'initialize') send({id, result: {}});
-  if (method === 'thread/start') send({id, result: {thread: {id: threadId}}});
+  if (method === 'thread/start') {
+    assert.match(params.developerInstructions, /standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung/);
+    assert.match(params.developerInstructions, /ausdrücklich gewünschte andere Ausgabe hat Vorrang/);
+    assert.match(params.developerInstructions, /autorisierten Ziel.*Quellenrechten und Revisionen/);
+    assert.doesNotMatch(params.developerInstructions, /primärer Arbeitskontext|search_lesson_chats|undo_canvas/);
+    send({id, result: {thread: {id: threadId}}});
+  }
+  if (method === 'thread/resume') {
+    assert.equal(params.threadId, threadId);
+    resumed = true;
+    send({id, result: {thread: {id: threadId}}});
+    report('old-turn', 3, 2);
+  }
   if (method === 'turn/start') {
     send({id, result: {turn: {id: turnId}}});
     event('turn/started', {turn: {id: turnId}});
+    if (resumed) {
+      report('old-turn', 3, 2);
+      report(turnId, 6, 3);
+      report(turnId, 6, 3);
+      report(turnId, 10, 4);
+      event('turn/completed', {turn: {id: turnId, status: 'completed'}});
+      continue;
+    }
     event('item/completed', {turnId, item: {type: 'agentMessage', id: 'notice',
       delivery: 'async', questions: [{title: 'Nebenfrage zum Arbeitsblatt'}], text: ''}});
     ask('optional', false);
@@ -36,8 +63,12 @@ for await (const line of createInterface({input: process.stdin})) {
     assert.deepEqual(packet.result, {answers: {}});
     ask('blocking', true);
   }
+  if (method === 'turn/interrupt') {
+    send({id, result: {}});
+    event('turn/completed', {turn: {id: turnId, status: 'interrupted'}});
+  }
   if (id === 'blocking') {
-    assert.deepEqual(packet.result, {answers: {}});
+    assert.deepEqual(packet.result, {answers: {topic: {answers: ['Wasser']}}});
     event('item/completed', {turnId, item: {type: 'agentMessage', id: 'work', text: 'Bearbeitung läuft'}});
   }
   if (method === 'turn/steer') {
@@ -66,15 +97,24 @@ async function until(get) {
   assert.fail('Kein erwarteter Zustand vom synthetischen App Server');
 }
 
-async function fixture(t) {
+async function fixture(t, resumeThread) {
   const root = await mkdtemp(join(tmpdir(), 'tafelraum-app-server-'));
   t.after(() => rm(root, {recursive: true, force: true}));
   const binary = join(root, 'server.mjs');
   await writeFile(binary, '#!' + process.execPath + '\n' + server, {mode: 0o700});
-  const agent = await connectAppServer({binary, home: root, workspace: root, kit: {root}, authoring: true});
+  const agent = await connectAppServer({binary, home: root, workspace: root, kit: {root}, authoring: true, resumeThread});
   t.after(() => agent.close());
   return agent;
 }
+
+test('the first turn after resume excludes prior tokens and counts all current model responses', async t => {
+  const agent = await fixture(t, 'synthetic-thread');
+  const logged = [];
+  await agent.turn({conversationId: 'conversation', text: 'Weiter', context: {},
+    author: {evidence() {}, close() {}}, log: {usage(value) { logged.push(value); }}});
+  assert.deepEqual(logged, [{inputTokens: 7000, cachedInputTokens: 700, outputTokens: 70,
+    totalTokens: 7070, reasoningOutputTokens: 7}]);
+});
 
 test('native questions and steering stay in one turn, with the proper final answer', async t => {
   const agent = await fixture(t);
@@ -85,7 +125,9 @@ test('native questions and steering stay in one turn, with the proper final answ
   assert.deepEqual(pending.questions.map(item => item.id), ['topic']);
   assert.match(liveTurn.snapshot('conversation').answer, /Nebenfrage zum Arbeitsblatt.*Welches Thema/s);
   assert.doesNotMatch(liveTurn.snapshot('conversation').answer, /Keine Anzeige/);
-  assert.equal(liveTurn.answer(pending.id, false), true);
+  assert.equal(liveTurn.answer(pending.id, {}), false);
+  assert.equal(liveTurn.snapshot('conversation').pending.id, pending.id);
+  assert.equal(liveTurn.answer(pending.id, {topic: 'Wasser'}), true);
   assert.equal(liveTurn.answer(pending.id, 'Zu spät'), false);
   await until(() => liveTurn.snapshot('conversation').answer.includes('Bearbeitung läuft'));
   await assert.rejects(liveTurn.steer({id: randomUUID(), text: 'Ablehnen'}), {steeringUncertain: false});
@@ -93,6 +135,27 @@ test('native questions and steering stay in one turn, with the proper final answ
   assert.equal((await turn).text, 'Aufgabe gekürzt');
   assert.equal(liveTurn.snapshot('conversation').steerable, false);
   assert.throws(() => liveTurn.steer({id: randomUUID(), text: 'Zu spät'}), /keine Hinweise mehr/);
+});
+
+test('an unanswered native question pauses the turn deadline and interrupt sends no answer', async t => {
+  const agent = await fixture(t);
+  const liveTurn = createLiveTurn('conversation', 'Anfang', []);
+  const author = {evidence() {}, close() {}};
+  const shown = Promise.withResolvers();
+  const ask = liveTurn.ask;
+  liveTurn.ask = (...args) => {
+    const waiting = ask(...args);
+    shown.resolve(liveTurn.snapshot('conversation').pending);
+    return waiting;
+  };
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const turn = agent.turn({conversationId: 'conversation', text: 'Anfang', author, liveTurn, context: {}});
+  const pending = await shown.promise;
+  t.mock.timers.tick(1_200_000);
+  assert.equal(liveTurn.snapshot('conversation').pending.id, pending.id);
+  liveTurn.stop();
+  assert.equal((await turn).interrupted, true);
+  assert.equal(liveTurn.snapshot('conversation').pending, undefined);
 });
 
 test('native question expiry and cleanup do not act on separate approvals', async () => {
@@ -133,4 +196,13 @@ test('the turn deadline stops local waits and retains confirmed work as interrup
   assert.equal(result.applied, applied);
   assert.equal(agent.stopped, true);
   assert.equal(liveTurn.snapshot('conversation').pending, undefined);
+});
+
+test('teaching job receipts do not hide the diagnostic or expose CLI paths', () => {
+  const receipt = JSON.stringify({sessionId: 'session', requestId: 'job'}) + '\n';
+  const failure = error => toolDiagnostic({cmd: 'private command', stdout: 'private output',
+    stderr: receipt + JSON.stringify({error}, null, 2)});
+  assert.equal(failure('Sitzung nicht mehr aktiv.'), 'Sitzung nicht mehr aktiv.');
+  assert.doesNotMatch(failure('Fehler in /tmp/example/lesson'), /example|private/);
+  assert.doesNotMatch(toolDiagnostic({stderr: receipt + 'unstructured private data'}), /private|session/);
 });

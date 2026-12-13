@@ -8,12 +8,17 @@ use their usual surfaces. [Interface brief and decisions](LESSON_CHAT.md)
 ## Run the preview
 
 Tested on macOS ARM64 with Node 22.18. Run from the repository root.
+Use a dedicated runtime directory. Never run npm install through a symlink
+into an installed application. Personal desktop staging requires the same
+0.177.3 macOS ARM64 package. The personal Mac host and live QA use
+[Codex sign-in](LESSON_CHAT.md#chatgpt-account-continuity). Only the personal
+build can restore the connection from the macOS Keychain.
 
 ```sh
 npm --prefix prototypes/surface-shell-a-b ci
 npm --prefix prototypes/surface-shell-a-b run build
 node scripts/prepare-agent-kit.mjs prototypes/surface-shell-a-b/agent-kit
-npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/codex@0.174.0
+npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/codex@0.177.3
 node experiments/agent-integration/start.mjs
 ```
 
@@ -56,29 +61,23 @@ variant uses the studio fixture and checks a real local App Server tool call. Th
 `test:agent-onboarding` and `test:agent-switch-browser` app checks remain the
 baseline for the canonical product workflow. [Audit and limits (German)](AUDIT.de.md)
 
-## Personal ChatGPT plan preview
+## Live ChatGPT preview
 
-Use this on a personal, unmanaged Mac with a synthetic archive. The
-experimental launcher uses the separate loopback port 18764 and a synthetic
-profile. The usual launcher still starts the offline fixture.
+After the setup above, run the following command on a personal, unmanaged
+Mac. This mode uses a synthetic archive on a separate port. The default
+launcher uses a local model fixture without sign-in.
 
 ```sh
-npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/codex@0.174.0 jose@6.3.0
 node experiments/agent-integration/start.mjs --chatgpt
 ```
 
-Open [the live teacher preview](http://127.0.0.1:18764/). Under **Einstellungen →
-Verbindungen → ChatGPT verbinden**, use **Mit ChatGPT anmelden** and grant plan
-usage in the system browser. The
-local host checks the signed identity and the plan scope, requires the listed model `gpt-6.2-sol`,
-and runs a short streamed check before enabling the composer. It keeps both
-OAuth tokens in host memory. The standalone App Server uses a per-connection
-loopback capability for the Responses broker. **ChatGPT trennen** closes
-that capability, ends the child process and attempts revocation.
-After disconnect, choose a registration to sign in again or choose a different
-account to start a new registration. Settings identify the verified active
-account. The test session does not persist accounts or refresh tokens across
-restarts. [Account and context boundaries](LESSON_CHAT.md#chatgpt-account-continuity)
+Open [the live teacher preview](http://127.0.0.1:18764/). Turn on **ChatGPT**
+under **Einstellungen → Verbindungen**, complete sign-in and return to the
+teacher view. Codex App Server owns the browser callback, credentials and model
+requests. The host checks the user and workspace via `account/read` and lists
+available models via `model/list`. The QA process uses ephemeral credentials.
+A restart reopens the synthetic archive and requires a new sign-in.
+Use **ChatGPT trennen** before switching accounts.
 
 While the signed-in teacher view is open, run the focused live check with the
 record directory printed by the launcher:
@@ -89,7 +88,7 @@ node experiments/agent-integration/check-studio.mjs RECORD_DIRECTORY
 
 Run this once in a fresh profile with one teacher window and review the
 requested source approvals there. Optionally append
-`--wait-for-login` to wait up to 30 minutes before starting. Five plan turns
+`--wait-for-login` to wait up to 30 minutes before starting. Five live turns
 exercise a series agreement, archive discovery and canvas preparation, recall
 from a selected earlier exchange, a freely themed worksheet and a targeted follow-up.
 The check compares the saved board, both pairs of packages and tool traces.
@@ -103,7 +102,7 @@ inspect a verified example folder with the `browser` tool and target `kit`.
 The original is never edited. For an archive package, inspect an exported
 working copy. [Worksheet checks and handoff](LESSON_CHAT.md#worksheet-checks-and-handoff)
 describe both authoring inputs and the role-specific print evidence.
-The test can consume ChatGPT plan usage. [Plan usage](https://chatgpt.com/settings/usage)
+Live tests can consume [ChatGPT usage](https://chatgpt.com/settings/usage).
 
 The reference workflow can also be rehearsed with `--authoring-fixture` and
 its own preview port. That uses fixed local model responses. The standard
@@ -117,8 +116,7 @@ The native shell can run scripts and edit files in its isolated working
 directory. The host keeps the archive and checked drafts outside it.
 A fresh connection can recover matching live-kit worksheet pairs
 from the active archive. With multiple pairs, select a source ID. Source checks
-cover the manifest, HTML and shared CSS before staging and placement. A revision receives new package IDs. Restarting the preview reopens its archive
-and requires a new sign-in. External Codex chats have access only when the
+cover the manifest, HTML and shared CSS before staging and placement. A revision receives new package IDs. External Codex chats have access only when the
 teacher grants filesystem access to this synthetic archive.
 
 ## Context and navigation
@@ -154,9 +152,9 @@ cold search of an archived conversation, and revocation during a request.
 Check that the same file name and timestamp cannot mask changed file bytes.
 The [teacher contract](LESSON_CHAT.md#personal-host-boundaries) defines
 eligibility and the separate historical search. In the synthetic studio, legacy retrieval can use the same class and series or
-subject, up to five lessons and three excerpts each. The personal preview
-checks source permissions separately and omits automatic dialogue replay
-on fresh threads. See the [host contract](LESSON_CHAT.md).
+subject, up to five lessons and three excerpts each. The personal host checks current
+source permissions before resuming a compatible thread or restoring eligible
+question and answer text.
 
 Run `node experiments/agent-integration/report-runs.mjs RECORD_DIRECTORY`.
 The local `runs.jsonl` contains one row per attempted model turn, including
@@ -166,8 +164,8 @@ when reported. Cache hits are part of input. A dash means unavailable or
 fixture. Repeated reads can verify a write. Inspect the trace before removing
 them. Completion describes the turn, not acceptance of the lesson outcome.
 The separate turn JSON and proof files can contain synthetic text and
-materials. Keep profiles local. Disconnect clears chat memory but leaves
-these evaluation files on disk.
+materials. Keep profiles local. Disconnect ends the active session. Saved conversations
+and QA evidence remain on disk.
 
 
 ## Starting from a short request
@@ -195,9 +193,9 @@ dialog has been checked at both zoom levels.
 
 ## macOS desktop test bundle
 
-Build from this checkout on an Apple Silicon Mac. Prepare the existing Codex
-and JOSE dependencies from the plan preview instructions, then run from the
-app directory with its freshly installed npm dependencies.
+Build from this checkout on an Apple Silicon Mac. Prepare the pinned Codex
+runtime and app dependencies under [Run the preview](#run-the-preview).
+Run the build from the app directory.
 
 ```sh
 CARGO_TARGET_DIR=/absolute/path/to/lesson-chat-test-cache \
@@ -223,10 +221,9 @@ ChatGPT, quit the test app and start its executable with `--chatgpt`, or use:
 open -n '/path/to/Tafelraum Stundenchat Test.app' --args --chatgpt
 ```
 
-This mode keeps a separate synthetic profile. **Mit ChatGPT anmelden** opens
-consent in the system browser. When the callback page asks you to return,
-switch back to the test app and wait for the connection status. The plan flow
-uses the same OAuth and model selection as the browser experiment. For model
+This mode keeps a separate synthetic profile. Turn on **ChatGPT** in
+connection settings, sign in through the system browser and return to the
+test app. Both live previews use the same ephemeral Codex login. For model
 tasks that render worksheets or inspect standalone HTML packages, the studio
 uses the existing Playwright Chromium browser revision installed on the Mac.
 PDF extraction and print checks use local Poppler. Close the test app normally

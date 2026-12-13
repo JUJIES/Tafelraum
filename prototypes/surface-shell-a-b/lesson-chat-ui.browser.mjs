@@ -37,8 +37,10 @@ const server = await createServer({
           const [open, setOpen] = useState(true);
           const [workspace, setWorkspace] = useState(params.has('workspace'));
           const [trigger, setTrigger] = useState();
+          const [paths, setPaths] = useState(['basis/cloud-copy.png', 'basis/html/transcript']);
+          window.setPaths = setPaths;
           return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture">
-            <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" open={open} width={280}
+            <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" canvasUsage={{archivePaths: paths, legacyFileNames: []}} open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
             onWorkspaceChange={setWorkspace} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
             {trigger && <AgentRightsDialog chat={chat} trigger={trigger} onClose={() => setTrigger(undefined)}/>}</div>;
@@ -60,8 +62,9 @@ async function connectedFixture(page, origin) {
   let selected = 'current';
   let chatVersion = 0;
   let connectionId = 'alpha';
-  const models = [{slug: 'gpt-6.2-sol', label: 'GPT-6.2 Sol'}, {slug: 'gpt-6.1-sol', label: 'GPT-6.1 Sol'}];
+  const models = [{slug: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']}, {slug: 'gpt-6.1-sol', label: 'GPT-6.1 Sol'}];
   let model = models[0].slug;
+  let effort = 'medium';
   let busy = false;
   let collection = true;
   let workMode = 'confirm';
@@ -87,17 +90,20 @@ async function connectedFixture(page, origin) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname === '/api/archive/lessons/lesson/materials') return route.fulfill({json: {materials: [
+    if (url.pathname === '/api/archive/lessons/lesson/materials') return route.fulfill({json: {lessonId: 'lesson', basis: {archivePath: 'basis'}, materials: [
       {kind: 'image', name: 'Wolke.png', path: 'cloud.png'},
+      {kind: 'image', name: 'Kopie.png', path: 'cloud-copy.png', sameContentAs: 'cloud.png'},
       {kind: 'interactive', name: 'Testblatt', path: 'html/sheet', id: 'sheet', entry: 'aufgabe.html',
         print: {entry: 'druck.html', page: 'A4', orientation: 'portrait', mode: 'template'},
+        defaultViewport: {width: 794, height: 1123}},
+      {kind: 'interactive', name: 'Transkript', path: 'html/transcript', id: 'transcript', entry: 'index.html',
         defaultViewport: {width: 794, height: 1123}},
       {kind: 'interactive', name: 'Wassertropfen', path: 'html/rain', id: 'rain', entry: 'index.html',
         defaultViewport: {width: 800, height: 500}},
     ]}});
     if (url.pathname.endsWith('/materials/file')) return route.fulfill({contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="#9cd1e7"/><path fill="white" d="M170 220a55 55 0 0 1 0-110 80 80 0 0 1 150-10 60 60 0 0 1 80 120Z"/></svg>'});
-    if (url.pathname.endsWith('/sheet/druck.html')) return route.fulfill({contentType: 'text/html',
+    if (url.pathname.endsWith('/sheet/druck.html') || url.pathname.endsWith('/transcript/index.html')) return route.fulfill({contentType: 'text/html',
       body: '<!doctype html><body style="background:white;color:#193e51;font:28px system-ui;margin:60px"><main data-tafelraum-page><h1>Tau am Glas</h1><p>1. Was beobachtest du?</p><div style="border:3px solid #85a4ba;height:220px"></div><p>2. Erkläre das Ergebnis.</p><div style="border:3px solid #85a4ba;height:310px"></div></main></body>'});
     if (url.pathname.endsWith('/rain/index.html')) return route.fulfill({contentType: 'text/html',
       body: '<!doctype html><body style="background:#eff9fc;color:#114968;font:28px system-ui;padding:40px"><h1>Wassertropfen</h1><p>Wann entsteht Tau?</p><button>Start</button></body>'});
@@ -106,7 +112,7 @@ async function connectedFixture(page, origin) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, models, searchAvailable: model === models[0].slug, activeAccountId: connectionId,
+        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable: model === models[0].slug, activeAccountId: connectionId,
           accounts: [{id: connectionId, number: 1, email: connectionId + '@example.invalid'}]},
         busy, connectionId, chatVersion, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
@@ -122,7 +128,8 @@ async function connectedFixture(page, origin) {
       assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
       assert.ok(models.some(entry => entry.slug === change.model));
       model = change.model;
-      return route.fulfill({json: {model, searchAvailable: model === models[0].slug, chatVersion: ++chatVersion}});
+      effort = change.effort;
+      return route.fulfill({json: {model, effort, searchAvailable: model === models[0].slug, chatVersion: ++chatVersion}});
     }
     if (url.pathname.endsWith('/automation')) {
       assert.deepEqual(change, {kind: 'media', enabled: false});
@@ -139,7 +146,7 @@ async function connectedFixture(page, origin) {
     if (url.pathname.endsWith('/work-mode')) {
       assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
       assert.equal(change.expectedMode, workMode);
-      if (change.mode === 'prepare') assert.equal(change.confirmed, true);
+      assert.deepEqual(Object.keys(change).sort(), ['expectedMode', 'mode']);
       modes.push(change);
       workMode = change.mode;
       workModeError = false;
@@ -227,6 +234,28 @@ async function connectedFixture(page, origin) {
       ]});
       chatVersion++;
     },
+    addArchivedImage() {
+      records.get('current').messages.push({turnId: 'adopted-image', status: 'completed',
+        question: 'Zeige die Wolke.', answer: 'Hier ist die Wolke.',
+        artifacts: [{id: 'cloud-offer', kind: 'image', title: 'Wolke im Archiv', status: 'confirmed',
+          lessonId: 'lesson', mediaEffectId: 'generated-cloud',
+          references: [{kind: 'material', lessonId: 'lesson', path: 'cloud.png', title: 'Wolke im Archiv'}]}],
+        effects: [{id: 'generated-cloud', kind: 'media-image', status: 'confirmed'}],
+      });
+      chatVersion++;
+    },
+    addMixedPreviews() {
+      records.get('current').messages.push({turnId: 'mixed', status: 'completed',
+        question: 'Erstelle ein Bild und ein Arbeitsblatt.',
+        answer: 'Die Wolke ist jetzt im Arbeitsblatt eingebaut.',
+        effects: [
+          {id: 'image', kind: 'import', status: 'confirmed', lessonId: 'lesson', path: 'cloud.png', title: 'Wolkenbild'},
+          {id: 'board', kind: 'canvas', status: 'confirmed', lessonId: 'lesson'},
+        ],
+        references: [{kind: 'material', lessonId: 'lesson', path: 'html/transcript', title: 'Wolkenblatt'}],
+      });
+      chatVersion++;
+    },
     addPreviews(count = 3) {
       records.get('current').messages.push({turnId: 'materials' + count, status: 'completed',
         webSources: count === 3 ? [{title: 'Taupunkt', url: 'https://example.org/tau'}, {title: 'Invalid', url: 'file:///private'}] : [],
@@ -263,7 +292,6 @@ try {
       const answer = page.locator('.lesson-chat-answer').first();
       await answer.locator('strong').dblclick();
       assert.equal(await page.evaluate(() => getSelection().toString().trim()), 'Wasserdampf');
-      assert.equal(await button('Antwort kopieren', 'Copy reply').count(), 0);
       // Exercise the browser's copy event without writing to the system clipboard.
       await page.evaluate(() => {
         document.addEventListener('copy', event => {
@@ -274,6 +302,8 @@ try {
       await page.keyboard.press('ControlOrMeta+c');
       assert.equal(await page.evaluate(() => window.selectedForCopy), 'Wasserdampf');
       await page.evaluate(() => getSelection().removeAllRanges());
+      await answer.hover();
+      assert.equal(await button('Antwort kopieren', 'Copy reply').count(), 0);
       assert.equal(await page.getByRole('checkbox').count(), 0);
 
       const rightsDialog = page.getByRole('dialog', {name: de ? 'Agentenrechte' : 'Agent permissions'});
@@ -282,7 +312,6 @@ try {
       const prepare = button('Selbstständig vorbereiten', 'Prepare independently');
       const confirmMode = button('Vor Änderungen fragen', 'Ask before changes');
       const draftMode = button('Nur entwerfen', 'Draft only');
-      const allow = button('Selbstständig vorbereiten erlauben', 'Allow independent preparation');
       const composer = page.locator('form.lesson-chat-composer');
       const field = composer.locator('textarea');
       const modelChoice = composer.locator('.chat-model-trigger');
@@ -313,9 +342,17 @@ try {
         await captureComposer('Dunkel');
         await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
       }
+      assert.equal(await modelChoice.locator('span').innerText(), 'Astra 6.3');
+      assert.ok(await modelChoice.locator('span').isVisible());
+      assert.ok(await modelChoice.locator('span').evaluate(node => node.scrollWidth <= node.clientWidth),
+        'the compact model label fits alongside both controls');
       await modelChoice.click();
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.locator('.chat-model-list').screenshot({
         path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Modelle-' + lang + '.png')});
+      await page.locator('.chat-model-effort select').selectOption('high');
+      await page.locator('.chat-model-list').waitFor({state: 'hidden'});
+      await modelChoice.click();
+      assert.equal(await page.locator('.chat-model-effort select').inputValue(), 'high');
       await button('GPT-6.1 Sol', 'GPT-6.1 Sol').click();
       await page.locator('.chat-model-trigger[title="GPT-6.1 Sol"]').waitFor();
       assert.equal(await field.inputValue(), 'Warum beschlägt das Glas?');
@@ -324,18 +361,20 @@ try {
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.chat-model-list').count(), 0);
       await field.fill('');
+      const attach = composer.locator('.chat-attach');
+      const plusBox = await attach.boundingBox();
+      const shieldBox = await shield.boundingBox();
+      assert.ok(plusBox.x + plusBox.width <= shieldBox.x && Math.abs(plusBox.y - shieldBox.y) < 1);
+      const chooser = page.waitForEvent('filechooser');
+      await attach.click();
+      assert.equal(await rightsDialog.count(), 0);
+      await (await chooser).setFiles([]);
       await shield.focus();
       await page.keyboard.press('Enter');
       await rightsDialog.waitFor();
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, `Rechte-${lang}.png`)});
       assert.equal(await confirmMode.getAttribute('aria-pressed'), 'true');
-      await prepare.click();
-      await allow.waitFor();
-      await rightsDialog.getByText(de ? /neu mitgeschickte Anhänge als Material übernehmen/ : /turn newly attached files into materials/).waitFor();
-      await rightsDialog.getByText(de ? /Mit Archivzugriff darf er auch andere eindeutig beauftragte Stunden selbst auswählen und bearbeiten/ : /With archive access, it can also select and edit other lessons clearly identified by your request/).waitFor();
-      await button('Abbrechen', 'Cancel').click();
-      assert.equal(fixture.modes.length, 0);
-      assert.equal(await prepare.evaluate(element => element === document.activeElement), true);
+      assert.equal(await confirmMode.evaluate(element => element === document.activeElement), true);
       await page.keyboard.press('Escape');
       await rightsDialog.waitFor({state: 'hidden'});
       assert.equal(await shield.evaluate(element => element === document.activeElement), true);
@@ -349,9 +388,8 @@ try {
       assert.equal(await rightsDialog.locator('[data-grant="search"] [role="switch"]').getAttribute('aria-disabled'), 'true');
       const mediaEnabled = await mediaSwitch.isChecked();
       await prepare.click();
-      await allow.click();
       await rightsDialog.getByRole('button', {name: de ? 'Selbstständig vorbereiten' : 'Prepare independently', pressed: true}).waitFor();
-      assert.deepEqual(fixture.modes.at(-1), {mode: 'prepare', expectedMode: 'confirm', confirmed: true});
+      assert.deepEqual(fixture.modes.at(-1), {mode: 'prepare', expectedMode: 'confirm'});
       assert.equal(await mediaSwitch.isChecked(), mediaEnabled);
       const archive = rightsDialog.getByRole('switch', {name: de ? 'Archiv durchsuchen' : 'Search the archive'});
       const edit = rightsDialog.getByRole('switch', {name: de ? 'Unterricht ändern' : 'Edit lessons', exact: true});
@@ -388,7 +426,6 @@ try {
       await rightsDialog.getByRole('switch', {name: de ? 'Ohne Rückfrage ändern' : 'Edit without asking', checked: false}).waitFor();
       assert.equal(fixture.modes.at(-1).mode, 'confirm');
       await independent.click();
-      await allow.click();
       await rightsDialog.getByRole('switch', {name: de ? 'Ohne Rückfrage ändern' : 'Edit without asking', checked: true}).waitFor();
       await prepare.click();
       const viewport = page.viewportSize();
@@ -431,6 +468,9 @@ try {
       await menu.focus();
       await page.keyboard.press('Enter');
       await rename.waitFor();
+      assert.equal(await button('Neues Gespräch', 'New conversation').count(), 1);
+      assert.equal(await page.locator('.lesson-chat-menu').getByRole('button',
+        {name: de ? 'Neues Gespräch' : 'New conversation'}).count(), workspace ? 0 : 1);
       await trash.waitFor();
       const bounds = await trash.boundingBox();
       assert(bounds && bounds.height >= 48 && bounds.width >= 48);
@@ -533,8 +573,8 @@ try {
         await captureComposer('Seitenleiste');
       }
       fixture.addEffects();
-      await page.getByText(de ? 'Material auf der Tafel platziert' : 'Material placed on the board', {exact: true}).waitFor();
       await page.getByText(de ? 'Ausgang unklar: Präsentationsausschnitt' : 'Outcome unknown: Presentation clip', {exact: true}).waitFor();
+      assert.equal(await page.getByText(/Material auf der Tafel platziert|Material placed on the board/).count(), 0);
       assert.equal(await page.getByRole('button', {name: 'Begleitdatei.pdf', exact: true}).count(), 1);
       await page.getByRole('button', {name: 'Begleitdatei.pdf', exact: true}).click();
       await page.waitForFunction(() => window.openedReference?.path === 'material');
@@ -572,6 +612,11 @@ try {
       assert.equal(await page.evaluate(() => window.selectedForCopy), 'example.org');
       await page.evaluate(() => getSelection().removeAllRanges());
       assert.equal(await page.locator('.lesson-chat-exchange details').count(), 0);
+      await sheet.hover();
+      assert.ok(await sheet.evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }), 'the archive shortcut leaves the centre of the sheet clickable');
       const sheetPopup = page.waitForEvent('popup');
       await sheet.click();
       const sheetPage = await sheetPopup;
@@ -591,13 +636,15 @@ try {
       const cloudBox = await cloud.boundingBox();
       const sheetBox = await sheet.boundingBox();
       const rainBox = await rain.boundingBox();
+      assert.ok(Math.abs(sheetBox.width - sheetBox.height * 210 / 297) < 1);
+      assert.ok(cloudBox.x - sheetBox.x - sheetBox.width < 10);
       assert.ok(cloudBox.width <= 176 && rainBox.width <= 176 && Math.abs(cloudBox.y - sheetBox.y) <= 1);
       assert.ok([sheetBox, rainBox].every(rect => Math.abs(rect.height - cloudBox.height) < 1 && Math.abs(rect.y - cloudBox.y) < 1));
       assert.equal(await page.getByText('Wolke', {exact: true}).count(), 0);
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.locator('.lesson-chat-panel').screenshot({
         path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Chat-' + lang + '.png')});
       if (workspace) {
-        const heading = page.locator('.lesson-chat-header h2');
+        const heading = page.locator('.lesson-chat-title bdi');
         assert.ok((await heading.boundingBox()).height <= 26, 'the heading fits one line at standard width');
       }
       const popup = page.waitForEvent('popup');
@@ -617,12 +664,71 @@ try {
         if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await results.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Vollansicht.png')});
         await button('Zur Seitenleiste', 'Back to sidebar').click();
       }
+      fixture.addMixedPreviews();
+      const mixed = page.locator('[data-exchange="mixed"]');
+      await mixed.scrollIntoViewIfNeeded();
+      await mixed.locator('iframe').waitFor();
+      await mixed.locator('.chat-preview img').evaluate(image => image.decode());
+      const badge = mixed.locator('.chat-canvas-check').first();
+      await badge.waitFor();
+      assert.equal(await mixed.locator('.chat-canvas-check').count(), 2);
+      await mixed.locator('.chat-locate').first().press('Enter');
+      await page.waitForFunction(() => window.openedReference?.path === 'cloud-copy.png');
+      const markBounds = await badge.boundingBox();
+      const pagePreview = mixed.locator('.chat-preview').last();
+      await pagePreview.hover();
+      const pageMark = await pagePreview.locator('.chat-canvas-check').boundingBox();
+      const arrow = await mixed.locator('.chat-locate svg').last().boundingBox();
+      const [picture, paper] = await mixed.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+      assert.ok(Math.abs(pageMark.x + pageMark.width - paper.right) < 6);
+      assert.ok(Math.abs(arrow.x + arrow.width - paper.right) < 6);
+      assert.ok(Math.abs(markBounds.x + markBounds.width - picture.right) < 6 && Math.abs(markBounds.y - picture.y) < 6);
+      assert.ok(Math.abs(picture.y - paper.y) < 1 && Math.abs(picture.height - paper.height) < 1);
+      assert.ok(Math.abs(picture.right + 8 - paper.left) < 1 && Math.abs(paper.width - paper.height * 210 / 297) < 1);
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) {
+        await mixed.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Bild-Blatt-' + lang + '.png')});
+      }
+      await page.evaluate(() => window.setPaths([]));
+      await mixed.locator('.chat-canvas-check').first().waitFor({state: 'detached'});
+      await page.evaluate(() => window.setPaths(['basis/cloud-copy.png', 'basis/cloud.png']));
+      await mixed.locator('.chat-canvas-check').waitFor();
+      await mixed.locator('.chat-locate').first().press('Enter');
+      await page.waitForFunction(() => window.openedReference?.path === 'cloud.png');
+      fixture.addArchivedImage();
+      const adopted = page.locator('[data-exchange="adopted-image"]');
+      await adopted.scrollIntoViewIfNeeded();
+      await adopted.locator('.chat-adopted-references .chat-preview img').evaluate(image => image.decode());
+      assert.equal(await adopted.locator('.chat-generated-image').count(), 0);
+      assert.doesNotMatch(await adopted.innerText(), /Erzeugt:|Generated:|Vorschau nicht verfügbar|Preview unavailable/);
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await adopted.screenshot({
+        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Archivbild-' + lang + '.png')});
       fixture.lockMode();
       await page.locator('.agent-rights-shield[data-mode="locked"]').waitFor();
       assert.equal(await page.locator('.lesson-chat-canvas-grant').count(), 0);
+      const progress = page.locator('.lesson-chat-progress');
+      assert.equal(await progress.count(), 0);
       fixture.prepareOffscreenQuestion();
       fixture.startTurn();
       await page.getByText('Weiterarbeiten?').waitFor();
+      await progress.waitFor();
+      assert.equal(await progress.innerText(), de ? 'Auftrag läuft …' : 'Task running…');
+      assert.equal(await progress.evaluate(node => getComputedStyle(node).animationName), 'agent-activity-shimmer');
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) {
+        await progress.evaluate(node => {
+          const animation = node.getAnimations()[0];
+          animation.pause();
+          animation.currentTime = 972;
+        });
+        await progress.locator('..').screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Fortschritt-' + lang + '.png')});
+      }
+      await page.emulateMedia({reducedMotion: 'reduce'});
+      // Theme transitions settle on the next paint when motion preferences change.
+      await page.waitForFunction(() => {
+        const node = document.querySelector('.lesson-chat-progress');
+        const style = getComputedStyle(node);
+        return style.animationName === 'none' && style.color === getComputedStyle(node.parentElement).color;
+      });
+      await page.emulateMedia({reducedMotion: 'no-preference'});
       await menu.click();
       assert.equal(await button('Archivieren', 'Archive').isDisabled(), true);
       await page.keyboard.press('Escape');
@@ -639,6 +745,7 @@ try {
       await button('Hinweis senden', 'Send guidance').click();
       await page.locator('.lesson-chat-steering-retained').getByText('Das als Folgeauftrag behalten.', {exact: true}).waitFor();
       assert.equal(await message.inputValue(), 'Nicht gesendeter Entwurf.');
+      assert.equal(await progress.count(), 0);
       await message.fill('');
       await button('Als Folgenachricht verwenden', 'Use as a follow-up').click();
       assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');
@@ -650,11 +757,13 @@ try {
       await button('Gespräche öffnen', 'Open conversations').click();
       await page.locator('.lesson-chat-overview').getByRole('button', {name: /Testgespräch ohne Auftrag/}).click();
       await page.getByRole('heading', {name: 'Testgespräch ohne Auftrag', exact: true}).waitFor();
+      assert.equal(await progress.count(), 0);
       const needsReply = button('Antwort nötig', 'Reply needed');
       fixture.askQuestion();
       await needsReply.click();
       const requestCard = page.locator('#lesson-chat-current-request');
       await page.waitForFunction(() => document.activeElement?.id === 'lesson-chat-current-request');
+      assert.equal(await progress.count(), 0);
       assert.equal(await steer.inputValue(), 'Bitte mit einer Auswertung.');
       await needsReply.waitFor({state: 'hidden'});
       const history = page.locator('.lesson-chat-scroll');
@@ -669,6 +778,7 @@ try {
       await requestCard.waitFor({state: 'hidden'});
       assert.equal(await stop.getAttribute('aria-disabled'), 'true');
       assert.equal(await page.locator('.lesson-chat-stopping').count(), 1);
+      assert.equal(await progress.count(), 0);
       await stop.press('Enter');
       assert.deepEqual(fixture.interrupts, [{conversationId: 'current', turnId: 'ongoing'}]);
       assert.deepEqual(issues, []);

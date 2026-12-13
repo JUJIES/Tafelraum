@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
+import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { embeddedAppById } from "../embedded-apps";
@@ -15,7 +15,7 @@ import {
 import { videoPlayerHeight, videoPlayerWidth } from "./video-embed";
 import { youtubePlayerHeight, youtubePlayerWidth } from "./youtube-embed";
 
-type PlacementCommands = Pick<CanvasPort, "placeImages" | "placeTimer" | "placeAudio" | "placeVideo"
+type PlacementCommands = Pick<CanvasPort, "anchorMaterialDrop" | "placeImages" | "placeTimer" | "placeAudio" | "placeVideo"
   | "placeInteractiveHtml" | "placeEmbeddedApp" | "placeLink" | "placeYouTube">;
 
 export function canvasMaterialPlacement({
@@ -51,13 +51,21 @@ export function canvasMaterialPlacement({
   }
 
   return {
+    anchorMaterialDrop(point) {
+      const {x, y} = placementAnchor(point);
+      return () => {
+        const viewport = sceneCoordsToViewportCoords({sceneX: x, sceneY: y}, api.getAppState());
+        return {clientX: viewport.x, clientY: viewport.y};
+      };
+    },
     async placeImages(assets, point, signal) {
       if (!assets.length) return;
       clearFocus();
-      const anchor = placementAnchor(point);
+      const initialAnchor = typeof point === "function" ? undefined : placementAnchor(point);
       const files = canvasImageFiles(assets);
       await saveCanvasFiles(lessonId, files);
       signal?.throwIfAborted();
+      const anchor = initialAnchor ?? placementAnchor(typeof point === "function" ? point() : point);
       api.addFiles(files);
       const images = createImageElements(assets, anchor.x - displaySize(assets[0]).width / 2, anchor.y, true);
       api.updateScene({

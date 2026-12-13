@@ -24,22 +24,36 @@
 .chat-image-dialog > img { display: block; width: auto; max-width: 92vw; max-height: 85vh; object-fit: contain; }
 .chat-image-dialog > button { position: absolute; top: 6px; right: 6px; background: var(--surface); }
 
-.lesson-chat-references, .chat-adopted-references {
+:is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 0 8px;
+  --slot: min(156px, (100cqi - 8px) / 2);
 }
-.lesson-chat-references > li, .chat-adopted-references > div { min-width: 0; max-width: 100%; }
-.lesson-chat-references > li:not(:has(.chat-visual-reference)) { flex-basis: 100%; }
-.lesson-chat-references > li:has(.chat-visual-reference), .chat-adopted-references > .chat-visual-reference {
-  flex: 0 0 min(156px, (100% - 8px) / 2);
+:is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references):has(> :nth-child(3)) {
+  --slot: min(156px, (100cqi - 16px) / 3);
 }
-.lesson-chat-references > li:only-child:has(.chat-visual-reference) { flex-basis: min(176px, 76%); }
-.chat-visual-reference { position: relative; margin-block: 7px; }
+:is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) > * {
+  flex: 0 0 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) > :has(.chat-preview) {
+  flex-basis: var(--slot);
+}
+:is(.lesson-chat-references, .lesson-chat-effects) > :only-child:has(.chat-preview) {
+  --slot: min(176px, 100cqi);
+}
+.chat-visual-reference { position: relative; margin-block: 8px; }
 .chat-visual-reference .chat-preview { margin-block: 0; }
-.chat-visual-reference[data-print="portrait"] .lesson-material-thumbnail { aspect-ratio: 210 / 297; }
-.chat-visual-reference[data-print="landscape"] .lesson-material-thumbnail { aspect-ratio: 297 / 210; }
+/* Use the row height even when the interactive page has no separate print entry.
+   Both list wrappers and adopted references shrink to the actual page width. */
+:is(.lesson-chat-references, .lesson-chat-effects) > li:has(> .chat-visual-reference[data-page]),
+.chat-adopted-references > .chat-visual-reference[data-page] { flex-basis: auto; }
+.chat-visual-reference[data-page] { width: calc(var(--slot) * 10 / 16 * var(--page-ratio)); }
+.chat-visual-reference[data-page] :is(.chat-preview, .lesson-material-thumbnail) { aspect-ratio: var(--page-ratio); }
 .chat-visual-reference .chat-locate {
   --button-hover-bg: transparent;
   position: absolute;
@@ -51,37 +65,16 @@
   border-radius: 12px;
 }
 .chat-visual-reference .chat-locate svg { position: absolute; top: 3px; right: 3px; background: var(--surface); border-radius: 50%; padding: 4px; width: 25px; height: 25px; }
+/* Leave the paper centre clickable even for three previews in a narrow sidebar. */
+.chat-visual-reference[data-page] .chat-locate svg { top: -4px; right: -3px; }
 .chat-visual-reference:is(:hover, :focus-within) .chat-locate { opacity: 1; }
 .chat-visual-reference:hover .chat-locate svg { pointer-events: auto; }
 /* Keep the sheet visible when focus returns to its archive shortcut. */
 .chat-visual-reference .chat-locate:is(:hover, :focus-visible) svg { box-shadow: inset 0 0 0 2px var(--accent); }
 
-.lesson-chat-effects:has(.chat-preview) { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 0; list-style: none; }
-.lesson-chat-effects:has(.chat-preview) > li { flex-basis: 100%; min-width: 0; }
-.lesson-chat-effects:has(.chat-preview) > li:has(.chat-preview) { flex-basis: min(156px, (100% - 8px) / 2); }
-.lesson-chat-effects > li:only-child:has(.chat-preview) { max-width: 176px; }
 .lesson-chat-effects > li:has(.chat-preview img) > span { display: none; }
 
-:is(.lesson-chat-references, .chat-adopted-references):has(> :nth-child(3)) > :has(.chat-preview),
-.lesson-chat-effects:has(> :nth-child(3 of .chat-generated-image)) > .chat-generated-image:has(.chat-preview) {
-  flex-basis: min(156px, (100% - 16px) / 3);
-}
-
 .chat-artifacts { max-width: 552px; margin-block: 14px; }
-.chat-result-target {
-  display: flex;
-  gap: 6px;
-  margin: 0 0 8px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-.chat-result-target > span { flex: none; }
-.chat-result-target bdi {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .chat-results {
   container: chat-results / inline-size;
   display: flex;
@@ -98,11 +91,10 @@
   overflow-wrap: anywhere;
 }
 .chat-result:not([data-visual]) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-height: 36px;
 }
-.chat-result:not([data-visual]) > :not(.chat-result-title, .chat-result-actions) { grid-column: 1 / -1; }
 .chat-result-title {
   display: flex;
   align-items: baseline;
@@ -118,24 +110,135 @@
   color: var(--text-muted);
 }
 .chat-result-title > strong { min-width: 0; font-weight: 600; }
-.chat-result-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.chat-result-actions .action-button {
-  min-width: 48px;
-  min-height: 48px;
+.chat-result-tile { position: relative; }
+.chat-result-tile .chat-answer-key {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0;
+  width: 48px;
+  height: 48px;
+  --button-hover-bg: transparent;
+}
+.chat-result-tile .chat-answer-key svg {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  border-radius: 50%;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+}
+.chat-result-tile .chat-answer-key:is(:hover, :focus-visible) svg { background: var(--text); color: var(--surface); }
+/* Only the current teacher scene can supply this mark. Leave all hit targets intact. */
+.chat-preview, .chat-audio-reference, .chat-file-reference { position: relative; }
+.chat-canvas-check {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--success);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--success), 0 1px 4px rgb(0 0 0 / 20%);
+  pointer-events: none;
+}
+.chat-visual-reference:has(.chat-canvas-check) .chat-locate { top: auto; bottom: 0; }
+.chat-visual-reference:has(.chat-canvas-check) .chat-locate svg { top: auto; bottom: 2px; }
+.chat-visual-reference[data-page]:has(.chat-canvas-check) .chat-locate svg { bottom: -4px; }
+.chat-file-reference { width: fit-content; max-width: 100%; }
+.chat-file-reference:has(.chat-canvas-check) > button { padding-inline-end: 32px; }
+.chat-audio-reference { max-width: 426px; }
+.chat-audio-reference .chat-audio { margin: 0; }
+.chat-audio-locate {
+  display: block;
   max-width: 100%;
-  height: auto;
-  padding-inline: 8px;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
 }
-.chat-result .chat-result-adopt { gap: 4px; padding-inline: 5px; color: var(--text); }
-.chat-result-adopt > span { white-space: nowrap; }
-.chat-result-actions .chat-answer-key { padding-inline: 3px; color: var(--text-muted); }
-@container chat-result (max-width: 168px) {
-  .chat-result-actions:has(.chat-answer-key) .chat-result-adopt > span { display: none; }
+.chat-audio-locate:is(:hover, :focus-visible) { text-decoration: underline; }
+.chat-result [draggable="true"] { cursor: grab; }
+.chat-result-title[draggable="true"] { border-radius: 10px; min-height: 48px; align-items: center; }
+.chat-result-title[draggable="true"] > svg { align-self: center; }
+.chat-result > .chat-result-title[draggable="true"]:is(:hover, :focus-within) { background: var(--button-hover-bg); }
+.chat-result-preview[draggable="true"] .chat-preview:is(:hover, :focus-visible) {
+  outline: 2px solid var(--text-muted);
 }
-.chat-result-adopt > svg { flex: 0 0 18px; height: 18px; }
-.chat-result audio { width: 100%; max-height: 50vh; }
+.chat-audio {
+  width: min(100%, 426px);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--text);
+  overflow: hidden;
+  margin-block: 4px;
+}
+.chat-audio .chat-result-title { align-items: center; padding: 10px 4px 10px 10px; gap: 0; }
+.chat-audio-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--toolbar-strong);
+}
+.chat-audio-name { flex: 1; min-width: 0; margin-inline: 12px 4px; }
+.chat-audio-name bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; font-size: 15px; }
+.chat-audio-name small { color: var(--text-muted); font-size: 13px; }
+.chat-audio .action-button { flex: 0 0 48px; height: 48px; padding: 0; border-radius: 50%; color: var(--text-muted); }
+.chat-audio .chat-audio-toggle { background: var(--line); color: var(--text); }
+.chat-audio .chat-audio-toggle svg { width: 15px; fill: currentColor; }
+.chat-audio .action-button:hover { background: var(--line-strong); color: var(--text); }
+.chat-audio-toggle[aria-busy="true"] { cursor: progress; }
+.chat-audio-track {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-inline: 14px;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.chat-audio-track input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+  touch-action: pan-y;
+}
+@container chat-results (max-width: 300px) {
+  .chat-audio-icon { display: none; }
+  .chat-audio-name { margin-inline-start: 2px; }
+}
+.chat-audio > small { display: block; padding: 0 12px 8px; }
+.chat-result .chat-keyboard-place:not(:focus-visible) {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+  width: 1px;
+  min-width: 0;
+  overflow: hidden;
+}
+.chat-result .chat-material-recover,
+.chat-result .chat-keyboard-place:focus-visible { white-space: normal; height: auto; min-height: 48px; }
 .chat-result-status { color: var(--text-muted); font-size: 13px; }
 .chat-result > [role="alert"] { color: var(--danger); }
 .chat-result-status-target { display: block; color: var(--text-muted); }
@@ -147,28 +250,18 @@
   font-size: 13px;
 }
 .chat-result[data-visual]:only-child { --tile-width: min(176px, 100%); }
-.chat-result[data-visual] + .chat-result:not([data-visual]) { margin-top: 6px; }
+.chat-result[data-visual] { margin-bottom: 6px; }
 @container chat-results (min-width: 352px) {
   .chat-results:has(> [data-visual] ~ [data-visual] ~ [data-visual]) > .chat-result[data-visual] {
     --tile-width: min(176px, (100% - 24px) / 3);
   }
 }
-@container chat-results (max-width: 351px) {
-  .chat-result:has(.chat-result-listen) > :is(.chat-result-title, .chat-result-actions) { grid-column: 1 / -1; }
-  .chat-result:has(.chat-result-listen) > .chat-result-actions { padding-inline-start: 16px; }
-}
-@container chat-results (max-width: 270px) {
-  .chat-result:not([data-visual], :has(.chat-result-listen)) .chat-result-adopt > span { display: none; }
-}
 /* A worksheet and its solution need two full-size targets after adoption. */
 .chat-result[data-visual]:has(.chat-adopted-references > :nth-child(2)) {
   flex-basis: min(100%, 2 * var(--tile-width) + 12px);
 }
-.chat-adopted-references > .chat-visual-reference:only-child { flex-basis: 100%; }
+.chat-adopted-references > .chat-visual-reference:only-child { --slot: 100cqi; }
 .chat-result[data-visual] .chat-preview { min-height: 48px; margin-block: 0; }
-@container chat-result (max-width: 110px) {
-  .chat-result-adopt > span { display: none; }
-}
 .chat-preview:not(:has(img, .lesson-material-thumbnail)) { aspect-ratio: auto; min-height: 48px; }
 
 .chat-preview.chat-preview-pdf {
@@ -180,3 +273,10 @@
 .chat-preview.chat-preview-pdf > .lesson-material-thumbnail { height: 100%; aspect-ratio: auto; }
 .chat-preview-pdf > svg, .chat-pdf-thumbnail-status { color: var(--text-muted); }
 .chat-preview-pdf:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.chat-preview[data-page] {
+  width: min(100%, max(48px, calc(min(110px, 62.5%) * var(--page-ratio))));
+  aspect-ratio: var(--page-ratio);
+  background: transparent;
+}
+.chat-preview[data-page] > img { object-fit: contain; }

@@ -1,5 +1,6 @@
 // node scripts/explanation-browser-test.mjs chromium | webkit
 import assert from 'node:assert/strict';
+import {checkExplanationBrowser} from './check-explanation-browser.mjs';
 import {testExplanationScenes} from './explanation-scenes-test.mjs';
 import {execFileSync} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -62,6 +63,13 @@ try {
       stage.append(img);
     };`);
   cli(lesson, sourceDirectory, 'Tauchgang', voice, '--image', image);
+  await checkExplanationBrowser(browser, sourceDirectory, async (page, index, progress) => {
+    if (index !== 0 || progress !== 0.5) return;
+    await page.waitForFunction(() => document.querySelector('audio').readyState >= 1);
+    await page.evaluate(() => window.tafelraumPlayback.execute({type:'seek',value:5.25}));
+    await page.waitForFunction(() => Math.abs(document.querySelector('audio').currentTime - 5.25) < 0.05,
+      null, {timeout: 3000});
+  });
   await rm(image);
   const {material, targetDirectory} = await installInteractiveMaterial({
     archiveRoot:archive, lessonId:'lesson-start', sourceDirectory

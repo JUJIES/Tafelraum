@@ -15,8 +15,10 @@ function visibleText(value, limit) {
 
 function describe(request, previousUncertainCents, previousUncertain) {
   const risk = previousUncertainCents > 0 ? {previousUncertainCents} : previousUncertain ? {previousUncertain: true} : {};
-  if (request?.kind === 'image' && sizes.includes(request.size) && visibleText(request.prompt, 1800)) {
-    return {scopeId: randomUUID(), kind: 'image', size: request.size, prompt: request.prompt, estimatedCents: imageCents, ...risk};
+  if (request?.kind === 'image' && sizes.includes(request.size)
+    && [undefined, 'transparent'].includes(request.background) && visibleText(request.prompt, 1800)) {
+    return {scopeId: randomUUID(), kind: 'image', size: request.size, prompt: request.prompt,
+      ...(request.background && {background: request.background}), estimatedCents: imageCents, ...risk};
   }
   if (request?.kind === 'speech' && voices.includes(request.voice) && Array.isArray(request.segments)) {
     const segments = [...request.segments];

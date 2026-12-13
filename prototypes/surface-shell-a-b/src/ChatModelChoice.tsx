@@ -8,9 +8,11 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
-  const {model, models = []} = chat.status ?? {};
+  const {model, effort, models = []} = chat.status ?? {};
   const current = models.find(item => item.slug === model);
   const label = current?.label ?? model;
+  const compact = label?.replace(/^gpt-(\d+\.\d+)[ -](astra|sol)$/i, (_, version, name) =>
+    name[0].toUpperCase() + name.slice(1).toLowerCase() + ' ' + version);
   const locked = disabled || chat.busy || chat.switchingModel || !!chat.pending;
   useLayoutEffect(() => {
     if (open) root.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll: true});
@@ -29,7 +31,15 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
   }, [open]);
   useEffect(() => { setOpen(false); setError(false); }, [chat.connectionId, model, chat.conversation?.id]);
   if (!chat.connected || !label) return null;
-  if (!current || models.length < 2) return <span className="chat-model-name" title={label}>{label}</span>;
+  async function choose(slug: string, level?: string) {
+    setError(false);
+    try {
+      if (model !== slug || (level && effort !== level)) await chat.changeModel(slug, level);
+      setOpen(false);
+      trigger.current?.focus();
+    } catch { setError(true); }
+  }
+  if (!current || (models.length < 2 && !current.efforts?.length)) return <span className="chat-model-name" title={label}>{compact}</span>;
   return <div ref={root} className="chat-model-choice" onKeyDown={event => {
     if (event.key === 'Escape' && open) {
       event.preventDefault();
@@ -41,22 +51,21 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
     <button ref={trigger} type="button" className="action-button chat-model-trigger" aria-expanded={open}
       aria-label={t('Modell auswählen') + ' · ' + label} title={label} disabled={locked}
       onClick={() => { setError(false); setOpen(!open); }}>
-      <SlidersHorizontal size={17} aria-hidden="true"/><span>{label}</span><ChevronDown size={13} aria-hidden="true"/>
+      <SlidersHorizontal size={17} aria-hidden="true"/><span>{compact}</span><ChevronDown size={13} aria-hidden="true"/>
     </button>
     {open && <div className="chat-model-list" role="group" aria-label={t('Modell auswählen')}>
+      {!!current.efforts?.length && <label className="chat-model-effort">
+        {t('Denkaufwand')}
+        <select value={effort} disabled={locked} onChange={event => void choose(current.slug, event.target.value)}>
+          {current.efforts.map(level => <option key={level} value={level}>{level}</option>)}
+        </select>
+      </label>}
       {models.map(item => <button key={item.slug} type="button" className="action-button" disabled={locked}
-        aria-pressed={model === item.slug} onClick={async () => {
-          setError(false);
-          try {
-            if (model !== item.slug) await chat.changeModel(item.slug);
-            setOpen(false);
-            trigger.current?.focus();
-          } catch { setError(true); }
-        }}>
+        aria-pressed={model === item.slug} onClick={() => void choose(item.slug)}>
         <bdi>{item.label}</bdi>{model === item.slug && <Check size={16} aria-hidden="true"/>}
       </button>)}
       <small>{t('Beim Wechsel bleibt der Chat erhalten. Das neue Modell startet mit einem leeren Arbeitsbereich.')}</small>
-      <small>{t('Websuche ist nur mit GPT-6.2 Sol verfügbar. Beim Wechsel endet die automatische Suchfreigabe.')}</small>
+      <small>{t('Bei einem Wechsel zu einem Modell ohne Websuche endet die automatische Suchfreigabe.')}</small>
       {error && <small role="alert">{t('Modellwechsel fehlgeschlagen. Prüfe die Verbindung.')}</small>}
     </div>}
   </div>;

@@ -139,7 +139,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
   ), [collection, materialUsage]);
   const focusedPaths = useMemo(() => new Set(collection
     ? lessonMaterialsWithUsage(collection.materials, collection.basis.archivePath, focusedMaterialUsage)
-      .filter(item => item.used).map(item => item.material.path) : []), [collection, focusedMaterialUsage]);
+      .filter(item => item.used && !item.usedCopy).map(item => item.material.path) : []), [collection, focusedMaterialUsage]);
   const lastRequested = useRef<typeof requestedMaterial>(undefined);
   useEffect(() => {
     if (!open || !requestedMaterial || requestedMaterial === lastRequested.current) return;
@@ -345,7 +345,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
         {loading && !collection && <p className="lesson-material-state">{t("Material wird geladen")}</p>}
         {error && <p className="lesson-material-state is-error" role="alert">{t(error)}</p>}
         {!loading && !error && collection?.materials.length === 0 && <p className="lesson-material-state">{t("Noch kein Material")}</p>}
-        {materialsWithUsage.map(({ material, used }) => (
+        {materialsWithUsage.map(({ material, used, usedCopy }) => (
           <div
             className="lesson-material-item"
             data-material-path={material.path}
@@ -380,6 +380,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
             onClick={(event) => {
               if (!used || !collection || importing || (event.target as Element).closest("button, input, form")) return;
               hidePreview();
+              if (usedCopy) return onLocate(usedCopy.archivePath, usedCopy.legacyFileName);
               onLocate(lessonMaterialArchivePath(collection.basis.archivePath, material.path),
                 collection.materials.filter(item => item.name === material.name).length === 1 ? material.name : undefined);
             }}

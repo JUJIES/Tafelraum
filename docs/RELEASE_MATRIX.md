@@ -11,6 +11,22 @@ Verify each staged kit against its exact build source with
 Record its material revision and confirm that each packaged server accepts its
 own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
 
+## Mac chat previews
+
+Only QA lesson chat and the personal Mac preview stage FFmpeg and ffprobe.
+`scripts/prepare-chat-ffmpeg.mjs` verifies both source archives by SHA-256 before extraction.
+The first build needs access to ffmpeg.org and downloads.sourceforge.net or the pinned
+`ffmpeg-9.1.tar.xz` and `lame-3.100.tar.gz` in `local-data/ffmpeg/`. Xcode tools compile
+the static LAME encoder library and the restricted FFmpeg subset using
+`scripts/build-chat-ffmpeg.sh`. Keep both source archives, the rebuild recipe and
+both licence notices together under `runtime/licenses/ffmpeg`. Verify both executables under
+`experiments/agent-integration/runtime/media` when signing the app.
+The Mac preparation step exercises the packaged Codex sandbox with a synthetic
+audio edit, MP3 encoding and decoding through the native listening tool.
+Repeat with `RESOURCES/runtime/node scripts/check-chat-ffmpeg.mjs RESOURCES`
+from the source root, substituting the staged desktop resources path.
+No login or personal archive is required.
+
 ## One source release, two platform builds
 
 Each app-changing public release has one version and one exact clean Git commit

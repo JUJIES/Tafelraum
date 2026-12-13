@@ -13,7 +13,7 @@ function checkTeacherAi(capability, port) {
     identifier:port===49317?'teacher-ai-colleagues':'teacher-ai',
     windows:['main'],local:false,platforms:['macOS'],
     remote:{urls:[`http://127.0.0.1:${port}/*`]},
-    permissions:['allow-manage-ai-connection'],
+    permissions:['allow-manage-ai-connection', 'allow-save-chat-audio', ...(port === 49317 ? ['allow-capture-teacher-canvas'] : [])],
   }, 'Invalid teacher Keychain capability or origin');
 }
 

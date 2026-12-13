@@ -7,15 +7,12 @@ description: "Prepare or revise a concrete Tafelraum lesson canvas: arrange arch
 
 Bereite die beauftragte Unterrichtsfläche über die **laufende Lehreransicht** vor.
 Der Skill wählt Inhalt und Anordnung; Tafelraum besitzt Objekte, Materialbindungen,
-Verlauf und Speicherung. Verwende den gemeinsamen Helfer
-`scripts/tafelraum-canvas-agent.mjs` aus dem Checkout oder dem mitgelieferten
-Agentenpaket. Appadresse und Node-Laufzeit aus dem Startauftrag verwenden; die
-Adresse bei jedem Appzugriff als `--url` angeben.
+Verlauf und Speicherung. Für den externen Zugang gelten
+die [CLI-Befehle im Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md).
 
 ## Im integrierten Unterrichtsassistenten
 
-Nutze die angebotenen Tafelwerkzeuge der App. Die folgenden CLI-Beispiele
-beschreiben den externen Zugang. Der Arbeitsmodus begrenzt die Ausführung,
+Nutze die angebotenen Tafelwerkzeuge der App. Der Arbeitsmodus begrenzt die Ausführung,
 der aktuelle Auftrag bestimmt den Umfang. Bei einer offenen Zielzuordnung
 kannst du Materialien privat fertigstellen und die Zuordnung offenlassen.
 Eine bekannte Quelle ist kein Schreibziel. Prüfe vor einem Folgeschritt
@@ -27,31 +24,24 @@ auf Wunsch der Lehrkraft. Ein Konflikt erfordert eine neue Beurteilung.
 Versuche niemals, die Rücknahme durch allgemeines Tastatur-Undo zu erzwingen.
 Eine zurückgenommene Platzierung lässt das archivierte Material bestehen.
 
-## Ziel und Zustand zuerst bestimmen
+## Ziel und bestätigter Zustand
 
 - Auftrag und Chat bestimmen Lerngruppe, Stunde und Änderungsumfang. Löse eine
   mehrdeutige Zuordnung anhand von Katalog/Hierarchie und dem genannten Kontext
-  auf. Private Schülernotizen sind keine Quelle des Agenten-Inspect. Bei
-  inhaltlichen Entscheidungen zusätzlich `tafelraum-unterrichtsmaterial` nutzen.
-- `node scripts/tafelraum-canvas-agent.mjs sessions --url "$APP_URL"` zeigt
-  die Lehreransichten an der Adresse aus dem Startauftrag. Bei mehreren
-  Lehreransichten die passende `--session` wählen. Titel und `lessonId`
-  gegen die gewünschte Stunde prüfen.
+  auf. Private Schülernotizen sind keine Quelle des Agenten-Inspect.
 - Im integrierten Assistenten kann die Lehreransicht zu Beginn leer sein.
   Bei „Selbstständig vorbereiten“ mit Archivzugriff für jede andere eindeutig
   beauftragte bestehende Stunde `archive_request` mit `select_target` und der
   ermittelten Stunden-ID verwenden. Einfaches Öffnen dient der Navigation.
-  Erst nach bestätigter Bereitschaft die Tafel neu lesen und bearbeiten.
-- Mit `inspect` die lebenden Objekte, Auswahl, Kamera, Clips, Materialpfade,
+  Für Änderungen braucht die gewählte Ansicht eine aktuelle bestätigte Revision.
+- Mit `inspect_canvas` (extern `inspect`) die lebenden Objekte, Auswahl, Kamera, Clips, Materialpfade,
   Revision und Speicherstatus lesen. IDs aus dieser Antwort verwenden.
   `erasable` kennzeichnet radierbare Tinte, `removable` frei entfernbare
   Objekte und `annotationTargetIds` die tatsächlich gebundenen Träger.
   Eine Datei auf der Festplatte beschreibt nicht zuverlässig die offene Szene.
 - Die Zielstunde kann aus jedem Chat genannt werden. Aktueller ausdrücklicher
   Auftrag vor eindeutigem Gesprächsziel; die offene App-Stunde ersetzt beides
-  nicht. Für Suche, Anlage und sicheres Öffnen den lokalen Skill
-  `tafelraum-unterricht-organisieren` verwenden. Nach einem Wechsel `sessions`
-  und `inspect` neu lesen. „Clippe die Materialien“ beauftragt die passende
+  nicht. Nach einem Wechsel den aktuellen Stand der gewählten Tafel verwenden. „Clippe die Materialien“ beauftragt die passende
   Clipzuordnung, nicht automatisch erneute Platzierung oder Präsentationsstart.
 
 
@@ -81,39 +71,34 @@ Beispiele und Prüffragen bei Bedarf: [references/layout.md](references/layout.m
 
 ## Gezielten Auftrag ausführen
 
-Bei beauftragter Canvasänderung die
-[sichtbare Arbeitsphase](../tafelraum-unterricht-organisieren/SKILL.md#sichtbare-arbeitsphase-in-tafelraum)
-vor der eigentlichen Vorbereitung starten und bis zur bestätigten Speicherung
-führen. Eine bereits gestartete Phase aus der Materialvorbereitung weiterführen.
-Eine reine Auswahl bleibt flüchtig und braucht keine Archivarbeitsphase.
+Für einen zusammengehörigen Eingriff `edit_canvas` mit der zuletzt gelesenen
+`expectedRevision` verwenden. Der Host führt die Arbeitsphase für die Änderung bis zur bestätigten
+Speicherung. Eine reine Auswahl ist flüchtig. `persisted: true` bestätigt eine
+gespeicherte Änderung. Eine reine Auswahl kann angewendet sein, ohne gespeichert
+zu werden. `created` ordnet eigene Schlüsselnamen echten Objekt-IDs zu.
+Clips haben eigene Befehle und eine eigene Rücknahme.
 
-1. JSON-Auftrag im Arbeitsordner erstellen. Die zuletzt gelesene
-   `expectedRevision` mitsenden. Befehle/Beispiele:
-   [Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md).
-2. `validate --file <auftrag.json>` prüft das Format lokal.
-3. Für das zusammengehörige Paket eine stabile `--request-id` wählen und
-   `apply --file <auftrag.json> --session <id> --request-id <id>` ausführen.
-   Ein `apply` bündelt native Objektänderungen in einem Undo-Schritt. Clips
-   sind eigene Befehle mit der vorhandenen separaten Clip-Rücknahme.
-4. `ok: true` und `persisted: true` bestätigen die gespeicherte Änderung.
-   Für eine reine Auswahl bestätigen `ok: true, applied: true, selectionOnly: true`
-   und `persisted: false` den erfolgreichen Wechsel in der Lehreransicht.
-   `created` ordnet eigene Schlüsselnamen echten Objekt-IDs zu. Wiederholungen
-   mit derselben requestId und identischem Auftrag erzeugen keine Duplikate.
+Für externe Aufträge beschreibt der
+[Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md)
+Sitzungsauswahl, Validierung, stabile Request-ID und Statusprüfung.
 
 `select` setzt einmal am Ende des Auftrags genau die angegebenen
 `elementIds`. `[]` hebt die Auswahl auf. Für eine reine Auswahl die Kameraoption
 weglassen. Für beauftragtes Entfernen `remove` mit `mode: "erase"` für
 radierbare Tinte oder `mode: "object"` für freie Objekte verwenden. Nur die
-genannten IDs werden entfernt. Materialplatzierungen, gebundene Objekte und
-Clipziele bleiben beim Objektlöschen geschützt.
+genannten IDs werden entfernt. Für eine entfernbare Materialplatzierung
+(`placementRemovable`) gilt `mode: "placement"`. Das Archiv bleibt erhalten.
+Für einen Quellwechsel am selben Objekt (`placementReplaceable`) kann
+`material` mit `key`, neuem Archivpfad `path` und `replaceElementId` statt
+Koordinaten verwendet werden. ID, Geometrie und Ebenenposition bleiben erhalten.
+`place_worksheet` unterstützt dafür `replaceElementId` und `expectedRevision`.
+Eine zusätzliche Fassung lässt sich ohne Ersatzziel platzieren.
 
 Bei `busy` die laufende Eingabe abwarten, erneut lesen und weiterarbeiten. Bei
 veralteter Revision erneut lesen und die beabsichtigte Änderung auf den aktuellen
 Stand beziehen. Bei einem speichernden Auftrag mit `applied: true, persisted: false`
-das Speicherproblem klären und **nicht erneut hinzufügen**. Bei Zeitüberschreitung
-zuerst `job --session <id> --request-id <id>` prüfen; eine verlorene Bestätigung ist
-kein Beweis, dass nichts ausgeführt wurde. Keine neue ID als blinden Retry verwenden.
+das Speicherproblem klären und **nicht erneut hinzufügen**. Bei Zeitüberschreitung den aktuellen Zustand prüfen. Beim externen Zugang
+zusätzlich den Auftragsstatus für dieselbe Request-ID lesen. Keine neue ID als blinden Retry verwenden.
 Bei Sitzungswechsel ist die alte Revision ungültig.
 
 Keine direkten `board/scene.json`- oder Board-PUT-Änderungen als automatischer
@@ -136,3 +121,5 @@ prüfen. Bei reiner Auswahl die zurückgegebenen `selectedIds` prüfen.
 Tests/Replays nur in einer isolierten Teststunde.
 Vorhandene vereinbarte Unterrichtsdokumentation bei einer Ablaufänderung knapp aktualisieren; keine zusätzlichen
 Planungsmodelle oder Kopien der Canvasgeometrie in Dokumentation anlegen.
+
+In der persönlichen Mac-App kann `view_canvas` die sichtbare Tafel aufnehmen. Gib für eine Detailprüfung die Objekt-ID aus `inspect_canvas` an. Das Bild belegt die sichtbare Darstellung zum Aufnahmezeitpunkt. Für Änderungen gilt die Live-Revision.

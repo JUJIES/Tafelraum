@@ -83,7 +83,7 @@ const teacherHtml = (await readFile(join(webRoot, 'index.html'), 'utf8')).replac
   '<meta name="tafelraum-lesson-chat" content="' + (live ? 'chatgpt' : 'fixture') + '">\n'
   + (labMode ? '<meta name="tafelraum-lesson-chat-lab">\n' : '') + '</head>');
 if (navigation) await checkSandbox({binary, kit: lessons.kit});
-const lab = labMode ? await openLabTeacher(teacherOrigin) : undefined;
+const lab = labMode ? await openLabTeacher(teacherOrigin, lessons) : undefined;
 const chat = await createLessonChatHost({
   previewOrigin, archive, home, workspace, binary, lessons, live, navigation, authoring, record,
   lab, external, initialLesson: !navigation && !launch.seed,
@@ -98,15 +98,6 @@ const server = createServer(async (req, res) => {
   try {
     if (!req.url.startsWith('/') || req.url.startsWith('//')) return json(400, {error: 'Ungültige Adresse.'});
     const url = new URL(req.url, previewOrigin);
-    if (live && url.pathname === '/auth/callback' && req.method === 'GET') {
-      if (!chat.acceptLogin(url.searchParams)) return json(400, {error: 'Die Anmeldeanfrage ist abgelaufen oder ungültig.'});
-      if (desktop) {
-        res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
-        return res.end('Die Anmeldung wird geprüft. Kehre zum Tafelraum Stundenchat-Test zurück.');
-      }
-      res.writeHead(303, {Location: teacherUrl + '?agent-settings=1', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
-      return res.end();
-    }
     if (!labMode && req.method === 'GET' && url.pathname === prefix) {
       res.writeHead(303, {Location: teacherUrl, 'Cache-Control': 'no-store'});
       return res.end();

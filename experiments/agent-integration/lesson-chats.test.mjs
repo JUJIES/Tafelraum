@@ -243,7 +243,10 @@ test('collection search returns only complete authorized V2 exchanges from activ
   await chats.putTurn(active, turn('denied', {question: searchWord, answer: 'Kontowechsel'}));
   await chats.putTurn(active, turn('incomplete', {question: searchWord, answer: '  '}));
   await chats.putTurn(active, turn('interrupted', {question: searchWord, status: 'interrupted'}));
-  await chats.putTurn(active, turn('oversized', {question: searchWord, answer: 'x'.repeat(16000)}));
+  const acceptedId = randomUUID();
+  await chats.putTurn(active, turn('oversized', {question: 'Entwurf', answer: 'x'.repeat(18000) + ' Spule mit Lernziel',
+    steering: [{id: acceptedId, status: 'accepted', text: 'Erst Hypothesen sammeln'},
+      {id: randomUUID(), status: 'uncertain', text: 'Strittige Korrektur'}]}));
   await chats.putTurn(active, turn('active', {answer: searchWord}));
   await chats.putTurn(active, turn('running', {question: searchWord, status: 'running'}));
   for (const id of [trash, purged]) {
@@ -260,11 +263,27 @@ test('collection search returns only complete authorized V2 exchanges from activ
     return message.turnId !== 'denied';
   });
   assert.equal(result.scope, 'collection');
-  assert.deepEqual(checked.sort(), ['active', 'complete', 'denied']);
-  assert.deepEqual(result.matches.sort((a, b) => a.id.localeCompare(b.id)), [
-    {id: active, revision: chats.get(active).revision, excerpts: [{index: 4, question: 'Neuer Auftrag', answer: searchWord}]},
-    {id: archived, revision: chats.get(archived).revision, excerpts: [{index: 1, question: complete.question, answer: complete.answer}]},
-  ].sort((a, b) => a.id.localeCompare(b.id)));
+  assert.deepEqual(checked.sort(), ['active', 'complete', 'denied', 'oversized']);
+  const hits = result.matches.find(item => item.id === active).excerpts;
+  assert.equal(hits[0].answer, searchWord);
+  assert.match(hits[1].answer, /Spule mit Lernziel/);
+  assert.ok(hits[1].coverage.answer.offset > 17_000);
+  assert.match(result.matches.find(item => item.id === archived).excerpts[0].question, /Spule/);
+  const passage = {id: active, index: hits[1].index, field: 'answer', offset: 18000};
+  const reread = await chats.searchCollection('', async () => true, active, {passage});
+  assert.equal(reread.matches[0].excerpts[0].passage.text, ' Spule mit Lernziel');
+  const hints = await chats.searchCollection('Hypothesen sammeln', async () => true, active);
+  assert.equal(hints.matches[0].excerpts[0].steering, 'Erst Hypothesen sammeln');
+  assert.deepEqual((await chats.searchCollection('Strittige Korrektur', async () => true, active)).matches, []);
+  await chats.putTurn(active, turn('running', {question: searchWord, status: 'interrupted'}));
+  for (let index = 0; index < 3; index++) await chats.putTurn(active, turn('page-' + index, {answer: searchWord}));
+  const first = await chats.searchCollection(searchWord, async () => true, active);
+  assert.equal(first.truncated, true);
+  assert.equal(first.matches[0].excerpts.length, 3);
+  const second = await chats.searchCollection(searchWord, async () => true, active, {after: first.next});
+  assert.equal(second.truncated, false);
+  assert.equal(second.matches[0].excerpts.length, 3);
+  assert.ok(second.matches[0].excerpts.every(hit => hit.index < first.next.index));
   await assert.rejects(chats.searchCollection(searchWord), /Quellenprüfung/);
 
   const peer = await reopen();

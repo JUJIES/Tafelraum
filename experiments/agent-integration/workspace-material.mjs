@@ -31,14 +31,15 @@ export function materialWriteProof(result, lessonId) {
 // Keep the receipt on the turn even when the tool reply is lost. A failure
 // after dispatch is ambiguous, including an abort or a failed receipt write.
 export function effectRecorder(recordEffect) {
-  const dispatched = new Set();
-  return async function mutation(effect, key, signal, run, evidence, {repeatable = false} = {}) {
+  const dispatched = new Map();
+  const operationKey = (effect, key) => JSON.stringify([effect.kind, effect.lessonId, key]);
+  async function mutation(effect, key, signal, run, evidence, {repeatable = false} = {}) {
     if (!recordEffect) return await run();
-    const operation = JSON.stringify([effect.kind, effect.lessonId, key]);
+    const operation = operationKey(effect, key);
     signal?.throwIfAborted();
     if (dispatched.has(operation)) throw Error('Dieser Schritt wurde bereits ausgelöst. Prüfe zuerst den gespeicherten Stand.');
-    dispatched.add(operation);
     const receipt = {...effect, id: randomUUID()};
+    dispatched.set(operation, receipt);
     try {
       await recordEffect({...receipt, status: 'pending'});
       signal?.throwIfAborted();
@@ -52,13 +53,26 @@ export function effectRecorder(recordEffect) {
       if (!proof) throw Error('Die Wirkung konnte nicht bestätigt werden.');
       await recordEffect({...receipt, ...proof, status: 'confirmed'});
       if (repeatable) dispatched.delete(operation);
+      else receipt.status = 'confirmed';
       return result;
     } catch (error) {
       await recordEffect({...receipt, status: 'uncertain'}).catch(() => {});
       if (signal?.aborted) throw error;
       throw new Error('Wirkung unbestätigt. Prüfe den Bestand vor einem weiteren Versuch. ' + error.message, {cause: error});
     }
+  }
+
+  mutation.confirmObserved = async (effect, key, signal, proof) => {
+    if (!recordEffect) return;
+    signal?.throwIfAborted();
+    const operation = operationKey(effect, key);
+    const previous = dispatched.get(operation);
+    if (previous?.status === 'confirmed') return;
+    const receipt = {...effect, id: previous?.id ?? randomUUID(), ...proof, status: 'confirmed'};
+    await recordEffect(receipt);
+    dispatched.set(operation, receipt);
   };
+  return mutation;
 }
 
 function packageSource(directory) {
@@ -199,12 +213,13 @@ async function confirmActiveLesson(lessons, lesson, signal) {
 
 export async function checkDigitalPackage(kit, packageDirectory, signal) {
   const checker = join(kit.root, 'scripts', 'check-interactive-material.mjs');
-  const {stdout} = await exec(kit.nodeBinary, [checker, '--source-dir', packageDirectory], {
+  const {stdout} = await exec(kit.nodeBinary, [checker, '--source-dir', packageDirectory, '--list-files'], {
     signal, timeout: 15_000, env: {PATH: '/usr/bin:/bin'},
   });
   const checked = JSON.parse(stdout);
   if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
   if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
+  return {id: checked.id, files: checked.files};
 }
 
 export async function importPackage({lessons, lesson, directory, workspace, signal}) {

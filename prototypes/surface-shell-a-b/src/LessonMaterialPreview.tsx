@@ -7,6 +7,12 @@ import { prepareInteractiveHtmlStaticDocument } from "./canvas/interactive-html-
 
 type Dimensions = { width: number; height: number };
 
+export function interactivePreviewSize(material: LessonMaterial | undefined): Dimensions | undefined {
+  if (material?.kind !== "interactive") return;
+  if (!material.print) return material.defaultViewport;
+  return material.print.orientation === "landscape" ? {width: 1123, height: 794} : {width: 794, height: 1123};
+}
+
 /** A passive, disposable archive view. It never joins the material state bridge. */
 export function LessonMaterialPreview({ lessonId, material, thumbnail = false }: { lessonId: string; material: LessonMaterial; thumbnail?: boolean }) {
   useUiLocale();
@@ -18,10 +24,7 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
   const [html, setHtml] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const fileUrl = lessonMaterialFileUrl(lessonId, material.path);
-  const htmlWidth = material.kind === "interactive"
-    ? material.print ? material.print.orientation === "landscape" ? 1123 : 794 : material.defaultViewport.width : 0;
-  const htmlHeight = material.kind === "interactive"
-    ? material.print ? material.print.orientation === "landscape" ? 794 : 1123 : material.defaultViewport.height : 0;
+  const {width: htmlWidth, height: htmlHeight} = interactivePreviewSize(material) ?? {width: 0, height: 0};
 
   useEffect(() => {
     const panel = thumbnail ? root.current : root.current?.parentElement;

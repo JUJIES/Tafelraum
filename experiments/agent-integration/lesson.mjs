@@ -1,10 +1,11 @@
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
-import {basename, dirname, join, posix, relative} from 'node:path';
+import {mediaTypes} from './listen-audio.mjs';
+import {basename, dirname, extname, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
+import {readPdf} from './document-read.mjs';
 import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
-
 import {serverModule} from './host-layout.mjs';
 
 const {isSelectionOnly} = await import(serverModule('canvas-agent-protocol.mjs'));
@@ -142,18 +143,40 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     }};
   }
 
-  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation, confirmedParts) {
+  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, replaceElementId, sourceMaterialPath, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
     signal?.throwIfAborted();
+    if (replaceElementId !== undefined && (!replaceElementId || !expectedRevision || archiveOnly)) {
+      throw Error('Zum Ersetzen werden ein Canvasziel und die aktuelle Canvasrevision benötigt.');
+    }
     const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas', expectedLesson);
     const {lesson, session, workId, work} = order;
     const installed = [];
+    let newImports = 0;
+    async function checkArchivedVersion(path, version) {
+      const {sourceRoot, sourcePath, material} = await locateMaterial(lesson, path, signal);
+      if (material.kind !== 'interactive' || !sourcePath ||
+        await copyMaterialSource({sourceRoot, sourcePath, destinationRoot: '', packageFolder: true,
+          signal, timeout: 30_000}) !== version) {
+        throw Error('Das bereits gespeicherte Material wurde geändert.');
+      }
+    }
+    function checkCanvas(state) {
+      if (expectedRevision !== undefined && state.revision !== expectedRevision) {
+        throw Error('Der bestätigte Canvasstand des Arbeitsblatts wurde geändert.');
+      }
+      if (!replaceElementId) return;
+      const target = state.objects.find(item => item.id === replaceElementId);
+      if (!target?.placementReplaceable || (sourceMaterialPath && target.materialPath !== sourceMaterialPath)) {
+        throw Error('Die gewählte Platzierung kann nicht ersetzt werden oder gehört zu einer anderen Arbeitsblattquelle.');
+      }
+    }
     async function checkPlacement() {
       await verify?.();
       const currentSession = await canvasSession(lesson);
       if (currentSession !== session) throw Error('Die bestätigte Lehreransicht des Arbeitsblatts wurde gewechselt.');
       if (expectedRevision !== undefined) {
         const {state} = await canvas('inspect', session);
-        if (state.revision !== expectedRevision) throw Error('Der bestätigte Canvasstand des Arbeitsblatts wurde geändert.');
+        checkCanvas(state);
       }
       signal?.throwIfAborted();
     }
@@ -189,52 +212,71 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         if (validations.length !== 2 || validations[0].id === validations[1].id) {
           throw Error('Arbeitsblatt und Lösung benötigen zwei verschiedene Paket-IDs.');
         }
+        const existing = new Set();
+        if (authored) {
+          const stored = await archiveCommand('materials', {lesson}, signal);
+          for (const [index, validation] of validations.entries()) {
+            const path = 'interaktiv/' + validation.id;
+            const matching = stored.materials.filter(item => item.path === path || item.id === validation.id);
+            if (!matching.length) continue;
+            if (matching.length !== 1 || matching[0].path !== path || matching[0].id !== validation.id) {
+              throw Error('Die Paket-ID ist im bestätigten Ziel nicht eindeutig.');
+            }
+            await checkArchivedVersion(path, versions[index]);
+            existing.add(path);
+          }
+        }
         for (const [index, source] of sources.entries()) {
           const validation = validations[index];
           await checkPlacement();
           const kind = index === 0 ? 'worksheet' : 'solution';
           const path = 'interaktiv/' + validation.id;
-          const part = JSON.stringify([lesson, kind, path]);
-          if (authored && confirmedParts?.has(part)) {
-            const {sourceRoot, sourcePath} = await locateMaterial(lesson, path, signal);
-            if (confirmedParts.get(part) !== versions[index] || !sourcePath ||
-                await copyMaterialSource({sourceRoot, sourcePath, destinationRoot: '', packageFolder: true,
-                  signal, timeout: 30_000}) !== versions[index]) {
-              throw Error('Das bereits gespeicherte Material wurde geändert.');
-            }
-            await checkPlacement();
+          const effect = {kind, lessonId: lesson, path, title: validation.title};
+          if (existing.has(path)) {
+            await mutation.confirmObserved(effect, path, signal, {materialVersion: versions[index]});
             installed.push({path, validation});
             continue;
           }
-          await beforeWrite?.();
-          await checkPlacement();
-          const result = await mutation({kind, lessonId: lesson, path, title: validation.title}, path, signal, async () => {
+          if (beforeWrite) {
+            await beforeWrite();
+            await checkPlacement();
+          }
+          const result = await mutation(effect, path, signal, async () => {
             await checkPlacement();
             return teachingWithSignal(signal, 'install-html', '--lesson', lesson, '--source-dir', source, '--mode', 'worksheet', '--work-id', workId);
           }, result => {
             const proof = materialProof(lesson, result);
-            if (proof?.path === path) return proof;
+            if (proof?.path === path) return {...proof, ...(authored ? {materialVersion: versions[index]} : {})};
           });
           const material = materialProof(lesson, result);
           if (material?.path !== path) throw Error('Archivspeicherung nicht bestätigt.');
-          if (authored) confirmedParts?.set(part, versions[index]);
+          newImports++;
           installed.push({path, validation});
         }
       }, stagingRoot);
 
+      async function verifyArchivedPair() {
+        await verify?.();
+        if (authored) {
+          for (const [index, item] of installed.entries()) await checkArchivedVersion(item.path, versions[index]);
+        }
+      }
+      await verifyArchivedPair();
       const evidence = {lesson, earlier, installed, persisted: true};
       if (archiveOnly) {
+        if (!newImports) {
+          await work('cancel').catch(() => {});
+          return evidence;
+        }
         const completed = await work('finish');
         if (!completed.persisted) throw Error('Archivabschluss nicht bestätigt.');
         return evidence;
       }
       const before = await canvas('inspect', session);
-      if (expectedRevision !== undefined && before.state.revision !== expectedRevision) {
-        throw Error('Der bestätigte Canvasstand des Arbeitsblatts wurde geändert.');
-      }
+      checkCanvas(before.state);
       const {basis} = await teaching('materials', '--lesson', lesson);
       const fullMaterialPath = posix.join(basis.archivePath, installed[0].path);
-      const placed = before.state.objects.find(item => item.materialPath === fullMaterialPath);
+      const placed = before.state.objects.find(item => item.materialPath === fullMaterialPath && (!replaceElementId || item.id === replaceElementId));
       if (placed) {
         if (before.state.persistence.state !== 'saved' || before.state.persistence.pending) {
           throw Error('Das Arbeitsblatt liegt bereits auf dem Canvas. Prüfe den ausstehenden Speicherstand.');
@@ -244,21 +286,23 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       }
       const operations = [{
         type: 'material', key: 'worksheet', path: installed[0].path,
-        x: position?.x ?? (navigation ? Math.max(25, ...before.state.objects.map(item => item.x + item.width + 70)) : external ? 1115 : revision ? 570 : 25),
-        y: position?.y ?? 120,
+        ...(replaceElementId ? {replaceElementId} : {
+          x: position?.x ?? (navigation ? Math.max(25, ...before.state.objects.map(item => item.x + item.width + 70)) : external ? 1115 : revision ? 570 : 25),
+          y: position?.y ?? 120,
+        }),
       }];
       const originalLabel = before.state.objects.find(item => item.type === 'text' && item.text === 'Wegwahl · Erstfassung');
-      if (!navigation && revision && originalLabel) {
+      if (!replaceElementId && !navigation && revision && originalLabel) {
         operations.push({type: 'text', key: 'revised-heading', text: 'Wegwahl · Mit Satzhilfe', fontSize: 28, x: 570, y: 65});
-      } else if (!navigation && !external && !revision) {
+      } else if (!replaceElementId && !navigation && !external && !revision) {
         operations.push({type: 'text', key: 'heading', text: 'Wegwahl · Erstfassung', fontSize: 28, x: 25, y: 65});
       }
       progress('Arbeitsblatt und Lösung geprüft und archiviert.');
       const applied = await editCanvas(lesson, {
         type: 'apply', expectedRevision: before.state.revision, operations,
-        ...(navigation || external || revision ? {} : {viewport: {scrollX: 48, scrollY: 28, zoom: 0.62}}),
-      }, signal, workId, session, stagingRoot, mutation, installed[0].path, verify);
-      const placement = {...evidence, created: applied.created,
+        ...(replaceElementId || navigation || external || revision ? {} : {viewport: {scrollX: 48, scrollY: 28, zoom: 0.62}}),
+      }, signal, workId, session, stagingRoot, mutation, installed[0].path, verifyArchivedPair);
+      const placement = {...evidence, created: applied.created, replaced: applied.replaced,
         commitRevision: applied.commitRevision === applied.state?.revision ? applied.commitRevision : undefined};
       try {
         const completed = await work('finish');
@@ -354,7 +398,7 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: material.kind === 'interactive', signal, stagingRoot}, install);
   }
 
-  async function readMaterial(lesson, path, signal, page = 1, stagingRoot) {
+  async function readMaterial(lesson, path, signal, page, {stagingRoot, offset, visual = true} = {}) {
     const {source, material, sourceRoot, sourcePath} = await locateMaterial(lesson, path, signal);
     if (material.kind === 'link') return {source, text: material.url, materialVersion: await materialVersion(null, null, material, true)};
     if (material.kind === 'interactive') {
@@ -367,15 +411,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
       });
     }
     if (material.mimeType === 'application/pdf') {
-      if (!Number.isSafeInteger(page) || page < 1 || page > 500) throw Error('Ungültige PDF-Seite.');
-      return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 20 * 1024 * 1024, signal, stagingRoot}, async (file, version) => {
-        const {stdout} = await exec('pdftotext', ['-f', '1', '-l', '8', '-layout', file, '-'], {signal, timeout: 10_000});
-        const {stdout: png} = await exec('pdftoppm', ['-f', String(page), '-l', String(page), '-scale-to', '1400', '-singlefile', '-png', file],
-          {signal, timeout: 12_000, encoding: 'buffer', maxBuffer: 8 * 1024 * 1024});
-        if (!png.length) throw Error('Diese PDF-Seite konnte nicht gerendert werden.');
-        return {source, materialVersion: version, text: stdout.slice(0, 30_000), textPageLimit: 8, page, truncated: stdout.length > 30_000,
-          imageUrl: 'data:image/png;base64,' + png.toString('base64')};
-      });
+      return withMaterialSnapshot({sourceRoot, sourcePath, signal, stagingRoot, timeout: 30_000}, async (file, version) =>
+        ({source, materialVersion: version, ...await readPdf(file, {page, offset, visual, signal})}));
     }
     if (/^image\/(?:png|jpeg|webp)$/.test(material.mimeType)) {
       return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 2 * 1024 * 1024, signal, stagingRoot}, async (file, version) =>
@@ -385,8 +422,9 @@ export async function connectLessons({origin, archive, workspace, navigation = f
   }
 
   async function importContextFile(lesson, file, signal, stagingRoot, mutation = untrackedMutation) {
-    const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'audio/wav': '.wav'}[file.type];
-    if (!extension) throw Error('Für die Materialübernahme wird ein Bild, eine WAV-Datei oder ein PDF benötigt.');
+    const extension = {'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'audio/wav': '.wav'}[file.type]
+      ?? (mediaTypes.get(extname(file.name).toLowerCase()) === file.type ? extname(file.name).toLowerCase() : undefined);
+    if (!extension) throw Error('Für die Materialübernahme wird ein Bild, Audio, MP4 oder ein PDF benötigt.');
     return withMaterialStaging('tafelraum-context-material-', async folder => {
       const safeName = file.name.replace(/\.[^.]+$/, '').replace(/[^\p{Letter}\p{Number} ._-]/gu, '_').slice(0, 100).trim();
       const path = join(folder, (safeName || 'Kontextdatei') + extension);
@@ -447,7 +485,8 @@ export async function connectLessons({origin, archive, workspace, navigation = f
         : result?.ok === true && result.applied === true && result.persisted === true;
       const record = selection ? untrackedMutation : mutation;
       await verifyPlacement?.();
-      const result = await record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, placementPath ?? command], signal, async () => {
+      const identity = placementPath && !command.operations[0].replaceElementId ? placementPath : command;
+      const result = await record({kind, lessonId: lesson, path: placementPath}, [command.expectedRevision, identity], signal, async () => {
         await verifyPlacement?.();
         if (await canvasSession(lesson) !== session) throw Error('Die Lehreransicht wurde gewechselt.');
         let result;
@@ -501,14 +540,13 @@ export async function connectLessons({origin, archive, workspace, navigation = f
     archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
   return {...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
     const mutation = effectRecorder(recordEffect);
-    const confirmedParts = new Map();
     return {...lessons, stagingRoot,
       locateMaterial: async (lesson, path, signal) =>
         ({...await locateMaterial(lesson, path, signal), stagingRoot}),
-      readMaterial: (lesson, path, signal, page) => readMaterial(lesson, path, signal, page, stagingRoot),
+      readMaterial: (lesson, path, signal, page, options) => readMaterial(lesson, path, signal, page, {...options, stagingRoot}),
       copyMaterial: (from, path, target, signal, confirm) => copyMaterial(from, path, target, signal, confirm, stagingRoot, mutation),
       archiveCommand: (action, options, signal) => archiveCommand(action, options, signal, stagingRoot),
-      place: options => place(options, stagingRoot, mutation, confirmedParts),
+      place: options => place(options, stagingRoot, mutation),
       importContextFile: (lesson, file, signal) => importContextFile(lesson, file, signal, stagingRoot, mutation),
       installDigitalPackage: request => installDigitalPackage(request, mutation),
       editCanvas: (lesson, command, signal, requestId, session) =>

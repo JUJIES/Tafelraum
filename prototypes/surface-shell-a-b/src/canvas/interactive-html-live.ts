@@ -11,7 +11,7 @@ import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } fro
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
 type FrameDescriptor = { lessonId:string; materialId:string; entry:string; sourceUrl:string; title:string };
-type FrameEntry = FrameDescriptor & { iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
+type FrameEntry = FrameDescriptor & { instance: symbol; iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
 export type InteractiveHtmlPrintCapability = {
   entry:string;
   page:'A4';
@@ -209,10 +209,19 @@ if (typeof window !== "undefined") {
 
 export function registerInteractiveHtmlFrame(elementId:string, iframe:HTMLIFrameElement, descriptor:FrameDescriptor) {
   const previous = frames.get(elementId);
+  const sameSource = previous?.sourceUrl === descriptor.sourceUrl;
+  if (previous && !sameSource) {
+    playbackFrames.delete(elementId);
+    playbackRestores.delete(elementId);
+    printCapabilities.delete(elementId);
+    scrollOffsets.delete(elementId);
+    if (teacherFocus?.elementId === elementId) setTeacherFocus(null);
+  }
   if(previous?.iframe!==iframe)roomApplies.get(elementId)?.finish(false);
-  const entry:FrameEntry = previous && (previous.iframe === iframe||playbackRestores.has(elementId))
-    ? {...previous,...descriptor,iframe} : {...descriptor,iframe,initialState:null,state:null,stateRevision:0};
+  const entry:FrameEntry = previous && sameSource && (previous.iframe === iframe||playbackRestores.has(elementId))
+    ? {...previous,...descriptor,iframe} : {...descriptor,instance: sameSource ? previous.instance : Symbol(),iframe,initialState:null,state:null,stateRevision:0};
   frames.set(elementId,entry);
+  if (!sameSource) liveListeners.forEach(listener => listener(elementId,entry));
   void loadPackageDescriptor(entry).then(packageDescriptor => {
     if (frames.get(elementId) !== entry) return;
     const print = packageDescriptor.print;
@@ -280,6 +289,10 @@ export function subscribeInteractiveHtmlScroll(listener:(elementId:string,offset
 }
 export function getInteractiveHtmlScroll(elementId:string) {return scrollOffsets.get(elementId)??{x:0,y:0};}
 
+export function interactiveHtmlApplyPending(elementId:string) {
+  return roomApplies.has(elementId) || playbackRestores.has(elementId);
+}
+
 export function getInteractiveHtmlState(elementId:string) {
   return frames.get(elementId)?.state ?? null;
 }
@@ -299,15 +312,21 @@ export function resetInteractiveHtmlState(elementId:string) {
 }
 
 export function createInteractiveMaterialSource(onChange:(change:LiveMaterialStateChange)=>void) {
-  const publicIds = new Map<string,string>();
+  // Keep the public identity stable for a playback reload, but never let
+  // delayed edits from an earlier worksheet target its replacement.
+  const publicIds = new Map<string,{id:string; instance?:symbol}>();
   const notify = (elementId:string,entry:FrameEntry) => {
-    const instanceId = publicIds.get(elementId);
-    if (instanceId && entry.state !== null) onChange({instanceId,stateRevision:entry.stateRevision,state:entry.state});
+    const projection = publicIds.get(elementId);
+    if (projection && (entry.state !== null || projection.instance !== entry.instance)) onChange({instanceId:publicId(elementId,entry.instance),stateRevision:entry.stateRevision,state:entry.state});
   };
   const unsubscribe = () => liveListeners.delete(notify);
   liveListeners.add(notify);
-  const publicId = (localId:string) => {
-    let value = publicIds.get(localId); if (!value) { value = crypto.randomUUID(); publicIds.set(localId,value); } return value;
+  const publicId = (localId:string,instance?:symbol) => {
+    const current = publicIds.get(localId);
+    if (current && current.instance === instance) return current.id;
+    const id = crypto.randomUUID();
+    publicIds.set(localId,{id,instance});
+    return id;
   };
   return {
     async read(elements:readonly ExcalidrawElement[], roomAnnotationId:(id:string)=>string=id=>id) {
@@ -339,7 +358,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
           ...(annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
           roomObjectId:roomAnnotationId(annotation.id),
         });
-        materials.push({instanceId:publicId(element.id),title:entry?.title??app!.app.name,
+        materials.push({instanceId:publicId(element.id,entry?.instance),title:entry?.title??app!.app.name,
           x:element.x,y:element.y,width:element.width,height:element.height,angle:element.angle,
           stateRevision:entry?.stateRevision??0,state,...(cover?{cover}:{}),...(annotations.length?{annotations}:{}),
           ...(entry?.roomEchoId?{roomEchoId:entry.roomEchoId}:{}),
@@ -354,8 +373,8 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
       return {materials,projectedElementIds};
     },
     async apply(instanceId:string,state:JsonValue,edit:{editId:string;state:JsonValue}) {
-      const localId = [...publicIds].find(([,id]) => id === instanceId)?.[0];
-      if(!localId||playbackRestores.has(localId)||roomApplies.has(localId))return false;
+      const localId = [...publicIds].find(([key,value]) => value.id === instanceId && value.instance === frames.get(key)?.instance)?.[0];
+      if(!localId||interactiveHtmlApplyPending(localId))return false;
       const source=frames.get(localId)?.iframe.contentWindow;
       if(!source)return false;
       const applyId=edit.editId;

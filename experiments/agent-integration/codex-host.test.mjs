@@ -1,0 +1,311 @@
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
+import {connectAppServer, openCodexAccount, defaultModel} from './app-server.mjs';
+import {vendor} from './host-layout.mjs';
+import {readJson} from './model-fixture.mjs';
+
+const nativeMac = process.platform === 'darwin' && process.arch === 'arm64';
+const runtime = vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
+
+async function until(get) {
+  for (let count = 0; count < 100; count++) {
+    const value = await get();
+    if (value) return value;
+    await delay(50);
+  }
+  assert.fail('Expected host state did not arrive');
+}
+
+// Keep the real process, sandbox, turn routing and rollout persistence.
+// Only account RPCs and the loopback model are synthetic.
+const macHost = {skip: !nativeMac, timeout: 45_000};
+test('managed teacher session resumes the right thread, fences workspaces and stops in-flight use',
+  macHost, t => managedTeacher(t, false));
+test('personal Keychain profile restores the verified account and thread with a fresh process, then forgets it on logout',
+  macHost, t => managedTeacher(t, true));
+
+async function managedTeacher(t, persistent) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-codex-host-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  const kit = join(root, 'kit');
+  const binary = await realpath(runtime);
+  const lesson = {id: 'lesson', classId: 'group', seriesId: 'series', subjectId: 'english', title: 'Synthetische Stunde'};
+  let host, rpc, held, workspaceId = 'SYNTHETIC_A';
+  const calls = [];
+  const prompts = [];
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname === '/api/archive/status') return res.end(JSON.stringify({available: true, archiveRoot: archive}));
+    if (url.pathname === '/api/archive') return res.end(JSON.stringify({
+      classes: [{id: lesson.classId, label: 'Klasse'}], catalog: {
+        subjects: [{id: lesson.subjectId, classId: lesson.classId, label: 'Englisch'}],
+        series: [{id: lesson.seriesId, subjectId: lesson.subjectId, label: 'Reihe'}], lessons: [lesson], trash: []},
+    }));
+    if (url.pathname !== '/responses') return host.handle(req, res, url);
+    const body = await readJson(req, 2 * 1024 * 1024);
+    prompts.push(JSON.stringify(body.input));
+    res.writeHead(200, {'Content-Type': 'text/event-stream'});
+    if (JSON.stringify(body.input.at(-1)).includes('HOLD_REQUEST')) {
+      held = res;
+      res.flushHeaders();
+      return;
+    }
+    const id = randomUUID();
+    const item = {id: randomUUID(), role: 'assistant', type: 'message', content: [{type: 'output_text', text: 'SYNTHETIC_REPLY'}]};
+    for (const event of [
+      {type: 'response.created', response: {id}},
+      {type: 'response.output_item.done', item},
+      {type: 'response.completed', response: {id, usage: {input_tokens: 10, output_tokens: 2, total_tokens: 12}}},
+    ]) res.write('data: ' + JSON.stringify(event) + '\n\n');
+    res.end();
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    held?.destroy();
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  await Promise.all([mkdir(archive), mkdir(workspace), mkdir(kit)]);
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  const accounts = new Set();
+  const persistentAccountDir = persistent ? join(root, 'account') : undefined;
+  const start = () => createLessonChatHost({persistentAccountDir,
+    previewOrigin: origin, archive, workspace, binary, live: true, personal: true, navigation: true, authoring: true,
+    lessons: {
+      kit: {appUrl: origin, root: kit, revision: 'synthetic'},
+      context: async () => ({...lesson, ready: true}),
+      withWorkspace() { return this; },
+      archiveCommand: async () => ({lesson}),
+    },
+    async openAccount(options) {
+      const account = rpc = await openCodexAccount({binary, workspace, modelEndpoint: origin, ...options});
+      const request = account.request;
+      const key = account.profile;
+      const {config} = await request('config/read', {});
+      assert.equal(config.cli_auth_credentials_store, persistent ? 'keyring' : 'ephemeral');
+      assert.equal((await request('account/read', {refreshToken: false})).account, null);
+      account.request = async (method, params) => {
+        calls.push(method);
+        if (method === 'account/read') return accounts.has(key)
+          ? {account: {type: 'chatgpt', email: 'teacher@example.test'}, userId: 'SYNTHETIC_USER',
+            workspaceRouting: {chatgptAccountId: workspaceId}}
+          : {account: null};
+        if (method === 'account/login/start') {
+          accounts.add(key);
+          return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'login'};
+        }
+        if (method === 'account/logout') { accounts.delete(key); return {}; }
+        return request(method, params);
+      };
+      return account;
+    },
+  });
+  host = await start();
+  const state = () => fetch(origin + lessonChatPrefix + 'state?lesson=' + lesson.id, {
+    headers: {'X-Tafelraum-Agent': '1'},
+  }).then(response => response.json());
+  const post = (action, data = {}, connectionId) => fetch(origin + lessonChatPrefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json',
+      ...(connectionId && {'X-Tafelraum-Chat-Connection': connectionId})}, body: JSON.stringify(data),
+  });
+  async function login() {
+    const response = await post('login');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {authorizationUrl: 'https://auth.openai.com/synthetic'});
+    rpc.events.emit('rpc:account/login/completed', {loginId: 'login', success: true});
+    return until(async () => {
+      const view = await state();
+      return view.status.phase === 'connected' && view;
+    });
+  }
+  const {conversationId} = await state();
+  const turn = (connectionId, text, clientTurnId = randomUUID()) => post('turn', {
+    conversationId, clientTurnId, lessonId: lesson.id, text,
+  }, connectionId);
+
+  const first = await login();
+  assert.equal(first.status.model, defaultModel);
+  assert.equal(first.collection, false);
+  assert.equal((await post('collection', {granted: true}, first.connectionId)).status, 200);
+  assert.equal((await post('work-mode', {mode: 'prepare', expectedMode: 'confirm'}, first.connectionId)).status, 200);
+  const answer = await turn(first.connectionId, 'SYNTHETIC_QUESTION');
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json()).text, 'SYNTHETIC_REPLY');
+  if (persistent) {
+    const profile = rpc.profile;
+    await host.close();
+    assert.ok(rpc.stopped);
+    assert.deepEqual(await readdir(persistentAccountDir), ['connection.json']);
+    host = await start();
+    const restored = await state();
+    assert.equal(restored.status.phase, 'connected');
+    assert.equal(rpc.profile, profile);
+    assert.equal(restored.conversationId, conversationId);
+    assert.notEqual(restored.connectionId, first.connectionId);
+    assert.equal((await turn(first.connectionId, 'STALE')).status, 409);
+    assert.equal((await turn(restored.connectionId, 'FURTHER_QUESTION')).status, 200);
+    assert.equal(calls.filter(method => method === 'account/login/start').length, 1);
+    assert.ok(calls.includes('thread/resume'));
+    assert.ok(!calls.includes('thread/inject_items'));
+    assert.equal((await post('logout', {}, restored.connectionId)).status, 200);
+    assert.equal(accounts.size, 0);
+    assert.deepEqual(await readdir(persistentAccountDir), []);
+    await host.close();
+    host = await start();
+    assert.equal((await state()).status.phase, 'disconnected');
+    return;
+  }
+  assert.equal((await post('logout', {}, first.connectionId)).status, 200);
+  assert.ok(calls.includes('account/logout'));
+  assert.ok(rpc.stopped);
+  const local = await readdir(workspace, {recursive: true});
+  assert.ok(local.some(name => /^collection-[a-f0-9]{64}\.json$/.test(name)));
+  assert.ok(!local.some(name => name.startsWith('connection-') || name.endsWith('auth.json')));
+  assert.ok(!(await readdir(archive, {recursive: true})).some(path => path.endsWith('auth.json')));
+
+  const second = await login();
+  assert.notEqual(first.connectionId, second.connectionId);
+  assert.equal(second.workMode, 'prepare');
+  assert.equal(second.collection, true);
+  assert.equal((await turn(first.connectionId, 'STALE')).status, 409);
+  assert.equal((await turn(second.connectionId, 'FURTHER_QUESTION')).status, 200);
+  assert.ok(calls.includes('thread/resume'));
+  assert.ok(!calls.includes('thread/inject_items'));
+  assert.match(prompts.at(-1), /SYNTHETIC_QUESTION/);
+  assert.equal(prompts.length, 2);
+
+  workspaceId = 'SYNTHETIC_B';
+  rpc.events.emit('rpc:account/updated', {authMode: 'chatgpt'});
+  await until(async () => (await state()).status.phase === 'error');
+  assert.equal((await turn(second.connectionId, 'OLD_WORKSPACE')).status, 409);
+  const third = await login();
+  assert.equal(third.workMode, 'confirm');
+  assert.equal(third.collection, false);
+  assert.equal((await post('collection', {granted: true}, third.connectionId)).status, 200);
+  const interruptedId = randomUUID();
+  const interrupted = turn(third.connectionId, 'HOLD_REQUEST', interruptedId);
+  await until(() => held);
+  assert.equal((await post('interrupt', {conversationId, turnId: interruptedId}, third.connectionId)).status, 200);
+  assert.equal((await (await interrupted).json()).interrupted, true);
+  await until(() => held.destroyed);
+  assert.equal((await state()).connectionId, third.connectionId);
+  held = undefined;
+  const running = turn(third.connectionId, 'HOLD_REQUEST');
+  await until(() => held);
+  const revocation = await post('collection', {granted: false}, third.connectionId);
+  await until(() => held.destroyed);
+  assert.equal((await running).status, 409);
+  assert.equal(prompts.length, 4);
+  await until(async () => (await state()).status.phase === 'error');
+  const fourth = await login();
+  assert.equal(fourth.collection, false);
+  assert.equal(revocation.status, 200);
+
+  held = undefined;
+  const preparing = turn(fourth.connectionId, 'HOLD_REQUEST');
+  await until(() => held);
+  const reduced = await post('work-mode', {mode: 'draft', expectedMode: 'confirm'}, fourth.connectionId);
+  assert.equal(reduced.status, 200);
+  assert.equal((await preparing).status, 409);
+  await until(() => held.destroyed);
+  await until(async () => (await state()).status.phase === 'error');
+  assert.equal((await login()).workMode, 'draft');
+}
+
+test('a process falling back to default credential storage is rejected before login', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'tafelraum-config-failure-'));
+  t.after(() => rm(workspace, {recursive: true, force: true}));
+  const binary = join(workspace, 'synthetic.mjs');
+  const log = join(workspace, 'methods');
+  const environments = join(workspace, 'environments');
+  await writeFile(binary, `#!${process.execPath}
+import {createInterface} from 'node:readline';
+import {appendFileSync} from 'node:fs';
+import {dirname} from 'node:path';
+const {HOME, CODEX_HOME, TMPDIR} = process.env;
+appendFileSync(${JSON.stringify(environments)}, JSON.stringify({
+  home: HOME === undefined ? 'unset' : HOME === CODEX_HOME ? 'isolated' : 'other',
+  profile: CODEX_HOME === dirname(process.cwd()) && TMPDIR === CODEX_HOME,
+}) + '\\n');
+for await (const line of createInterface({input: process.stdin})) {
+  const {id, method} = JSON.parse(line);
+  appendFileSync(${JSON.stringify(log)}, method + '\\n');
+  if (id === undefined) continue;
+  const config = {cli_auth_credentials_store: 'file', web_search: 'disabled', default_permissions: 'tafelraum_search',
+    agents: {enabled: false}, features: {image_generation: false}};
+  console.log(JSON.stringify({id, result: method === 'config/read' ? {config} : {}}));
+}
+`, {mode: 0o700});
+  await assert.rejects(openCodexAccount({binary, workspace}), /geschützte Codex-Profil/);
+  assert.deepEqual((await readFile(log, 'utf8')).trim().split('\n'), ['initialize', 'initialized', 'config/read']);
+  assert.ok(!(await readdir(workspace)).some(file => file.startsWith('connection-')));
+  if (nativeMac) {
+    const {createCodexSession} = await import('./codex-session.mjs');
+    const persistentAccountDir = join(await realpath(workspace), 'account');
+    const session = createCodexSession({persistentAccountDir,
+      openAccount: options => openCodexAccount({binary, workspace, ...options})});
+    try {
+      await assert.rejects(session.begin(), /nicht bestätigt/);
+      assert.deepEqual((await readFile(log, 'utf8')).trim().split('\n'),
+        ['initialize', 'initialized', 'config/read', 'initialize', 'initialized', 'config/read']);
+      // An isolated HOME on the Keychain process hides the macOS default
+      // Keychain. Both processes must still use only their own CODEX_HOME.
+      assert.deepEqual((await readFile(environments, 'utf8')).trim().split('\n').map(line => JSON.parse(line)),
+        [{home: 'isolated', profile: true}, {home: 'unset', profile: true}]);
+      assert.deepEqual(await readdir(persistentAccountDir), []);
+    } finally { await session.close(); }
+  }
+});
+
+test('a broken native stream after dispatch cannot repeat a product operation', {
+  skip: !nativeMac, timeout: 20_000,
+}, async t => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-reconnect-'));
+  let attempts = 0, effects = 0, drop;
+  const peer = createServer(async (req, res) => {
+    await readJson(req, 2 * 1024 * 1024);
+    attempts++;
+    res.writeHead(200, {'Content-Type': 'text/event-stream'});
+    const item = {type: 'function_call', name: 'inspect_canvas', call_id: randomUUID(), arguments: '{}'};
+    res.write('data: ' + JSON.stringify({type: 'response.output_item.done', item}) + '\n\n');
+    drop = () => res.end();
+    if (attempts > 1) res.end();
+  }).listen(0, '127.0.0.1');
+  let rpc;
+  t.after(async () => {
+    await rpc?.close();
+    peer.closeAllConnections();
+    peer.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  await once(peer, 'listening');
+  rpc = await openCodexAccount({binary: await realpath(runtime), workspace: root,
+    modelEndpoint: 'http://127.0.0.1:' + peer.address().port});
+  const kit = {root: await mkdtemp(join(root, 'kit-')), revision: 'synthetic'};
+  await writeFile(join(kit.root, 'agent-kit.json'), JSON.stringify({...kit, files: []}));
+  const agent = await connectAppServer({kit, workspace: await mkdtemp(join(root, 'work-')),
+    navigation: true, personal: true, chatgpt: {model: 'gpt-6.1-sol', rpc, async verifyAccount() {}}});
+  await assert.rejects(agent.turn({conversationId: randomUUID(), text: 'synthetic', context: {},
+    author: {call() {
+      effects++;
+      drop();
+      return [{type: 'inputText', text: 'confirmed'}];
+    }, evidence() {}, close() {}}}), /Agentenauftrag/);
+  assert.equal(effects, 1);
+  assert.equal(attempts, 1);
+  await agent.close();
+});

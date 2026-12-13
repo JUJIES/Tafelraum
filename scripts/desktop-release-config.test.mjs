@@ -189,7 +189,7 @@ test('real Public, colleagues and QA capabilities preserve their window and perm
 test('the Mac Keychain command only belongs to the main window on its own channel',async()=>{
   for(const [cap,port] of [[await readConfig('capabilities/teacher-ai.json'),49318],[colleagues.app.security.capabilities[1],49317]]){
     assert.deepEqual(cap.windows,['main']);
-    assert.deepEqual(cap.permissions,['allow-manage-ai-connection']);
+    assert.deepEqual(cap.permissions,['allow-manage-ai-connection', 'allow-save-chat-audio', ...(port === 49317 ? ['allow-capture-teacher-canvas'] : [])]);
     assert.deepEqual(cap.remote.urls,[`http://127.0.0.1:${port}/*`]);
     assert.deepEqual(cap.platforms,['macOS']);
     assert.equal(cap.local,false);

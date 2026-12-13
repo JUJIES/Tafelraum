@@ -9,7 +9,7 @@ import {readJson} from './model-fixture.mjs';
 import {checkSandbox} from './sandbox-check.mjs';
 import {personalMedia} from './personal-media.mjs';
 
-export async function createPersonalLessonChat(archive, getOrigin, approval) {
+export async function createPersonalLessonChat(archive, getOrigin, approval, captureCanvas) {
   if (!personal) throw Error('Die Stundenchat-Vorschau gehört zur persönlichen Mac-Arbeitsversion.');
   const settings = join(dirname(archive), 'lesson-chat-preview.json');
   const stored = await readFile(settings, 'utf8').then(JSON.parse).catch(() => undefined);
@@ -40,9 +40,9 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
     const workspace = join(local, 'workspace');
     await mkdir(workspace, {recursive: true, mode: 0o700});
     if (await realpath(workspace) !== workspace) throw Error('Ungültiger lokaler Stundenchat-Ordner.');
-    return createLessonChatHost({previewOrigin, archive, workspace,
+    return createLessonChatHost({previewOrigin, archive, workspace, persistentAccountDir: join(local, 'account'),
       live: true, navigation: true, authoring: true, personal: true,
-      searchApproval: approval,
+      searchApproval: approval, captureCanvas,
       media: approval ? personalMedia(approval) : undefined,
       async prepareRuntime() {
         const {verifyAgentKit} = await import(serverModule('agent-kit-contract.mjs'));
@@ -73,7 +73,7 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
     },
     sourcesRemoved: (ids, path) => chat?.sourcesRemoved(ids, path),
     entryMarker: '<meta name="tafelraum-lesson-chat" content="personal">',
-    matches: url => url.pathname === '/auth/callback' || url.pathname.startsWith(lessonChatPrefix),
+    matches: url => url.pathname.startsWith(lessonChatPrefix),
     async handle(req, res, url) {
       const json = (status, data) => {
         res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -82,13 +82,6 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
       try {
         const origin = getOrigin();
         if (req.headers.host !== new URL(origin).host) return json(403, {error: 'Ungültiger lokaler Host.'});
-        if (url.pathname === '/auth/callback' && req.method === 'GET') {
-          if (!enabled || changing || !chat?.acceptLogin(url.searchParams)) {
-            return json(400, {error: 'Die Anmeldeanfrage ist abgelaufen oder ungültig.'});
-          }
-          res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
-          return res.end('Die Anmeldung wird geprüft. Kehre zu Tafelraum zurück.');
-        }
         const action = url.pathname.slice(lessonChatPrefix.length);
         const sameOriginPost = req.method === 'POST' && req.headers.origin === origin
           && req.headers['content-type'] === 'application/json';
@@ -118,12 +111,12 @@ export async function createPersonalLessonChat(archive, getOrigin, approval) {
           changing = true;
           try {
             await readJson(req, 2048);
-            await saveEnabled(action === 'enable');
-            if (!enabled && chat) {
-              const active = chat;
+            if (action === 'disable' && enabled) {
+              const active = await localChat();
               chat = undefined;
-              await active.close();
+              await active.close({logout: true});
             }
+            await saveEnabled(action === 'enable');
             return json(200, {enabled});
           } finally {
             changing = false;

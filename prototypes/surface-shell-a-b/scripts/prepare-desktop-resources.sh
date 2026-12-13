@@ -24,4 +24,7 @@ chmod 755 "$resources_dir/runtime/node"
 
 "$resources_dir/runtime/node" --version >/dev/null
 node "$project_dir/../../scripts/prepare-runtime-notices.mjs" "$resources_dir"
+if [[ -d "$resources_dir/experiments/agent-integration" ]]; then
+  "$resources_dir/runtime/node" "$project_dir/../../scripts/check-chat-ffmpeg.mjs" "$resources_dir"
+fi
 print "Desktop-Ressourcen vorbereitet: $resources_dir"

@@ -2,24 +2,28 @@ import assert from 'node:assert/strict';
 import {cp, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, watch, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {join, relative, resolve} from 'node:path';
 import {test} from 'node:test';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {inspectEmbedded, openLabTeacher} from './canvas-browser.mjs';
 import {connectLessons} from './lesson.mjs';
+import {attachment, attachmentInput} from './lesson-files.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
-import {exportMaterial, importPackage} from './workspace-material.mjs';
+import {copyMaterialSource, exportMaterial, importPackage} from './workspace-material.mjs';
 
-function pdf(text) {
-  const stream = 'BT /F1 14 Tf 40 100 Td (' + text + ') Tj ET\n';
+function pdf(...pageTexts) {
+  const pageIds = pageTexts.map((_, index) => 4 + 2 * index);
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 160] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    `<< /Type /Pages /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] /Count ${pageTexts.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
   ];
+  for (const [index, text] of pageTexts.entries()) {
+    const stream = 'BT /F1 14 Tf 40 100 Td (' + text + ') Tj ET\n';
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 160] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageIds[index] + 1} 0 R >>`,
+      '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream');
+  }
   let output = '%PDF-1.4\n';
   const offsets = [];
   for (const [index, body] of objects.entries()) {
@@ -27,11 +31,29 @@ function pdf(text) {
     output += (index + 1) + ' 0 obj\n' + body + '\nendobj\n';
   }
   const xref = output.length;
-  output += 'xref\n0 6\n0000000000 65535 f \n';
+  const size = offsets.length + 1;
+  output += `xref\n0 ${size}\n0000000000 65535 f \n`;
   for (const offset of offsets) output += String(offset).padStart(10, '0') + ' 00000 n \n';
-  output += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  output += `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(output);
 }
+
+test('attachments report partial text and later PDF pages can be read and rendered', async () => {
+  const bytes = pdf('Anfang der Quelle', ...Array(7).fill('Mitte der Quelle'), 'Neunte Seite als Beleg');
+  const file = attachment({name: 'Quelle.pdf', data: bytes.toString('base64')});
+  const first = (await attachmentInput(file))[0].text;
+  assert.match(first, /"page":1,"pages":9/);
+  assert.match(first, /Anfang der Quelle/);
+  assert.doesNotMatch(first, /Neunte Seite/);
+  const [later, image] = await attachmentInput(file, {page: 9, visual: true});
+  assert.match(later.text, /"page":9,"pages":9/);
+  assert.match(later.text, /Neunte Seite als Beleg/);
+  assert.match(image.imageUrl, /^data:image\/png;base64,iVBORw0KGgo/);
+  await assert.rejects(attachmentInput(file, {page: 10}), /von 1 bis 9/);
+  const long = attachment({name: 'Quelle.txt', data: Buffer.from('a'.repeat(11_999) + '🌱Fortsetzung').toString('base64')});
+  assert.match((await attachmentInput(long))[0].text, /"nextOffset":11999/);
+  assert.match((await attachmentInput(long, {offset: 11_999}))[0].text, /🌱Fortsetzung$/);
+});
 
 test('reads, copies, exports and inspects synthetic archive material through protected staging', {timeout: 45_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-lesson-material-')));
@@ -51,12 +73,12 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const connected = await connectLessons({origin, archive, workspace, navigation: true});
   const receipts = [];
   const lessons = connected.withWorkspace(staging, {async recordEffect(effect) { receipts.push(effect); }});
-  const lab = await openLabTeacher(origin);
+  const lab = await openLabTeacher(origin, lessons);
   t.after(() => lab.close());
   const {previousID: source, targetID: target} = connected.seed;
   const initial = await lessons.archiveCommand('materials', {lesson: source});
   const marker = 'Synthetische Messwerte 37';
-  const bytes = pdf(marker);
+  const bytes = pdf(marker, ...Array(7).fill('Zwischenseite'), 'Messwerte auf Seite neun');
   const injected = pdf('Fremde Testdatei');
   const path = 'Probe.pdf';
   const onDisk = join(archive, initial.basis.archivePath, path);
@@ -66,6 +88,12 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const visible = await lessons.readMaterial(source, path, signal, 1);
   assert.match(visible.text, new RegExp(marker));
   assert.equal(visible.page, 1);
+  assert.equal(visible.pages, 9);
+  const ninth = await lessons.readMaterial(source, path, signal, 9, {visual: false});
+  assert.match(ninth.text, /Messwerte auf Seite neun/);
+  assert.doesNotMatch(ninth.text, new RegExp(marker));
+  assert.equal(ninth.imageUrl, undefined);
+  assert.equal(ninth.materialVersion, visible.materialVersion);
   assert.match(visible.imageUrl, /^data:image\/png;base64,iVBORw0KGgo/);
   const exported = await exportMaterial({lessons, lesson: source, path, workspace, signal});
   assert.deepEqual(await readFile(join(workspace, exported.file)), bytes);
@@ -216,6 +244,27 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   assert.match(replaced.statusNote, /Abschlussanzeige nicht bestätigt/);
   assert.equal(replaced.commitRevision, (await followup.inspectCanvas(target)).state.revision);
   assert.notEqual(replaced.created.worksheet[0], worksheet.created.worksheet[0]);
+
+  // Resume the interrupted pair as a checked update to the existing worksheet.
+  const replaceElementId = replaced.created.worksheet[0];
+  const before = (await followup.inspectCanvas(target)).state;
+  const original = before.objects.find(item => item.id === replaceElementId);
+  const versions = await Promise.all(newPair.map(path => copyMaterialSource({sourceRoot: workspace,
+    sourcePath: relative(workspace, path), destinationRoot: '', packageFolder: true, signal})));
+  const update = {authored: newPair, versions, replaceElementId, expectedRevision: before.revision, signal};
+  receipts.length = 0;
+  await assert.rejects(lessons.place({...update, sourceMaterialPath: 'wrong-source'}), /anderen Arbeitsblattquelle/);
+  assert.deepEqual(receipts, []);
+  const updated = await lessons.place({...update, sourceMaterialPath: original.materialPath});
+  assert.equal(updated.replaced.worksheet, original.id);
+  assert.equal(receipts.at(-1).undo.revision, updated.commitRevision);
+  const after = (await lessons.inspectCanvas(target)).state;
+  assert.equal(after.objects.length, before.objects.length);
+  const same = after.objects.find(item => item.id === original.id);
+  assert.ok(same.materialPath.endsWith('/' + updated.installed[0].path));
+  for (const key of ['x', 'y', 'width', 'height', 'angle']) assert.equal(same[key], original[key]);
+  const history = await lessons.archiveCommand('materials', {lesson: target});
+  assert.ok([...worksheet.installed, ...updated.installed].every(file => history.materials.some(item => item.path === file.path)));
 
   const stored = await lessons.locateMaterial(target, material.path, signal);
   const originalFolder = join(archive, stored.sourcePath);

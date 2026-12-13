@@ -1,116 +1,140 @@
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
 import {test} from 'node:test';
 import {searchWeb, validWebQuery, webSearchTool} from './web-search.mjs';
 
 const query = '  Wann fand die erste Mondlandung statt?  ';
-const chatgpt = {model: 'gpt-6.2-sol', accessToken: 'fixture-secret'};
+const model = 'gpt-6.3-astra';
 const url = 'https://science.example.org/Apollo?q=a%2FB&lang=de#timeline';
-const searchItem = {id: 'search_1', type: 'web_search_call', status: 'completed', action: {type: 'search'}};
-const cite = target => ({type: 'url_citation', title: 'Apollo 11', url: target});
-const message = {id: 'msg_1', type: 'message', role: 'assistant', content: [{
-  type: 'output_text', text: 'Apollo 11 landete am 20. Juli 1969.',
-  annotations: [cite(url), cite(url), cite('http://invalid.example/'), cite('https://user:secret@example.org/'),
-    cite('https://@example.org/'), cite('https:///extra.example/'), {type: 'url', title: 'Ungeprüft', url: 'https://other.example/'}],
-}]};
-const completed = (...output) => ({type: 'response.completed', response: {output}});
+const answer = 'Apollo 11 landete am 20. Juli 1969.';
+const source = {type: 'text_result', title: 'Apollo 11', url};
+const searched = {type: 'webSearch', action: {type: 'search'}, results: [source]};
+const message = (urls = [url], text = answer) => ({
+  type: 'agentMessage', phase: 'final_answer', text: JSON.stringify({answer: text, urls}),
+});
 
-function sse(...events) {
-  const encoder = new TextEncoder();
-  const body = new ReadableStream({start(controller) {
-    for (const event of events) {
-      const bytes = encoder.encode('data: ' + JSON.stringify(event) + '\r\n\r\n');
-      controller.enqueue(bytes.slice(0, 17));
-      controller.enqueue(bytes.slice(17));
-    }
-    controller.close();
-  }});
-  return new Response(body);
+function fixture({started = {}, items = [searched, message()], status = 'completed', onTurn} = {}) {
+  const events = new EventEmitter();
+  const threadId = 'search';
+  const turnId = 'turn';
+  const calls = [];
+  let closed = 0;
+  let aborted = false;
+  const chatgpt = {model, async openSearch(signal) {
+    return {
+      events, cwd: '/empty', close() { closed++; aborted = signal.aborted; },
+      async request(method, params) {
+        calls.push({method, params});
+        if (method === 'thread/start') {
+          return {model, modelProvider: 'openai', cwd: '/empty', instructionSources: [],
+            thread: {id: threadId, ephemeral: true}, activePermissionProfile: {id: 'tafelraum_search'},
+            sandbox: {type: 'readOnly', networkAccess: false}, ...started};
+        }
+        if (onTurn) onTurn({events, signal});
+        else {
+          // A fast server can send notifications before turn/start resolves.
+          for (const item of items) events.emit('rpc:item/completed', {threadId, turnId, item});
+          events.emit('rpc:turn/completed', {threadId, turn: {id: turnId, status}});
+        }
+        return {turn: {id: turnId}};
+      },
+    };
+  }};
+  return {calls, events, get closed() { return closed; }, get aborted() { return aborted; },
+    run: options => searchWeb({query, chatgpt, checkAccess: () => true, ...options})};
 }
 
-function search(fetchRequest, options) {
-  return searchWeb({query, chatgpt, checkAccess: () => true, fetchRequest, ...options});
-}
-
-test('sends only the approved query and fixed search configuration, then returns validated exact URLs from SSE without MIME', async () => {
-  let checks = 0;
-  let calls = 0;
-  const result = await search(async (endpoint, request) => {
-    calls++;
-    assert.equal(checks, 1);
-    assert.equal(endpoint, 'https://api.openai.com/v1/responses');
-    assert.equal(request.redirect, 'error');
-    assert.equal(request.headers.Authorization, 'Bearer fixture-secret');
-    const body = JSON.parse(request.body);
-    assert.deepEqual(Object.keys(body), ['model', 'store', 'stream', 'input', 'tools', 'tool_choice']);
-    assert.equal(body.model, chatgpt.model);
-    assert.equal(body.store, false);
-    assert.equal(body.stream, true);
-    assert.equal(body.input.length, 2);
-    assert.equal(body.input[0].role, 'developer');
-    assert.match(body.input[0].content, /Primärquellen/);
-    assert.deepEqual(body.input[1], {role: 'user', content: query});
-    assert.deepEqual(body.tools, [{type: 'web_search', external_web_access: false}]);
-    assert.equal(body.tool_choice, 'required');
-    const response = sse({type: 'response.output_item.done', item: searchItem},
-      {type: 'response.output_item.done', item: message}, completed());
-    assert.equal(response.headers.get('content-type'), null);
-    return response;
-  }, {checkAccess: () => { checks++; return true; }});
-  assert.equal(checks, 2);
-  assert.equal(calls, 1);
-  assert.deepEqual(result, {answer: message.content[0].text, sources: [{title: 'Apollo 11', url}]});
+test('sends only the approved query to an isolated cached search and uses exact native result URLs', async () => {
+  const f = fixture({items: [{...searched, results: [{...source, title: '  Apollo\n11 '}, source]},
+    {...message(), phase: 'commentary', text: 'Ich suche…'}, message([url, url])]});
+  assert.deepEqual(await f.run(), {answer, sources: [{url, title: 'Apollo 11'}]});
+  assert.deepEqual(f.calls.map(call => call.method), ['thread/start', 'turn/start']);
+  const [thread, turn] = f.calls.map(call => call.params);
+  assert.equal(thread.cwd, '/empty');
+  assert.equal(thread.model, model);
+  assert.equal(thread.ephemeral, true);
+  assert.equal(thread.permissions, 'tafelraum_search');
+  assert.equal(thread.config.web_search, 'cached');
+  assert.equal(thread.useSearchMcp, false);
+  assert.deepEqual(thread.dynamicTools, []);
+  for (const disabled of ['shell_tool', 'image_generation', 'view_image', 'apps', 'plugins', 'memories']) {
+    assert.equal(thread.config.features[disabled], false);
+  }
+  assert.match(thread.developerInstructions, /Primärquellen/);
+  assert.deepEqual(turn.input, [{type: 'text', text: query}]);
+  assert.deepEqual(turn.outputSchema.required, ['answer', 'urls']);
+  assert.equal(f.closed, 1);
+  assert.deepEqual(f.events.eventNames(), []);
   assert.equal(webSearchTool.name, 'search_web');
   assert.deepEqual(webSearchTool.inputSchema.required, ['query']);
   assert.equal(webSearchTool.inputSchema.additionalProperties, false);
 });
 
-test('denial, cancellation and invalid or revoked access discard the search safely', async () => {
-  let sent = 0;
-  const fetchRequest = async () => { sent++; return sse(completed(searchItem, message)); };
+test('denial, cancellation and revoked rights block dispatch or discard results', async () => {
+  const f = fixture();
   assert.equal(validWebQuery(query), true);
   assert.equal(validWebQuery('a'.repeat(webSearchTool.inputSchema.properties.query.maxLength)), true);
   for (const invalid of [undefined, ' ', 'a'.repeat(401), 'a\nb', 'a\u200bb', '\ud800']) {
     assert.equal(validWebQuery(invalid), false);
-    await assert.rejects(search(fetchRequest, {query: invalid}), {code: 'invalid_query'});
+    await assert.rejects(f.run({query: invalid}), {code: 'invalid_query'});
   }
-  await assert.rejects(search(fetchRequest, {checkAccess: () => false}), {code: 'access_denied'});
-  await assert.rejects(search(fetchRequest, {signal: AbortSignal.abort(new Error('private reason'))}), {code: 'search_aborted'});
-  assert.equal(sent, 0);
+  await assert.rejects(f.run({checkAccess: () => false}), {code: 'access_denied'});
+  await assert.rejects(f.run({signal: AbortSignal.abort(new Error('private reason'))}), {code: 'search_aborted'});
+  await assert.rejects(f.run({chatgpt: {model}}), {code: 'missing_grant'});
+  assert.equal(f.calls.length, 0);
   let rightsChecks = 0;
-  await assert.rejects(search(fetchRequest, {checkAccess: () => ++rightsChecks === 1}), {code: 'access_denied'});
-  assert.equal(sent, 1);
-  await assert.rejects(search(async () => Response.json({message: 'private raw error'}, {status: 403})),
-    {code: 'http_rejected', status: 403, message: 'OpenAI hat die Recherche abgelehnt (HTTP 403).'});
+  await assert.rejects(f.run({checkAccess: () => ++rightsChecks === 1}), {code: 'access_denied'});
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.closed, 1);
+  rightsChecks = 0;
+  await assert.rejects(f.run({checkAccess: () => ++rightsChecks < 3}), {code: 'access_denied'});
+  assert.equal(f.closed, 2);
 });
 
-test('requires a completed search with citations and rejects incomplete, malformed or oversized streams', async () => {
-  await assert.rejects(search(async () => sse(completed(message))), {code: 'search_not_confirmed', status: 200});
-  await assert.rejects(search(async () => sse(completed(searchItem))), {code: 'search_not_confirmed'});
-  await assert.rejects(search(async () => sse({type: 'response.failed', response: {error: {message: 'private'}}})),
-    {code: 'search_rejected', status: 200, message: 'OpenAI hat die Recherche abgelehnt.'});
-  await assert.rejects(search(async () => sse({type: 'response.incomplete'})), {code: 'search_incomplete'});
-  await assert.rejects(search(async () => sse({type: 'response.created'})), {code: 'missing_completion'});
-  await assert.rejects(search(async () => new Response('data: private\n\n')), {code: 'invalid_event'});
-  await assert.rejects(search(async () => new Response('x'.repeat(1024 * 1024 + 1))), {code: 'stream_limit'});
+test('an unexpected provider, model, unsafe sandbox or injected instructions cannot receive a query', async () => {
+  for (const started of [{model: 'other'}, {modelProvider: 'other'}, {cwd: '/private'},
+    {activePermissionProfile: null}, {sandbox: {type: 'readOnly', networkAccess: true}},
+    {sandbox: {type: 'workspaceWrite', networkAccess: false}}, {instructionSources: ['AGENTS.md']},
+    {thread: {id: 'search', ephemeral: false}}]) {
+    const f = fixture({started});
+    await assert.rejects(f.run(), {code: 'unsafe_thread'});
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.closed, 1);
+  }
 });
 
-test('rejects an oversized answer instead of cutting off the text carrying its only citation', async () => {
-  const opening = 'a'.repeat(8_000);
-  const passage = {type: 'output_text', text: 'Ein belegter Satz.', annotations: [
-    {...cite(url), start_index: 0, end_index: 17},
-  ]};
-  const oversized = {...message, content: [{type: 'output_text', text: opening}, passage]};
-  await assert.rejects(search(async () => sse(completed(searchItem, oversized))), {
-    code: 'answer_too_long', status: 200,
-    message: 'Die belegte Rechercheantwort ist zu lang und kann nicht vollständig übernommen werden.',
-  });
+test('requires a completed search with results from this thread and turn, rejects fabricated or unsafe citations', async () => {
+  for (const bad of ['http://invalid.example/', 'https://user:secret@example.org/', 'https://@example.org/',
+    'https:///extra.example/', 'https://invalid.example/\nabc']) {
+    const items = [{...searched, results: [{...source, url: bad}]}, message([bad])];
+    await assert.rejects(fixture({items}).run(), {code: 'search_not_confirmed'});
+  }
+  for (const items of [[message()], [searched], [searched, message([url, 'https://unverified.example/'])],
+    [{...searched, action: {type: 'openPage'}}, message()], [searched, {type: 'agentMessage', text: 'invalid'}],
+    [searched, {...message(), phase: 'commentary'}], [searched, message([], '')]]) {
+    await assert.rejects(fixture({items}).run(), {code: 'search_not_confirmed'});
+  }
+  const f = fixture({onTurn({events}) {
+    events.emit('rpc:item/completed', {threadId: 'main', turnId: 'turn', item: searched});
+    events.emit('rpc:item/completed', {threadId: 'search', turnId: 'old', item: searched});
+    events.emit('rpc:item/completed', {threadId: 'search', turnId: 'turn', item: message()});
+    events.emit('rpc:turn/completed', {threadId: 'search', turn: {id: 'turn', status: 'completed'}});
+  }});
+  await assert.rejects(f.run(), {code: 'search_not_confirmed'});
 });
 
-test('accepts citations without offsets on text and discards citations detached from the returned answer', async () => {
-  const relevant = {type: 'output_text', text: 'Belegter Satz.', annotations: [
-    cite(url), {...cite('https://outside.example/'), start_index: 100, end_index: 110},
-  ]};
-  const blank = {type: 'output_text', text: '  ', annotations: [cite('https://blank.example/')]};
-  const result = await search(async () => sse(completed(searchItem, {...message, content: [blank, relevant]})));
-  assert.deepEqual(result, {answer: relevant.text, sources: [{title: 'Apollo 11', url}]});
+test('interrupted, oversized or failed searches leave no listeners, references or private errors', async () => {
+  for (const [options, code] of [
+    [{status: 'failed'}, 'search_incomplete'],
+    [{onTurn: ({events}) => events.emit('closed')}, 'search_incomplete'],
+    [{onTurn() { throw Error('private details'); }}, 'transport_error'],
+    [{items: [searched, message([url], 'x'.repeat(8001))]}, 'answer_too_long'],
+    [{items: [{...searched, results: [{...source, snippet: 'x'.repeat(1024 * 1024)}]}]}, 'stream_limit'],
+  ]) {
+    const f = fixture(options);
+    await assert.rejects(f.run(), error => error.code === code && !error.message.includes('private details'));
+    assert.equal(f.closed, 1);
+    if (code === 'stream_limit') assert.equal(f.aborted, true);
+    assert.deepEqual(f.events.eventNames(), []);
+  }
 });

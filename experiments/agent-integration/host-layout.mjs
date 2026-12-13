@@ -1,3 +1,4 @@
+import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 
@@ -17,7 +18,13 @@ export const serverModule = name => new URL((packaged ? 'server/' : 'prototypes/
 export const kitRoot = new URL(packaged ? 'agent-kit/' : 'prototypes/surface-shell-a-b/agent-kit/', source);
 export const webRoot = fileURLToPath(new URL(packaged ? 'web/' : 'prototypes/surface-shell-a-b/dist/', source));
 export const vendor = name => new URL((packaged ? 'experiments/agent-integration/runtime/' : 'local-data/agent-experiment/runtime/') + name, source);
-export const playwrightModule = new URL((packaged ? 'experiments/agent-integration/runtime/' : 'prototypes/surface-shell-a-b/') + 'node_modules/playwright/index.mjs', source);
+// Desktop binaries are always release-bound. Development can exercise the
+// same offline codecs with the staged lesson chat runtime.
+export const mediaRuntime = packaged ? fileURLToPath(vendor('media'))
+  : process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR
+    ? join(process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR, 'media') : undefined;
+export const appDependency = name => new URL((packaged ? 'experiments/agent-integration/runtime/' : 'prototypes/surface-shell-a-b/') + 'node_modules/' + name, source);
+export const playwrightModule = appDependency('playwright/index.mjs');
 export const materialCheckModule = new URL(packaged ? 'agent-kit/scripts/check-interactive-material.mjs' : 'scripts/check-interactive-material.mjs', source);
 export const printHostModule = new URL('scripts/worksheet-print-browser-host.mjs', source);
 export const packagedPrint = new URL('worksheet-print.browser.js', import.meta.url);
