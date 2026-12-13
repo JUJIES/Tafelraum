@@ -8,8 +8,10 @@ In dialogue mode, combine scene, speaker and turn notes for approval and
 synthesis. Keep profiles local to the batch. Independent speech retains
 its existing override rules. The [dialogue guide](../agent-examples/MEDIEN.md#spoken-dialogue)
 asks for turn-specific cues at pivotal reactions and separate checks for
-clarity and timing. Compare local cuts of a key exchange by ear. The agent
-chooses the timing and whether to keep an edit.
+clarity and timing. Compare local cuts by ear, allowing for the time a character
+needs to understand new information and form a response. Try more room
+at a surprise or decision. The agent chooses timing in context without
+fixed durations and decides whether to keep an edit.
 
 ## 2026-12-13 · Optional dialogue in speech batches
 

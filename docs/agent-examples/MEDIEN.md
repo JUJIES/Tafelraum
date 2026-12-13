@@ -150,9 +150,13 @@ and consistent accents. If you fix a word, still review the exchanges.
 reflect recording conditions. Decide where each reply belongs in the scene,
 even when the words are clear. A transcript cannot settle this question.
 
-- Find the decisive cue. Jo can pick up on Sam's hesitation before the
-  sentence ends. The wrong date becomes clear only on “tomorrow”. Allow
-  for that difference. Count breaths and existing silence at both edges.
+- Listen from the responding character’s perspective. When can they
+  understand the news? What must they process before answering? A familiar
+  greeting may get an immediate reply. If the last word changes the plan,
+  allow time to take it in, reconsider and form a suggestion. An instinctive
+  “Oh” may come quickly with the thinking pause after it. Account for
+  breaths, hesitation and silence already present within and between takes.
+  Judge each exchange on its own. Avoid tightening every gap by default.
   A pause for learners to answer serves a different purpose.
 - Note the approximate location, what sounds wrong and the smallest
   useful edit. For a rushed answer give it room. Tighten a gap that drains
@@ -160,7 +164,8 @@ even when the words are clear. A transcript cannot settle this question.
   fits the scene and leaves both voices clear. Protect important words,
   soft consonants and caption sync. Avoid uniform gaps or random jitter.
 - Pick a pivotal exchange and audition two cuts of it using the same
-  saved takes. Shift only the reply onset. Compare the emotional effect
+  saved takes. For a surprise or decision, try giving the listener more
+  processing time in one cut. Shift only the reply onset. Compare the effect
   in context, keeping the original if it works better. Apply useful edits
   to the final mix and listen again around the join. Keep comparisons local.
   If the delivery itself is wrong, flag it separately. Listening does

@@ -51,8 +51,12 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
   `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
   wenn das für die Aufgabe hilfreich ist. Prüfe bei Dialogen die
-  Verständlichkeit und die Sprecherwechsel getrennt. Vergleiche an einer
-  Schlüsselstelle zwei lokale Schnitte mit unterschiedlicher Reaktionszeit.
+  Verständlichkeit und die Sprecherwechsel getrennt. Ab welchem Wort
+  versteht die Figur, was sich ändert? Gib ihr Zeit, das Gehörte zu
+  verarbeiten und eine Antwort zu finden. Ein spontanes „Oh“ kann sofort
+  kommen, der neue Plan erst nach kurzem Überlegen. Vergleiche an einer
+  Schlüsselstelle zwei lokale Schnitte, darunter bei überraschenden
+  Nachrichten oder Entscheidungen eine Fassung mit mehr Denkzeit.
   Behalte die glaubwürdigere Fassung und höre den Übergang im fertigen Mix.
   Eine Text- oder Pegelprüfung ist keine Hörprobe.
 - **HTML** — der [HTML-Skill](../tafelraum-interactive-html/SKILL.md) erläutert Paket, Fähigkeiten und Prüfung.

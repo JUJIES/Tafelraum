@@ -22,7 +22,7 @@ export const mediaTools = [
     'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
     'For multi-turn scenes see docs/agent-examples/MEDIEN.md#spoken-dialogue. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
     'In dialogue mode use shared direction for the scene and profiles keyed by voice for stable roles. Before sending, identify pivotal reactions and give those segments their own direction describing the cue and change in delivery. Up to 500 characters per note.',
-    'For multi-turn dialogue, shape each entrance in the local mix. Listen separately for clarity and interaction. Compare a different local cut at a key exchange by ear when available. Keep the more natural timing.',
+    'For multi-turn dialogue, give each speaker time to understand the cue and form a reply in the local mix. A reflex can precede a considered answer. Listen separately for clarity and interaction. Compare a different local cut at a key exchange by ear when available. Keep the more natural timing.',
     'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
     'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
   ].join(' '), {
