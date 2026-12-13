@@ -265,7 +265,7 @@ test('only replacement accepts an intact pre-media v1 kit',async t=>{
  await prepareAgentKit(repository,target);
  const old=JSON.parse(await readFile(marker));
  delete old.materialRevision;
- const added=['docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
+ const added=['docs/agent-examples/dialogue','docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
   'scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','scripts/lesson-realtime.mjs',
   'prototypes/surface-shell-a-b/archive-material-paths.mjs'];
  for(const name of added) await rm(path.join(target,name),{recursive:true});
@@ -295,7 +295,13 @@ test('replacement accepts complete earlier video kits only, with verified file c
   await writeFile(marker,JSON.stringify(old));
  }
  await build();
- await omit(speech[0]);
+ const example='docs/agent-examples/dialogue';
+ await omit(example+'/ben-abc.mp3');
+ await assert.rejects(build,/Unvollständig/);
+ await omit(example);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(example,speech[0]);
  await assert.rejects(build,/Unvollständig/);
  await omit(speech[1]);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
@@ -303,16 +309,16 @@ test('replacement accepts complete earlier video kits only, with verified file c
  await omit(realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(realtime);
+ await omit(example,realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  await verifyBuiltAgentKit(repository,target);
- await omit(realtime,...speech,animations+'/lauf.js');
+ await omit(example,realtime,...speech,animations+'/lauf.js');
  await assert.rejects(build,/Unvollständig/);
  await omit(animations);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(realtime,...speech,animations,archivePaths);
+ await omit(example,realtime,...speech,animations,archivePaths);
  const player=path.join(target,'docs/agent-video/player/player.js'),original=await readFile(player);
  await writeFile(player,Buffer.alloc(original.length));
  await assert.rejects(build,/Veraltete/);

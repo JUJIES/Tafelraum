@@ -84,6 +84,10 @@ Use this guide for multi-turn scenes such as interviews, drama, role-play,
 tutorials or listening tasks. Keep single-voice narration, pronunciation
 samples and other independent takes free of dialogue conventions.
 
+For an optional listening reference, see [A change of plans · edits A–E](dialogue/README.md).
+Compare a local tempo edit with a fresh take and hear how the teacher’s
+preferred version combines both. Use the example only when helpful.
+
 ### Plan the exchange
 
 Decide what each person knows and wants, what changes and which words

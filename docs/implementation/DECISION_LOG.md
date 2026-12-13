@@ -2,6 +2,12 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Dialogue reference
+
+The kit includes [one synthetic dialogue and its edit history](../agent-examples/dialogue/README.md)
+as one verified group. Two excerpts compare edits. Listening is optional.
+Only replacement accepts an intact older kit without the group.
+
 ## 2026-12-13 · Local dialogue repairs
 
 Compare local tempo edits for isolated rushing. For a paid alternative
