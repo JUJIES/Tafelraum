@@ -7,7 +7,9 @@ The public repository starts with an independently reviewed source snapshot. The
 In dialogue mode, combine scene, speaker and turn notes for approval and
 synthesis. Keep profiles local to the batch. Independent speech retains
 its existing override rules. The [dialogue guide](../agent-examples/MEDIEN.md#spoken-dialogue)
-leaves timing and the choice of local edits to the agent.
+asks for turn-specific cues at pivotal reactions and separate checks for
+clarity and timing. Compare local cuts of a key exchange by ear. The agent
+chooses the timing and whether to keep an edit.
 
 ## 2026-12-13 · Optional dialogue in speech batches
 

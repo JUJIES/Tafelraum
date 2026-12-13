@@ -111,8 +111,11 @@ tool combines them in order. Each note can contain up to 500 characters.
   acting notes. Describe accent, phrasing or temperament. These are text
   cues for built-in voices. Keep the same voice for a returning role.
 - **Turn** — a segment's `direction` adds what this person just heard
-  or noticed and how it changes delivery. Give pivotal lines individual
-  cues. Keep them compatible with the scene and role.
+  or noticed and how it changes delivery. Before sending, find the turns
+  where an expectation breaks, a decision changes or a joke lands. Put
+  a specific cue on those segments, even if the speaker already has a
+  profile. For instance, let disbelief turn into a teasing concession.
+  Ordinary lines can rely on scene and role alone.
 
 Put only words to be spoken in `text`, including intentional hesitations.
 Keep stage directions and effects out of the spoken script.
@@ -138,10 +141,14 @@ Keep stage directions and effects out of the spoken script.
 
 ### Listen and edit in context
 
-When available, use `listen_to_audio` on the mix. Listen for distinct
-voices, intelligibility, consistent accents and a believable change of
-emotion. Check the exchange around each doubtful cut. A correct transcript
-or a clean waveform cannot establish that a reply sounds convincing.
+When available, use `listen_to_audio` on the mix for two distinct checks.
+
+**Clarity.** Check intelligibility, wording, pronunciation, distinct voices
+and consistent accents. If you fix a word, still review the exchanges.
+
+**Interaction.** Listen to the cue and reply together. Raw take boundaries
+reflect recording conditions. Decide where each reply belongs in the scene,
+even when the words are clear. A transcript cannot settle this question.
 
 - Find the decisive cue. Jo can pick up on Sam's hesitation before the
   sentence ends. The wrong date becomes clear only on “tomorrow”. Allow
@@ -152,9 +159,10 @@ or a clean waveform cannot establish that a reply sounds convincing.
   momentum. A brief acknowledgement can overlap a trailing sound if it
   fits the scene and leaves both voices clear. Protect important words,
   soft consonants and caption sync. Avoid uniform gaps or random jitter.
-- If unsure, compare two local cuts of the same exchange using the saved
-  takes. Change one thing, listen again with the surrounding lines and
-  keep the more convincing version. Leave natural exchanges intact.
+- Pick a pivotal exchange and audition two cuts of it using the same
+  saved takes. Shift only the reply onset. Compare the emotional effect
+  in context, keeping the original if it works better. Apply useful edits
+  to the final mix and listen again around the join. Keep comparisons local.
   If the delivery itself is wrong, flag it separately. Listening does
   not authorize another paid generation.
 

@@ -44,16 +44,17 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **Gesprochene Dialoge** — Nutze für mehrteilige Gespräche die
   [Dialoganleitung](../../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
   Wähle Einzelaufnahmen oder gegenseitiges Zuhören mit `dialogue: true`.
-  Dabei lassen sich Szenenregie, Rollenprofile je Stimme (`profiles`) und
-  die Reaktion in einzelnen Beiträgen kombinieren. Für andere Sprachaufträge
-  gelten keine Dialogvorgaben.
+  Ergänze bei Wendepunkten die gemeinsame Regie und die Rollenprofile
+  (`profiles`) durch eine eigene `direction` im jeweiligen Beitrag. Was
+  hört die Figur gerade und wie verändert das ihre Stimme? Für andere
+  Sprachaufträge gelten keine Dialogvorgaben.
 - **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
   `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
-  wenn das für die Aufgabe hilfreich ist. Prüfe bei Dialogen im Mix, ob
-  Einsatz, Tonfall und Pausen zur vorherigen Äußerung und zur Situation
-  passen. Klingt eine Reaktion überhastet oder der Wechsel stockend, passe
-  den Schnitt bei Bedarf lokal an und höre die Stelle im Zusammenhang
-  erneut an. Eine Text- oder Pegelprüfung ist keine Hörprobe.
+  wenn das für die Aufgabe hilfreich ist. Prüfe bei Dialogen die
+  Verständlichkeit und die Sprecherwechsel getrennt. Vergleiche an einer
+  Schlüsselstelle zwei lokale Schnitte mit unterschiedlicher Reaktionszeit.
+  Behalte die glaubwürdigere Fassung und höre den Übergang im fertigen Mix.
+  Eine Text- oder Pegelprüfung ist keine Hörprobe.
 - **HTML** — der [HTML-Skill](../tafelraum-interactive-html/SKILL.md) erläutert Paket, Fähigkeiten und Prüfung.
 
 ## Qualität und Übergabe
