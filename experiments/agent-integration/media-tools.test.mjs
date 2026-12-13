@@ -353,3 +353,73 @@ test('image approval binds reference bytes before editing and never requests a k
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
   assert.equal((await pending).files.length, 1);
 });
+
+test('one automatic dialogue hands off only previous PCM, preserves sessions and closes both voices', async t => {
+  const sockets = [];
+  const inputs = [];
+  const requests = [];
+  const takes = [];
+  class DialogueSocket extends EventTarget {
+    readyState = 1;
+    constructor() {
+      super();
+      sockets.push(this);
+      this.emit({type: 'session.created'});
+    }
+    emit(event) {
+      queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {data: JSON.stringify(event)})));
+    }
+    close() { this.readyState = 3; }
+    send(data) {
+      const msg = JSON.parse(data);
+      if (msg.type === 'session.update') {
+        this.voice = msg.session.audio.output.voice;
+        this.emit({type: 'session.updated', session: msg.session});
+      } else if (msg.type === 'conversation.item.create') {
+        inputs.push(msg.item.content);
+      } else {
+        requests.push(msg);
+        const id = String(requests.length);
+        const pcm = Buffer.alloc(480, requests.length);
+        takes.push(pcm);
+        const binding = {response_id: id, item_id: id, output_index: 0, content_index: 0};
+        const transcript = inputs.at(-1).at(-1).text.split('SCRIPT: ').at(-1);
+        this.emit({type: 'response.created', response: {id}});
+        this.emit({type: 'response.output_audio.delta', ...binding, delta: pcm.toString('base64')});
+        this.emit({type: 'response.output_audio.done', ...binding});
+        this.emit({type: 'response.done', response: {id, status: 'completed', audio: {output: {voice: this.voice}},
+          output: [{id, type: 'message', role: 'assistant', content: [{type: 'output_audio', transcript}]}]}});
+      }
+    }
+  }
+  t.mock.method(globalThis, 'WebSocket', function() { return new DialogueSocket(); });
+  const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
+  await automation.enable({kind: 'media', action: randomUUID()});
+  const f = await fixture(t, {automation, media: personalMedia({})});
+  const batch = {dialogue: true, voice: 'marin', segments: Array.from('abbababa', (role, i) =>
+    ({text: 'Line ' + i, voice: role === 'a' ? 'marin' : 'cedar', direction: 'Gentle'}))};
+  for (const invalid of [{...batch, dialogue: 'true'}, {...batch, segments: ['Solo']},
+    {...batch, segments: [...batch.segments, 'Too many']}, {...batch, audio: 'external.wav'}]) {
+    await assert.rejects(f.call(invalid), /Format/);
+  }
+  assert.equal(sockets.length, 0);
+  const {files} = await f.call(batch);
+  assert.equal(files.length, 8);
+  assert.deepEqual(sockets.map(s => s.voice), ['marin', 'cedar']);
+  assert.ok(sockets.every(s => s.readyState === 3));
+  assert.equal(requests.length, 8);
+  for (const [i, file] of files.entries()) {
+    assert.equal(file.transcriptCheck, 'match');
+    assert.deepEqual((await readFile(join(f.workspace, file.path))).subarray(44), takes[i]);
+    assert.deepEqual(inputs[i], [
+      ...(i && i !== 2 ? [{type: 'input_audio', audio: takes[i-1].toString('base64')}] : []),
+      {type: 'input_text', text: (i && i !== 2 ? 'Partner (silent context only): Line ' + (i-1) + '\n' : '') + 'SCRIPT: Line ' + i},
+    ]);
+    assert.equal(requests[i].type, 'response.create');
+    assert.equal(requests[i].response.conversation, undefined);
+    assert.match(requests[i].response.instructions, /Gentle/);
+  }
+  assert.equal(f.events.filter(e => e.status === 'confirmed').length, 8);
+  await assert.rejects(f.call(batch), /reserviert/);
+  assert.equal(sockets.length, 2);
+});

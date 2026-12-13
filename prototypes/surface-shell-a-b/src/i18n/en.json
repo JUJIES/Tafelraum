@@ -1,4 +1,5 @@
 {
+  "Im Dialog erhält jede Stimme die vorherige Antwort der anderen Stimme als Ton. Das kann zusätzliche Kosten verursachen.": "In dialogue, each voice hears the previous reply from another voice. This can cost extra.",
   "{0} Sprachabschnitte": "{0} speech segments",
   "Bilder und Vorlagen nutzen deinen ChatGPT-Zugang. Sprachaufnahmen mit Sprechregie laufen kostenpflichtig über deinen OpenAI-API-Key, ohne Tafelraum-Budgetgrenze.": "Images and reference images use your ChatGPT account. Voice generation with delivery notes uses your paid OpenAI API key without a Tafelraum spending cap.",
   "ChatGPT · Sprache per API": "ChatGPT · Speech via API",

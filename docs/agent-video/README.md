@@ -23,6 +23,9 @@ On Windows choose a writable destination. The example runs offline without npm, 
 
 ## Add voice or revise an existing film
 
+For scenes with several speakers, consider the [dialogue options](../agent-examples/MEDIEN.md#spoken-dialogue)
+while writing the scene text. Keep the final recording aligned with captions.
+
 For a voiced build, run `create-explanation.mjs --text SOURCE.js` first.
 Use its ordered filenames and exact narration. With `synthesize_speech`, submit
 the needed scenes as an ordered batch within the [tool limits](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).

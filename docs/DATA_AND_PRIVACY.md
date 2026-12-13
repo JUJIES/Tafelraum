@@ -91,7 +91,10 @@ The personal Mac assistant sends image prompts and optional approved
 reference images through the connected ChatGPT account in a separate
 temporary Codex thread. Limits may apply. There is no image API fallback.
 The paid Realtime API receives each spoken passage with the chosen voice
-and any delivery notes. Individual approval is the default. The shared
+and any delivery notes. Optional dialogue keeps a session per voice for
+one batch. When the voice changes, Tafelraum sends the preceding generated
+audio and its script to the next voice as context. This can add input
+charges. The handoff cannot read other files. Individual approval is the default. The shared
 automatic media switch covers both paths across conversations and requires
 the OpenAI API key for speech. It has no spending cap. Automatic grants end on revocation, disconnection or restart.
 ChatGPT sign-in, archive read permission

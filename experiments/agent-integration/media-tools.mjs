@@ -3,7 +3,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
-import {voices, spokenLine, validSpeech} from './media-approval.mjs';
+import {voices, spokenLine, validSpeech, dialogueLimit} from './media-approval.mjs';
 
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 const voice = {type: 'string', enum: voices};
@@ -17,8 +17,8 @@ export const mediaTools = [
     references: {type: 'array', minItems: 1, maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
-  tool('synthesize_speech', 'Use GPT-Realtime-2.1. Choose voice and optional free-form direction for natural delivery (emotion, pace, emphasis, accent, pronunciation, pauses, speaker role). Keep notes out of the spoken text. Prefer directing pace before time stretching. For dialogue, send ordered {text, voice, direction} segments in one batch. Per-line choices override defaults. Assemble the individual takes with natural turn timing. Request 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
-    voice, direction, segments: {type: 'array', minItems: 1, maxItems: 6, items: {anyOf: [
+  tool('synthesize_speech', 'Use GPT-Realtime-2.1. Choose voice and optional free-form direction for natural delivery (emotion, pace, emphasis, accent, pronunciation, pauses, speaker role). Keep notes out of the spoken text. Prefer directing pace before time stretching. Send ordered {text, voice, direction} segments with optional per-line overrides. Default: 1–6 independent takes. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost). See docs/agent-examples/MEDIEN.md#spoken-dialogue for script and timing ideas. Choose reaction gaps locally by ear, accounting for breaths and existing silence. Maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
+    voice, direction, dialogue: {type: 'boolean'}, segments: {type: 'array', minItems: 1, maxItems: dialogueLimit, items: {anyOf: [
       {type: 'string', maxLength: 500},
       {type: 'object', additionalProperties: false, required: ['text'], properties: {
         text: {type: 'string', maxLength: 500}, voice, direction,
@@ -42,10 +42,10 @@ function validate(name, args) {
     return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size, ...(args.references && {references: Object.freeze([...args.references])}),
       ...(args.background === 'transparent' && {background: args.background})});
   }
-  if (name === 'synthesize_speech' && args && Object.keys(args).every(key => ['voice', 'segments', 'direction'].includes(key))
+  if (name === 'synthesize_speech' && args && Object.keys(args).every(key => ['voice', 'segments', 'direction', 'dialogue'].includes(key))
     && validSpeech(args)) {
     const segments = args.segments.map(part => typeof part === 'string' ? part : Object.freeze({...part}));
-    return Object.freeze({kind: 'speech', voice: args.voice, ...(args.direction && {direction: args.direction}), segments: Object.freeze(segments)});
+    return Object.freeze({kind: 'speech', voice: args.voice, ...(args.dialogue && {dialogue: true}), ...(args.direction && {direction: args.direction}), segments: Object.freeze(segments)});
   }
   throw Error('Prüfe Text, Umfang und Format der Medienanfrage.');
 }
@@ -138,8 +138,9 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       signal = reservation.signal;
     }
     let uncertain = false;
+    let grant;
     try {
-      const grant = await media.approve({chatgpt, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
+      grant = await media.approve({chatgpt, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
         .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
       if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
@@ -199,6 +200,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       }
       return {files};
     } finally {
+      grant?.close?.();
       reservation?.finish(uncertain);
     }
   };

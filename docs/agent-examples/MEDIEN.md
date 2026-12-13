@@ -36,7 +36,7 @@ the assistant shell.
 | Tool | Input | Local result |
 | --- | --- | --- |
 | `generate_image` | `{prompt, size, background?, references?}`. Use `transparent` for cutouts, omit or use `auto` for scenes. Prompt up to 1800 characters. Requested size `1024x1024`, `1536x1024` or `1024x1536`. | One PNG. |
-| `synthesize_speech` | `{voice, direction?, segments}`. Provide 1–6 strings or `{text, voice?, direction?}` entries in order, at most 500 characters each and 1800 in total. | Ordered mono PCM16 WAVs at 24 kHz. |
+| `synthesize_speech` | `{voice, direction?, dialogue?, segments}`. Choose 1–6 independent takes or 2–8 turns in [dialogue](#spoken-dialogue). Supply strings or `{text, voice?, direction?}` entries in order, at most 500 characters each and 1800 in total. | Ordered mono PCM16 WAVs at 24 kHz. |
 
 For continuity or edits, pass up to four authorized workspace PNG, JPEG or
 WebP paths (4 MiB each) in `references`. Codex receives only the approved
@@ -77,6 +77,50 @@ or browser errors can be fixed using available files. After a denial, an
 uncertain charge or an unconfirmed product write, report what is confirmed.
 Any new provider request follows the active approval. Reuse cleared local
 material when it serves the task.
+
+## Spoken dialogue
+
+For a listening task, interview, audio drama or conversation in a film,
+choose independent takes when precise replacement or clean narration matters.
+If reacting to the other speaker helps, `synthesize_speech` accepts
+`dialogue: true` in the integrated chat. Use at least two distinct voices.
+Each voice keeps one session for this batch. When the voice changes, the
+next speaker hears the preceding generated take. The host supplies the audio.
+No recording paths are needed. Context can add input charges. A new batch
+starts fresh. The standalone CLI produces independent takes.
+
+**Writing.** Decide what each person knows, notices or wants. A tentative
+guess, a short acknowledgement or a self-correction can make a scene feel
+spoken. When free to write the script, put audible hesitations like “Hmm”
+or “Erm” in the words themselves if they fit the language and level.
+Keep acting notes in `direction`. Preserve a supplied verbatim script,
+answer cues and caption text. Check that the task still has the intended
+answers. For instance, a sound might prompt a listener to look up.
+
+```json
+{
+  "dialogue": true,
+  "voice": "marin",
+  "segments": [
+    {"text": "Hmm, let's see… Where did you last have it?", "direction": "Think aloud, gently. Give the question room."},
+    {"voice": "cedar", "text": "Erm… by the window, I think.", "direction": "Reconstruct the moment, still uncertain."},
+    {"text": "Oh! There it is.", "direction": "Spot it across the room. A small lift of surprise."}
+  ]
+}
+```
+
+**Timing.** The returned WAVs leave the edit to you. Choose each entrance
+in the local mix. Allow time to process a question or search the room.
+A familiar acknowledgement may come sooner. Count existing trailing and
+leading quiet towards the gap and leave breaths and soft consonants intact.
+For example, if a glance calls for 1.4 seconds and the takes already leave
+0.5 seconds, insert just 0.9 seconds. Adapt by ear to the performance and
+learners. A pause for learners to answer is a separate teaching choice.
+
+**Listening back.** When available, use `listen_to_audio` on the mix.
+Check whether the reply feels earned, voices stay distinct, and key words
+are audible. For a rushed transition, adjust the edit using the saved takes.
+The provider transcript alone cannot establish naturalness or pronunciation.
 
 ## Worksheet cutouts
 

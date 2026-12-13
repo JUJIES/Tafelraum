@@ -837,13 +837,14 @@ try {
       await needsReply.press('Enter');
       await needsReply.waitFor({state: 'hidden'});
       assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
-      fixture.askMedia({kind: 'speech', voice: 'marin', direction: 'Surprised', segments: [
+      fixture.askMedia({kind: 'speech', dialogue: true, voice: 'marin', direction: 'Surprised', segments: [
         'Six?', {voice: 'cedar', direction: 'Reassuring', text: 'Yes, six.'},
       ]});
       const preview = page.locator('.lesson-chat-media-text');
       await preview.getByText(/Reassuring/).waitFor();
       assert.deepEqual(await preview.locator('strong').allTextContents(), ['marin', 'cedar']);
       assert.match(await preview.textContent(), /Surprised/);
+      assert.match(await page.locator('.lesson-chat-media-request').textContent(), /zusätzliche Kosten|cost extra/);
       fixture.askMedia({kind: 'image', prompt: 'Suitcase', size: '1536x1024', references: [{path: 'station.png'}]});
       await preview.getByText(/station.png/).waitFor();
       assert.match(await page.locator('.lesson-chat-media-request').textContent(), /ChatGPT/);

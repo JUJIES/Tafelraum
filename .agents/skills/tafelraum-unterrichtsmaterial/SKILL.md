@@ -41,6 +41,10 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **QR-Codes** — Wenn verfügbar, erzeugt `generate_qr_code` eine lokale PNG.
   Mit `read_qr_code` lässt sich auch die fertige Druckseite prüfen. Hinweise zu
   Links, Prüfbildern und MP3 stehen im [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
+- **Gesprochene Dialoge** — Für Hörverstehen, Interviews, Hörspiele und
+  Erklärvideos kannst du unabhängige Aufnahmen oder gegenseitiges Zuhören
+  mit `synthesize_speech` und `dialogue: true` wählen. Anregungen zu
+  [Drehbuch, Rollen und Reaktionspausen](../../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
 - **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
   `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
   wenn das für die Aufgabe hilfreich ist. Entscheide selbst, ob und welchen

@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-13 · Optional dialogue in speech batches
+
+Extend the existing speech tool with per-voice sessions and partner audio
+inside one approved batch. Keep isolated takes as the default. The agent
+chooses the script and local edit using the [dialogue guide](../agent-examples/MEDIEN.md#spoken-dialogue).
+Keep the existing per-take checks, receipts and recovery path.
+
 ## 2026-12-13 · Native images and directed dialogue
 
 Use one approved native Codex thread per image, with optional frozen

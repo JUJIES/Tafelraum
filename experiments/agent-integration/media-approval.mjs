@@ -5,6 +5,9 @@ const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 // Local reservation estimates, never provider-enforced dollar limits.
 // Up to 1536 output tokens at $64/M plus the bounded script and delivery notes.
 const speechSegmentCents = 13;
+// Dialogue also bills for partner audio and retained conversation history.
+const dialogueSegmentCents = 25;
+export const dialogueLimit = 8;
 export const voices = Object.freeze(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
 
 function visibleText(value, limit) {
@@ -19,9 +22,10 @@ export function spokenLine(request, index) {
 }
 
 export function validSpeech(request) {
-  const {voice, direction, segments} = request;
+  const {voice, direction, segments, dialogue = false} = request;
+  if (typeof dialogue !== 'boolean') return false;
   if (!voices.includes(voice) || (direction !== undefined && !visibleText(direction, 500))
-    || !Array.isArray(segments) || !segments.length || segments.length > 6) return false;
+    || !Array.isArray(segments) || !segments.length || segments.length > (dialogue ? dialogueLimit : 6)) return false;
   let length = 0;
   for (const part of segments) {
     if (typeof part !== 'string' && (!part || typeof part !== 'object'
@@ -32,7 +36,8 @@ export function validSpeech(request) {
     if (!visibleText(text, 500)) return false;
     length += text.length;
   }
-  return length <= 1800;
+  return length <= 1800 && (!dialogue || segments.some((_, i) =>
+    spokenLine(request, i).voice !== spokenLine(request, 0).voice));
 }
 
 function describe(request, previousUncertainCents, previousUncertain) {
@@ -44,7 +49,8 @@ function describe(request, previousUncertainCents, previousUncertain) {
   }
   if (request?.kind === 'speech' && validSpeech(request)) {
     return {scopeId: randomUUID(), kind: 'speech', voice: request.voice, segments: request.segments,
-      ...(request.direction && {direction: request.direction}), estimatedCents: speechSegmentCents * request.segments.length, ...risk};
+      ...(request.direction && {direction: request.direction}), ...(request.dialogue && {dialogue: true}),
+      estimatedCents: (request.dialogue ? dialogueSegmentCents : speechSegmentCents) * request.segments.length, ...risk};
   }
   throw Error('Die Medienanfrage ist ungültig.');
 }

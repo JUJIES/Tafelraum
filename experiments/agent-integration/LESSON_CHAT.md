@@ -678,10 +678,20 @@ OpenAI can charge for each speech dispatch. Tafelraum applies no estimated
 spending limit. The host prevents duplicate automatic requests across
 conversations and pauses automation after an ambiguous dispatch. Disabling,
 disconnecting or closing ends the grant. Editing the native key revokes
-media access before the management dialog. The speech batch covers up to
-six passages. A string uses the default voice and optional direction.
-An object with text can override either. Each take uses its own Realtime
-connection. Exact script and performance notes are sent separately.
+media access before the management dialog. Independent speech batches cover one to six takes on separate connections.
+A string uses the default voice and optional direction. An object with text
+can override either. Exact script and performance notes are sent separately.
+
+Optional `dialogue: true` binds two to eight takes and at least two voices
+to the same approval. Each voice retains one Realtime session for this
+batch. With automatic turn detection disabled, only an authorized dispatch
+creates a response. On a voice change, the trusted adapter supplies the
+previous take as raw PCM and its script from memory. It accepts no external audio paths.
+Previous audio and retained history can add input charges. Duplicate checks
+still apply per spoken line. Completion, failure or revocation closes the
+sessions. A dropped connection never triggers an automatic resend.
+The agent chooses script and timing with ideas from the [media guide](../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
+
 The host checks the transcript and returns ordered WAVs for local assembly. Native approval binds automation to
 the capability and connection, and individual approval to the turn and
 displayed request. Ordinary chat approval cannot retrieve a credential. Only the

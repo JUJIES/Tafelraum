@@ -285,3 +285,16 @@ test('image gestures authorize the exact reference digest without a key', async 
     } finally { pipe.close(); }
   }
 });
+
+test('manual dialogue approval binds the audio handoff and every voice to one request', async () => {
+  const request = {...speech, dialogue: true, segments: ['Hello?', {voice: 'cedar', text: 'Hmm, yes.'}]};
+  let bound;
+  const {turn, proposal, result} = start({confirm(_id, digest) { bound = digest; return syntheticKey; }}, request);
+  const {id, media} = await proposal();
+  assert.equal(media.dialogue, true);
+  assert.deepEqual(media.segments, request.segments);
+  turn.answer(id, {mediaAction: randomUUID()});
+  assert.equal((await result).maximumUsd, media.estimatedCents / 100);
+  assert.equal(bound, hash(turn.id, media));
+  assert.notEqual(bound, hash(turn.id, {...media, dialogue: false}));
+});

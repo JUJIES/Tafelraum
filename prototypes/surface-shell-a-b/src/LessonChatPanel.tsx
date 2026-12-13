@@ -188,6 +188,7 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
             : t('{0} Sprachabschnitte · Stimme {1}', media.segments.length, media.voice)}</p>
         <p>{media.kind === 'image' ? t('Die Bildgenerierung nutzt deinen ChatGPT-Zugang.')
           : t('OpenAI kann diese Anfrage über deinen API-Key berechnen.')}</p>
+        {media.kind === 'speech' && media.dialogue && <p>{t('Im Dialog erhält jede Stimme die vorherige Antwort der anderen Stimme als Ton. Das kann zusätzliche Kosten verursachen.')}</p>}
         {(media.previousUncertain || !!media.previousUncertainCents) && <p>
           {t('Der Anbieter kann frühere Versuche zusätzlich berechnet haben.')}
         </p>}

@@ -123,7 +123,11 @@ test('the shipped kit builds the explanations and all five animation examples ou
  const examples=path.join(video,'animationstechniken');
  assert.ok((await readFile(path.join(examples,'README.md'),'utf8')).trim());
  const cli=(name,...args)=>run(process.execPath,[path.join(kit,'scripts',name+'.mjs'),...args],{cwd:temp});
- assert.match(await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8'),/--send/);
+ const mediaGuide = await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8');
+ assert.match(mediaGuide,/--send/);
+ assert.match(mediaGuide,/## Spoken dialogue[\s\S]*"dialogue": true/);
+ const realtime = await import(pathToFileURL(path.join(kit,'scripts/lesson-realtime.mjs')));
+ assert.equal(typeof realtime.createSpeechDialogue,'function');
  for (const [provider, voice] of [['openai','marin'],['elevenlabs','example']]) {
   const preview = JSON.parse((await cli('lesson-speech',provider,path.join(examples,'faehre.js'),path.join(temp,'voice'),voice)).stdout);
   assert.equal(preview.sent,false);
