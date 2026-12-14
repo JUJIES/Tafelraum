@@ -9,6 +9,7 @@ const qa = delivery?.channel === 'qa-lesson-chat'
   && delivery.identifier === 'app.jujies.tafelraum.qa.lessonchat' && delivery.port === 49324 && delivery.chatgptPort === 49325;
 export const personal = delivery?.channel === 'colleagues' && delivery.updatesEnabled === false
   && delivery.identifier === 'app.jujies.tafelraum' && delivery.port === 49317;
+export const diagnosticRelease = personal ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
 export const packaged = qa || personal;
 export const desktopPorts = qa ? {fixture: delivery.port, live: delivery.chatgptPort} : undefined;
 if (delivery && !packaged) throw Error('Die Stundenchat-Ressourcen gehören zu einem anderen Desktop-Ziel.');

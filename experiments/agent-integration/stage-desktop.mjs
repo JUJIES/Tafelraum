@@ -10,7 +10,7 @@ const dependencies = new URL('../../prototypes/surface-shell-a-b/node_modules/',
 const scripts = [
   'app-server.mjs', 'canvas-browser.mjs', 'canvas-undo.mjs', 'chat-host.mjs', 'codex-session.mjs', 'host-layout.mjs', 'kit-authoring.mjs', 'kit-index.mjs',
   'document-read.mjs', 'lesson-chats.mjs', 'lesson-files.mjs', 'lesson-references.mjs', 'lesson.mjs', 'live-turn.mjs', 'material-browser.mjs',
-  'explanation-samples.mjs', 'read-json.mjs', 'private_lesson_store.py', 'run-log.mjs', 'sandbox-check.mjs',
+  'explanation-samples.mjs', 'read-json.mjs', 'private_lesson_store.py', 'run-log.mjs', 'turn-diagnostics.mjs', 'sandbox-check.mjs',
   'qr-code.mjs', 'qr-codec.mjs', 'media-approval.mjs', 'listen-audio.mjs', 'automation-grants.mjs', 'automatic-recall.mjs', 'native-history.mjs', 'material-results.mjs', 'working-copy.mjs', 'studio.mjs', 'web-search.mjs', 'search-turn.mjs', 'media-tools.mjs', 'worksheet-check.mjs', 'worksheet-proofs.mjs', 'workspace-copy.py', 'workspace-material.mjs', 'workspace_paths.py',
 ];
 

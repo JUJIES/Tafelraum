@@ -11,7 +11,7 @@ for (const personal of [true, false]) test('chat scripts isolate ' + (personal ?
   t.after(() => rm(dir, {recursive: true, force: true}));
   await stageChatScripts(dir, personal);
   const files = await readdir(dir);
-  for (const file of ['explanation-samples.mjs', 'read-json.mjs', 'chat-host.mjs', 'sandbox-check.mjs']) assert.ok(files.includes(file), file);
+  for (const file of ['explanation-samples.mjs', 'read-json.mjs', 'turn-diagnostics.mjs', 'chat-host.mjs', 'sandbox-check.mjs']) assert.ok(files.includes(file), file);
   for (const file of ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs']) assert.equal(files.includes(file), personal, file);
   for (const file of ['fixtures', 'start.mjs', 'preview-profile.mjs', 'qa-provider.mjs', 'qa-lessons.mjs', 'model-fixture.mjs']) {
     assert.equal(files.includes(file), !personal, file);

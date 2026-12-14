@@ -32,13 +32,14 @@ import { installInteractiveHtmlStateBridge } from "./interactive-html-state-brid
 import {playbackSharedScript,playbackSilentScript,playbackOutputScript} from './interactive-html-playback.mjs';
 import {
   interactiveMaterialFolderName,
+  interactiveMaterialMaxBytes,
   interactiveMaterialMimeType,
   listInteractiveMaterialFiles,
   readInteractiveMaterialPackage,
   resolveInteractiveMaterialFile,
 } from "./interactive-material.mjs";
 
-import { teachingCatalog } from "./teaching-agent-protocol.mjs";
+import { isLocalAgentRequest, teachingCatalog } from "./teaching-agent-protocol.mjs";
 import { catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
@@ -463,6 +464,78 @@ async function interactivePackageRoot(archiveRoot, basis, materialId) {
     throw new ArchiveHttpError(404, "not_found", "Material nicht gefunden.");
   }
   return directory;
+}
+
+// Only the stylesheet changes. HTML, field keys, assets and all board references
+// retain their identity. Stage outside the package so readers never see temp files.
+async function worksheetStyle(archiveRoot, lessonId, id, file, change) {
+  archiveRoot = await realpath(archiveRoot);
+  const archive = await readArchive(archiveRoot);
+  const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
+  if (!teachingCatalog(archive).lessons.some(lesson=>lesson.id===lessonId) || !basis || basis.scope !== 'lesson' || !/^[a-z0-9][a-z0-9._-]*$/i.test(id) ||
+      !/^[a-z0-9][a-z0-9._-]*\.css$/i.test(file))
+    throw new ArchiveHttpError(400,'invalid-style','Ungültiges Arbeitsblatt oder Stylesheet.');
+  const root = await interactivePackageRoot(archiveRoot,basis,id);
+  const relative = path.posix.join(interactiveMaterialFolderName,id);
+  if ((await readMaterialRemovals(archiveRoot)).some(record => record.archiveMaterialPath === path.posix.join(basis.archivePath,relative)))
+    throw new ArchiveHttpError(404,'missing-style','Arbeitsblatt wurde entfernt.');
+  await readInteractiveMaterialPackage(root,relative,{...materialInventory,requirePrint:true,checkRoom:true});
+  const readStyle = file => checkedMetadata(file, false, handle => handle.readFile());
+  const files = await listInteractiveMaterialFiles(root);
+  if (!files.some(item=>item.path===file)) throw new ArchiveHttpError(404,'missing-style','Stylesheet fehlt.');
+  const target = path.join(root,file);
+  const previous = await readStyle(target);
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  const revision = hash(previous);
+  const history = path.join(archiveRoot,'.history','worksheet-styles',hash(JSON.stringify([basis.archivePath,id,file])));
+  if (change === undefined) {
+    const versions = [];
+    if (await archiveDirectoryAvailable(archiveRoot,history)) {
+      for (const entry of await materialInventory.entries(history)) {
+        if (!entry.isFile() || entry.name === revision || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
+        const {mtimeMs} = await materialInventory.attributes(path.join(history,entry.name));
+        versions.push({revision:entry.name, savedAt:new Date(mtimeMs).toISOString()});
+      }
+    }
+    versions.sort((a,b) => b.savedAt.localeCompare(a.savedAt));
+    return {path:relative,file,revision,versions:versions.slice(0,20)};
+  }
+  if (change?.expectedRevision !== revision)
+    throw new ArchiveHttpError(409,'style-conflict','Druckgestaltung wurde inzwischen geändert. Stand erneut prüfen.');
+  if (!await archiveDirectoryAvailable(archiveRoot,history,{create:true})) throw new Error('Ungültige Materialhistorie.');
+  let next;
+  if (typeof change.css==='string' && change.restore===undefined && change.css.trim()) {
+    next=Buffer.from(change.css);
+  } else if (typeof change.restore==='string' && /^[a-f0-9]{64}$/.test(change.restore) && change.css===undefined) {
+    const saved=path.join(history,change.restore);
+    if (!await exists(saved)) throw new ArchiveHttpError(404,'missing-style','Gesicherter Stand fehlt.');
+    if (!(await lstat(saved)).isFile()) throw new Error('Ungültige Sicherung.');
+    next=await readStyle(saved);
+    if (hash(next)!==change.restore)
+      throw new Error('Ungültige Sicherung.');
+  } else throw new ArchiveHttpError(400,'invalid-style','Stylesheet oder Wiederherstellungsstand fehlt.');
+  const total=files.reduce((sum,item)=>sum+(/^(audio|video)\//.test(item.mimeType)?0:item.size),0);
+  if (total-previous.length+next.length>interactiveMaterialMaxBytes)
+    throw new ArchiveHttpError(400,'style-budget','Paket überschreitet das Inhaltsbudget.');
+  const result={path:relative,file,revision:hash(next),previousRevision:revision,changed:!previous.equals(next)};
+  if (!result.changed) return result;
+  const backup=path.join(history,revision);
+  try { await writeFile(backup,previous,{flag:'wx'}); }
+  catch(error) {
+    if(error.code!=='EEXIST'||!(await lstat(backup)).isFile()||!(await readStyle(backup)).equals(previous)) throw error;
+  }
+  const staged=path.join(history,randomUUID()+'.tmp');
+  try {
+    await writeFile(staged,next,{flag:'wx'});
+    const latest=await readArchive(archiveRoot);
+    const current=teachingCatalog(latest).lessons.some(lesson=>lesson.id===lessonId)
+      ?lessonMaterialBasis(archiveRoot,latest.catalog,lessonId):null;
+    if (current?.root!==basis.root || !await archiveDirectoryAvailable(archiveRoot,root) ||
+        !(await lstat(target)).isFile() || !(await readStyle(target)).equals(previous))
+      throw new ArchiveHttpError(409,'style-conflict','Materialziel wurde geändert.');
+    await rename(staged,target);
+  } finally { await rm(staged,{force:true}); }
+  return result;
 }
 
 async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, removals = []} = {}) {
@@ -2094,6 +2167,16 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         });
         jsonResponse(response, 200, result);
         return;
+      }
+
+      const styleMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/worksheet-style\/([^/]+)\/([^/]+)$/.exec(requestUrl.pathname);
+      if (styleMatch && ['GET','PUT'].includes(request.method)) {
+        if(!isLocalAgentRequest(request.headers))
+          throw new ArchiveHttpError(403,'local-only','Lokaler Agentzugriff nicht erlaubt.');
+        const [lesson,id,file]=styleMatch.slice(1).map(decodeURIComponent);
+        const change=request.method==='PUT'?await readRequestJson(request):undefined;
+        const result=await queueMaterialWrite(()=>worksheetStyle(archiveRoot,lesson,id,file,change));
+        return jsonResponse(response,200,result);
       }
 
       const materialFileMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/file$/.exec(requestUrl.pathname);

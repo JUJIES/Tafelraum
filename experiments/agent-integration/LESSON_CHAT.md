@@ -947,6 +947,17 @@ Either path is available for a later material operation with `edit_canvas`.
 `place_worksheet` combines saving the pair with placing the worksheet.
 Both writes share mode checks, version checks, receipts and revision history.
 
+### Correcting worksheet styles
+
+For an existing shared A4 package with an external root stylesheet, use
+`archive_request` with `style-status`, `update-style` or `restore-style`.
+Status requires material read access. Writes follow the existing lesson binding,
+write mode, approval and receipt path. Pass the current `revision` and complete
+`css` or the desired saved hash in `restore`. Inspect the exported package and
+check the print layout first. A successful write confirms bytes, not pagination.
+The [CLI and print checks](../../docs/implementation/47_TEACHING_AGENT.md#css-eines-arbeitsblatts-ändern)
+use the same archive contract.
+
 ### Requesting archive removal
 
 `request_material_deletion` takes the open lesson and one listed material path.

@@ -10,6 +10,7 @@ import {createInterface} from 'node:readline';
 import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdir, mkdtemp, rm, realpath, stat, writeFile} from 'node:fs/promises';
+import {diagnosticId} from './turn-diagnostics.mjs';
 import {createTurnUsage} from './run-log.mjs';
 import {studioTools, canvasViewTool, listenTool, measureSpeechTool} from './studio.mjs';
 import {webSearchTool} from './web-search.mjs';
@@ -256,10 +257,12 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ] : []),
       'Beurteile die fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Melde tatsächliche Prüfungen und offene Abnahmen getrennt.',
     ].join('\n');
+    const dynamicTools = fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas});
+    const toolSchemas = new Map(dynamicTools.map(tool => [tool.name, tool.inputSchema]));
     const startThread = () => request('thread/start', {
       cwd: workspace, model: chatgpt?.model ?? defaultModel, ephemeral: !persistent, permissions: lessonPermissions, approvalPolicy: 'never',
       ...settings, developerInstructions,
-      dynamicTools: fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, audioInput, searchEnabled, canvasCapture, labCanvas}),
+      dynamicTools,
     });
     // The host replaces this whole generation (including scratch) when the
     // conversation or its authorization changes. Navigation has no such effect.
@@ -298,7 +301,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ...(managed && persistent && {save: () => saveRollout(home, rpc.profile, thread)}),
       ...(persistent && {persistentThreadId: thread.id}), get stopped() { return rpc.stopped; }, close};
 
-    async function turn({effort, conversationId, text, context, place, author = fixture?.author(place), progress, log, liveTurn, attachments = []}) {
+    async function turn({effort, conversationId, text, context, place, author = fixture?.author(place), progress, log, diagnostics, liveTurn, attachments = []}) {
       if (closing || rpc.stopped || rpc.activeTurn) throw Error('Ein Auftrag läuft bereits.');
       if (typeof conversationId !== 'string' || !conversationId || (owner && owner !== conversationId)) {
         await author?.close();
@@ -309,6 +312,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         await author?.close();
         return {text: '', interrupted: true};
       }
+      diagnostics?.event('native-thread', {threadId: diagnosticId(thread.id), effort: effort ?? opened.reasoningEffort});
       let toolWork = Promise.resolve();
       let replayUnsafe = false;
       let reply = '';
@@ -347,6 +351,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       };
       const onItem = ({threadId, turnId: itemTurn, item}) => {
         if (ended || cancellation.signal.aborted || threadId !== thread.id || itemTurn !== turnId) return;
+        diagnostics?.native(item);
         if (item.type === 'agentMessage') {
           if (item.delivery === 'async') {
             liveTurn?.message(item.id, item.text || clarificationText(item.questions ?? []), true);
@@ -356,7 +361,11 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           liveTurn?.message(item.id, item.text, true);
         } else log?.native?.(item);
       };
-      const onStarted = ({threadId, turn}) => { if (threadId === thread.id) turnId = turn.id; };
+      const onStarted = ({threadId, turn}) => {
+        if (threadId !== thread.id) return;
+        turnId = turn.id;
+        diagnostics?.event('native-turn', {turnId: diagnosticId(turnId)});
+      };
       const onDelta = ({threadId, turnId: id, itemId, delta}) => {
         if (!ended && !cancellation.signal.aborted && threadId === thread.id && id === turnId) liveTurn?.message(itemId, delta);
       };
@@ -370,7 +379,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       // A reconnect after a possible effect can produce a new call ID for the same
       // external effect. Interrupt before accepting any more tool work.
       const onRetry = event => {
-        if (managed && event.threadId === thread.id && event.turnId === turnId && event.willRetry && replayUnsafe) {
+        if (event.threadId !== thread.id || event.turnId !== turnId) return;
+        diagnostics?.event('native-error', {willRetry: event.willRetry === true});
+        if (managed && event.willRetry && replayUnsafe) {
           interrupt();
         }
       };
@@ -401,7 +412,10 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       events.on('rpc:serverRequest/resolved', onQuestionResolved);
       async function sendToolResult(id, result) {
         if (rpc.stopped || ended || cancellation.signal.aborted) return;
-        if ((!checkAccess || await checkAccess()) && !rpc.stopped && !ended && !cancellation.signal.aborted) send({id, result});
+        if ((!checkAccess || await checkAccess()) && !rpc.stopped && !ended && !cancellation.signal.aborted) {
+          send({id, result});
+          return true;
+        }
       }
 
       rpc.activeTurn = async ({id, method, params}) => {
@@ -410,6 +424,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             send({id, error: {code: -32602, message: 'No active conversation for this question'}});
             return;
           }
+          diagnostics?.event('native-question');
           const questions = (params.questions ?? []).filter(question => !question.isSecret).slice(0, 3);
           if (params.isBlocking === false) {
             if (questions.length) liveTurn.message(params.itemId, clarificationText(questions), true);
@@ -452,18 +467,25 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         }
         replayUnsafe ||= !repeatableLookup(params);
         toolWork = toolWork.then(async () => {
+          const finish = diagnostics?.call(params, toolSchemas);
+          let outcome = 'aborted', sent, record;
           try {
-            if (checkAccess && !await checkAccess()) return;
+            if (checkAccess && !await checkAccess()) { outcome = 'access-denied'; return; }
             cancellation.signal.throwIfAborted();
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             failure = undefined;
-            await sendToolResult(id, {success: true, contentItems});
+            sent = await sendToolResult(id, {success: true, contentItems});
+            record = author.toolCalls?.at(-1);
+            outcome = record?.ok === false ? 'declined' : 'returned';
           } catch (error) {
             failure = error;
             reply = ''; // Earlier progress cannot be the answer to this failure.
-            await sendToolResult(id, {success: false, contentItems: [
+            outcome = cancellation.signal.aborted ? 'aborted' : 'failed';
+            sent = await sendToolResult(id, {success: false, contentItems: [
               {type: 'inputText', text: 'Werkzeug fehlgeschlagen: ' + toolDiagnostic(error)},
             ]});
+          } finally {
+            finish?.(outcome, {sent: sent === true, responseBytes: record?.responseBytes, repeated: record?.repeated});
           }
         });
       };
@@ -471,6 +493,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         if (managed) await chatgpt.verifyAccount();
         if (checkAccess && !await checkAccess()) throw Error('Der Quellenzugriff wurde widerrufen.');
         const {recall, ...turnContext} = context;
+        diagnostics?.event('turn-input', {recallInjected: recall?.length ?? 0, attachments: attachments.length,
+          hasActiveLesson: turnContext.active?.ready === true, searchEnabled: turnContext.automation?.search?.enabled === true,
+          mediaEnabled: turnContext.automation?.media?.enabled === true});
         if (recall?.length) {
           // Restore only the checked text from the local transcript. Native
           // rollouts also contain raw tool output, attachments and scratch paths.
@@ -516,6 +541,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         }
         const completed = await finish;
         await toolWork;
+        diagnostics?.event('native-outcome', {status: completed.status});
         const evidence = author.evidence();
         const applied = evidence?.applied;
         if (completed.status === 'timeout' || (liveTurn?.signal.aborted && completed.status !== 'completed')) {
@@ -545,6 +571,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       } finally {
         clearTimeout(timer);
         events.off('rpc:thread/tokenUsage/updated', onUsage);
+        diagnostics?.usage(usage.counts);
         log?.usage(usage.counts);
         previousUsage = usage.total;
         events.off('closed', onClosed);

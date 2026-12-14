@@ -162,7 +162,7 @@ test('archive checked pairs independently of a populated board and place one lat
     personal: true, workMode: mode, worksheetHistory, async checkWorkMode() {},
     liveTurn: {async ask({text}) {
       assert.equal(mode, 'confirm');
-      assert.match(text, /archivieren und den Canvas unverändert lassen/);
+      assert.match(text, /archivieren und den Canvas unverändert lassen|Gestaltung von .*style\.css/);
       return approved;
     }},
   });
@@ -197,6 +197,21 @@ test('archive checked pairs independently of a populated board and place one lat
   assert.deepEqual(effects.filter(e => e.status === 'confirmed').map(e => e.kind), ['worksheet', 'solution', 'worksheet', 'solution']);
   assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), before);
   assert.equal((await inspect()).revision, revision);
+  const style = async (agent, action, options = {}) => (await run(agent, 'archive_request',
+    {action, optionsJson: JSON.stringify({lesson, path: first.worksheet, ...options})}))[0].text;
+  const initial = JSON.parse(await style(studio('draft'), 'style-status'));
+  const correction = {revision: initial.revision, css: pair.css + 'h1{font-size:22pt}'};
+  await assert.rejects(style(studio('draft'), 'update-style', correction), /Nur entwerfen/);
+  approved = false;
+  assert.match(await style(confirm, 'update-style', correction), /nicht zugestimmt/);
+  approved = true;
+  const changed = JSON.parse(await style(confirm, 'update-style', correction));
+  assert.ok(changed.changed && changed.verified);
+  await assert.rejects(style(prepare, 'update-style', correction), /Geänderter Stand/);
+  const restored = JSON.parse(await style(prepare, 'restore-style',
+    {revision: changed.revision, restore: changed.previousRevision}));
+  assert.equal(restored.revision, initial.revision);
+  assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), before);
   const commandJson = JSON.stringify({type: 'apply', expectedRevision: revision,
     operations: [{type: 'material', key: 'sheet', path: first.worksheet, x: 40, y: 160}]});
   await run(prepare, 'edit_canvas', {lesson, commandJson});

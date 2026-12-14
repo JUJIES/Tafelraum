@@ -2,7 +2,8 @@ import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {serverModule} from './host-layout.mjs';
+import {startTurnDiagnostics} from './turn-diagnostics.mjs';
+import {diagnosticRelease, serverModule} from './host-layout.mjs';
 import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openIsolatedThread} from './app-server.mjs';
 import {readJson} from './read-json.mjs';
 import {createCodexSession} from './codex-session.mjs';
@@ -352,7 +353,7 @@ export async function createLessonChatHost({
               current.native = {...native, binding};
               current.usedCollection = last.dependencies.collection;
               current.chatAttachments = last.dependencies.chatAttachments === true;
-              current.hasHistory = current.nativeSaved = true;
+              current.resumedNative = current.hasHistory = current.nativeSaved = true;
             } catch {
               await current.agent?.close();
               current.agent = undefined;
@@ -650,7 +651,7 @@ export async function createLessonChatHost({
         const fresh = url.searchParams.get('version') !== String(stateVersion);
         const detail = fresh ? chats.get(id) : chats.version(id);
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
-        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, nativeThread, failure, ...message}) => ({
+        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, nativeThread, failure, diagnostics, ...message}) => ({
           ...message, effects: message.effects?.map(({requestDigest, ...effect}) =>
             effect.status === 'confirmed' && ['media-speech', 'media-image'].includes(effect.kind)
               && !(disclose && connection?.conversationId === id && connection.previews.has(effect.id))
@@ -1061,7 +1062,7 @@ export async function createLessonChatHost({
       turnSettled = new Promise(resolve => { settle = resolve; });
       let current;
       let watch;
-      let exchange;
+      let exchange, diagnostics;
       let phase = 'prepare';
       let failure;
       let accepted = false;
@@ -1081,7 +1082,8 @@ export async function createLessonChatHost({
         turnWritten = turnWritten.then(async () => {
           const patch = update();
           if (patch === false) return;
-          const next = {...exchange, ...patch, effects: [...effects.values()], ...steeringFields()};
+          const next = {...exchange, ...patch, effects: [...effects.values()], ...steeringFields(),
+            ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
           await chats.putTurn(conversationId, next);
           exchange = next;
           chatVersion++;
@@ -1091,6 +1093,7 @@ export async function createLessonChatHost({
       const recordEffect = effect => canvasUndo.record(startingLogin.id, conversationId, effect,
         receipt => writeTurnUpdate(() => {
           effects.set(receipt.id, receipt);
+          diagnostics?.effect(receipt);
           return {dependencies: sourceDependencies(current)};
         }));
       async function stopSteering() {
@@ -1286,8 +1289,17 @@ export async function createLessonChatHost({
         if (current !== connection || (navigation && !await checkAccess(current))) {
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
+        if (personal) {
+          const continuation = current.hasHistory ? (current.resumedNative ? 'resumed' : 'warm')
+            : recall.length ? 'explicit-text-recall' : recalled.length ? 'automatic-text-recall' : 'fresh';
+          diagnostics = startTurnDiagnostics({...diagnosticRelease, kitRevision: lessons.kit?.revision,
+            model: current.login.chatgpt?.model, mode: workMode, collection: current.collection,
+            nativeGeneration: current.native?.generation, continuation, recalledExchanges: recalled.length});
+          current.resumedNative = false;
+        }
         exchange = {turnId, requestHash, status: 'running', question: text, answer: '',
-          attachments: attached.map(file => file.name), recipient: current.login.recipient, destination: active.id};
+          attachments: attached.map(file => file.name), recipient: current.login.recipient, destination: active.id,
+          ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
         await chats.putTurn(conversationId, exchange);
         current.nativeSaved = false;
         accepted = true;
@@ -1544,6 +1556,7 @@ export async function createLessonChatHost({
               const dependencies = sourceDependencies(current);
               const saved = {...artifact, ...(recovery && {recovery: true}), ...(revisionOf !== undefined && {revisionOf}), dependencies};
               writing = true;
+              diagnostics?.offer(artifact.id);
               const artifacts = exchange.artifacts ?? [];
               // An explicit offer of the verified bytes takes over the checkpoint's slot.
               if (!recovery && artifact.mediaEffectId) {
@@ -1682,7 +1695,7 @@ export async function createLessonChatHost({
             progress: text => progress.push(text),
           })}
           : await current.agent.turn({
-            effort: connectionStatus().effort, conversationId, text, log, liveTurn, attachments: inputs, context, author, progress: reportProgress,
+            effort: connectionStatus().effort, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
             place: (revision, signal) => scopedLessons.place({revision, signal, progress: reportProgress}),
           });
         } catch (error) {
@@ -1711,7 +1724,8 @@ export async function createLessonChatHost({
           ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
           effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
-          dependencies: sourceDependencies(current)};
+          dependencies: sourceDependencies(current),
+          ...(diagnostics && {diagnostics: diagnostics.snapshot(interrupted ? 'interrupted' : 'completed')})};
         // A single standalone generation is already a verified result. An
         // explicit offer or archive action takes precedence over its ingredients.
         const standalone = checkpoints.length === 1 && !offerCount()
@@ -1781,6 +1795,7 @@ export async function createLessonChatHost({
             await stopSteering();
             await turnWritten.catch(() => {});
             const interrupted = {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true, ...(failure && {failure}),
+              ...(diagnostics && {diagnostics: diagnostics.snapshot(failure && !liveTurn?.signal.aborted ? 'failed' : 'interrupted')}),
               effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect)};
             await chats.putTurn(conversationId, interrupted);
             exchange = interrupted;

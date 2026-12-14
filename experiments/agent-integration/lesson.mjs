@@ -286,6 +286,9 @@ export async function connectLessons({origin, archive, workspace, navigation = t
     find: ['query', 'class', 'subject', 'series'], resolve: ['lesson', 'class', 'subject', 'series'],
     materials: ['lesson'], open: ['lesson', 'from-lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
     rename: ['lesson', 'path', 'name', 'previous-name'], link: ['lesson', 'link', 'title'],
+    'style-status': ['lesson', 'path', 'name'],
+    'update-style': ['lesson', 'path', 'name', 'revision', 'css'],
+    'restore-style': ['lesson', 'path', 'name', 'revision', 'restore'],
     'request-delete': ['lesson', 'path'], order: ['lesson', 'order'], refresh: [],
   };
 
@@ -296,16 +299,18 @@ export async function connectLessons({origin, archive, workspace, navigation = t
     const args = [];
     for (const [key, value] of Object.entries(options)) {
       if (!archiveOptions[action].includes(key)) throw Error('Unbekannte Archivoption: ' + key);
-      if (key === 'order') continue;
+      if (key === 'order' || key === 'css') continue;
       if (typeof value !== 'string' || value.length > 2000 || value.startsWith('--')) throw Error('Ungültige Archivoption: ' + key);
       args.push('--' + key, value);
     }
     signal?.throwIfAborted();
     await checkArchive();
-    if (action !== 'order') return await teachingWithSignal(signal, action, ...args);
-    return withMaterialStaging('tafelraum-archive-order-', async folder => {
-      const command = join(folder, 'order.json');
-      await writeFile(command, JSON.stringify(options.order), {flag: 'wx', mode: 0o600, signal});
+    if (action !== 'order' && action !== 'update-style') return await teachingWithSignal(signal, action, ...args);
+    const style = action === 'update-style';
+    if (style && (typeof options.css !== 'string' || !options.css.trim())) throw Error('Stylesheet fehlt.');
+    return withMaterialStaging('tafelraum-archive-', async folder => {
+      const command = join(folder, style ? 'style.css' : 'order.json');
+      await writeFile(command, style ? options.css : JSON.stringify(options.order), {flag: 'wx', mode: 0o600, signal});
       return await teachingWithSignal(signal, action, ...args, '--file', command);
     }, stagingRoot);
   }

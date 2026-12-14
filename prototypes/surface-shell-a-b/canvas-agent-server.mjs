@@ -1,6 +1,6 @@
 import {createHash,randomUUID,randomBytes} from 'node:crypto';
 import {canvasAgentProtocol,readCanvasAgentCommand} from './canvas-agent-protocol.mjs';
-import {teachingAgentPrefix,teachingAgentProtocol,readTeachingAgentCommand} from './teaching-agent-protocol.mjs';
+import {isLocalAgentRequest,teachingAgentPrefix,teachingAgentProtocol,readTeachingAgentCommand} from './teaching-agent-protocol.mjs';
 function reply(res,status,value){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));}
 async function body(req){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>256*1024)throw new Error('Auftrag zu groß.');parts.push(chunk);}return JSON.parse(Buffer.concat(parts).toString());}
 /** RAM-only transport. It never reads or writes a lesson or replays delivered work. */
@@ -82,9 +82,7 @@ export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000
  const middleware=async(req,res,next)=>{
   const url=new URL(req.url??'/','http://local');if(!url.pathname.startsWith(prefix+'/'))return next();
   // Custom header prevents form/opaque-sandbox requests; exact Origin defeats other local ports.
-  const host=req.headers.host??'',origin=req.headers.origin;
-  if(!/^(127\.0\.0\.1|localhost):\d+$/.test(host)||req.headers['x-tafelraum-agent']!=='1'
-    ||(origin!==undefined&&origin!==`http://${host}`)||['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return reply(res,403,{error:'Lokaler Agentzugriff nicht erlaubt.'});
+  if(!isLocalAgentRequest(req.headers))return reply(res,403,{error:'Lokaler Agentzugriff nicht erlaubt.'});
   try{
    if(url.pathname===prefix+'/sessions'&&req.method==='GET'){
     const entries=[...sessions.keys()].flatMap(id=>{const s=current(id);return s?.ready?[{id,lessonId:s.lessonId,title:s.title,protocol,

@@ -1,5 +1,6 @@
 export const teachingAgentProtocol:string;
 export const teachingAgentPrefix:string;
+export function isLocalAgentRequest(headers:Record<string,string|string[]|undefined>):boolean;
 export type WorkPhaseCommand = {type:'workPhase';lessonId:string;workId:string;action:'start'|'heartbeat'|'finish'|'cancel';scope?:'archive'|'canvas';preparation?:'images'};
 export type TeachingCommand = {type:'requestMaterialDeletion';lessonId:string;expectedRevision:string;path:string} | WorkPhaseCommand | {type:'context'|'refresh'} | {type:'materialActivity';lessonId:string;operationId:string;phase:'begin'|'added'|'clear'|'unconfirmed'|'saved'|'failed';workId?:string;materialPath?:string} | {type:'openLesson';lessonId:string;expectedLessonId:string;expectedRevision:string|null};
 export function readTeachingAgentCommand(value:unknown):TeachingCommand;

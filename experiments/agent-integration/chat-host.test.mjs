@@ -1,3 +1,4 @@
+import {startTurnDiagnostics} from './turn-diagnostics.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {EventEmitter, once} from 'node:events';
@@ -196,8 +197,9 @@ test('native fixture retries retain confirmed results, revocation blocks the nex
     navigation: true, personal: true, checkAccess: () => allowed,
     chatgpt: {model: 'gpt-6.1-sol'}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
   });
+  const diagnostics = startTurnDiagnostics({});
   function turn(liveTurn) {
-    return agent.turn({conversationId, text: mode, context: {}, liveTurn,
+    return agent.turn({conversationId, text: mode, context: {}, liveTurn, diagnostics,
       author: {call() {
         effects++;
         dropToolStream?.();
@@ -205,6 +207,11 @@ test('native fixture retries retain confirmed results, revocation blocks the nex
       }, evidence() {}, close() {}}});
   }
   assert.equal((await turn()).text, 'Recovered');
+  const trace = diagnostics.snapshot('completed');
+  assert.ok(trace.events.some(row => row.kind === 'native-thread' && row.threadId));
+  assert.ok(trace.events.some(row => row.kind === 'native-turn' && row.turnId));
+  assert.ok(trace.events.some(row => row.kind === 'tool' && row.name === 'inspect_canvas' && row.sent));
+  assert.doesNotMatch(JSON.stringify(trace), /synthetic|Recovered/);
   assert.equal(calls, 5);
   assert.equal(effects, 1);
 
@@ -555,6 +562,12 @@ test('native model requests follow the host connection and current source rights
     const checkpoint = async id => (await (await openLessonFiles(archive, workspace)).readConversations([id]))[0][1].messages.at(-1)?.nativeThread;
     const beforeRestart = await checkpoint(conversationId);
     assert.ok(beforeRestart?.id);
+    const [[, savedChat]] = await (await openLessonFiles(archive, workspace)).readConversations([conversationId]);
+    const diagnostic = savedChat.messages.at(-1).diagnostics;
+    assert.equal(diagnostic.outcome, 'completed');
+    assert.equal(diagnostic.continuation, 'warm');
+    assert.equal(diagnostic.events.find(row => row.kind === 'native-thread').threadId, beforeRestart.id);
+    assert.doesNotMatch(JSON.stringify(diagnostic), /extra stored exchange/);
     await chat.close();
     chat = await createLessonChatHost(options);
     const rec = await get('', conversationId);
@@ -564,6 +577,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal(rec.messages[index].status, 'completed');
     assert.equal(rec.messages[index].recipient, undefined);
     assert.equal(rec.messages.at(-1).nativeThread, undefined);
+    assert.ok(rec.messages.every(message => !Object.hasOwn(message, 'diagnostics')));
     await chat.startFixture(origin + '/model');
     const requestCount = requests.length;
     const replacedIndex = rec.messages.findIndex(message => message.question === 'read retained material');
@@ -1539,6 +1553,11 @@ test('host process loss keeps acknowledged private results and confirmed effects
   const [[, persisted]] = await (await openLessonFiles(archive, workspace)).readConversations([conversationId]);
   const [running] = persisted.messages;
   assert.equal(running.status, 'running');
+  assert.equal(running.diagnostics.outcome, 'running');
+  assert.deepEqual(running.diagnostics.events.filter(row => row.kind === 'effect').map(row => row.status),
+    ['pending', 'confirmed', 'pending']);
+  assert.ok(running.diagnostics.events.some(row => row.kind === 'offer' && row.artifactId === id));
+  assert.doesNotMatch(JSON.stringify(running.diagnostics), /Synthetische Änderung|installed.txt/);
   assert.equal(running.artifacts[0].id, id);
   assert.equal(running.artifacts[0].dependencies.shareable, true);
   assert.equal((await original.get()).messages[0].artifacts, undefined);
@@ -1550,6 +1569,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
   const reopened = await launch();
   const after = await reopened.get();
   const [message] = after.messages;
+  assert.equal(message.diagnostics, undefined);
   assert.equal(message.status, 'interrupted');
   assert.deepEqual(message.effects.map(effect => [effect.status, effect.lessonId, effect.path]), [
     ['confirmed', 'target', 'installed.txt'], ['uncertain', 'target', undefined],

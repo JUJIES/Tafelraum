@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-14 · Worksheet styles and private turn diagnostics
+
+Use [revision-checked stylesheet writes](47_TEACHING_AGENT.md#css-eines-arbeitsblatts-ändern)
+for layout corrections to shared A4 packages. Preserve form and placement identities.
+Keep [native turn diagnostics](../AGENT_DIAGNOSTICS.md) on the private exchange
+so normal conversation retention applies. No additional transport or log service.
+
 ## 2026-12-14 · Teacher workspace during presentation
 
 Keep conversation zoom local and open a single interactive preview beside

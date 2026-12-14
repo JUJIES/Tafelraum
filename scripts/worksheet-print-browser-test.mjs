@@ -17,7 +17,10 @@ const kit = process.argv[2] ? path.resolve(process.argv[2]) : path.join(app,'age
 const json = async file => JSON.parse(await readFile(file,'utf8'));
 const references = path.join(kit,'docs/agent-references');
 const files = await json(path.join(references,'files.json'));
-const folders = [path.join(kit,'docs/agent-examples/starter-worksheet'),
+// Optional package paths exercise the same host plus tighter printable areas.
+const requested = process.argv.slice(3).map(directory=>path.resolve(directory));
+const starter = path.join(kit,'docs/agent-examples/starter-worksheet');
+const folders = requested.length ? requested : [starter,
   ...files.filter(f=>f.endsWith('/manifest.json')).map(f=>path.join(references,path.dirname(f)))];
 const temporary = await mkdtemp(path.join(tmpdir(),'worksheet-proof-'));
 const pdf = path.join(temporary,'proof.pdf');
@@ -33,6 +36,8 @@ try {
   const host = await printHost(browser);
   let pages = 0;
   for (const directory of folders) {
+    if(requested.length)await promisify(execFile)(process.execPath,[
+      path.join(kit,'scripts/check-interactive-material.mjs'),'--source-dir',directory,'--require-print']);
     const manifest = await json(path.join(directory,'manifest.json'));
     await page.goto(pathToFileURL(path.join(directory,manifest.entry)).href);
     await page.emulateMedia({media:'print'});
@@ -44,6 +49,17 @@ try {
     assert.ok(count>0,manifest.id);
     await page.pdf({path:pdf,printBackground:true,preferCSSPageSize:true});
     await check(directory,count);
+    if(requested.length){
+      for(const margin of [15,20]){
+        const rule=await page.addStyleTag({content:'@page { size: A4 '+manifest.print.orientation+'; margin: '+margin+'mm 13mm !important; }'});
+        try{
+          await page.pdf({path:pdf,printBackground:true,preferCSSPageSize:true});
+          await check(directory,count);
+        }catch(error){
+          throw new Error(manifest.id+' ('+margin+' mm): '+error.message,{cause:error});
+        }finally{await rule.evaluate(node=>node.remove());}
+      }
+    }
     await host.mount(directory,manifest);
     await host.render(pdf);
     await check(directory,count);
@@ -56,11 +72,11 @@ try {
   ]) {
     await page.setContent('<style>@page{size:A4;margin:0}body{margin:0}</style>'+content);
     await page.pdf({path:pdf,preferCSSPageSize:true});
-    await assert.rejects(check(folders[0],1),reason);
+    await assert.rejects(check(starter,1),reason);
   }
   const fixture = path.join(temporary,'proof-sheet');
   await mkdir(fixture);
-  const manifest = {...await json(path.join(folders[0],'manifest.json')),id:'proof-sheet'};
+  const manifest = {...await json(path.join(starter,'manifest.json')),id:'proof-sheet'};
   const save = () => writeFile(path.join(fixture,'manifest.json'),JSON.stringify(manifest));
   await save();
   await writeFile(path.join(fixture,manifest.entry),`<!doctype html>
@@ -98,9 +114,21 @@ try {
     await save();
     await assert.rejects(check(fixture,1),/A4-Ausrichtung/);
   }
+  // A full-height worksheet may fit the default dialog but overflow after a printer switch.
+  manifest.print.orientation='landscape';
+  await save();
+  await page.setContent('<style>@page{size:A4 landscape;margin:10mm 13mm}body{margin:0}</style><div style="height:181mm">First</div><div>Last</div>');
+  await page.pdf({path:pdf,preferCSSPageSize:true});
+  await check(fixture,1);
+  await page.addStyleTag({content:'@page{size:A4 landscape;margin:15mm 13mm !important}'});
+  await page.pdf({path:pdf,preferCSSPageSize:true});
+  await assert.rejects(check(fixture,1),/statt 1 Seiten/);
+  manifest.print.orientation='portrait';
+  await save();
   await rm(pdf);
   await promisify(execFile)('pdfunite',[portrait,landscape,pdf]);
   await assert.rejects(check(fixture,2),/page-2.*A4-Ausrichtung/);
+  if(requested.length)console.log('Additional 15 mm and 20 mm vertical margin checks passed.');
   console.log(folders.length+' worksheets, '+pages+' pages. Original and top-level print verified. Cleanup, orientation, overflow, blank and margin controls passed.');
 } finally {
   await browser?.close();

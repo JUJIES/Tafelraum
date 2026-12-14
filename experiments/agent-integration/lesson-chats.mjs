@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {attachment} from './lesson-files.mjs';
 import {textSection} from './document-read.mjs';
+import {diagnosticTurnLimit} from './turn-diagnostics.mjs';
 
 const defaultTitle = 'Neues Gespräch';
 const statuses = ['active', 'archived', 'trash'];
@@ -93,7 +94,7 @@ const isReference = value => hasSource(value) && (value.kind === 'lesson'
   || (value.kind === 'material' && isText(value.path)) || (value.kind === 'clip' && isText(value.clipId)));
 
 function isLegacyExchange(message) {
-  return isExchange(message) && ['turnId', 'requestHash', 'recipient', 'dependencies', 'effects', 'status', 'steering']
+  return isExchange(message) && ['turnId', 'requestHash', 'recipient', 'dependencies', 'effects', 'status', 'steering', 'diagnostics']
     .every(field => !Object.hasOwn(message, field))
     && validList(message.attachments, isText) && validList(message.progress, isText)
     && validList(message.references, isReference)
@@ -343,6 +344,14 @@ export async function createConversations(files) {
     if (next.status === 'completed' && next.steering) next.steering = finalizeSteering(next.steering);
     if (index < 0) messages.push(next);
     else messages[index] = next;
+    if (next.diagnostics && !previous) {
+      let retained = 0;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (!messages[i].diagnostics || ++retained <= diagnosticTurnLimit) continue;
+        const {diagnostics, ...older} = messages[i];
+        messages[i] = older;
+      }
+    }
     const nextRecord = {...record, messages, revision: record.revision + 1, updatedAt: new Date().toISOString()};
     if (!record.messages.length && record.title === defaultTitle && !record.customTitle) {
       nextRecord.title = questionTitle(exchange.question) || defaultTitle;

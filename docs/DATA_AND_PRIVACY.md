@@ -125,6 +125,9 @@ backups also retain the original lesson histories and saved context in sibling
 lesson folders. The teacher can read local records without a model login.
 Permanent deletion leaves a reimport marker and preserves the original V1
 recovery files and independent teaching materials. [Recovery details](../experiments/agent-integration/LESSON_CHAT.md#local-records-and-recovery).
+The personal host stores [bounded turn diagnostics](AGENT_DIAGNOSTICS.md)
+in the same private conversation. Archive backups also include earlier worksheet
+styles under `.history/worksheet-styles`. Treat CSS as lesson content.
 New exchanges carry a local recipient fingerprint and known source dependencies.
 On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.

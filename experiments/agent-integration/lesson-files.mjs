@@ -26,7 +26,19 @@ async function operate(archive, identity, command, args, data, decode = value =>
     child.once('close', resolve);
   });
   child.stdin.on('error', () => {}); // The helper may reject the path before reading input.
-  child.stdin.end(data === undefined ? undefined : JSON.stringify(data) + '\n');
+  let input;
+  if (data !== undefined) {
+    input = JSON.stringify(data) + '\n';
+    // Match the protected store's conversation limit. Drop optional observations
+    // before they can cause an otherwise valid conversation write to be rejected.
+    const limit = 80 * 1024 * 1024;
+    if (command === 'write-conversation' && input.length > limit / 4 && Buffer.byteLength(input) > limit
+        && data.messages?.some(message => Object.hasOwn(message, 'diagnostics'))) {
+      const messages = data.messages.map(({diagnostics, ...message}) => message);
+      input = JSON.stringify({...data, messages}) + '\n';
+    }
+  }
+  child.stdin.end(input);
   const records = [];
   const output = createInterface({input: child.stdout, crlfDelay: Infinity});
   try {

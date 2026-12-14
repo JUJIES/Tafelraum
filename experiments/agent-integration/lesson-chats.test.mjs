@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {startTurnDiagnostics} from './turn-diagnostics.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
 
@@ -150,6 +151,33 @@ test('first-start creation, last selection, revisions, draft and status survive 
   await chats.putTurn(second, turn('manual-title'));
   assert.equal((await reopen()).get(second).title, 'Neuer Name');
   assert.deepEqual((await reopen()).get(second).draft, draft);
+});
+
+test('diagnostics bound large turns and reject free text in tool and native events', () => {
+  const d = startTurnDiagnostics({});
+  const finish = d.call({tool:'secret', callId:'secret', arguments:{action:'secret'}}, new Map());
+  d.effect({id:randomUUID(), status:'confirmed'});
+  finish('returned', {sent:true});
+  for (let i=0; i<80; i++) d.native({type:'agentMessage', id:'secret', text:'secret', durationMs:i});
+  const summary = d.snapshot('completed');
+  assert.equal(summary.eventCounts['native-item'],80);
+  assert.equal(summary.events.length,64);
+  assert.equal(summary.omittedEvents,18);
+  assert.equal(summary.events[0].name,'unknown');
+  assert.equal(summary.events.at(-1).durationMs,79);
+  assert.doesNotMatch(JSON.stringify(summary), /secret/);
+});
+
+test('only the last 24 diagnostic summaries survive a reopen, without removing messages', async t => {
+  const {files, reopen} = await fixture(t);
+  const chats = await createConversations(files);
+  const id = chats.selectedId;
+  for (let i = 0; i < 25; i++) await chats.putTurn(id, turn(String(i), {diagnostics: {version: 1, durationMs: i}}));
+  const {messages} = (await reopen()).get(id);
+  assert.equal(messages.length, 25);
+  assert.equal(messages[0].diagnostics, undefined);
+  assert.equal(messages[1].diagnostics.durationMs, 1);
+  assert.equal(messages.at(-1).diagnostics.durationMs, 24);
 });
 
 test('turns keep their position and private metadata and recovery cannot interrupt a live owner', async t => {

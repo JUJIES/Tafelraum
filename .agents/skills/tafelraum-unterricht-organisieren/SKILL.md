@@ -73,6 +73,15 @@ Die Produktwerkzeuge führen die Arbeitsphase für beauftragte Schreibschritte. 
 Fortschrittsanzeige ist kein Grund, bestätigte Schritte zu wiederholen.
 Beim externen CLI-Zugang gelten [Start, Heartbeat und Abschluss](../../../docs/implementation/47_TEACHING_AGENT.md#continuous-lesson-preparation-local-development).
 
+## Nur die Gestaltung eines Arbeitsblatts korrigieren
+
+Bei gemeinsamen A4-Seiten mit eigener CSS-Datei zuerst Paket und Ziel prüfen.
+Mit `style-status` die Revision lesen, das Paket exportieren und die vollständige
+geänderte CSS-Datei an der Kopie prüfen. Bei `archive_request` übernimmt
+`update-style` mit `lesson`, `path`, `name`, `revision` und `css` nur die Gestaltung.
+Für `restore-style` die aktuelle Revision und den gewünschten früheren Hash als
+`restore` angeben. Bei Konflikten neu lesen. Keine zweite Platzierung anlegen.
+
 ## Canvas und Präsentation
 
 Für eine beauftragte Canvasvorbereitung müssen Zielstunde, Materialbestand und

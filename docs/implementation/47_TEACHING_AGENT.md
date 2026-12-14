@@ -4,6 +4,27 @@ Stand: 29.10.2026. Lokaler Skill und Befehlszugang, kein zweites Archivmodell.
 Ein geeigneter Agent kann Material in beliebigen Chats erstellen und einer ausdrücklich
 bezeichneten Stunde zuordnen. Der Chat ist keine feste Reihenbindung.
 
+## CSS eines Arbeitsblatts ändern
+
+Nur für eigene Stundenpakete mit gemeinsamen A4-Seiten und vorhandener
+CSS-Datei im Paketstamm. Der externe Zugang über `scripts/tafelraum-unterricht.mjs`
+verwendet `--lesson ID --path interaktiv/PAKET --name style.css` mit folgenden Befehlen.
+
+- `style-status` liefert den SHA-256-Stand und bis zu 20 frühere Versionen.
+- `update-style --revision HASH --file /pfad/neu.css` übernimmt das vollständige UTF-8-Stylesheet.
+- `restore-style --revision HASH --restore FRÜHERER_HASH` prüft die Sicherung vor der Rückkehr.
+
+Die Archivwarteschlange prüft die Revision, sichert die bisherigen Bytes unter
+`.history/worksheet-styles` und ersetzt nur die CSS-Datei atomar. Die Historie ist
+an Materialbasis, Paket und Dateinamen gebunden. HTML, Eingaben und Platzierungen
+bleiben bestehen. Bereits offene Ansichten zeigen die Änderung eventuell erst nach
+dem erneuten Öffnen. Bei unklarer Antwort den Stand erneut lesen.
+
+Im Entwicklungscheckout prüft `node scripts/worksheet-print-browser-test.mjs . /pfad/zur/paketkopie`
+das Original, den Druckhost und zusätzlich 15 und 20 mm oberen und unteren Rand
+in Chromium mit Poppler. Ohne Paketpfad laufen die bisherigen Beispiele. Die
+Druckerauswahl im nativen Dialog bleibt ein eigener manueller Test.
+
 ## Löschanfrage für Archivmaterial
 
 `request-delete --lesson … --path …` öffnet für genau einen gelisteten
