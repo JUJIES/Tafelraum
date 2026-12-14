@@ -195,6 +195,7 @@ try{
   assert.equal((await canvas('inspect',session)).state.objects.length,0);
   await assert.rejects(workCall('finish',failedWork));
   await workCall('cancel',failedWork);
+  await dock.getByText('Vorbereitung abgebrochen',{exact:true}).waitFor();
   checks.push('Missing material leaves no partial batch or preview and replay cannot turn failure into success');
 
   const placementWork='22222222-2222-4222-8222-222222222222';
@@ -237,6 +238,7 @@ try{
   assert.equal(stale.ok,false);assert.equal(stale.applied,false);
   await assert.rejects(workCall('finish',placementWork));
   await workCall('cancel',placementWork);
+  await dock.getByText('Abgebrochen · Teilschritte gespeichert',{exact:true}).waitFor();
   const clipWork='33333333-3333-4333-8333-333333333333';
   await workCall('start',clipWork);
   const pictureId=applied.created.picture[0];
@@ -468,6 +470,15 @@ try{
   assert.equal(JSON.stringify(await (await fetch(boardUrl)).json()).includes(saveProbe),true);
   await assert.rejects(workCall('finish',saveWork));
   await workCall('cancel',saveWork);
+  await dock.getByText('Abgebrochen · Teilschritte gespeichert',{exact:true}).waitFor();
+  inspected=await canvas('inspect',session);
+  await writeFile(commandFile,JSON.stringify({type:'apply',expectedRevision:inspected.state.revision,operations:[
+    {type:'text',key:'next',text:'Standalone save',fontSize:24,x:50,y:220}
+  ]}));
+  assert.equal((await canvas('apply',session,['--file',commandFile,'--request-id','standalone-save'])).persisted,true);
+  await dock.getByText('Canvas gespeichert',{exact:true}).waitFor();
+  await dock.locator('[data-state]').waitFor({state:'hidden',timeout:10000});
+  checks.push('A cancelled phase stays dismissed after the next standalone success fades');
   checks.push('Applied-but-unsaved changes show a persistent error; an ordinary later flush saves the existing scene without replay');
   await page.reload();
   const restoredSheet=page.frameLocator('iframe[title="Arbeitsblatt – technische Vorlage"]').locator('textarea').first();

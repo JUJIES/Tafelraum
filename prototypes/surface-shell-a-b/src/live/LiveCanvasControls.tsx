@@ -175,6 +175,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     setChoice(null);
     void room.start();
   };
+  const showPresentationMenu = live.presenting || Boolean(roomState.error) || roomState.startup === "failed" || (nativeMacRoom() && (!inventory || inventory.devices.length >= 2));
   const {target} = roomState;
   const targetLabel=target.kind==='clip' ? `Clip ${target.clip.number}`
     :target.kind==='material'?(target.number ? t("Clip {0} · {1}", target.number, target.title) : t("Material · {0}", target.title)):target.kind==='waiting'?t("Clip auswählen"):'Canvas';
@@ -200,15 +201,15 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     {live.previewOpen && <RoomPreview room={room} screen={roomState.screen} onFocus={live.focusArea} onClose={()=>live.setPreviewOpen(false)}/>}
     {!live.presenting&&<button type="button" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
       aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht starten")}</span></button>}
-    <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
+    {showPresentationMenu && <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
       aria-label={live.presenting ? `Room Canvas, ${blockedChannel ? roomLabel : roomStartupLabel??targetLabel}` : t("Präsentieren")}
       disabled={!live.ready}
       onClick={() => live.setOpen(!live.open)}>
       {live.presenting ? <><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht")}</span></> : <ChevronDown aria-hidden="true"/>}
       {live.presenting && <span className="live-host-mode" data-mode={roomStartupLabel?'canvas':target.kind} data-empty={!!blockedChannel||roomState.startup==='failed'}>{roomLabel}</span>}
-    </button>
+    </button>}
     {hasTarget&&<button type="button" className="live-target-clear" aria-label={t("Inhalt ausblenden")} title={t("Inhalt ausblenden")} onClick={()=>room.waitForClip()}><X aria-hidden="true"/></button>}
-    {live.open && <div id="live-host-panel" ref={panelRef} className="live-host-panel" role="region" aria-label={t("Präsentieren")}>
+    {showPresentationMenu && live.open && <div id="live-host-panel" ref={panelRef} className="live-host-panel" role="region" aria-label={t("Präsentieren")}>
       <div className="live-host-heading"><h2>{t("Präsentieren")}</h2><button className="live-host-icon" aria-label={t("Schließen")} onClick={() => { live.setOpen(false); triggerRef.current?.focus(); }}><X/></button></div>
       {blockedChannel&&<button type="button" className="live-host-copy live-host-recall" onClick={()=>{
         live.setOpen(false);

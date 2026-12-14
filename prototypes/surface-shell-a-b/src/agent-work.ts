@@ -42,7 +42,13 @@ export function createAgentWorkTracker(now=()=>Date.now()){
   }
   function observe(lessonId:string,id:string,label:string|null,phase:string,until:number,evidence?:ActivityEvidence){
     expire();
-    for(const work of works.values())if(work.lessonId===lessonId&&work.outcome==='active'){
+    for(const work of works.values()){
+      if(work.lessonId!==lessonId)continue;
+      if(work.outcome!=='active'){
+        // A new standalone step supersedes the badge, but keep the ID for retries.
+        if(phase==='working'&&!work.operations.has(id)&&!evidence?.workId)work.until=Math.min(work.until,now());
+        continue;
+      }
       if(phase!=='working'&&!work.operations.has(id))continue; // Ignore late results from another phase.
       if(evidence?.workId && evidence.workId!==work.id)continue;
       if(work.scope==='archive'&&(evidence?.source!=='material'||evidence.workId!==work.id))continue;
@@ -79,7 +85,12 @@ export function createAgentWorkTracker(now=()=>Date.now()){
     const work=requireWork(lessonId,workId);
     if(action==='cancel'){
       if(work.outcome==='finished')throw new Error('Arbeitsphase bereits abgeschlossen.');
-      work.outcome='cancelled';work.phase='error';work.label='Vorbereitung abgebrochen';work.until=Infinity;work.version++;return work;
+      if(work.outcome!=='active')return work;
+      const saved=hasArchivedMaterial(work)||[...work.operations.values()].some(
+        op=>op.phase==='done'&&op.evidence?.source==='canvas');
+      work.outcome='cancelled';work.phase='error';
+      work.label=saved?'Abgebrochen · Teilschritte gespeichert':'Vorbereitung abgebrochen';
+      work.until=Infinity;work.version++;return work;
     }
     if(action!=='heartbeat')throw new Error('Abschluss benötigt bestätigte Speicherung.');
     requireActive(lessonId,workId);work.until=now()+workLeaseMs;return work;

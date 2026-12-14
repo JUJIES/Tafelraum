@@ -85,3 +85,31 @@ test('canvas completion counts saved images across batches',()=>{
  assert.equal(result.imageCount,7);
  assert.equal(result.label,'Canvas gespeichert · {0} Bilder');
 });
+
+test('standalone work retires a cancelled badge only in its lesson, even after retries',()=>{
+ let clock=10;const tracker=createAgentWorkTracker(()=>clock);
+ tracker.command(cmd('start'));
+ tracker.observe('lesson','saved','Speichert den Canvas','working',Infinity);
+ tracker.observe('lesson','saved','Canvas gespeichert','done',Infinity,{source:'canvas'});
+ assert.equal(tracker.command(cmd('cancel')).label,'Abgebrochen · Teilschritte gespeichert');
+ tracker.observe('other','new','Ordnet den Canvas','working',Infinity);
+ tracker.observe('lesson','saved','Canvas gespeichert','done',Infinity,{source:'canvas'});
+ assert.equal(tracker.visible().length,1);
+ tracker.observe('lesson','next','Ordnet den Canvas','working',Infinity);
+ tracker.observe('lesson','next','Canvas gespeichert','done',Infinity,{source:'canvas'});
+ clock+=agentSuccessMs+1;
+ assert.equal(tracker.command(cmd('cancel')).outcome,'cancelled');
+ assert.deepEqual(tracker.visible(),[]);
+ assert.throws(()=>tracker.check('lesson',id),/beendet/);
+});
+
+test('cleanup cannot replace a failed flush or expired lease with cancellation',()=>{
+ let clock=0;const tracker=createAgentWorkTracker(()=>clock);
+ tracker.command(cmd('start'));
+ tracker.fail('lesson',id,'Übernommen · noch nicht gespeichert');
+ assert.equal(tracker.command(cmd('cancel')).label,'Übernommen · noch nicht gespeichert');
+ tracker.command(cmd('start','lesson',other));
+ clock+=workLeaseMs;
+ assert.equal(tracker.command(cmd('cancel','lesson',other)).outcome,'unconfirmed');
+ assert.equal(tracker.visible()[0].label,'Ergebnis unbestätigt');
+});

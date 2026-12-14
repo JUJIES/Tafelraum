@@ -90,3 +90,14 @@ Die Anzeige wechselt beim tatsächlichen Canvascommit zu „Speichert den Canvas
 Die Vorbereitungskarte endet mit dem Sichtbarwerden des platzierten Materials.
 Bildanzahlen stammen aus den aufgelösten Platzierungen beziehungsweise den
 gespeicherten Objekten. Die lokale Arbeitsphase bleibt anbieterunabhängig.
+
+### Abbruch und Folgeaufträge · 14.12.2026
+
+Ein Abbruch beendet eine aktive Arbeitsphase. Bei bestätigten Canvas- oder
+Archivschritten erscheint „Abgebrochen · Teilschritte gespeichert“, sonst
+„Vorbereitung abgebrochen“. Ein späteres Abbruchsignal überschreibt weder
+einen fehlgeschlagenen Abschluss mit Speicherhinweis noch einen Fristablauf.
+Der nächste eigenständige Arbeitsschritt derselben Stunde löst die alte
+Phasenanzeige dauerhaft ab. Nach sechs Sekunden Erfolg kehrt sie nicht
+zurück. Die alte ID bleibt für Wiederholungen bekannt. Die Prüfungen für
+den Gesamtabschluss bleiben unverändert.
