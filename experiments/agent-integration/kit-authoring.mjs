@@ -28,7 +28,7 @@ export const authoringTools = [
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
   tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild.', proofFields, ['page']),
-  tool('begin_worksheet', 'Start a live work phase if needed for an authorized handoff. The integrated assistant can draft and check without a work phase. place_worksheet starts one as needed.'),
+  tool('begin_worksheet', 'Start a live work phase if needed for an authorized handoff. The integrated assistant can draft and check without a work phase. archive_worksheet and place_worksheet start one as needed.'),
   tool('stage_worksheet', 'Check a NEW worksheet and solution from two complete HTML documents with a shared stylesheet (revision=false). To edit archived packages use export_material and stage_worksheet_pair or revise_worksheet. Returns rendered proofs. If you used a Kit layout reference, you may name its verified HTML or CSS path and describe what you adapted.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     revision: {type: 'boolean'},
@@ -39,7 +39,7 @@ export const authoringTools = [
       }, required: ['path', 'adaptation'], additionalProperties: false,
     }},
   }, [...Object.keys(draftLimits), 'revision']),
-  tool('stage_worksheet_pair', 'Stage two complete worksheet and solution package folders from the agent workspace. Use relative paths. Include local media in each package that uses them. New A4 packages require print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page on each page. Use revision=false for an unchanged reopened pair to reuse verified proofs. Changes need fresh checks. Prepares the pair for offer_material or authorized place_worksheet.', {
+  tool('stage_worksheet_pair', 'Stage two complete worksheet and solution package folders from the agent workspace. Use relative paths. Include local media in each package that uses them. New A4 packages require print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page on each page. Use revision=false for an unchanged reopened pair to reuse verified proofs. Changes need fresh checks. Prepares the pair for offer_material, archive_worksheet or place_worksheet.', {
     worksheetPath: textValue, solutionPath: textValue, revision: {type: 'boolean'},
   }),
   tool('read_worksheet_source', 'Read both full archived HTML documents from the active lesson for revise_worksheet. For local search and patching, export_material on each package avoids reading full HTML here. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
@@ -52,6 +52,7 @@ export const authoringTools = [
       }, required: ['target', 'find', 'replace'], additionalProperties: false,
     }},
   }),
+  tool('archive_worksheet', 'Save the checked worksheet and solution as lesson materials without changing the canvas. Returns both material paths for later use, including independent placement with edit_canvas.'),
   tool('place_worksheet', 'Archive the current checked worksheet pair and place only the worksheet at the confirmed target. Requires an explicit archive and placement task and the same checked versions. Omit replaceElementId for a separate placement. To update a placementReplaceable object in place, pass its replaceElementId and current expectedRevision. Earlier files stay archived.', {
     replaceElementId: {...textValue, minLength: 1}, expectedRevision: {...textValue, minLength: 1},
   }, []),
@@ -202,7 +203,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
   let phase;
   let result;
   let checking = false;
-  let placing = false;
+  let saving = false;
 
   async function readKit(paths) {
     if (!Array.isArray(paths) || paths.length < 1 || paths.length > 6) throw Error('Wähle ein bis sechs Kit-Dateien.');
@@ -281,9 +282,9 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     current = undefined;
   }
 
-  async function begin(signal, progress) {
-    phase = await lessons.beginWork(signal);
-    progress('Arbeitsphase für die Platzierung begonnen. Erst das Ergebnis bestätigt die Übernahme.');
+  async function begin(signal, progress, scope = 'canvas') {
+    phase = await lessons.beginWork(signal, scope);
+    progress('Arbeitsphase für das Arbeitsblatt begonnen. Erst das Ergebnis bestätigt die Übernahme.');
   }
 
   async function draftReferences(items) {
@@ -423,7 +424,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
   }
 
   async function newDraft(run) {
-    if (checking || placing) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
+    if (checking || saving) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
     current = undefined;
     checking = true;
     try {
@@ -459,16 +460,16 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
         case 'lesson_status':
           return [{type: 'inputText', text: JSON.stringify(await lessons.authoringContext())}];
         case 'begin_worksheet':
-          if (checking || placing) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
+          if (checking || saving) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
           if (lessons.targetId) await discardDisplacedWork(lessons.targetId);
           if (phase) throw Error('Eine Arbeitsphase ist bereits geöffnet.');
           await begin(signal, progress);
-          if (current?.placed || (current?.lessonId && current.lessonId !== phase.lesson)) current = undefined;
+          if (current?.saved || (current?.lessonId && current.lessonId !== phase.lesson)) current = undefined;
           return [{type: 'inputText', text: 'Die Tafelraum-Arbeitsphase ist offen.'}];
         case 'view_proof': {
           const active = await lessons.context();
           const lesson = active.id;
-          const privateDraft = allowPrivateDraft && current && !current.placed
+          const privateDraft = allowPrivateDraft && current && !current.saved
             && (!current.lessonId || current.lessonId === lesson);
           if (!privateDraft && (!active.ready || ('targetId' in lessons && lessons.targetId !== lesson))) throw Error('Stunde gewechselt.');
           const proof = privateDraft || current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
@@ -546,21 +547,30 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
                 }}, signal);
             });
           });
+        case 'archive_worksheet':
         case 'place_worksheet': {
-          if (placing || checking) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
-          if (!current || current.placed) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
+          const archiveOnly = name === 'archive_worksheet';
+          if (archiveOnly && Object.keys(args).length) throw Error('Archivieren benötigt keine Platzierungsangaben.');
+          if (saving || checking) throw Error('Ein Arbeitsblattvorgang läuft bereits.');
+          if (!current || current.saved) throw Error('Es liegt kein geprüfter Entwurf in der Arbeitsphase vor.');
           const {replaceElementId, expectedRevision} = args;
           if (replaceElementId !== undefined && (typeof replaceElementId !== 'string' || !replaceElementId || !expectedRevision)
               || expectedRevision !== undefined && (typeof expectedRevision !== 'string' || !expectedRevision)) {
             throw Error('Zum Ersetzen werden replaceElementId und die aktuelle expectedRevision benötigt.');
           }
           const draft = current;
-          placing = true;
+          saving = true;
           try {
+            // An explicit begin_worksheet opens a canvas phase. Only an
+            // archive phase can finish without a canvas commit.
+            if (archiveOnly && phase) {
+              await phase.close(true);
+              phase = undefined;
+            }
             if (!phase) {
               const active = await lessons.context();
               if (!active.ready || (draft.lessonId && active.id !== draft.lessonId)) throw Error('Die Zielstunde wurde gewechselt.');
-              await begin(signal, progress);
+              await begin(signal, progress, archiveOnly ? 'archive' : 'canvas');
             }
             const work = phase;
             if (draft.lessonId && work.lesson !== draft.lessonId) throw Error('Die Arbeitsphase gehört zu einer anderen Stunde.');
@@ -572,7 +582,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
                 throw error;
               }
               if (draft.source) await verifySource(draft.source, signal);
-              result = await lessons.place({authored: draft.sources, versions: draft.versions, phase: work, revision: draft.revision,
+              result = await lessons.place({archiveOnly, authored: draft.sources, versions: draft.versions, phase: work, revision: draft.revision,
                 replaceElementId, expectedRevision, sourceMaterialPath: draft.source?.materialPath, signal, progress});
             } catch (error) {
               await work.close(true);
@@ -580,7 +590,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             } finally {
               phase = undefined;
             }
-            draft.placed = true;
+            draft.saved = true;
             selected = undefined;
             if (navigation) worksheetHistory.set(work.lesson, {
               assets: draft.assets, proofs: draft.proofs, references: draft.references,
@@ -588,13 +598,14 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             });
             return [{type: 'inputText', text: JSON.stringify({
               persisted: result.persisted, worksheet: result.installed[0].path,
+              ...(archiveOnly ? {solution: result.installed[1].path, canvasChanged: false} : {}),
               elementId: result.replaced?.worksheet ?? result.created?.worksheet?.[0],
               revision: result.existing ? result.revision : result.commitRevision,
               ...(result.replaced?.worksheet ? {replaced: true} : {}),
               ...(result.existing ? {existing: true} : {}), statusNote: result.statusNote,
             })}];
           } finally {
-            placing = false;
+            saving = false;
           }
         }
         default:
@@ -602,13 +613,13 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
       }
     },
     hasWorksheetDraft() {
-      return !!current && !current.placed;
+      return !!current && !current.saved;
     },
     async worksheetOffer() {
       const draft = current;
-      if (!draft || draft.placed || placing) return;
+      if (!draft || draft.saved || saving) return;
       await checkStaging();
-      if (current !== draft || placing) return;
+      if (current !== draft || saving) return;
       return {
         files: draft.sources.map((path, index) => ({root: dirname(path), path: basename(path),
           packageFolder: true, version: draft.versions[index]})),
@@ -617,7 +628,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     },
     async releaseEmptyWorksheet(lesson) {
       if (!phase || phase.lesson !== lesson) return;
-      if (checking || placing || current) throw Error('Ein geprüfter Arbeitsblattentwurf ist noch offen. Schließe die Arbeitsblattarbeit vor dem digitalen Import ab.');
+      if (checking || saving || current) throw Error('Ein geprüfter Arbeitsblattentwurf ist noch offen. Schließe die Arbeitsblattarbeit vor dem digitalen Import ab.');
       const empty = phase;
       phase = undefined;
       await empty.close(true);

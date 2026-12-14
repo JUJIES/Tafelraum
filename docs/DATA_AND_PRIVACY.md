@@ -49,15 +49,11 @@ must not be treated as secret.
 
 ## Can an AI assistant read my data?
 
-Tafelraum does not require an AI account. Connecting an external assistant provides
-local instructions and tools. The external assistant selects its provider.
-The optional built-in lesson chat uses ChatGPT. The normal
-canvas tools do not expose private lesson notes. However, an assistant with file
-access may read archive files, including private notes, through that separate
-permission. A cloud-backed assistant may send content it reads to its provider.
-
-Choose its working directory and permissions deliberately, use invented names
-for trials and public bug reports, and review the provider's own data settings.
+Tafelraum works without an AI account. Where available, the optional lesson
+assistant uses ChatGPT through Codex. Check the account and permissions
+before sharing lesson content. The standard canvas tools exclude private
+lesson notes. Separate file permissions granted to a development tool can
+still allow it to read those notes. Use synthetic data for testing.
 See [agent access and privacy](AGENT_WORKFLOW.md#compatibility-and-privacy).
 
 Optional web research uses individual approval by default. The teacher can
@@ -219,7 +215,7 @@ answer and the host's task context to OpenAI. The older Video Lab integration
 requires an explicit material declaration and a configured local companion.
 It uses the companion's own provider setup.
 
-**AI connection** opens a native Mac dialog. The app keeps the key in the
+**Media API** opens a native Mac dialog. The app keeps the key in the
 macOS Keychain for its app identity. The native process passes it through a
 private pipe to its own local server for one approved direct check. Local HTTP
 offers no key management or key retrieval. Agents and embedded materials have

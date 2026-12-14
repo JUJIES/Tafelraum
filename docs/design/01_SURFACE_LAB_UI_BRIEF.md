@@ -536,8 +536,8 @@ mit laufender Notizanforderung; Dialoge in Hell/Dunkel mit Tastatur prüfen.
 ## Aktueller Funktionsumfang
 
 [Vertrag 61](../implementation/61_DISTRIBUTION_BOUNDARY.md) bestimmt die
-Verfügbarkeit. Remote Canvas ist historisch. Der optionale native
-[KI-Anschluss](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist vom Agentenzugang getrennt.
+Verfügbarkeit. Remote Canvas ist historisch. Die optionale native
+[Medien-API](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist von der ChatGPT-Anmeldung getrennt.
 
 ## Sprache der Oberfläche (30.10.2026)
 
@@ -579,8 +579,7 @@ mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Design` im Dar
 Gleiche48-px-Geometrie und Chevron wie Design; kein neues Sprachmodell oder
 Speichern/Übernehmen-Schritt.
 Das Menü gruppiert `Darstellung` die Zeilen `Hell / Dunkel`, `Design` und
-`Sprache`; `Verbindungen` enthält Agentenzugang und den optionalen
-nativen KI-Anschluss auf unterstützten Macs. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
+`Sprache`; `Unterrichtsassistent` enthält je nach Profil ChatGPT, Agentenrechte und die optionale Medien-API. Ohne Einträge entfällt die Gruppe. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
 und `Version und Updates` beziehungsweise bei manuellen Updates `Version`. Keine leeren
 privaten Einträge, Karten oder zusätzlichen Untermenüs.
 

@@ -271,8 +271,7 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
                     let _ = finished.send(Err(()));
                     return;
                 }
-                let english =
-                    super::ui_language::translate(&app, "KI-Anschluss") == "AI connection";
+                let english = super::ui_language::is_english(&app);
                 // AppKit owns the secure text field. No credentials cross Tauri IPC.
                 unsafe {
                     teacher_ai_manage(colleagues, english);

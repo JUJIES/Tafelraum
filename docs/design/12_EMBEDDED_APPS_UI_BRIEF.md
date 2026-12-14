@@ -156,5 +156,5 @@ Reload auch mit alter deaktivierter Präferenz und Einstellungen ohne Schalter.
 ## Aktueller Funktionsumfang
 
 [Vertrag 61](../implementation/61_DISTRIBUTION_BOUNDARY.md) bestimmt die
-Verfügbarkeit. Remote Canvas ist historisch. Der optionale native
-[KI-Anschluss](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist vom Agentenzugang getrennt.
+Verfügbarkeit. Remote Canvas ist historisch. Die optionale native
+[Medien-API](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) ist von der ChatGPT-Anmeldung getrennt.

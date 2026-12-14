@@ -196,7 +196,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
     try {
       grant = await media.approve({chatgpt, dialogueCue: alternative?.cue, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
-        .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
+        .catch(() => { throw Error('Medienanfrage nicht freigegeben oder Medien-API nicht verfügbar. Nichts gesendet.'); });
       if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
         throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
       }

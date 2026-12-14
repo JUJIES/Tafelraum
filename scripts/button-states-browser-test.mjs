@@ -52,7 +52,7 @@ try{
   for(const theme of ['light','dark'])for(const kind of ['document','recovery','capture','notes','roster','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
    await page.goto(origin+'/audit.html?kind='+kind);await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    if(kind==='shortcuts')await page.getByRole('button',{name:'Tastenkürzel',exact:true}).click();
-   if(kind==='ai')await page.getByRole('button',{name:'KI-Anschluss',exact:true}).click();
+   if(kind==='ai')await page.getByRole('button',{name:'Medien-API',exact:true}).click();
    const dialog=page.getByRole('dialog');await dialog.waitFor();
    if(kind==='notes')await dialog.getByRole('button',{name:'Namen hinterlegen',exact:true}).waitFor();
    if(kind==='roster')await dialog.locator('input').first().waitFor();

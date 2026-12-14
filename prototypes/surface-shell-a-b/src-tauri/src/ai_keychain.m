@@ -44,7 +44,7 @@ void teacher_ai_manage(bool colleagues, bool english) {
         bool configured = status == errSecSuccess;
         if (configured || status == errSecItemNotFound) {
             NSAlert *dialog = [NSAlert new];
-            dialog.messageText = english ? @"AI connection" : @"KI-Anschluss";
+            dialog.messageText = english ? @"Media API" : @"Medien-API";
             dialog.informativeText = english
                 ? (configured ? @"OpenAI API key stored in macOS Keychain. Enter a new key to replace it." : @"Enter your OpenAI API key to store it in macOS Keychain.")
                 : (configured ? @"OpenAI-API-Key im macOS-Schlüsselbund hinterlegt. Zum Ersetzen einen neuen Key eingeben." : @"OpenAI-API-Key im macOS-Schlüsselbund speichern.");

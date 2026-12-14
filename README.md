@@ -1,6 +1,6 @@
 # Tafelraum
 
-**An AI-powered local whiteboard for teaching.** Bring your own AI agent to turn a lesson idea into materials, arrange them on the board and prepare what the class will see. Then pick up the pen and teach on that same canvas.
+**An AI-powered local whiteboard for teaching.** In builds with ChatGPT, use the lesson assistant to turn a lesson idea into materials, arrange them on the board and prepare what the class will see. Then pick up the pen and teach on that same canvas.
 
 **AI is optional.** Use Tafelraum on its own as a local whiteboard for lessons, workshops and training sessions. Bring your own materials, draw and present without connecting an agent.
 
@@ -48,7 +48,7 @@ Changes stay in the current tab. Reload to restore the example. Agent connection
 
 | Feature | How I use it in class |
 | --- | --- |
-| AI-assisted preparation | Ask my own agent to create an activity, add it to the right lesson and lay it out on the board before class. |
+| AI-assisted preparation | Ask the lesson assistant to create an activity, add it to the right lesson and lay it out on the board before class. |
 | Room Canvas & numbered clips | Keep my overview on the laptop while the projector shows one task or diagram. Tap the next clip when the class is ready. |
 | Reveal & annotate | Cover an answer while pairs discuss it, then uncover it. A student can write on the room display and keep their working in the lesson. |
 | Interactive worksheets | Work through an HTML exercise or simulation from either window. Worksheets with a print layout can also become blank A4 handouts. |
@@ -78,21 +78,17 @@ Here’s a follow-up I could ask for after teaching the volcanoes lesson above:
 
 > In “Volcanoes — Why live so close?”, add a follow-up task for pairs: compare a farmer and a hotel worker. Ask how their reasons for staying might differ. Put it beside the worksheet and prepare a clip for our discussion.
 
-The **agent you choose** supplies the AI. Tafelraum gives it tools to work with actual lessons and boards. With the teacher window open, you can ask it to:
+The lesson assistant uses **ChatGPT** through Codex. Tafelraum gives it tools to work with actual lessons and boards. With the teacher window open, you can ask it to:
 
 - **Organise lessons.** Find a lesson by class, subject or unit, create one when needed and attach materials to the right lesson.
 - **Make materials.** Draft a worksheet with answer fields, a quiz or an interactive HTML activity. The kit includes working examples, layout references and checks for the material format.
 - **Prepare the board.** Place materials, text and shapes, arrange them together and set up numbered clips. Open the result, move anything by hand and choose when to show each clip.
 
-**Connect your agent:** in Tafelraum, open **Settings → Connect agent → Copy starting prompt**. Paste it into an assistant that can read files and run tools on your computer. Ask it to identify the open lesson first, then give it a task like the one above. The whiteboard works without an AI account. If you use a cloud-backed assistant, its own data settings apply to what you share with it. [Agent setup and supported operations](docs/AGENT_WORKFLOW.md)
+**Connect ChatGPT** under **Settings → Teaching assistant** where the lesson assistant is available. Open a lesson and use the assistant beside the board. The whiteboard also works without an account. [Lesson assistant and supported operations](docs/AGENT_WORKFLOW.md)
 
-### Built-in checks in development
+### Optional Media API
 
-Public and Colleagues share one product source. On supported official Mac
-builds, the optional OpenAI connection is limited to the sentence and
-translation checks in approved interactive materials. The teacher explicitly
-approves each check. Tafelraum keeps the key in the macOS Keychain for that
-app identity. Connected agents use their own tools and credentials.
+On supported Macs, **Media API** manages an OpenAI API key in the macOS Keychain. It is separate from ChatGPT sign-in. Available features depend on the build and include approved sentence and translation checks and, in the personal assistant, media generation. [Data and privacy](docs/DATA_AND_PRIVACY.md)
 
 ## A lesson in three moves
 

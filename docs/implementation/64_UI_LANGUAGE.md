@@ -58,10 +58,7 @@ Eigene Fehlerzustände möglichst als Quelltext speichern und bei der Anzeige
 übersetzen; Fehlerdetails/Daten nicht als UI-Schlüssel behandeln. Fachliche
 Inhalte nie wegen ihres Textes als übersetzbar einstufen.
 
-Der Agenteneinstieg liefert zusätzlich zum kompatiblen fertigen `prompt` einen
-`promptTemplate` und `promptValues`. Derselbe kanonische Startauftrag wird im
-Dialog übersetzt; Pfad, Node-Laufzeit, Appadresse und lesender Auftrag bleiben
-identisch. Keine Sprachroute, zusätzliche Zugriffsrechte oder Paketkopie.
+Der native Dialog „Medien-API“ übernimmt die aktuelle Sprache der Lehreransicht.
 Die mitgelieferten ausführlichen Arbeitsanleitungen bleiben derzeit deutsch.
 
 ## Prüfweg und Grenzen
@@ -70,7 +67,7 @@ Die mitgelieferten ausführlichen Arbeitsanleitungen bleiben derzeit deutsch.
   unbekannten Werten und Platzhalterkonsistenz; vorhandene App-/Archivprüfungen.
 - `npm run test:ui-language`: echte Lehrer-/Room-Oberflächen in Chromium und
   WebKit mit eigenem leeren Archiv und neutralen Fixtures. Enthält unmittelbaren
-  Wechsel, Namen die UI-Schlüsseln gleichen, Datum, Agentenprompt, Tooltips,
+  Wechsel, Namen die UI-Schlüsseln gleichen, Datum, Tooltips,
   Hell/Dunkel, Shortcuts, Stiftpalette, unveränderten archivierten Strich,
   bereits geöffnetes Room-Fenster, Reload, Tastatur, 48-px-Sprachziele und die
   native Sprachbrücke mit isoliertem Tauri-Adapter.

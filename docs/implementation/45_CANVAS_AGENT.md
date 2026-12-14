@@ -26,7 +26,7 @@ Originale/Assets und HTML-Zustände bleiben in ihren bestehenden Speichern.
 
 ## Agent bedienen
 
-Vom Repository-Root mit `APP_URL` aus dem Startauftrag:
+Vom Repository-Root mit `APP_URL` der laufenden App:
 
 ```sh
 node scripts/tafelraum-canvas-agent.mjs sessions --url "$APP_URL"

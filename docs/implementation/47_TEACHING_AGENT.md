@@ -4,6 +4,14 @@ Stand: 29.10.2026. Lokaler Skill und Befehlszugang, kein zweites Archivmodell.
 Ein geeigneter Agent kann Material in beliebigen Chats erstellen und einer ausdrücklich
 bezeichneten Stunde zuordnen. Der Chat ist keine feste Reihenbindung.
 
+## Löschanfrage für Archivmaterial
+
+`request-delete --lesson … --path …` öffnet für genau einen gelisteten
+Materialpfad der aktiven Stunde den Löschdialog in der Lehreransicht.
+Nur die Lehrkraft kann dort das Entfernen bestätigen. Die Antwort des
+Befehls belegt ausschließlich die Anfrage. Das Entfernen einer einzelnen
+Canvas-Platzierung lässt das Archivmaterial bestehen.
+
 ## Zuständigkeiten
 
 - `tafelraum-unterrichtsmaterial`: Inhalt und didaktische Prüfung.
@@ -20,7 +28,7 @@ Chatzuordnungsdatenbank und keine neue Materialkategorie.
 
 ## CLI
 
-Von der Wurzel des geöffneten Tafelraum-Checkouts mit `APP_URL` aus dem Startauftrag.
+Von der Wurzel des geöffneten Tafelraum-Checkouts mit `APP_URL` der laufenden App.
 Für Schreibbefehle `ARCHIVE_ROOT` aus dem geprüften `status` übernehmen.
 
 ```sh

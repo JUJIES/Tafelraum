@@ -1,17 +1,13 @@
-# Prepare a lesson with your own AI agent
+# Prepare a lesson with ChatGPT
 
-Tafelraum lets an assistant work on a real lesson in your local archive. You choose the assistant and model. The assistant needs permission to read files and run commands on your computer. The hosted demo has no agent connection.
-
-## Connect to your local app
-
-1. Start Tafelraum using the [README instructions](../README.md#try-it-on-your-computer). Keep the teacher window open and select the lesson you want to prepare.
-2. Open **Settings → Connect agent → Copy starting prompt** and paste the prompt into your assistant. It contains the address of this running app, the Node runtime and the location of the bundled agent kit.
-3. Ask the assistant to identify the archive and lesson before making changes. If several lessons match, give it the class, unit or lesson title. If several teacher windows are open, select the intended session.
-4. Give it a concrete task. For example:
+In builds with the lesson assistant, open the target lesson and connect
+**ChatGPT** under **Settings → Teaching assistant**. Sign-in uses Codex. Review
+the assistant’s permissions in the same section. Open the assistant at the
+edge of the board and describe your task.
 
    > In my map-reading lesson, make a worksheet for pairs. Ask students to compare two routes and justify their choice. Check the worksheet, add it to this lesson, place it beside the map and prepare a numbered clip for the discussion. Leave the presentation stopped.
 
-The app saves the result in the same archive you use when working by hand. You decide when to present. Connecting copies setup instructions to the assistant. It does not install a plugin or sign you into a provider.
+The app saves the result in the same archive you use when working by hand. You decide when to present. The optional **Media API** key is separate from ChatGPT sign-in. The hosted demo has no lesson assistant.
 
 ## What the agent can do
 
@@ -66,9 +62,7 @@ teacher session. Agents use the validated commands and the app’s save path.
 
 ## Compatibility and privacy
 
-The maintainer uses Codex in lesson preparation. The local command and browser workflow has also been exercised in Chromium and WebKit without a model call. Other assistants, including those using locally hosted models, can use the same files and commands if they have suitable permissions. Setup and output quality have not been independently verified for every assistant.
-
-Tafelraum itself stores lessons locally. An assistant with file access can read the files you make available to it. If the assistant uses a cloud model, content it reads may be sent to that provider. Choose the working folder and permissions accordingly.
+The integrated assistant uses ChatGPT. Review the [data and privacy guide](DATA_AND_PRIVACY.md) before sharing lesson content. The local commands above support development and testing. A separate local assistant integration would require development.
 
 To reproduce the reference workflow with synthetic data, install the app’s Playwright browsers, then run `npm run test:agent-onboarding` from `prototypes/surface-shell-a-b/`. It exercises lesson creation, material import, canvas edits, clips, saving and reopening the lesson.
 
@@ -77,7 +71,7 @@ assistant’s separate file-access permission. See [Data, privacy and backups](D
 for storage locations, backup contents and external-service boundaries.
 
 
-## Windows agent execution context
+## Historical Windows command checks
 
 The installed Public0.1.92 kit was checked on Windows11: help, status, sessions,
 lesson create/open, ordinary file import, canvas inspection/apply and clips used

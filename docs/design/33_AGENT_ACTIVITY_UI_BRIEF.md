@@ -7,9 +7,9 @@ Entwicklungsnotizen. Ausgangspunkt sind die [Agentenverbindung](31_AGENT_CONNECT
 
 ## Was die Lehrkraft sieht
 
-Die Lehrkraft arbeitet in A, während ein lokaler Agent Material für B vorbereitet. Nur die sichtbare Zeile von B zeigt während eines tatsächlichen Schreibauftrags eine kleine Aktivitätsanzeige. Ein Klick auf die Zeile führt wie bisher in die Stunde. Eine zugeklappte Reihe bleibt zu. Bei der Anlage einer neuen Stunde kann ihre Zeile erst erscheinen, sobald der Katalog den Eintrag bestätigt. Keine Platzhalterstunde vorwegnehmen.
+Die Lehrkraft arbeitet in A, während der Assistent Material für B vorbereitet. Nur die sichtbare Zeile von B zeigt während eines tatsächlichen Schreibauftrags eine kleine Aktivitätsanzeige. Ein Klick auf die Zeile führt wie bisher in die Stunde. Eine zugeklappte Reihe bleibt zu. Bei der Anlage einer neuen Stunde kann ihre Zeile erst erscheinen, sobald der Katalog den Eintrag bestätigt. Keine Platzhalterstunde vorwegnehmen.
 
-In der geöffneten Zielstunde steht das vorhandene Bot-Symbol aus „Agent verbinden“ neben einer kurzen Tätigkeit am Stundentitel. Währenddessen bleibt der Titel lesbar. Für die Stundenzeile die vorhandene sekundäre Textfarbe und einen kompakten Ring nutzen. Datum und Zeilenhöhe bleiben stabil. Der Ring ist Teil der bestehenden Schaltfläche, kein zweites Klickziel. Bei knapper Breite zuerst den Statustext verkürzen oder visuell ausblenden. Der zugängliche Name bleibt erhalten. Eine höfliche Statusansage pro Arbeitsschritt genügt. Die Liste soll Screenreadern keine zweite identische Meldung vorlesen.
+In der geöffneten Zielstunde steht das Bot-Symbol neben einer kurzen Tätigkeit am Stundentitel. Währenddessen bleibt der Titel lesbar. Für die Stundenzeile die vorhandene sekundäre Textfarbe und einen kompakten Ring nutzen. Datum und Zeilenhöhe bleiben stabil. Der Ring ist Teil der bestehenden Schaltfläche, kein zweites Klickziel. Bei knapper Breite zuerst den Statustext verkürzen oder visuell ausblenden. Der zugängliche Name bleibt erhalten. Eine höfliche Statusansage pro Arbeitsschritt genügt. Die Liste soll Screenreadern keine zweite identische Meldung vorlesen.
 
 | Ereignis | Deutsch | Englisch |
 | --- | --- | --- |

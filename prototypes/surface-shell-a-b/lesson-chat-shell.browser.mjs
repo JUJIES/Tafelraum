@@ -115,7 +115,7 @@ try {
       await checkSlide('[aria-label="Assistent einklappen"]', '--lesson-chat-progress');
       await edge.focus();
       await page.keyboard.press('Enter');
-      await page.getByText('Verbinde ChatGPT unter Einstellungen → Verbindungen.', {exact: true}).waitFor();
+      await page.getByText('Verbinde ChatGPT unter Einstellungen → Unterrichtsassistent.', {exact: true}).waitFor();
       assert.equal(await page.locator('.lesson-chat-conversation-heading').count(), 0);
       assert.equal(await page.getByRole('button', {name: 'Assistent einklappen'}).evaluate(el => el === document.activeElement), true);
       if (evidence) await page.locator('.lesson-chat-panel').screenshot({path: join(evidence, 'Einstieg-' + engine.name() + '.png')});

@@ -118,6 +118,7 @@ export interface CanvasPort {
   zoomOut(): void;
   resetZoom(): void;
   fitToContent(): void;
+  countArchiveMaterial(archivePath: string, legacyFileName?: string): number;
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   focusMaterialElement(elementId: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;

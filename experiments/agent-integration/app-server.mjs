@@ -524,7 +524,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             applied, interrupted: true};
         }
         if (applied && completed.status !== 'completed') {
-          return {text: 'Canvas gespeichert. Der Agentenlauf endete vor der Antwort.', applied};
+          const saved = applied.archiveOnly ? 'Arbeitsblatt und Lösung archiviert.' : 'Canvas gespeichert.';
+          return {text: saved + ' Der Agentenlauf endete vor der Antwort.', applied};
         }
         if (failure && (!navigation || completed.status !== 'completed' || !reply.trim())) throw failure;
         if (completed.status !== 'completed') {

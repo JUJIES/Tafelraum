@@ -83,4 +83,4 @@ the lesson. Your saved picture, question and annotations should still be there.
 The online demo deliberately resets when reloaded. The local app saves to files;
 read [Data, privacy and backups](DATA_AND_PRIVACY.md) before moving or deleting an
 installation or checkout. To have an assistant prepare your next lesson,
-continue with [Connect an agent](AGENT_WORKFLOW.md).
+continue with [Prepare a lesson with ChatGPT](AGENT_WORKFLOW.md).

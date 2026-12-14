@@ -1,8 +1,9 @@
 import {createReadStream} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdir, readFile, rm, stat} from 'node:fs/promises';
-import {basename, extname, join} from 'node:path';
+import {mkdir, open, readFile, rename, rm, stat} from 'node:fs/promises';
+import {basename, dirname, extname, join} from 'node:path';
 import {preserveWorksheetProofs, describeStoredProofs, viewWorksheetProof} from './worksheet-proofs.mjs';
+import {materialHeaderType} from './lesson-files.mjs';
 import {mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
 import {workingCopy} from './working-copy.mjs';
 import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
@@ -24,8 +25,9 @@ function isPdf(artifact) {
 
 function fileType(name) {
   const type = fileTypes.get(extname(name).toLowerCase());
-  if (!type || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,127}$/u.test(name)) {
-    throw Error('Verwende eine unterstützte Materialdatei mit einem gültigen Namen.');
+  if (!type) throw Error('Verwende ein unterstütztes Bild, PDF, Audio oder MP4.');
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._·()–—-]{0,127}$/u.test(name)) {
+    throw Error('Der Dateiname muss mit einem Buchstaben oder einer Ziffer beginnen und darf höchstens 128 Zeichen enthalten.');
   }
   return type;
 }
@@ -36,6 +38,34 @@ function sourceName(path) {
     throw Error('Verwende einen relativen Materialpfad im Arbeitsbereich.');
   }
   return basename(path);
+}
+
+// Hold the same protected bytes across confirmation and archive import.
+export async function withWorkspaceFile(workspace, stagingRoot, {path, name}, signal, use) {
+  const source = sourceName(path);
+  const type = fileType(source);
+  const extension = extname(source);
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name !== name.trim())) {
+    throw Error('Wähle einen Dateinamen ohne Endung.');
+  }
+  const title = name === undefined ? source : name + extension;
+  fileType(title);
+  return withMaterialSnapshot({sourceRoot: workspace, sourcePath: path, stagingRoot,
+    signal, maxBytes: fileLimit, timeout: 30_000}, async (snapshot, version) => {
+    const file = await open(snapshot, 'r');
+    try {
+      const {buffer, bytesRead} = await file.read(Buffer.alloc(12));
+      if (materialHeaderType(source, buffer.subarray(0, bytesRead)) !== type) {
+        throw Error('Dateiinhalt und Dateiendung stimmen nicht überein.');
+      }
+    } finally {
+      await file.close();
+    }
+    const destination = join(dirname(snapshot), title);
+    if (source !== title) await rename(snapshot, destination);
+    signal.throwIfAborted();
+    return use(destination, {title, key: JSON.stringify([version, title])});
+  });
 }
 
 async function packageHasAudio(directory, inventory, signal) {

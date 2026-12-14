@@ -15,11 +15,11 @@ fn catalogue() -> &'static serde_json::Map<String, serde_json::Value> {
         serde_json::from_str(include_str!("../../src/i18n/en.json")).expect("UI language catalogue")
     })
 }
+pub fn is_english(app: &AppHandle) -> bool {
+    app.state::<UiLanguage>().english.load(Ordering::SeqCst)
+}
 pub fn translate(app: &AppHandle, source: &str) -> String {
-    translate_text(
-        source,
-        app.state::<UiLanguage>().english.load(Ordering::SeqCst),
-    )
+    translate_text(source, is_english(app))
 }
 fn translate_text(text: &str, english: bool) -> String {
     let catalogue = catalogue();

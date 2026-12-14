@@ -143,6 +143,42 @@ Keep native drags in the engine. For overlays, extend the material bundle
 once at pointer-down in `material-bundle-drag.ts`. Use the same members
 for preview, cancellation and one undo step. No permanent group or new
 archive field is created. Check with `npm run test:canvas-formatting-browser`.
+## 2026-12-14 · ChatGPT and Media API
+
+Settings groups ChatGPT, agent permissions and Media API under **Teaching assistant**.
+The integrated lesson assistant signs in through Codex. Remove the external
+agent setup dialog and its generated prompt. The verified kit still provides
+runtime metadata and the teaching tools. Media API manages the existing
+OpenAI key separately. Provider selection and Keychain identities are unchanged.
+The material fingerprint changed only for the updated runtime path instructions
+in `docs/agent-video/FORMAT.md`.
+
+## 2026-12-14 · Lesson material ownership
+
+Catalog saves give each new lesson its own material folder. Copies do not
+inherit a series material path. Existing assignments remain readable without
+migration. The deletion dialog names the lesson archive and counts placements
+on its board. Only a legacy shared entry needs the wider warning.
+
+## 2026-12-14 · Teacher confirmation for archive removal
+
+A lesson agent can open the existing material removal dialog for one item.
+Only the teacher can commit removal, even in prepare mode. Canvas placement
+removal stays independent. See [archive removal](../../experiments/agent-integration/LESSON_CHAT.md#requesting-archive-removal).
+
+## 2026-12-14 · Archive finished files independently
+
+Expose the existing single-file importer as `archive_file` for supported
+workspace files, including edits and mixes. Keep the approved snapshot
+through import and return the material path without a board write.
+See [individual files](../../experiments/agent-integration/LESSON_CHAT.md#archiving-individual-files).
+
+## 2026-12-14 · Independent worksheet archiving
+
+Expose the existing archive-only handoff as `archive_worksheet`. A checked
+pair can become lesson material without committing a canvas change. Keep
+the combined placement tool for requests that include arrangement.
+See [worksheet handoff](../../experiments/agent-integration/LESSON_CHAT.md#saving-checked-worksheets).
 
 ## 2026-12-13 · Archive access governs assistant reads
 

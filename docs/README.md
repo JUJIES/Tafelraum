@@ -5,7 +5,7 @@
 | Try Tafelraum or teach a first lesson | [Project README](../README.md) · [First lesson](GETTING_STARTED.md) |
 | Explore the temporary public demo | [Preview guide](../preview/README.md) |
 | Find my data, back it up or understand private notes | [Data, privacy and backups](DATA_AND_PRIVACY.md) |
-| Use an AI assistant with my own running app | [Connect an agent](AGENT_WORKFLOW.md) |
+| Use an AI assistant with my own running app | [Prepare a lesson with ChatGPT](AGENT_WORKFLOW.md) |
 | Design a worksheet | [Layout guide](agent-references/LAYOUT.md) · [Illustrated references](agent-references/README.md) |
 | Understand the HTML format | [Minimal packages](agent-examples/README.md) |
 | Understand or change the application | [Current architecture](ARCHITECTURE.md) · [Contributing](../CONTRIBUTING.md) · [Browser tests](../scripts/BROWSER_TESTS.md) |

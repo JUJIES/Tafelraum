@@ -397,7 +397,6 @@ export function copyArchiveItem(
       classId,
       subjectId,
       label,
-      ...(source.materialBasis ? { materialBasis: { ...source.materialBasis } } : {}),
       archiveRole: "navigation",
     });
     for (const lesson of source.lessons) copyLesson(lesson, classId, subjectId, targetSeriesId);

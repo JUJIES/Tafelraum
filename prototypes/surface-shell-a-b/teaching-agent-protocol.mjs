@@ -24,6 +24,13 @@ export function readTeachingAgentCommand(value) {
         (preparation!==undefined&&(action!=='start'||preparation!=='images'))) throw new Error('Ungültiger Arbeitsumfang.');
     return {type:'workPhase',lessonId,workId,action,...(scope?{scope}:{}),...(preparation?{preparation}:{})};
   }
+  if (value.type === 'requestMaterialDeletion' && typeof value.lessonId === 'string'
+      && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(value.lessonId) && typeof value.path === 'string'
+      && value.path.length <= 1000 && !/[\\\u0000-\u001f]/.test(value.path)
+      && value.path.split('/').every(part => part && part !== '.' && part !== '..')
+      && typeof value.expectedRevision === 'string' && value.expectedRevision.length > 0 && value.expectedRevision.length <= 200) {
+    return {type: value.type, lessonId: value.lessonId, path: value.path, expectedRevision: value.expectedRevision};
+  }
   if (value.type === 'context' || value.type === 'refresh') return {type:value.type};
   if (value.type !== 'openLesson' || ![value.lessonId,value.expectedLessonId].every(id => typeof id === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(id))
       || (value.expectedRevision !== null && (typeof value.expectedRevision !== 'string' || !value.expectedRevision || value.expectedRevision.length > 200))) {

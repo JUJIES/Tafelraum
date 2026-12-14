@@ -6,9 +6,7 @@ context, archive or canvas work and checks that require the running app.
 
 ## First connection
 
-Use the folder, Node runtime and app address from
-**Settings → Connect agent**. With local file and tool access, run these two
-read-only commands from the kit folder using the supplied values.
+For development checks, use the kit root, Node runtime and app address supplied by the running host. Run these read-only commands from the kit folder.
 
 ```sh
 "$NODE" scripts/tafelraum-unterricht.mjs status --url "$APP_URL"
@@ -44,8 +42,7 @@ current session. Canvas edits need confirmed saving.
 Examples are optional. Use the [reference guide](docs/agent-examples/README.md#adding-a-reference) only when considering a new example.
 
 Use local Room Canvas for presentation. Remote Canvas is historical.
-The optional native AI connection on supported official Mac builds handles
+The optional Media API on supported Mac builds handles
 approved sentence and translation checks. The teacher confirms each request.
-Agents and materials never receive the key. Connecting an agent sets up no
-provider account, speech service or extension. The teacher controls file
+Agents and materials never receive the key. ChatGPT sign-in is separate. The teacher controls file
 permissions and what may be shared with external providers.

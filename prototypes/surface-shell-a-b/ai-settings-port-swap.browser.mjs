@@ -69,7 +69,7 @@ try{
         window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'}},invoke:window.nativeCommand};
       });
       await page.goto('http://127.0.0.1:'+port+'/');
-      const open=page.getByRole('button',{name:'KI-Anschluss'});
+      const open=page.getByRole('button',{name:'Medien-API'});
       await open.click();
       await page.waitForFunction(()=>document.hasFocus());
       assert.equal(nativeOnly,sentinel);

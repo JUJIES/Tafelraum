@@ -6,7 +6,7 @@ const args=process.argv.slice(2),action=args[0];
 const usage=`Tafelraum Canvas vorbereiten (geöffnete lokale Lehreransicht)
   sessions | inspect | validate --file auftrag.json
   apply --file auftrag.json --request-id ID | job --request-id ID
-Verbindung: --url URL (Pflicht, Adresse aus dem Startauftrag) [--session ID]
+Verbindung: --url URL (Pflicht, Adresse der laufenden App) [--session ID]
 Hilfe und validate funktionieren ohne laufende App.
 Nur bestätigtes persisted:true ist gespeichert; nach Zeitüberschreitung dieselbe job-ID prüfen.`;
 if(!action||action==='--help'||action==='help'){process.stdout.write(usage+'\n');process.exit(0);}
@@ -19,7 +19,7 @@ try{
   const file=option('--file');if(!file)throw new Error('--file fehlt.');emit(readCanvasAgentCommand(JSON.parse(await readFile(file,'utf8'))));
  }else{
   const url=option('--url');
-  if(!url)throw new Error('Appadresse fehlt. Die lokale Adresse aus dem Startauftrag als --url URL angeben.');
+  if(!url)throw new Error('Appadresse fehlt. Die lokale Adresse der laufenden App als --url URL angeben.');
   if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url))throw new Error('Nur eine lokale Tafelraum-Adresse ist erlaubt.');
   async function request(path,body){
    const response=await fetch(url+'/api/canvas-agent'+path,{

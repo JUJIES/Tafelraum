@@ -115,11 +115,7 @@ try{
   page.on('response',response=>{if(response.url().endsWith('.woff2')&&response.status()>=400)report.errors.push({engine:engineName,font:response.url(),status:response.status()});});
   await page.goto(origin);
   await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
-  await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).click();
-  await page.getByRole('textbox',{name:'Startauftrag für deinen Agenten',exact:true}).waitFor();
-  assert.equal(await page.getByRole('textbox',{name:'Startauftrag für deinen Agenten',exact:true}).inputValue(),kit.prompt);
-  await page.screenshot({path:path.join(output,`${engineName}-connection.png`)});
-  await page.getByRole('button',{name:'Agentenverbindung schließen',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).count(),0);
   await page.keyboard.press('Escape');
   const sessionsPath='/api/teaching-agent/sessions';
   const waitForTeacher=async()=>{

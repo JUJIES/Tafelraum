@@ -1,8 +1,6 @@
 // Isolated preference + real teacher/Room regression, with an empty test archive.
 import {canvasAgentPlugin,teachingAgentPlugin} from '../prototypes/surface-shell-a-b/canvas-agent-server.mjs';
 import assert from 'node:assert/strict';
-import {prepareAgentKit} from './prepare-agent-kit.mjs';
-import {createAgentKitMiddleware} from '../prototypes/surface-shell-a-b/agent-kit-server.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -25,7 +23,6 @@ const fixture=JSON.parse(await readFile(archiveFile,'utf8'));
 fixture.classes[0].label='Stift';fixture.catalog.lessons[0].title='Marker';
 fixture.catalog.lessons[0].metadata.scheduledFor='2026-10-30';
 await writeFile(archiveFile,JSON.stringify(fixture));
-await prepareAgentKit(repository,path.join(temporary,'agent-kit'));
 const nativeHtml=`<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {NativeUiLanguage} from '/src/NativeUiLanguage.tsx';
@@ -37,7 +34,6 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),
  define:{__TAFELRAUM_VERSION__:JSON.stringify('language-test')},server:{host:'127.0.0.1',port:0,watch:{ignored:['**/agent-kit/**','**/.agent-kit-*/**']}},
  plugins:[react(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-language',configureServer(vite){
-  vite.middlewares.use(createAgentKitMiddleware({kitRoot:path.join(temporary,'agent-kit')}));
   vite.middlewares.use((req,res,next)=>{
    if(req.url==='/native-language.html'){void vite.transformIndexHtml(req.url,nativeHtml).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
    if(req.url?.startsWith('/api/')&&!req.url.startsWith('/api/archive')){
@@ -77,10 +73,7 @@ try{
   await page.getByRole('combobox',{name:'Dark theme',exact:true}).waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en-dark.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to light theme',exact:true}).click();
-  await page.getByRole('button',{name:'Connect local agent',exact:true}).click();
-  await page.getByRole('textbox',{name:'Starting prompt for your agent',exact:true}).waitFor();
-  assert.match(await page.getByRole('textbox',{name:'Starting prompt for your agent',exact:true}).inputValue(),/^Connect to my local Tafelraum app/);
-  await page.getByRole('button',{name:'Close agent connection',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Connect local agent',exact:true}).count(),0);
   await page.getByRole('button',{name:'Keyboard shortcuts',exact:true}).click();
   await page.getByRole('heading',{name:'Keyboard shortcuts',exact:true}).waitFor();
   assert.equal(await page.getByText('Tool shortcuts apply on the canvas, not while typing.',{exact:true}).count(),1);
@@ -144,7 +137,7 @@ try{
   await native.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
   await native.waitForFunction(()=>window.nativeCalls.some(call=>call.command==='set_ui_language'&&call.args.language==='en'));
   await native.close();
-  checks.push(name+': DE/EN immediate, content names unchanged, date, agent prompt, tooltips, light/dark, shortcuts, pen palette, saved stroke unchanged, open Room sync, reload, keyboard and native bridge');
+  checks.push(name+': DE/EN immediate, content names unchanged, date, tooltips, light/dark, shortcuts, pen palette, saved stroke unchanged, open Room sync, reload, keyboard and native bridge');
   await context.close();await browser.close();browser=null;
  }
  assert.deepEqual(errors,[]);await writeFile(path.join(output,'report.json'),JSON.stringify({checks,errors},null,2));console.log(checks.join('\n'));

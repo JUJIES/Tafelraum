@@ -33,7 +33,7 @@ const root=createRoot(document.getElementById('root'));
 const usage={archivePaths:[],legacyFileNames:[]};
 window.actions=[];window.persistence=persistence;window.archive=archive;
 window.mountLesson=lessonId=>flushSync(()=>root.render(React.createElement(LessonMaterialPanel,{
- lessonId,open:true,importing:false,materialUsage:usage,focusedMaterialUsage:usage,refreshRevision:0,
+ lessonId,open:true,importing:false,countPlacements:()=>0,materialUsage:usage,focusedMaterialUsage:usage,refreshRevision:0,
  onAddLink:async()=>{},onRemove:async material=>{
   const response=await fetch('/api/archive/lessons/'+lessonId+'/materials',{method:'DELETE',body:JSON.stringify({path:material.path})});
   if(!response.ok)throw Error('Entfernen fehlgeschlagen');
@@ -60,7 +60,7 @@ let browser;
 const checks = [], errors = [];
 const record = label => {checks.push(label);console.log(label);};
 const material = lesson => ({kind:'audio',mimeType:'audio/mpeg',path:'shared.mp3',name:`${lesson} material`,folder:null,size:1,modifiedAt:'2026-10-29'});
-const collection = lesson => ({lessonId:lesson,basis:{archiveSeriesId:'series',archivePath:`lessons/${lesson}/material`,label:`Stunde ${lesson}`,scope:'lesson'},materials:[material(lesson)]});
+const collection = lesson => ({lessonId:lesson,basis:{archiveSeriesId:'series',archivePath:`lessons/${lesson}/material`,label:`Stunde ${lesson}`,scope:lesson==='legacy'?'series':'lesson'},materials:[material(lesson)]});
 const reply = (route, body, status=200) => route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
 const held = new Map();
 let holdLoad = null, holdRemoval = false, failAssets = false;
@@ -126,12 +126,22 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.actions),[{lessonId:'B',path:'shared.mp3',archivePath:'lessons/B/material/shared.mp3'}]);
   record('Slow lesson switch hides old rows and inserts only the new lesson material');
 
+  await mount('legacy');
+  await page.getByRole('button',{name:'legacy material aus dem Materialarchiv entfernen',exact:true}).click();
+  const legacyDialog=page.getByRole('dialog',{name:'Material aus dem Reihenarchiv löschen?'});
+  assert.match(await legacyDialog.innerText(),/gemeinsamen Reihenarchiv und von allen Tafeln/);
+  await legacyDialog.getByRole('button',{name:'Abbrechen'}).click();
+
   // A removal started in A may finish after navigation to B and call its captured refresh.
   await mount('A');
   await page.getByRole('button',{name:'A material aus dem Materialarchiv entfernen',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Material aus dieser Stunde löschen?'});
+  assert.equal(await dialog.locator('#material-remove-description').innerText(),'„A material“ wird aus dem Materialarchiv dieser Stunde entfernt.');
+  assert.equal(await dialog.getByRole('button',{name:'Abbrechen'}).evaluate(el=>document.activeElement===el),true);
+  record('Unplaced lesson material has a short confirmation and only legacy entries warn about shared use');
   holdRemoval=true;
-  await page.getByRole('button',{name:'Entfernen',exact:true}).click();
-  await page.getByRole('button',{name:'Wird entfernt…',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Löschen',exact:true}).click();
+  await page.getByRole('button',{name:'Wird gelöscht…',exact:true}).waitFor();
   await mount('B');
   await page.getByRole('button',{name:'B material auf die Fläche',exact:true}).waitFor();
   assert.equal(await page.locator('dialog[open]').count(),0);

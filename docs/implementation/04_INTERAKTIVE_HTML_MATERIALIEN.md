@@ -301,7 +301,7 @@ Die beigefügte `shared-pages.css` ist ein technisches Muster mit 12-mm-Rand fü
   die zugehörige Freigabe und unterbinden verspätete Rückmeldungen. Eine
   passive Vorschau kann keine Prüfung starten.
 - **Schlüsselverwaltung.** Auf unterstützten offiziellen Mac-Builds öffnet
-  **KI-Anschluss** einen nativen Dialog der Lehreransicht. Die App verwaltet
+  **Medien-API** einen nativen Dialog der Lehreransicht. Die App verwaltet
   den Schlüssel im macOS-Schlüsselbund unter ihrer Kanalidentität. Nach
   Freigabe übergibt der native Host den Schlüssel über die private
   Prozesspipe ausschließlich für die bestätigte direkte Anfrage an seinen
@@ -345,12 +345,11 @@ Internet wird nur für explizite Satzchecks benötigt. Der alte `video-lab-v1`-W
 bleibt separat kompatibel, wird nicht automatisch gewählt. Prüfstand44 enthält
 Betrieb, Entwicklungs-/Aktivierungsgrenzen und Tests.
 
-#### Gemeinsamer persönlicher KI-Anschluss
+#### Persönliche Medien-API
 
 Der persönliche OpenAI-Key gehört zu Tafelraum, nicht zu einer Aufgabe, einem
-HTML-Paket oder Widget. Einstellungen → **KI-Anschluss** verwaltet diesen einen
-Schlüssel im bestehenden macOS-Schlüsselbund-Eintrag. Die Satzprüfung ist die
-erste und aktuell einzige angeschlossene Funktion.
+HTML-Paket oder Widget. Einstellungen → **Medien-API** verwaltet diesen einen
+Schlüssel im bestehenden macOS-Schlüsselbund-Eintrag. Die Satz- und Übersetzungsprüfung nutzen ihn nach Freigabe. Der persönliche Stundenchat kann ihn auch für freigegebene Medienanfragen nutzen.
 
 Künftige HTML-Embeds und Widgets können denselben Key über ausdrücklich
 implementierte Hostfähigkeiten verwenden. Sie erhalten weder den Key selbst

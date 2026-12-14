@@ -6,8 +6,25 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
-import { createArchiveMiddleware, materialRevocations } from "./archive-server.mjs";
+import { createArchiveMiddleware, ensureLessonMaterialBases, materialRevocations } from "./archive-server.mjs";
 import { spawn } from "node:child_process";
+
+test("catalog saves preserve existing shared assignments but never create new ones", () => {
+  const basis = {archiveSeriesId: "old", archivePath: "shared", scope: "series"};
+  const existing = {id: "original", subjectId: "subject", seriesId: "old", materialBasis: basis};
+  const old = {id: "old", materialBasis: basis};
+  const saved = ensureLessonMaterialBases({
+    series: [{id: "old"}, {...old, id: "copy", archiveRole: "material-basis"}],
+    lessons: [{...existing, materialBasis: undefined}, {...existing, id: "added"},
+      {...existing, id: "copy", seriesId: "copy", materialBasis: {...basis, scope: undefined, sourceMirrorPath: "old"}}],
+  }, {series: [old], lessons: [existing]});
+  assert.deepEqual(saved.series, [old, {id: "copy", archiveRole: "navigation"}]);
+  assert.deepEqual(saved.lessons[0], existing);
+  for (const lesson of saved.lessons.slice(1)) {
+    assert.equal(lesson.materialBasis.scope, "lesson");
+    assert.equal(lesson.materialBasis.archivePath, `faecher/subject/reihen/${lesson.seriesId}/stunden/${lesson.id}/material`);
+  }
+});
 
 test("Windows atomic board replacement tolerates short locks and preserves data on persistent locks", {skip:process.platform!=="win32",timeout:20000}, async () => {
   const root=await mkdtemp(path.join(os.tmpdir(),"tafelraum-board-lock-"));
@@ -882,6 +899,16 @@ test("archive material removal cleans all referencing boards and blocks stale re
   }
 });
 
+
+test("removing a shared entry keeps same-named independent copies on other boards", () => {
+  const record = {archiveMaterialPath: "series/material/a.png", lessonId: "lesson-a", fileName: "a.png"};
+  const image = (id, archiveMaterialPath) => ({id, type: "image", customData: {archiveMaterialPath, sourceFileName: "a.png"}});
+  const shared = image("shared", record.archiveMaterialPath);
+  const copy = image("copy", "lesson-b/material/a.png");
+  const legacy = image("legacy", undefined);
+  const board = {elements: [shared, copy, legacy]};
+  assert.deepEqual(pruneRemovedMaterials(board, [record], "lesson-b").elements, [copy, legacy]);
+});
 
 test("removal preserves unrelated groups and scopes remembered IDs to their lesson", () => {
   const record = {archiveMaterialPath: "material/a.png", lessonId: "lesson-a", fileName: "a.png",

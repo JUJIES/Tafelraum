@@ -304,21 +304,23 @@ function catalogLessonRoot(archiveRoot, lesson) {
 }
 
 export function ensureLessonMaterialBases(catalog, currentCatalog = null) {
+  const currentSeries = new Map((currentCatalog?.series ?? []).map(series => [series.id, series]));
   const currentLessons = new Map((currentCatalog?.lessons ?? []).map((lesson) => [lesson.id, lesson]));
   return {
     ...catalog,
+    series: catalog.series.map(({materialBasis, ...series}) => {
+      const previous = currentSeries.get(series.id);
+      if (!previous && series.archiveRole === "material-basis") series.archiveRole = "navigation";
+      return previous?.materialBasis ? {...series, materialBasis: previous.materialBasis} : series;
+    }),
     lessons: catalog.lessons.map((lesson) => {
       const previous = currentLessons.get(lesson.id);
       if (previous && (previous.subjectId !== lesson.subjectId || previous.seriesId !== lesson.seriesId)) {
         throw new ArchiveHttpError(409, "lesson_path_conflict",
           "Der Speicherort einer bestehenden Stunde kann nicht über den Katalog geändert werden. Bitte die Stunde kopieren.");
       }
-      // A catalog edit is not a material migration, including for older bases without scope.
-      if (previous) return { ...lesson, materialBasis: resolveLessonMaterialBasis(previous) };
-      const basis = lesson.materialBasis;
-      const isExplicitLegacySeriesBasis = basis?.scope === "series"
-        || Boolean(basis?.sourceMirrorPath && !basis.archivePath.includes(`/stunden/${lesson.id}/material`));
-      return isExplicitLegacySeriesBasis ? lesson : { ...lesson, materialBasis: ownLessonMaterialBasis(lesson) };
+      // Preserve existing assignments without propagating legacy shared paths to new lessons.
+      return { ...lesson, materialBasis: previous ? resolveLessonMaterialBasis(previous) : ownLessonMaterialBasis(lesson) };
     }),
   };
 }
@@ -2025,6 +2027,13 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           const material = materials.find(item => item.path === body.path);
           if (!material) throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
           const archiveMaterialPath = path.posix.join(basis.archivePath, material.path);
+          if (body.expectedMaterial !== undefined) {
+            // sameContentAs describes other entries in a listing, not the selected material.
+            const {sameContentAs, ...expected} = body.expectedMaterial ?? {};
+            if (basis.archivePath !== body.expectedBasis || !isDeepStrictEqual(material, expected)) {
+              throw new ArchiveHttpError(409, "material-changed", "Das Material wurde geändert. Bitte erneut prüfen.");
+            }
+          }
           const previous = await readMaterialRemovals(archiveRoot);
           const record = {archiveMaterialPath, lessonId,
             lessonIds: archive.catalog.lessons.filter(lesson =>

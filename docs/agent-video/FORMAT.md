@@ -8,7 +8,7 @@ Der Generator prüft Szenendaten und Paketstruktur. Erst der Browser lädt auch 
 
 ## Optionale Sprache
 
-Alle folgenden Kit-Befehle im eigenen beschreibbaren Arbeitsordner ausführen. Dort liegen Quellen und neue Ausgabeordner. Das Agentenpaket bleibt schreibgeschützt. Vorher `NODE` auf den absoluten Pfad der Node-Laufzeit aus dem Startauftrag setzen und `KIT` auf den absoluten Ordner der dort genannten `README.md`. Unter Windows in PowerShell dieselben Pfade als `$NODE` und `$KIT` setzen und z. B. `& $NODE "$KIT/scripts/create-explanation.mjs" --text mein-film.js` verwenden.
+Alle folgenden Kit-Befehle im eigenen beschreibbaren Arbeitsordner ausführen. Dort liegen Quellen und neue Ausgabeordner. Das Agentenpaket bleibt schreibgeschützt. Vorher `NODE` auf den absoluten Pfad der mitgelieferten Node-Laufzeit setzen und `KIT` auf den absoluten Pfad des zugehörigen Agentenpakets. Unter Windows in PowerShell dieselben Pfade als `$NODE` und `$KIT` setzen und z. B. `& $NODE "$KIT/scripts/create-explanation.mjs" --text mein-film.js` verwenden.
 
 ```sh
 "$NODE" "$KIT/scripts/create-explanation.mjs" --text mein-film.js

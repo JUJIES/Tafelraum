@@ -226,7 +226,7 @@ export async function connectLessons({origin, archive, workspace, navigation = t
         }
       }
       await verifyArchivedPair();
-      const evidence = {lesson, earlier, installed, persisted: true};
+      const evidence = {lesson, earlier, installed, persisted: true, ...(archiveOnly ? {archiveOnly} : {})};
       if (archiveOnly) {
         if (!newImports) {
           await work('cancel').catch(() => {});
@@ -286,7 +286,7 @@ export async function connectLessons({origin, archive, workspace, navigation = t
     find: ['query', 'class', 'subject', 'series'], resolve: ['lesson', 'class', 'subject', 'series'],
     materials: ['lesson'], open: ['lesson', 'from-lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
     rename: ['lesson', 'path', 'name', 'previous-name'], link: ['lesson', 'link', 'title'],
-    order: ['lesson', 'order'], refresh: [],
+    'request-delete': ['lesson', 'path'], order: ['lesson', 'order'], refresh: [],
   };
 
   async function archiveCommand(action, options = {}, signal, stagingRoot) {
@@ -507,6 +507,7 @@ export async function connectLessons({origin, archive, workspace, navigation = t
       copyMaterial: (from, path, target, signal, confirm) => copyMaterial(from, path, target, signal, confirm, stagingRoot, mutation),
       archiveCommand: (action, options, signal) => archiveCommand(action, options, signal, stagingRoot),
       place: options => place(options, stagingRoot, mutation),
+      importMaterialFile: (lesson, path, options) => importMaterialFile(lesson, path, options, mutation),
       importContextFile: (lesson, file, signal) => importContextFile(lesson, file, signal, stagingRoot, mutation),
       installDigitalPackage: request => installDigitalPackage(request, mutation),
       editCanvas: (lesson, command, signal, requestId, session) =>

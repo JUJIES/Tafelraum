@@ -42,6 +42,14 @@ async function operate(archive, identity, command, args, data, decode = value =>
   }
 }
 
+export function materialHeaderType(name, bytes) {
+  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+  else if (bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'image/jpeg';
+  else if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  else if (bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
+  return attachmentMediaType(name, bytes);
+}
+
 export function attachment(value) {
   if (typeof value?.name !== 'string' || value.name.length > 200 || /[\u0000-\u001f/\\]/.test(value.name)
       || !value.name.trim() || typeof value.data !== 'string' || value.data.length > Math.ceil(maxBytes / 3) * 4) {
@@ -49,16 +57,11 @@ export function attachment(value) {
   }
   const bytes = Buffer.from(value.data, 'base64');
   if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64') !== value.data) throw Error('Ungültige Dateidaten.');
-  let type;
-  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) type = 'image/png';
-  else if (bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) type = 'image/jpeg';
-  else if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') type = 'image/webp';
-  else if (bytes.toString('ascii', 0, 5) === '%PDF-') type = 'application/pdf';
-  else if (textExtension.test(value.name)) {
+  let type = materialHeaderType(value.name, bytes);
+  if (!type && textExtension.test(value.name)) {
     const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
     if (!text.includes('\0')) type = 'text/plain';
   }
-  type ??= attachmentMediaType(value.name, bytes);
   if (!type) throw Error('Wähle eine UTF-8-Textdatei, PNG, JPEG, WebP, PDF, Audio oder MP4.');
   return {id: digest(bytes), name: value.name, type, size: bytes.length, data: value.data};
 }

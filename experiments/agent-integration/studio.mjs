@@ -4,6 +4,7 @@ import {basename} from 'node:path';
 import {resolveReference} from './lesson-references.mjs';
 import {attachmentInput} from './lesson-files.mjs';
 import {inspectEmbedded} from './canvas-browser.mjs';
+import {withWorkspaceFile} from './material-results.mjs';
 import {inspectMaterial, viewportSchema} from './material-browser.mjs';
 import {effectRecorder, exportMaterial, importPackage, materialWriteProof} from './workspace-material.mjs';
 import {kitIndex} from './kit-index.mjs';
@@ -95,6 +96,10 @@ export const studioTools = [
     kind: {type: 'string', enum: ['worksheet', 'interactive', 'file', 'link']}, title: string, path: string, url: string,
     revisionOf: string,
   }, ['kind', 'title']),
+  tool('request_material_deletion', 'Request removal of one listed material from the open lesson archive. Opens a teacher-only confirmation in every work mode. Approval also removes dependent placements, annotations and material clips. A request is not a deletion receipt. Removing only a canvas placement uses edit_canvas and leaves the archive intact.', {lesson: string, path: string}),
+  tool('archive_file', 'Save a finished workspace file as lesson material without changing the canvas. Accepts generated or edited PNG, JPG/JPEG, WebP, PDF, MP3, M4A, AAC, WAV, OGG/OGA, Opus, WebM audio, FLAC or MP4 up to 128 MiB. Supply the open target lesson ID, relative file path and optionally a filename without extension. Returns material.path for later use. HTML packages use import_package or archive_worksheet.', {
+    lesson: string, path: string, name: string,
+  }, ['lesson', 'path']),
   tool('import_package', 'Validate a local digital HTML package with the Kit and install it into the open lesson. Use a relative subdirectory named after the package ID. A new ID preserves the original. Printable pairs use the worksheet tools.', {lesson: string, directory: string}),
   tool('copy_material', 'On request import an existing listed material from another lesson into the target lesson. Use lesson IDs and the exact listed relative path. Check materials before copying.', {from: string, path: string, target: string}),
   tool('inspect_canvas', 'Inspect objects, selection, clips, viewport, revision and persistence of the open lesson by ID. Returns a JSON string on success. Use JSON.parse(result).state.objects for IDs, geometry, materialPath, erasable, removable and annotationTargetIds. Errors are plain text.', {lesson: string}),
@@ -109,7 +114,7 @@ export function bindLesson(lessons, initialLesson) {
   let viewed = initialLesson;
   let targetSelection;
   let switched = false;
-  let placement;
+  let worksheetTarget;
   return {
     ...lessons,
     originId: initialLesson,
@@ -165,13 +170,13 @@ export function bindLesson(lessons, initialLesson) {
       if (!target || id !== target || (await lessons.context({signal})).id !== target) throw Error('Öffne zuerst die Zielstunde.');
       return lessons.copyMaterial(from, path, id, signal, confirm);
     },
-    async withPlacement(binding, run) {
-      if (placement) throw Error('Eine Arbeitsblattplatzierung ist bereits bestätigt.');
-      placement = binding;
+    async withWorksheetTarget(binding, run) {
+      if (worksheetTarget) throw Error('Ein Arbeitsblattziel ist bereits bestätigt.');
+      worksheetTarget = binding;
       try {
         return await run();
       } finally {
-        placement = undefined;
+        worksheetTarget = undefined;
       }
     },
     async place(request) {
@@ -179,22 +184,22 @@ export function bindLesson(lessons, initialLesson) {
       if (lesson !== target || (await lessons.context()).id !== lesson) {
         throw Error('Die Zielstunde des Arbeitsblatts wurde gewechselt.');
       }
-      if (!placement) return lessons.place(request);
-      if (placement.lesson !== lesson) throw Error('Die bestätigte Zielstunde des Arbeitsblatts wurde gewechselt.');
-      await placement.verify();
-      const options = {...request, expectedRevision: placement.revision, verify: async () => {
+      if (!worksheetTarget) return lessons.place(request);
+      if (worksheetTarget.lesson !== lesson) throw Error('Die bestätigte Zielstunde des Arbeitsblatts wurde gewechselt.');
+      await worksheetTarget.verify();
+      const options = {...request, expectedRevision: worksheetTarget.revision, verify: async () => {
         await request.verify?.();
-        await placement.verify();
+        await worksheetTarget.verify();
       }};
-      if (placement.session === session) return lessons.place(options);
+      if (request.archiveOnly || worksheetTarget.session === session) return lessons.place(options);
 
       // A fresh approval for the same draft may bind a replacement teacher
       // session. Retire the obsolete work phase before any persistent write.
       await request.phase.close(true);
-      await placement.verify();
-      const phase = await lessons.beginWork(request.signal, 'canvas', lesson, placement.session);
+      await worksheetTarget.verify();
+      const phase = await lessons.beginWork(request.signal, 'canvas', lesson, worksheetTarget.session);
       try {
-        await placement.verify();
+        await worksheetTarget.verify();
         return await lessons.place({...options, phase});
       } catch (error) {
         await phase.close(true);
@@ -781,6 +786,30 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         }, signal);
         return input({id, kind, title, private: true});
       }
+      case 'request_material_deletion': {
+        if (!args.lesson || !args.path || Object.keys(args).some(key => !['lesson', 'path'].includes(key))) {
+          throw Error('Wähle die Zielstunde und genau einen Materialpfad.');
+        }
+        const target = await targetLesson(args.lesson, signal);
+        await authorize(target, 'materials', signal);
+        const {materials} = await materialListing(target.id, signal);
+        if (!materials.some(item => item.path === args.path)) throw Error('Archivmaterial fehlt.');
+        await checkAccess(signal);
+        const result = await lessons.archiveCommand('request-delete', {lesson: target.id, path: args.path}, signal);
+        if (!result.confirmationRequested) throw Error('Die Löschanfrage wurde nicht bestätigt.');
+        return input({confirmationRequested: true, persisted: false});
+      }
+      case 'archive_file': {
+        if (!args.lesson) throw Error('Eine ausdrückliche Zielstunde fehlt.');
+        const target = await targetLesson(args.lesson, signal);
+        return withWorkspaceFile(workspace, contextFiles?.attachmentStaging, args, signal, async (file, options) => {
+          await confirmChange(target, `Datei „${options.title}“ als Material archivieren`, signal);
+          const result = await lessons.importMaterialFile(target.id, file, {
+            ...options, signal, verify: () => verifyWrite(target, signal),
+          });
+          return mutationResult(result, target.id, signal);
+        });
+      }
       case 'import_package': {
         const target = await targetLesson(args.lesson, signal);
         const installingLessons = {
@@ -969,9 +998,11 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           : `„${args.title}“ und „${args.solutionTitle}“`;
         return result;
       }
+      case 'archive_worksheet':
       case 'place_worksheet': {
+        const archiveOnly = name === 'archive_worksheet';
         const target = await targetLesson(undefined, signal);
-        const place = async (binding) => {
+        const save = async (binding) => {
           const result = await author.call(name, args, signal, progress);
           const applied = author.evidence?.()?.applied;
           if (applied?.persisted && applied.lesson === target.id) {
@@ -986,24 +1017,30 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
           }
           return result;
         };
-        if (!personal) return place();
+        if (!personal) return save();
         const draft = author.evidence?.()?.proof;
         if (!draft) throw Error('Es liegt kein geprüfter Entwurf vor. Für eine wiedergeöffnete Kopie stage_worksheet_pair mit worksheetPath und solutionPath verwenden.');
         const {replaceElementId, expectedRevision} = args;
-        const readBinding = async () => ({draft: author.evidence?.()?.proof, replaceElementId, ...await canvasBinding(target.id, signal, undefined, replaceElementId)});
+        const readBinding = async () => {
+          const proof = {draft: author.evidence?.()?.proof};
+          if (archiveOnly) return proof;
+          return {...proof, replaceElementId, ...await canvasBinding(target.id, signal, undefined, replaceElementId)};
+        };
         const binding = await readBinding();
-        if ((replaceElementId !== undefined || expectedRevision !== undefined) && expectedRevision !== binding.revision) {
-          throw Error('Zum Ersetzen wird die aktuelle expectedRevision benötigt. Prüfe den Canvasstand.');
+        let action = 'den Canvas unverändert lassen';
+        if (!archiveOnly) {
+          if ((replaceElementId !== undefined || expectedRevision !== undefined) && expectedRevision !== binding.revision) {
+            throw Error('Zum Ersetzen wird die aktuelle expectedRevision benötigt. Prüfe den Canvasstand.');
+          }
+          await authorize(target, 'canvas', signal, canReadOwnCanvas(target.id, binding));
+          action = replaceElementId ? `die Quelle von ${binding.placement ?? replaceElementId} durch das Arbeitsblatt ersetzen`
+            : 'nur das Arbeitsblatt auf dem Canvas platzieren';
         }
-        await authorize(target, 'canvas', signal,
-          canReadOwnCanvas(target.id, binding));
-        const action = replaceElementId ? `die Quelle von ${binding.placement ?? replaceElementId} durch das Arbeitsblatt ersetzen`
-          : 'nur das Arbeitsblatt auf dem Canvas platzieren';
         await confirmChange(target, `Geprüftes Arbeitsblattpaar ${draftLabel ?? basename(draft)} archivieren und ${action}`,
           signal, binding, readBinding);
-        return await lessons.withPlacement({...binding, lesson: target.id, verify: async () => {
+        return await lessons.withWorksheetTarget({...binding, lesson: target.id, verify: async () => {
           await verifyWrite(target, signal, binding, readBinding);
-        }}, () => place(binding));
+        }}, () => save(archiveOnly ? undefined : binding));
       }
       default:
         return await author.call(name, args, signal, progress);
@@ -1014,10 +1051,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     const changesArchive = name === 'archive_request' && !['find', 'resolve', 'materials'].includes(args.action);
     const changesContext = name === 'lesson_context' && ['save', 'import'].includes(args.action);
     const writes = changesArchive || changesContext || [
-      'import_package', 'copy_material', 'edit_canvas', 'undo_canvas', 'begin_worksheet', 'place_worksheet',
+      'archive_file', 'import_package', 'copy_material', 'edit_canvas', 'undo_canvas', 'begin_worksheet', 'archive_worksheet', 'place_worksheet',
     ].includes(name);
     // Staging, offering and revising share the current worksheet draft with placement.
-    if (!writes && !['read_worksheet_source', 'revise_worksheet', 'stage_worksheet', 'stage_worksheet_pair', 'view_proof', 'read_qr_code', 'offer_material'].includes(name)) {
+    if (!writes && !['request_material_deletion', 'read_worksheet_source', 'revise_worksheet', 'stage_worksheet', 'stage_worksheet_pair', 'view_proof', 'read_qr_code', 'offer_material'].includes(name)) {
       return dispatch(name, args, signal, progress, record);
     }
     const next = pendingChanges.then(async () => {
@@ -1034,7 +1071,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress = () => {}) {
-      const loggedArgs = isMediaTool(name) || ['listen_to_audio', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
+      const loggedArgs = isMediaTool(name) || ['request_material_deletion', 'archive_file', 'listen_to_audio', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = createHash('sha256').update(JSON.stringify([name, args])).digest('hex');
       const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);

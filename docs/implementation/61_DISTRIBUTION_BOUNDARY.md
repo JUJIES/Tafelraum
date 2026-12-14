@@ -4,7 +4,7 @@
 
 Public und Kollegen bauen aus derselben öffentlichen Produktquelle. Sie teilen
 den Funktionsumfang einschließlich Room Canvas, Archiv, Materialien und
-Agentenzugang. Die getrennten Updatekanäle, App-Identitäten, lokalen Origins
+Werkzeugen für die Unterrichtsvorbereitung. Die getrennten Updatekanäle, App-Identitäten, lokalen Origins
 und Datenbereiche beschreibt [Vertrag 65](65_DESKTOP_RELEASE_CHANNELS.md).
 Entwicklungscommit, Installationen und Auslieferung werden separat belegt.
 Siehe [Standregister](../WORKING_STATES.md) und [Release-Workflow](../RELEASE_WORKFLOW.md).
@@ -18,12 +18,12 @@ Siehe [Standregister](../WORKING_STATES.md) und [Release-Workflow](../RELEASE_WO
   Raumeingaben. Remote Canvas ist historisch. Die gemeinsame Quelle enthält
   keine Remote-Provisionierung, Wiederverbindung oder Teilnehmerpaketierung.
   `remoteCanvas: false` bleibt ein historischer Negativmarker des Quellprofils.
-- **KI-Anschluss** ermöglicht auf unterstützten offiziellen Mac-Builds die
+- **Medien-API** ermöglicht auf unterstützten offiziellen Mac-Builds die
   bestehenden Satz- und Übersetzungsprüfungen für freigegebene Materialien.
   Jede Anfrage benötigt die sichtbare, ausdrückliche Freigabe der Lehrkraft.
   Der Host nutzt den zur App-Identität gehörenden Schlüsselbund-Eintrag.
-  Der Schlüssel und die Anbieteranbindung bleiben im Host. Agenten arbeiten über die gemeinsamen
-  lokalen Produktbefehle mit ihren eigenen Werkzeugen und Zugangsdaten.
+  Der Schlüssel und die Anbieteranbindung bleiben im Host. Der integrierte Stundenchat verwendet in unterstützten Profilen ChatGPT über Codex.
+  Das lokale Werkzeugpaket bleibt für Archiv und Canvas erforderlich.
 
 ## Prüfen
 

@@ -1,9 +1,8 @@
-# UI Brief – Optionaler KI-Anschluss
+# UI Brief – Optionale Medien-API
 
 In der Lehreransicht unterstützter offizieller Mac-Builds öffnet
-`Einstellungen → Verbindungen → KI-Anschluss` den nativen Dialog.
-Browser, Windows und Room bieten diese Aktion nicht an. Der unabhängige
-[Agentenzugang](31_AGENT_CONNECTION_UI_BRIEF.md) braucht diesen Schlüssel nicht.
+`Einstellungen → Unterrichtsassistent → Medien-API` den nativen Dialog.
+Browser, Windows und Room bieten diese Aktion nicht an. Die [ChatGPT-Anmeldung](31_AGENT_CONNECTION_UI_BRIEF.md) ist davon unabhängig.
 
 - Status anzeigen, Schlüssel hinterlegen, ersetzen oder entfernen. Der native
   Dialog verwaltet die sichere Eingabe und den macOS-Schlüsselbund je App-Identität.

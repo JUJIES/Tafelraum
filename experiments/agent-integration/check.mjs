@@ -39,8 +39,9 @@ try {
   await settings.click();
   await page.getByRole('switch', {name: 'ChatGPT trennen'}).waitFor();
   await page.getByText('Testmodell · Mit synthetischem Archiv verbunden').waitFor();
-  assert.equal(await page.getByRole('button', {name: 'Lokalen Agenten verbinden', exact: true}).count(), 1);
-  assert.equal(await page.getByRole('button', {name: /^KI-Anschluss/}).isDisabled(), true);
+  assert.equal(await page.getByRole('button', {name: 'Lokalen Agenten verbinden', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name: /^Medien-API/}).isDisabled(), true);
+  await capture(page, 'connections.png', false);
   await settings.click();
   const canvas = page.locator('.workspace');
   const before = (await canvas.boundingBox()).width;
@@ -67,12 +68,17 @@ try {
   async function submit() {
     const pending = page.waitForResponse(response => response.url() === preview + 'turn');
     await send.click();
-    const response = await pending;
+    const response = await pending.catch(async error => {
+      await page.screenshot({path: new URL('submit-failure.png', output).pathname});
+      throw error;
+    });
     const body = await response.json();
     assert.equal(response.status(), 200, JSON.stringify(body));
     return body.text;
   }
 
+  // Wait for the synthetic host to switch from the welcome lesson before binding the attachment.
+  await page.locator('.lesson-link[aria-current="page"]').filter({hasText:'Zwei Wege zur Bücherei'}).waitFor();
   await prompt.fill('Erstelle ein Arbeitsblatt und platziere es auf dem Canvas.');
   const attachment = {name: 'Konzept.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetische Kontextdatei')};
   await panel.locator('input[type=file]').setInputFiles(attachment);
@@ -82,7 +88,7 @@ try {
   await panel.getByRole('button', {name: 'Anhang Konzept.txt entfernen'}).click();
   await panel.locator('input[type=file]').setInputFiles(attachment);
   await panel.getByRole('checkbox', {name: 'Zur Stunde speichern'}).check();
-  assert.match(await submit(), /Satzmuster für begründete Entscheidungen/);
+  assert.match(await submit(), /Lehrer-Canvas sichtbar.*Lösung liegt im Materialarchiv/);
   const context = await page.request.post(preview + 'lesson', {headers: {Origin: origin}, data: {}});
   const lesson = (await context.json()).id;
   assert.ok(lesson, 'the preview provides the active lesson after the first canvas operation');
@@ -97,6 +103,8 @@ try {
   await solution.press("Enter");
   await page.locator('.lesson-material-item:focus').waitFor();
   assert.deepEqual(await assetCount(), idsBeforeReference);
+  // The fixture uses the previous lesson in the worksheet, not in the acknowledgement.
+  await teacher.frameLocator('iframe[title="Zwei Wege zur Bücherei"]').getByText('Zuerst eine Beobachtung nennen. Dann mit „weil“ begründen.', {exact: true}).waitFor();
   await original.fill('Weg A hat mehr Querungen als Weg B.');
   assert.match(await original.inputValue(), /mehr Querungen/);
   await prompt.fill('Überarbeite Aufgabe 2 und ergänze für die Begründung einen Satzanfang.');

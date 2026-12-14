@@ -413,6 +413,8 @@ button {
   border-top: 1px solid var(--line);
 }
 
+.settings-section:has(> h2:only-child) { display: none; }
+
 .settings-section h2 {
   margin: 0;
   padding: 6px 12px 4px;
@@ -5400,16 +5402,6 @@ button {
 .canvas-recovery-dialog { padding: 24px; }
 .canvas-recovery-dialog .action-button { min-height: 48px; padding: 8px 16px; }
 
-
-.agent-connection-dialog { width: min(620px, calc(100vw - 32px)); }
-.agent-connection-body { padding: 0 24px 24px; }
-.agent-connection-dialog p { margin: 12px 0; font-size: 14px; line-height: 1.5; }
-.agent-connection-body > label { display: block; margin: 16px 0 8px; font-weight: 600; }
-.agent-connection-dialog textarea { box-sizing: border-box; width: 100%; max-width: 100%; min-height: 180px; resize: vertical; padding: 12px; font: inherit; line-height: 1.5; color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; }
-.agent-connection-dialog footer { display: flex; justify-content: flex-end; margin-top: 16px; }
-.agent-connection-dialog [role="alert"] { color: var(--danger); }
-
-.agent-connection-dialog footer .action-button { width: auto; min-height: 48px; padding: 0 16px; white-space: normal; }
 
 .settings-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 

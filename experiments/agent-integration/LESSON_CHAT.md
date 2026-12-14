@@ -91,11 +91,10 @@ the canvas, playback or sentence-check bridges. Neither preview controls
 Room. Both use local device audio. Test with `lesson-chat-shell.browser.mjs`
 after building and with `lesson-chat-results.browser.mjs`.
 
-Under **Einstellungen → Verbindungen**, **Lokalen Agenten verbinden** opens
-the starter prompt. The **ChatGPT** switch shows the active account.
+Under **Einstellungen → Unterrichtsassistent**, the **ChatGPT** switch shows the active account.
 Disconnect before choosing another account in the sign-in window. After an
 interrupted restore the teacher can retry or explicitly disconnect.
-**KI-Anschluss** manages the separate speech API key where available.
+**Medien-API** manages the separate media API key where available.
 
 In the sidebar, the arrow beside the conversation title opens the overview.
 Select a row to return. The conversation menu handles renaming, archiving,
@@ -809,11 +808,26 @@ limit diagnostics before dispatch. Run statistics compare serialized tool
 arguments by an in-memory digest per turn. Media prompts and these digests
 stay out of the run log. Generation-only
 previews expire with the runtime. Old receipts alone cannot play audio.
-Use the ordinary confirmed material workflow for lasting results. For a
-standalone PNG or WAV, use `archive_request` with `import_media`, the
-target lesson, the exact generated path and a name without extension.
-The host takes a digest-verified snapshot before checking write authority.
-Arbitrary workspace files cannot be imported through this action. For a
+
+### Archiving individual files
+
+`archive_file` saves one finished workspace file in the open, authorized lesson
+without changing the board. It accepts a relative `path`, the target `lesson`
+ID and an optional `name` without extension. It returns the confirmed
+`material.path` for later use. The normal write mode applies. A private
+`offer_material` result remains an independent option.
+
+The same 128 MiB limit and filename rules as file offers cover PNG, JPEG,
+WebP, PDF, MP3, M4A, AAC, WAV, OGG, OGA, Opus, WebM audio, FLAC and MP4.
+The host checks the header against the extension on a protected snapshot.
+This is a format check, not a playback or rendering test. Confirmation and
+import use those same bytes. The archive records the import under the turn's
+normal effect tracking. HTML packages and worksheet pairs retain their own
+validators and tools.
+
+`archive_request` with `import_media` remains available for an unchanged
+generated PNG or WAV. It verifies the original generation digest.
+For a
 revision, export the original, retain unchanged scenes and install a new
 package ID. A matching transcript does not guarantee correct pronunciation.
 Label synthetic voices and listen before teaching.
@@ -921,6 +935,33 @@ the active target, matching material versions, teacher session and revision.
 For a focused text revision, `revise_worksheet` matches editable body text.
 An optional parent element such as `h1` can disambiguate a heading.
 Local search and editing of exported packages remains available.
+
+### Saving checked worksheets
+
+The native tools expose independent outcomes for the same checked pair.
+`offer_material` keeps a private result. `archive_worksheet` saves both
+versions in the authorized lesson and returns `worksheet` and `solution`
+material paths. It uses archive work scope with no board edit or revision
+dependency. The teacher session still identifies the active destination.
+Either path is available for a later material operation with `edit_canvas`.
+`place_worksheet` combines saving the pair with placing the worksheet.
+Both writes share mode checks, version checks, receipts and revision history.
+
+### Requesting archive removal
+
+`request_material_deletion` takes the open lesson and one listed material path.
+In draft, confirm and prepare it opens the teacher's native removal dialog.
+The tool reports only `confirmationRequested` with `persisted: false`.
+No chat reply or prior approval can confirm removal. Cancel leaves the
+archive and canvas unchanged.
+
+For a lesson archive the dialog reports any placements on the current board.
+Only legacy shared archives show a cross-lesson warning. Confirming affects all boards referencing that archive
+entry, including dependent annotations and material clips. Independent
+copies in other archives remain even when names and content match. The teacher
+view checks the canvas revision and the archive checks the material and
+collection basis before removal. A stale request requires a fresh review.
+Removing a source can invalidate the chat's access to it.
 
 ### Revising a placement
 

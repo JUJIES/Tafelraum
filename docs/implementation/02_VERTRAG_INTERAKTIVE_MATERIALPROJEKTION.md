@@ -184,12 +184,11 @@ Internet wird nur für explizite Satzchecks benötigt. Der alte `video-lab-v1`-W
 bleibt separat kompatibel, wird nicht automatisch gewählt. Prüfstand44 enthält
 Betrieb, Entwicklungs-/Aktivierungsgrenzen und Tests.
 
-D-289 präzisiert den **KI-Anschluss** als gemeinsame persönliche Schlüsselverwaltung
+Die **Medien-API** verwaltet den persönlichen Schlüssel
 für freigegebene Hostfunktionen. Künftige HTML-Embeds/Widgets verwenden denselben
 Key ausschließlich mittelbar über einzeln implementierte, validierende Fähigkeiten;
-kein Credentialzugriff und keine freie Netz-/Provider-API. Bisher ist nur die
-Satzprüfung angeschlossen. Der Erweiterungsvertrag steht in Dokument04 unter
-„Gemeinsamer persönlicher KI-Anschluss“; Sandbox/Remote-Grenzen bleiben erhalten.
+kein Credentialzugriff und keine freie Netz-/Provider-API. Der Erweiterungsvertrag steht in Dokument04 unter
+„Persönliche Medien-API“; Sandbox/Remote-Grenzen bleiben erhalten.
 
 
 ### Registrierte App im lokalen Room (Entwicklung28.10.2026)

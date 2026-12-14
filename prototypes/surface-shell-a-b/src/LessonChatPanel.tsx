@@ -825,7 +825,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         {!chat.connected && <div className="lesson-chat-connection">
           <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'
             : chat.status?.phase === 'error' && chat.status.detail ? chat.status.detail
-              : 'Verbinde ChatGPT unter Einstellungen → Verbindungen.')}</p>
+              : 'Verbinde ChatGPT unter Einstellungen → Unterrichtsassistent.')}</p>
         </div>}
         <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;

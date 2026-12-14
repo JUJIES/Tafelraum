@@ -160,16 +160,16 @@ async function exercise(engine,origin){
     await page.waitForFunction(()=>window.loaded);
   }
   await linux.waitForFunction(()=>window.settingsMounted);
-  assert.equal(await linux.getByRole('button',{name:'KI-Anschluss',exact:true}).count(),0);
+  assert.equal(await linux.getByRole('button',{name:'Medien-API',exact:true}).count(),0);
   assert.equal(await linux.evaluate(()=>window.desktopOverviewCalls),0);
   await linux.close();
   await teacher.bringToFront();
   if(engine===webkit)await teacher.evaluate(()=>document.documentElement.dataset.theme='dark');
-  const manage=teacher.getByRole('button',{name:'KI-Anschluss',exact:true});
+  const manage=teacher.getByRole('button',{name:'Medien-API',exact:true});
   await manage.evaluate(button=>button.click());
   assert.equal(await teacher.evaluate(()=>window.desktopOverviewCalls),1);
   assert.equal(await teacher.evaluate(()=>window.aiManagementCalls.length),0);
-  assert.equal(await room.getByRole('button',{name:'KI-Anschluss',exact:true}).count(),0);
+  assert.equal(await room.getByRole('button',{name:'Medien-API',exact:true}).count(),0);
   await manage.click();
   const calls=await teacher.evaluate(()=>window.aiManagementCalls);
   assert.deepEqual(calls,[{args:{},label:'main',path:'/',focused:true,activated:true}]);

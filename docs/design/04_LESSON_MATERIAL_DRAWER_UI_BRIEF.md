@@ -160,8 +160,8 @@ Dateinamen und Ordnernamen sind reale Inhaltsdaten.
 ## Ergänzung D-242 – Material aus dem Archiv entfernen
 
 - Jede Zeile zeigt neben Plus ein kleines rotes Lucide-`X`, Tooltip `Aus Materialarchiv entfernen`; sichtbare Geometrie 16 px, aktives Desktopziel 32 × 40 px, auf groben Zeigern 48 × 48 px. Kein Hoverzwang.
-- Klick öffnet einen echten modalen Dialog `Material aus dem Archiv entfernen?`, nennt das konkrete Material und die Entfernung aus allen verwendenden Unterrichtsflächen einschließlich Annotationen und Materialclips. Bei gemeinsamem Reihenmaterial wird die Wirkung auf andere Stunden ausdrücklich genannt.
-- `Abbrechen` erhält Quelle und Canvas; `Entfernen` führt den Archivbefehl aus. Initialfokus liegt auf Abbrechen; Escape bricht ab. Während des Befehls ist keine zweite Bestätigung möglich.
+- Der modale Dialog „Material aus dieser Stunde löschen?“ nennt das Material und das Stundenarchiv. Bei einer oder mehreren Platzierungen nennt er die Auswirkung auf die aktuelle Tafel. Ohne Platzierung entfällt dieser Satz. Nur bei einer alten gemeinsamen Materialbasis warnt „Material aus dem Reihenarchiv löschen?“ vor der Wirkung auf alle betroffenen Tafeln.
+- „Abbrechen“ erhält Quelle und Canvas. „Löschen“ führt den Archivbefehl aus. Initialfokus liegt auf Abbrechen. Escape bricht ab. Während des Befehls ist keine zweite Bestätigung möglich.
 - Archivzugehörigkeit ist Voraussetzung für Canvasmaterial. Archiv-Entfernen wirkt stärker als normales Canvas-Undo. Andere Materialien, eigenständiger Tafelinhalt und Ausschnittclips bleiben erhalten.
 - Testaufgabe: Material platzieren, Entfernung abbrechen, erneut bestätigen, Undo und Reload prüfen; verwandte Materialclips und gebundene Annotationen dürfen nicht wieder erscheinen. Desktopbeobachtung bestätigt keine Smartboard-Touchbedienung.
 

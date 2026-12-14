@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { GripVertical, Check, CirclePlay, FileAudio, FileVideo2, Link2, Pencil, Plus, RefreshCw, ImageUp, Upload, X } from "lucide-react";
 import {
   lessonMaterialDisplayName,
+  lessonMaterialIdentities,
   renameLessonMaterial,
   moveLessonMaterial,
   reorderLessonMaterials,
@@ -12,6 +13,7 @@ import {
   lessonMaterialsWithUsage,
   loadLessonMaterials,
   type LessonMaterial,
+  type MaterialDeletionRequest,
   type LessonMaterialCollection,
   type LessonMaterialUsage,
 } from "./lesson-materials";
@@ -28,7 +30,10 @@ type LessonMaterialPanelProps = {
   requestedMaterial?: {path: string};
   refreshRevision: number;
   onAddLink(url: string): Promise<void>;
-  onRemove(material: LessonMaterial): Promise<void>;
+  countPlacements?(path: string, legacyFileName?: string): number;
+  requestedRemoval?: MaterialDeletionRequest;
+  onRemovalShown?(): void;
+  onRemove(material: LessonMaterial, request?: MaterialDeletionRequest): Promise<void>;
   onClose(): void;
   onLocate(archivePath: string, legacyFileName?: string): void;
   onInsert(material: LessonMaterial, archiveMaterialPath: string): void;
@@ -46,7 +51,7 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
   return <LessonMaterialPanelContent key={props.lessonId} {...props}/>;
 }
 
-function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style, panelRef, positionHandle, manualPosition }: LessonMaterialPanelProps) {
+function LessonMaterialPanelContent({ countPlacements, requestedRemoval, onRemovalShown, lessonId, open, importing, materialUsage, focusedMaterialUsage, requestedMaterial, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style, panelRef, positionHandle, manualPosition }: LessonMaterialPanelProps) {
   useUiLocale();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
@@ -56,7 +61,7 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
   const [linkValue, setLinkValue] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkSaving, setLinkSaving] = useState(false);
-  const [removeTarget, setRemoveTarget] = useState<LessonMaterial | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{material: LessonMaterial; placements?: number; request?: MaterialDeletionRequest} | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ material: LessonMaterial; value: string } | null>(null);
@@ -162,12 +167,20 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
     else removeDialog.current?.close();
   }, [removeTarget, open]);
   useEffect(() => { setRemoveTarget(null); setRemoveError(null); }, [lessonId, open]);
+  useEffect(() => {
+    if (!requestedRemoval || !open) return;
+    onRemovalShown?.();
+    if (removing || removeTarget) return;
+    hidePreview();
+    setRemoveError(null);
+    setRemoveTarget({material: requestedRemoval.material, request: requestedRemoval});
+  }, [requestedRemoval, open, onRemovalShown, removing, removeTarget, hidePreview]);
   const confirmRemoval = async () => {
     if (!removeTarget || removing) return;
     setRemoving(true);
     setRemoveError(null);
     try {
-      await onRemove(removeTarget);
+      await onRemove(removeTarget.material, removeTarget.request);
       setRemoveTarget(null);
       hidePreview();
       await refresh();
@@ -274,6 +287,10 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
       setLinkSaving(false);
     }
   };
+
+  const sharedArchive = (removeTarget?.request?.basis ?? collection?.basis)?.scope === "series";
+  const placements = removeTarget?.request?.placements ?? removeTarget?.placements;
+  const removalName = removeTarget ? lessonMaterialDisplayName(removeTarget.material) : "";
 
   return (
     <aside
@@ -472,7 +489,13 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
               disabled={importing || removing || orderSaving}
               aria-label={t("{0} aus dem Materialarchiv entfernen", lessonMaterialDisplayName(material))} title={t("Aus Materialarchiv entfernen")}
               onPointerDown={event => event.stopPropagation()}
-              onClick={() => { hidePreview(); setRemoveError(null); setRemoveTarget(material); }}>
+              onClick={() => {
+                if (!collection) return;
+                hidePreview();
+                setRemoveError(null);
+                const identity = lessonMaterialIdentities(collection.materials, collection.basis.archivePath)(material);
+                setRemoveTarget({material, placements: countPlacements?.(identity.archivePath, identity.legacyFileName)});
+              }}>
               <X aria-hidden="true" strokeWidth={2}/>
             </button>
             </>}
@@ -485,15 +508,21 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
         onCancel={event => { if (removing) event.preventDefault(); else setRemoveTarget(null); }}
         onKeyDown={event => event.stopPropagation()}>
         <div className="interactive-reset-dialog__copy">
-          <h2 id="material-remove-title">{t("Material aus dem Archiv entfernen?")}</h2>
-          <p id="material-remove-description">„{removeTarget ? lessonMaterialDisplayName(removeTarget) : ""}{t("“ wird auch von allen Unterrichtsflächen entfernt, die dieses Material verwenden – einschließlich zugehöriger Annotationen und Materialclips.")}
-            {collection?.basis.scope === "series" && t(" Dieses Reihenmaterial steht anschließend auch in den anderen Stunden nicht mehr zur Verfügung.")}</p>
+          <h2 id="material-remove-title">{sharedArchive ? t("Material aus dem Reihenarchiv löschen?") : t("Material aus dieser Stunde löschen?")}</h2>
+          <div id="material-remove-description">
+            <p>{sharedArchive
+              ? t("„{0}“ wird aus dem gemeinsamen Reihenarchiv und von allen Tafeln entfernt, die diesen Eintrag verwenden.", removalName)
+              : t("„{0}“ wird aus dem Materialarchiv dieser Stunde entfernt.", removalName)}</p>
+            {!sharedArchive && placements !== undefined && placements > 0 && <p>{placements === 1
+              ? t("Die Platzierung auf der Tafel wird ebenfalls entfernt.")
+              : t("Die {0} Platzierungen auf der Tafel werden ebenfalls entfernt.", placements)}</p>}
+          </div>
           {removeError && <p className="is-error" role="alert">{t(removeError)}</p>}
         </div>
         <div className="interactive-reset-dialog__actions">
           <button type="button" autoFocus disabled={removing} onClick={() => setRemoveTarget(null)}>{t("Abbrechen")}</button>
           <button type="button" className="is-danger" disabled={removing} onClick={() => void confirmRemoval()}>
-            {removing ? t("Wird entfernt…") : t("Entfernen")}
+            {removing ? t("Wird gelöscht…") : t("Löschen")}
           </button>
         </div>
       </dialog>

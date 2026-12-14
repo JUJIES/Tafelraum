@@ -1,17 +1,13 @@
-# Gemeinsamer lokaler Agenteneinstieg und HTML-Pipeline
-
-30.10.2026. Gemeinsame Entwicklung für `personal` und `public`; keine neue
-Installation oder Veröffentlichung allein aus dieser Umsetzung.
+# Werkzeugpaket für Stundenchat und HTML-Pipeline
 
 ## Produkt und Grenze
 
-`Einstellungen → Agent verbinden` liefert einen Startauftrag für einen Agenten
-mit lokalem Datei-/Werkzeugzugriff. Die App kennt ihren passenden Paketpfad,
-ihre Node-Laufzeit und tatsächliche HTTP-Adresse. Der Agent liest das Paket und
-prüft zuerst das aktive Archiv (`status`) und Lehreransichten (`sessions`).
-Es wird kein Archiv als zweite Kopie angebunden, kein App-Key hinterlegt und
-kein Cloud-/MCP-Zugang eingerichtet. Archivwahl bleibt bei der laufenden App.
-Ein reiner Cloudchat benötigt weiterhin einen geeigneten gesonderten Zugang.
+Der integrierte Stundenchat nutzt ChatGPT über Codex. Die App prüft ihr
+Werkzeugpaket und liefert der Laufzeit über `/api/agent-kit` Protokoll,
+Version, Revision, Appadresse, Paketordner und Node-Laufzeit. Der Dialog
+für externe Agenten und seine Promptfelder sind entfallen. Die lokalen
+Befehle für Archiv, Lehreransicht und Materialprüfung werden weiterhin
+vom Stundenchat sowie in Entwicklung und Tests verwendet.
 
 Nur die vier Unterrichtsskills gehören ins Kit. Entwicklung und UI-Review bleiben im Checkout. Die parallelen persönlichen
 Arbeitsblatt-/OpenAI-/MCP-Plugins und globalen Skills werden nicht eingelesen,
@@ -73,7 +69,7 @@ universellen Unterrichtstemplates und keine tatsächliche Druckfreigabe.
 additive Installation in eine normal erzeugte Teststunde und lokale Zugriffsgrenze.
 `test:agent-onboarding` liest das Paket aus der realen App, verwendet dessen
 CLIs und prüft weiterhin Archiv-/Canvas-/Clip-/Reloadablauf in Chromium/WebKit;
-zusätzlich den Dialog, technische AB-Prüfung und HTML-Archivübernahme.
+zusätzlich die technische AB-Prüfung und HTML-Archivübernahme.
 
 Modell-/Agentenprogramme werden dadurch nicht automatisch eingerichtet. Der
 Referenzlauf prüft Fähigkeiten ohne Modellaufruf; insbesondere keine separate
@@ -95,7 +91,7 @@ an und prüft echte Lehrer→Room-/Room→Lehrer-Eingaben sowie den bestätigten
 Archivzustand und Reload. Er wartet auf die tatsächliche asynchrone API-Antwort,
 nicht auf die Existenz eines Browser-Promise. Technisches Druckgate bleibt von
 der weiterhin offenen realen Druckabnahme getrennt. Der Discovery-Einstieg prüft
-Dateigrößen und SHA256 des Pakets vor Ausgabe des Startauftrags.
+Dateigrößen und SHA256 des Pakets vor Ausgabe der Laufzeitdaten.
 
 
 ## Lokaler Prüfstand
@@ -129,14 +125,6 @@ Alle 19 Bildschirmseiten in Chromium gerendert und in der Übersicht gesichtet;
 alle Bilder geladen, keine Ressourcen-/JavaScriptfehler. Referenzdateien bleiben
 bytegleich zur ausgewählten Herkunft. Keine neue native Druckfreigabe und keine
 Modell-/Agentenabnahme aus dieser Integration.
-
-## Sprache des Startauftrags (30.10.2026)
-
-Der kompatible `prompt` bleibt erhalten. Zusätzlich liefert Discovery den
-kanonischen `promptTemplate` mit `promptValues`; der Dialog zeigt denselben
-Auftrag über den gemeinsamen DE-/EN-Katalog an. Sprache verändert weder Pfade,
-Zugriff noch Auftrag. Die ausführlichen Markdown-Anleitungen bleiben deutsch.
-[Sprachvertrag64](64_UI_LANGUAGE.md).
 
 ## Gemeinsamer Materialstand · 05.12.2026
 

@@ -15,7 +15,7 @@ Eigene Regeln bleiben maßgeblich in ihrem benannten Geltungsbereich:
 
 - Die laufende Lehrer-App stellt die aktive Archivbasis bereit. Der
   externe Zugang verwendet dafür `status --url "$APP_URL"` mit der
-  Adresse aus dem Startauftrag. Einschlägige eigene Regeln aus
+  Adresse der laufenden App. Einschlägige eigene Regeln aus
   `_rules/source/` oder dem Auftrag im jeweiligen Geltungsbereich anwenden.
 - Im persönlichen Entwicklungsbestand vorhandene Herkunftskopien unter
   `data/unterrichtsarchiv/_rules/source/` gelten weiterhin für die dazugehörige

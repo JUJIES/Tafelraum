@@ -244,7 +244,7 @@ try{
    assert.equal(await page.getByRole('button',{name:'Apps',exact:true}).count(),0);
    await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
    await page.getByRole('group',{name:'Einstellungen',exact:true}).waitFor();
-   assert.equal(await page.getByText('KI-Anschluss',{exact:true}).count(),0);
+   assert.equal(await page.getByText('Medien-API',{exact:true}).count(),0);
    assert.equal(await page.getByRole('switch',{name:'Lerndeck verbinden',exact:true}).count(),0);
    await page.screenshot({path:path.join(output,name+'-public-settings.png'),animations:'disabled'});
    await page.getByRole('switch',{name:'Dunkles Design aktivieren',exact:true}).click();

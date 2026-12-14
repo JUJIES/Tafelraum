@@ -1,8 +1,6 @@
 // Isolated preference + real teacher/Room regression, with an empty test archive.
 import assert from 'node:assert/strict';
 import distribution from '../prototypes/surface-shell-a-b/distribution.json' with {type:'json'};
-import {prepareAgentKit} from './prepare-agent-kit.mjs';
-import {createAgentKitMiddleware} from '../prototypes/surface-shell-a-b/agent-kit-server.mjs';
 import {canvasAgentPlugin,teachingAgentPlugin} from '../prototypes/surface-shell-a-b/canvas-agent-server.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -26,11 +24,9 @@ const fixture=JSON.parse(await readFile(archiveFile,'utf8'));
 fixture.classes[0].label='Stift';fixture.catalog.lessons[0].title='Marker';
 fixture.catalog.lessons[0].metadata.scheduledFor='2026-10-30';
 await writeFile(archiveFile,JSON.stringify(fixture));
-await prepareAgentKit(repository,path.join(temporary,'agent-kit'));
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),
  define:{__TAFELRAUM_VERSION__:JSON.stringify('settings-test')},server:{host:'127.0.0.1',port:0,watch:{ignored:['**/agent-kit/**','**/.agent-kit-*/**']}},
  plugins:[react(),canvasAgentPlugin(),teachingAgentPlugin(),{name:'isolated-language',configureServer(vite){
-  vite.middlewares.use(createAgentKitMiddleware({kitRoot:path.join(temporary,'agent-kit')}));
   vite.middlewares.use((req,res,next)=>{
    if(req.url?.startsWith('/api/')&&!req.url.startsWith('/api/archive')){
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({configured:false,supported:false}));return;
@@ -50,6 +46,8 @@ async function assertButtonStates(page,button){
 
 try {
  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
+ // Both engines use the same synthetic archive and each adds one placement of the same image.
+ let placements = 0;
  for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
   browser=await engine.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
@@ -63,7 +61,7 @@ try {
   const saved=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
   await page.getByLabel('Material auswählen',{exact:true}).setInputFiles(path.join(app,'src/assets/demo/transport-set.png'));
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
-  await shadow.waitFor();await saved;
+  await shadow.waitFor();await saved;placements++;
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
@@ -74,7 +72,8 @@ try {
    await page.getByRole('heading',{name:'Darstellung',exact:true}).waitFor();
    assert.equal(await page.getByRole('switch',{name:'Objektschatten',exact:true}).count(),0);
    assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
-   await page.getByRole('heading',{name:'Verbindungen',exact:true}).waitFor();
+   assert.equal(await page.getByRole('heading',{name:'Unterrichtsassistent',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).count(),0);
    const themeControl=page.getByRole('combobox',{name:theme==='dark'?'Dunkles Design':'Helles Design',exact:true});
    await page.locator('.settings-popover').evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
    const target=await themeControl.boundingBox();assert.ok(target.height>=48,JSON.stringify(target));
@@ -101,23 +100,6 @@ try {
    const menu=await page.locator('.settings-popover').boundingBox();assert.ok(menu.x>=0&&menu.y+menu.height<=height);
    if(height===320)assert.ok(await page.locator('.settings-popover').evaluate(el=>el.scrollHeight>el.clientHeight),'short viewport must scroll within settings');
    if(width>320&&height>320){
-    await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).click();
-    const connection=page.getByRole('dialog',{name:'Lokalen Agenten verbinden',exact:true});
-    const close=connection.getByRole('button',{name:'Agentenverbindung schließen',exact:true});
-    await connection.getByRole('textbox',{name:'Startauftrag für deinen Agenten',exact:true}).waitFor();
-    assert.equal(await close.evaluate(el=>getComputedStyle(el).outlineStyle),'none','modal autofocus has no outer ring');
-    // WebKit follows the platform's Tab-to-buttons setting; establish keyboard
-    // modality, then focus the same native control without changing its tab order.
-    await page.keyboard.press('Tab');await close.focus();
-    assert.equal(await close.evaluate(el=>el===document.activeElement),true);
-    await page.mouse.move(0,0);
-    await close.evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
-    const keyboardSurface=await close.evaluate(el=>getComputedStyle(el).backgroundColor);
-    assert.notEqual(keyboardSurface,'rgba(0, 0, 0, 0)','keyboard focus remains visible');
-    await close.hover();await close.evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
-    assert.equal(await close.evaluate(el=>getComputedStyle(el).backgroundColor),keyboardSurface,'hover and keyboard use the same surface');
-    await page.screenshot({path:path.join(output,`${name}-${theme}-agent-button-states.png`),animations:'disabled'});
-    await page.keyboard.press('Enter');assert.equal(await connection.isVisible(),false);
     await settings.click();
     await page.getByRole('button',{name:'Material hinzufügen',exact:true}).click();
     const panel=page.locator('.lesson-material-panel[data-state="open"]');await panel.waitFor();
@@ -133,7 +115,11 @@ try {
     for(const button of await duplicate.getByRole('button').all())await assertButtonStates(page,button);
     await duplicate.getByRole('button',{name:'Abbrechen',exact:true}).click();
     await panel.locator('.lesson-material-remove').first().click();
-    const removal=page.getByRole('dialog',{name:'Material aus dem Archiv entfernen?',exact:true});await removal.waitFor();
+    const removal=page.getByRole('dialog',{name:'Material aus dieser Stunde löschen?',exact:true});await removal.waitFor();
+    const placementText=placements===1?'Die Platzierung auf der Tafel wird ebenfalls entfernt.'
+      :`Die ${placements} Platzierungen auf der Tafel werden ebenfalls entfernt.`;
+    assert.equal(await removal.getByText(placementText,{exact:true}).count(),1);
+    assert.ok(await removal.getByRole('button',{name:'Löschen',exact:true}).isEnabled());
     for(const button of await removal.getByRole('button').all())await assertButtonStates(page,button);
     await page.screenshot({path:path.join(output,`${name}-${theme}-material-removal-states.png`),animations:'disabled'});
     await removal.getByRole('button',{name:'Abbrechen',exact:true}).click();
@@ -201,7 +187,12 @@ try {
   await nativePage.goto(origin+'/?dev=1');
   const nativeSettings=nativePage.getByRole('button',{name:'Einstellungen',exact:true});await nativeSettings.waitFor();
   await nativeSettings.click();
-  if(process.platform==='darwin')await nativePage.getByRole('button',{name:'KI-Anschluss',exact:true}).waitFor();
+  if(process.platform==='darwin'){
+   await nativePage.getByRole('region',{name:'Unterrichtsassistent',exact:true}).getByRole('button',{name:'Medien-API',exact:true}).waitFor();
+   await nativePage.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
+   await nativePage.getByRole('region',{name:'Teaching assistant',exact:true}).getByRole('button',{name:'Media API',exact:true}).waitFor();
+   await nativePage.getByRole('combobox',{name:'Language',exact:true}).selectOption('de');
+  }
   await nativePage.getByRole('button',{name:versionLabel,exact:true}).click();
   const nativeDialog=nativePage.getByRole('dialog',{name:versionLabel,exact:true});await nativeDialog.waitFor();
   if(distribution.officialUpdates){

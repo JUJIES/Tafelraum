@@ -97,7 +97,7 @@ oder native Touchlatenz. Beleg: `output/app-hardening-2026-10-29/performance.jso
   Anbieteranmeldung bleiben unverändert.
 - Die gemeinsame Quelle verwendet das lokale Room Canvas. Remote Canvas
   und die frühere Konfigurationsabfrage sind historisch.
-- Für den optionalen nativen KI-Anschluss gelten [Vertrag 61](61_DISTRIBUTION_BOUNDARY.md)
+- Für die optionale native Medien-API gelten [Vertrag 61](61_DISTRIBUTION_BOUNDARY.md)
   und die [Datenschutzgrenzen (Englisch)](../DATA_AND_PRIVACY.md#can-an-ai-assistant-read-my-data).
   Private Konfigurationen und Schlüssel bleiben außerhalb des Repositorys.
 

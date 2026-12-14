@@ -72,7 +72,7 @@ node experiments/agent-integration/start.mjs --chatgpt
 ```
 
 Open [the live teacher preview](http://127.0.0.1:18764/). Turn on **ChatGPT**
-under **Einstellungen → Verbindungen**, complete sign-in and return to the
+under **Einstellungen → Unterrichtsassistent**, complete sign-in and return to the
 teacher view. Codex App Server owns the browser callback, credentials and model
 requests. The host checks the user and workspace via `account/read` and lists
 available models via `model/list`. The QA process uses ephemeral credentials.

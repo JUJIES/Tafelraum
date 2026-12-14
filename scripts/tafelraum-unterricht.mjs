@@ -14,13 +14,14 @@ const usage = `Tafelraum Unterricht organisieren (nur laufender lokaler Archivse
   import --lesson ... --file Datei [--work-id UUID]
   link --lesson ... --link https://... [--title Titel] [--work-id UUID]
   install-html --lesson ... --source-dir Ordner --mode worksheet|digital [--work-id UUID]
+  request-delete --lesson ... --path Materialpfad (öffnet nur die Bestätigung in der Lehreransicht)
   rename --lesson ... --path Materialpfad --name Name --previous-name Bisheriger-Name
   order --lesson ... --file JSON-mit-paths-und-previousPaths
   work-start --lesson ... --work-id UUID [--work-scope canvas|archive] [--work-preparation images]
   work-heartbeat | work-finish | work-cancel --lesson ... --work-id UUID
   open --lesson ... [--from-lesson erwartete-Ausgangs-ID] | refresh | context | job --session ID --request-id ID
 Ziel einschränken: --class ... --subject ... --series ...
-Verbindung: --url URL (Pflicht, Adresse aus dem Startauftrag) [--archive-root erwarteter-Pfad] [--session ID]
+Verbindung: --url URL (Pflicht, Adresse der laufenden App) [--archive-root erwarteter-Pfad] [--session ID]
 HTML-Arbeitsblätter nutzen immer require-print; die tatsächliche Druckabnahme bleibt erforderlich.
 Keine automatische Zielwahl, Canvasplatzierung, Löschung oder Datei-Fallbacks.`;
 
@@ -36,7 +37,7 @@ export function parseTeachingArguments(argv) {
 }
 
 export function createTeachingClient(origin) {
-  if(!origin)throw new Error('Appadresse fehlt. Die lokale Adresse aus dem Startauftrag als --url URL angeben.');
+  if(!origin)throw new Error('Appadresse fehlt. Die lokale Adresse der laufenden App als --url URL angeben.');
   if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))throw new Error('Nur ein lokaler Tafelraum-Server ist erlaubt.');
   async function request(route,{method='GET',body,stream,timeoutMs}={}){
     const response=await fetch(origin+route,{method,headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},
@@ -73,7 +74,7 @@ export function createTeachingClient(origin) {
 
 export async function runTeachingCommand(action,o={},log=()=>{}) {
   if(!action||action==='--help'||action==='help')return {help:usage};
-  if(!['status','find','resolve','materials','create','import','link','install-html','rename','order','open','refresh','context','job','work-start','work-heartbeat','work-finish','work-cancel'].includes(action))throw new Error('Unbekannter Befehl. --help verwenden.');
+  if(!['status','find','resolve','materials','create','import','link','install-html','request-delete','rename','order','open','refresh','context','job','work-start','work-heartbeat','work-finish','work-cancel'].includes(action))throw new Error('Unbekannter Befehl. --help verwenden.');
   const client=createTeachingClient(o.url),{request}=client;
   const status=await request('/api/archive/status');
   if(!status.available||typeof status.archiveRoot!=='string'||!path.isAbsolute(status.archiveRoot))throw new Error('Aktive Archivbasis ist nicht verfügbar.');
@@ -118,6 +119,15 @@ export async function runTeachingCommand(action,o={},log=()=>{}) {
   }
   const base=`/api/archive/lessons/${encodeURIComponent(lesson.id)}/materials`;
   if(action==='materials')return {lesson,...await request(base)};
+  if(action==='request-delete'){
+    if(!o.path)throw new Error('Materialpfad fehlt.');
+    const target=await client.session(o.session);
+    if(!target.capabilities?.requestMaterialDeletion)throw new Error('Diese Lehreransicht unterstützt keine Löschanfrage.');
+    const {context}=await client.command({type:'context'},{sessionId:target.id});
+    if(!context.ready||context.lessonId!==lesson.id)throw new Error('Zielstunde in der Lehreransicht öffnen.');
+    return client.command({type:'requestMaterialDeletion',lessonId:lesson.id,path:o.path,expectedRevision:context.revision},
+      {sessionId:target.id,requestId:o['request-id'],onRequest:log});
+  }
   if(action==='open'){
     const target=await client.session(o.session);
     const current=await client.command({type:'context'},{sessionId:target.id});

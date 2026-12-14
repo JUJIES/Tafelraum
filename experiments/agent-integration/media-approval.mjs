@@ -114,7 +114,7 @@ export async function approveMedia({approval, liveTurn, signal, turnId, checkAcc
   }
   const apiKey = proof;
   if (typeof apiKey !== 'string' || !/^sk-[a-zA-Z0-9_-]{16,509}$/.test(apiKey)) {
-    throw Error('Die native Medienfreigabe oder der KI-Anschluss fehlt.');
+    throw Error('Die native Medienfreigabe oder die Medien-API fehlt.');
   }
   return {apiKey, maximumUsd: media.estimatedCents / 100};
 }

@@ -27,7 +27,7 @@ async function migrateHistory(t, history) {
   return createConversations(files);
 }
 
-test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
+async function openStudio(t) {
   const folder = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-')));
   t.after(() => rm(folder, {recursive: true, force: true}));
   const archive = join(folder, 'synthetic-archive');
@@ -43,6 +43,168 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
   const {page} = lab;
+  return {folder, workspace, origin, lessons, page};
+}
+
+test('archive deletion always goes through the teacher dialog, including draft and prepare', async t => {
+  const {workspace, lessons, page} = await openStudio(t);
+  const {id: lesson} = await lessons.context({open: true});
+  const signal = () => AbortSignal.timeout(30000);
+  const listing = async () => (await lessons.archiveCommand('materials', {lesson}, signal())).materials;
+  const {result} = await lessons.archiveCommand('link', {lesson, link: 'https://example.org/station', title: 'Station'}, signal());
+  const path = result.material.path;
+  const inspect = async () => (await lessons.inspectCanvas(lesson)).state;
+  await lessons.editCanvas(lesson, {type: 'apply', expectedRevision: (await inspect()).revision,
+    operations: [0, 1].map(i => ({type: 'material', key: 'station' + i, path, x: 40 + i * 400, y: 120}))}, signal());
+  const dialog = page.getByRole('dialog', {name: 'Material aus dieser Stunde löschen?'});
+  const button = name => dialog.getByRole('button', {name, exact: true});
+  const request = (workMode, args = {lesson, path}) => withStudioTools({}, bindLesson(lessons, lesson),
+    undefined, workspace, undefined, {personal: true, workMode, async checkWorkMode() {}}).call(
+    'request_material_deletion', args, signal());
+  await assert.rejects(request('prepare', {lesson, path, confirmed: true}));
+  await assert.rejects(request('prepare', {lesson, path: '../archive.json'}));
+  await assert.rejects(request('prepare', {lesson: 'elsewhere', path}));
+  for (const mode of ['draft', 'confirm', 'prepare']) {
+    const [answer] = await request(mode);
+    assert.deepEqual(JSON.parse(answer.text), {confirmationRequested: true, persisted: false});
+    await dialog.waitFor({state: 'visible', timeout: 5000});
+    assert.match(await dialog.innerText(), /Die 2 Platzierungen auf der Tafel werden ebenfalls entfernt/);
+    assert.match(await dialog.innerText(), /„Station“ wird aus dem Materialarchiv dieser Stunde entfernt/);
+    assert.ok((await listing()).some(item => item.path === path));
+    await button('Abbrechen').click();
+    await dialog.waitFor({state: 'hidden'});
+    assert.equal((await inspect()).objects.filter(item => item.materialPath?.endsWith(path)).length, 2);
+  }
+  await request('prepare');
+  await dialog.waitFor({state: 'visible'});
+  await lessons.archiveCommand('rename', {lesson, path, name: 'Neue Station', 'previous-name': 'Station'}, signal());
+  await button('Löschen').click();
+  await dialog.getByRole('alert').waitFor({timeout: 5000});
+  assert.ok((await listing()).some(item => item.path === path));
+  await button('Abbrechen').click();
+  await request('prepare');
+  await button('Löschen').click();
+  await dialog.waitFor({state: 'hidden', timeout: 5000});
+  assert.ok(!(await listing()).some(item => item.path === path));
+  assert.equal((await inspect()).objects.length, 0);
+});
+
+test('archive_file binds approval to frozen bytes and records lesson files without canvas writes', async t => {
+  const {folder, workspace, lessons} = await openStudio(t);
+  const {id: lesson} = await lessons.context({open: true});
+  const scratch = join(folder, 'scratch');
+  await mkdir(join(scratch, 'mix'), {recursive: true});
+  const effects = [];
+  const target = bindLesson(lessons.withWorkspace(workspace, {async recordEffect(effect) { effects.push(effect); }}), lesson);
+  const before = (await lessons.inspectCanvas(lesson)).state;
+  const pdf = await readFile('scripts/fixtures/agent-media/two-pages.pdf');
+  const path = 'mix/Karte.pdf';
+  await writeFile(join(scratch, path), pdf);
+  let approved = false;
+  const studio = workMode => withStudioTools({}, target, undefined, scratch, undefined, {
+    personal: true, workMode, attachmentStaging: workspace, async checkWorkMode() {},
+    liveTurn: {async ask({text}) {
+      assert.equal(workMode, 'confirm');
+      assert.match(text, /Hörstation – Station 1[.]pdf/);
+      if (approved) await writeFile(join(scratch, path), 'replaced');
+      return approved;
+    }},
+  });
+  const save = (agent, args) => agent.call('archive_file', {lesson, ...args}, AbortSignal.timeout(30000))
+    .then(([item]) => item.text);
+  const confirm = studio('confirm');
+  const prepare = studio('prepare');
+  const request = {path, name: 'Hörstation – Station 1'};
+  await assert.rejects(save(studio('draft'), request), /Nur entwerfen/);
+  await assert.rejects(save(prepare, {...request, lesson: 'wrong'}));
+  await assert.rejects(save(prepare, {...request, name: '../outside'}));
+  await symlink(join(scratch, path), join(scratch, 'alias.pdf'));
+  await writeFile(join(scratch, 'fake.mp3'), pdf);
+  for (const path of ['alias.pdf', 'fake.mp3', '../Karte.pdf', '/outside.pdf', 'file.html']) {
+    await assert.rejects(save(prepare, {path}));
+  }
+  assert.match(await save(confirm, request), /nicht zugestimmt/);
+  assert.equal(effects.length, 0);
+  approved = true;
+  const saved = JSON.parse(await save(confirm, request));
+  assert.ok(saved.persisted && saved.verified);
+  assert.equal(saved.material.path.normalize('NFC'), 'Hörstation – Station 1.pdf');
+  const stored = await lessons.locateMaterial(lesson, saved.material.path);
+  assert.deepEqual(await readFile(stored.location), pdf);
+  assert.deepEqual(confirm.references, [saved.material]);
+  await writeFile(join(scratch, path), pdf);
+  await assert.rejects(save(prepare, request), /bereits ausgelöst/);
+  const [{text}] = await prepare.call('generate_qr_code', {text: 'Station 1'}, AbortSignal.timeout(10000));
+  const image = JSON.parse(await save(prepare, {path: JSON.parse(text).path}));
+  assert.match(image.material.path, /[.]png$/);
+  assert.deepEqual(effects.map(e => [e.kind, e.status]), [
+    ['import', 'pending'], ['import', 'confirmed'], ['import', 'pending'], ['import', 'confirmed'],
+  ]);
+  assert.equal((await lessons.inspectCanvas(lesson)).state.revision, before.revision);
+});
+
+test('archive checked pairs independently of a populated board and place one later', async t => {
+  const {workspace, origin, lessons, page} = await openStudio(t);
+  const {id: lesson} = await lessons.context({open: true});
+  const inspect = async () => (await lessons.inspectCanvas(lesson)).state;
+  await lessons.editCanvas(lesson, {type: 'apply', expectedRevision: (await inspect()).revision,
+    operations: [{type: 'text', key: 'title', text: 'Bestehende Tafel', x: 50, y: 40}]}, AbortSignal.timeout(30000));
+  const before = await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json();
+  const revision = (await inspect()).revision;
+  const effects = [];
+  const target = bindLesson(lessons.withWorkspace(workspace, {recordEffect: async effect => effects.push(effect)}), lesson);
+  const worksheetHistory = new Map();
+  const provider = await createKitAuthoring({kit: lessons.kit, workspace, lessons: target,
+    navigation: true, allowPrivateDraft: true, worksheetHistory});
+  t.after(() => provider.close());
+  let approved = false;
+  const studio = mode => withStudioTools(provider, target, undefined, workspace, page, {
+    personal: true, workMode: mode, worksheetHistory, async checkWorkMode() {},
+    liveTurn: {async ask({text}) {
+      assert.equal(mode, 'confirm');
+      assert.match(text, /archivieren und den Canvas unverändert lassen/);
+      return approved;
+    }},
+  });
+  const confirm = studio('confirm');
+  const html = body => '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Messung</title>'
+    + '<link rel="stylesheet" href="style.css"></head><body><main data-tafelraum-page><h1>Messung</h1>'
+    + body + '</main></body></html>';
+  const pair = {title: 'Messung', solutionTitle: 'Lösung zur Messung', revision: false,
+    worksheetHtml: html('<label for="wert">Messwert</label><textarea id="wert" name="wert"></textarea>'),
+    solutionHtml: html('<p>29 Grad</p>'),
+    css: '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}'
+      + 'main{padding:15mm;min-height:297mm;box-sizing:border-box}textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}}'};
+  const run = (agent, name, args = {}) => agent.call(name, args, AbortSignal.timeout(30000));
+  const save = agent => run(agent, 'archive_worksheet').then(([item]) => JSON.parse(item.text));
+  await run(confirm, 'stage_worksheet', pair);
+  await assert.rejects(save(studio('draft')), /Nur entwerfen/);
+  assert.match((await run(confirm, 'archive_worksheet'))[0].text, /nicht zugestimmt/);
+  assert.equal(effects.length, 0);
+  approved = true;
+  const first = await save(confirm);
+  assert.deepEqual(first, {persisted: true, worksheet: first.worksheet, solution: first.solution, canvasChanged: false});
+  assert.equal(provider.hasWorksheetDraft(), false);
+  assert.deepEqual(worksheetHistory.get(lesson).installed.map(item => item.path), [first.worksheet, first.solution]);
+  const prepare = studio('prepare');
+  await run(prepare, 'begin_worksheet');
+  await run(prepare, 'stage_worksheet', {...pair, title: 'Zweite Messung'});
+  const second = await save(prepare);
+  const paths = [first.worksheet, first.solution, second.worksheet, second.solution];
+  assert.equal(new Set(paths).size, 4);
+  const {materials} = await lessons.archiveCommand('materials', {lesson}, AbortSignal.timeout(30000));
+  assert.ok(paths.every(path => materials.some(item => item.path === path)));
+  assert.deepEqual(effects.filter(e => e.status === 'confirmed').map(e => e.kind), ['worksheet', 'solution', 'worksheet', 'solution']);
+  assert.deepEqual(await (await fetch(origin + '/api/archive/lessons/' + lesson + '/board')).json(), before);
+  assert.equal((await inspect()).revision, revision);
+  const commandJson = JSON.stringify({type: 'apply', expectedRevision: revision,
+    operations: [{type: 'material', key: 'sheet', path: first.worksheet, x: 40, y: 160}]});
+  await run(prepare, 'edit_canvas', {lesson, commandJson});
+  assert.equal((await inspect()).objects.filter(item => item.materialPath?.endsWith(first.worksheet)).length, 1);
+});
+
+test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
+  const {folder, workspace, origin, lessons, page} = await openStudio(t);
   const bound = bindLesson(lessons, undefined);
   const scratch = join(folder, 'scratch');
   await mkdir(scratch);

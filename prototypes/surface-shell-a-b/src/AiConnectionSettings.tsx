@@ -21,8 +21,8 @@ export function AiConnectionSettings(){
   }
   return <>
     <button className="settings-option" type="button" aria-haspopup="dialog" onClick={e=>void open(e.nativeEvent)}>
-      <span>{t("KI-Anschluss")}</span><KeyRound size={21} aria-hidden="true"/>
+      <span>{t("Medien-API")}</span><KeyRound size={21} aria-hidden="true"/>
     </button>
-    {unavailable&&<div role="alert">{t("Der Anschluss ist nicht erreichbar.")}</div>}
+    {unavailable&&<div role="alert">{t("Die Medien-API ist nicht erreichbar.")}</div>}
   </>;
 }

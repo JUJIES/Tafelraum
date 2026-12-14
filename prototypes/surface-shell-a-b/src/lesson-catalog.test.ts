@@ -197,7 +197,7 @@ test("keeps legacy series material explicit but lets copied lessons receive a ne
     { kind: "subject", classId: "class-9-10-b", subjectId: "subject-english" },
     (prefix) => `${prefix}-linked-copy-${++id}`,
   );
-  assert.deepEqual(copied.catalog.series.at(-1)?.materialBasis, materialBasis);
+  assert.equal(copied.catalog.series.at(-1)?.materialBasis, undefined);
   assert.equal(copied.catalog.lessons.at(-1)?.materialBasis, undefined);
   assert.deepEqual(copied.catalog.lessons.at(-1)?.sourceReferences, [
     { path: "LER/Reisen/reihenspiegel.md", evidence: "observed" },

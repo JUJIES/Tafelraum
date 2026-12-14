@@ -11,7 +11,6 @@ import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
 import { LanguageSettings } from "./LanguageSettings";
 import { t, useUiLocale } from "./i18n";
-import {AgentConnectionSettings} from './AgentConnectionSettings';
 import { DistributionSettings } from "./DistributionSettings";
 import { ArchiveNavigation, type ArchiveCreateTarget, type ArchiveDuplicatePlacement } from "./ArchiveNavigation";
 import { formatLessonDate, nextPlanningDate } from "./lesson-labels";
@@ -130,6 +129,8 @@ import {
   parseLessonMaterialDragPayload,
   saveLessonMaterialLink,
   uploadLessonMaterial,
+  lessonMaterialIdentities,
+  type MaterialDeletionRequest,
   type LessonMaterial,
 } from "./lesson-materials";
 import { materialFilesToCanvasImages } from "./material-import";
@@ -404,9 +405,8 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
             </label>
             <LanguageSettings/>
           </section>
-          <section className="settings-section" aria-labelledby="settings-connections-title">
-            <h2 id="settings-connections-title">{t("Verbindungen")}</h2>
-            <AgentConnectionSettings/>
+          <section className="settings-section" aria-labelledby="settings-assistant-title">
+            <h2 id="settings-assistant-title">{t("Unterrichtsassistent")}</h2>
             <LessonChatSettings chat={lessonChat} onAgentRights={onAgentRights}/>
             <DistributionSettings showUnavailable={Boolean(lessonChatMode && lessonChatMode !== 'personal')}/>
           </section>
@@ -600,6 +600,8 @@ export function App() {
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
   const [isMaterialDragActive, setIsMaterialDragActive] = useState(false);
+  const [deletionRequest, setDeletionRequest] = useState<MaterialDeletionRequest>();
+  useEffect(() => { setDeletionRequest(undefined); }, [activeLesson.id]);
   const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatWorkspace, setChatWorkspace] = useState(false);
@@ -1392,7 +1394,7 @@ export function App() {
             classId,
             subjectId,
             label,
-            ...(series.materialBasis ? { materialBasis: { ...series.materialBasis } } : {}),
+            archiveRole: "navigation",
           }],
     };
     persistLessonCatalog(nextCatalog);
@@ -1675,6 +1677,29 @@ export function App() {
       const persistence=port!.inspectAgentCanvas().persistence;
       if(persistence.pending||persistence.state!=='saved'||!persistence.archiveRevision)throw new Error('Speicherung der Unterrichtsfläche noch nicht bestätigt.');
       return complete();
+    }
+    if (command.type === 'requestMaterialDeletion') {
+      const guard = () => {
+        guardCatalog();
+        const state = teachingStateRef.current;
+        const canvas = readyCanvas(state.port);
+        if (!state.port || state.lessonId !== command.lessonId || canvas?.revision !== command.expectedRevision
+          || canvas.busy || state.presenting || state.importing || initialTeacherSwitch !== teacherSwitchRevision.current
+          || deletionRequest || document.querySelector('dialog[open]')
+          || !teachingCatalog(profile).lessons.some(item => item.id === command.lessonId)) {
+          throw new Error(t("Lehreransicht wurde verändert oder wird gerade bedient. Kontext erneut lesen."));
+        }
+        return state.port;
+      };
+      guard();
+      const {basis, materials} = await loadLessonMaterials(command.lessonId, AbortSignal.timeout(Math.max(1, expiresAt - Date.now())));
+      const material = materials.find(item => item.path === command.path);
+      if (!material) throw new Error(t("Das Material wurde geändert. Bitte erneut prüfen."));
+      const identity = lessonMaterialIdentities(materials, basis.archivePath)(material);
+      const placements = guard().countArchiveMaterial(identity.archivePath, identity.legacyFileName);
+      setDeletionRequest({lessonId: command.lessonId, basis, material, placements, revision: command.expectedRevision});
+      setMaterialPanelOpen(true);
+      return {ok: true, confirmationRequested: true, persisted: false};
     }
     if (command.type === 'openLesson') {
       const target = teachingCatalog(profile).lessons.find(item => item.id === command.lessonId);
@@ -2468,10 +2493,17 @@ export function App() {
             lessonId={activeLesson.id}
             open={materialPanelOpen}
             importing={isImportingMaterial}
-            onRemove={async material => {
+            countPlacements={canvasPort?.countArchiveMaterial}
+            requestedRemoval={deletionRequest?.lessonId === activeLesson.id ? deletionRequest : undefined}
+            onRemovalShown={() => setDeletionRequest(undefined)}
+            onRemove={async (material, request) => {
               if (!canvasPort) throw new Error(t("Die Fläche ist noch nicht bereit."));
               await canvasPort.flushPersistence();
-              const { removals, boardChange } = await removeLessonMaterial(activeLesson.id, material.path);
+              if (request && (teachingStateRef.current.lessonId !== request.lessonId || teachingStateRef.current.port !== canvasPort
+                || canvasPort.inspectAgentCanvas().revision !== request.revision || teachingStateRef.current.presenting)) {
+                throw new Error(t("Lehreransicht wurde verändert oder wird gerade bedient. Kontext erneut lesen."));
+              }
+              const { removals, boardChange } = await removeLessonMaterial(activeLesson.id, material.path, request);
               await canvasPort.applyArchiveMaterialRemovals(removals, boardChange);
               setMaterialRefreshRevision(revision => revision + 1);
             }}

@@ -425,10 +425,8 @@ test('discovery is read-only, loopback/same-origin and contains no archive crede
   for(const value of ['cross-site','same-site'])assert.equal((await get({...headers,'Sec-Fetch-Site':value})).status,403);
   const response=await get({...headers,Origin:origin});assert.equal(response.status,200);assert.equal(response.headers.get('access-control-allow-origin'),null);
   const data=await response.json();assert.equal(data.root,await import('node:fs/promises').then(fs=>fs.realpath(kitRoot)));assert.equal(data.appUrl,origin);
-  assert.deepEqual(Object.keys(data).sort(),['protocol','appVersion','revision','appUrl','root','entry','nodeBinary','prompt','promptTemplate','promptValues'].sort());
-  assert.equal(data.promptTemplate.replace(/\{(\d+)\}/g,(_,index)=>data.promptValues[Number(index)]),data.prompt);
-  assert.deepEqual(data.promptValues,[origin,data.entry,data.nodeBinary,origin]);
-  assert.ok(data.prompt.includes('status und sessions mit --url '+origin));
+  assert.deepEqual(Object.keys(data).sort(),['protocol','appVersion','revision','appUrl','root','nodeBinary'].sort());
+  assert.equal(data.nodeBinary,process.execPath);
   assert.equal((await fetch(origin+'/api/agent-kit',{method:'POST',headers})).status,405);
   const marker=path.join(kitRoot,'agent-kit.json'),original=await readFile(marker);
   const manifest=JSON.parse(original);

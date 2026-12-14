@@ -88,7 +88,7 @@ export function createCanvasAgentBroker({now=Date.now,leaseMs=45000,pollMs=20000
   try{
    if(url.pathname===prefix+'/sessions'&&req.method==='GET'){
     const entries=[...sessions.keys()].flatMap(id=>{const s=current(id);return s?.ready?[{id,lessonId:s.lessonId,title:s.title,protocol,
-      ...(protocol===teachingAgentProtocol?{capabilities:{archiveWorkFinish:true}}:{})}]:[];});return reply(res,200,{sessions:entries});
+      ...(protocol===teachingAgentProtocol?{capabilities:{archiveWorkFinish:true,requestMaterialDeletion:true}}:{})}]:[];});return reply(res,200,{sessions:entries});
    }
    if(url.pathname===prefix+'/hosts'&&req.method==='POST'){
     const b=await body(req);if(!validId(b.lessonId)||typeof b.title!=='string'||b.title.length>300)throw new Error('Ungültige Lehreransicht.');

@@ -1,6 +1,5 @@
 import {agentKitFormat, digest, verifyAgentKit} from './agent-kit-contract.mjs';
 import {readFile} from 'node:fs/promises';
-import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 // Only a source server has the canonical generator. Packaged servers must
@@ -27,10 +26,7 @@ export function createAgentKitMiddleware({kitRoot,manifestSha256}){
    const {root,manifest,manifestSha256:actual}=await verifyAgentKit(kitRoot);
    if(actual!==expected)throw Error('Agentenpaket passt nicht zu diesem Build.');
    const appUrl=`http://${host}`;
-   const promptTemplate="Verbinde dich mit meiner lokalen Tafelraum-App ({0}). Lies zuerst {1} und die dortigen Arbeitsregeln. Verwende das mitgelieferte Agentenpaket, keine private OpenAI-/MCP-Pluginvariante. Node-Laufzeit: {2}. Prüfe zunächst nur status und sessions mit --url {3}; bestätige das tatsächlich geöffnete Archiv. Noch kein Material erzeugen, archivieren oder auf dem Canvas ändern. Danach arbeiten wir an meinem konkreten Unterrichtsauftrag.";
-   const promptValues=[appUrl,path.join(root,'README.md'),process.execPath,appUrl];
-   const prompt=promptTemplate.replace(/\{(\d+)\}/g,(_,index)=>promptValues[Number(index)]);
-   return reply(200,{protocol:agentKitFormat,appVersion:manifest.appVersion,revision:manifest.revision,appUrl,root,entry:path.join(root,'README.md'),nodeBinary:process.execPath,prompt,promptTemplate,promptValues});
+   return reply(200,{protocol:agentKitFormat,appVersion:manifest.appVersion,revision:manifest.revision,appUrl,root,nodeBinary:process.execPath});
   }catch{return reply(503,{error:'Das Agentenpaket fehlt oder ist unvollständig. Ressourcen dieses Quellstands neu vorbereiten.'});}
  };
 }
