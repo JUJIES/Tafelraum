@@ -291,7 +291,7 @@ async function run(browser, engine, workspace, origin, width) {
       return route.fulfill({json: {type: 'application/pdf', data: pdfs[body.artifactId].bytes.toString('base64')}});
     }
     if (url.pathname.endsWith('/artifact-preview')) return route.fulfill({json: body.artifactId === 'audio'
-      ? {name: 'probe.wav', type: 'audio/wav', data: silence()} : {type: 'image/png', data: previews[body.artifactId]}});
+      ? {name: 'probe.wav', type: 'audio/wav', data: silence()} : {type: 'image/png', data: previews[body.artifactId === 'video' ? 'cloud' : body.artifactId]}});
     if (url.pathname.endsWith('/artifact-open') && pdfs[body.artifactId]) {
       assert.equal(body.conversationId, 'current');
       assert.equal(body.role, undefined);
@@ -340,9 +340,10 @@ async function run(browser, engine, workspace, origin, width) {
   const exchange = page.locator('.lesson-chat-exchange').first();
   const results = exchange.locator('.chat-results');
   const cards = results.locator(':scope > .chat-result');
-  const sheet = exchange.getByRole('button', {name: offers[0].title + ' im Browser öffnen', exact: true});
-  const cloud = exchange.getByRole('button', {name: offers[1].title + ' vergrößern', exact: true});
-  const rain = exchange.getByRole('button', {name: offers[2].title + ' im Browser öffnen', exact: true});
+  const thumbnail = index => exchange.getByRole('button', {exact: true, name: workspace
+    ? '„' + offers[index].title + '“ neben dem Chat öffnen'
+    : offers[index].title + (index === 1 ? ' vergrößern' : ' im Browser öffnen')});
+  const [sheet, cloud, rain] = [0, 1, 2].map(thumbnail);
   await cards.first().scrollIntoViewIfNeeded();
   await sheet.waitFor();
   if (offerCount === 2) {
@@ -365,9 +366,11 @@ async function run(browser, engine, workspace, origin, width) {
   assert.equal(previewBoxes.length, 3);
   assert.ok(Math.abs(previewBoxes[0].height - previewBoxes[1].height) < 1);
   assert.ok(Math.abs(previewBoxes[0].width - previewBoxes[0].height * 352 / 498) < 1);
-  assert.ok(previewBoxes.slice(1).every(rect => rect.width >= 110 && rect.width <= 176 && rect.height >= 48));
-  if (workspace) assert.ok(Math.abs(previewBoxes[2].top - previewBoxes[0].top) < 1);
-  else assert.ok(previewBoxes[2].top > previewBoxes[0].bottom);
+  assert.ok(previewBoxes.slice(1).every(rect => rect.width >= (workspace ? 200 : 110) && rect.width <= (workspace ? 304 : 176) && rect.height >= 48));
+  if (workspace) {
+    assert.ok(Math.abs(previewBoxes[2].top - previewBoxes[0].top) < 1);
+    assert.ok(Math.abs(previewBoxes[1].left - previewBoxes[0].right - 12) < 1);
+  } else assert.ok(previewBoxes[2].top > previewBoxes[0].bottom);
   assert.ok(Math.abs(previewBoxes[1].top - previewBoxes[0].top) < 1);
   assert.equal(await exchange.getByText(lessonTitle).count(), 0);
   const notes = exchange.locator('.lesson-chat-steering-history');
@@ -394,8 +397,14 @@ async function run(browser, engine, workspace, origin, width) {
   assert.ok(keyBox.width >= 48 && keyBox.height >= 48);
   assert.ok(keyBox.y >= firstPreview.y && keyBox.y + keyBox.height <= firstPreview.y + firstPreview.height);
   await screenshots(page, stem + '-Drei-Angebote');
+  if (workspace) {
+    await sheet.click();
+    await page.frameLocator('.chat-side iframe').getByRole('textbox').fill('Tropfen außen');
+    assert.equal(await results.getByText('Vorschau', {exact: true}).count(), 0);
+  }
   const popupPromise = page.waitForEvent('popup');
-  await sheet.click();
+  if (workspace) await page.getByRole('button', {name: 'Im Browser öffnen', exact: true}).click();
+  else await sheet.click();
   const popup = await popupPromise;
   await popup.getByRole('textbox').fill('Tropfen außen');
   await popup.close();
@@ -404,19 +413,20 @@ async function run(browser, engine, workspace, origin, width) {
   const solution = await solutionPromise;
   await solution.getByRole('heading', {name: 'Lösung zum Tauversuch'}).waitFor();
   await solution.close();
+  await cloud.click();
   if (workspace) {
-    await cards.nth(1).locator('.chat-side-open').click();
     const image = page.locator('.chat-side img');
     await image.evaluate(node => node.decode());
     assert.equal(await image.getAttribute('alt'), offers[1].title);
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('.chat-side').count(), 0);
-    assert.ok(await cards.nth(1).locator('.chat-side-open').evaluate(node => document.activeElement === node));
+    await page.locator('.chat-side').getByRole('button', {name: 'Vergrößern', exact: true}).click();
   }
-  await cloud.click();
   await exchange.getByRole('dialog', {name: offers[1].title}).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await exchange.getByRole('dialog').count(), 0);
+  if (workspace) {
+    await page.getByRole('button', {name: 'Materialvorschau schließen'}).click();
+    assert.ok(await cloud.evaluate(node => document.activeElement === node));
+  }
   assert.equal(requests.filter(request => request.path.endsWith('/artifact-adopt')).length, 0);
 
   // A silent package must not take over a separate speech result. A package
@@ -437,7 +447,7 @@ async function run(browser, engine, workspace, origin, width) {
   }
   for (const index of [4, 5, 6]) {
     const row = cards.nth(index);
-    assert.equal(await row.locator('.chat-result-title').getAttribute('draggable'), 'true');
+    assert.equal(await row.locator(workspace && index === 6 ? '.chat-result-preview' : '.chat-result-title').getAttribute('draggable'), 'true');
     assert.equal(await adopt(row).getAttribute('aria-label'), `„${offers[index].title}“ in die Stunde „${lessonTitle}“ übernehmen`);
   }
   for (const index of [1, 2, 6]) {
@@ -530,7 +540,7 @@ async function run(browser, engine, workspace, origin, width) {
   await page.mouse.move(1, 1);
   await screenshots(page, stem + '-Uebernommen');
   if (workspace) {
-    await first.locator('.chat-side-open').first().click();
+    await first.locator('.chat-preview').first().click();
     await page.frameLocator('.chat-side iframe').getByRole('heading', {name: 'Tau am Glas'}).waitFor();
     assert.match(await page.locator('.chat-side iframe').getAttribute('src'), /chat-preview=workspace/);
     await page.getByRole('button', {name: 'Materialvorschau schließen'}).click();

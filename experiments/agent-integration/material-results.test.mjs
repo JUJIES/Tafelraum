@@ -78,6 +78,13 @@ test('interactive offers detect a nested MP4 soundtrack and preserve silent and 
   assert.equal(projectMaterialResult(silent, true).hasAudio, undefined);
   await assert.rejects(offer(AbortSignal.abort()), {name: 'AbortError'});
   if (!mediaRuntime) return;
+  const film = await results.offer(conversationId, {kind: 'file', title: 'Film',
+    files: [{root: workspace, path: 'intro/assets/a.mp4', packageFolder: false}]}, signal);
+  const poster = await results.preview(conversationId, film, signal);
+  assert.equal(poster.type, 'image/png');
+  const bytes = Buffer.from(poster.data, 'base64');
+  assert.equal(bytes.toString('ascii', 1, 4), 'PNG');
+  assert.equal(Math.max(bytes.readUInt32BE(16), bytes.readUInt32BE(20)), 608);
   await writeFile(join(workspace, 'track.wav'), wav);
   execFileSync(join(mediaRuntime, 'ffmpeg'), ['-v', 'error', '-i', 'intro/assets/a.mp4', '-i', 'track.wav',
     '-c:v', 'copy', '-c:a', 'aac', 'intro/assets/b.mp4'], {cwd: workspace});

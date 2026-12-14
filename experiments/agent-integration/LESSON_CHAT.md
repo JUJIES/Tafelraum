@@ -47,7 +47,7 @@ model when Astra is absent.
 The live status shows the current step. Completed replies omit the plan and
 local source lists. Important outcomes belong in the answer and verified web
 links remain clickable. Keep progress and dependencies for diagnostics and
-access checks. Image previews open in a modal. HTML previews open locally in
+access checks. In the sidebar, image previews open in a modal. HTML previews open locally in
 the default browser. Worksheets show the print layout and open the fillable HTML
 entry. Use a common preview height. Printed worksheets follow the declared
 page orientation. For interactive materials without a print entry, use
@@ -73,9 +73,12 @@ column and 18 px text. **Aa** and Cmd/Ctrl with +, − or 0 adjust or reset
 the local 14–26 px preference. The sidebar stays at 14 px. Collapse the
 conversation list for more space.
 
-**Vorschau** beside a chat result opens an image, MP4 or interactive entry
-alongside the conversation. On narrow screens the preview moves below it.
-The thumbnail still opens the original browser or image view. A worksheet
+Click the material thumbnail to open an image, MP4 or interactive entry
+alongside the conversation. Use the same wrapping previews as the sidebar,
+up to 304 × 190 px in the workspace. Portrait pages keep their proportions
+at the row height. When a poster is unavailable, the tile remains clickable.
+The preview header offers the original browser or enlarged image view.
+On narrow screens the preview moves below the conversation. A worksheet
 opens its fillable entry. A sandboxed frame uses the declared viewport and
 keeps its state through new replies and zoom changes. Closing the workspace,
 changing conversations or losing the source removes the preview. Preview
@@ -673,7 +676,9 @@ An unavailable check is not evidence that the audio was heard.
 
 Standalone MP4 offers support placement and workspace playback. The player
 requests an authorized `artifact-open` snapshot with `embedded: true` and
-uses byte ranges. The thumbnail endpoint `artifact-preview` stays unchanged.
+uses byte ranges. For standalone MP4s, `artifact-preview` decodes one PNG
+frame from the verified snapshot with the bundled FFmpeg on demand. No
+poster is saved to the archive.
 Private HTML previews serve audio and video byte ranges from their authorized
 snapshot. The offline checker shares the range logic so a paused seek can be
 verified against the media clock in Chromium and WebKit.

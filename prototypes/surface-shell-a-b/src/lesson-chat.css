@@ -67,6 +67,9 @@
 .lesson-chat-teacher-shell { display: contents; }
 .lesson-chat-panel[data-workspace] {
   --chat-column: 960px;
+  --chat-tile: 304px;
+  --chat-group-tile: var(--chat-tile);
+  --chat-page-height: calc(var(--chat-tile) * .625);
   position: fixed;
   inset: 0;
   z-index: 100;

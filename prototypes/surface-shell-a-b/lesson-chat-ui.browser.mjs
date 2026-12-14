@@ -720,7 +720,7 @@ try {
         await page.mouse.move(5, 5);
         const tiles = await results.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
         assert.equal(tiles.length, 3);
-        assert.ok(tiles.every(rect => rect.width <= 176 && Math.abs(rect.y - tiles[0].y) <= 1));
+        assert.ok(tiles.every(rect => rect.width <= 304 && Math.abs(rect.y - tiles[0].y) <= 1 && Math.abs(rect.height - tiles[0].height) <= 1));
         if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await results.screenshot({path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Vollansicht.png')});
         await button('Zur Seitenleiste', 'Back to sidebar').click();
       }

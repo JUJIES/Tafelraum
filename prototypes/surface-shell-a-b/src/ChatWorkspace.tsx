@@ -1,5 +1,5 @@
-import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent} from 'react';
-import {Minus, PanelRightOpen, Plus, RotateCcw, X} from 'lucide-react';
+import {createContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction, type KeyboardEvent} from 'react';
+import {Minus, Plus, RotateCcw, X} from 'lucide-react';
 import {t} from './i18n';
 import {readBrowserCache, writeBrowserCache} from './browser-cache';
 
@@ -63,26 +63,12 @@ export function ChatZoom({size, change}: ReturnType<typeof useChatZoom>) {
 }
 
 type Source = {path: string; defaultViewport?: {width: number; height: number}};
-type Material = {title: string; kind: 'image' | 'video' | 'interactive'; load(signal: AbortSignal): Promise<Source>};
-export type ChatSelection = Material & {trigger: HTMLButtonElement};
+export type WorkspaceMaterial = { kind: 'image' | 'video' | 'interactive'; load(signal: AbortSignal): Promise<Source>};
+export type ChatSelection = WorkspaceMaterial & {
+  title: string; trigger: HTMLButtonElement;
+  alternative?: {label: string; run(): void};
+};
 export const ChatWorkspace = createContext<Dispatch<SetStateAction<ChatSelection | undefined>> | undefined>(undefined);
-
-export function ChatPreviewButton(props: Material) {
-  const select = useContext(ChatWorkspace);
-  const button = useRef<HTMLButtonElement>(null);
-  // Revoked results lose their trigger. Drop the open preview with it, even
-  // if the conversation itself is still selected.
-  useLayoutEffect(() => {
-    const trigger = button.current;
-    if (select && trigger) return () => select(current => current?.trigger === trigger ? undefined : current);
-  }, [select, props.title, props.kind]);
-  if (!select) return null;
-  const label = t('„{0}“ neben dem Chat öffnen', props.title);
-  return <button type="button" ref={button} className="action-button chat-side-open" aria-label={label} title={label}
-    onClick={event => select({...props, trigger: event.currentTarget})}>
-    <PanelRightOpen size={17} aria-hidden="true"/><span>{t('Vorschau')}</span>
-  </button>;
-}
 
 // Render the authored viewport even when the available column is narrower.
 // Scaling the existing frame preserves its media clock and form state.
@@ -124,6 +110,9 @@ export function ChatSidePreview({selection, close}: {selection: ChatSelection; c
   }, [selection]);
   return <section className="chat-side" aria-label={t('Materialvorschau')}>
     <header><strong title={selection.title}>{selection.title}</strong>
+      {selection.alternative && <button className="action-button" type="button" onClick={selection.alternative.run}>
+        {selection.alternative.label}
+      </button>}
       <button type="button" ref={closeButton} className="action-button icon-only" aria-label={t('Materialvorschau schließen')} onClick={close}><X size={18}/></button>
     </header>
     {failed ? <p role="alert">{t('Vorschau nicht verfügbar')}</p>

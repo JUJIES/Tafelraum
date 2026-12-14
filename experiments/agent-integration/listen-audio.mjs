@@ -50,6 +50,18 @@ export async function audioWorkingCopy(file, workspace, staging, signal) {
   return outer + '/' + name;
 }
 
+// Decode a single frame from a verified local MP4, without starting playback.
+export async function videoPoster(path, signal) {
+  if (!mediaRuntime) throw Error('Vorschau nicht verfügbar');
+  const {stdout} = await exec(join(mediaRuntime, 'ffmpeg'), [
+    '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-f', 'mov', '-i', path,
+    '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=608:608:force_original_aspect_ratio=decrease',
+    '-c:v', 'png', '-f', 'image2pipe', 'pipe:1',
+  ], {signal, timeout: 10000, maxBuffer: 2 * 1024 * 1024, encoding: 'buffer', env: {PATH: '/usr/bin:/bin'}});
+  if (!stdout.length) throw Error('Vorschau nicht verfügbar');
+  return {name: 'poster.png', type: 'image/png', data: stdout.toString('base64')};
+}
+
 export async function videoHasAudio(path, signal) {
   if (!mediaRuntime) return false;
   try {

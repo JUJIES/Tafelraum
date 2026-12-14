@@ -1,8 +1,8 @@
-import {createContext, useContext, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {createContext, useContext, useLayoutEffect, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowUpRight, Check, ExternalLink, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ChatReference} from './lesson-chat-client';
-import {ChatPreviewButton} from './ChatWorkspace';
+import {ChatWorkspace, type WorkspaceMaterial} from './ChatWorkspace';
 import {ChatAudio} from './ChatAudio';
 import {lessonMaterialIdentities, type lessonMaterialUsageLookup, type MaterialIdentity, lessonInteractiveMaterialUrl, lessonMaterialFileUrl, loadLessonMaterials, type LessonMaterial} from './lesson-materials';
 import {renderPdfMaterialPreview} from './material-import';
@@ -43,7 +43,8 @@ function useNearView(visibleOnly = false) {
   return {ref, near};
 }
 
-function Preview({title, src, open, follow, children, action, pdf, onCanvas}: {
+function Preview({title, src, open, follow, children, action, pdf, onCanvas, material}: {
+  material?: WorkspaceMaterial;
   onCanvas?: boolean;
   title: string; action?: boolean; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
   follow?: () => void; children?: ReactNode;
@@ -53,7 +54,16 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas}: {
   const opening = useRef<AbortController>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const label = follow ? t('{0} in der Stunde zeigen', title)
+  const select = useContext(ChatWorkspace);
+  const button = useRef<HTMLButtonElement>(null);
+  const target = material ?? (src && !open && !follow && !pdf
+    ? {kind: 'image' as const, load: async () => ({path: src})} : undefined);
+  // A revoked result loses its trigger even if the conversation remains open.
+  useLayoutEffect(() => {
+    const trigger = button.current;
+    if (select && trigger) return () => select(current => current?.trigger === trigger ? undefined : current);
+  }, [select, title, target?.kind]);
+  const label = select && target ? t('„{0}“ neben dem Chat öffnen', title) : follow ? t('{0} in der Stunde zeigen', title)
     : open ? t('{0} im Browser öffnen', title) : t('{0} vergrößern', title);
   useEffect(() => () => opening.current?.abort(), []);
   async function activate() {
@@ -88,7 +98,7 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas}: {
     }
   }
   return <>
-    <button className={action ? 'action-button chat-answer-key' : pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
+    <button ref={button} className={action ? 'action-button chat-answer-key' : pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
       style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}
       data-page={pageRatio ? true : undefined}
       onLoadCapture={pdf || (open && src) ? event => {
@@ -97,12 +107,19 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas}: {
           setPageRatio(image.naturalWidth / image.naturalHeight);
         }
       } : undefined}
-      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy} onClick={() => void activate()}>
+      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy}
+      onClick={event => {
+        if (!select || !target) return void activate();
+        select({...target, title, trigger: event.currentTarget,
+          alternative: target.kind === 'video' ? undefined : {
+            label: open ? t('Im Browser öffnen') : t('Vergrößern'), run: activate,
+          }});
+      }}>
       {onCanvas && <CanvasCheck/>}
       {children ?? (src ? <img src={src} alt="" draggable={false}/> : label)}
     </button>
     {failed && <small role="alert">{t(pdf ? 'PDF konnte nicht geöffnet werden.' : 'Link konnte nicht geöffnet werden.')}</small>}
-    {!open && !follow && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
+    {!open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
       onKeyDown={event => event.stopPropagation()} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <button type="button" className="action-button icon-only" aria-label={t('Schließen')} onClick={() => dialog.current?.close()}><X size={20}/></button>
       <img src={src} alt={title}/>
@@ -116,6 +133,7 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
 }) {
   const {ref, near} = useNearView();
   const canvas = useContext(ChatCanvas);
+  const workspace = useContext(ChatWorkspace);
   const [resolved, setResolved] = useState<{lessonId: string; material?: LessonMaterial;
     identity?: MaterialIdentity}>();
   const {lessonId, title} = reference;
@@ -146,12 +164,20 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
   const size = interactivePreviewSize(material);
   const pageRatio = size && (size.width < size.height || (material?.kind === 'interactive' && material.print))
     ? size.width / size.height : undefined;
-  const visual = material?.kind === 'image' || material?.kind === 'interactive' || pdf;
+  const visual = material?.kind === 'image' || material?.kind === 'interactive' || (workspace && material?.kind === 'video') || pdf;
   return <div ref={ref} className={visual ? 'chat-visual-reference' : 'chat-file-reference'}
     data-page={pageRatio ? true : undefined}
     style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}>
     {material?.kind === 'image' && <Preview onCanvas={onCanvas} title={title} src={lessonMaterialFileUrl(lessonId, material.path)}/>}
+    {workspace && material?.kind === 'video' && <Preview onCanvas={onCanvas} title={title}
+      material={{kind: 'video', load: async () => ({path: lessonMaterialFileUrl(lessonId, material.path)})}}>
+      <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
+    </Preview>}
     {material?.kind === 'interactive' && <Preview onCanvas={onCanvas} title={title}
+      material={{kind: 'interactive', load: async () => ({
+        path: lessonInteractiveMaterialUrl(lessonId, material.id, material.entry) + '?chat-preview=workspace',
+        defaultViewport: material.defaultViewport,
+      })}}
       open={async () => lessonInteractiveMaterialUrl(lessonId, material.id, material.entry) + '?chat-preview=1'}>
       <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
     </Preview>}
@@ -159,11 +185,6 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
       {material?.kind === 'pdf' ? <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
         : <FileText size={24} aria-hidden="true"/>}
     </Preview>}
-    {material?.kind === 'interactive' && <ChatPreviewButton title={title} kind="interactive"
-      load={async () => ({path: lessonInteractiveMaterialUrl(lessonId, material.id, material.entry) + '?chat-preview=workspace',
-        defaultViewport: material.defaultViewport})}/>}
-    {(material?.kind === 'image' || material?.kind === 'video') && <ChatPreviewButton title={title} kind={material.kind}
-      load={async () => ({path: lessonMaterialFileUrl(lessonId, material.path)})}/>}
     {!visual && onCanvas && <CanvasCheck/>}
     {!pdf && <button type="button" className={visual ? 'action-button icon-only chat-locate' : 'action-button'}
       onClick={locate} title={visual ? t('{0} in der Stunde zeigen', title) : undefined}
@@ -176,8 +197,8 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
   </div>;
 }
 
-export function ChatImage({title, id, connectionId, conversationId, media, interactive, pdf = false, available = true}: {
-  title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; pdf?: boolean; available?: boolean;
+export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, pdf = false, available = true}: {
+  title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; pdf?: boolean; available?: boolean;
 }) {
   const {ref, near} = useNearView(pdf);
   const [src, setSrc] = useState('');
@@ -205,32 +226,24 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
     return () => controller.abort();
   }, [shouldLoad, media, conversationId, id, connectionId, pdf]);
   const open = interactive || pdf ? (signal: AbortSignal) => openArtifact(conversationId, id, connectionId, signal).then(result => result.path) : undefined;
+  const workspace = useContext(ChatWorkspace);
+  const material: WorkspaceMaterial | undefined = interactive || video ? {
+    kind: video ? 'video' : 'interactive',
+    load: signal => openArtifact(conversationId, id, connectionId, signal, undefined, true),
+  } : undefined;
   const previewUnavailable = failed || !available;
   return <div ref={ref}>
-    {src || pdf || (interactive && previewUnavailable)
-      ? <Preview title={title} src={src} open={open} pdf={pdf}>
+    {src || pdf || (material && previewUnavailable)
+      ? <Preview title={title} src={src} open={open} pdf={pdf} material={material}>
         {pdf && !src ? <FileText size={24} aria-hidden="true"/>
+          : material && !src && workspace ? <span className="chat-preview-fallback">{t(video ? 'Video' : 'Interaktives Material')}</span>
           : interactive && !src ? <ExternalLink size={20} aria-hidden="true"/> : undefined}
       </Preview>
       : <small>{t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}</small>}
-    {media && src && <ChatPreviewButton title={title} kind="image" load={async () => ({path: src})}/>}
     {pdf && !src && <small className="chat-pdf-thumbnail-status" role="status">
       {t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}
     </small>}
   </div>;
-}
-
-export function ArtifactPreviewButton({title, id, connectionId, conversationId, kind}: {
-  title: string; id: string; connectionId?: string; conversationId: string; kind: 'interactive' | 'video' | 'image';
-}) {
-  return <ChatPreviewButton title={title} kind={kind} load={async signal => {
-    if (kind === 'image') {
-      const {type, data} = await chatAction<{type: string; data: string}>('artifact-preview',
-        {conversationId, artifactId: id}, connectionId, signal);
-      return {path: imageSource(type, data)};
-    }
-    return openArtifact(conversationId, id, connectionId, signal, undefined, true);
-  }}/>;
 }
 
 function imageSource(type: string, data: string) {

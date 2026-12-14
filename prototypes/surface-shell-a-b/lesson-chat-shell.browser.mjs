@@ -59,6 +59,7 @@ try {
           messages.push({turnId: clientTurnId, question: text, status: 'completed', answer: 'Warum bleibt ein warmes Glas trocken?'});
           return route.fulfill({json: {conversationId: 'synthetic', turnId: clientTurnId}});
         }
+        if (action === 'artifact-preview') return route.fulfill({status: 409, json: {error: 'Kein Standbild'}});
         if (action === 'artifact-open') {
           const {artifactId, embedded} = request.postDataJSON();
           assert.equal(embedded, true);

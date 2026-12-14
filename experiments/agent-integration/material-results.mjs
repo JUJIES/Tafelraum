@@ -3,7 +3,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, readFile, rm, stat} from 'node:fs/promises';
 import {basename, extname, join} from 'node:path';
 import {preserveWorksheetProofs, describeStoredProofs, viewWorksheetProof} from './worksheet-proofs.mjs';
-import {mediaTypes, videoHasAudio} from './listen-audio.mjs';
+import {mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
 import {workingCopy} from './working-copy.mjs';
 import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
 import {archiveMaterialPath, withMaterialSnapshot, bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
@@ -365,6 +365,9 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       const file = artifact.preview ?? artifact.files?.[0];
       if (!file || file.packageFolder) throw Error('Für dieses Ergebnis gibt es keine Vorschau.');
       const type = fileType(file.name);
+      if (type === 'video/mp4' && artifact.kind === 'video') {
+        return snapshot(conversationId, artifact, [file], signal, staging => videoPoster(join(staging, file.name), signal));
+      }
       if (!type.startsWith('image/') && !type.startsWith('audio/') && !isPdf(artifact)) throw Error('Für dieses Ergebnis gibt es keine Vorschau.');
       return snapshot(conversationId, artifact, [file], signal, async staging => {
         const path = join(staging, file.name);

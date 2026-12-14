@@ -1,8 +1,9 @@
-import {useEffect, useRef, useState, type DragEvent} from 'react';
+import {useContext, useEffect, useRef, useState, type DragEvent} from 'react';
 import {AudioLines, FileText, Image, Link2, PanelsTopLeft, Video} from 'lucide-react';
 import {ChatAudio} from './ChatAudio';
 import type {LessonChat, ChatReference} from './lesson-chat-client';
-import {AnswerKey, ArtifactPreviewButton, ChatImage, MaterialReference} from './ChatPreview';
+import {ChatWorkspace} from './ChatWorkspace';
+import {AnswerKey, ChatImage, MaterialReference} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
@@ -54,7 +55,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
   const recoverMaterial = item.recoverable === true && item.status === 'uncertain' && !!lessonId && item.lessonId === lessonId;
   const canPlace = ready || canRetryPlacement || recoverMaterial;
   const interactive = item.kind === 'interactive' || item.kind === 'worksheet';
-  const previewKind = interactive ? 'interactive' : item.kind === 'image' || item.kind === 'video' ? item.kind : undefined;
+  const video = !!useContext(ChatWorkspace) && item.kind === 'video';
   const offer = canPlace && chat.connected && conversationId && adoptionTarget && lessonId && chat.connectionId && !chat.busy && !working
     ? {conversationId, artifactId: item.id, connectionId: chat.connectionId, lessonId, kind: item.kind, pdf: item.pdf, recoverMaterial} : undefined;
   function startDrag(event: DragEvent<HTMLElement>) {
@@ -81,7 +82,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
     }
   }
   const pdf = item.kind === 'file' && !!item.pdf;
-  const visual = (interactive || item.kind === 'image' || pdf) && (ready || item.status === 'confirmed');
+  const visual = (interactive || item.kind === 'image' || video || pdf) && (ready || item.status === 'confirmed');
   const {label, Icon} = kinds[item.kind];
   const warning = warningFor?.(item);
   const listen = item.kind === 'audio' && item.preview && chat.connected && conversationId
@@ -89,7 +90,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
   const archivedAudio = item.status === 'confirmed' && item.references?.length === 1 ? listen : undefined;
   return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined} onDragEnd={() => onDrag()}>
     {ready && visual && <div className="chat-result-tile"><div className="chat-result-preview" draggable={!!offer} onDragStart={startDrag}><ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
-      conversationId={conversationId} interactive={interactive} pdf={pdf} available={!!item.preview}/></div>
+      conversationId={conversationId} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
       {item.kind === 'worksheet' && <AnswerKey title={item.title} id={item.id} connectionId={chat.connectionId} conversationId={conversationId}/>}
     </div>}
     {item.status !== 'confirmed' && listen ? <ChatAudio {...listen}/> : archivedAudio ? null
@@ -98,9 +99,6 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
       <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
       {item.status === 'confirmed' && <span className="sr-only">{t('Übernommen')}</span>}
     </div>}
-    {ready && previewKind &&
-      <ArtifactPreviewButton title={item.title} id={item.id} kind={previewKind}
-        conversationId={conversationId} connectionId={chat.connectionId}/>}
     {warning && <small>{warning}</small>}
     {item.status === 'confirmed' && <>
       {previousTarget && <span className="chat-result-status"><bdi>{previousTarget}</bdi></span>}

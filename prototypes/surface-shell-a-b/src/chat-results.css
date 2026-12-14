@@ -4,7 +4,7 @@
   grid-template-rows: minmax(0, 1fr);
   aspect-ratio: 16 / 10;
   grid-template-columns: minmax(0, 1fr);
-  width: min(100%, 176px);
+  width: min(100%, var(--chat-tile, 176px));
   padding: 0;
   margin-block: 8px;
   border: 0;
@@ -30,10 +30,10 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 0 8px;
-  --slot: min(156px, (100cqi - 8px) / 2);
+  --slot: min(var(--chat-group-tile, 156px), (100cqi - 8px) / 2);
 }
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references):has(> :nth-child(3)) {
-  --slot: min(156px, (100cqi - 16px) / 3);
+  --slot: min(var(--chat-group-tile, 156px), (100cqi - 16px) / 3);
 }
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) > * {
   flex: 0 0 100%;
@@ -44,7 +44,7 @@
   flex-basis: var(--slot);
 }
 :is(.lesson-chat-references, .lesson-chat-effects) > :only-child:has(.chat-preview) {
-  --slot: min(176px, 100cqi);
+  --slot: min(var(--chat-tile, 176px), 100cqi);
 }
 .chat-visual-reference { position: relative; margin-block: 8px; }
 .chat-visual-reference .chat-preview { margin-block: 0; }
@@ -245,15 +245,15 @@
 .chat-result:not([data-visual]) > .chat-result-status { padding-inline-start: 24px; }
 .chat-result[data-visual] {
   container: chat-result / inline-size;
-  --tile-width: min(176px, (100% - 12px) / 2);
+  --tile-width: min(var(--chat-tile, 176px), (100cqi - 12px) / 2);
   flex: 0 0 var(--tile-width);
   font-size: 13px;
 }
-.chat-result[data-visual]:only-child { --tile-width: min(176px, 100%); }
+.chat-result[data-visual]:only-child { --tile-width: min(var(--chat-tile, 176px), 100cqi); }
 .chat-result[data-visual] { margin-bottom: 6px; }
 @container chat-results (min-width: 352px) {
   .chat-results:has(> [data-visual] ~ [data-visual] ~ [data-visual]) > .chat-result[data-visual] {
-    --tile-width: min(176px, (100% - 24px) / 3);
+    --tile-width: min(var(--chat-tile, 176px), (100cqi - 24px) / 3);
   }
 }
 /* A worksheet and its solution need two full-size targets after adoption. */
@@ -275,7 +275,7 @@
 .chat-preview-pdf:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 
 .chat-preview[data-page] {
-  width: min(100%, max(48px, calc(min(110px, 62.5%) * var(--page-ratio))));
+  width: min(100%, max(48px, calc(min(var(--chat-page-height, 110px), 62.5%) * var(--page-ratio))));
   aspect-ratio: var(--page-ratio);
   background: transparent;
 }

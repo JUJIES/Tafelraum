@@ -5,7 +5,8 @@ The public repository starts with an independently reviewed source snapshot. The
 ## 2026-12-14 · Teacher workspace during presentation
 
 Keep conversation zoom local and open a single interactive preview beside
-the existing chat. Reuse verified material snapshots and archive URLs.
+the existing chat. Open it directly from the shared chat thumbnails, with
+larger tiles in the workspace. Reuse verified material snapshots and archive URLs.
 The preview has no Room or canvas state bridge. Sending a chat message
 preserves the open material. See the [workspace contract](../../experiments/agent-integration/LESSON_CHAT.md#full-screen-workspace).
 

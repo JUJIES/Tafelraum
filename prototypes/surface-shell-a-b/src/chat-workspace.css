@@ -32,7 +32,7 @@
   border: 1px solid var(--line);
 }
 .lesson-chat-panel[data-workspace] .lesson-chat-composer textarea { font-size: max(14px, 1em - 1px); line-height: 1.5; }
-.lesson-chat-panel[data-workspace] :is(.chat-artifacts:has(.chat-audio), .chat-audio-reference) { max-width: 610px; }
+.lesson-chat-panel[data-workspace] .chat-audio-reference { max-width: 610px; }
 .lesson-chat-panel[data-workspace] .chat-audio { width: min(100%, 610px); }
 .lesson-chat-panel[data-workspace] .chat-audio-name bdi { font-size: .98em; }
 .chat-lesson-name {
@@ -58,16 +58,33 @@
   border-radius: 14px;
   white-space: nowrap;
 }
-.lesson-chat-panel .chat-side-open {
-  color: var(--text-muted);
-  font-size: 13px;
-  gap: 6px;
-  justify-self: start;
-  max-width: 100%;
-  padding: 0 6px;
+/* Keep the sidebar's 16:10 row and actual portrait ratios. */
+.lesson-chat-panel[data-workspace] .chat-artifacts { max-width: var(--chat-column); }
+.lesson-chat-panel[data-workspace] .chat-results { row-gap: 14px; }
+.lesson-chat-panel[data-workspace] .chat-result[data-visual] { font-size: 15px; gap: 8px; }
+/* Let a portrait sheet occupy its actual width, including its answer key.
+   Resolve --tile-width against the results row, not the individual card. */
+.lesson-chat-panel[data-workspace] .chat-result:has(> .chat-result-tile .chat-preview[data-page]) {
+  container-type: normal;
+  flex-basis: auto;
+  grid-template-columns: max-content;
 }
-.chat-side-open svg { flex: none; }
-.chat-visual-reference .chat-side-open span { display: none; }
+.lesson-chat-panel[data-workspace] .chat-result:has(> .chat-result-tile .chat-preview[data-page]) > :not(.chat-result-tile) {
+  contain: inline-size;
+  hyphens: auto;
+  font-size: 14px;
+}
+.lesson-chat-panel[data-workspace] .chat-result-tile .chat-preview[data-page] {
+  width: min(var(--tile-width), max(48px, calc(var(--tile-width) * .625 * var(--page-ratio))));
+}
+.lesson-chat-panel[data-workspace] .chat-preview:has(.chat-preview-fallback) {
+  aspect-ratio: 16 / 10;
+  place-items: center;
+  background: var(--toolbar-strong);
+  color: var(--text-muted);
+}
+.lesson-chat-panel[data-workspace] .chat-preview { cursor: pointer; }
+.chat-side header .action-button:not(.icon-only) { margin-left: auto; font-size: 13px; }
 .chat-side {
   flex: 0 0 min(43%, 960px);
   display: flex;
