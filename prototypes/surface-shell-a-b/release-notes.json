@@ -1,4 +1,9 @@
 {
+  "0.1.150": [
+    "Adjust text size in full-screen chat and open materials next to your conversation while Room keeps presenting.",
+    "Move selected materials together and review partial saves after cancelling an assistant task.",
+    "Save files independently of the canvas and confirm archive removals before they take effect."
+  ],
   "0.1.149": [
     "Control access to other lessons and saved private context with the archive search switch. The assistant skips unavailable sources without asking for individual permissions.",
     "Review optional follow-up suggestions in an empty lesson chat. Press Enter to edit a suggestion and press Enter again to send it."
