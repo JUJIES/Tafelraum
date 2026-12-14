@@ -115,7 +115,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  type Inventory={disconnectedChannel?:string;pair:string;mirrorRoute?:[string,string];devices:{id:string;name:string;nativeID?:number}[];selected:string};
+  type Inventory={boardBlockedChannel?:string;disconnectedChannel?:string;pair:string;mirrorRoute?:[string,string];devices:{id:string;name:string;nativeID?:number}[];selected:string};
   const [inventory,setInventory]=useState<Inventory|null>(null);
   const [choice,setChoice]=useState<{pair:string;id:string}|null>(null);
   useEffect(()=>{
@@ -144,6 +144,25 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     void unlisten.then(()=>refresh(),()=>refresh());
     return ()=>{disposed=true;clearTimeout(timer);void unlisten.then(stop=>stop(),()=>{});};
   },[live.open,room,roomState.active,roomState.startup,room.canMirror,roomState.ready,roomState.error]);
+  const blockedChannel=room.boardBlocked(inventory?.boardBlockedChannel) ? inventory?.boardBlockedChannel : undefined;
+  const boardDialog=useRef<HTMLDialogElement>(null);
+  const notified=useRef<string | undefined>(undefined);
+  const [settingsFailed,setSettingsFailed]=useState(false);
+  useEffect(()=>{
+    if(!blockedChannel){boardDialog.current?.close();setSettingsFailed(false);return;}
+    if(roomState.ready && !live.pendingLesson && notified.current!==blockedChannel){
+      notified.current=blockedChannel;
+      live.setOpen(false);
+      boardDialog.current?.showModal();
+    }
+  },[blockedChannel,roomState.ready,live.pendingLesson,live.setOpen]);
+  async function openSettings(){
+    const dialog=boardDialog.current;
+    const opened=await room.openBoardSettings();
+    if(!dialog?.open || !room.boardBlocked(blockedChannel))return;
+    if(opened)dialog.close();
+    else setSettingsFailed(true);
+  }
   const selectedDisplay=choice?.pair===inventory?.pair && choice ? choice.id : inventory?.selected??'';
   const route=inventory?.mirrorRoute;
   const routeName=(id:string)=>inventory?.devices.find(device=>String(device.nativeID)===id)?.name;
@@ -161,6 +180,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     :target.kind==='material'?(target.number ? t("Clip {0} · {1}", target.number, target.title) : t("Material · {0}", target.title)):target.kind==='waiting'?t("Clip auswählen"):'Canvas';
   const targetModeLabel = target.kind === 'material' ? (target.number ? `Clip ${target.number}` : t("Material")) : targetLabel;
   const roomStartupLabel=roomState.startup==='waiting'?t("Wird vorbereitet …"):roomState.startup==='failed'?t("Nicht bereit"):null;
+  const roomLabel=blockedChannel ? t("Touchboard gesperrt") : roomStartupLabel??targetModeLabel;
   const roomError=roomState.startup==='failed'?"Room Canvas konnte nicht starten.":roomState.error;
   const hasTarget=target.kind!=='waiting'&&(target.kind!=='canvas'||roomState.active);
   useEffect(() => {
@@ -181,15 +201,19 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     {!live.presenting&&<button type="button" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
       aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht starten")}</span></button>}
     <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
-      aria-label={live.presenting ? `Room Canvas, ${roomStartupLabel??targetLabel}` : t("Präsentieren")}
+      aria-label={live.presenting ? `Room Canvas, ${blockedChannel ? roomLabel : roomStartupLabel??targetLabel}` : t("Präsentieren")}
       disabled={!live.ready}
       onClick={() => live.setOpen(!live.open)}>
       {live.presenting ? <><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht")}</span></> : <ChevronDown aria-hidden="true"/>}
-      {live.presenting && <span className="live-host-mode" data-mode={roomStartupLabel?'canvas':target.kind} data-empty={roomState.startup==='failed'}>{roomStartupLabel??targetModeLabel}</span>}
+      {live.presenting && <span className="live-host-mode" data-mode={roomStartupLabel?'canvas':target.kind} data-empty={!!blockedChannel||roomState.startup==='failed'}>{roomLabel}</span>}
     </button>
     {hasTarget&&<button type="button" className="live-target-clear" aria-label={t("Inhalt ausblenden")} title={t("Inhalt ausblenden")} onClick={()=>room.waitForClip()}><X aria-hidden="true"/></button>}
     {live.open && <div id="live-host-panel" ref={panelRef} className="live-host-panel" role="region" aria-label={t("Präsentieren")}>
       <div className="live-host-heading"><h2>{t("Präsentieren")}</h2><button className="live-host-icon" aria-label={t("Schließen")} onClick={() => { live.setOpen(false); triggerRef.current?.focus(); }}><X/></button></div>
+      {blockedChannel&&<button type="button" className="live-host-copy live-host-recall" onClick={()=>{
+        live.setOpen(false);
+        boardDialog.current?.showModal();
+      }}>{t("Touchboard freigeben")}</button>}
       {!roomState.active&&nativeMacRoom()&&inventory && inventory.devices.length>=2&&
         <label className="live-host-copy">{t("Bildschirm für die Klasse")}
           <select value={selectedDisplay} onChange={event=>setChoice({pair:inventory.pair,id:event.target.value})}>
@@ -211,6 +235,15 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
         {!roomError.includes('wurde entfernt')&&<button onClick={() => room.canRetryMirroring ? void room.retryMirroring() : void room.retry()}>{t(room.canRetryMirroring||room.retryCloseLabel?"Beenden und Monitor spiegeln":"Erneut versuchen")}</button>}
       </div>}
     </div>}
+    <dialog ref={boardDialog} className="live-switch-dialog live-board-dialog" aria-labelledby="board-title" aria-describedby="board-message">
+      <h2 id="board-title">{t("Touchboard gesperrt")}</h2>
+      <p id="board-message">{t("Damit du vorne schreiben und am Pult weiterarbeiten kannst, erlaube Tafelraum die Eingabeüberwachung in macOS.")}</p>
+      {settingsFailed&&<p role="alert">{t("Systemeinstellungen → Datenschutz & Sicherheit → Eingabeüberwachung")}</p>}
+      <div>
+        <button type="button" className="live-host-primary" disabled={!roomState.ready} onClick={openSettings}>{t("Eingabeüberwachung öffnen")}</button>
+        <button type="button" onClick={()=>boardDialog.current?.close()}>{t("Ohne Touch fortfahren")}</button>
+      </div>
+    </dialog>
     <dialog ref={dialogRef} className="live-switch-dialog" onCancel={(event) => { event.preventDefault(); live.resolveSourceChange(false); }}>
       <h2>{t("Neue Stunde zeigen?")}</h2>
       <p>{live.pendingLesson?.title}</p>

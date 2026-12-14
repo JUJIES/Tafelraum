@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {serverModule} from './host-layout.mjs';
-import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openSearchThread} from './app-server.mjs';
+import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openIsolatedThread} from './app-server.mjs';
 import {readJson} from './read-json.mjs';
 import {createCodexSession} from './codex-session.mjs';
 import {openNativeHistory} from './native-history.mjs';
@@ -390,7 +390,7 @@ export async function createLessonChatHost({
       connect: async ({recipient, ...grant}) => {
         if (closing) throw Error('Die Vorschau wird beendet.');
         endAutomation();
-        grant.openSearch = signal => openSearchThread(grant, signal);
+        grant.openIsolated = signal => openIsolatedThread(grant, signal);
         login = {chatgpt: grant, recipient, id: randomUUID()};
         if (personal && navigation && authoring && recipient && media && searchApproval) {
           automationLifetime = new AbortController();
@@ -799,7 +799,8 @@ export async function createLessonChatHost({
         }
         const {kind, enabled, action: proof} = body ?? {};
         const fields = ['kind', 'enabled', ...(enabled ? ['action'] : [])];
-        if (!['media', 'search'].includes(kind) || typeof enabled !== 'boolean' || Object.keys(body).some(key => !fields.includes(key))) {
+        if ((!['media', 'search'].includes(kind) && !(enabled && kind === 'image'))
+          || typeof enabled !== 'boolean' || Object.keys(body).some(key => !fields.includes(key))) {
           return json(400, {error: 'Ungültige Freigabe.'});
         }
         if (!enabled) grants.revoke(kind);
@@ -1588,7 +1589,7 @@ export async function createLessonChatHost({
           offerMaterial: materialResults ? (request, signal) => saveResult(request, signal) : undefined,
           searchWeb: web?.search,
           generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
-          media: media && navigation && authoring ? createMediaTurn({automation, media, liveTurn, workspace: current.agent.workspace,
+          media: media && navigation && authoring ? createMediaTurn({automation, media, chatgpt: current.login.chatgpt, liveTurn, workspace: current.agent.workspace,
             prior: conversation.messages.filter(item => item.recipient === startingLogin.recipient).flatMap(item => item.effects ?? []),
             checkpoint: (effect, file, signal) => saveResult({kind: 'file', title: effect.title,
               files: [{root: current.agent.workspace, path: file.path, packageFolder: false}]}, signal, effect),
@@ -1715,12 +1716,21 @@ export async function createLessonChatHost({
         // explicit offer or archive action takes precedence over its ingredients.
         const standalone = checkpoints.length === 1 && !offerCount()
           && !completed.effects.some(effect => effect.kind === 'import');
+        // A completed chat can still contain a partially delivered batch.
+        const batches = new Map();
+        for (const effect of completed.effects) {
+          if (!effect.batchId || effect.status !== 'confirmed') continue;
+          batches.set(effect.batchId, (batches.get(effect.batchId) ?? 0) + 1);
+        }
+        const partial = new Set(completed.effects.filter(effect => effect.batchId
+          && (batches.get(effect.batchId) ?? 0) < effect.count).map(effect => effect.id));
+        const discard = checkpoints.filter(item => !partial.has(item.mediaEffectId));
         if (!interrupted && checkpoints.length) {
           if (standalone) {
             const {recovery, ...result} = checkpoints[0];
             completed.artifacts = [result];
           } else {
-            completed.artifacts = completed.artifacts.filter(item => !item.recovery);
+            completed.artifacts = completed.artifacts.filter(item => !discard.includes(item));
             if (!completed.artifacts.length) delete completed.artifacts;
           }
         }
@@ -1739,7 +1749,7 @@ export async function createLessonChatHost({
         if (completed.nativeThread) await nativeHistory.prune(conversationId, current.native.generation).catch(() => {});
         exchange = completed;
         // Never delete before the completed turn is durably acknowledged.
-        if (!interrupted && !standalone) for (const item of checkpoints) {
+        if (!interrupted && !standalone) for (const item of discard) {
           await materialResults.discard(conversationId, item).catch(() => {});
         }
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});

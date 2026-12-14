@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import test from 'node:test';
-import {speechTranscriptMatches, synthesizeSpeech} from './lesson-realtime.mjs';
+import {createSpeechDialogue, speechTranscriptMatches, synthesizeSpeech} from './lesson-realtime.mjs';
 
 const request = {apiKey: 'synthetic-key', text: 'Grüße, Welt!', voice: 'marin'};
 const binding = {response_id: 'resp_test', item_id: 'item_test', output_index: 0, content_index: 0};
@@ -58,7 +58,7 @@ test('Realtime sends one isolated text input and assembles the matched PCM strea
   });
   const result = await synthesizeSpeech(request);
   assert.deepEqual(calls.opens, [{
-    url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini',
+    url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1',
     options: {headers: {Authorization: 'Bearer synthetic-key'}},
   }]);
   assert.equal(calls.sends.length, 1);
@@ -119,7 +119,7 @@ test('transcript comparison allows case, punctuation and Unicode composition, de
 
 test('inputs and preemptive cancellation never open a socket', async t => {
   const calls = fakeSocket(t, () => assert.fail('Unexpected send'));
-  for (const input of [{voice: 'alloy'}, {text: ' '}, {text: 'a'.repeat(501)}, {text: 'x\0'}, {apiKey: ''}]) {
+  for (const input of [{voice: 'unknown'}, {direction: ' '}, {direction: 'a'.repeat(501)}, {text: ' '}, {text: 'a'.repeat(501)}, {text: 'x\0'}, {apiKey: ''}]) {
     await assert.rejects(synthesizeSpeech({...request, ...input}), /Ungültiger Auftrag/);
   }
   await assert.rejects(synthesizeSpeech({...request, signal: AbortSignal.abort(Error('synthetic-key'))}),
@@ -222,4 +222,54 @@ test('the bundled Node WebSocket sends the bearer header once and rejects a redi
   });
   await assert.rejects(synthesizeSpeech(request), /Realtime-Verbindung/);
   assert.deepEqual(observed, [{url: '/realtime', authorization: 'Bearer synthetic-key'}]);
+});
+
+test('delivery notes stay out of spoken text and the chosen voice reaches Realtime', async t => {
+  const calls = fakeSocket(t, emit => {
+    emit(start);
+    emit(delta(Buffer.alloc(48000, 19)));
+    emit(audioDone);
+    emit(done({audio: {output: {...response.audio.output, voice: 'alloy'}}}));
+  });
+  const direction = 'Curious, then relieved. Leave a beat before York.';
+  await synthesizeSpeech({...request, direction, voice: 'alloy'});
+  const sent = calls.sends[0].response;
+  assert.equal(sent.audio.output.voice, 'alloy');
+  assert.ok(sent.instructions.endsWith(direction));
+  assert.equal(sent.input[0].content[0].text, request.text);
+  assert.match(sent.instructions, /verbatim/);
+});
+
+test('dialogue stops before speech if automatic responses remain enabled', async t => {
+  const calls = fakeSocket(t, emit => emit({type: 'session.updated', session: {
+    audio: {input: {turn_detection: {type: 'server_vad'}}},
+  }}));
+  const dialogue = createSpeechDialogue(new AbortController().signal);
+  await assert.rejects(dialogue.synthesizeSpeech(request), /Realtime/);
+  assert.equal(calls.sends.length, 1);
+  assert.equal(calls.sends[0].session.audio.input.turn_detection, null);
+  assert.equal(calls.closes, 1);
+  await assert.rejects(dialogue.synthesizeSpeech(request), /nicht verfügbar/);
+  assert.equal(calls.opens.length, 1);
+});
+
+test('revoking a dialogue between takes closes the idle socket and prevents any further handoff', async t => {
+  const controller = new AbortController();
+  const calls = fakeSocket(t, emit => {
+    const message = calls.sends.at(-1);
+    if (message.type === 'session.update') emit({type: 'session.updated', session: message.session});
+    if (message.type === 'response.create' && calls.sends.length === 3) {
+      emit(start);
+      emit(delta(Buffer.alloc(480)));
+      emit(audioDone);
+      emit(done());
+    }
+  });
+  const dialogue = createSpeechDialogue(controller.signal);
+  await dialogue.synthesizeSpeech(request);
+  assert.equal(calls.closes, 0);
+  controller.abort();
+  assert.equal(calls.closes, 1);
+  await assert.rejects(dialogue.synthesizeSpeech({...request, voice: 'cedar'}), /nicht verfügbar/);
+  assert.equal(calls.opens.length, 1);
 });

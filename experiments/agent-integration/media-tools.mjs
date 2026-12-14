@@ -3,20 +3,44 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
+import {voices, spokenLine, speechIssue, dialogueLimit} from './media-approval.mjs';
 
 const sizes = ['1024x1024', '1536x1024', '1024x1536'];
-const voices = ['marin', 'cedar'];
+const voice = {type: 'string', enum: voices};
+const direction = {type: 'string', maxLength: 500};
 const tool = (name, description, properties, required = Object.keys(properties)) => ({
   name, description, inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
 export const mediaTools = [
-  tool('generate_image', 'Generate one OpenAI PNG. For isolated worksheet illustrations (freigestellt, ohne Bildkasten), set background="transparent" and describe a complete subject without a backdrop. Check files[].hasTransparentPixels and inspect edges. Use stage_worksheet_pair with local assets. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
+  tool('generate_image', 'Generate or edit a PNG through native ChatGPT. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
     prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: sizes},
+    references: {type: 'array', maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
-  tool('synthesize_speech', 'Request one batch of 1–6 exact spoken passages, maximum 500 characters each and 1800 total. Returns ordered local mono PCM16 WAV files at 24 kHz. For a longer recording, reopen or export the original and request only the new passages. Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.', {
-    voice: {type: 'string', enum: voices}, segments: {type: 'array', minItems: 1, maxItems: 6, items: {type: 'string', maxLength: 500}},
-  }),
+  tool('synthesize_speech', [
+    'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
+    'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
+    'For dialogue options and listening examples see docs/agent-examples/dialogue/GUIDE.md, including “Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
+    'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Use profiles keyed by voice for stable roles. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
+    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Choose freely by context. No fixed sequence, pace or number of revisions.',
+    'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
+    'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
+  ].join(' '), {
+    voice, direction, dialogue: {type: 'boolean'},
+    profiles: {type: 'object', additionalProperties: false, properties: Object.fromEntries(voices.map(name => [name, direction]))},
+    segments: {type: 'array', minItems: 1, maxItems: dialogueLimit, items: {anyOf: [
+      {type: 'string', maxLength: 500},
+      {type: 'object', additionalProperties: false, required: ['text'], properties: {
+        text: {type: 'string', maxLength: 500}, voice,
+        direction: {...direction, description: 'Dialogue: add a specific reaction to the preceding cue on pivotal lines. Independent take: override default delivery.'},
+      }},
+    ]}},
+  }, ['voice', 'segments']),
+  tool('retake_dialogue_line', [
+    'Paid alternative for one original dialogue WAV from this turn with automatic speech approval (image-only does not qualify). Useful for unclear words or acting.',
+    'Pass its returned path and a revised turn direction. Keeps text, voice, scene and profile. A fresh session hears the preceding partner take if present.',
+    'Compare in context for voice drift. Keep the original if better. Local pitch-preserving tempo editing is another option for rushed phrases.',
+  ].join(' '), {path: {type: 'string'}, direction}),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
 
@@ -26,20 +50,31 @@ function validText(value, limit) {
 }
 
 function validate(name, args) {
-  if (name === 'generate_image' && sizes.includes(args?.size) && validText(args.prompt, 1800)
-    && Object.keys(args).every(key => ['prompt', 'size', 'background'].includes(key))
-    && [undefined, 'auto', 'transparent'].includes(args.background)) {
-    return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size,
+  function invalid(reason) {
+    throw Error('Formatfehler. ' + reason + ' Nichts gesendet.');
+  }
+  if (name === 'generate_image' && args) {
+    if (!sizes.includes(args.size)) invalid('Bildgröße muss ' + sizes.join(', ') + ' sein.');
+    if (!validText(args.prompt, 1800)) invalid('Bildbeschreibung benötigt 1–1800 sichtbare Zeichen.');
+    if (!Object.keys(args).every(key => ['prompt', 'size', 'background', 'references'].includes(key))) invalid('Prüfe die erlaubten Bildfelder.');
+    if (args.references !== undefined) {
+      if (!Array.isArray(args.references)) invalid('references erwartet eine Liste.');
+      if (args.references.length > 4) invalid(args.references.length + ' Bildvorlagen, maximal 4.');
+      const index = args.references.findIndex(path => !validText(path, 512) || path.includes('\n'));
+      if (index >= 0) invalid('Bildvorlage ' + (index + 1) + ' benötigt einen einzeiligen Pfad mit 1–512 Zeichen.');
+    }
+    if (![undefined, 'auto', 'transparent'].includes(args.background)) invalid('Prüfe background, erlaubt sind auto oder transparent.');
+    return Object.freeze({kind: 'image', prompt: args.prompt, size: args.size, ...(args.references?.length && {references: Object.freeze([...args.references])}),
       ...(args.background === 'transparent' && {background: args.background})});
   }
-  if (args && typeof args === 'object' && Object.keys(args).length === 2) {
-    if (name === 'synthesize_speech' && voices.includes(args.voice) && Array.isArray(args.segments)
-      && args.segments.length > 0 && args.segments.length <= 6 && args.segments.every(text => validText(text, 500))
-      && args.segments.join('').length <= 1800) {
-      return Object.freeze({kind: 'speech', voice: args.voice, segments: Object.freeze([...args.segments])});
-    }
+  if (name === 'synthesize_speech' && args && Object.keys(args).every(key => ['voice', 'segments', 'direction', 'dialogue', 'profiles'].includes(key))) {
+    const issue = speechIssue(args);
+    if (issue) invalid(issue);
+    const segments = args.segments.map(part => typeof part === 'string' ? part : Object.freeze({...part}));
+    return Object.freeze({kind: 'speech', voice: args.voice, ...(args.dialogue && {dialogue: true}),
+      ...(args.profiles && {profiles: Object.freeze({...args.profiles})}), ...(args.direction && {direction: args.direction}), segments: Object.freeze(segments)});
   }
-  throw Error('Prüfe Text, Umfang und Format der Medienanfrage.');
+  invalid('Prüfe Werkzeug und erlaubte Felder.');
 }
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -78,10 +113,34 @@ export async function generatedMediaFile(current, path) {
 
 // Instantiate once per accepted turn. The host injects a credential broker
 // and fixed providers. No argument from the model selects a transport.
-export function createMediaTurn({media, liveTurn, workspace, staging, previews, recordEffect, checkpoint, checkAccess, prior = [], automation}) {
+export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, previews, recordEffect, checkpoint, checkAccess, prior = [], automation}) {
   const attempted = new Set();
+  // Only fully confirmed original dialogues in this turn can supply a cue.
+  const originals = new Map();
+  async function retake(args, signal) {
+    const source = originals.get(args?.path);
+    if (!source || !validText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction'].includes(key))) {
+      throw Error('Wähle die Originaldatei aus diesem Dialog und eine neue Sprechregie.');
+    }
+    const {batch, index, previous} = source;
+    const {text, voice} = spokenLine(batch, index);
+    const profile = batch.profiles?.[voice];
+    const request = Object.freeze({kind: 'speech', dialogue: true, voice,
+      ...(batch.direction && {direction: batch.direction}),
+      ...(profile && {profiles: Object.freeze({[voice]: profile})}),
+      segments: Object.freeze([Object.freeze({text, direction: args.direction})]),
+      retake: Object.freeze({original: source.sha256, cue: previous?.sha256})});
+    if (!previous) return {request};
+    const partner = spokenLine(batch, index - 1);
+    const cue = await withMaterialSnapshot({sourceRoot: workspace, sourcePath: previous.path,
+      stagingRoot: staging, maxBytes, timeout: 10000, signal}, async file => {
+      const bytes = await readFile(file);
+      if (sha256(bytes) !== previous.sha256) throw Error('Die vorherige Dialogaufnahme wurde verändert.');
+      return {text: partner.text, voice: partner.voice, pcm: bytes.subarray(44)};
+    });
+    return {request, cue};
+  }
   return async (name, args, cancellation) => {
-    const request = validate(name, args);
     let signal = AbortSignal.any([cancellation, liveTurn.signal]);
     if (automation) signal = automation.requestSignal('media', signal);
     const checkWorkspace = await bindMaterialDirectory(workspace);
@@ -92,30 +151,53 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
       signal.throwIfAborted();
     };
     await verify();
+    const alternative = name === 'retake_dialogue_line' ? await retake(args, signal) : undefined;
+    const spec = alternative?.request ?? validate(name, args);
+    // Freeze reference bytes before approval. A workspace change cannot swap them during consent.
+    const references = [];
+    const inputs = [];
+    for (const path of spec.references ?? []) {
+      await withMaterialSnapshot({sourceRoot: workspace, sourcePath: path, stagingRoot: staging,
+        maxBytes: 4 * 1024 * 1024, timeout: 10000, signal}, async file => {
+        const bytes = await readFile(file);
+        const type = bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' ? 'png'
+          : bytes.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'jpeg'
+          : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'webp' : undefined;
+        if (!type) throw Error('Bildvorlage ' + (references.length + 1) + ' muss PNG, JPEG oder WebP sein.');
+        references.push({path, sha256: sha256(bytes)});
+        inputs.push({type: 'image', url: 'data:image/' + type + ';base64,' + bytes.toString('base64')});
+      });
+    }
+    const request = references.length ? {...spec, references} : spec;
     const requestDigest = sha256(JSON.stringify(request));
     const previousUncertain = prior.filter(item => item.status === 'uncertain' && item.requestDigest === requestDigest);
     const previousUncertainCents = previousUncertain.reduce((sum, item) =>
       Number.isSafeInteger(item.estimatedCents) && item.estimatedCents > 0 ? sum + item.estimatedCents : sum, 0);
     const image = request.kind === 'image';
-    const units = image ? [JSON.stringify(['image', request.size, automationText(request.prompt)])]
-      : request.segments.map(text => JSON.stringify(['speech', request.voice, automationText(text)]));
-    const reservation = automation?.reserveMedia(units, signal);
+    const units = image ? [JSON.stringify(['image', request.size, automationText(request.prompt), ...references.map(item => item.sha256)])]
+      : request.segments.map((_, index) => {
+        const {voice, text, direction} = spokenLine(request, index);
+        return JSON.stringify(['speech', voice, automationText(text), ...(direction ? [automationText(direction)] : [])]);
+      });
+    const reservation = automation?.reserveMedia(units, signal, request.kind);
     if (reservation && previousUncertain.length > 0) {
       reservation.finish();
       throw new AutomationDecision('Frühere Kosten für diese Medienanfrage sind unklar. Entscheide vor einer Wiederholung einzeln.');
     }
     if (!reservation) {
+      if (alternative) throw new AutomationDecision('Eine zusätzliche Dialogaufnahme im selben Auftrag erfordert die aktive Medienautomatik für Sprache.');
       if (attempted.has(request.kind)) throw Error('Für diesen Auftrag wurde diese Medienaktion schon angefragt. Nicht wiederholen.');
       attempted.add(request.kind);
     } else {
       signal = reservation.signal;
     }
     let uncertain = false;
+    let grant;
     try {
-      const grant = await media.approve({liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
+      grant = await media.approve({chatgpt, dialogueCue: alternative?.cue, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
         .catch(() => { throw Error('Medienanfrage nicht freigegeben oder KI-Anschluss nicht verfügbar. Nichts gesendet.'); });
-      if (!grant || typeof grant.send !== 'function' || (!reservation && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
+      if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
         throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
       }
       if (grant.signal) signal = grant.signal;
@@ -126,7 +208,7 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
         await verify();
         const id = randomUUID();
         const effect = {kind: 'media-' + request.kind, id, batchId, index, count, requestDigest,
-          ...(!reservation && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
+          ...(!reservation && !image && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
             ...(index === 0 && {reservedUsd: grant.maximumUsd})}),
           title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count};
         await recordEffect({...effect, status: 'pending'});
@@ -166,12 +248,23 @@ export function createMediaTurn({media, liveTurn, workspace, staging, previews, 
           uncertain = !confirmed && (reservation?.started(index) ?? sending);
           if (!confirmed) await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
           const completed = files.length + Number(confirmed);
+          const available = files.map((file, i) => (i + 1) + '=' + file.path);
+          if (available.length) await verify();
           throw Error('Medienauftrag unterbrochen. ' + completed + ' von ' + count + ' Dateien bestätigt.'
-            + (uncertain ? ' Kosten des letzten Schritts unklar. Nicht erneut senden.' : ' Kein weiterer Versand.'));
+            + (uncertain ? ' Kosten des letzten Schritts unklar. Nicht erneut senden.' : ' Kein weiterer Versand.')
+            + (available.length ? ' Im Arbeitsordner: ' + available.join(', ') : ''));
+        }
+      }
+      if (request.dialogue && !alternative) {
+        for (const [index, file] of files.entries()) {
+          const partner = index > 0 && spokenLine(request, index - 1).voice !== spokenLine(request, index).voice;
+          originals.set(file.path, {batch: request, index, sha256: file.sha256,
+            previous: partner ? {path: files[index - 1].path, sha256: files[index - 1].sha256} : undefined});
         }
       }
       return {files};
     } finally {
+      grant?.close?.();
       reservation?.finish(uncertain);
     }
   };

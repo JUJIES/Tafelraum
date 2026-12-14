@@ -23,6 +23,9 @@ On Windows choose a writable destination. The example runs offline without npm, 
 
 ## Add voice or revise an existing film
 
+For scenes with several speakers, consider the [dialogue options](../agent-examples/dialogue/GUIDE.md)
+while writing the scene text. Keep the final recording aligned with captions.
+
 For a voiced build, run `create-explanation.mjs --text SOURCE.js` first.
 Use its ordered filenames and exact narration. With `synthesize_speech`, submit
 the needed scenes as an ordered batch within the [tool limits](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).
@@ -56,6 +59,35 @@ external package according to that package's actual format.
   versions. Compare the changed scene and neighbouring transitions. Archive
   and place the revision only for a requested handoff. In the integrated
   assistant use the confirmed import and canvas tools.
+
+## Optional observations in the lesson chat
+
+Choose checks that answer a question about the current edit. For example,
+to see whether a label appears early, use the standard player's Position
+slider. In one `browser` call on a local package you can compare two instants
+without waiting for playback. Values below are seconds.
+
+```json
+{"target":"workspace","path":"tauchgang","viewport":{"width":1024,"height":768},
+ "actions":[{"type":"fill","target":{"label":"Position"},"value":"13"},
+            {"type":"screenshot"},
+            {"type":"fill","target":{"label":"Position"},"value":"14"},
+            {"type":"screenshot"}]}
+```
+
+Open the returned images with `view_image`. For other controls, use their
+visible labels. A `wait` action with a target such as `{"text":"Fertig"}`
+can observe a delayed response. A fresh call starts over. Omit `viewport`
+for the package size. A smaller preview can reveal clipping.
+
+For the standard player, an optional technical spot check is
+`{"target":"workspace","path":"tauchgang","actions":[],"sceneCheckFrom":1}`.
+The browser samples up to twelve scenes at their start, middle and end,
+then jumps back through their starts. Check `load` and `sceneCheck.issues`
+for failed resources, renders or image decoding. `nextScene` identifies the
+next range if needed. A clean sample cannot establish motion quality,
+content correctness or sound synchronization. For example, compare the
+spoken cue in the mix with screenshots around the intended reveal.
 
 ## Before handoff
 

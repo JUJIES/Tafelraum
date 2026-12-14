@@ -11,7 +11,7 @@ import {approveMedia} from './media-approval.mjs';
 
 const syntheticKey = 'sk-synthetic_native_media_test_key';
 const image = {kind: 'image', size: '1536x1024', prompt: 'Ein Blatt.\nSchatten links.'};
-const speech = {kind: 'speech', voice: 'marin', segments: ['  Erster Abschnitt.\nMit Zeilenumbruch.', 'Zweiter Abschnitt.']};
+const speech = {kind: 'speech', voice: 'marin', direction: 'Calm and deliberate', segments: ['  Erster Abschnitt.\nMit Zeilenumbruch.', 'Zweiter Abschnitt.']};
 const hash = (turnId, media) => createHash('sha256').update(JSON.stringify(['media-v1', turnId, media])).digest('hex');
 
 function start(approval, request, checkAccess = async () => true, previousUncertainCents) {
@@ -42,7 +42,8 @@ test('one speech approval shows every exact passage and reserves an estimate for
   const {turn, result, proposal} = start(approval, speech, undefined, 44);
   const pending = await proposal();
   assert.deepEqual(pending.media.segments, speech.segments);
-  assert.equal(pending.media.estimatedCents, 22);
+  assert.equal(pending.media.direction, speech.direction);
+  assert.equal(pending.media.estimatedCents, 26);
   assert.equal(pending.media.previousUncertainCents, 44);
   expectedDigest = hash(turn.id, pending.media);
   assert.notEqual(expectedDigest, hash(randomUUID(), pending.media));
@@ -51,7 +52,7 @@ test('one speech approval shows every exact passage and reserves an estimate for
   assert.notEqual(expectedDigest, hash(turn.id, {...pending.media, previousUncertainCents: 0}));
   assert.equal(turn.answer(pending.id, {mediaAction: acceptedId}), true);
   assert.equal(turn.answer(pending.id, {mediaAction: acceptedId}), false);
-  assert.deepEqual(await result, {apiKey: syntheticKey, maximumUsd: 0.22});
+  assert.deepEqual(await result, {apiKey: syntheticKey, maximumUsd: 0.26});
   assert.equal(called, 1);
 });
 
@@ -96,7 +97,7 @@ test('private process pipe requires a matching challenge and credential, then re
     const output = new PassThrough();
     const lateInput = new PassThrough();
     const approval = createTeacherApprovalPipe(lateInput, output, 700);
-    const {turn, result, proposal} = start(approval, image);
+    const {turn, result, proposal} = start(approval, speech);
     const pending = await proposal();
     const action = randomUUID();
     const digest = hash(turn.id, pending.media);
@@ -122,7 +123,7 @@ test('private process pipe requires a matching challenge and credential, then re
     output.pipe(relay.stdin);
     relay.stdout.pipe(lateInput);
     turn.answer(pending.id, {mediaAction: action});
-    if (mode === 'valid') assert.deepEqual(await result, {apiKey: syntheticKey, maximumUsd: 0.07});
+    if (mode === 'valid') assert.deepEqual(await result, {apiKey: syntheticKey, maximumUsd: 0.26});
     else await assert.rejects(result, /native Medienfreigabe/);
     assert.equal(approval.confirm(action, digest, turn.signal, 'media-v1'), false);
     approval.close();
@@ -258,4 +259,59 @@ test('a failed revocation callback prevents the native lock acknowledgement', ()
   } finally {
     pipe.close();
   }
+});
+
+test('image gestures authorize the exact reference digest without a key', async () => {
+  for (const allow of [true, false]) {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const pipe = createTeacherApprovalPipe(input, output);
+    try {
+      const references = [{path: 'reference.png', sha256: 'a'.repeat(64)}];
+      const {turn, result, proposal} = start(pipe, {...image, references});
+      const {id, media} = await proposal();
+      assert.deepEqual(media.references, references);
+      const action = randomUUID();
+      const challenge = once(output, 'data');
+      turn.answer(id, {mediaAction: action});
+      const [bytes] = await challenge;
+      const [, nonce, seen, digest, protocol] = bytes.toString().trim().split(' ');
+      assert.equal(seen, action);
+      assert.equal(protocol, 'image-v1');
+      assert.equal(digest, createHash('sha256').update(JSON.stringify([protocol, turn.id, media])).digest('hex'));
+      input.write('TAFELRAUM_AI_REPLY ' + nonce + ' ' + (allow ? 'yes' : 'key ' + syntheticKey) + '\n');
+      if (allow) assert.deepEqual(await result, {});
+      else await assert.rejects(result, /Medienfreigabe/);
+    } finally { pipe.close(); }
+  }
+});
+
+test('manual dialogue approval binds the audio handoff and every voice to one request', async () => {
+  const request = {...speech, dialogue: true, segments: ['Hello?', {voice: 'cedar', text: 'Hmm, yes.'}]};
+  let bound;
+  const {turn, proposal, result} = start({confirm(_id, digest) { bound = digest; return syntheticKey; }}, request);
+  const {id, media} = await proposal();
+  assert.equal(media.dialogue, true);
+  assert.deepEqual(media.segments, request.segments);
+  turn.answer(id, {mediaAction: randomUUID()});
+  assert.equal((await result).maximumUsd, media.estimatedCents / 100);
+  assert.equal(bound, hash(turn.id, media));
+  assert.notEqual(bound, hash(turn.id, {...media, dialogue: false}));
+});
+
+test('dialogue approval signs the exact combined notes per speaker, including default-voice strings', async () => {
+  const request = {...speech, dialogue: true, direction: 'On the phone', profiles: {marin: 'Warm'},
+    segments: ['Still there?', {voice: 'cedar', text: 'Yes.', direction: 'Relieved'}]};
+  let bound;
+  const {turn, proposal, result} = start({confirm(_id, digest) { bound = digest; return syntheticKey; }}, request);
+  const {id, media} = await proposal();
+  assert.equal(media.direction, undefined);
+  assert.deepEqual(media.segments, [
+    {voice: 'marin', text: 'Still there?', direction: 'Scene: On the phone\nSpeaker: Warm'},
+    {voice: 'cedar', text: 'Yes.', direction: 'Scene: On the phone\nTurn: Relieved'},
+  ]);
+  turn.answer(id, {mediaAction: randomUUID()});
+  await result;
+  assert.equal(bound, hash(turn.id, media));
+  assert.notEqual(bound, hash(turn.id, {...media, segments: request.segments}));
 });

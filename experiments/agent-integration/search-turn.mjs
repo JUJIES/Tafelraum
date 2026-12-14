@@ -4,11 +4,11 @@ import {searchWeb, validWebQuery} from './web-search.mjs';
 // Keep the isolated Codex session in the host. The query is not chat context or a local URL to fetch.
 export function createSearchTurn({chatgpt, liveTurn, checkAccess, approval, automation}) {
   const sources = new Map();
-  const asked = new Set();
+  const asked = new Map();
 
   async function approveQuery(query, signal, current) {
-    if (asked.has(query)) throw Error('Diese Suchfrage wurde bereits gestellt. Verwende das vorhandene Ergebnis.');
-    asked.add(query);
+    if (asked.has(query)) throw Error(asked.get(query));
+    asked.set(query, 'Diese Suchfrage wurde bereits gestellt. Es liegt kein bestätigtes Ergebnis vor.');
     const search = {scopeId: randomUUID(), query};
     const digest = createHash('sha256').update(JSON.stringify(['search-v1', liveTurn.id, search])).digest('hex');
     const answer = await liveTurn.ask({kind: 'approval', search,
@@ -16,7 +16,8 @@ export function createSearchTurn({chatgpt, liveTurn, checkAccess, approval, auto
     const action = answer?.searchAction;
     if (typeof action !== 'string' || !await current()
       || await approval?.confirm(action, digest, signal, 'search-v1') !== true || !await current()) {
-      throw Error('Diese Websuche wurde nicht freigegeben.');
+      asked.set(query, 'Diese Websuche wurde nicht freigegeben.');
+      throw Error(asked.get(query));
     }
   }
 
@@ -32,6 +33,7 @@ export function createSearchTurn({chatgpt, liveTurn, checkAccess, approval, auto
     const result = await searchWeb({query, chatgpt, checkAccess: current, signal});
     if (!await current()) throw Error('Der Zugriff ist abgelaufen.');
     for (const source of result.sources) sources.set(source.url, source);
+    if (asked.has(query)) asked.set(query, 'Diese Suchfrage wurde bereits gestellt. Verwende das vorhandene Ergebnis.');
     return result;
   }
   return {search, sources};

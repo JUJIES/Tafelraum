@@ -41,10 +41,28 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **QR-Codes** — Wenn verfügbar, erzeugt `generate_qr_code` eine lokale PNG.
   Mit `read_qr_code` lässt sich auch die fertige Druckseite prüfen. Hinweise zu
   Links, Prüfbildern und MP3 stehen im [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
-- **Hörprobe** — Bei TTS, Dialogen oder Erklärvideos kannst du mit
-  `listen_to_audio` eine freigegebene Sprachspur oder den fertigen Mix anhören,
-  wenn das für die Aufgabe hilfreich ist. Entscheide selbst, ob und welchen
-  Ausschnitt du brauchst. Eine Text- oder Pegelprüfung ist keine Hörprobe.
+- **Gesprochene Dialoge** — [Dialogregie](../../../docs/agent-examples/dialogue/GUIDE.md)
+  enthält unter `# Spoken dialogue` und `## Listen and edit in context`
+  Werkzeuge, Messbeispiele und die [Hörfassungen A–E](../../../docs/agent-examples/dialogue/README.md).
+  Wähle frei nach Szene und Zielgruppe. Bei `synthesize_speech` ermöglicht
+  `dialogue: true` gegenseitiges Zuhören. Szenenregie, Rollenprofile
+  (`profiles`) und `direction` einzelner Beiträge können Sprechtempo,
+  Ausdruck und Reaktion steuern. Andere Sprachaufträge bleiben frei.
+- **Hörprobe und Messung** — `listen_to_audio` macht auf Wunsch auch
+  einzelne Stellen hörbar. `measure_speech` misst Dauer und Ruhephasen,
+  mit Wortzahl auch das Tempo. Beispiel E dient als Orientierung für
+  Englisch in Klasse 9/10 (ca. 2,1–2,5 Wörter/s im gesamten Dialog,
+  oft 0,5–0,8 s zwischen Stimmen). Maßgeblich sind die konkrete Gruppe
+  und der Tempowunsch. Bei „langsam“ oder hohem Unterstützungsbedarf
+  helfen weniger Informationen pro Satz, ruhige Artikulation und mehr
+  Verarbeitungszeit. Schnelle spontane Reaktionen bleiben möglich.
+  Achte auf gedehnte Vokale, Flattern und einen Zeitlupeneindruck.
+  Vergleiche bei Bedarf dieselben Worte in mehreren Fassungen. Achte auf
+  hastige Wortgruppen, Satzenden, Reaktionszeit und Stimmwechsel. Je nach
+  Höreindruck passen lokales `atempo`, ein anderer Schnitt, eine bezahlte
+  Neuaufnahme mit `retake_dialogue_line` bei aktiver Medienautomatik
+  oder die unveränderte Aufnahme. Weder Reihenfolge noch Anzahl der
+  Vergleiche sind vorgegeben.
 - **HTML** — der [HTML-Skill](../tafelraum-interactive-html/SKILL.md) erläutert Paket, Fähigkeiten und Prüfung.
 
 ## Qualität und Übergabe

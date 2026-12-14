@@ -1,4 +1,4 @@
-import {kitIndex} from './kit-index.mjs';
+import {kitIndex, fullKitText, kitReadLimit} from './kit-index.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, dirname, isAbsolute, join, relative, sep} from 'node:path';
@@ -23,7 +23,7 @@ const revisionTextLimit = 140_000;
 const draftLimits = {title: 100, solutionTitle: 100, worksheetHtml: 35_000, solutionHtml: 35_000, css: 25_000};
 
 export const authoringTools = [
-  tool('read_kit', 'Read verified text files from the exact Tafelraum kit. Use its paths and follow references as you would in a Codex archive chat.', {
+  tool('read_kit', `Read 1–6 verified MD, HTML, CSS or JSON files, up to ${kitReadLimit} bytes total. Split large groups. Use search_kit for script excerpts or sections of large files.`, {
     paths: {type: 'array', minItems: 1, maxItems: 6, items: textValue},
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
@@ -206,13 +206,17 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
 
   async function readKit(paths) {
     if (!Array.isArray(paths) || paths.length < 1 || paths.length > 6) throw Error('Wähle ein bis sechs Kit-Dateien.');
-    let size = 0;
+    const sizes = paths.map(path => {
+      const file = index.files.get(path);
+      if (!file) throw Error('Die Textdatei gehört nicht zur freigegebenen Auswahl: ' + path);
+      if (!fullKitText(path) || file.bytes > kitReadLimit) throw Error('Verwende search_kit mit path und line für Ausschnitte aus ' + path);
+      return file.bytes;
+    });
+    const total = sizes.reduce((sum, size) => sum + size, 0);
+    if (total > kitReadLimit) throw Error(`Zusammen ${total} Bytes, maximal ${kitReadLimit}. Einzeln lesbar: ` +
+      paths.map((path, i) => `${path} (${sizes[i]} Bytes)`).join(', '));
     const sections = [];
     for (const path of paths) {
-      const file = index.files.get(path);
-      if (!file || !/\.(?:md|html|css|json)$/i.test(path)) throw Error('Die Textdatei gehört nicht zur freigegebenen Auswahl: ' + path);
-      size += file.bytes;
-      if (size > 70_000) throw Error('Wähle kleinere Dateigruppen.');
       const text = await index.read(path);
 
       sections.push('--- ' + path + ' ---\n' + text);

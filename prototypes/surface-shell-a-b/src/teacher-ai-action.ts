@@ -49,7 +49,7 @@ export async function teacherRequest(event:Event, request:TeacherRequest) {
 }
 
 type TeacherAiScope = {
-  protocol: Capability['protocol'] | 'media-v1' | 'search-v1';
+  protocol: Capability['protocol'] | 'media-v1' | 'search-v1' | 'image-v1';
   scope: string;
   signal?: AbortSignal;
   current?: () => boolean;
@@ -86,7 +86,7 @@ export async function withTeacherAiAction<T>(
   try {
     const result = await submit(id);
     // The chat acknowledges receipt before the host requests native confirmation.
-    if ((protocol === 'media-v1' || protocol === 'search-v1') && !await consumed) throw Error('Unavailable');
+    if ((protocol === 'media-v1' || protocol === 'search-v1' || protocol === 'image-v1') && !await consumed) throw Error('Unavailable');
     return result;
   } finally { clear(); }
 }

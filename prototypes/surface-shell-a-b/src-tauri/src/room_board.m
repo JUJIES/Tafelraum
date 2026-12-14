@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <IOKit/hid/IOHIDManager.h>
+#import <IOKit/hidsystem/IOHIDLib.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 
@@ -29,7 +30,10 @@ typedef NS_ENUM(uint8_t, BoardPointerReport) {
     uint8_t _report[64];
     BOOL _pressed;
     BOOL _observing;
+    BOOL _permissionBlocked;
 }
+@property(nonatomic) void (*changed)(void);
+@property(nonatomic) BOOL permissionBlocked;
 @property(nonatomic, weak) WKWebView *view;
 @property(nonatomic) CGDirectDisplayID target;
 @property(nonatomic, copy) NSString *displayUUID;
@@ -66,7 +70,14 @@ static NSString *displayUUID(CGDirectDisplayID display) {
         [url.path isEqual:@"/room.html"] && !self.view.hiddenOrHasHiddenAncestor;
 }
 
+- (void)setPermissionBlocked:(BOOL)blocked {
+    if (_permissionBlocked == blocked) return;
+    _permissionBlocked = blocked;
+    if (self.changed) self.changed();
+}
+
 - (void)disconnect {
+    self.permissionBlocked = NO;
     _pressed = NO;
     if (!_device) return;
     IOHIDDeviceUnscheduleFromRunLoop(_device, CFRunLoopGetMain(), kCFRunLoopCommonModes);
@@ -150,11 +161,17 @@ static void removed(void *context, IOReturn result __unused, void *sender __unus
     IOHIDManagerSetDeviceMatchingMultiple(manager, (__bridge CFArrayRef)boardMatches());
     NSSet *devices = CFBridgingRelease(IOHIDManagerCopyDevices(manager));
     CFRelease(manager);
-    if (devices.count != 1) return;
+    if (devices.count != 1) { self.permissionBlocked = NO; return; }
     IOHIDDeviceRef device = (__bridge IOHIDDeviceRef)devices.anyObject;
     NSNumber *vendor = (__bridge NSNumber *)IOHIDDeviceGetProperty(device, CFSTR("VendorID"));
     self.pointerReport = [vendor isEqual:@0x2200] ? BoardPointerHabilience : BoardPointerISolution;
-    if (IOHIDDeviceOpen(device, kIOHIDOptionsTypeSeizeDevice) != kIOReturnSuccess) return;
+    // Opening the HID device already requests access on first use. A busy
+    // board with permission granted must never send the teacher to Settings.
+    if (IOHIDDeviceOpen(device, kIOHIDOptionsTypeSeizeDevice) != kIOReturnSuccess) {
+        self.permissionBlocked = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeDenied;
+        return;
+    }
+    self.permissionBlocked = NO;
     _device = (IOHIDDeviceRef)CFRetain(device);
     IOHIDDeviceRegisterInputReportCallback(device, _report, sizeof(_report), input, (__bridge void *)self);
     IOHIDDeviceRegisterRemovalCallback(device, removed, (__bridge void *)self);
@@ -188,7 +205,28 @@ static void removed(void *context, IOReturn result __unused, void *sender __unus
 - (void)stopForWindow:(NSNotification *)note { [self stop]; }
 @end
 
-void room_connect_board(NSWindow *window, CGDirectDisplayID target) {
+bool room_board_permission_blocked(NSWindow *window) {
+    __block BOOL blocked = NO;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        TRRoomBoard *board = objc_getAssociatedObject(window, &boardKey);
+        blocked = board.permissionBlocked && [board ready];
+    });
+    return blocked;
+}
+
+bool room_open_board_settings(NSWindow *window) {
+    __block BOOL opened = NO;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        TRRoomBoard *board = objc_getAssociatedObject(window, &boardKey);
+        [board reconcile];
+        if (!board.permissionBlocked) return;
+        NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"];
+        opened = [NSWorkspace.sharedWorkspace openURL:url];
+    });
+    return opened;
+}
+
+void room_connect_board(NSWindow *window, CGDirectDisplayID target, void (*changed)(void)) {
     NSString *selected = NSProcessInfo.processInfo.environment[@"TAFELRAUM_BOARD_DISPLAY_UUID"];
     if (!selected) selected = [NSUserDefaults.standardUserDefaults stringForKey:@"RoomBoardDisplayUUID"];
     dispatch_sync(dispatch_get_main_queue(), ^{
@@ -200,6 +238,7 @@ void room_connect_board(NSWindow *window, CGDirectDisplayID target) {
         if (!acceptsDisplay(selected, identity, CGDisplayIsBuiltin(target))) return;
         TRRoomBoard *board = [TRRoomBoard new];
         board.view = roomView(window.contentView);
+        board.changed = changed;
         board.target = target;
         board.displayUUID = identity;
         objc_setAssociatedObject(window, &boardKey, board, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

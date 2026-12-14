@@ -214,6 +214,7 @@ async function connectedFixture(page, origin) {
   });
   return {
     mutations, turns, modes, guidance, interrupts,
+    imagesOnly() { automation.media = {enabled: true, imageOnly: true, needsDecision: false}; chatVersion++; },
     disableSearchService() { searchAvailable = false; chatVersion++; },
     revokeSource() { suggestionTurnId = undefined; },
     replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
@@ -227,6 +228,10 @@ async function connectedFixture(page, origin) {
         answer: ('Wasserdampf kondensiert am kalten Glas. Der Prüfaufbau besteht aus zwei verschiedenen Gläsern. ').repeat(4),
       })));
       records.set('spare', {id: 'spare', title: 'Testgespräch ohne Auftrag', revision: 1, status: 'active', draftVersion: 0, messages: []});
+      chatVersion++;
+    },
+    askMedia(media) {
+      request = {id: 'media-' + media.kind, kind: 'approval', text: 'Medien an OpenAI senden?', media};
       chatVersion++;
     },
     askQuestion() {
@@ -400,6 +405,8 @@ try {
       await predictions.click();
       const mediaSwitch = rightsDialog.locator('[data-grant="media"] [role="switch"]');
       await mediaSwitch.waitFor();
+      const imagesOnly = rightsDialog.getByRole('switch', {name: de ? 'Nur Bilder automatisch' : 'Automatic images only'});
+      assert.equal(await imagesOnly.count(), 0);
       assert.equal(await rightsDialog.locator('[data-grant] select').count(), 0);
       assert.equal(await rightsDialog.getByText(de ? /Restbudget|12 Suchfragen/ : /Budget remaining|12 searches/).count(), 0);
       const searchSwitch = rightsDialog.locator('[data-grant="search"] [role="switch"]');
@@ -427,6 +434,12 @@ try {
       await rightsDialog.locator('[data-grant="media"] [role="switch"][aria-checked="false"]').waitFor();
       await prepare.click();
       assert.equal(await mediaSwitch.isChecked(), false);
+      assert.equal(await imagesOnly.isChecked(), false);
+      fixture.imagesOnly();
+      await rightsDialog.locator('[data-grant="image"] [aria-checked="true"]').waitFor();
+      assert.equal(await mediaSwitch.count(), 0);
+      await imagesOnly.click();
+      await rightsDialog.locator('[data-grant="image"] [aria-checked="false"]').waitFor();
       await page.mouse.move(0, 0);
       if (de) await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
       await capture('Rechte-final');
@@ -833,6 +846,18 @@ try {
       await needsReply.press('Enter');
       await needsReply.waitFor({state: 'hidden'});
       assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
+      fixture.askMedia({kind: 'speech', dialogue: true, voice: 'marin', direction: 'Surprised', segments: [
+        'Six?', {voice: 'cedar', direction: 'Reassuring', text: 'Yes, six.'},
+      ]});
+      const preview = page.locator('.lesson-chat-media-text');
+      await preview.getByText(/Reassuring/).waitFor();
+      assert.deepEqual(await preview.locator('strong').allTextContents(), ['marin', 'cedar']);
+      assert.match(await preview.textContent(), /Surprised/);
+      assert.match(await page.locator('.lesson-chat-media-request').textContent(), /zusätzliche Kosten|cost extra/);
+      fixture.askMedia({kind: 'image', prompt: 'Suitcase', size: '1536x1024', references: [{path: 'station.png'}]});
+      await preview.getByText(/station.png/).waitFor();
+      assert.match(await page.locator('.lesson-chat-media-request').textContent(), /ChatGPT/);
+      assert.doesNotMatch(await page.locator('.lesson-chat-media-request').textContent(), /API[- ]/);
       const stop = button('Auftrag abbrechen', 'Stop task');
       await stop.click();
       await requestCard.waitFor({state: 'hidden'});

@@ -9,6 +9,106 @@ the existing chat. Open it directly from the shared chat thumbnails, with
 larger tiles in the workspace. Reuse verified material snapshots and archive URLs.
 The preview has no Room or canvas state bridge. Sending a chat message
 preserves the open material. See the [workspace contract](../../experiments/agent-integration/LESSON_CHAT.md#full-screen-workspace).
+## 2026-12-14 · Room board permissions on macOS
+
+Only a failed board connection with denied Input Monitoring triggers the
+teacher's modal once per Room session. The teacher can continue without
+touch and reopen the dialog from the presentation menu. The display inventory scopes the
+warning to the confirmed Room channel. Only the teacher can open the fixed
+Settings destination. Mirroring and classroom projection remain unchanged.
+See [Room input checks (German)](23_ROOM_CANVAS_INPUT_TEST.md).
+
+## 2026-12-13 · Optional observations for classroom media
+
+The isolated chat browser observes early script and resource failures.
+Authors can wait for visible content, preview another viewport and sample
+standard explanation scenes with the shared developer sampler. The model
+chooses the checks. Live projection is unchanged. The dialogue guide covers
+quiet intervals masked by background audio.
+
+## 2026-12-13 · Tool feedback and partial media recovery
+
+A completed response may include incomplete speech batches. Keep their verified
+private segments with the existing access checks. Report available paths and
+uncertain sends separately. Media validation identifies the input to fix.
+Manual search distinguishes denied or missing results from completed ones.
+Browser actions preserve earlier observations on selector failures and count
+uncaught frame errors without forwarding exception text. Run statistics use
+turn-local argument digests to distinguish different media calls.
+
+## 2026-12-13 · Native image guidance
+
+The lesson sandbox can read the bundled Codex imagegen guide and its two
+prompting references when the native image tool is available. The runtime
+owns the guides. Tafelraum keeps image approval, reference snapshots and
+workspace delivery in `generate_image`. Empty and omitted reference lists
+describe the same request.
+
+## 2026-12-13 · Agent Kit navigation and media scopes
+
+Kit search exposes sizes and supported readers. Full reads keep the existing
+byte limit and identify files that can be read separately. The optional
+[dialogue guide](../agent-examples/dialogue/GUIDE.md) leaves narration and
+other speech tasks independent. Local timing is available even without model
+listening. One connection-scoped media grant supports either native images
+alone or images plus paid speech. Only the combined mode requires a speech key.
+
+## 2026-12-13 · Optional speech timing
+
+`measure_speech` shares the protected listening decoder and returns local
+timing data for a mix or a passage. The agent can compare revisions by
+sound and measurement in any order. The classroom ranges in the
+[media guide](../agent-examples/dialogue/GUIDE.md) describe the
+teacher’s Year 9/10 reference E. Group needs and requested pace take
+priority. The ranges are never acceptance tests or automatic edits.
+
+## 2026-12-13 · Dialogue reference
+
+The kit includes [one synthetic dialogue and its edit history](../agent-examples/dialogue/README.md)
+as one verified group. Two excerpts compare edits. Listening is optional.
+Only replacement accepts an intact older kit without the group.
+
+## 2026-12-13 · Local dialogue repairs
+
+Compare local tempo edits for isolated rushing. For a paid alternative
+with media automation, [retake one original line](../../experiments/agent-integration/LESSON_CHAT.md#media-in-the-personal-mac-integration)
+within the same turn using a verified partner cue. Keep both versions.
+No persistent voice sessions, automatic retries or new manual grants.
+
+## 2026-12-13 · Multi-turn direction
+
+In dialogue mode, combine scene, speaker and turn notes for approval and
+synthesis. Keep profiles local to the batch. Independent speech retains
+its existing override rules. The [dialogue guide](../agent-examples/dialogue/GUIDE.md)
+asks for turn-specific cues at pivotal reactions and separate checks for
+clarity and timing. Compare local cuts by ear, allowing for the time a character
+needs to understand new information and form a response. Try more room
+at a surprise or decision. The agent chooses timing in context without
+fixed durations and decides whether to keep an edit. The material skill
+names the exact Markdown headings so a local search reaches the full
+guide. Review the rhythm across turns as well as individual transitions.
+Direct articulation within phrases through the existing scene and turn
+notes. Listen for bursts separately from pause timing. Keep playback
+speed, independent narration and approval rules unchanged.
+
+## 2026-12-13 · Optional dialogue in speech batches
+
+Extend the existing speech tool with per-voice sessions and partner audio
+inside one approved batch. Keep isolated takes as the default. The agent
+chooses the script and local edit using the [dialogue guide](../agent-examples/dialogue/GUIDE.md).
+Keep the existing per-take checks, receipts and recovery path.
+Guide the agent to judge exchanges in the mix by ear and recheck local
+edits. Timing remains a creative choice without preset gaps or automatic
+regeneration.
+
+## 2026-12-13 · Native images and directed dialogue
+
+Use one approved native Codex thread per image, with optional frozen
+references. Keep generation off in the main chat and search threads.
+Never fall back to a billable image API. Speech uses GPT-Realtime-2.1
+with a default voice and optional delivery notes, overridable per line.
+Preserve separate WAVs, transcript checks and per-take receipts.
+See [media tools](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).
 
 ## 2026-12-13 · Archive access governs assistant reads
 
@@ -290,7 +390,7 @@ local use. The native teacher channel binds a single action to the complete
 image request or ordered speech batch. Each dispatch has a durable receipt.
 Uncertain dispatches stop the batch. Realtime speech and the existing
 HTML/SVG generator share the Kit WAV path. No new player, school backend
-or research service is introduced. See [media boundaries](../../experiments/agent-integration/LESSON_CHAT.md#paid-media-in-the-personal-mac-integration).
+or research service is introduced. See [media boundaries](../../experiments/agent-integration/LESSON_CHAT.md#media-in-the-personal-mac-integration).
 
 ## 2026-12-07 · Share one assistant across teacher layouts
 

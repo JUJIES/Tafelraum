@@ -67,7 +67,7 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
       const isMedia = protocol === 'media-v1';
       const now = performance.now();
       for (const [id, expiry] of used) if (expiry <= now) used.delete(id);
-      if (closed || signal?.aborted || (isMedia && media.signal.aborted) || !['tafelraum-v1','video-lab-v1','lesson-chat-v1','media-v1','search-v1'].includes(protocol)
+      if (closed || signal?.aborted || (isMedia && media.signal.aborted) || !['tafelraum-v1','video-lab-v1','lesson-chat-v1','media-v1','search-v1','image-v1'].includes(protocol)
         || !uuid.test(action) || !/^[0-9a-f]{64}$/.test(digest)
         || used.has(action) || pending.size >= 4 || used.size >= 256) return false;
       used.set(action, now + 60000);
@@ -86,7 +86,7 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
         function receive(reply) {
           const time = performance.now();
           if (signal?.aborted || time >= expires) return cancel();
-          if (protocol === 'search-v1') return finish(reply === 'yes');
+          if (protocol === 'search-v1' || protocol === 'image-v1') return finish(reply === 'yes');
           if (reply === 'approved') {
             if (!isMedia) return;
             if (waitingForKey) return cancel();

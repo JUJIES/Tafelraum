@@ -34,6 +34,7 @@ external CLI handoff, use the [work-phase contract](docs/implementation/47_TEACH
 | Create or check HTML, including simulations and games | `.agents/skills/tafelraum-interactive-html/SKILL.md` |
 | Tafelraum explanations or tutorials | `docs/agent-video/README.md` describes local HTML explanations and optional MP4 export. |
 | Illustrations, ImageGen, audio or speech | `docs/agent-examples/MEDIEN.md`. External providers are optional. |
+| Multi-turn dialogue and editing | `docs/agent-examples/dialogue/GUIDE.md` and optional listening examples in the same folder. |
 | Prepare a canvas or clips | `.agents/skills/tafelraum-canvas-vorbereiten/SKILL.md` (German) |
 
 Canvas changes use confirmed object IDs, removal capabilities and the current

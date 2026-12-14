@@ -7,6 +7,9 @@ export const runtimePackage = 'prototypes/surface-shell-a-b/package.json';
 const generatedFiles = ['README.md', 'AGENTS.md', runtimePackage];
 const referenceIndex = 'docs/agent-references/files.json';
 const realtimeSpeech = 'scripts/lesson-realtime.mjs';
+const dialogueGuide = 'docs/agent-examples/dialogue/GUIDE.md';
+const dialogueExample = ['README.md','change-of-plans.mp3','ben-abc.mp3','mia-cde.mp3']
+ .map(name => 'docs/agent-examples/dialogue/' + name);
 const maxFiles = 256;
 const maxFileBytes = 2 * 1024 * 1024;
 const sha256 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -43,7 +46,7 @@ export function agentKitFilesFor(referenceFiles) {
   'docs/implementation/03_BACKUP_UND_WIEDERHERSTELLUNG_LOKAL.md',
   'docs/implementation/45_CANVAS_AGENT.md','docs/implementation/47_TEACHING_AGENT.md',
   'docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md',
-  'docs/agent-examples/README.md','docs/agent-examples/MEDIEN.md',
+  'docs/agent-examples/README.md','docs/agent-examples/MEDIEN.md',dialogueGuide,...dialogueExample,
   ...['starter-worksheet','starter-interactive'].flatMap(name=>['manifest.json','index.html'].map(file=>'docs/agent-examples/'+name+'/'+file)),
  ];
  const targets = [...files, ...generatedFiles];
@@ -71,7 +74,7 @@ export function validateAgentKitManifest(manifest, referenceFiles, {replacement=
   const speech = ['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
   const animations = [...required].filter(name => name.startsWith('docs/agent-video/animationstechniken/'));
   const archivePaths = 'prototypes/surface-shell-a-b/archive-material-paths.mjs';
-  for (const group of [[realtimeSpeech], speech, animations, [archivePaths]]) {
+  for (const group of [[dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
    if (!legacy && group.some(name => present.has(name))) break;
    for (const name of group) required.delete(name);
   }

@@ -40,7 +40,7 @@ export type RoomPreview = {
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
 type CloseAction = 'close'|'closeAndMirror'|'abort';
-type DisplayAction = 'reserve'|'isOpen'|'start'|'choose'|'show'|'confirm'|'abort'|'close'|'closeAndMirror';
+type DisplayAction = 'reserve'|'isOpen'|'start'|'choose'|'boardSettings'|'show'|'confirm'|'abort'|'close'|'closeAndMirror';
 type DisplayChoice = {paired:boolean; error:string|null};
 function displayTransition(channel:string, action:'choose'):Promise<DisplayChoice>;
 function displayTransition(channel:string, action:Exclude<DisplayAction,'choose'>,selection?:[string,string]|null):Promise<boolean>;
@@ -251,6 +251,13 @@ export class RoomCanvasHost {
     if(this.stopping)return this.stopping.then(()=>this.failedClose?undefined:this.start());
     if(this.failedClose)return Promise.resolve();
     return this.startAttempt(nativeMacRoom() && this.state.active);
+  }
+  boardBlocked(channel?:string){
+    return this.state.active && !!channel && channel===this.channelId;
+  }
+  async openBoardSettings(){
+    if(!this.state.ready || this.stopping || this.failedClose)return false;
+    return displayTransition(this.channelId,'boardSettings').catch(()=>false);
   }
   chooseDisplay(){
     if(!this.state.ready || this.stopping || this.failedClose)return Promise.resolve();

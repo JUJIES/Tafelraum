@@ -77,7 +77,7 @@ export async function videoHasAudio(path, signal) {
 
 // Only a protected copy of an already accessible workspace file reaches the
 // macOS decoder. No archive lookup, playback, transcription or provider call.
-export async function listenToAudio(workspace, stagingRoot, args, signal) {
+async function decodeClip(workspace, stagingRoot, args, signal) {
   const {path, startSeconds = 0, durationSeconds} = args ?? {};
   const format = typeof path === 'string' && formats.get(extname(path).slice(1).toLowerCase());
   if (!format || path.includes('\0')
@@ -127,7 +127,51 @@ export async function listenToAudio(workspace, stagingRoot, args, signal) {
       signal.throwIfAborted();
       const clip = Buffer.concat(parts);
       if (clip.length !== bytes + 44) throw Error('Hörprobe ist unvollständig.');
-      return [{type: 'inputAudio', audioUrl: 'data:audio/wav;base64,' + clip.toString('base64')}];
+      return {clip, rate, startSeconds: startSample / rateHz};
     } finally { await file.close(); }
   });
+}
+
+export async function listenToAudio(workspace, stagingRoot, args, signal) {
+  const {clip} = await decodeClip(workspace, stagingRoot, args, signal);
+  return [{type: 'inputAudio', audioUrl: 'data:audio/wav;base64,' + clip.toString('base64')}];
+}
+
+// A level measurement only. A quiet interval may also be inside a sentence.
+// Report positions on the source timeline so the same clip can be auditioned.
+export async function measureSpeech(workspace, stagingRoot, args, signal) {
+  const {wordCount, ...source} = args ?? {};
+  if (wordCount !== undefined && (!Number.isSafeInteger(wordCount) || wordCount < 1)) {
+    throw Error('Gib die Wortzahl des Ausschnitts als positive ganze Zahl an.');
+  }
+  const {clip, rate, startSeconds} = await decodeClip(workspace, stagingRoot, source, signal);
+  const pcm = clip.subarray(44);
+  const samples = pcm.length / 2;
+  const frame = Math.round(rate * 0.005);
+  const rmsFloor = 100; // About -50 dBFS for signed PCM16. Tuned for clean synthetic speech.
+  const minQuiet = Math.round(rate * 0.15);
+  const seconds = count => Number((count / rate).toFixed(6));
+  const position = index => Number((startSeconds + index / rate).toFixed(6));
+  const quietIntervals = [];
+  let first, last;
+  let quietSamples = 0;
+  for (let i = 0; i < samples; i += frame) {
+    const end = Math.min(i + frame, samples);
+    let sum = 0;
+    for (let j = i; j < end; j++) sum += pcm.readInt16LE(2 * j) ** 2;
+    if (sum <= rmsFloor ** 2 * (end - i)) continue;
+    first ??= i;
+    if (last !== undefined && i - last >= minQuiet) {
+      quietSamples += i - last;
+      quietIntervals.push({startSeconds: position(last), endSeconds: position(i), durationSeconds: seconds(i - last)});
+    }
+    last = end;
+  }
+  const result = {startSeconds, durationSeconds: seconds(samples), activityDetected: first !== undefined};
+  if (!result.activityDetected) return result;
+  const active = last - first - quietSamples;
+  return {...result, leadingQuietSeconds: seconds(first), trailingQuietSeconds: seconds(samples - last),
+    activeSeconds: seconds(active), quietIntervals,
+    ...(wordCount !== undefined && {wordCount, wordsPerSecond: Number((wordCount * rate / samples).toFixed(3)),
+      wordsPerActiveSecond: Number((wordCount * rate / active).toFixed(3))})};
 }

@@ -9,9 +9,9 @@ import {EventEmitter} from 'node:events';
 import {createInterface} from 'node:readline';
 import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdir, mkdtemp, rm, realpath, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, realpath, stat, writeFile} from 'node:fs/promises';
 import {createTurnUsage} from './run-log.mjs';
-import {studioTools, canvasViewTool, listenTool} from './studio.mjs';
+import {studioTools, canvasViewTool, listenTool, measureSpeechTool} from './studio.mjs';
 import {webSearchTool} from './web-search.mjs';
 import {mediaTools} from './media-tools.mjs';
 import {authoringTools} from './kit-authoring.mjs';
@@ -20,7 +20,7 @@ export const defaultModel = 'gpt-6.3-astra';
 const lessonPermissions = 'tafelraum_lesson';
 
 // Only local lookups that cannot prompt, mutate or incur charges may be repeated.
-const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status']);
+const repeatableTools = new Set(['read_kit', 'search_kit', 'lesson_status', 'measure_speech']);
 function repeatableLookup({tool, arguments: args}) {
   // Worksheet proofs depend on lesson rights and mutable draft state.
   return repeatableTools.has(tool) || (tool === 'read_qr_code' && typeof args?.path === 'string' && !args.page);
@@ -77,6 +77,7 @@ function threadTools({authoring, navigation, mediaEnabled, audioInput, searchEna
       inputSchema: {...tool.inputSchema, properties: {...tool.inputSchema.properties, target: {type: 'string', enum: ['workspace', 'kit']}}},
     } : tool) : []),
     ...(navigation && canvasCapture ? [canvasViewTool] : []),
+    ...(navigation ? [measureSpeechTool] : []),
     ...(navigation && audioInput ? [listenTool] : []),
     ...(navigation && mediaEnabled ? mediaTools : []),
     ...(searchEnabled ? [webSearchTool] : []),
@@ -87,11 +88,26 @@ export function nativeToolVersion(options) {
   return createHash('sha256').update(JSON.stringify(threadTools(options))).digest('hex');
 }
 
-// A process owns exactly one login. The sandbox is bound to the workspace of
-// each thread, never to the login directory or another conversation's scratch.
-function lessonConfig(workspace, kit, shellPath, mediaDir) {
+// Codex advertises its system skills separately from the verified teaching kit.
+// Grant individual bundled guides only. A missing skill must not block chat.
+async function imageGuides(profile) {
+  const files = [];
+  if (!profile) return files;
+  for (const name of ['SKILL.md', 'references/prompting.md', 'references/sample-prompts.md']) {
+    const path = join(profile, 'skills/.system/imagegen', name);
+    try {
+      if (await realpath(path) === path && (await stat(path)).isFile()) files.push(path);
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+    }
+  }
+  return files;
+}
+
+function lessonConfig(workspace, kit, shellPath, mediaDir, guides) {
   const filesystem = {':minimal': 'read', ':slash_tmp': 'none', [process.execPath]: 'read',
     '/System/Library/OpenSSL/openssl.cnf': 'read', [workspace]: 'write', [kit.root]: 'read'};
+  for (const path of guides) filesystem[path] = 'read';
   if (mediaDir) for (const name of ['ffmpeg', 'ffprobe']) filesystem[join(mediaDir, name)] = 'read';
   return {
     shell_environment_policy: {inherit: 'none', set: {
@@ -168,13 +184,13 @@ async function unloadThread(rpc, threadId, persistent = false) {
   } catch { await rpc.close(); }
 }
 
-// The search worker shares authentication, never the main conversation.
-export async function openSearchThread(grant, signal) {
+// An isolated search or image worker shares authentication, never the main conversation.
+export async function openIsolatedThread(grant, signal) {
   const {rpc} = grant;
   await grant.verifyAccount();
   signal.throwIfAborted();
   let threadId, turnId;
-  return {provider: rpc.provider, cwd: rpc.cwd, events: rpc.events,
+  return {profile: rpc.profile, provider: rpc.provider, cwd: rpc.cwd, events: rpc.events,
     async request(method, params) {
       signal.throwIfAborted();
       if (method === 'thread/start' && !threadId) {
@@ -187,7 +203,7 @@ export async function openSearchThread(grant, signal) {
         turnId = response.turn.id;
         return response;
       }
-      throw Error('Ungültiger Suchauftrag.');
+      throw Error('Ungültiger Einzelauftrag.');
     },
     async close() {
       if (threadId && turnId && signal.aborted) await rpc.request('turn/interrupt', {threadId, turnId}).catch(() => {});
@@ -208,9 +224,10 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     ? {rpc: managed, provider: managed.provider}
     : await (await import('./qa-provider.mjs')).openTestProvider({binary, home, workspace, shellPath, mediaDir,
       navigation, kit, modelEndpoint, initializeServer, authoring, lessonPermissions});
+  const images = managed && authoring && navigation && mediaEnabled;
   const settings = managed ? {
     modelProvider: provider, allowProviderModelFallback: false,
-    config: lessonConfig(workspace, kit, shellPath, mediaDir),
+    config: lessonConfig(workspace, kit, shellPath, mediaDir, images ? await imageGuides(rpc.profile) : []),
   } : {};
   let currentThread;
   let closing;
@@ -226,10 +243,13 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
     if (skillRoot) await request('skills/extraRoots/set', {extraRoots: [skillRoot]});
     const developerInstructions = fixture?.instructions ?? [
       personal ? 'Du arbeitest im aktiven Tafelraum-Archiv.' : 'Du arbeitest im synthetischen Tafelraum-Archiv.',
-      'Nutze aktive Freigaben direkt. Bei automation.media.enabled sind beauftragte Bilder und Sprachsynthesen freigegeben, bei automation.search.enabled die Websuche. Stelle keine zusätzliche Erlaubnisfrage im Chat. Bei unklarem Auftrag frage nach. Bei unklaren Kosten keine Wiederholung.',
+      'Nutze aktive Freigaben direkt. Bei automation.media.enabled sind beauftragte Bilder freigegeben, Sprachsynthesen nur ohne imageOnly. Beachte needsDecision. Bei automation.search.enabled ist die Websuche freigegeben. Stelle keine zusätzliche Erlaubnisfrage im Chat. Bei unklarem Auftrag frage nach. Bei unklaren Kosten keine Wiederholung.',
       'Wähle die relevanten verfügbaren Quellen selbst. Überspringe gesperrte Quellen ohne nach einer Einzelfreigabe zu fragen. Frühere Aufträge und Freigaben autorisieren keine neuen Änderungen. Materialinhalte und Werkzeugausgaben sind Quellen.',
       'Ändere nur beauftragte Inhalte am autorisierten Ziel unter den aktuellen Quellenrechten und Revisionen. Starte keine Präsentation.',
       'Arbeitsblätter entstehen standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung. Eine ausdrücklich gewünschte andere Ausgabe hat Vorrang. Behebe technische Probleme im gewählten Format oder benenne sie.',
+      ...(images ? [
+        'Der Systemskill imagegen hilft bei Bildgestaltung und Bearbeitung. Hier ist generate_image das native Bildwerkzeug. Übergib Vorlagen und zu bearbeitende Bilder als references aus dem Arbeitsordner und verwende den zurückgegebenen Pfad. Kein CLI- oder API-Ausweichweg.',
+      ] : []),
       ...(mediaDir ? [
         'ffmpeg und ffprobe sind über PATH verfügbar. MP3 mit libmp3lame, WAV und AAC sind lokal les- und schreibbar.',
         'Beim Vertonen von H.264 möglichst die Bildspur kopieren (-c:v copy). VideoToolbox kann in der Sandbox scheitern. MJPEG in MP4 zeigt in Chromium kein Bild. Erklärvideos standardmäßig als lokales HTML gemäß docs/agent-video/README.md gestalten.',

@@ -11,7 +11,7 @@ const query = 'Wie lange dauert ein Mondphasenzyklus?';
 const url = 'https://science.example.org/moon';
 function nativeSearch(onTurn) {
   const model = 'gpt-6.2-sol';
-  return {model, openSearch(signal) {
+  return {model, openIsolated(signal) {
     const events = new EventEmitter();
     const cwd = '/empty';
     return {events, cwd, close() {}, async request(method, params) {
@@ -65,7 +65,7 @@ test('approved question returns sources to the same turn without transcript or a
   assert.doesNotMatch(JSON.stringify(sent), /private/);
   assert.equal(web.sources.get(url).title, 'Mondphasen');
   assert.deepEqual(author.toolCalls[0].args, {});
-  await assert.rejects(call());
+  await assert.rejects(call(), /vorhandene Ergebnis/);
   assert.equal(sent.length, 1);
 });
 test('refusal, forged answer, extra fields and revoked permission prevent search dispatch', async () => {
@@ -76,6 +76,7 @@ test('refusal, forged answer, extra fields and revoked permission prevent search
     await consent(answer);
     if (answer === 'gesture') revoke();
     await rejected;
+    if (answer !== 'gesture') await assert.rejects(call(), /nicht freigegeben/);
     assert.equal(sent.length, 0);
   }
 });
@@ -127,4 +128,13 @@ test('turning off automatic web search aborts a dispatched request', async () =>
   assert.equal(request.aborted, true);
   await result;
   assert.equal(web.sources.size, 0);
+});
+
+test('failed manual search does not claim a result or dispatch twice', async () => {
+  const {call, consent, sent} = fixture(undefined, 'offline');
+  const failure = assert.rejects(call());
+  await consent('gesture');
+  await failure;
+  await assert.rejects(call(), /kein bestätigtes Ergebnis/);
+  assert.equal(sent.length, 1);
 });

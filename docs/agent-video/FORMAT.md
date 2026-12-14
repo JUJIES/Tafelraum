@@ -4,7 +4,7 @@ Eine klassische lokale JS-Datei setzt `window.lesson = {scenes, render}`. Genau 
 
 `render(stage, index, progress)` zeichnet nur den Inhalt der 16:9-Fläche. Index ab 0, Fortschritt von 0 bis 1. Die Anzeige muss auch nach beliebigen Sprüngen sofort stimmen. DOM möglichst einmal aufbauen und nur geänderte Attribute setzen. Keine eigenen Timer, Autoplay, Speicher, Player oder Bridge. Der gemeinsame Player verwaltet Sekunden, Untertitel, Raumton und Wiedergabeposition. Geometrie und Bewegung gehören in die Szene.
 
-Der Generator prüft Szenendaten und Paketstruktur. Erst der Browser lädt auch dynamisch gesetzte Bilder. Nur im Entwicklungsrepo prüft `"$NODE" "$REPO/scripts/check-explanation-browser.mjs" PAKETORDNER` (mit absolutem Checkout-Pfad in `REPO`) das erzeugte Paket offline auf Ressourcen- und Bildfehler an Anfang, Mitte und Ende jeder Szene sowie beim Zurückspringen. Zwischenstände und die fachliche Abstimmung von Bild, Antwort und Ton weiterhin selbst sichten.
+Der Generator prüft Szenendaten und Paketstruktur. Erst der Browser lädt auch dynamisch gesetzte Bilder. Im Stundenchat kann der Agent mit dem optionalen [Szenencheck](README.md#optional-observations-in-the-lesson-chat) Ausschnitte prüfen. Im Entwicklungsrepo prüft `"$NODE" "$REPO/scripts/check-explanation-browser.mjs" PAKETORDNER` (mit absolutem Checkout-Pfad in `REPO`) das erzeugte Paket offline auf Ressourcen- und Bildfehler an Anfang, Mitte und Ende jeder Szene sowie beim Zurückspringen. Zwischenstände und die fachliche Abstimmung von Bild, Antwort und Ton weiterhin selbst sichten.
 
 ## Optionale Sprache
 

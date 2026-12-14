@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
-import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
+import {createMediaTurn, generatedMediaFile, mediaTools, previewMedia} from './media-tools.mjs';
 import {withStudioTools} from './studio.mjs';
 import {png} from './media-png-fixture.mjs';
 import {personalMedia} from './personal-media.mjs';
@@ -29,6 +29,7 @@ async function fixture(t, overrides = {}) {
   const call = createMediaTurn({workspace, staging, previews, liveTurn, checkAccess: async () => true,
     recordEffect: async effect => events.push(effect), ...overrides});
   return {workspace, staging, previews, events, liveTurn,
+    retake: args => call('retake_dialogue_line', args, liveTurn.signal),
     call: (args = speech) => call(args?.prompt !== undefined ? 'generate_image' : 'synthesize_speech', args, liveTurn.signal)};
 }
 
@@ -166,13 +167,14 @@ test('atomic publication cannot overwrite an existing file or follow a substitut
 test('personal provider keeps the native secret out of receipts, previews, tool errors and model output', async t => {
   const key = 'sk-' + randomUUID();
   let sent = 0;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
+  const f = await fixture(t, {media: personalMedia({async confirm(_id, _digest, _signal, protocol) {
+    assert.equal(protocol, 'image-v1');
+    return true;
+  }}, async options => {
     sent++;
-    assert.equal(url, 'https://api.openai.com/v1/images/generations');
-    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+    assert.ok(!('apiKey' in options));
     throw Error(key);
-  });
-  const f = await fixture(t, {media: personalMedia({async confirm() { return key; }})});
+  })});
   const pending = f.call(image);
   t.after(() => f.liveTurn.stop());
   let proposal;
@@ -223,11 +225,11 @@ test('automatic personal image keeps a rejected delivery charged and out of late
   const approval = {confirm: () => key};
   const automation = createAutomationGrants({connectionId: 'session', approval});
   await automation.enable({kind: 'media', action: randomUUID()});
-  const provider = t.mock.method(globalThis, 'fetch', async (_, options) => {
-    assert.equal(options.headers.Authorization, 'Bearer ' + key);
+  const provider = t.mock.fn(async options => {
+    assert.ok(!('apiKey' in options));
     throw Error(key);
   });
-  const f = await fixture(t, {media: personalMedia(approval), automation});
+  const f = await fixture(t, {media: personalMedia(approval, provider), automation});
   await assert.rejects(f.call(image), error => !error.message.includes(key) && /unklar/.test(error.message));
   await assert.rejects(f.call(), /neue Entscheidung/);
   assert.equal(provider.mock.callCount(), 1);
@@ -255,7 +257,7 @@ test('native key management revokes a manually approved credential before provid
   const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected provider request'));
   const f = await fixture(t, {media: personalMedia(approval),
     recordEffect: async effect => { if (effect.status === 'pending') native.abort(); }});
-  const pending = f.call(image);
+  const pending = f.call(speech);
   t.after(() => f.liveTurn.stop());
   let proposal;
   for (let i = 0; i < 100 && !proposal; i++) {
@@ -270,11 +272,10 @@ test('native key management revokes a manually approved credential before provid
 
 test('cutout option reaches approval and provider, and an opaque file remains a confirmed result', async t => {
   let sent;
-  t.mock.method(globalThis, 'fetch', async (_, options) => {
-    sent = JSON.parse(options.body);
-    return Response.json({data: [{b64_json: png().toString('base64')}]});
-  });
-  const f = await fixture(t, {media: personalMedia({async confirm() { return 'sk-' + randomUUID(); }})});
+  const f = await fixture(t, {media: personalMedia({async confirm() { return true; }}, async options => {
+    sent = options.request;
+    return {png: png(), width: 1024, height: 1024, hasTransparentPixels: false};
+  })});
   t.after(() => f.liveTurn.stop());
   await assert.rejects(f.call({...image, background: 'white'}), /Prüfe/);
   await assert.rejects(f.call({...image, background: 'transparent', quality: 'high'}), /Prüfe/);
@@ -304,4 +305,235 @@ test('automatic speech reaches the personal provider without a second consent di
   }}});
   f.liveTurn.ask = () => assert.fail('Unexpected prompt');
   assert.equal((await f.call()).files.length, speech.segments.length);
+});
+
+test('the actual voice and direction of each line determine replay protection', async t => {
+  const {spokenLine, voices} = await import('./media-approval.mjs');
+  const {speechVoices} = await import('../../scripts/lesson-realtime.mjs');
+  assert.deepEqual(voices, speechVoices);
+  const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
+  assert.equal(await automation.enable({kind: 'media', action: randomUUID()}), true);
+  const lines = [];
+  const f = await fixture(t, {automation, media: {async approve({request, reservation}) {
+    return {send(index) {
+      reservation.begin(index);
+      lines.push(spokenLine(request, index));
+      return audio;
+    }};
+  }}});
+  const batch = {voice: 'ash', direction: 'Calm', segments: ['Six?', {text: 'Six?', voice: 'coral', direction: 'Surprised'}]};
+  await f.call(batch);
+  assert.deepEqual(lines, [{voice: 'ash', text: 'Six?', direction: 'Calm'}, batch.segments[1]]);
+  await assert.rejects(f.call(batch), /reserviert/);
+  await assert.rejects(f.call({...batch, segments: [{text: 'No', direction: 'x'.repeat(501)}]}), /Format/);
+  assert.equal(lines.length, 2);
+});
+
+test('image approval binds reference bytes before editing and never requests a key', async t => {
+  const bytes = png();
+  const media = personalMedia({confirm(_id, _digest, _signal, protocol) {
+    assert.equal(protocol, 'image-v1');
+    return true;
+  }}, async options => {
+    assert.equal(options.references[0].url, 'data:image/png;base64,' + bytes.toString('base64'));
+    return {png: bytes, width: 1024, height: 1024};
+  });
+  const f = await fixture(t, {media});
+  const path = join(f.workspace, 'source.png');
+  await writeFile(path, bytes);
+  await assert.rejects(f.call({...image, references: ['../outside.png']}));
+  const pending = f.call({...image, references: ['source.png']});
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert.equal(proposal.media.references[0].path, 'source.png');
+  assert.equal(proposal.media.estimatedCents, undefined);
+  await writeFile(path, 'changed');
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  assert.equal((await pending).files.length, 1);
+});
+
+test('one automatic dialogue hands off only previous PCM, preserves sessions and closes both voices', async t => {
+  const sockets = [];
+  const inputs = [];
+  const requests = [];
+  const takes = [];
+  class DialogueSocket extends EventTarget {
+    readyState = 1;
+    constructor() {
+      super();
+      sockets.push(this);
+      this.emit({type: 'session.created'});
+    }
+    emit(event) {
+      queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {data: JSON.stringify(event)})));
+    }
+    close() { this.readyState = 3; }
+    send(data) {
+      const msg = JSON.parse(data);
+      if (msg.type === 'session.update') {
+        this.voice = msg.session.audio.output.voice;
+        this.emit({type: 'session.updated', session: msg.session});
+      } else if (msg.type === 'conversation.item.create') {
+        inputs.push(msg.item.content);
+      } else {
+        requests.push(msg);
+        const id = String(requests.length);
+        const pcm = Buffer.alloc(480, requests.length);
+        takes.push(pcm);
+        const binding = {response_id: id, item_id: id, output_index: 0, content_index: 0};
+        const transcript = inputs.at(-1).at(-1).text.split('SCRIPT: ').at(-1);
+        this.emit({type: 'response.created', response: {id}});
+        this.emit({type: 'response.output_audio.delta', ...binding, delta: pcm.toString('base64')});
+        this.emit({type: 'response.output_audio.done', ...binding});
+        this.emit({type: 'response.done', response: {id, status: 'completed', audio: {output: {voice: this.voice}},
+          output: [{id, type: 'message', role: 'assistant', content: [{type: 'output_audio', transcript}]}]}});
+      }
+    }
+  }
+  t.mock.method(globalThis, 'WebSocket', function() { return new DialogueSocket(); });
+  const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
+  await automation.enable({kind: 'media', action: randomUUID()});
+  const f = await fixture(t, {automation, media: personalMedia({})});
+  const batch = {dialogue: true, voice: 'marin', direction: 'At the market',
+    profiles: {marin: 'Curious', cedar: 'Quiet'},
+    segments: Array.from('abbababa', (role, i) =>
+      ({text: 'Line ' + i, voice: role === 'a' ? 'marin' : 'cedar', direction: i ? 'Gentle' : 'a'.repeat(500)}))};
+  for (const invalid of [
+    {...batch, dialogue: false, segments: ['Solo']},
+    ...[null, [], 'invalid', {ash: 'Unused'}, {custom: 'Unknown'}, {marin: ' '}, {marin: 'a'.repeat(501)},
+      {marin: 'x\u202ey'}].map(profiles => ({...batch, profiles})),
+    {...batch, dialogue: 'true'}, {...batch, segments: ['Solo']},
+    {...batch, segments: [...batch.segments, 'Too many']}, {...batch, audio: 'external.wav'}]) {
+    await assert.rejects(f.call(invalid), /Format/);
+  }
+  assert.equal(sockets.length, 0);
+  const {files} = await f.call(batch);
+  assert.equal(files.length, 8);
+  assert.deepEqual(sockets.map(s => s.voice), ['marin', 'cedar']);
+  assert.ok(sockets.every(s => s.readyState === 3));
+  assert.equal(requests.length, 8);
+  for (const [i, file] of files.entries()) {
+    assert.equal(file.transcriptCheck, 'match');
+    assert.deepEqual((await readFile(join(f.workspace, file.path))).subarray(44), takes[i]);
+    assert.deepEqual(inputs[i], [
+      ...(i && i !== 2 ? [{type: 'input_audio', audio: takes[i-1].toString('base64')}] : []),
+      {type: 'input_text', text: (i && i !== 2 ? 'Partner (silent context only): Line ' + (i-1) + '\n' : '') + 'SCRIPT: Line ' + i},
+    ]);
+    assert.equal(requests[i].type, 'response.create');
+    assert.equal(requests[i].response.conversation, undefined);
+    const line = batch.segments[i];
+    const expected = 'Scene: At the market\nSpeaker: ' + batch.profiles[line.voice] + '\nTurn: ' + line.direction;
+    assert.ok(requests[i].response.instructions.endsWith(expected));
+    assert.ok(!requests[i].response.instructions.includes(line.voice === 'marin' ? 'Quiet' : 'Curious'));
+  }
+  assert.equal(f.events.filter(e => e.status === 'confirmed').length, 8);
+  await assert.rejects(f.call(batch), /reserviert/);
+  assert.equal(sockets.length, 2);
+  const args = {path: files[3].path, direction: 'A slower question'};
+  for (const invalid of [{...args, path: 'other.wav'}, {...args, voice: 'ash'}, {...args, direction: ''}]) {
+    await assert.rejects(f.retake(invalid), /Originaldatei/);
+  }
+  const other = await fixture(t, {automation, media: personalMedia({})});
+  await assert.rejects(other.retake(args), /Originaldatei/);
+  const retake = await f.retake(args);
+  assert.equal(retake.files.length, 1);
+  assert.notEqual(retake.files[0].path, args.path);
+  assert.equal(sockets.length, 3);
+  assert.equal(sockets[2].voice, 'marin');
+  assert.equal(sockets[2].readyState, 3);
+  assert.deepEqual(inputs.at(-1), inputs[3]);
+  assert.ok(requests.at(-1).response.instructions.endsWith('Scene: At the market\nSpeaker: Curious\nTurn: A slower question'));
+  await assert.rejects(f.retake(args), /reserviert/);
+  await assert.rejects(f.retake({...args, path: retake.files[0].path}), /Originaldatei/);
+  await writeFile(join(f.workspace, files[2].path), 'modified');
+  await assert.rejects(f.retake({...args, direction: 'Again'}), /verändert/);
+  assert.equal(requests.length, 9);
+  await f.retake({...args, path: files[2].path});
+  assert.deepEqual(inputs.at(-1), inputs[2]);
+  assert.equal(requests.length, 10);
+});
+
+test('a dialogue retake never borrows a manual grant or accepts an independent take', async t => {
+  let approvals = 0;
+  const media = {async approve() {
+    approvals++;
+    return {maximumUsd: 0.5, send: async () => audio};
+  }};
+  const independent = await fixture(t, {media});
+  const solo = await independent.call();
+  await assert.rejects(independent.retake({path: solo.files[0].path, direction: 'Gentler'}), /Originaldatei/);
+  const manual = await fixture(t, {media});
+  const batch = await manual.call({dialogue: true, voice: 'marin', segments: ['Ready?', {voice: 'cedar', text: 'Yes.'}]});
+  await assert.rejects(manual.retake({path: batch.files[1].path, direction: 'Gentler'}), /Medienautomatik/);
+  assert.equal(approvals, 2);
+});
+
+test('image-only automation sends a native image without a key and leaves speech manual', async t => {
+  const protocols = [];
+  const approval = {confirm(_id, _hash, _signal, protocol) {
+    protocols.push(protocol);
+    return protocol === 'image-v1';
+  }};
+  const automation = createAutomationGrants({connectionId: 'session', approval});
+  assert.equal(await automation.enable({kind: 'image', action: randomUUID()}), true);
+  const provider = t.mock.fn(async () => ({png: png(), width: 1024, height: 1024, hasTransparentPixels: false}));
+  const f = await fixture(t, {media: personalMedia(approval, provider), automation});
+  t.after(() => f.liveTurn.stop());
+  await f.call(image);
+  assert.equal(provider.mock.callCount(), 1);
+  await assert.rejects(f.call(image), /bereits/);
+  const pending = f.call();
+  const rejected = assert.rejects(pending, /nicht freigegeben/);
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert.equal(proposal.media.kind, 'speech');
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  await rejected;
+  assert.deepEqual(protocols, ['image-v1', 'media-v1']);
+  const reserved = automation.reserveMedia(['another'], f.liveTurn.signal, 'image');
+  automation.revoke('media');
+  assert.throws(() => reserved.begin(0));
+});
+
+test('empty image references are identical to omitted references through approval and deduplication', async t => {
+  const schema = mediaTools.find(tool => tool.name === 'generate_image').inputSchema.properties.references;
+  assert.equal(schema.minItems ?? 0, 0);
+  const automation = createAutomationGrants({connectionId: 'session', approval: {confirm: () => true}});
+  assert.equal(await automation.enable({kind: 'image', action: randomUUID()}), true);
+  const provider = t.mock.fn(async () => ({png: png(), width: 1024, height: 1024, hasTransparentPixels: false}));
+  const f = await fixture(t, {media: personalMedia({}, provider), automation});
+  for (const references of [null, 'source.png', [''], Array(5).fill('image.png')]) {
+    await assert.rejects(f.call({...image, references}), /Format/);
+  }
+  await f.call({...image, references: []});
+  const [options] = provider.mock.calls[0].arguments;
+  assert.equal(Object.hasOwn(options.request, 'references'), false);
+  assert.deepEqual(options.references, []);
+  await assert.rejects(f.call(image), /bereits/);
+  assert.equal(provider.mock.callCount(), 1);
+});
+
+test('preflight identifies the invalid field without dispatch or storing scripts in telemetry', async t => {
+  const f = await fixture(t, {media: {approve() { assert.fail('unexpected approval'); }}});
+  for (const [args, reason] of [
+    [{...speech, voice: 'unknown'}, /Standardstimme/],
+    [{...speech, segments: ['A', 'x'.repeat(501)]}, /Segment 2.*501.*500/],
+    [{...speech, dialogue: true}, /zwei verschiedene Stimmen/],
+    [{...speech, segments: Array(4).fill('x'.repeat(470))}, /1880.*1800/],
+    [{...image, references: Array(5).fill('x.png')}, /5 Bildvorlagen.*4/],
+  ]) await assert.rejects(f.call(args), error => reason.test(error.message) && /Nichts gesendet/.test(error.message));
+  assert.deepEqual(f.events, []);
+  const author = withStudioTools({}, {}, {}, f.workspace, undefined, {liveTurn: f.liveTurn,
+    checkAccess: () => true, media: async () => ({files: []})});
+  for (const prompt of ['private A', 'private B', 'private A']) {
+    await author.call('generate_image', {...image, prompt}, f.liveTurn.signal);
+  }
+  assert.deepEqual(author.toolCalls.map(item => item.repeated), [false, false, true]);
+  assert.doesNotMatch(JSON.stringify(author.toolCalls), /private/);
 });

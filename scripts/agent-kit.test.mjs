@@ -123,7 +123,19 @@ test('the shipped kit builds the explanations and all five animation examples ou
  const examples=path.join(video,'animationstechniken');
  assert.ok((await readFile(path.join(examples,'README.md'),'utf8')).trim());
  const cli=(name,...args)=>run(process.execPath,[path.join(kit,'scripts',name+'.mjs'),...args],{cwd:temp});
- assert.match(await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8'),/--send/);
+ const mediaGuide = await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8');
+ assert.match(mediaGuide,/--send/);
+ const materialSkill = await readFile(path.join(kit,'.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md'),'utf8');
+ const dialogue = await readFile(path.join(kit,'docs/agent-examples/dialogue/GUIDE.md'),'utf8');
+ assert.match(mediaGuide,/dialogue\/GUIDE\.md/);
+ assert.match(materialSkill,/dialogue\/GUIDE\.md/);
+ assert.ok(dialogue, 'Missing spoken dialogue section');
+ assert.match(dialogue,/"dialogue": true/);
+ for (const heading of ['# Spoken dialogue','## Listen and edit in context']) {
+  assert.ok(materialSkill.includes(heading) && dialogue.split('\n').includes(heading), heading);
+ }
+ const realtime = await import(pathToFileURL(path.join(kit,'scripts/lesson-realtime.mjs')));
+ assert.equal(typeof realtime.createSpeechDialogue,'function');
  for (const [provider, voice] of [['openai','marin'],['elevenlabs','example']]) {
   const preview = JSON.parse((await cli('lesson-speech',provider,path.join(examples,'faehre.js'),path.join(temp,'voice'),voice)).stdout);
   assert.equal(preview.sent,false);
@@ -255,7 +267,7 @@ test('only replacement accepts an intact pre-media v1 kit',async t=>{
  await prepareAgentKit(repository,target);
  const old=JSON.parse(await readFile(marker));
  delete old.materialRevision;
- const added=['docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
+ const added=['docs/agent-examples/dialogue','docs/agent-video','docs/agent-examples/MEDIEN.md','scripts/create-explanation.mjs',
   'scripts/lesson-audio.mjs','scripts/lesson-speech.mjs','scripts/lesson-realtime.mjs',
   'prototypes/surface-shell-a-b/archive-material-paths.mjs'];
  for(const name of added) await rm(path.join(target,name),{recursive:true});
@@ -285,7 +297,16 @@ test('replacement accepts complete earlier video kits only, with verified file c
   await writeFile(marker,JSON.stringify(old));
  }
  await build();
- await omit(speech[0]);
+ const example='docs/agent-examples/dialogue';
+ await omit(example+'/GUIDE.md');
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(example+'/ben-abc.mp3');
+ await assert.rejects(build,/Unvollständig/);
+ await omit(example);
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
+ await omit(example,speech[0]);
  await assert.rejects(build,/Unvollständig/);
  await omit(speech[1]);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
@@ -293,16 +314,16 @@ test('replacement accepts complete earlier video kits only, with verified file c
  await omit(realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(realtime);
+ await omit(example,realtime);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
  await verifyBuiltAgentKit(repository,target);
- await omit(realtime,...speech,animations+'/lauf.js');
+ await omit(example,realtime,...speech,animations+'/lauf.js');
  await assert.rejects(build,/Unvollständig/);
  await omit(animations);
  await assert.rejects(verifyAgentKit(target),/Unvollständig/);
  await build();
- await omit(realtime,...speech,animations,archivePaths);
+ await omit(example,realtime,...speech,animations,archivePaths);
  const player=path.join(target,'docs/agent-video/player/player.js'),original=await readFile(player);
  await writeFile(player,Buffer.alloc(original.length));
  await assert.rejects(build,/Veraltete/);

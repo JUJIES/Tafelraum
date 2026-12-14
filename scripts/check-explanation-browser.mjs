@@ -1,4 +1,5 @@
 // Development only. Serve the package inventory in memory, without a file: origin or a server.
+import {renderSample, sceneSamples} from '../experiments/agent-integration/explanation-samples.mjs';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import path from 'node:path';
@@ -50,25 +51,12 @@ export async function checkExplanationBrowser(browser, directory, inspect) {
     await page.goto(origin+'/'+entry);
     const count = await page.evaluate(() => window.lesson.scenes.length);
     const sample = async (index, progress) => {
-      const failures = await page.evaluate(async ([index,p]) => {
-        const stage = document.getElementById('stage');
-        window.lesson.render(stage,index,p);
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        await Promise.all([...document.querySelectorAll('img, svg image')].map(async node => {
-          const img = node instanceof HTMLImageElement ? node : new Image();
-          if (img !== node) img.src = node.href.baseVal;
-          try { await img.decode(); }
-          catch { window.resourceErrors.push(img.currentSrc || img.src || node.outerHTML); }
-        }));
-        if (!document.getElementById('issue').hidden) window.resourceErrors.push(document.getElementById('issue').textContent);
-        return window.resourceErrors;
-      }, [index,progress]);
-      for (const failure of failures) errors.add(failure);
+      const failures = await page.evaluate(renderSample, [index,progress]);
+      for (const failure of [...failures, ...await page.evaluate(() => window.resourceErrors)]) errors.add(failure);
       if (errors.size) throw Error(`Szene ${index+1} bei ${progress}: ${[...errors].join(', ')}`);
       await inspect?.(page,index,progress);
     };
-    for (let i=0; i<count; i++) for (const p of [0,.5,1]) await sample(i,p);
-    for (let i=count-1; i>=0; i--) await sample(i,0);
+    for (const {index, progress} of sceneSamples(0, count)) await sample(index, progress);
   } finally {
     await context.close();
   }

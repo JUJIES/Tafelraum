@@ -20,7 +20,7 @@ function fixture({model: selected = model, started = {}, items = [searched, mess
   const calls = [];
   let closed = 0;
   let aborted = false;
-  const chatgpt = {model: selected, async openSearch(signal) {
+  const chatgpt = {model: selected, async openIsolated(signal) {
     return {
       events, cwd: '/empty', close() { closed++; aborted = signal.aborted; },
       async request(method, params) {
