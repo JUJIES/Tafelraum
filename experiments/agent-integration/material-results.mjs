@@ -342,21 +342,24 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         if (error.code !== 'ENOENT') throw error;
       }
     },
-    async open(conversationId, artifact, origin, role = 'worksheet') {
+    async open(conversationId, artifact, origin, role = 'worksheet', embedded = false) {
       if (role !== 'worksheet' && !(role === 'solution' && artifact.kind === 'worksheet')) throw Error('Unbekannte Materialrolle.');
       const file = artifact.files?.[role === 'solution' ? 1 : 0];
-      if (isPdf(artifact)) {
+      const video = embedded && artifact.kind === 'video' && artifact.files?.length === 1
+        && !file.packageFolder && fileType(file.name) === 'video/mp4';
+      if (video || isPdf(artifact)) {
         return snapshot(conversationId, artifact, [file], undefined, async staging => {
           const bytes = await readFile(join(staging, file.name));
-          const path = '/__chat_material/' + randomUUID() + '/document.pdf';
-          const headers = {'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="document.pdf"',
+          const path = '/__chat_material/' + randomUUID() + (video ? '/video.mp4' : '/document.pdf');
+          const headers = {'Content-Type': video ? 'video/mp4' : 'application/pdf',
+            'Content-Disposition': video ? 'inline' : 'inline; filename="document.pdf"',
             'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
             'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"};
           return {path, asset: pathname => pathname === path ? {bytes, headers} : undefined};
         });
       }
       if (!file?.packageFolder || !['interactive', 'worksheet'].includes(artifact.kind)) throw Error('Kein HTML-Material.');
-      return snapshot(conversationId, artifact, [file], undefined, staging => browserSnapshot(join(staging, file.name), origin));
+      return snapshot(conversationId, artifact, [file], undefined, staging => browserSnapshot(join(staging, file.name), origin, embedded));
     },
     async preview(conversationId, artifact, signal) {
       const file = artifact.preview ?? artifact.files?.[0];

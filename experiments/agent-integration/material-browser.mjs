@@ -28,17 +28,18 @@ const headers = {
 };
 
 // Keep only the verified package in memory. Never resolve a browser path on disk.
-export async function browserSnapshot(staged, origin) {
-  const {entry} = await checkInteractiveMaterial({sourceDirectory: staged});
+export async function browserSnapshot(staged, origin, embedded = false) {
+  const {entry, defaultViewport} = await checkInteractiveMaterial({sourceDirectory: staged});
   const files = await listInteractiveMaterialFiles(staged);
   const base = '/__chat_material/' + randomUUID() + '/';
   const assets = new Map();
   const policy = materialPolicy.replaceAll("'self'", origin + base)
-    .replace('frame-ancestors ' + origin + base, "frame-ancestors 'none'");
+    .replace('frame-ancestors ' + origin + base, embedded ? "frame-ancestors 'self'" : "frame-ancestors 'none'");
   for (const file of files) {
     assets.set(file.path, {type: file.mimeType, bytes: await readFile(join(staged, file.path))});
   }
   return {
+    defaultViewport,
     path: base + entry.split('/').map(encodeURIComponent).join('/'),
     asset(pathname) {
       if (!pathname.startsWith(base)) return;

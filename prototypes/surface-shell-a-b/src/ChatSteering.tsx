@@ -23,8 +23,8 @@ export const stoppingTask = 'Auftrag wird abgebrochen …';
 
 type Hint = {turnId: string; conversationId: string; text: string; id?: string; error?: string};
 
-export function ChatSteering({chat, active, stopping, rights, onStop, onReuse}: {
-  chat: LessonChat; active?: ActiveChatTurn; stopping: boolean; rights: React.ReactNode;
+export function ChatSteering({chat, active, stopping, rights, onStop, onReuse, fontSize}: {
+  fontSize?: number; chat: LessonChat; active?: ActiveChatTurn; stopping: boolean; rights: React.ReactNode;
   onStop(turn: ActiveChatTurn): void; onReuse?(text: string): void;
 }) {
   const [hint, setHint] = useState<Hint>();
@@ -44,7 +44,7 @@ export function ChatSteering({chat, active, stopping, rights, onStop, onReuse}: 
 
   const text = currentHint && !accepted ? currentHint.text : '';
   const error = currentHint?.error;
-  const input = useChatInput(text, !!active && !!(active.steerable || text));
+  const input = useChatInput(text, !!active && !!(active.steerable || text), fontSize);
   const canSend = Boolean(active?.steerable && !stopping && chat.connected && connectionId && text.trim() && !sending);
 
   async function send() {

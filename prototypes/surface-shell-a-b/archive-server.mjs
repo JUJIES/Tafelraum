@@ -2183,14 +2183,15 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           const mimeType = interactiveMaterialMimeType(filePath);
           if (!mimeType) throw new Error("Dateityp wird nicht unterstützt.");
           setInteractiveMaterialHeaders(response, mimeType, request.interactiveAssetSource);
-          if (requestUrl.searchParams.get('chat-preview') === '1' && mimeType.startsWith('text/html')) {
+          const chatPreview = requestUrl.searchParams.get('chat-preview') === 'workspace';
+          if ((chatPreview || requestUrl.searchParams.get('chat-preview') === '1') && mimeType.startsWith('text/html')) {
             response.appendHeader('Content-Security-Policy', 'sandbox allow-scripts');
           }
           if (/^(audio|video)\//.test(mimeType)) {
             await streamMaterialFile(request, response, filePath);
             return;
           }
-          const playback = resourcePath === interactive.entry ? interactive.playback : null;
+          const playback = !chatPreview && resourcePath === interactive.entry ? interactive.playback : null;
           const output = Boolean(playback && requestUrl.searchParams.get('tafelraum-playback') === 'output');
           const local = Boolean(playback && requestUrl.searchParams.get('tafelraum-playback') === 'local');
           // Only an actual declared player, never ordinary HTML or passive previews.
@@ -2199,14 +2200,14 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           if(mimeType.startsWith('text/html')){
             html=await readFile(filePath,'utf8');
             const passive=!playback&&requestUrl.searchParams.get('tafelraum-playback')==='passive';
-            if(playback&&!output&&!local||passive){
+            if(!chatPreview && (playback&&!output&&!local||passive)){
               const at=html.search(/<script\b|<\/head\s*>|<body\b/i);
               const offset=at<0?(html.match(/^\s*<!doctype[^>]*>/i)?.[0].length??0):at;
               html=html.slice(0,offset)+(passive?playbackSilentScript():playbackSharedScript())+html.slice(offset);
             }
           }
           const bytes = mimeType.startsWith("text/html")
-            ? Buffer.from(injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck)), "utf8")
+            ? Buffer.from(chatPreview ? html : injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck)), "utf8")
             : await readFile(filePath);
           response.statusCode = 200;
           response.setHeader("Content-Length", String(bytes.length));

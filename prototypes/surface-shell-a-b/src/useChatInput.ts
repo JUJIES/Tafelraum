@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef} from 'react';
 
 // Grow with the draft and remeasure after a sidebar resize or a layout switch.
-export function useChatInput(value: string, mounted: boolean) {
+export function useChatInput(value: string, mounted: boolean, fontSize?: number) {
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const field = input.current;
@@ -21,6 +21,6 @@ export function useChatInput(value: string, mounted: boolean) {
     });
     observer.observe(field);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [value, mounted]);
+  }, [value, mounted, fontSize]);
   return input;
 }

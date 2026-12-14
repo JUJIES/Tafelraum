@@ -1,5 +1,5 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {ChatDictation} from './ChatDictation';
@@ -15,7 +15,9 @@ import {ChatArtifacts, type ChatMaterialActions} from './ChatArtifacts';
 import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown} from './lesson-chat-markdown';
 import {openExternalWebUrl} from './canvas/external-link';
+import {ChatWorkspace, ChatSidePreview, ChatZoom, useChatZoom, type ChatSelection} from './ChatWorkspace';
 import './lesson-chat.css';
+import './chat-workspace.css';
 
 const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp,.wav,.mp3,.m4a,.mp4,.flac,.ogg,.opus,.oga,.webm,.aac';
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
@@ -320,7 +322,16 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const [stoppingKey, setStoppingKey] = useState<string>();
   const {conversation, draft, running, activeTurn: active} = chat;
   const conversationId = conversation?.id;
-  const showList = open && (overview || workspace);
+  const zoom = useChatZoom();
+  const [collapsed, setCollapsed] = useState(false);
+  const [selection, select] = useState<ChatSelection>();
+  useLayoutEffect(() => { select(undefined); }, [workspace, open, conversationId, conversation?.status, chat.connectionId, chat.connected, lessonId]);
+  function closePreview() {
+    selection?.trigger.focus({preventScroll: true});
+    select(undefined);
+  }
+  const workspaceLesson = workspace && lessonId ? lessonName(lessonId) : undefined;
+  const showList = open && (workspace ? !collapsed : overview);
   const showConversation = open && (!overview || workspace);
   const request = active?.pending;
   const requestId = request?.id ?? running?.pendingRequestId ?? running?.pendingApprovalId;
@@ -345,7 +356,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     !!(showConversation && chat.suggestions && chat.connected && editing && !chat.switchingModel && !chat.draftError
       && !draft.text && !draft.attachments.length && !draft.saved.length && !chat.recall.length && !reading),
     !chat.busy && !chat.pending && !running, chat.suggestionTurnId, conversationId, chat.connectionId);
-  const input = useChatInput(draft.text || suggestion.text, conversation?.status === 'active' && !active);
+  const input = useChatInput(draft.text || suggestion.text, conversation?.status === 'active' && !active, workspace ? zoom.size : undefined);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();
   const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
@@ -392,7 +403,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         ? node.scrollTop + anchor.getBoundingClientRect().top - node.getBoundingClientRect().top + position.offset
         : position.top;
     }
-  }, [showConversation, conversationId, workspace]);
+  }, [showConversation, conversationId, workspace, zoom.size, collapsed, !!selection]);
   useLayoutEffect(() => {
     const node = scroll.current;
     const messages = node?.querySelector('.lesson-chat-messages');
@@ -646,6 +657,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   </button>;
 
   return <aside ref={panel} className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
+    style={workspace ? {'--chat-font-size': zoom.size + 'px'} as CSSProperties : undefined}
     data-workspace={workspace || undefined} role={workspace ? 'dialog' : undefined} aria-modal={workspace || undefined}
     data-dragging={dragging || undefined} onDragOver={event => {
       if (showConversation && editing && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); }
@@ -658,9 +670,10 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       void addFiles(event.dataTransfer.files);
     }} onKeyDown={event => {
       if (!open || event.defaultPrevented) return;
+      if (workspace) zoom.handleKey(event);
       if (workspace && event.key === 'Tab') {
         const controls = [...(panel.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), textarea, input:not(:disabled), select:not(:disabled), a[href], summary, [tabindex="0"]',
+          'button:not(:disabled), textarea, input:not(:disabled), select:not(:disabled), a[href], summary, .chat-side video, .chat-side iframe, [tabindex="0"]',
         ) ?? [])].filter(item => item.getClientRects().length > 0);
         const first = controls[0];
         const last = controls.at(-1);
@@ -684,7 +697,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       if (details) {
         details.open = false;
         details.querySelector('summary')?.focus();
-      } else if (workspace) showWorkspace(false);
+      } else if (selection) closePreview();
+      else if (workspace) showWorkspace(false);
       else if (overview) showOverview(false);
       else showPanel(false);
     }}>
@@ -697,6 +711,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     </button>
     <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
       <header className="lesson-chat-header">
+        {workspace && <button type="button" className="action-button icon-only" aria-controls="lesson-chat-overview"
+          aria-label={t('Gesprächsliste')} title={t('Gesprächsliste')} aria-expanded={showList}
+          onClick={() => setCollapsed(!collapsed)}><PanelLeft size={19}/></button>}
         {showConversation && (conversation || (!workspace && chat.conversations.length > 0)) ? <div className="lesson-chat-conversation-heading">
           {!workspace && chat.status?.phase !== 'disabled' && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
             aria-label={t('Gespräche öffnen')} aria-controls="lesson-chat-overview" title={t('Gespräche öffnen')}
@@ -745,6 +762,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             </div>
           </div>}
         </div> : <h2><Bot size={19} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span></h2>}
+        {workspaceLesson && <span className="chat-lesson-name" title={workspaceLesson}>{workspaceLesson}</span>}
+        {workspace && <ChatZoom {...zoom}/>}
         {!compactHeader && newChat}
         {workspace
           ? <button ref={backButton} type="button" className="action-button lesson-chat-back" onClick={() => showWorkspace(false)}>
@@ -811,6 +830,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
           });
         }}>
+          <ChatWorkspace.Provider value={workspace ? select : undefined}>
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
             {chat.messages.map((exchange, index) => <ChatReply materialActions={materialActions} key={conversationId + ':' + (exchange.turnId ?? index)}
@@ -823,6 +843,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
                 onOpen={reference => void openReference(reference)}/>}
           </ol>
           </ChatCanvas.Provider>
+          </ChatWorkspace.Provider>
           {request && active && <div ref={requestCard} tabIndex={-1} id="lesson-chat-current-request" className="lesson-chat-request-card"
             role="group" aria-label={t('Antwort nötig')}>
             <span ref={requestStart} className="lesson-chat-request-start" aria-hidden="true"/>
@@ -883,7 +904,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             {t(requestId || stopping ? runningLabel : 'Zum laufenden Auftrag')}
           </button>}
         </div>
-        <ChatSteering key={chat.connectionId} chat={chat} stopping={stopping} active={active} rights={hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>} onStop={stop}
+        <ChatSteering key={chat.connectionId} fontSize={workspace ? zoom.size : undefined} chat={chat} stopping={stopping} active={active} rights={hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>} onStop={stop}
           onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>
         {conversation?.status === 'active' && !active && <form className="lesson-chat-composer" onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
@@ -978,6 +999,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           </div>
         </form>}
         </div>
+        {workspace && selection && <ChatSidePreview selection={selection} close={closePreview}/>}
       </div>
     </div>
   </aside>;

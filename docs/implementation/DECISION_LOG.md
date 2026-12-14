@@ -2,6 +2,13 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-14 · Teacher workspace during presentation
+
+Keep conversation zoom local and open a single interactive preview beside
+the existing chat. Reuse verified material snapshots and archive URLs.
+The preview has no Room or canvas state bridge. Sending a chat message
+preserves the open material. See the [workspace contract](../../experiments/agent-integration/LESSON_CHAT.md#full-screen-workspace).
+
 ## 2026-12-13 · Archive access governs assistant reads
 
 Use **Archiv durchsuchen** for reads outside the starting scope. Skip

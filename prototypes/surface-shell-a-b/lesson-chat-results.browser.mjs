@@ -404,6 +404,15 @@ async function run(browser, engine, workspace, origin, width) {
   const solution = await solutionPromise;
   await solution.getByRole('heading', {name: 'Lösung zum Tauversuch'}).waitFor();
   await solution.close();
+  if (workspace) {
+    await cards.nth(1).locator('.chat-side-open').click();
+    const image = page.locator('.chat-side img');
+    await image.evaluate(node => node.decode());
+    assert.equal(await image.getAttribute('alt'), offers[1].title);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.chat-side').count(), 0);
+    assert.ok(await cards.nth(1).locator('.chat-side-open').evaluate(node => document.activeElement === node));
+  }
   await cloud.click();
   await exchange.getByRole('dialog', {name: offers[1].title}).waitFor();
   await page.keyboard.press('Escape');
@@ -520,6 +529,12 @@ async function run(browser, engine, workspace, origin, width) {
   await first.scrollIntoViewIfNeeded();
   await page.mouse.move(1, 1);
   await screenshots(page, stem + '-Uebernommen');
+  if (workspace) {
+    await first.locator('.chat-side-open').first().click();
+    await page.frameLocator('.chat-side iframe').getByRole('heading', {name: 'Tau am Glas'}).waitFor();
+    assert.match(await page.locator('.chat-side iframe').getAttribute('src'), /chat-preview=workspace/);
+    await page.getByRole('button', {name: 'Materialvorschau schließen'}).click();
+  }
   const mark = card => card.getByRole('img', {name: 'Im Canvas'});
   const scene = (elements, lessonId = 'lesson') => page.evaluate(value => window.setScene(value), {lessonId, elements});
   const student = {type: 'rectangle', customData: {archiveMaterialPath: 'basis/html/sheet', materialKind: 'interactive-html'}};

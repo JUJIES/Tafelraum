@@ -1,7 +1,8 @@
 import {createContext, useContext, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
-import {ArrowUpRight, Check, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
+import {ArrowUpRight, Check, ExternalLink, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ChatReference} from './lesson-chat-client';
+import {ChatPreviewButton} from './ChatWorkspace';
 import {ChatAudio} from './ChatAudio';
 import {lessonMaterialIdentities, type lessonMaterialUsageLookup, type MaterialIdentity, lessonInteractiveMaterialUrl, lessonMaterialFileUrl, loadLessonMaterials, type LessonMaterial} from './lesson-materials';
 import {renderPdfMaterialPreview} from './material-import';
@@ -158,6 +159,11 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
       {material?.kind === 'pdf' ? <LessonMaterialThumbnail lessonId={lessonId} material={material}/>
         : <FileText size={24} aria-hidden="true"/>}
     </Preview>}
+    {material?.kind === 'interactive' && <ChatPreviewButton title={title} kind="interactive"
+      load={async () => ({path: lessonInteractiveMaterialUrl(lessonId, material.id, material.entry) + '?chat-preview=workspace',
+        defaultViewport: material.defaultViewport})}/>}
+    {(material?.kind === 'image' || material?.kind === 'video') && <ChatPreviewButton title={title} kind={material.kind}
+      load={async () => ({path: lessonMaterialFileUrl(lessonId, material.path)})}/>}
     {!visual && onCanvas && <CanvasCheck/>}
     {!pdf && <button type="button" className={visual ? 'action-button icon-only chat-locate' : 'action-button'}
       onClick={locate} title={visual ? t('{0} in der Stunde zeigen', title) : undefined}
@@ -192,36 +198,57 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
         for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
         return (await renderPdfMaterialPreview(bytes.buffer, signal)).src;
       }
-      if (!/^image\/(png|webp|jpeg)$/.test(type)) throw Error();
-      return 'data:' + type + ';base64,' + data;
+      return imageSource(type, data);
     }
     void load().then(next => { if (!signal.aborted) setSrc(next); })
       .catch(() => { if (!signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [shouldLoad, media, conversationId, id, connectionId, pdf]);
-  const open = interactive || pdf ? (signal: AbortSignal) => artifactPath(conversationId, id, connectionId, signal) : undefined;
+  const open = interactive || pdf ? (signal: AbortSignal) => openArtifact(conversationId, id, connectionId, signal).then(result => result.path) : undefined;
   const previewUnavailable = failed || !available;
   return <div ref={ref}>
     {src || pdf || (interactive && previewUnavailable)
       ? <Preview title={title} src={src} open={open} pdf={pdf}>
-        {pdf && !src ? <FileText size={24} aria-hidden="true"/> : undefined}
+        {pdf && !src ? <FileText size={24} aria-hidden="true"/>
+          : interactive && !src ? <ExternalLink size={20} aria-hidden="true"/> : undefined}
       </Preview>
       : <small>{t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}</small>}
+    {media && src && <ChatPreviewButton title={title} kind="image" load={async () => ({path: src})}/>}
     {pdf && !src && <small className="chat-pdf-thumbnail-status" role="status">
       {t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}
     </small>}
   </div>;
 }
 
-async function artifactPath(conversationId: string, artifactId: string, connectionId: string | undefined, signal: AbortSignal, role?: 'solution') {
-  const {path} = await chatAction<{path: string}>('artifact-open', {conversationId, artifactId, role}, connectionId, signal);
-  if (!path.startsWith('/__chat_material/')) throw Error();
-  return path;
+export function ArtifactPreviewButton({title, id, connectionId, conversationId, kind}: {
+  title: string; id: string; connectionId?: string; conversationId: string; kind: 'interactive' | 'video' | 'image';
+}) {
+  return <ChatPreviewButton title={title} kind={kind} load={async signal => {
+    if (kind === 'image') {
+      const {type, data} = await chatAction<{type: string; data: string}>('artifact-preview',
+        {conversationId, artifactId: id}, connectionId, signal);
+      return {path: imageSource(type, data)};
+    }
+    return openArtifact(conversationId, id, connectionId, signal, undefined, true);
+  }}/>;
+}
+
+function imageSource(type: string, data: string) {
+  if (!/^image\/(png|webp|jpeg)$/.test(type)) throw Error();
+  return 'data:' + type + ';base64,' + data;
+}
+
+async function openArtifact(conversationId: string, artifactId: string, connectionId: string | undefined, signal: AbortSignal, role?: 'solution', embedded = false) {
+  const result = await chatAction<{path: string; defaultViewport?: {width: number; height: number}}>(
+    'artifact-open', {conversationId, artifactId, role, embedded}, connectionId, signal);
+  const url = new URL(result.path, location.origin);
+  if (url.origin !== location.origin || !url.pathname.startsWith('/__chat_material/')) throw Error();
+  return result;
 }
 
 export function AnswerKey({title, id, connectionId, conversationId}: {
   title: string; id: string; connectionId?: string; conversationId: string;
 }) {
   return <Preview action title={t('Lösung zu „{0}“', title)}
-    open={signal => artifactPath(conversationId, id, connectionId, signal, 'solution')}><KeyRound aria-hidden="true"/></Preview>;
+    open={signal => openArtifact(conversationId, id, connectionId, signal, 'solution').then(result => result.path)}><KeyRound aria-hidden="true"/></Preview>;
 }

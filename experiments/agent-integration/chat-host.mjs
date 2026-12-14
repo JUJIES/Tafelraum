@@ -455,7 +455,7 @@ export async function createLessonChatHost({
         for (const [role, current] of browserPreviews) {
           const asset = current.snapshot.asset(url.pathname);
           if (asset && await current.allowed() && current === browserPreviews.get(role)) {
-            if (/^(audio|video)\//.test(asset.headers['content-type'])) {
+            if (/^(audio|video)\//.test(asset.headers['content-type'] ?? asset.headers['Content-Type'])) {
               const {status, headers, body} = mediaByteResponse(asset.bytes, req.headers.range);
               res.writeHead(status, {...asset.headers, ...headers, 'content-length': body.length});
               return res.end(body);
@@ -505,20 +505,21 @@ export async function createLessonChatHost({
     if (action === 'artifact-open') {
       const version = accessVersion;
       await verifySources();
-      const snapshot = await materialResults.open(conversationId, artifact, previewOrigin, value.role);
+      const snapshot = await materialResults.open(conversationId, artifact, previewOrigin, value.role, value.embedded === true);
       async function allowed() {
         await verifySources();
         return version === accessVersion && !collectionChange && !contextRemoval && !conversationChange;
       }
       if (!await allowed()) throw Error('Der Quellenzugriff wurde geändert.');
-      const role = value.role ?? 'worksheet';
+      // A second view of this same offer must not invalidate an active media URL.
+      const role = value.embedded === true ? 'workspace' : value.role ?? 'worksheet';
       if ([...browserPreviews.values()].some(view => view.artifactId !== artifactId || view.conversationId !== conversationId)) {
         clearBrowserPreview();
       }
       clearTimeout(browserPreviews.get(role)?.timer);
       const timer = setTimeout(() => browserPreviews.delete(role), 10 * 60_000).unref();
       browserPreviews.set(role, {artifactId, conversationId, snapshot, allowed, timer});
-      return {path: snapshot.path};
+      return {path: snapshot.path, ...(value.embedded === true && {defaultViewport: snapshot.defaultViewport})};
     }
     if (action === 'artifact-preview') {
       previewSignal.throwIfAborted();

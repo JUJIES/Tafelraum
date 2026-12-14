@@ -1,6 +1,6 @@
 // Run after the web build. The archive, teacher access and ChatGPT replies are synthetic.
 import assert from 'node:assert/strict';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,6 +21,9 @@ try {
       page.on('pageerror', error => { issues.push(error.message); console.error(error.stack); });
       let phase = 'disabled';
       const calls = [];
+      const messages = [];
+      let draftVersion = 0;
+      const film = await readFile(new URL('../../scripts/fixtures/agent-media/blue.mp4', import.meta.url));
       await page.route('**/*', async route => {
         const request = route.request();
         const url = new URL(request.url());
@@ -29,6 +32,10 @@ try {
           const response = await route.fetch();
           return route.fulfill({response, body: (await response.text()).replace('</head>', '<meta name="tafelraum-lesson-chat" content="personal"></head>')});
         }
+        if (url.pathname === '/__chat_material/film.mp4') return route.fulfill({contentType: 'video/mp4', body: film});
+        if (url.pathname === '/__chat_material/test.html') return route.fulfill({contentType: 'text/html; charset=utf-8',
+          body: `<!doctype html><meta charset="utf-8"><style>body{background:#e2f4fa;color:#1b4562;margin:8%;font:26px system-ui}button{font:inherit}</style>
+            <h1>Tau am Glas</h1><p>Wo entstehen die Tropfen?</p><button onclick="this.textContent='Außen am Glas'">Auflösen</button>`});
         if (!url.pathname.startsWith('/_agent-experiment/')) return route.continue();
         const action = url.pathname.split('/').pop();
         if (action === 'access') return route.fulfill({json: {access: 'synthetic'}});
@@ -38,11 +45,26 @@ try {
           return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase,
             ...(phase === 'error' && {canDisconnect: true, detail: 'Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.'}),
             ...(connected && {email: 'lehrkraft@example.invalid', model: 'GPT-6.2 Sol'})},
-            busy: false, chatVersion: calls.length, messages: [], context: [], connectionId: connected ? 'connection' : undefined,
-            ...(phase !== 'disabled' && {conversationId: 'synthetic', conversations: [{id: 'synthetic', status: 'active', title: 'Taupunkt am Glas', revision: 1}], draftVersion: 0}),
+            busy: false, chatVersion: calls.length, messages, context: [], connectionId: connected ? 'connection' : undefined,
+            ...(phase !== 'disabled' && {conversationId: 'synthetic', conversations: [{id: 'synthetic', status: 'active', title: 'Taupunkt am Glas', revision: 1}], draftVersion}),
             ...(connected && {collection: false, workMode: 'prepare'})}});
         }
         calls.push(action);
+        if (action === 'conversation') {
+          assert.equal(request.postDataJSON().op, 'draft');
+          return route.fulfill({json: {conversationId: 'synthetic', draftVersion: ++draftVersion}});
+        }
+        if (action === 'turn') {
+          const {text, clientTurnId} = request.postDataJSON();
+          messages.push({turnId: clientTurnId, question: text, status: 'completed', answer: 'Warum bleibt ein warmes Glas trocken?'});
+          return route.fulfill({json: {conversationId: 'synthetic', turnId: clientTurnId}});
+        }
+        if (action === 'artifact-open') {
+          const {artifactId, embedded} = request.postDataJSON();
+          assert.equal(embedded, true);
+          return route.fulfill({json: {path: '/__chat_material/' + (artifactId === 'film' ? 'film.mp4' : 'test.html'),
+            defaultViewport: {width: 900, height: 600}}});
+        }
         if (action === 'enable') phase = 'disconnected';
         else if (action === 'login') {
           assert.deepEqual(request.postDataJSON(), {});
@@ -196,8 +218,90 @@ try {
           if (evidence && engine === chromium) await page.screenshot({path: join(evidence, 'Tafel-' + width + '-' + side + '.png')});
         }
       }
+      // Keep a visible board on the independent Room channel while preparing material.
+      phase = 'connected';
+      messages.push({turnId: 'materials', status: 'completed', question: 'Plane eine Beobachtung zur Kondensation.',
+        answer: '## Tau am Glas\n\nStelle ein Glas mit Eiswasser neben ein Glas mit warmem Wasser. Lass die Klasse vorhersagen, an welchem Glas sich Tropfen bilden.',
+        artifacts: [{id: 'task', kind: 'interactive', title: 'Beobachtungsauftrag', status: 'ready'},
+          {id: 'film', kind: 'video', title: 'Versuchsfilm', status: 'ready'}]});
+      await page.setViewportSize({width: 1920, height: 1080});
+      await page.evaluate(() => localStorage.setItem('surface-lab-theme-variants-v1', JSON.stringify({dark: 'clear'})));
+      await page.reload();
+      const button = name => page.getByRole('button', {name, exact: true});
+      await page.locator('.toolbar button[aria-label="Material hinzufügen"]:enabled').waitFor();
+      await button('Stift').click();
+      const saved = page.waitForResponse(r => r.url().endsWith('/lesson-start/board') && r.request().method() === 'PUT' && r.ok());
+      await page.mouse.move(600, 400);
+      await page.mouse.down();
+      await page.mouse.move(800, 540, {steps: 12});
+      await page.mouse.up();
+      await saved;
+      const popup = page.waitForEvent('popup');
+      await button('Raumansicht starten').click();
+      const room = await popup;
+      await room.getByText('Gleich geht’s weiter', {exact: true}).waitFor();
+      await page.getByRole('button', {name: /^Room Canvas,/}).click();
+      await button('Tafelfläche live zeigen').click();
+      const board = room.locator('.live-view-canvas.is-ready');
+      await board.waitFor();
+      const painting = board.locator('canvas.static').first();
+      await room.waitForFunction(() => {
+        const node = document.querySelector('.live-view-canvas.is-ready canvas.static');
+        if (!node?.width || !node.height) return false;
+        const pixels = node.getContext('2d').getImageData(0, 0, node.width, node.height).data;
+        const colors = new Uint32Array(pixels.buffer);
+        return colors.some(pixel => pixel !== colors[0]);
+      });
+      const painted = await painting.evaluate(node => node.toDataURL());
+      await page.keyboard.press('Escape');
+      await edge.click();
+      await button('Arbeitsbereich öffnen').click();
+      const answer = page.locator('.lesson-chat-answer').first();
+      const font = () => answer.evaluate(node => getComputedStyle(node).fontSize);
+      assert.equal(await font(), '18px');
+      await button('„Beobachtungsauftrag“ neben dem Chat öffnen').click();
+      const frame = page.frameLocator('.chat-side iframe');
+      await frame.getByRole('button', {name: 'Auflösen'}).click();
+      const input = page.locator('.lesson-chat-composer textarea');
+      await input.fill('Gib mir eine Transferfrage.');
+      await input.press('Meta+=');
+      assert.equal(await font(), '19px');
+      await input.press('Enter');
+      await page.getByText('Warum bleibt ein warmes Glas trocken?').waitFor();
+      await frame.getByRole('button', {name: 'Außen am Glas'}).waitFor();
+      if (evidence) await page.screenshot({path: join(evidence, engine.name() + '-Arbeitsbereich.png')});
+      await button('Gesprächsliste').click();
+      await button('Chat-Schriftgröße').click();
+      await page.locator('.chat-zoom-controls').getByRole('button', {name: 'Zurücksetzen'}).click();
+      assert.equal(await font(), '18px');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.chat-zoom-controls').count(), 0);
+      assert.ok(await page.locator('.chat-side iframe').isVisible());
+      if (evidence) await page.screenshot({path: join(evidence, engine.name() + '-Vorschau.png')});
+      await button('„Versuchsfilm“ neben dem Chat öffnen').click();
+      await page.locator('.chat-side video').evaluate(async video => {
+        video.muted = true;
+        await video.play();
+      });
+      await page.waitForFunction(() => document.querySelector('.chat-side video')?.currentTime > 0);
+      assert.ok(await board.isVisible());
+      assert.equal(await room.locator('.lesson-chat-panel, .chat-side').count(), 0);
+      assert.equal(calls.includes('artifact-adopt'), false);
+      await input.fill('Eine zweite Idee');
+      await input.press('Meta+=');
+      await button('Zur Seitenleiste').click();
+      assert.equal(await font(), '14px');
+      assert.equal(await page.locator('.chat-side').count(), 0);
+      assert.ok(await board.isVisible());
+      assert.ok(await painting.evaluate((node, before) => node.toDataURL() === before, painted), 'Room retains the same painting');
+      await button('Arbeitsbereich öffnen').click();
+      assert.equal(await font(), '19px');
+      assert.equal(await input.inputValue(), 'Eine zweite Idee');
+      await input.press('Meta+0');
+      assert.equal(await font(), '18px');
+      await room.close();
       assert.deepEqual(issues, []);
-      console.log(engine.name(), 'connection, account and four docks at 1360 and 960 passed');
+      console.log(engine.name(), 'connection, docks, Room isolation, zoom, drafts and material previews passed');
     } finally { await browser.close(); }
   }
 } finally {

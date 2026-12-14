@@ -416,6 +416,17 @@ test('private results survive generation and host replacement and adopt via the 
 
   assert.equal((await post('artifact-open', {artifactId: image.id})).status, 409);
   const openPackage = async (artifactId, role) => apiOrigin + (await success(await post('artifact-open', {artifactId, role}))).path;
+  const openEmbedded = async artifactId => apiOrigin + (await success(await post('artifact-open', {artifactId, embedded: true}))).path;
+  const filmUrl = await openEmbedded(film.id);
+  const frame = await fetch(filmUrl, {headers: {range: 'bytes=4-7'}});
+  assert.equal(frame.status, 206);
+  assert.equal(frame.headers.get('content-type'), 'video/mp4');
+  assert.equal(await frame.text(), 'ftyp');
+  const embeddedUrl = await openEmbedded(interactive.id);
+  assert.equal((await fetch(filmUrl)).status, 404);
+  const policy = (await fetch(embeddedUrl)).headers.get('content-security-policy');
+  assert.match(policy, /frame-ancestors 'self'/);
+  assert.match(policy, /sandbox allow-scripts;/);
   const revisedSheetUrl = await openPackage(revision.id);
   assert.match(await (await fetch(revisedSheetUrl)).text(), /Zweite Seite überarbeitet/);
   assert.deepEqual(Buffer.from(await (await fetch(new URL('asset.png', revisedSheetUrl))).arrayBuffer()), png);
@@ -432,6 +443,7 @@ test('private results survive generation and host replacement and adopt via the 
   const sheetUrl = await openPackage(worksheet.id);
   for (const old of [freeSheetUrl, freeKeyUrl]) assert.equal((await fetch(old)).status, 404);
   assert.match(await (await fetch(sheetUrl)).text(), /Messung/);
+  const panelUrl = await openEmbedded(interactive.id);
   const browserUrl = await openPackage(interactive.id);
   const clipUrl = new URL('narration.wav', browserUrl);
   const portion = await fetch(clipUrl, {headers: {range: 'bytes=8-11'}});
@@ -441,12 +453,20 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal((await fetch(clipUrl, {headers: {range: 'bytes=9999-'}})).status, 416);
   const html = await fetch(browserUrl);
   assert.match(html.headers.get('content-security-policy'), /sandbox allow-scripts/);
+  assert.match(html.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.match(await html.text(), /29 Grad/);
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
       const tab = await browser.newPage();
       tab.setDefaultTimeout(5000);
+      await tab.route(apiOrigin + '/teacher', route => route.fulfill({contentType: 'text/html',
+        body: '<!doctype html><iframe sandbox="allow-scripts" src="' + panelUrl + '"></iframe>'}));
+      await tab.goto(apiOrigin + '/teacher');
+      const panel = tab.frameLocator('iframe');
+      await panel.getByRole('button', {name: 'Start'}).click();
+      await panel.getByRole('button', {name: 'Fertig'}).waitFor();
+      assert.equal(await tab.frames()[1].evaluate(() => self.origin), 'null');
       await tab.goto(browserUrl);
       await tab.getByRole('button', {name: 'Start'}).click();
       await tab.getByRole('button', {name: 'Fertig'}).waitFor();

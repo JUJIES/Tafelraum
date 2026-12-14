@@ -78,6 +78,11 @@ test("serves the packaged app and local APIs from one loopback origin", async ()
     assert.match(controller.headers.get('permissions-policy'),/fullscreen=\(\)/);
     const teacherHtml=await controller.text();
     assert.match(teacherHtml,/blue.svg/);assert.match(teacherHtml,/tafelraumPlaybackMirror/);assert.doesNotMatch(teacherHtml,/Room Canvas starten/);
+    const preview = await fetch(baseUrl + entryPath + '?chat-preview=workspace');
+    assert.match(preview.headers.get('content-security-policy'), /sandbox allow-scripts/);
+    const previewHtml = await preview.text();
+    assert.match(previewHtml, /blue.svg/);
+    assert.doesNotMatch(previewHtml, /tafelraumPlaybackMirror|tafelraum:playback-output|data-tafelraum-bridge/);
     const outputRedirect=await fetch(`${baseUrl}${entryPath}?tafelraum-playback=output`,{redirect:'manual'});
     assert.ok(outputRedirect.headers.get('location').endsWith('?tafelraum-playback=output'));
     const output=await fetch(`${baseUrl}${outputRedirect.headers.get('location')}`,{headers:{'Sec-Fetch-Site':'cross-site','Sec-Fetch-Dest':'iframe'}});

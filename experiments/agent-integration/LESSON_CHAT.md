@@ -65,6 +65,29 @@ solution. Each stays valid for up to ten minutes, subject to the current
 connection and source rights.
 Opening a preview does not adopt it or join the live classroom session.
 
+### Full-screen workspace
+
+The teacher can leave Room presenting while opening the assistant workspace.
+The same conversation and draft stay mounted. The workspace uses a 960 px
+column and 18 px text. **Aa** and Cmd/Ctrl with +, − or 0 adjust or reset
+the local 14–26 px preference. The sidebar stays at 14 px. Collapse the
+conversation list for more space.
+
+**Vorschau** beside a chat result opens an image, MP4 or interactive entry
+alongside the conversation. On narrow screens the preview moves below it.
+The thumbnail still opens the original browser or image view. A worksheet
+opens its fillable entry. A sandboxed frame uses the declared viewport and
+keeps its state through new replies and zoom changes. Closing the workspace,
+changing conversations or losing the source removes the preview. Preview
+edits are temporary. Existing explicit board actions and authorized agent
+writes still affect the real lesson.
+
+Private HTML uses an embedded snapshot with same-origin framing and an
+opaque script sandbox. Archive HTML uses `?chat-preview=workspace` without
+the canvas, playback or sentence-check bridges. Neither preview controls
+Room. Both use local device audio. Test with `lesson-chat-shell.browser.mjs`
+after building and with `lesson-chat-results.browser.mjs`.
+
 Under **Einstellungen → Verbindungen**, **Lokalen Agenten verbinden** opens
 the starter prompt. The **ChatGPT** switch shows the active account.
 Disconnect before choosing another account in the sign-in window. After an
@@ -648,8 +671,9 @@ not rewrite or replay a rejected model request to hide the failure.
 Offer a playable film before an optional listening check when appropriate.
 An unavailable check is not evidence that the audio was heard.
 
-Standalone video offers support placement. Check playback on the canvas.
-The `artifact-preview` route does not provide a standalone video player.
+Standalone MP4 offers support placement and workspace playback. The player
+requests an authorized `artifact-open` snapshot with `embedded: true` and
+uses byte ranges. The thumbnail endpoint `artifact-preview` stays unchanged.
 Private HTML previews serve audio and video byte ranges from their authorized
 snapshot. The offline checker shares the range logic so a paused seek can be
 verified against the media clock in Chromium and WebKit.

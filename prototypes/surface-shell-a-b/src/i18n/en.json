@@ -1,4 +1,11 @@
 {
+  "Gesprächsliste": "Conversation list",
+  "Chat-Schriftgröße": "Chat font size",
+  "Schrift verkleinern": "Decrease font size",
+  "Schrift vergrößern": "Increase font size",
+  "„{0}“ neben dem Chat öffnen": "Open “{0}” beside the chat",
+  "Materialvorschau": "Material preview",
+  "Materialvorschau schließen": "Close material preview",
   "Eingabevorschläge": "Message suggestions",
   "Vorschlag mit Enter übernehmen": "Press Enter to accept the suggestion",
   "Nach einer Antwort kann Codex über deinen ChatGPT-Plan eine nächste Nachricht vorschlagen. Enter übernimmt den Text, ein zweites Enter sendet ihn.": "After a reply, Codex can use your ChatGPT plan to suggest a follow-up. Press Enter to accept the text and Enter again to send it.",

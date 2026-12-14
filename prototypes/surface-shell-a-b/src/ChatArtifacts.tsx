@@ -2,7 +2,7 @@ import {useEffect, useRef, useState, type DragEvent} from 'react';
 import {AudioLines, FileText, Image, Link2, PanelsTopLeft, Video} from 'lucide-react';
 import {ChatAudio} from './ChatAudio';
 import type {LessonChat, ChatReference} from './lesson-chat-client';
-import {AnswerKey, ChatImage, MaterialReference} from './ChatPreview';
+import {AnswerKey, ArtifactPreviewButton, ChatImage, MaterialReference} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
@@ -54,6 +54,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
   const recoverMaterial = item.recoverable === true && item.status === 'uncertain' && !!lessonId && item.lessonId === lessonId;
   const canPlace = ready || canRetryPlacement || recoverMaterial;
   const interactive = item.kind === 'interactive' || item.kind === 'worksheet';
+  const previewKind = interactive ? 'interactive' : item.kind === 'image' || item.kind === 'video' ? item.kind : undefined;
   const offer = canPlace && chat.connected && conversationId && adoptionTarget && lessonId && chat.connectionId && !chat.busy && !working
     ? {conversationId, artifactId: item.id, connectionId: chat.connectionId, lessonId, kind: item.kind, pdf: item.pdf, recoverMaterial} : undefined;
   function startDrag(event: DragEvent<HTMLElement>) {
@@ -97,6 +98,9 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
       <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
       {item.status === 'confirmed' && <span className="sr-only">{t('Übernommen')}</span>}
     </div>}
+    {ready && previewKind &&
+      <ArtifactPreviewButton title={item.title} id={item.id} kind={previewKind}
+        conversationId={conversationId} connectionId={chat.connectionId}/>}
     {warning && <small>{warning}</small>}
     {item.status === 'confirmed' && <>
       {previousTarget && <span className="chat-result-status"><bdi>{previousTarget}</bdi></span>}
