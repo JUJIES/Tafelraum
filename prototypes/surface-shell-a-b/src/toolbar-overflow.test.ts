@@ -28,3 +28,8 @@ test("scrolls by a useful portion while retaining a full touch target minimum", 
   assert.equal(toolbarScrollDistance(400), 288);
   assert.equal(toolbarScrollDistance(50), 54);
 });
+
+test("removes both pagers when the dock recovers enough space for every icon", () => {
+  assert.deepEqual(toolbarOverflowState({clientSize: 600, reserved: 96, scrollSize: 680, scrollOffset: 80}),
+    {backward: false, forward: false});
+});

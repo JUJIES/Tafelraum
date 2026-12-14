@@ -19,7 +19,7 @@ const archive = path.join(temporary, 'archive');
 await initializeEmptyArchive(archive);
 const catalogPath = path.join(archive, 'archive.json');
 const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-const historyLessons = ['lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
+const historyLessons = ['lesson-arrangement', 'lesson-rapid-covers', 'lesson-player-history', 'lesson-actions-hover','lesson-menu-targets', 'lesson-toolbar-resize', 'lesson-rotation', 'lesson-text-move', 'lesson-text-touch', 'lesson-move-history', 'lesson-grip-history', 'lesson-ink-persistence',
   'lesson-ink-navigation', 'lesson-ink-target', 'lesson-ink-recovery'];
 for (const id of historyLessons) {
   catalog.catalog.lessons.push({ ...catalog.catalog.lessons[0], id, title: id });
@@ -1278,10 +1278,74 @@ async function checkRapidImageCovers(page) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 }
 
+async function checkArrangementMove(page) {
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-arrangement`);
+  await page.waitForFunction(() => window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
+  await page.getByRole('button', {name:'Testinhalt', exact:true}).click();
+  const ids = await createCoveredTestImage(page);
+  await page.getByRole('button', {name:'Testbild', exact:true}).click();
+  await page.waitForFunction(() => window.clipFixture.api.getSceneElements().filter(e => e.type === 'image').length === 2);
+  await page.getByRole('button', {name:'Auswahl', exact:true}).click();
+  await page.evaluate(async ids => {
+    const {api, port} = window.clipFixture;
+    const elements = api.getSceneElements();
+    const images = elements.filter(e => ids.includes(e.id) || e.type === 'image');
+    const texts = elements.filter(e => e.type === 'text').slice(0, 2);
+    api.updateScene({
+      elements: [...images.map(e => ({...e, x:ids.includes(e.id) ? 160 : 900, y:100, version:e.version+1})),
+        ...texts.map((e,i) => ({...e, x:200+i*700, y:610, version:e.version+1}))],
+      appState:{selectedElementIds:{},selectedGroupIds:{},scrollX:0,scrollY:0,zoom:{value:1}},
+    });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await port.flushPersistence();
+  }, ids);
+  await page.reload();
+  await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  await page.getByRole('button', {name:'Auswahl', exact:true}).click();
+  const positions = () => page.evaluate(() => window.clipFixture.api.getSceneElements().map(e => [e.id,e.x,e.y]));
+  const drag = async (x,y,dx,dy) => {
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    // Give the engine a frame for each sample, including the final marquee.
+    for (let step = 1; step <= 4; step++) {
+      await page.mouse.move(x + dx * step / 4, y + dy * step / 4);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    await page.mouse.up();
+  };
+  const initial = await positions();
+  for (const [label, textsOnly, x, y] of [
+    ['texts', true, 240, 705],
+    ['image', false, 1100, 300],
+    ['covered image', false, 350, 300],
+  ]) {
+    const top = textsOnly ? 650 : 120;
+    await page.mouse.click(1700,900);
+    await drag(110,top,1510,900-top);
+    const selected = await page.evaluate(() => Object.keys(window.clipFixture.api.getAppState().selectedElementIds));
+    assert.equal(selected.length, textsOnly ? 2 : 5, label);
+    await drag(x,y,40,20);
+    const expected = initial.map(([id,x,y]) => textsOnly && y<610 ? [id,x,y] : [id,x+40,y+20]);
+    assert.deepEqual(await positions(),expected,label);
+    await applyHistory(page,'undo');
+    assert.deepEqual(await positions(),initial);
+  }
+  await applyHistory(page, 'redo');
+  const moved = initial.map(([id,x,y]) => [id,x+40,y+20]);
+  assert.deepEqual(await positions(), moved);
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await page.reload();
+  await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  assert.deepEqual(await positions(), moved, 'The entire arrangement survives reload');
+}
+
 let browser;
 try {
   await server.listen();
   browser = await playwright[process.argv[2] ?? 'chromium'].launch();
+  const arrangementPage = await browser.newPage({viewport:{width:1920,height:1050}});
+  await checkArrangementMove(arrangementPage);
+  await arrangementPage.close();
   const inkPage = await browser.newPage({viewport:{width:1800, height:1000}});
   await checkInkPersistence(inkPage);
   await checkInkLessonSwitch(inkPage);
@@ -1717,8 +1781,10 @@ try {
     const groupIds = [`tafelraum-image-annotations:${sheet.id}`];
     api.updateScene({
       elements: elements.map(e => {
-        if (e === sheet) return {...e, version: e.version + 1, groupIds};
-        if (e === note) return {...e, version: e.version + 1, groupIds, x: sheet.x + 30, y: sheet.y + 150,
+        // Excalidraw identifies a changed element in history by versionNonce.
+        const revision = {version: e.version + 1, versionNonce: e.versionNonce + 1};
+        if (e === sheet) return {...e, ...revision, groupIds};
+        if (e === note) return {...e, ...revision, groupIds, x: sheet.x + 30, y: sheet.y + 150,
           customData: {...e.customData, interactiveHtmlScrollAnchor: {materialId: sheet.id, x: 0, y: 100}}};
         return e;
       }),
@@ -1935,6 +2001,24 @@ try {
     frameDrag: [[0, 0], [0, 0], [40, 24], [40, 24]],
     arrowKey: [[0, 0], [0, 0], [0, 1], [0, 1]],
   }, 'Both HTML move commands carry the copied note and preserve both originals');
+  // Select the two sheets without explicitly adding either bound note.
+  await page.evaluate(ids => window.clipFixture.api.updateScene({appState:{
+    selectedElementIds:{[ids[0]]:true, [ids[2]]:true}, selectedGroupIds:{}, editingGroupId:null,
+  }}), htmlIds);
+  await paint();
+  const bothStart = await htmlPositions();
+  const handle = await edge.boundingBox();
+  const edgeX = Math.round(handle.x + handle.width / 2), edgeY = Math.round(handle.y + handle.height / 2);
+  await page.mouse.move(edgeX, edgeY);
+  await page.mouse.down();
+  await page.mouse.move(edgeX + 32, edgeY + 16, {steps: 6});
+  await page.mouse.up();
+  const bothEnd = await htmlPositions();
+  assert.deepEqual(offsets(bothStart, bothEnd), htmlIds.map(() => [32,16]), 'Both sheets carry their own notes once');
+  await applyHistory(page, 'undo');
+  assert.deepEqual(await htmlPositions(), bothStart);
+  await applyHistory(page, 'redo');
+  assert.deepEqual(await htmlPositions(), bothEnd);
   const coverPage = await browser.newPage({ viewport: page.viewportSize() });
   coverPage.on('pageerror', error => errors.push(error.message));
   await checkRapidImageCovers(coverPage);

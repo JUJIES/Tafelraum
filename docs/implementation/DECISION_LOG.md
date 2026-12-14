@@ -109,6 +109,40 @@ Never fall back to a billable image API. Speech uses GPT-Realtime-2.1
 with a default voice and optional delivery notes, overridable per line.
 Preserve separate WAVs, transcript checks and per-take receipts.
 See [media tools](../agent-examples/MEDIEN.md#media-tools-in-the-tafelraum-assistant).
+## 2026-12-14 · Integrated teacher toolbar
+
+The teacher workspace reserves 60 CSS pixels along one edge for tools, insertions,
+pointer, clip capture, find content, lesson notes and history. Room controls stay
+in the header. Bottom is the default. Keep the saved
+edge and apply drag changes on release. Hiding the toolbar restores the space.
+Two dividers separate tools, insertions and canvas commands. The active indicator
+faces the canvas. ToolbarTooltip uses accessible names and existing shortcuts
+after 400 ms of hover or keyboard focus. Touch skips the hint. Scroll the strip
+when space is limited and keep palettes outside its clip. Room Canvas retains
+its floating toolbar. The shell browser test covers all edges with both panels
+open, paging, visibility and persistence in Chromium and WebKit.
+
+## 2026-12-14 · Coordinated teacher side panels
+
+The teacher shell animates `--archive-offset` and `--lesson-chat-progress`
+with the same 200 ms easing. The canvas and toolbar read the current offsets
+directly. Keep the conversation at its expanded width during the slide and
+make it inert immediately on collapse. Manual resizing stays direct and
+the existing reduced-motion rule applies. After the web build, run
+`node lesson-chat-shell.browser.mjs` in the app directory.
+
+## 2026-12-14 · Move a canvas selection from a worksheet
+
+In the selection tool, dragging an already selected worksheet, full cover
+or media surface moves the whole selection by the same scene offset.
+A single sheet still owns its annotations. Dragging an individual note
+remains possible when only its own bundle is selected. Partial cover grips
+retain their adjustment gesture.
+
+Keep native drags in the engine. For overlays, extend the material bundle
+once at pointer-down in `material-bundle-drag.ts`. Use the same members
+for preview, cancellation and one undo step. No permanent group or new
+archive field is created. Check with `npm run test:canvas-formatting-browser`.
 
 ## 2026-12-13 · Archive access governs assistant reads
 

@@ -6,7 +6,7 @@ import { isEmbeddedAppElement } from "../embedded-apps";
 import { applyMaterialBundleMove, type MaterialBundleMoveDrag, type MaterialMovePhase } from "./apply-material-bundle-move";
 import type { CanvasTool } from "./canvas-port";
 import { isInteractiveHtmlMaterialElement, type InteractiveHtmlMaterialMoveMessage } from "./interactive-html-embed";
-import { getMaterialMoveSelection, movesWithMaterialAnnotations } from "./material-bundle-drag";
+import { extendMaterialDragSelection, getMaterialMoveSelection, movesWithMaterialAnnotations } from "./material-bundle-drag";
 import { isYouTubeMaterialElement } from "./youtube-embed";
 
 type ProjectedMediaDrag = MaterialBundleMoveDrag & {
@@ -45,9 +45,10 @@ export function useProjectedMediaMove(
     const elements = api.getSceneElements();
     const element = elements.find((candidate) => candidate.id === elementId && !candidate.isDeleted);
     if (!element || element.locked) return;
-    const {members: startElements, selectedGroupIds} = movesWithMaterialAnnotations(element)
+    const bundle = movesWithMaterialAnnotations(element)
       ? getMaterialMoveSelection(elements, element)
       : {members: [element], selectedGroupIds: {}};
+    const {members: startElements, selectedGroupIds} = extendMaterialDragSelection(elements, element, bundle, api.getAppState());
     const startPointer = viewportCoordsToSceneCoords({ clientX: event.clientX, clientY: event.clientY }, api.getAppState());
     clearImageFocus();
     api.setActiveTool({ type: "selection" });
@@ -76,7 +77,7 @@ export function useProjectedMediaMove(
     return drag;
   }, [api, clearImageFocus, onToolChange]);
 
-  const startProjectedMediaMove = useCallback((event: ReactPointerEvent<HTMLElement>, elementId: string, onMoved?: () => void) => {
+  const startProjectedMediaMove = useCallback((event: ReactPointerEvent<HTMLElement | SVGElement>, elementId: string, onMoved?: () => void) => {
     if (event.button !== 0) return;
     event.stopPropagation();
     if (beginProjectedMediaMove(event, elementId, onMoved)) {

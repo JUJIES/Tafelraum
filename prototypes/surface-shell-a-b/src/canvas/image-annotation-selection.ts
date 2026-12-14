@@ -115,14 +115,14 @@ export function preservesIndependentImageAnnotationMultiSelection(
   editingGroupId: string | null,
   selectedElementIds: Readonly<Record<string, boolean>>,
   selectedGroupIds: Readonly<Record<string, boolean>>,
+  elements: readonly GroupedCanvasElement[] = [],
 ) {
-  // Pointer-down on one member of an independent multi-selection starts a
-  // drag of that selection. Reapplying the material-specific intent here
-  // would collapse it to only the clicked image bundle or annotation. Native
-  // material-group and group-editing states still need their dedicated flow.
-  const selectedCount = Object.values(selectedElementIds).filter(Boolean).length;
-  return selectedCount > 1
-    && Boolean(selectedElementIds[elementId])
-    && !selectedGroupIds[groupId]
-    && editingGroupId !== groupId;
+  if (!selectedElementIds[elementId] || editingGroupId === groupId) return false;
+  // A single selected sheet can contain many selected annotations. Keep
+  // their individual gesture unless the selection extends beyond the sheet.
+  if (selectedGroupIds[groupId]) {
+    return elements.some(element => element.id && !element.isDeleted
+      && selectedElementIds[element.id] && !element.groupIds.includes(groupId));
+  }
+  return Object.values(selectedElementIds).filter(Boolean).length > 1;
 }

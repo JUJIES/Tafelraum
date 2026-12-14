@@ -28,7 +28,7 @@ Die Theme-Kontrolle verwendet einen einzelnen kompakten Zwei-Zustands-Schalter m
 
 Seit 0.1.17 folgt direkt unter `Darstellung` die kompakte Auswahl `Design`. Sie zeigt nur die drei Varianten des aktuell gewählten Modus: hell `Warm`, `Klar`, `Salbei`; dunkel `Abend`, `Graphit`, `Nachtblau`. Die Palette vom 31.10.2026 trennt warme Papier-/Kupfertöne (Warm, Abend), kühles Weiß/Neutralgrau (Klar, Graphit) und Salbeigrün/Tintenblau (Salbei, Nachtblau). Die Auswahl pro Modus bleibt als lokale Gerätepräferenz erhalten. Sie darf ausschließlich Shell, Arbeitsflächenhintergrund, Linien, Akzent und Zustandsflächen verändern; Unterrichtsmaterial, Bilder, PDFs, Markerfarben, gespeicherte Elemente, Geometrie und Funktionen bleiben identisch. Der native Select vermeidet ein zweites Popover und bleibt per Tastatur erreichbar.
 
-Die Kopfzeile teilt ihre Oberfläche mit dem Archiv. Die Werkzeugleiste liegt in Lehrer- und Room-Ansicht mit feiner Kontur und kurzem Schatten über der Tafel. In der aktiven Stundenzeile führen Titelgewicht und Akzentkante, das Datum bleibt sekundär. Primäre Aktionen wie der Präsentationsstart nutzen die Palettenfarbe mit kontrastierender Schrift. Die sechs Varianten werden an derselben Stunde mit weißem Blatt, Stift und Marker beurteilt. Alle sechs Tafelflächen sind einfarbig. Bei Warm und Abend erhält die Werkzeugleiste eine leicht getönte Kontur. Ein kurzer Strich unter dem aktiven Werkzeug macht die Auswahl auch bei Stift und Marker mit eigener Tintenfarbe erkennbar. Das gilt auf der Lehrerfläche und im Room.
+Die Kopfzeile teilt ihre Oberfläche mit dem Archiv. Die Lehrerleiste schließt bündig an die Arbeitsfläche an. Im Room Canvas schwebt die Werkzeugleiste weiterhin über der Tafel. In der aktiven Stundenzeile führen Titelgewicht und Akzentkante, das Datum bleibt sekundär. Primäre Aktionen wie der Präsentationsstart nutzen die Palettenfarbe mit kontrastierender Schrift. Die sechs Varianten werden an derselben Stunde mit weißem Blatt, Stift und Marker beurteilt. Alle sechs Tafelflächen sind einfarbig. Bei Warm und Abend erhält die Werkzeugleiste eine leicht getönte Kontur. Ein kurzer Strich unter dem aktiven Werkzeug macht die Auswahl auch bei Stift und Marker mit eigener Tintenfarbe erkennbar. Das gilt auf der Lehrerfläche und im Room.
 
 Erfolgreiche Dateispeicherung ist der Normalfall und erzeugt keinen dauerhaften Kopfzeilentext. Prüfen oder Speichern erscheint erst nach einer Sekunde als kleine, über der Canvasfläche zentrierte Statusmeldung. `Nur im Browser gespeichert` und `Änderungen nicht gespeichert` erscheinen dagegen sofort und bleiben bestehen, auch während eines erneuten Versuchs, bis das Archiv den Erfolg bestätigt. Danach meldet `Wieder gespeichert` für 2,4 Sekunden die Wiederherstellung und verschwindet. Icon und Text unterscheiden die Zustände zusätzlich zur Farbe; reduzierte Systembewegung entfernt Einblendung und Spinner. Die Meldung blockiert keine Canvasinteraktion. Der zugrunde liegende Archivstatus und seine Speicherlogik bleiben unverändert.
 
@@ -63,11 +63,11 @@ Nach Auswahl beziehungsweise Kombination einer Grundrichtung entstehen zunächst
 
 Nur die Position der Werkzeug- und Aktionsgruppen darf sich ändern. Inhalt, Stil, Größen, Farben, Zustand, sichtbare Texte und Canvas-Ausschnitt bleiben identisch.
 
-Die implementierte Shell erweitert diesen Vergleich um oberes und rechtes Docking. Die Werkzeugleiste wird nicht über dauerhafte Positionsbuttons umgeschaltet, sondern folgt einem ausreichend großen Drag-Griff und rastet beim Loslassen an der nächstgelegenen Bildschirmseite ein. Query-Parameter bleiben als reproduzierbare Testhilfe erhalten.
+Die Lehrerleiste belegt standardmäßig die Unterkante. Die gespeicherte Seite hat Vorrang. Beim Ziehen am Griff zeigt eine Vorschau die nächste Kante an. Erst beim Loslassen wechselt die Leiste ihren Platz. Am fokussierten Griff wählen die Pfeiltasten die Kante direkt.
 
 Andock-Erkennung und Andockvorschau beziehen sich auf die sichtbare Canvasfläche, nicht auf das gesamte Browserfenster. Die Vorschau bleibt deshalb an allen vier Seiten innerhalb der Arbeitsfläche und passt Breite, Lage und Mittelpunkt beim Öffnen oder Schließen der Unterrichtsnavigation gemeinsam mit der Canvasfläche an.
 
-Die Beschriftungsdichte folgt der Dockrichtung: Oben und unten bleiben die kurzen Werkzeug- und Aktionslabels sichtbar. Links und rechts bildet dieselbe Leiste eine schmale einzelne Icon-Spalte; dort werden die Labels visuell ausgeblendet, bleiben aber als Tooltip und zugänglicher Name erhalten. Der aktive Zustand muss auch ohne Text klar erkennbar bleiben.
+An allen vier Kanten stehen die Symbole in derselben Reihenfolge mit Tooltip und zugänglichem Namen. Zwei feine Linien teilen den Platz zwischen Werkzeugen, Einfügeaktionen und Canvasaktionen gleichmäßig. Nach 400 ms mit Maus oder Tastaturfokus erscheint der Name mit verfügbarem Kürzel zur Canvasfläche hin. Escape, Scrollen und Klick schließen den Hinweis.
 
 ### Werkzeugleiste kurz ausblenden – fokussierte UI-Probe
 
@@ -77,7 +77,7 @@ Die Beschriftungsdichte folgt der Dockrichtung: Oben und unten bleiben die kurze
 - **Bewegung:** Nur die Leiste selbst erhält für wenige hundert Millisekunden Unschärfe und Deckkraftwechsel. Kein großflächiger Backdrop-Blur, keine Partikel und keine Animation der Canvasinhalte. Bei reduzierter Systembewegung ist der Wechsel unmittelbar. Fokus und Pointertreffer folgen dem sichtbaren Zustand.
 - **Prüfung:** Alle vier Dockseiten, Hell/Dunkel, offene Kontextoptionen, Wiederöffner, wiederholtes `^`, fokussierte Texteingabe und reduzierte Bewegung im Browser prüfen. Flüssigkeit auf MacBook Air und Touchziel am Legamaster bleiben Hardwareannahmen.
 
-Das aktive Hauptwerkzeug erhält keine dauerhaft gefüllte Akzentkachel. Stattdessen wechselt seine Fluent-Silhouette ruhig zur blauen Akzentfarbe, das Icon wächst innerhalb des unveränderten Ziels um ungefähr zehn Prozent und ein sichtbares Werkzeuglabel erhält etwas mehr Gewicht. Stift, Marker und Form bewahren ihre fachliche Farbvorschau; Größe und gegebenenfalls Label bleiben deshalb das zusätzliche, nicht ausschließlich farbabhängige Aktivsignal. Der Wechsel läuft als kurze Ease-out-Transformation, bei reduzierter Systembewegung ohne sichtbare Animation. Hover- und Tastaturfokuszustände bleiben davon getrennt, und die aktive Trefferfläche behält ihre volle Größe.
+Eine 3 px breite Akzentlinie zur Canvasfläche, eine neutrale Fläche und ein leicht vergrößertes Symbol zeigen das aktive Werkzeug an. Stift, Marker und Form behalten ihre Farbvorschau. Tastaturfokus bleibt separat erkennbar.
 
 ### Erst nach Auswahl einer visuellen Richtung
 
@@ -95,9 +95,9 @@ Diese Zustände werden nicht in die erste A/B-Frage gemischt.
 - dominante freie Arbeitsfläche;
 - Werkzeuggruppe mit Hand, Auswahl, Stift, Marker, Radierer, Text und Form;
 - ausschließlich die Tafelraum-Werkzeuggruppe; die native Excalidraw-Werkzeugleiste und deren responsive Varianten bleiben in jedem Viewport, Theme und Vollbildzustand unsichtbar;
-- Undo und Redo zusammen mit Stundennotizen in der gemeinsamen flachen Aktionsgruppe oben auf der Canvasfläche (D-309);
-- Material hinzufügen und Inhalt finden als klar von den Werkzeugen getrennte Aktionen in der dockbaren Leiste;
-- Hauptwerkzeuge, Drag-Griff und Leistenaktionen behalten ihre großen unsichtbaren Trefferflächen, verwenden bei Hover, Klick und aktivem Zustand aber keine einzelnen Kachelhintergründe; Farbe, leichte Iconskalierung und der vorhandene Tastaturfokusring tragen die Rückmeldung;
+- Hand und Auswahl, Stift, Marker und Radierer, dann Text und Form
+- Material, optional Apps und Widgets als Einfügeaktionen
+- Zeiger und Clip aufnehmen, dann Inhalt finden, Stundennotizen, Rückgängig und Wiederholen
 - Vollbild als globale Aktion rechts in der Kopfzeile;
 - Transport-Illustration aus `test-materials/means-of-transport/assets/transport_set.png` als ein Bildobjekt;
 - vorbereitete Leitfrage `Which means of transport is best for a holiday?`;
@@ -105,7 +105,7 @@ Diese Zustände werden nicht in die erste A/B-Frage gemischt.
 
 ## Exakter UI-Text
 
-In App-Chrome sind nur diese Strings sichtbar; bei links oder rechts angedockter Werkzeugleiste werden deren Werkzeug- und Aktionslabels ausschließlich als Tooltip und zugänglicher Name geführt:
+Die Lehrerleiste führt Werkzeug- und Aktionsnamen als Tooltip und zugänglichen Namen. Für die Oberfläche gelten folgende Texte.
 
 - das formatierte Unterrichtsdatum, sofern für die aktive Stunde vorhanden;
 - nur nach mindestens einer Sekunde: `Archiv wird geprüft …`
@@ -147,7 +147,7 @@ Nur im Development-Modus steht unten rechts eine kompakte Zoomdiagnose `− 100 
 - `Vergrößern`
 - `Zoom auf 100 Prozent zurücksetzen`
 
-Die Kontrolle sitzt mit identischem Abstand am rechten und unteren Rand. Bei rechts angedockter Werkzeugleiste weicht sie horizontal nur bis unmittelbar neben die Leiste aus: 12 Pixel Abstand trennen beide Flächen, ihre Unterkanten bleiben ausgerichtet. In einer ungewöhnlich schmalen Development-Ansicht darf sie der unteren Werkzeugleiste nach oben ausweichen, damit alle Ziele bedienbar bleiben. Sie ist Diagnose-UI für die Qualitätsprüfung und noch keine Festlegung für Lehrer-, Tafel- oder Teilnehmeransichten.
+Die Development-Zoomkontrolle orientiert sich am rechten unteren Rand der verbleibenden Canvasfläche.
 
 Canvas-Inhalt:
 
@@ -302,9 +302,9 @@ Beim Ziehen eines Größenhandles an einer beschrifteten Form bleibt der Text du
 
 Der Radierer entfernt einzelne Annotationen, nicht das darunterliegende Bildmaterial oder die beschriftete Form. Das ist keine zusätzliche sichtbare Betriebsart: Der Canvas-Adapter schützt Rasterbilder und gebundene Formtexte während des Radierens und stellt den verbleibenden Annotationsverbund beim Werkzeugwechsel automatisch wieder her.
 
-Undo und Redo bleiben als globale Verlaufsaktionen unabhängig von der Dockposition stabil und immer horizontal nebeneinander oben rechts auf der Canvasfläche. Sie gehören nicht zur beweglichen Werkzeuggruppe und stehen bei geöffnetem Materialbereich mit 12 Pixel Abstand unmittelbar links neben dessen Ablage. Werkzeugleiste, Verlauf und Materialbereich werden anhand ihrer tatsächlich belegten Rechtecke angeordnet: Solange die obere Reihe ausreicht, bleiben alle Kontrollen dort; erst eine reale Überlagerung verschiebt die betroffene Gruppe unter die obere Leiste. Während die Werkzeugleiste frei gezogen wird und in ihre Dockposition gleitet, bleiben Verlauf und Materialbereich an ihrer zuletzt gültigen Position; erst nach dem Einrasten wird ihre Geometrie einmalig aus der Endposition neu geplant. Es gibt dafür keinen pauschalen Viewport-Breakpoint und der Materialbereich rutscht bei oberem oder unterem Dock nicht grundsätzlich aus dem Weg. Bei rechter Dockposition stehen Verlauf und Materialbereich entsprechend links neben der Leiste; die Development-Zoomkontrolle folgt spiegelbildlich an der Unterkante. Dadurch verändern Browserzoom und vertikales Docking weder Leserichtung noch Gruppierung und erzeugen keine unruhige große Lücke.
+Die Lehrerleiste reserviert 60 CSS-Pixel an der gesamten gewählten Kante zwischen Archiv und Unterrichtsassistent. Beim Ausblenden wird die Fläche wieder frei. Die Materialablage richtet sich nach der verbleibenden Arbeitsfläche. Verlauf und Notizen gehören zur Leiste.
 
-Reicht die verfügbare Länge der angedockten Werkzeugleiste bei Browserzoom, kleinem Tablet oder niedrigem Board-Viewport nicht für alle Werkzeuge, bleibt die Leiste selbst eine geschlossene Fläche. Werkzeuge und Labels werden weder verkleinert noch aus der Rundung herausgeschoben. Stattdessen scrollt ausschließlich die geordnete Werkzeugspur horizontal beziehungsweise vertikal; Wischen funktioniert direkt auf der Spur. Ein dezenter Fluent-Chevron mit mindestens `48 × 48 CSS-Pixel` Zielgröße erscheint nur an einer Richtung, in der weitere Werkzeuge liegen, und blättert einen gut überlappenden Abschnitt weiter. Ziehgriff und sichtbare Kontextflächen bleiben außerhalb der geschnittenen Spur. Damit bleibt dieselbe Werkzeugreihenfolge an allen vier Dockseiten erhalten; ein zweites Menü oder eine responsive Ersatzleiste entsteht nicht.
+Bei wenig Platz scrollt die Werkzeugspur entlang der Kante. Beide Blätterpfeile bleiben bei Überlauf sichtbar, die jeweils nicht verfügbare Richtung ist deaktiviert. Die Ziele bleiben 48 × 48 CSS-Pixel groß. Griff und Kontextmenüs liegen außerhalb der scrollenden Spur.
 
 Der Stundentitel wird im lokalen Planungsslice über das bestehende Kontextmenü im Archiv inline umbenannt. Die Kopfzeile zeigt denselben aktiven Titel mittig und einzeilig als reine Anzeige; lange Titel werden dort gekürzt, ohne einen zweiten Bearbeitungsort zu erzeugen. Das separate Unterrichtsdatum bleibt links als knappe zeitliche Orientierung sichtbar, sofern es für die aktive Stunde vorhanden ist.
 
@@ -490,53 +490,29 @@ Touch-/Stiftabnahme bleibt separat.
 
 ## D-309 – Gemeinsame flache Canvasaktionen
 
-Stand 08.12.2026 · Mit Assistenzleiste stehen Inhalt finden, Stundennotizen,
-Rückgängig und Wiederholen einzeilig oben mittig auf der verfügbaren Tafel.
-Bei wenig Platz entfällt der Text zu Inhalt finden. Ein oberes Dock hat
-Vorrang. Ohne Assistenzleiste bleibt der rechte Anker erhalten.
-
-29.10.2026, ausgewählter ImageGen-Entwurf auf ausdrücklichen Nutzerauftrag.
-Handlung: Stundennotizen und Undo/Redo direkt erreichen. Drei48×48-px-Ziele
-in einer gemeinsamen neutralen Fläche, Reihenfolge `Stundennotizen`,
-`Rückgängig`, `Wiederholen`; keine dauerhaft sichtbaren Labels. Tooltip und
-zugängliche Namen bleiben. Ein kurzer dezenter Trenner nach dem Notizbutton.
-12-px-Außenradius, feine Kontur, flache Themefläche ohne Schatten oder Blur;
-8-px-Buttonradius, gleiche Icongröße/-stärke. Hover/Fokus und geöffnete Notizen
-bleiben lokal erkennbar. Ausreichende kontrastreiche Tastaturkontur.
-
-Das vorhandene gemessene Chrome-Layout positioniert die gesamte Gruppe weiterhin
-abhängig von Werkzeugdock und Materialablage. Keine neue Geometrie oder eigene
-Positionierung der Einzelbuttons. Keine Änderung an Notizpersistenz, Canvas-
-Undo/Redo, Room/Remote oder der unteren Leiste. Allgemeine Merkliste entfällt
-wie in D-307. Der übrige UI-Review bleibt Vorschlag.
-
-Referenz: `output/canvas-ui-review-2026-10-29/mockup/canvas-actions.png`.
-Abnahme: Hell/Dunkel, alle vier Docks, schmaler Desktop, Materialablage,
-Tastaturfokus, Notiz-Autosave und Undo/Redo in getrennten Testdaten. Desktop-
-und simulierte Touchprüfung ersetzen kein reales Touchboard.
+Seit dem 14.12.2026 ist die frühere schwebende Aktionsgruppe in die Lehrerleiste integriert. Die Befehle und die Notizspeicherung bleiben erhalten.
 
 ## D-314 – Kompakte Werkzeugleiste und Aktionsorte
 
-29.10.2026, ausgewähltes Gesamtmockup und ausdrücklicher Umsetzungsauftrag.
+Stand 14.12.2026.
 Die dockbare Lehrerleiste enthält sieben Grundwerkzeuge und direkte Einstiege
 `Material`, `Apps`, `Widgets`; Material behält den zugänglichen Namen
-`Material hinzufügen`. Abstände nach Auswahl und Radierer gliedern die Werkzeuge.
+`Material hinzufügen`. Bei ausreichend Platz gliedern Abstände nach Auswahl und Radierer die Werkzeuge.
 Ein neutraler, zur Dockkante gerichteter Chevron blendet die Leiste aus.
 Bisheriger Wiederöffner und `^` bleiben. Die Room-Leiste ist nicht betroffen.
 
-`Zeiger` und `Clip aufnehmen` stehen mit `Präsentieren` in der Kopfzeile;
-`Inhalt finden` steht vor Notizen/Undo/Redo in der flachen Canvasaktionsgruppe.
+Die Kopfzeile behält die Steuerung der Raumansicht. Die letzte Gruppe der Lehrerleiste beginnt
+mit `Zeiger` und `Clip aufnehmen`. Es folgen `Inhalt finden`, Notizen und Undo/Redo.
+Die Palette für den Zeigerstil öffnet sich zur Canvasfläche hin.
 Dieselben Komponenten, Befehle, Tastenkürzel und Zustände bleiben maßgeblich.
-Die Kopfzeile verwendet dort Lucide, die dockbare Leiste weiterhin Fluent.
+Kopfzeile und Canvasaktionen verwenden Lucide, die Werkzeuge Fluent.
 Der Titel erhält den verfügbaren Platz und wird nötigenfalls gekürzt.
-Containerabfragen berücksichtigen auch die geöffnete Archivnavigation:
-unter1050px verfügbarem Kopfzeilen-Innenraum entfallen Datum und die sichtbaren
-Labels für Zeiger/Clip, unter620px auch das Präsentationslabel. Vollständige
-zugängliche Namen, Tooltips, aktive Zustände und48-px-Ziele bleiben erhalten.
+Bei höchstens 1050 px Platz in der Kopfzeile entfällt das Datum, bei höchstens
+620 px auch das Präsentationslabel. Zugängliche Namen, Tooltips, aktive Zustände
+und 48-px-Ziele bleiben erhalten.
 Keine neue Einstellung oder automatische Umordnung der Werkzeuge.
 Die vorhandene Überlaufnavigation hält bei sehr engem Canvas alle Werkzeuge
-und Einfügeaktionen erreichbar. Die bestehende Rechteckplanung berücksichtigt
-die größere Canvasaktionsgruppe gemeinsam mit Materialablage und allen Docks.
+und Einfügeaktionen erreichbar. Die Materialablage bleibt innerhalb der nutzbaren Canvasfläche.
 
 Referenz: `output/toolbar-mockup-2026-10-29/selected-layout.png`.
 Browserprüfung: beide Themes, Chromium/WebKit, alle Docks,1440/960/800px,

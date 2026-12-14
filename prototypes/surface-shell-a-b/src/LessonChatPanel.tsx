@@ -344,8 +344,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     select(undefined);
   }
   const workspaceLesson = workspace && lessonId ? lessonName(lessonId) : undefined;
-  const showList = open && (workspace ? !collapsed : overview);
-  const showConversation = open && (!overview || workspace);
+  const showList = workspace ? !collapsed : overview;
+  const conversationLayout = !overview || workspace;
+  const showConversation = open && conversationLayout;
   const request = active?.pending;
   const requestId = request?.id ?? running?.pendingRequestId ?? running?.pendingApprovalId;
   const requestIsVisible = !!request && visibleRequest === request.id;
@@ -478,12 +479,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     const target = focusNext.current;
     focusNext.current = undefined;
     if (target === 'edge') toggle.current?.focus();
-    if (target === 'history') (historyButton.current ?? collapseButton.current)?.focus();
+    if (target === 'history') (historyButton.current ?? collapseButton.current)?.focus({preventScroll: true});
     if (target === 'workspace') workspaceButton.current?.focus();
     if (target === 'back') backButton.current?.focus();
     if (target === 'list') {
       const current = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
-      (current?.getClientRects().length ? current : list.current)?.focus();
+      (current?.getClientRects().length ? current : list.current)?.focus({preventScroll: true});
     }
   }, [open, overview, workspace]);
 
@@ -658,7 +659,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     </ul>;
   }
 
-  const compactHeader = showConversation && !!conversation && !workspace && width < 330;
+  const compactHeader = conversationLayout && !!conversation && !workspace && width < 330;
   const newChat = <button type="button" className={compactHeader ? 'action-button' : 'action-button icon-only'}
     aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
     disabled={chat.changing || !chat.status || chat.status.phase === 'disabled' || chat.status.phase === 'unavailable'}
@@ -722,12 +723,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       <Bot size={17} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span>
       {chat.running && <small role="status">{t(runningLabel)}</small>}
     </button>
-    <div id="lesson-chat-panel" className="lesson-chat-content" hidden={!open}>
+    <div id="lesson-chat-panel" className="lesson-chat-content" inert={!open}>
       <header className="lesson-chat-header">
         {workspace && <button type="button" className="action-button icon-only" aria-controls="lesson-chat-overview"
           aria-label={t('Gesprächsliste')} title={t('Gesprächsliste')} aria-expanded={showList}
           onClick={() => setCollapsed(!collapsed)}><PanelLeft size={19}/></button>}
-        {showConversation && (conversation || (!workspace && chat.conversations.length > 0)) ? <div className="lesson-chat-conversation-heading">
+        {conversationLayout && (conversation || (!workspace && chat.conversations.length > 0)) ? <div className="lesson-chat-conversation-heading">
           {!workspace && chat.status?.phase !== 'disabled' && <button ref={historyButton} type="button" className="action-button icon-only lesson-chat-history"
             aria-label={t('Gespräche öffnen')} aria-controls="lesson-chat-overview" title={t('Gespräche öffnen')}
             onClick={() => showOverview(true)}><ArrowLeft size={19} aria-hidden="true"/></button>}
@@ -803,7 +804,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           </p>}
           {showList && !workspace && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         </section>
-        <div className="lesson-chat-conversation" hidden={!showConversation}>
+        <div className="lesson-chat-conversation" hidden={!conversationLayout}>
           {conversation && rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
             event.preventDefault();
             if (!canManage || !rename.title.trim()) return;

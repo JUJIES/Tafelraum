@@ -1322,6 +1322,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       appState.editingGroupId,
       appState.selectedElementIds,
       appState.selectedGroupIds,
+      elements,
     )) return;
 
     if (selectionIntent?.mode === "annotation" || independentAnnotation) {
@@ -1411,6 +1412,14 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     const selectionIntent = resolveAnnotationSelectionIntent(target, elements);
     if (selectionIntent?.mode !== "annotation") return;
     const {groupId} = selectionIntent;
+    const state = api.getAppState();
+    if (preservesIndependentImageAnnotationMultiSelection(
+      target.id, groupId, state.editingGroupId, state.selectedElementIds, state.selectedGroupIds, elements,
+    )) {
+      event.preventDefault();
+      startProjectedMediaMove(event, target.id);
+      return;
+    }
 
     event.preventDefault();
     event.stopPropagation();
@@ -1437,7 +1446,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         captureUpdate: CaptureUpdateAction.NEVER,
       });
     }
-  }, [activeTool, api, beginAnnotationMove, clearImageFocus, onToolChange]);
+  }, [activeTool, api, beginAnnotationMove, clearImageFocus, onToolChange, startProjectedMediaMove]);
 
   useEffect(() => {
     if (!api) return;

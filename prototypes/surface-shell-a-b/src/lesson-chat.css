@@ -1,40 +1,10 @@
-.app-shell[data-lesson-chat] .workspace {
-  right: var(--lesson-chat-width);
-  container: lesson-chat-workspace / inline-size;
-  transition-property: left, background-color;
-  --chat-workspace-insets: 36px;
+/* Keep the conversation at its final measure throughout the slide.
+   Changing the separator width remains synchronous. */
+.app-shell[data-lesson-chat] {
+  --lesson-chat-width: calc(48px + (var(--lesson-chat-expanded-width) - 48px) * var(--lesson-chat-progress));
+  overflow: clip;
 }
-:root:is([data-toolbar="left"], [data-toolbar="right"]) .app-shell[data-lesson-chat] .workspace {
-  --chat-workspace-insets: 120px;
-}
-.app-shell[data-lesson-chat] .canvas-history-actions {
-  width: max-content;
-  max-width: max(54px, calc(100% - var(--chat-workspace-insets)));
-  flex-wrap: nowrap;
-  transition-property: top;
-}
-.app-shell[data-lesson-chat] .lesson-material-panel {
-  max-width: max(54px, calc(100% - var(--chat-workspace-insets)));
-}
-@container lesson-chat-workspace (max-width: 430px) {
-  .app-shell[data-lesson-chat] .canvas-history-actions > .action-button:not(.icon-only) {
-    width: 48px;
-    justify-content: center;
-    padding: 0;
-  }
-  .app-shell[data-lesson-chat] .canvas-history-actions > .action-button:not(.icon-only) > span { display: none; }
-}
-.app-shell[data-lesson-chat] .toolbar {
-  transition-property: top, flex-direction, border-radius, box-shadow, opacity, filter;
-}
-:root[data-toolbar="top"] .app-shell[data-lesson-chat] :is(.toolbar, .toolbar-recall),
-:root[data-toolbar="bottom"] .app-shell[data-lesson-chat] :is(.toolbar, .toolbar-recall) {
-  left: calc(var(--archive-offset) + (100vw - var(--archive-offset) - var(--lesson-chat-width)) / 2);
-  max-width: calc(100vw - var(--archive-offset) - var(--lesson-chat-width) - 36px);
-}
-:root[data-toolbar="right"] .app-shell[data-lesson-chat] :is(.toolbar, .toolbar-recall) {
-  right: calc(18px + var(--lesson-chat-width));
-}
+.app-shell[data-lesson-chat="open"] { --lesson-chat-progress: 1; }
 .lesson-chat-settings .settings-option svg { flex: 0 0 auto; }
 .lesson-chat-account > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .lesson-chat-settings .lesson-chat-account small { color: var(--text-muted); font-weight: 400; }
@@ -77,11 +47,13 @@
   border: 0;
 }
 .lesson-chat-edge {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 47px;
+  opacity: calc(1 - var(--lesson-chat-progress, 0));
   display: flex;
-  flex: 1;
   align-items: center;
   justify-content: center;
-  width: 100%;
   gap: 8px;
   padding: 0;
   border: 0;
@@ -124,6 +96,14 @@
 .lesson-chat-header h2 svg { flex: none; }
 .lesson-chat-header h2 span { overflow-wrap: anywhere; }
 .lesson-chat-content { container-type: inline-size; }
+.app-shell[data-lesson-chat] .lesson-chat-panel:not([data-workspace]) .lesson-chat-content {
+  width: calc(var(--lesson-chat-expanded-width) - 1px);
+  opacity: var(--lesson-chat-progress);
+}
+.lesson-chat-content[inert] {
+  visibility: hidden;
+  transition: visibility var(--panel-motion);
+}
 @container (min-width: 300px) and (max-width: 355px) {
   .lesson-chat-header h2 { font-size: 12px; gap: 5px; margin-inline: 6px 0; }
 }

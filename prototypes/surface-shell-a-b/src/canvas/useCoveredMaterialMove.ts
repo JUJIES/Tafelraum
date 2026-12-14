@@ -1,3 +1,4 @@
+import { extendMaterialDragSelection } from "./material-bundle-drag";
 import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -32,11 +33,14 @@ export function useCoveredMaterialMove(
       return;
     }
     const groupId = coverBundleGroupId(image);
-    const startElements = elements.filter((element) => (
+    const members = elements.filter((element) => (
       !element.isDeleted
       && (element.id === image.id || element.id === cover.id || element.groupIds.includes(groupId))
     ));
-    if (startElements.length < 2) return;
+    if (members.length < 2 || image.locked) return;
+    const {members: startElements, selectedGroupIds} = extendMaterialDragSelection(
+      elements, image, {members, selectedGroupIds: { [groupId]: true }}, api.getAppState(),
+    );
 
     event.preventDefault();
     event.stopPropagation();
@@ -52,7 +56,7 @@ export function useCoveredMaterialMove(
       appState: {
         editingGroupId: null,
         selectedElementIds: Object.fromEntries(startElements.map((element) => [element.id, true])),
-        selectedGroupIds: { [groupId]: true },
+        selectedGroupIds,
         selectedLinearElement: null,
       },
       captureUpdate: CaptureUpdateAction.NEVER,

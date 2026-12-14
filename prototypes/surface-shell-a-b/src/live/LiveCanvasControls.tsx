@@ -8,7 +8,7 @@ import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import { FluentToolbarIcon } from "../icons/FluentToolbarIcon";
 import { canBeMaterialClipElement, isMaterialClip, type ClipScrollAnchor, type ClipFrame, type PresentationClip } from "../canvas/clip-frames";
 import { StudentPreview } from "./StudentPreview";
-import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, ScanLine, Square, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, Square, X } from "lucide-react";
 import { nativeMacRoom, RoomCanvasHost } from './room-canvas-host';
 import { boundedCamera } from "./viewer-camera";
 import type { Viewport } from "../../../../shared/live-canvas/protocol";
@@ -96,11 +96,11 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
   };
 }
 
-export function LiveClipTool({ live, iconOnly = false, header = false }: {live: ReturnType<typeof useLiveCanvas>; iconOnly?: boolean; header?: boolean}) {
+export function LiveClipTool({ live, iconOnly = false }: {live: ReturnType<typeof useLiveCanvas>; iconOnly?: boolean}) {
   useUiLocale();
-  return <button type="button" className="tool-button live-clip-tool" title={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : t("Clip aufnehmen (C)")} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
+  return <button type="button" className="tool-button live-clip-tool" title={iconOnly ? undefined : t("Clip aufnehmen (C)")} data-hint={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : undefined} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
     onClick={() => live.setCreatingClip(!live.creatingClip)}>
-    {header ? <ScanLine aria-hidden="true" strokeWidth={1.8}/> : <FluentToolbarIcon name="clip"/>}{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
+    <FluentToolbarIcon name="clip"/>{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
   </button>;
 }
 

@@ -23,6 +23,7 @@ import { useCanvasAgent } from "./canvas-agent-client";
 import { isTauri } from "@tauri-apps/api/core";
 import { DesktopPersistenceGuard } from "./DesktopPersistenceGuard";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ToolbarTooltip } from "./ToolbarTooltip";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
@@ -158,7 +159,7 @@ import {
 } from "./theme-preferences";
 
 type ToolId = CanvasTool;
-type DragPoint = { x: number; y: number; pointerId: number; dock: ToolbarPosition };
+type DragPoint = { startX: number; startY: number; pointerId: number; dock: ToolbarPosition };
 type InsertMenuAnchor = { x: number; y: number };
 type ShapeToolAppearance = { color: string; fillMode: ShapeFillMode; shape: BasicShape };
 type PendingCanvasLink = {
@@ -308,7 +309,7 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
       data-color-tool={color ? id : undefined}
       data-tool-color={color === "#111111" ? "black" : undefined}
       style={style}
-      title={shortcut ? `${t(label)} (${shortcut.display})` : t(label)}
+      data-shortcut={shortcut?.mode === "temporary" ? t("Leertaste halten") : shortcut?.display}
       onClick={(event) => onSelect(id, event.currentTarget)}
     >
       {color && (id === "pen" || id === "marker")
@@ -317,17 +318,15 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
           ? <ShapeToolIcon {...shapeAppearance}/>
           : <ToolbarToolIcon id={id as Exclude<ToolId, InkTool | "shape">}/>
       }
-      <span className="tool-button-label">{t(label)}</span>
     </button>
   );
 }
 
-function ActionButton({ icon, fluentIcon, label, shortLabel, shortcut, iconOnly = false, disabled = false, expanded, onClick }: { icon: IconName; fluentIcon?: FluentToolbarIconName; label: string; shortLabel?: string; shortcut?: { aria: string; display: string }; iconOnly?: boolean; disabled?: boolean; expanded?: boolean; onClick?: () => void }) {
+function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, expanded, onClick }: { icon: IconName; fluentIcon?: FluentToolbarIconName; label: string; shortcut?: { aria: string; display: string }; disabled?: boolean; expanded?: boolean; onClick?: () => void }) {
   useUiLocale();
   return (
-    <button className={`action-button${iconOnly ? " icon-only" : ""}`} type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} title={`${t(label)}${shortcut ? ` (${shortcut.display})` : ""}`} disabled={disabled} onClick={onClick}>
+    <button className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
       {fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>} 
-      {!iconOnly && <span>{t(shortLabel ?? label)}</span>}
     </button>
   );
 }
@@ -573,7 +572,6 @@ export function App() {
   ));
   const [toolbar, setToolbar] = useState<ToolbarPosition>(initialToolbar);
   const [toolbarVisible, setToolbarVisible] = useState(true);
-  const [toolbarHasToggled, setToolbarHasToggled] = useState(false);
   const [dragPoint, setDragPoint] = useState<DragPoint | null>(null);
   const dragPointRef = useRef<DragPoint | null>(null);
 
@@ -623,6 +621,7 @@ export function App() {
   useEffect(() => { setNotesAnchor(null); setStudentsEditor(null); }, [activeLesson.id]);
   const [insertMenu, setInsertMenu] = useState<"apps" | "widgets" | null>(null);
   const [insertMenuAnchor, setInsertMenuAnchor] = useState<InsertMenuAnchor | null>(null);
+  const [compactDock, setCompactDock] = useState(false);
   const [toolbarOverflow, setToolbarOverflow] = useState<ToolbarOverflowState>({ backward: false, forward: false });
   const [materialPanelPresent, setMaterialPanelPresent] = useState(false);
   const [materialRefreshRevision, setMaterialRefreshRevision] = useState(0);
@@ -664,9 +663,7 @@ export function App() {
   const appsMenuRef = useRef<HTMLDivElement>(null);
   const widgetsMenuRef = useRef<HTMLDivElement>(null);
   const insertPopoverRef = useRef<HTMLDivElement>(null);
-  const historyActionsRef = useRef<HTMLDivElement>(null);
   const agentActivityDockRef = useRef<HTMLDivElement>(null);
-  const workspaceChromeMotionRef = useRef({ archiveOpen, toolbar, wasDragging: false });
   const materialPanelRef = useRef<HTMLElement>(null);
   const { position: materialPosition, handle: materialPositionHandle } = useMaterialPosition(
     materialPanelRef, materialPanelOpen ? activeLesson.id : undefined,
@@ -728,7 +725,14 @@ export function App() {
     const node = toolbarItemsRef.current;
     if (!node) return;
     const vertical = toolbar === "left" || toolbar === "right";
+    const dock = toolbarRef.current;
+    if (!dock) return;
+    // At the narrowest split, let the hide button scroll with the actions.
+    // Keep room for the grip, both paging buttons and one full touch target.
+    setCompactDock(!vertical && dock.clientWidth < 5 * 48 + 10);
+    const pager = dock.querySelector<HTMLElement>(".toolbar-overflow-button");
     const next = toolbarOverflowState({
+      reserved: pager ? 2 * (vertical ? pager.offsetHeight : pager.offsetWidth) : 0,
       clientSize: vertical ? node.clientHeight : node.clientWidth,
       scrollOffset: vertical ? node.scrollTop : node.scrollLeft,
       scrollSize: vertical ? node.scrollHeight : node.scrollWidth,
@@ -750,7 +754,10 @@ export function App() {
     });
     observer.observe(node);
     observer.observe(toolbarNode);
+    for (const group of node.children) observer.observe(group);
     const handleScroll = () => {
+      laser.setOptions(false);
+      setOpenColorTool(null);
       setInsertMenu(null);
       updateToolbarOverflow();
     };
@@ -762,7 +769,7 @@ export function App() {
       node.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", updateToolbarOverflow);
     };
-  }, [toolbar, updateToolbarOverflow]);
+  }, [updateToolbarOverflow, compactDock]);
 
   useEffect(() => {
     if (materialPanelOpen) {
@@ -776,100 +783,34 @@ export function App() {
   }, [materialPanelOpen, materialPanelPresent]);
 
   useLayoutEffect(() => {
-    const previousMotion = workspaceChromeMotionRef.current;
-    if (isToolbarDragging) {
-      previousMotion.wasDragging = true;
-      return;
-    }
-
     const workspace = workspaceRef.current;
-    const toolbarNode = toolbarRef.current;
-    const historyNode = historyActionsRef.current;
-    if (!workspace || !toolbarNode || !historyNode) return;
-    let waitsForSettledToolbar = previousMotion.wasDragging
-      || previousMotion.toolbar !== toolbar
-      || previousMotion.archiveOpen !== archiveOpen;
-    workspaceChromeMotionRef.current = { archiveOpen, toolbar, wasDragging: false };
-
-    const updateChromeLayout = (force = false) => {
-      if (waitsForSettledToolbar && !force) return;
-      const workspaceRect = workspace.getBoundingClientRect();
-      const toolbarRect = (toolbarVisible ? toolbarNode : toolbarRecallRef.current)?.getBoundingClientRect();
-      const historyRect = historyNode.getBoundingClientRect();
-      const activityRect = agentActivityDockRef.current?.getBoundingClientRect();
-      const nextLayout = planWorkspaceChromeLayout({
-        centerHistory: lessonChat.enabled,
-        historyHeight: Math.max(historyRect.height, activityRect?.height ? activityRect.bottom - historyRect.top : 0),
-        historyWidth: historyRect.width,
-        materialOpen: materialPanelPresent,
-        materialPosition,
-        toolbarRect: toolbarRect ? {
-          x: toolbarRect.left - workspaceRect.left,
-          y: toolbarRect.top - workspaceRect.top,
-          width: toolbarRect.width,
-          height: toolbarRect.height,
-        } : { x: 0, y: 0, width: 0, height: 0 },
-        toolbarSide: toolbar,
-        workspaceHeight: workspaceRect.height,
-        workspaceWidth: workspaceRect.width,
+    if (!workspace || !materialPanelPresent) return;
+    const updateChromeLayout = () => {
+      const bounds = workspace.getBoundingClientRect();
+      const obstacles = [toolbarRecallRef.current, agentActivityDockRef.current].flatMap(node => {
+        if (!node || !node.offsetHeight) return [];
+        const rect = node.getBoundingClientRect();
+        return [{x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height}];
       });
-      setWorkspaceChromeLayout((current) => (
-        current
-        && current.historyLeft === nextLayout.historyLeft
-        && current.historyTop === nextLayout.historyTop
-        && current.materialHeight === nextLayout.materialHeight
-        && current.materialRight === nextLayout.materialRight
-        && current.materialTop === nextLayout.materialTop
-        && current.materialWidth === nextLayout.materialWidth
-          ? current
-          : nextLayout
-      ));
+      const next = planWorkspaceChromeLayout({
+        workspaceHeight: bounds.height, workspaceWidth: bounds.width, materialPosition, obstacles,
+      });
+      setWorkspaceChromeLayout(current => current
+        && current.materialHeight === next.materialHeight && current.materialRight === next.materialRight
+        && current.materialTop === next.materialTop && current.materialWidth === next.materialWidth ? current : next);
     };
-
-    const finishToolbarSettlement = () => {
-      if (!waitsForSettledToolbar) return;
-      waitsForSettledToolbar = false;
-      updateChromeLayout(true);
-    };
-    const handleToolbarTransitionEnd = (event: TransitionEvent) => {
-      if (
-        event.target !== toolbarNode
-        || !["top", "right", "bottom", "left", "width", "height"].includes(event.propertyName)
-      ) return;
-      finishToolbarSettlement();
-    };
-
-    let frame = 0;
-    let settlementFallback = 0;
-    if (waitsForSettledToolbar) {
-      settlementFallback = window.setTimeout(finishToolbarSettlement, 240);
-    } else {
-      updateChromeLayout();
-      frame = window.requestAnimationFrame(() => updateChromeLayout());
-    }
-    const handleChromeResize = () => updateChromeLayout();
-    const resizeObserver = new ResizeObserver(handleChromeResize);
-    resizeObserver.observe(workspace);
-    resizeObserver.observe(toolbarNode);
-    resizeObserver.observe(historyNode);
-    if (agentActivityDockRef.current) resizeObserver.observe(agentActivityDockRef.current);
-    toolbarNode.addEventListener("transitionend", handleToolbarTransitionEnd);
-    window.addEventListener("resize", handleChromeResize);
-
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      if (settlementFallback) window.clearTimeout(settlementFallback);
-      resizeObserver.disconnect();
-      toolbarNode.removeEventListener("transitionend", handleToolbarTransitionEnd);
-      window.removeEventListener("resize", handleChromeResize);
-    };
-  }, [archiveOpen, isToolbarDragging, lessonChat.enabled, materialPanelPresent, materialPosition, toolbar, toolbarVisible]);
+    updateChromeLayout();
+    const observer = new ResizeObserver(updateChromeLayout);
+    observer.observe(workspace);
+    if (agentActivityDockRef.current) observer.observe(agentActivityDockRef.current);
+    return () => observer.disconnect();
+  }, [materialPanelPresent, materialPosition, toolbar, toolbarVisible]);
 
   const toggleToolbarVisibility = () => {
     const focusIsInToolbar = toolbarRef.current?.contains(document.activeElement);
     const focusIsOnRecall = document.activeElement === toolbarRecallRef.current;
     setToolbarVisible((current) => !current);
-    setToolbarHasToggled(true);
+    laser.setOptions(false);
     setInsertMenu(null);
     setOpenColorTool(null);
     if (focusIsInToolbar) window.requestAnimationFrame(() => toolbarRecallRef.current?.focus());
@@ -1076,7 +1017,7 @@ export function App() {
     writeBrowserCache(themeVariantStorageKey, JSON.stringify(themeVariants));
   }, [canvasBackgroundColor, theme, themeVariant, themeVariants]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.toolbar = toolbar;
     writeBrowserCache("surface-lab-toolbar", toolbar);
   }, [toolbar]);
@@ -1135,13 +1076,12 @@ export function App() {
       if (currentDrag?.pointerId !== event.pointerId) return;
       const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
       const nextPoint = {
-        x: event.clientX,
-        y: event.clientY,
-        pointerId: event.pointerId,
+        ...currentDrag,
         dock: workspaceBounds
           ? nearestDock(event.clientX, event.clientY, workspaceBounds)
           : currentDrag.dock,
       };
+      if (nextPoint.dock === currentDrag.dock) return;
       dragPointRef.current = nextPoint;
       setDragPoint(nextPoint);
     };
@@ -1150,9 +1090,11 @@ export function App() {
       const currentDrag = dragPointRef.current;
       if (currentDrag?.pointerId !== event.pointerId) return;
       const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
-      setToolbar(workspaceBounds
-        ? nearestDock(event.clientX, event.clientY, workspaceBounds)
-        : currentDrag.dock);
+      if (Math.hypot(event.clientX - currentDrag.startX, event.clientY - currentDrag.startY) >= 4) {
+        setToolbar(workspaceBounds
+          ? nearestDock(event.clientX, event.clientY, workspaceBounds)
+          : currentDrag.dock);
+      }
       dragPointRef.current = null;
       setDragPoint(null);
     };
@@ -1174,19 +1116,12 @@ export function App() {
   }, []);
 
   const startToolbarDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!event.isPrimary || event.button !== 0 || dragPointRef.current) return;
     event.preventDefault();
+    setInsertMenu(null);
     setOpenColorTool(null);
     event.currentTarget.setPointerCapture(event.pointerId);
-    const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
-    const nextPoint = {
-      x: event.clientX,
-      y: event.clientY,
-      pointerId: event.pointerId,
-      dock: workspaceBounds
-        ? nearestDock(event.clientX, event.clientY, workspaceBounds)
-        : toolbar,
-    };
+    const nextPoint = { startX: event.clientX, startY: event.clientY, pointerId: event.pointerId, dock: toolbar };
     dragPointRef.current = nextPoint;
     setDragPoint(nextPoint);
   };
@@ -1201,16 +1136,12 @@ export function App() {
     const nextDock = dockByKey[event.key];
     if (!nextDock) return;
     event.preventDefault();
+    setOpenColorTool(null);
+    setInsertMenu(null);
     setToolbar(nextDock);
   };
 
-  const toolbarStyle: CSSProperties | undefined = dragPoint ? {
-    top: dragPoint.y,
-    right: "auto",
-    bottom: "auto",
-    left: dragPoint.x,
-    transform: "translate(-50%, -50%)",
-  } : undefined;
+  const hasOverflow = toolbarOverflow.forward || toolbarOverflow.backward;
   const isVerticalToolbar = toolbar === "left" || toolbar === "right";
   const pendingDock = dragPoint?.dock ?? null;
 
@@ -2227,12 +2158,25 @@ export function App() {
   const showSceneLoading = waitingForSourceScene && (!combinedSaveFeedback || combinedSaveFeedback === "checking");
   const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const command = mac ? "⌘" : t("Strg");
+  const visibilityButton = (
+    <button
+      className="toolbar-visibility-button"
+      type="button"
+      aria-label={t("Werkzeugleiste ausblenden")}
+      aria-keyshortcuts="^"
+      onClick={toggleToolbarVisibility}
+    >
+      <FluentToolbarIcon name={toolbar === "top" ? "chevronUp" : toolbar === "left" ? "chevronLeft" : toolbar === "right" ? "chevronRight" : "chevronDown"}/>
+    </button>
+  );
+
   return (
     <main className="app-shell" data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
-      style={lessonChat.enabled ? {"--lesson-chat-width": chatOpen
-        ? `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`
-        : "48px"} as CSSProperties : undefined}>
-      <div className="lesson-chat-teacher-shell" inert={chatWorkspaceVisible}>
+      style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
+        `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
+      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible}>
       <DesktopPersistenceGuard flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2263,8 +2207,6 @@ export function App() {
         <h1 className="topbar-lesson-title" title={lessonTitle}>{lessonTitle}</h1>
         <div className="topbar-actions">
           <div className="presentation-actions" role="group" aria-label={t("Präsentationswerkzeuge")}>
-            <LaserToolButton laser={laser} disabled={!liveApi} header/>
-            <LiveClipTool live={liveCanvas} header/>
             <LiveCanvasControls live={liveCanvas}/>
           </div>
           {ArchiveFeedbackIcon && <div
@@ -2302,7 +2244,7 @@ export function App() {
               theme={theme}
               themeVariant={themeVariant}
             />
-            <ActionButton icon="fullscreen" label={isFullscreen ? t("Vollbild verlassen") : t("Vollbild")} shortcut={{ aria: "V", display: "V" }} iconOnly onClick={toggleFullscreen}/>
+            <ActionButton icon="fullscreen" label={isFullscreen ? t("Vollbild verlassen") : t("Vollbild")} shortcut={{ aria: "V", display: "V" }} onClick={toggleFullscreen}/>
           </div>
         </div>
       </header>
@@ -2565,34 +2507,10 @@ export function App() {
         )}
         <MobileCaptureControls capture={mobileCapture} open={mobileCaptureOpen} onClose={() => setMobileCaptureOpen(false)}
           lessonId={activeLesson.id} lessonTitle={lessonTitle}/>
-        <div
-          ref={historyActionsRef}
-          className="canvas-history-actions"
-          role="group"
-          aria-label={t("Canvasaktionen")}
-          style={workspaceChromeLayout ? {
-            top: workspaceChromeLayout.historyTop,
-            right: "auto",
-            left: workspaceChromeLayout.historyLeft,
-          } : undefined}
-        >
-          <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
-          <span className="canvas-history-divider" aria-hidden="true"/>
-          <button type="button" className="student-notes-trigger" aria-label={t("Stundennotizen")} title={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
-            onClick={event => {
-              const anchor = event.currentTarget.getBoundingClientRect();
-              setMaterialPanelOpen(false);
-              setStudentsEditor(null);
-              setNotesAnchor(current => current ? null : anchor);
-            }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
-          <span className="canvas-history-divider" aria-hidden="true"/>
-          <ActionButton icon="undo" label={t("Rückgängig")} iconOnly disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
-          <ActionButton icon="redo" label={t("Wiederholen")} iconOnly disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
-          <AgentActivityDock dockRef={agentActivityDockRef}
-            item={agentTarget ? agentStatus : undefined}
-            target={agentTarget && agentTarget.id !== activeLesson.id ? agentTarget.title : undefined}
-            onOpenTarget={agentTarget ? () => void openLesson(agentTarget) : undefined}/>
-        </div>
+        <AgentActivityDock dockRef={agentActivityDockRef}
+          item={agentTarget ? agentStatus : undefined}
+          target={agentTarget && agentTarget.id !== activeLesson.id ? agentTarget.title : undefined}
+          onOpenTarget={agentTarget ? () => void openLesson(agentTarget) : undefined}/>
         {showDevControls && (
           <div className="canvas-zoom-controls" role="group" aria-label={t("Canvas-Zoom")}>
             <button
@@ -2637,29 +2555,27 @@ export function App() {
 
       <nav
         ref={toolbarRef}
-        className={`toolbar${dragPoint ? " is-dragging" : ""}${!toolbarVisible ? " is-concealed" : ""}${toolbarHasToggled ? " has-summon-motion" : ""}${!dragPoint && (openColorTool || activeTool === "shape" || insertMenu) ? " has-context-options" : ""}`}
+        className={`toolbar${dragPoint ? " is-dragging" : ""}${!toolbarVisible ? " is-concealed" : ""}${!dragPoint && (openColorTool || activeTool === "shape" || insertMenu) ? " has-context-options" : ""}`}
         aria-label={t("Werkzeuge")}
         aria-hidden={!toolbarVisible}
         inert={!toolbarVisible}
-        style={toolbarStyle}
       >
         <button
           ref={toolbarDragHandleRef}
           className="drag-handle"
           type="button"
           aria-label={t("Werkzeugleiste verschieben")}
-          title={t("Werkzeugleiste verschieben")}
           onPointerDown={startToolbarDrag}
           onKeyDown={dockToolbarWithKeyboard}
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
-        {!dragPoint && toolbarOverflow.backward && (
+        {hasOverflow && (
           <button
             className="toolbar-overflow-button"
             type="button"
             aria-label={t("Vorherige Werkzeuge")}
-            title={t("Vorherige Werkzeuge")}
+            disabled={!toolbarOverflow.backward}
             onClick={() => scrollToolbar(-1)}
           >
             <FluentToolbarIcon name={isVerticalToolbar ? "chevronUp" : "chevronLeft"}/>
@@ -2687,8 +2603,6 @@ export function App() {
               icon="material"
               fluentIcon="material"
               label={isImportingMaterial ? t("Wird importiert") : t("Material hinzufügen")}
-              shortLabel={isImportingMaterial ? t("Importiert …") : t("Material")}
-              iconOnly={isVerticalToolbar}
               disabled={!canvasPort || isImportingMaterial}
               expanded={materialPanelOpen}
               onClick={() => { setNotesAnchor(null); setMaterialPanelOpen((current) => !current); }}
@@ -2698,39 +2612,46 @@ export function App() {
                 icon="material"
                 fluentIcon="apps"
                 label="Apps"
-                iconOnly={isVerticalToolbar}
                 disabled={!canvasPort}
                 expanded={insertMenu === "apps"}
                 onClick={() => toggleInsertMenu("apps")}
               />
             </div>}
             <div className="embedded-app-menu" ref={widgetsMenuRef}>
-              <ActionButton icon="material" fluentIcon="widgets" label="Widgets" iconOnly={isVerticalToolbar}
+              <ActionButton icon="material" fluentIcon="widgets" label="Widgets"
                 disabled={!canvasPort} expanded={insertMenu === "widgets"} onClick={() => toggleInsertMenu("widgets")}/>
             </div>
           </div>
+          <div className="toolbar-divider" aria-hidden="true"/>
+          <div className="canvas-history-actions" role="group" aria-label={t("Canvasaktionen")}>
+            <LaserToolButton laser={laser} disabled={!liveApi} dock={toolbar}/>
+            <LiveClipTool live={liveCanvas} iconOnly/>
+            <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
+            <button type="button" className="student-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
+              onClick={event => {
+                const {left, top, right, bottom} = event.currentTarget.getBoundingClientRect();
+                setMaterialPanelOpen(false);
+                setStudentsEditor(null);
+                setNotesAnchor(current => current ? null : { left, top, right, bottom, dock: toolbar });
+              }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
+            <ActionButton icon="undo" shortcut={{ aria: `${mac ? "Meta" : "Control"}+Z`, display: `${command} Z` }} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
+            <ActionButton icon="redo" shortcut={{ aria: `${mac ? "Meta" : "Control"}+Shift+Z`, display: `${command} ⇧ Z` }} label={t("Wiederholen")} disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
+          </div>
+          {compactDock && visibilityButton}
         </div>
-        {!dragPoint && toolbarOverflow.forward && (
+        {hasOverflow && (
           <button
             className="toolbar-overflow-button"
             type="button"
             aria-label={t("Weitere Werkzeuge")}
-            title={t("Weitere Werkzeuge")}
+            disabled={!toolbarOverflow.forward}
             onClick={() => scrollToolbar(1)}
           >
             <FluentToolbarIcon name={isVerticalToolbar ? "chevronDown" : "chevronRight"}/>
           </button>
         )}
-        <button
-          className="toolbar-visibility-button"
-          type="button"
-          aria-label={t("Werkzeugleiste ausblenden")}
-          aria-keyshortcuts="^"
-          title={t("Werkzeugleiste ausblenden (^)")}
-          onClick={toggleToolbarVisibility}
-        >
-          <FluentToolbarIcon name={toolbar === "top" ? "chevronUp" : toolbar === "left" ? "chevronLeft" : toolbar === "right" ? "chevronRight" : "chevronDown"}/>
-        </button>
+        {!compactDock && visibilityButton}
+        {toolbarVisible && <ToolbarTooltip dock={toolbar}/>}
         {insertMenu && (
           <div
             ref={insertPopoverRef}

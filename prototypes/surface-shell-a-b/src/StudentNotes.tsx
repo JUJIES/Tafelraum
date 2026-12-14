@@ -1,3 +1,4 @@
+import type {ToolbarPosition} from './toolbar-docking';
 import { t, useUiLocale } from "./i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -5,19 +6,23 @@ import { X } from 'lucide-react';
 import { changeNote, flushNotes, noteDraft, notesRequest, recoverNotes, retryNote, subscribeNotes, type LessonNotes, type NoteRow, type Roster } from './student-notes';
 import './student-notes.css';
 
-export type NotesAnchor = { left: number; top: number; right: number; bottom: number };
+export type NotesAnchor = { left: number; top: number; right: number; bottom: number; dock?: ToolbarPosition };
 function Popup({ anchor, title, onClose, children }: { anchor: NotesAnchor; title: string; onClose(): void; children: React.ReactNode }) {
   useUiLocale();
   const root = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose); closeRef.current = onClose;
-  const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 500 });
+  const [position, setPosition] = useState<React.CSSProperties>({ left: 0, top: 0, maxHeight: 500 });
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const place = () => {
       const width = Math.min(360, window.innerWidth - 24);
-      const top = Math.max(12, Math.min(anchor.bottom + 8, window.innerHeight - 220));
-      setPosition({ left: Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12)),
-        top, maxHeight: Math.max(0, window.innerHeight - top - 12) });
+      const x = anchor.dock === 'left' ? anchor.right + 14
+        : anchor.dock === 'right' ? anchor.left - width - 14 : anchor.right - width;
+      const left = Math.max(12, Math.min(x, window.innerWidth - width - 12));
+      const above = anchor.dock === 'bottom';
+      const offset = above ? window.innerHeight - anchor.top + 14
+        : Math.max(12, Math.min(anchor.bottom + 8, window.innerHeight - 220));
+      setPosition({ left, [above ? 'bottom' : 'top']: offset, maxHeight: window.innerHeight - offset - 12 });
     };
     place(); window.addEventListener('resize', place);
     const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) closeRef.current(); };

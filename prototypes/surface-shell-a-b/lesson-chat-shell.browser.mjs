@@ -83,6 +83,36 @@ try {
       const edge = page.locator('.lesson-chat-edge');
       await edge.locator('svg').waitFor();
       await page.locator('.toolbar button[aria-label="Material hinzufügen"]:enabled').waitFor();
+      // Inspect a real intermediate frame independently of the test machine's frame rate.
+      const checkSlide = async (control, property) => {
+        const sample = await page.evaluate(async ({control, property}) => {
+          const shell = document.querySelector('.app-shell');
+          const rect = selector => document.querySelector(selector).getBoundingClientRect();
+          const geometry = () => {
+            const board = rect('.workspace');
+            return {left: board.left, right: board.right, archive: rect('.archive-panel').right,
+              chat: rect('.lesson-chat-panel').left, content: rect('.lesson-chat-content').width};
+          };
+          const before = geometry();
+          document.querySelector(control).click();
+          await new Promise(requestAnimationFrame);
+          const slide = shell.getAnimations().find(animation => animation.transitionProperty === property);
+          if (!slide) throw Error('Missing panel transition ' + property);
+          slide.pause();
+          slide.currentTime = slide.effect.getTiming().duration / 2;
+          const during = geometry();
+          slide.finish();
+          return {before, during, after: geometry()};
+        }, {control, property});
+        const {before, during, after} = sample;
+        const side = property === '--archive-offset' ? 'left' : 'right';
+        assert.ok((during[side] - before[side]) * (after[side] - during[side]) > 0, JSON.stringify(sample));
+        assert.ok(Math.abs(during.left - during.archive) < 1 && Math.abs(during.right - during.chat) < 1);
+        assert.equal(during.content, after.content);
+      };
+      for (let i = 0; i < 2; i++) await checkSlide('.archive-toggle', '--archive-offset');
+      await checkSlide('.lesson-chat-edge', '--lesson-chat-progress');
+      await checkSlide('[aria-label="Assistent einklappen"]', '--lesson-chat-progress');
       await edge.focus();
       await page.keyboard.press('Enter');
       await page.getByText('Verbinde ChatGPT unter Einstellungen → Verbindungen.', {exact: true}).waitFor();
@@ -122,6 +152,7 @@ try {
       assert.ok(Math.abs(restored.x - moved.x) < 2 && Math.abs(restored.y - moved.y) < 2);
       await edge.click();
       const handle = page.locator('.toolbar .drag-handle');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.toolbar), 'bottom');
       for (const [width, height] of [[1180, 720], [960, 680]]) {
         await page.setViewportSize({width, height});
         for (const [side, key] of [['bottom', 'Down'], ['left', 'Left'], ['top', 'Up'], ['right', 'Right']]) {
@@ -132,13 +163,10 @@ try {
             const p = rect('.lesson-material-panel');
             const board = rect('.workspace');
             const separate = r => p.right <= r.left + 1 || p.left >= r.right - 1 || p.bottom <= r.top + 1 || p.top >= r.bottom - 1;
-            const actions = rect('.canvas-history-actions');
             const dock = rect('.toolbar');
-            const clearActions = actions.bottom <= dock.top || actions.top >= dock.bottom
-              || actions.left >= dock.right || actions.right <= dock.left;
-            return clearActions && p.width > 0 && p.height > 0 && p.left >= board.left && p.right <= board.right + 1
+            return p.width > 0 && p.height > 0 && p.left >= board.left && p.right <= board.right + 1
               && p.top >= board.top && p.bottom <= board.bottom + 1
-              && separate(dock) && separate(actions)
+              && separate(dock)
               && !document.getAnimations().some(animation => animation instanceof CSSTransition);
           });
           if (evidence && engine === chromium) await page.screenshot({path: join(evidence, 'Material-' + width + '-' + side + '.png')});
@@ -197,28 +225,122 @@ try {
       assert.deepEqual(calls, ['enable', 'login', 'logout', 'login', 'login', 'logout']);
       await page.keyboard.press('Escape');
       await page.locator('.lesson-chat-panel').waitFor();
-      for (const width of [1360, 960]) {
+      assert.equal(await page.locator('.archive-toggle').getAttribute('aria-expanded'), 'true');
+      assert.equal(await page.locator('.lesson-chat-panel').getAttribute('data-open'), 'true');
+      const dock = page.locator('.toolbar');
+      const settleDock = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+      assert.equal(await page.locator('.topbar .live-clip-tool, .topbar .laser-tool-wrap').count(), 0);
+      const pointer = dock.getByRole('button', {name:'Zeiger', exact:true});
+      const clip = dock.getByRole('button', {name:'Clip aufnehmen', exact:true});
+      for (const width of [1500, 960, 760]) {
         await page.setViewportSize({width, height: 850});
         for (const [side, key] of [['bottom', 'Down'], ['left', 'Left'], ['right', 'Right'], ['top', 'Up']]) {
           await handle.press('Arrow' + key);
           await page.waitForFunction(side => document.documentElement.dataset.toolbar === side, side);
-          await page.waitForFunction(() => !document.getAnimations().some(animation => animation instanceof CSSTransition));
-          await page.waitForFunction(() => {
+          await settleDock();
+          const result = await page.evaluate(side => {
             const rect = selector => document.querySelector(selector).getBoundingClientRect();
-            const row = rect('.canvas-history-actions');
-            const board = rect('.workspace');
-            const dock = rect('.toolbar');
-            const inside = row.left >= board.left && row.right <= board.right && row.height <= 55;
-            const separate = row.bottom <= dock.top || row.top >= dock.bottom || row.left >= dock.right || row.right <= dock.left;
-            const center = Math.abs(row.left + row.right - board.left - board.right) <= 2;
-            return inside && separate && (center || ['left', 'right'].includes(document.documentElement.dataset.toolbar));
-          });
-          const buttons = await page.locator('.canvas-history-actions > button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
-          assert.equal(buttons.length, 4);
-          assert.equal(new Set(buttons).size, 1);
+            const board = rect('.workspace'), bar = rect('.toolbar');
+            const left = rect('.archive-panel').right, right = rect('.lesson-chat-panel').left;
+            const top = rect('.topbar').bottom;
+            const vertical = side === 'left' || side === 'right';
+            const fits = vertical
+              ? bar.top === top && bar.bottom === innerHeight && board.top === top && board.bottom === innerHeight
+                && (side === 'left' ? bar.left === left && bar.right === board.left && board.right === right
+                  : board.left === left && board.right === bar.left && bar.right === right)
+              : bar.left === left && bar.right === right && board.left === left && board.right === right
+                && (side === 'top' ? bar.top === top && bar.bottom === board.top && board.bottom === innerHeight
+                  : board.top === top && board.bottom === bar.top && bar.bottom === innerHeight);
+            const buttons = [...document.querySelectorAll('.toolbar-items button')];
+            const invalid = buttons.filter(button => {
+              const box = button.getBoundingClientRect();
+              return button.title || !button.getAttribute('aria-label') || button.innerText.trim()
+                || box.width < 48 || box.height < 48;
+            });
+            return {fits, invalid:invalid.map(b=>b.getAttribute("aria-label")), actions: document.querySelectorAll('.toolbar .canvas-history-actions button').length,
+              usable:rect('.toolbar-items').width >= 48 && rect('.toolbar-items').height >= 48};
+          },side);
+          assert.deepEqual(result, {fits:true, invalid:[], actions:6, usable:true}, width + ' ' + side + JSON.stringify(result));
+          if (width === 1500) {
+            const selection = dock.getByRole('button', {name:'Auswahl', exact:true});
+            const hint = dock.getByRole('tooltip');
+            await selection.hover();
+            assert.equal(await hint.isVisible(), false);
+            await hint.waitFor({timeout:2000});
+            assert.equal(await hint.locator('span').innerText(), 'Auswahl');
+            assert.equal(await hint.locator('kbd').innerText(), 'A');
+            const box = await hint.boundingBox(), bar = await dock.boundingBox();
+            assert.ok(({bottom:box.y + box.height < bar.y, top:box.y > bar.y + bar.height,
+              left:box.x > bar.x + bar.width, right:box.x + box.width < bar.x})[side]);
+            await page.keyboard.press('Escape');
+            await hint.waitFor({state:'hidden'});
+            await pointer.click();
+            await pointer.click();
+            const palette = page.locator('.laser-options');
+            await palette.waitFor();
+            const bounds = await palette.boundingBox();
+            assert.ok(bounds.x >= bar.x + bar.width || bounds.x + bounds.width <= bar.x ||
+              bounds.y >= bar.y + bar.height || bounds.y + bounds.height <= bar.y);
+            await page.keyboard.press('Escape');
+            await page.keyboard.press('Escape');
+            await clip.click();
+            assert.equal(await clip.getAttribute('aria-pressed'),'true');
+            await clip.click();
+            await page.mouse.move(20, 100);
+          }
           if (evidence && engine === chromium) await page.screenshot({path: join(evidence, 'Tafel-' + width + '-' + side + '.png')});
         }
       }
+      // In the smallest split, the hide button follows Redo inside the strip.
+      // Every action must be reachable by paging, including the last one.
+      const forward = dock.getByRole('button', {name:'Weitere Werkzeuge'});
+      const strip = dock.locator('.toolbar-items');
+      const unseen = new Set(await strip.locator('button').evaluateAll(nodes=>nodes.map(b=>b.getAttribute("aria-label"))));
+      await page.emulateMedia({reducedMotion:'reduce'});
+      for (let i=0; i<20; i++) {
+        const visible = await strip.locator('button').evaluateAll(nodes => nodes.filter(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }).map(el => el.getAttribute("aria-label")));
+        for (const title of visible) unseen.delete(title);
+        if (!await forward.isEnabled()) break;
+        const old = await strip.evaluate(el=>el.scrollLeft);
+        await forward.click();
+        await page.waitForFunction(old => document.querySelector('.toolbar-items').scrollLeft > old, old);
+        await settleDock();
+      }
+      assert.deepEqual([...unseen], []);
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await page.setViewportSize({width:1500, height:900});
+      await handle.press('ArrowDown');
+      await settleDock();
+      await dock.locator('.toolbar-visibility-button').click();
+      assert.equal((await page.locator('.workspace').boundingBox()).height, 900 - 68);
+      await page.locator('.toolbar-recall').click();
+      const bounds = await page.locator('.workspace').boundingBox();
+      const boxHandle = await handle.boundingBox();
+      await page.mouse.move(boxHandle.x + 24, boxHandle.y + 24);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + 2, bounds.y + 180, {steps:6});
+      await page.mouse.up();
+      await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
+      await page.setViewportSize({width:960, height:620});
+      await handle.press('ArrowRight');
+      await settleDock();
+      await dock.getByRole('button', {name:'Form', exact:true}).click();
+      const colors = dock.locator('.shape-color-options');
+      await colors.waitFor();
+      const colorBox = await colors.boundingBox();
+      const bar = await dock.boundingBox();
+      assert.ok(colorBox.x + colorBox.width <= bar.x, 'Short vertical palette must clear the tool strip');
+      await dock.getByRole('button', {name:'Hand', exact:true}).click();
+      await handle.press('ArrowLeft');
+      await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
+      await page.reload();
+      await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
+      assert.deepEqual(issues, []);
+      console.log(engine.name(), 'connection, account and four integrated docks, paging, visibility and persisted drag passed');
       // Keep a visible board on the independent Room channel while preparing material.
       phase = 'connected';
       messages.push({turnId: 'materials', status: 'completed', question: 'Plane eine Beobachtung zur Kondensation.',

@@ -25,7 +25,7 @@ import {
   shapeAnnotationGroupId,
   preservesIndependentImageAnnotationMultiSelection,
 } from "./image-annotation-selection.ts";
-import { getMaterialBundleElements, getMaterialMoveSelection, translateMaterialBundleElements } from "./material-bundle-drag.ts";
+import { extendMaterialDragSelection, getMaterialBundleElements, getMaterialMoveSelection, translateMaterialBundleElements } from "./material-bundle-drag.ts";
 import { findTopmostCanvasAnnotationTargetAtPoint, findTopmostMaterialAnnotationTargetAtPoint } from "./material-annotation-targets.ts";
 import { projectInteractiveHtmlAnnotations, createInteractiveHtmlAnnotationScene } from "./interactive-html-annotations.ts";
 import { getInteractiveHtmlAnnotationScrollTranslation } from "./interactive-html-embed.ts";
@@ -207,6 +207,33 @@ test("keeps the dedicated flow for an unselected or native grouped material elem
     { "image-1": true, "annotation-1": true },
     { [materialGroupId]: true },
   ), false);
+});
+
+test("dragging a grouped note preserves a selection extending beyond its sheet", () => {
+  const elements = [
+    {id: "image", type: "image", groupIds: [materialGroupId]},
+    {id: "note", type: "text", groupIds: [materialGroupId]},
+    {id: "other", type: "rectangle", groupIds: []},
+  ];
+  for (const other of [false, true]) {
+    assert.equal(preservesIndependentImageAnnotationMultiSelection(
+      "note", materialGroupId, null, {image: true, note: true, other}, {[materialGroupId]: true}, elements,
+    ), other);
+  }
+});
+
+test("a material drag includes selected shapes with labels and skips unrelated or locked objects", () => {
+  const sheet = {id: "sheet", groupIds: [], customData: {materialKind: "interactive-html"}};
+  const shape = {id: "shape", type: "rectangle", groupIds: []};
+  const label = {id: "label", type: "text", groupIds: [], containerId: shape.id};
+  const scene = [sheet, label, shape, {...shape, id: "locked", locked: true},
+    {...shape, id: "removed", isDeleted: true}, {...shape, id: "other"}];
+  const bundle = getMaterialMoveSelection(scene, sheet);
+  const state = {selectedElementIds: {shape: true, locked: true, removed: true}, selectedGroupIds: {}};
+  assert.deepEqual(extendMaterialDragSelection(scene, sheet, bundle, state).members, [sheet]);
+  assert.deepEqual(extendMaterialDragSelection(scene, sheet, bundle, {
+    ...state, selectedElementIds: {...state.selectedElementIds, sheet: true},
+  }).members, [sheet, label, shape]);
 });
 
 test("moves a completely covered material bundle atomically during drag", () => {

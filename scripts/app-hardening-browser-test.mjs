@@ -332,8 +332,10 @@ try{
   await page.setViewportSize({width:960,height:800});
   await page.screenshot({path:path.join(output,name+'-save-conflict-960.png'),animations:'disabled'});
   const warning=await page.locator('.save-status').boundingBox();
-  const findContent=await page.getByRole('button',{name:'Inhalt finden',exact:true}).boundingBox();
-  assert(warning.y>=findContent.y+findContent.height,'the conflict action must not cover canvas controls at minimum width');
+  const dock=await page.locator('nav.toolbar').boundingBox();
+  assert(warning.y + warning.height <= dock.y || warning.y >= dock.y + dock.height
+    || warning.x + warning.width <= dock.x || warning.x >= dock.x + dock.width,
+    'the conflict action must not cover the integrated toolbar at minimum width');
   // A failed safety copy must leave the current scene and the action available.
   await page.evaluate(()=>{window.originalTransaction=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(...args){if(args[0]==='canvas-snapshots'&&args[1]==='readwrite')throw Error('Synthetic recovery cache failure');return window.originalTransaction.apply(this,args);};});
   if(!distribution.embeddedApps.length)page.on('dialog',dialog=>dialog.accept());

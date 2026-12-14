@@ -71,14 +71,13 @@ try{
   assert.equal(await page.getByRole('combobox',{name:'Language',exact:true}).inputValue(),'en');
   assert.deepEqual(await page.locator('.settings-language option').allTextContents(),['Deutsch 🇩🇪','English 🇬🇧']);
   await page.getByRole('button',{name:'Pen',exact:true}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Pen',exact:true}).getAttribute('title'),'Pen (S)');
   await page.getByRole('combobox',{name:'Light theme',exact:true}).waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to dark theme',exact:true}).click();
   await page.getByRole('combobox',{name:'Dark theme',exact:true}).waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en-dark.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to light theme',exact:true}).click();
-  await page.getByRole('button',{name:'Connect agent',exact:true}).click();
+  await page.getByRole('button',{name:'Connect local agent',exact:true}).click();
   await page.getByRole('textbox',{name:'Starting prompt for your agent',exact:true}).waitFor();
   assert.match(await page.getByRole('textbox',{name:'Starting prompt for your agent',exact:true}).inputValue(),/^Connect to my local Tafelraum app/);
   await page.getByRole('button',{name:'Close agent connection',exact:true}).click();
@@ -88,7 +87,14 @@ try{
   await page.getByRole('button',{name:'Close keyboard shortcuts',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   // A language change must not remount the canvas or save a scene.
-  await page.getByRole('button',{name:'Pen',exact:true}).click();
+  const pen = page.getByRole('button',{name:'Pen',exact:true});
+  await pen.hover();
+  const tip = page.getByRole('tooltip');
+  await tip.waitFor({timeout:2000});
+  assert.equal(await tip.locator('span').innerText(),'Pen');
+  assert.equal(await tip.locator('kbd').innerText(),'S');
+  await pen.click();
+  await tip.waitFor({state:'hidden'});
   await page.getByRole('dialog',{name:'Adjust Pen',exact:true}).waitFor();
   await page.getByRole('listbox',{name:'Pen colour',exact:true}).waitFor();
   await page.getByRole('option',{name:'Pen: Black',exact:true}).click();

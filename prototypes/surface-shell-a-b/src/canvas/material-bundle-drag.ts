@@ -1,3 +1,4 @@
+import type { AppState } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { isEmbeddedAppElement } from "../embedded-apps.ts";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed.ts";
@@ -37,6 +38,42 @@ export function getMaterialMoveSelection<Element extends BundleElement>(
     .filter(id => members.some(member => member.id !== material.id && member.groupIds.includes(id)))
     .map(id => [id, true as const]));
   return {members, selectedGroupIds};
+}
+
+// DOM overlays own the pointer, so the engine cannot extend the drag to
+// the current selection or carry the labels of selected shapes for us.
+export function extendMaterialDragSelection(
+  elements: readonly ExcalidrawElement[],
+  target: ExcalidrawElement,
+  bundle: { members: readonly ExcalidrawElement[]; selectedGroupIds: AppState["selectedGroupIds"] },
+  state: Pick<AppState, "selectedElementIds" | "selectedGroupIds">,
+) {
+  if (!state.selectedElementIds[target.id]) return bundle;
+  const ids = new Set(bundle.members.map(element => element.id));
+  const others = elements.filter(element => !element.isDeleted && !element.locked
+    && state.selectedElementIds[element.id] && !ids.has(element.id));
+  if (!others.length) return bundle;
+
+  const selectedGroupIds = { ...state.selectedGroupIds, ...bundle.selectedGroupIds };
+  const groups = new Set<string>();
+  for (const element of others) {
+    ids.add(element.id);
+    if (movesWithMaterialAnnotations(element)) {
+      for (const group of materialAnnotationGroupIds(element)) groups.add(group);
+    }
+  }
+  for (const element of elements) {
+    if (element.isDeleted || ids.has(element.id)) continue;
+    for (const group of element.groupIds) {
+      if (groups.has(group)) {
+        ids.add(element.id);
+        selectedGroupIds[group] = true;
+      }
+    }
+  }
+  const members = elements.filter(element => !element.isDeleted && (ids.has(element.id)
+    || (element.type === "text" && element.containerId && ids.has(element.containerId))));
+  return { members, selectedGroupIds };
 }
 
 export function translateMaterialBundleElements<Element extends { id: string; x: number; y: number }>(
