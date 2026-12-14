@@ -2,7 +2,11 @@
 #import "room_board.m"
 #import <assert.h>
 
+static unsigned permissionChanges;
+static void boardChanged(void) { permissionChanges++; }
+
 @interface TestBoard : TRRoomBoard
+@property(nonatomic) BOOL denied;
 @property(nonatomic) BOOL available;
 @property(nonatomic) BOOL attached;
 @property(nonatomic) unsigned opens;
@@ -11,7 +15,10 @@
 @implementation TestBoard
 - (BOOL)ready { return self.available; }
 - (BOOL)connected { return self.attached; }
-- (void)connect { self.attached = YES; self.opens++; }
+- (void)connect {
+    self.permissionBlocked = self.denied;
+    if (!self.denied) { self.attached = YES; self.opens++; }
+}
 - (void)disconnect {
     if (self.attached) self.closes++;
     self.attached = NO;
@@ -98,6 +105,15 @@ int main(void) {
         [center postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
         assert(!board.attached && board.opens == 3);
+        board.changed = boardChanged;
+        board.denied = YES;
+        [board start];
+        [board displayChanged:nil];
+        assert(board.permissionBlocked && !board.attached && permissionChanges == 1);
+        board.denied = NO;
+        [center postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
+        assert(!board.permissionBlocked && board.attached && permissionChanges == 2);
+        [board stop];
         board.pointerReport = BoardPointerHabilience;
         [board start];
         [view.events removeAllObjects];

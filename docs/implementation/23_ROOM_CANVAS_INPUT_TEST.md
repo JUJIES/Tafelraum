@@ -333,6 +333,24 @@ der macOS-Bedienungshilfen zusätzlich den sichtbaren Zustand protokollieren.
 | P1 · Dauerbetrieb | Eine Unterrichtsstunde lang zwischen Clips, Eingabe, HTML, Medien und Wartebild wechseln, zweite Stunde öffnen und zurückkehren. | Auf Bedienbarkeit, Medienstart und alte Bilder achten. Latenz und Speicher vor und nach dem Wartebild sowie am Ende vergleichen. Bei zunehmender Verzögerung oder Stillstand Zeitpunkt und Schritte festhalten. |
 | P1 · Kabel | HDMI beim Start verzögert einstecken, während des Starts und im laufenden Clip trennen und wieder verbinden. Touch-Zuordnung und Tonroute erneut prüfen. | Kein bestätigtes Ziel auf einer fehlenden Anzeige. Bewusster Neustart muss gelingen. Bei falscher Ausgabe sofort beenden. |
 
+## 14.12.2026 · macOS · Eingabeüberwachung
+
+Bei bestätigtem, getrenntem Room-Vollbild und genau einem zugeordneten
+Touchboard prüft der Adapter nach einem fehlgeschlagenen Gerätezugriff die
+macOS-Freigabe. Bei Ablehnung erscheint einmal pro Room-Sitzung ein modaler
+Dialog am Pult. Die Projektion läuft weiter. „Ohne Touch fortfahren“
+oder Escape schließt den Dialog. „Touchboard freigeben“ im Präsentationsmenü
+öffnet ihn erneut. „Eingabeüberwachung öffnen“ führt zu den
+Systemeinstellungen. Dort Tafelraum erlauben und bei Aufforderung neu starten.
+Bei Rückkehr prüft der Adapter die Verbindung erneut. Falls der Schalter
+bereits aktiv ist und die Signieridentität gewechselt hat, den alten Eintrag
+entfernen und die aktuelle App hinzufügen.
+
+Probe mit synthetischer Stunde und Test-App auf dem Mac durchführen.
+Bei Spiegelung und ohne Board bleibt der Hinweis aus. Bei verweigertem
+Zugriff den Dialog schließen, weiter präsentieren, über das Menü erneut öffnen und freigeben.
+Danach am Board schreiben und am Pult den Mauszeiger und Fokus prüfen.
+
 ## 08.12.2026 · macOS · Direktes Schreiben in Room
 
 Die macOS-Einstellung `RoomBoardDisplayUUID` in der jeweiligen App-Domain

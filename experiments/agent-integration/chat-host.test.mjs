@@ -1119,7 +1119,7 @@ test('Native account replacement drains the old connection and isolates archive 
     onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
     async confirm(_id, hash, _signal, protocol) {
       assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, 'automation-v2', connected.connectionId])).digest('hex'));
-      return protocol === 'search-v1' ? true : proof;
+      return protocol === 'media-v1' ? proof : true;
     },
   };
   host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
@@ -1131,7 +1131,12 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
   assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
   assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
+  assert.equal((await post('automation', {kind: 'image', enabled: true, action: randomUUID()}, connected.connectionId)).status, 200);
+  assert.deepEqual((await state()).automation.media, {enabled: true, imageOnly: true, needsDecision: false});
+  assert.equal((await post('automation', {kind: 'media', enabled: false}, connected.connectionId)).status, 200);
+  assert.equal((await state()).automation.media.enabled, false);
   assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
+  assert.equal((await state()).automation.media.imageOnly, undefined);
   assert.equal((await state()).automation.media.enabled, true);
   assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft')).status, 200);
   assert.equal((await state()).automation.media.enabled, true);
@@ -1622,7 +1627,9 @@ test('host process loss keeps acknowledged private results and confirmed effects
 
 });
 
-test('native media tools bind one approved batch to its turn, preview and non-replayable receipts', {skip: !nativeMac, timeout: 45000}, async t => {
+for (const partial of [false, true]) test(partial
+  ? 'partial speech survives normal chat completion and restart without replay'
+  : 'native media tools bind one approved batch to its turn, preview and non-replayable receipts', {skip: !nativeMac, timeout: 45000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-media-host-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -1636,6 +1643,7 @@ test('native media tools bind one approved batch to its turn, preview and non-re
   let host;
   const wire = [];
   const segments = ['SYNTHETIC_ONE', 'SYNTHETIC_TWO'];
+  if (partial) segments.push('SYNTHETIC_THREE');
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin);
     if (url.pathname.startsWith('/api/archive')) return middleware(req, res, () => res.writeHead(404).end());
@@ -1665,6 +1673,7 @@ test('native media tools bind one approved batch to its turn, preview and non-re
     assert.equal(await liveTurn.ask({kind: 'approval', text: 'Synthetische Charge'}), true);
     return {maximumUsd: 0.22, async send(index) {
       calls.push(index);
+      if (partial && index === 2) throw Error('provider failure');
       return {wav: Buffer.alloc(524, index + 1), durationMs: 10, transcriptCheck: 'match',
         usage: {total_tokens: 17, ignored: 'SECRET_RESPONSE_FIELD'}};
     }};
@@ -1689,10 +1698,20 @@ test('native media tools bind one approved batch to its turn, preview and non-re
   assert.equal(outcome.status, 200, await outcome.text());
   const {messages} = await state();
   const effects = messages.at(-1).effects;
-  assert.deepEqual(calls, [0, 1]);
-  assert.deepEqual(effects.map(item => item.status), ['confirmed', 'confirmed']);
-  assert.equal(messages.at(-1).artifacts, undefined);
-  assert.deepEqual(await readdir(join(archive, '_private', 'lesson-agent', 'material-results', conversationId)), []);
+  assert.deepEqual(calls, partial ? [0, 1, 2] : [0, 1]);
+  if (partial) {
+    assert.equal(messages.at(-1).status, 'completed');
+    assert.deepEqual(effects.map(item => item.status), ['confirmed', 'confirmed', 'uncertain']);
+    assert.equal(messages.at(-1).artifacts.length, 2);
+    const output = JSON.stringify(wire.at(-1).input.filter(item => item.type === 'function_call_output'));
+    assert.match(output, /Nicht erneut senden/);
+    for (const effect of effects.slice(0, 2)) assert.ok(output.includes('media-' + effect.id + '.wav'));
+    assert.ok(!output.includes(effects[2].id));
+  } else {
+    assert.deepEqual(effects.map(item => item.status), ['confirmed', 'confirmed']);
+    assert.equal(messages.at(-1).artifacts, undefined);
+    assert.deepEqual(await readdir(join(archive, '_private', 'lesson-agent', 'material-results', conversationId)), []);
+  }
   assert.equal(effects[0].batchId, effects[1].batchId);
   assert.equal(effects[0].reservedUsd, 0.22);
   assert.equal(effects[1].reservedUsd, undefined);
@@ -1709,8 +1728,19 @@ test('native media tools bind one approved batch to its turn, preview and non-re
   await host.close();
   const reopened = await start();
   assert.equal((await post('media-preview', preview, reopened.connectionId)).status, 404);
+  if (partial) {
+    const saved = reopened.messages.at(-1).artifacts;
+    assert.deepEqual(saved.map(item => item.mediaEffectId), effects.slice(0, 2).map(item => item.id));
+    const expired = await post('artifact-preview', {conversationId, artifactId: saved[0].id}, connectionId);
+    assert.equal(expired.status, 409);
+    for (const [index, item] of saved.entries()) {
+      const file = await post('artifact-preview', {conversationId, artifactId: item.id}, reopened.connectionId);
+      assert.equal(file.status, 200);
+      assert.deepEqual(Buffer.from((await file.json()).data, 'base64'), Buffer.alloc(524, index + 1));
+    }
+  }
   assert.equal((await post('turn', payload, reopened.connectionId)).status, 200);
-  assert.deepEqual(calls, [0, 1]);
+  assert.deepEqual(calls, partial ? [0, 1, 2] : [0, 1]);
   assert.equal(wire.length, 2);
 });
 

@@ -44,7 +44,9 @@ extern "C" {
     fn room_start_devices_unchanged(displays: Displays) -> bool;
     fn room_pair_missing(pair: Displays) -> bool;
     fn room_remember_displays(displays: Displays);
-    fn room_connect_board(room: *mut c_void, target: u32);
+    fn room_connect_board(room: *mut c_void, target: u32, changed: extern "C" fn());
+    fn room_board_permission_blocked(room: *mut c_void) -> bool;
+    fn room_open_board_settings(room: *mut c_void) -> bool;
     fn room_place_display(room: *mut c_void, displays: Displays) -> *mut c_char;
     fn room_finish_fullscreen(room: *mut c_void);
     fn room_verify_displays(teacher: *mut c_void, room: *mut c_void, displays: Displays) -> bool;
@@ -259,6 +261,7 @@ pub enum Action {
     IsOpen,
     Start,
     Choose,
+    BoardSettings,
     Show,
     Confirm,
     Abort,
@@ -294,6 +297,9 @@ pub fn inventory(app: AppHandle) -> Result<serde_json::Value, String> {
     if let Some(session) = slot.as_ref().filter(|s| s.confirmed && s.displays.target != 0) {
         if let Some(window) = app.get_webview_window("room-canvas") {
             let room = NativeWindow::get(&window)?;
+            if unsafe { room_board_permission_blocked(room.0) } {
+                result["boardBlockedChannel"] = serde_json::json!(session.channel);
+            }
             let mut route = session.displays;
             if unsafe { room_current_route(teacher.0, room.0, &mut route) } {
                 result["mirrorRoute"] = serde_json::json!(mirror_ids(route));
@@ -338,7 +344,7 @@ pub fn transition(
     let cancel = picker_text(&app, "Abbrechen");
     let result = unsafe {
         // The display picker may swap the desk and the board or restore the old pair.
-        room_connect_board(room.0, 0);
+        room_connect_board(room.0, 0, screens_changed);
         room_current_route(teacher.0, room.0, &mut pair);
         check(room_choose_displays(
             teacher.0,
@@ -351,7 +357,7 @@ pub fn transition(
     session.displays = pair;
     if pair.target != 0 {
         session.last_confirmed_pair = pair;
-        unsafe { room_connect_board(room.0, pair.target) };
+        unsafe { room_connect_board(room.0, pair.target, screens_changed) };
     }
     Ok(RoomDisplayReply::Choice {
         paired: pair.target != 0,
@@ -444,6 +450,16 @@ fn transition_state(
                 .as_ref()
                 .is_some_and(|w| !w.0.lock().unwrap().destroyed))
         }
+        Action::BoardSettings => {
+            if !session.confirmed || session.displays.target == 0 {
+                return Ok(false);
+            }
+            let Some(window) = app.get_webview_window("room-canvas") else {
+                return Ok(false);
+            };
+            let room = NativeWindow::get(&window)?;
+            return Ok(unsafe { room_open_board_settings(room.0) });
+        }
         Action::Show => {
             if let Some(room) = app.get_webview_window("room-canvas") {
                 room.unminimize()
@@ -470,7 +486,7 @@ fn transition_state(
                 if session.confirmed {
                     session.last_confirmed_pair = session.displays;
                     unsafe { room_remember_displays(session.displays) };
-                    unsafe { room_connect_board(room.0, session.displays.target) };
+                    unsafe { room_connect_board(room.0, session.displays.target, screens_changed) };
                 } else {
                     return Err(
                         "Die bestätigte Bildschirmzuordnung ist nicht mehr verfügbar.".into(),

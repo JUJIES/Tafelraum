@@ -74,7 +74,7 @@ take. Find boundaries by ear on new material. Check the joins, timing
 of the partner response, intelligibility of the answer cues and caption
 sync after editing.
 
-Use the [dialogue guide](../MEDIEN.md#spoken-dialogue) for current tool
+Use the [dialogue guide](GUIDE.md) for current tool
 and approval rules. This history illustrates options. A convincing take
 can stay as recorded. A new performance can change accent or timbre even
 with the same voice. A tempo edit cannot restore a missing syllable.

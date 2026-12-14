@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-const protocol = {media: 'media-v1', search: 'search-v1'};
+const protocol = {image: 'image-v1', media: 'media-v1', search: 'search-v1'};
 const credentialPattern = /^sk-[a-zA-Z0-9_-]{16,509}$/;
 const actionPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -44,24 +44,26 @@ export function createAutomationGrants({approval, connectionId, signal}) {
       const media = capabilities.get('media').grant;
       return {
         search: {enabled: Boolean(capabilities.get('search').grant)},
-        media: {enabled: Boolean(media), needsDecision: Boolean(media?.uncertain)},
+        media: {enabled: Boolean(media), ...(media?.imageOnly && {imageOnly: true}), needsDecision: Boolean(media?.uncertain)},
       };
     },
 
-    async enable({kind, action}) {
+    async enable({kind: scope, action}) {
+      const imageOnly = scope === 'image';
+      const kind = imageOnly ? 'media' : scope;
       const capability = capabilities.get(kind);
-      const media = kind === 'media';
+      const needsKey = scope === 'media';
       if (!capability || typeof action !== 'string' || !actionPattern.test(action) || !connectionId
         || signal?.aborted || capability.pending) return false;
-      const digest = createHash('sha256').update(automationScope(kind, connectionId)).digest('hex');
+      const digest = createHash('sha256').update(automationScope(scope, connectionId)).digest('hex');
       const controller = new AbortController();
       capability.pending = controller;
       try {
-        const proof = await approval?.confirm(action, digest, controller.signal, protocol[kind]);
+        const proof = await approval?.confirm(action, digest, controller.signal, protocol[scope]);
         if (signal?.aborted || controller.signal.aborted || capability.pending !== controller
-          || (media ? typeof proof !== 'string' || !credentialPattern.test(proof) : proof !== true)) return false;
+          || (needsKey ? typeof proof !== 'string' || !credentialPattern.test(proof) : proof !== true)) return false;
         revoke(kind);
-        capability.grant = {controller: new AbortController(), key: media ? proof : undefined,
+        capability.grant = {controller: new AbortController(), imageOnly, key: needsKey ? proof : undefined,
           uncertain: false, reserved: new Set()};
         return true;
       } catch {
@@ -88,7 +90,7 @@ export function createAutomationGrants({approval, connectionId, signal}) {
       return Boolean(capability.grant);
     },
 
-    reserveMedia(units, requestSignal) {
+    reserveMedia(units, requestSignal, kind) {
       const capability = capabilities.get('media');
       const grant = capability.grant;
       if (requestSignal.aborted || signal?.aborted) throw new AutomationDecision('Der Auftrag wurde abgebrochen.');
@@ -99,6 +101,7 @@ export function createAutomationGrants({approval, connectionId, signal}) {
       if (capability.pending || grant.uncertain) {
         throw new AutomationDecision('Für die automatische Nutzung ist eine neue Entscheidung in den Einstellungen erforderlich.');
       }
+      if (grant.imageOnly && kind !== 'image') return;
       const ids = units.map(unitId);
       if (new Set(ids).size !== ids.length || ids.some(id => capability.used.has(id) || grant.reserved.has(id))) {
         throw new AutomationDecision('Ein Teil dieser Anfrage wurde bereits reserviert oder gesendet. Verwende das vorhandene Ergebnis oder entscheide einzeln.');

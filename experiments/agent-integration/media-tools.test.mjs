@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
-import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
+import {createMediaTurn, generatedMediaFile, mediaTools, previewMedia} from './media-tools.mjs';
 import {withStudioTools} from './studio.mjs';
 import {png} from './media-png-fixture.mjs';
 import {personalMedia} from './personal-media.mjs';
@@ -469,4 +469,71 @@ test('a dialogue retake never borrows a manual grant or accepts an independent t
   const batch = await manual.call({dialogue: true, voice: 'marin', segments: ['Ready?', {voice: 'cedar', text: 'Yes.'}]});
   await assert.rejects(manual.retake({path: batch.files[1].path, direction: 'Gentler'}), /Medienautomatik/);
   assert.equal(approvals, 2);
+});
+
+test('image-only automation sends a native image without a key and leaves speech manual', async t => {
+  const protocols = [];
+  const approval = {confirm(_id, _hash, _signal, protocol) {
+    protocols.push(protocol);
+    return protocol === 'image-v1';
+  }};
+  const automation = createAutomationGrants({connectionId: 'session', approval});
+  assert.equal(await automation.enable({kind: 'image', action: randomUUID()}), true);
+  const provider = t.mock.fn(async () => ({png: png(), width: 1024, height: 1024, hasTransparentPixels: false}));
+  const f = await fixture(t, {media: personalMedia(approval, provider), automation});
+  t.after(() => f.liveTurn.stop());
+  await f.call(image);
+  assert.equal(provider.mock.callCount(), 1);
+  await assert.rejects(f.call(image), /bereits/);
+  const pending = f.call();
+  const rejected = assert.rejects(pending, /nicht freigegeben/);
+  let proposal;
+  for (let i = 0; i < 100 && !proposal; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
+  }
+  assert.equal(proposal.media.kind, 'speech');
+  f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
+  await rejected;
+  assert.deepEqual(protocols, ['image-v1', 'media-v1']);
+  const reserved = automation.reserveMedia(['another'], f.liveTurn.signal, 'image');
+  automation.revoke('media');
+  assert.throws(() => reserved.begin(0));
+});
+
+test('empty image references are identical to omitted references through approval and deduplication', async t => {
+  const schema = mediaTools.find(tool => tool.name === 'generate_image').inputSchema.properties.references;
+  assert.equal(schema.minItems ?? 0, 0);
+  const automation = createAutomationGrants({connectionId: 'session', approval: {confirm: () => true}});
+  assert.equal(await automation.enable({kind: 'image', action: randomUUID()}), true);
+  const provider = t.mock.fn(async () => ({png: png(), width: 1024, height: 1024, hasTransparentPixels: false}));
+  const f = await fixture(t, {media: personalMedia({}, provider), automation});
+  for (const references of [null, 'source.png', [''], Array(5).fill('image.png')]) {
+    await assert.rejects(f.call({...image, references}), /Format/);
+  }
+  await f.call({...image, references: []});
+  const [options] = provider.mock.calls[0].arguments;
+  assert.equal(Object.hasOwn(options.request, 'references'), false);
+  assert.deepEqual(options.references, []);
+  await assert.rejects(f.call(image), /bereits/);
+  assert.equal(provider.mock.callCount(), 1);
+});
+
+test('preflight identifies the invalid field without dispatch or storing scripts in telemetry', async t => {
+  const f = await fixture(t, {media: {approve() { assert.fail('unexpected approval'); }}});
+  for (const [args, reason] of [
+    [{...speech, voice: 'unknown'}, /Standardstimme/],
+    [{...speech, segments: ['A', 'x'.repeat(501)]}, /Segment 2.*501.*500/],
+    [{...speech, dialogue: true}, /zwei verschiedene Stimmen/],
+    [{...speech, segments: Array(4).fill('x'.repeat(470))}, /1880.*1800/],
+    [{...image, references: Array(5).fill('x.png')}, /5 Bildvorlagen.*4/],
+  ]) await assert.rejects(f.call(args), error => reason.test(error.message) && /Nichts gesendet/.test(error.message));
+  assert.deepEqual(f.events, []);
+  const author = withStudioTools({}, {}, {}, f.workspace, undefined, {liveTurn: f.liveTurn,
+    checkAccess: () => true, media: async () => ({files: []})});
+  for (const prompt of ['private A', 'private B', 'private A']) {
+    await author.call('generate_image', {...image, prompt}, f.liveTurn.signal);
+  }
+  assert.deepEqual(author.toolCalls.map(item => item.repeated), [false, false, true]);
+  assert.doesNotMatch(JSON.stringify(author.toolCalls), /private/);
 });

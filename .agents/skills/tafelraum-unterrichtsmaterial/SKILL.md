@@ -41,8 +41,8 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 - **QR-Codes** — Wenn verfügbar, erzeugt `generate_qr_code` eine lokale PNG.
   Mit `read_qr_code` lässt sich auch die fertige Druckseite prüfen. Hinweise zu
   Links, Prüfbildern und MP3 stehen im [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md).
-- **Gesprochene Dialoge** — [MEDIEN.md](../../../docs/agent-examples/MEDIEN.md)
-  enthält unter `## Spoken dialogue` und `### Listen and edit in context`
+- **Gesprochene Dialoge** — [Dialogregie](../../../docs/agent-examples/dialogue/GUIDE.md)
+  enthält unter `# Spoken dialogue` und `## Listen and edit in context`
   Werkzeuge, Messbeispiele und die [Hörfassungen A–E](../../../docs/agent-examples/dialogue/README.md).
   Wähle frei nach Szene und Zielgruppe. Bei `synthesize_speech` ermöglicht
   `dialogue: true` gegenseitiges Zuhören. Szenenregie, Rollenprofile

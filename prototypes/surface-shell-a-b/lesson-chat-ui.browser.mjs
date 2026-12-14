@@ -214,6 +214,7 @@ async function connectedFixture(page, origin) {
   });
   return {
     mutations, turns, modes, guidance, interrupts,
+    imagesOnly() { automation.media = {enabled: true, imageOnly: true, needsDecision: false}; chatVersion++; },
     disableSearchService() { searchAvailable = false; chatVersion++; },
     revokeSource() { suggestionTurnId = undefined; },
     replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
@@ -404,6 +405,8 @@ try {
       await predictions.click();
       const mediaSwitch = rightsDialog.locator('[data-grant="media"] [role="switch"]');
       await mediaSwitch.waitFor();
+      const imagesOnly = rightsDialog.getByRole('switch', {name: de ? 'Nur Bilder automatisch' : 'Automatic images only'});
+      assert.equal(await imagesOnly.count(), 0);
       assert.equal(await rightsDialog.locator('[data-grant] select').count(), 0);
       assert.equal(await rightsDialog.getByText(de ? /Restbudget|12 Suchfragen/ : /Budget remaining|12 searches/).count(), 0);
       const searchSwitch = rightsDialog.locator('[data-grant="search"] [role="switch"]');
@@ -431,6 +434,12 @@ try {
       await rightsDialog.locator('[data-grant="media"] [role="switch"][aria-checked="false"]').waitFor();
       await prepare.click();
       assert.equal(await mediaSwitch.isChecked(), false);
+      assert.equal(await imagesOnly.isChecked(), false);
+      fixture.imagesOnly();
+      await rightsDialog.locator('[data-grant="image"] [aria-checked="true"]').waitFor();
+      assert.equal(await mediaSwitch.count(), 0);
+      await imagesOnly.click();
+      await rightsDialog.locator('[data-grant="image"] [aria-checked="false"]').waitFor();
       await page.mouse.move(0, 0);
       if (de) await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
       await capture('Rechte-final');

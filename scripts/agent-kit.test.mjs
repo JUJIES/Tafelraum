@@ -126,10 +126,12 @@ test('the shipped kit builds the explanations and all five animation examples ou
  const mediaGuide = await readFile(path.join(kit,'docs/agent-examples/MEDIEN.md'),'utf8');
  assert.match(mediaGuide,/--send/);
  const materialSkill = await readFile(path.join(kit,'.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md'),'utf8');
- const dialogue = mediaGuide.split(/(?=^## )/m).find(section => section.startsWith('## Spoken dialogue\n'));
+ const dialogue = await readFile(path.join(kit,'docs/agent-examples/dialogue/GUIDE.md'),'utf8');
+ assert.match(mediaGuide,/dialogue\/GUIDE\.md/);
+ assert.match(materialSkill,/dialogue\/GUIDE\.md/);
  assert.ok(dialogue, 'Missing spoken dialogue section');
  assert.match(dialogue,/"dialogue": true/);
- for (const heading of ['## Spoken dialogue','### Listen and edit in context']) {
+ for (const heading of ['# Spoken dialogue','## Listen and edit in context']) {
   assert.ok(materialSkill.includes(heading) && dialogue.split('\n').includes(heading), heading);
  }
  const realtime = await import(pathToFileURL(path.join(kit,'scripts/lesson-realtime.mjs')));
@@ -296,6 +298,9 @@ test('replacement accepts complete earlier video kits only, with verified file c
  }
  await build();
  const example='docs/agent-examples/dialogue';
+ await omit(example+'/GUIDE.md');
+ await assert.rejects(verifyAgentKit(target),/Unvollständig/);
+ await build();
  await omit(example+'/ben-abc.mp3');
  await assert.rejects(build,/Unvollständig/);
  await omit(example);

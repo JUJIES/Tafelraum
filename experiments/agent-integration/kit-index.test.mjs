@@ -38,6 +38,7 @@ test('Kit lookup provides bounded protocol excerpts and rejects unrelated or mod
   ]}));
   const index = await kitIndex({root, revision: 'demo'});
   assert.deepEqual((await index.lookup({path: '', query: 'canvas', line: 1})).paths, [path]);
+  assert.equal((await index.lookup({})).reading[path].tool, 'search_kit');
   const {excerpts} = await index.lookup({path, query: 'clip', line: 2});
   assert.equal(excerpts.length, 32);
   assert.equal(excerpts[0][0], 2);
@@ -71,7 +72,7 @@ test('Kit lookup finds teaching purposes and links only to selected Kit files', 
     const target = join(root, path);
     await mkdir(dirname(target), {recursive: true});
     await writeFile(target, content);
-    manifest.files.push({path, sha256: createHash('sha256').update(content).digest('hex')});
+    manifest.files.push({path, bytes: Buffer.byteLength(content), sha256: createHash('sha256').update(content).digest('hex')});
   }
   await writeFile(join(root, 'agent-kit.json'), JSON.stringify(manifest));
 
@@ -82,6 +83,7 @@ test('Kit lookup finds teaching purposes and links only to selected Kit files', 
   assert.equal(design.total, 0);
   assert.deepEqual(design.paths, []);
   assert.equal(design.referenceTotal, 1);
+  assert.deepEqual(design.reading[worksheet], {tool: 'read_kit', bytes: Buffer.byteLength(sources[worksheet])});
   assert.deepEqual(design.references, [{
     line: 4, paths: [worksheet, solution], summary: 'Task and key · Prepare a Kurzvortrag.',
   }]);

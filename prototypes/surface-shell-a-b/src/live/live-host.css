@@ -44,3 +44,8 @@
 .live-clip-tool[aria-pressed="true"] { background:var(--toolbar-strong); color:var(--accent); }
 
 .live-preview-toggle { width:100%; justify-content:center; margin:0; background:var(--toolbar-strong); }
+
+.live-board-dialog { text-align: left; white-space: normal; }
+.live-board-dialog p { line-height: 1.5; }
+.live-board-dialog > div { flex-direction: column; }
+.live-board-dialog button { width: 100%; }

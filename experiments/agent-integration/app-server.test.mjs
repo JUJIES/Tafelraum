@@ -1,7 +1,7 @@
 import {EventEmitter} from 'node:events';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -259,4 +259,42 @@ test('native stream retries survive local reads but stop after a potential effec
     }
     await agent.close();
   }
+});
+
+test('image authoring only grants read access to bundled imagegen documents', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'lesson-guides-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const profile = join(root, 'profile');
+  const dir = join(profile, 'skills/.system/imagegen');
+  const kit = {root: join(root, 'kit'), revision: 'test'};
+  await mkdir(kit.root);
+  await writeFile(join(kit.root, 'agent-kit.json'), JSON.stringify({revision: kit.revision, files: []}));
+  const model = 'test-model';
+  async function grants(mediaEnabled) {
+    let settings;
+    const rpc = {profile, provider: 'openai', events: new EventEmitter(), stopped: true,
+      async request(method, params) {
+        assert.equal(method, 'thread/start');
+        settings = params.config.permissions.tafelraum_lesson;
+        assert.equal(params.developerInstructions.includes('imagegen'), mediaEnabled);
+        return {model, modelProvider: 'openai', cwd: params.cwd, thread: {id: 'demo'},
+          activePermissionProfile: {id: 'tafelraum_lesson'}, sandbox: {type: 'workspaceWrite', networkAccess: false}};
+      }};
+    const agent = await connectAppServer({kit, workspace: join(root, 'scratch'), navigation: true, mediaEnabled,
+      chatgpt: {model, rpc, verifyAccount: async () => {}}});
+    await agent.close();
+    assert.equal(settings.network.enabled, false);
+    return Object.fromEntries(Object.entries(settings.filesystem).filter(([path]) => path.startsWith(profile)));
+  }
+  assert.deepEqual(await grants(true), {});
+  await mkdir(join(dir, 'references'), {recursive: true});
+  const files = ['SKILL.md', 'references/prompting.md', 'references/sample-prompts.md'].map(name => join(dir, name));
+  for (const path of [...files, join(dir, 'references/cli.md')]) await writeFile(path, 'guide');
+  assert.deepEqual(await grants(false), {});
+  assert.deepEqual(await grants(true), Object.fromEntries(files.map(path => [path, 'read'])));
+  await rm(files[0]);
+  await symlink(join(dir, 'references/cli.md'), files[0]);
+  assert.deepEqual(await grants(true), {[files[1]]: 'read', [files[2]]: 'read'});
 });

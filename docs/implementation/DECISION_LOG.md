@@ -2,12 +2,56 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-14 · Room board permissions on macOS
+
+Only a failed board connection with denied Input Monitoring triggers the
+teacher's modal once per Room session. The teacher can continue without
+touch and reopen the dialog from the presentation menu. The display inventory scopes the
+warning to the confirmed Room channel. Only the teacher can open the fixed
+Settings destination. Mirroring and classroom projection remain unchanged.
+See [Room input checks (German)](23_ROOM_CANVAS_INPUT_TEST.md).
+
+## 2026-12-13 · Optional observations for classroom media
+
+The isolated chat browser observes early script and resource failures.
+Authors can wait for visible content, preview another viewport and sample
+standard explanation scenes with the shared developer sampler. The model
+chooses the checks. Live projection is unchanged. The dialogue guide covers
+quiet intervals masked by background audio.
+
+## 2026-12-13 · Tool feedback and partial media recovery
+
+A completed response may include incomplete speech batches. Keep their verified
+private segments with the existing access checks. Report available paths and
+uncertain sends separately. Media validation identifies the input to fix.
+Manual search distinguishes denied or missing results from completed ones.
+Browser actions preserve earlier observations on selector failures and count
+uncaught frame errors without forwarding exception text. Run statistics use
+turn-local argument digests to distinguish different media calls.
+
+## 2026-12-13 · Native image guidance
+
+The lesson sandbox can read the bundled Codex imagegen guide and its two
+prompting references when the native image tool is available. The runtime
+owns the guides. Tafelraum keeps image approval, reference snapshots and
+workspace delivery in `generate_image`. Empty and omitted reference lists
+describe the same request.
+
+## 2026-12-13 · Agent Kit navigation and media scopes
+
+Kit search exposes sizes and supported readers. Full reads keep the existing
+byte limit and identify files that can be read separately. The optional
+[dialogue guide](../agent-examples/dialogue/GUIDE.md) leaves narration and
+other speech tasks independent. Local timing is available even without model
+listening. One connection-scoped media grant supports either native images
+alone or images plus paid speech. Only the combined mode requires a speech key.
+
 ## 2026-12-13 · Optional speech timing
 
 `measure_speech` shares the protected listening decoder and returns local
 timing data for a mix or a passage. The agent can compare revisions by
 sound and measurement in any order. The classroom ranges in the
-[media guide](../agent-examples/MEDIEN.md#spoken-dialogue) describe the
+[media guide](../agent-examples/dialogue/GUIDE.md) describe the
 teacher’s Year 9/10 reference E. Group needs and requested pace take
 priority. The ranges are never acceptance tests or automatic edits.
 
@@ -28,7 +72,7 @@ No persistent voice sessions, automatic retries or new manual grants.
 
 In dialogue mode, combine scene, speaker and turn notes for approval and
 synthesis. Keep profiles local to the batch. Independent speech retains
-its existing override rules. The [dialogue guide](../agent-examples/MEDIEN.md#spoken-dialogue)
+its existing override rules. The [dialogue guide](../agent-examples/dialogue/GUIDE.md)
 asks for turn-specific cues at pivotal reactions and separate checks for
 clarity and timing. Compare local cuts by ear, allowing for the time a character
 needs to understand new information and form a response. Try more room
@@ -44,7 +88,7 @@ speed, independent narration and approval rules unchanged.
 
 Extend the existing speech tool with per-voice sessions and partner audio
 inside one approved batch. Keep isolated takes as the default. The agent
-chooses the script and local edit using the [dialogue guide](../agent-examples/MEDIEN.md#spoken-dialogue).
+chooses the script and local edit using the [dialogue guide](../agent-examples/dialogue/GUIDE.md).
 Keep the existing per-take checks, receipts and recovery path.
 Guide the agent to judge exchanges in the mix by ear and recheck local
 edits. Timing remains a creative choice without preset gaps or automatic

@@ -405,3 +405,21 @@ test('stages complete local packages as a versioned pair and checks their full c
   assert.notEqual((await author.worksheetOffer()).proofs.id, offer.proofs.id);
   await author.close();
 });
+
+test('kit search distinguishes excerpt paths and explains how to split a large group', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-reading-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const files = [];
+  for (const path of ['contract.md', 'html.md', 'create-explanation.mjs']) {
+    const source = 'x'.repeat(42000);
+    await writeFile(join(root, path), source);
+    files.push({path, bytes: source.length, sha256: createHash('sha256').update(source).digest('hex')});
+  }
+  await writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision: 'demo', files}));
+  const provider = await createKitAuthoring({kit: {root, revision: 'demo'}});
+  const paths = ['contract.md', 'html.md'];
+  await assert.rejects(provider.call('read_kit', {paths}), /84000.*70000.*contract.md.*html.md/);
+  assert.deepEqual(provider.evidence().filesRead, []);
+  for (const path of paths) await provider.call('read_kit', {paths: [path]});
+  await assert.rejects(provider.call('read_kit', {paths: ['create-explanation.mjs']}), /search_kit/);
+});

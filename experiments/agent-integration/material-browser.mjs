@@ -1,3 +1,4 @@
+import {renderSample, sceneSamples} from './explanation-samples.mjs';
 import {kitIndex} from './kit-index.mjs';
 import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises';
@@ -51,7 +52,7 @@ export async function browserSnapshot(staged, origin) {
 }
 
 const actionKeys = {
-  click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], read: ['target', 'offset'],
+  wait: ['target'], click: ['target'], fill: ['target', 'value'], press: ['target', 'key'], read: ['target', 'offset'],
   screenshot: [], check: ['target', 'checked'], select: ['target', 'value'], drag: ['target', 'to'],
 };
 const namedKeys = new Set([
@@ -126,7 +127,79 @@ async function screenshot(frame, workspace, signal) {
   }
 }
 
-export async function runActions({page, frame, actions, workspace, signal}) {
+// Installed before any package script in the isolated browser. In the shared
+// lab page, attach only to the authorized material frame for this action list.
+function watchMaterial(early) {
+  if (early && window === window.top) return;
+  const controller = new AbortController();
+  const options = {signal: controller.signal, capture: true};
+  let scripts = 0, resources = 0;
+  window.addEventListener('error', event => {
+    if (event.target === window) scripts++;
+    else if (event.target instanceof Element) resources++;
+  }, options);
+  window.addEventListener('unhandledrejection', () => { scripts++; }, options);
+  window.addEventListener('securitypolicyviolation', () => { resources++; }, options);
+  const observer = {
+    drain() {
+      const counts = [scripts, resources];
+      scripts = resources = 0;
+      return counts;
+    },
+    stop() { controller.abort(); },
+  };
+  if (early) Object.defineProperty(window, '__tafelraumMaterialObserver', {value: Object.freeze(observer)});
+  else return observer;
+}
+
+async function observations(monitor, missing) {
+  const [scripts, resources] = await monitor.evaluate(observer => observer.drain());
+  const issues = {};
+  if (Number.isSafeInteger(scripts) && scripts > 0) issues.scriptErrors = scripts;
+  if (Number.isSafeInteger(resources) && resources > 0) issues.resourceErrors = resources;
+  if (missing?.size) {
+    issues.missingFiles = [...missing];
+    missing.clear();
+  }
+  return issues;
+}
+
+// Bound runtime and output per call. Leave the player controls untouched until
+// the caller has collected all requested screenshots and observations.
+async function inspectScenes(frame, from, monitor, missing, checkFrame) {
+  const count = await frame.evaluate(async () => {
+    if (typeof window.lesson?.render !== 'function' || !document.getElementById('stage')) return 0;
+    // Keep an active player's animation loop from repainting over a sample.
+    await window.tafelraumPlayback?.execute?.({type: 'pause'});
+    return window.lesson.scenes?.length;
+  }).catch(() => 0);
+  checkFrame();
+  if (!Number.isInteger(count) || count < from || count > 200) {
+    return {error: 'Standardplayer oder angeforderte Szene fehlt.'};
+  }
+  const end = Math.min(count, from + 11);
+  const report = {from, through: end, total: count, samples: 0, issues: [],
+    ...(end < count && {nextScene: end + 1})};
+  for (const {index, progress, reverse} of sceneSamples(from - 1, end)) {
+    checkFrame();
+    const issues = {};
+    try {
+      const sample = await frame.evaluate(renderSample, [index, progress, true]);
+      if (Number.isSafeInteger(sample.decodeErrors) && sample.decodeErrors > 0) issues.decodeErrors = sample.decodeErrors;
+      if (sample.playerWarning === true) issues.playerWarning = true;
+    } catch {
+      checkFrame();
+      issues.renderFailed = true;
+    }
+    Object.assign(issues, await observations(monitor, missing));
+    checkFrame();
+    report.samples++;
+    if (Object.keys(issues).length) report.issues.push({scene: index + 1, progress, ...(reverse && {reverse}), ...issues});
+  }
+  return report;
+}
+
+export async function runActions({page, frame, actions, workspace, signal, inspection}) {
   validateActions(actions);
   signal?.throwIfAborted();
   if (!frame?.parentFrame() || frame.page() !== page || frame.isDetached()) {
@@ -140,6 +213,7 @@ export async function runActions({page, frame, actions, workspace, signal}) {
     signal?.throwIfAborted();
     if (navigated || frame.isDetached()) throw Error('Der Materialframe wurde während der Prüfung gewechselt.');
   };
+  let monitor;
   page.on('framenavigated', onNavigation);
   try {
     const iframe = await frame.frameElement();
@@ -150,14 +224,32 @@ export async function runActions({page, frame, actions, workspace, signal}) {
     } finally {
       await iframe.dispose();
     }
+    monitor = inspection ? await frame.evaluateHandle(() => window.__tafelraumMaterialObserver)
+      : await frame.evaluateHandle(watchMaterial, false);
+    if (inspection) {
+      const load = await observations(monitor, inspection.missing);
+      if (Object.keys(load).length) inspection.report.load = load;
+    }
     const results = [];
+    async function observe(result) {
+      const issues = await observations(monitor, inspection?.missing).catch(error => {
+        checkFrame();
+        throw error;
+      });
+      checkFrame();
+      if (result.executed === false && !results.length && !inspection?.report.load && !Object.keys(issues).length) {
+        throw Error(result.error);
+      }
+      Object.assign(result, issues);
+      results.push(result);
+    }
     const options = {timeout: stepTimeout};
     for (const action of actions) {
       checkFrame();
       const {type, target, value, checked, key, to, offset = 0} = action;
       if (type === 'screenshot') {
         await checkDestination();
-        results.push(await screenshot(frame, workspace, signal));
+        await observe(await screenshot(frame, workspace, signal));
         await checkDestination();
         checkFrame();
         continue;
@@ -183,6 +275,7 @@ export async function runActions({page, frame, actions, workspace, signal}) {
               return observed;
             }, {limit: readLimit, offset}, options);
             break;
+          case 'wait': await element.waitFor({...options, state: 'visible'}); break;
           case 'click': await element.click(options); break;
           case 'fill': await element.fill(value, options); break;
           case 'press': await element.press(key, options); break;
@@ -193,20 +286,29 @@ export async function runActions({page, frame, actions, workspace, signal}) {
       } catch (error) {
         checkFrame();
         const step = results.length + 1;
-        if (error.name === 'TimeoutError') {
-          throw Error(`Browseraktion ${step} (${type}): Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe den sichtbaren Zustand und den Selektor.`);
-        }
-        if (error.message.includes('strict mode violation')) {
-          throw Error(`Browseraktion ${step} (${type}): Ziel ist mehrdeutig. Wähle einen eindeutigen Selektor.`);
-        }
-        throw Error(`Browseraktion ${step} (${type}): Ziel oder Eingabe passt nicht zur Aktion. Prüfe den sichtbaren Zustand und die Aktionsparameter.`);
+        const reason = error.name === 'TimeoutError'
+          ? 'Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe den sichtbaren Zustand und den Selektor.'
+          : error.message.includes('strict mode violation')
+            ? 'Ziel ist mehrdeutig. Wähle einen eindeutigen Selektor.'
+            : 'Ziel oder Eingabe passt nicht zur Aktion. Prüfe den sichtbaren Zustand und die Aktionsparameter.';
+        const message = 'Browseraktion ' + step + ' (' + type + '): ' + reason;
+        result = {type, executed: false, error: message};
       }
       checkFrame();
-      results.push(result);
+      await observe(result);
+      if (result.executed === false) break;
     }
+    if (inspection?.sceneCheckFrom !== undefined && results.at(-1)?.executed !== false) {
+      inspection.report.sceneCheck = await inspectScenes(frame, inspection.sceneCheckFrom, monitor, inspection.missing, checkFrame);
+    }
+    checkFrame();
     return results;
   } finally {
     page.off('framenavigated', onNavigation);
+    if (monitor) {
+      await monitor.evaluate(observer => observer.stop()).catch(() => {});
+      await monitor.dispose().catch(() => {});
+    }
   }
 }
 
@@ -289,7 +391,7 @@ export async function serveSnapshotAsset(route, staged, file) {
   return route.fulfill({...response, path});
 }
 
-async function installRoutes(context, {staged, manifest, inventory}) {
+async function installRoutes(context, {staged, manifest, inventory, missing}) {
   const entry = prefix + manifest.entry.split('/').map(encodeURIComponent).join('/');
   await context.route('**/*', async route => {
     const request = route.request();
@@ -310,12 +412,29 @@ async function installRoutes(context, {staged, manifest, inventory}) {
       return route.abort();
     }
     const file = inventory.get(name);
-    if (!file || (request.isNavigationRequest() && url.pathname !== entry)) return route.abort();
+    if (!file) {
+      // Only bounded relative asset names. Never reflect queries, external URLs or console output.
+      if (missing.size < 6 && /^[\w.-]+(?:\/[\w.-]+)*\.(?:png|jpe?g|svg|webp|gif|mp[34]|m4a|wav|ogg|webm|css|m?js)$/i.test(name)
+          && name.length <= 120 && !name.split('/').includes('..')) missing.add(name);
+      return route.abort();
+    }
+    if (request.isNavigationRequest() && url.pathname !== entry) return route.abort();
     return serveSnapshotAsset(route, staged, file);
   });
 }
 
-export async function inspectMaterial({workspace, directory, actions, signal, kit}) {
+export const viewportSchema = {type: 'object', additionalProperties: false, required: ['width', 'height'],
+  properties: {width: {type: 'integer', minimum: 320, maximum: 3840}, height: {type: 'integer', minimum: 240, maximum: 2160}}};
+
+export async function inspectMaterial({workspace, directory, actions, signal, kit, viewport, sceneCheckFrom}) {
+  if (viewport !== undefined && (!viewport || Object.keys(viewport).length !== 2
+    || !Object.entries(viewportSchema.properties).every(([key, {minimum, maximum}]) =>
+      Number.isInteger(viewport[key]) && viewport[key] >= minimum && viewport[key] <= maximum))) {
+    throw Error('viewport erwartet width (320–3840) und height (240–2160) in Pixeln.');
+  }
+  if (sceneCheckFrom !== undefined && (!Number.isInteger(sceneCheckFrom) || sceneCheckFrom < 1 || sceneCheckFrom > 200)) {
+    throw Error('sceneCheckFrom erwartet eine Szenennummer von 1 bis 200.');
+  }
   validateActions(actions);
   const deadline = AbortSignal.timeout(35_000);
   const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -339,17 +458,22 @@ export async function inspectMaterial({workspace, directory, actions, signal, ki
     if (index) await index.verifyReference(directory, staged, files);
     const manifest = await checkInteractiveMaterial({sourceDirectory: staged});
     active.throwIfAborted();
-    context = await launchIsolated(work, workspace, manifest.defaultViewport);
+    const size = viewport ? {width: viewport.width, height: viewport.height} : manifest.defaultViewport;
+    context = await launchIsolated(work, workspace, size);
     active.throwIfAborted();
-    await installRoutes(context, {staged, manifest, inventory: new Map(files.map(file => [file.path, file]))});
+    const missing = new Set();
+    await installRoutes(context, {staged, manifest, missing, inventory: new Map(files.map(file => [file.path, file]))});
     const page = context.pages()[0];
+    await page.addInitScript(watchMaterial, true);
     await page.goto(origin, {timeout: stepTimeout});
     const frame = page.frames().find(candidate => candidate.parentFrame() === page.mainFrame()
       && candidate.url().startsWith(origin + prefix));
     if (!frame) throw Error('Der geprüfte Materialeinstieg konnte nicht geladen werden.');
-    const results = await runActions({page, frame, actions, workspace, signal: active});
+    const report = {viewport: size};
+    const results = await runActions({page, frame, actions, workspace, signal: active,
+      inspection: {report, missing, sceneCheckFrom}});
     await checkWorkspace();
-    return {material: {id: manifest.id, title: manifest.title, entry: manifest.entry}, results};
+    return {material: {id: manifest.id, title: manifest.title, entry: manifest.entry}, ...report, results};
   } catch (error) {
     active.throwIfAborted();
     throw error;

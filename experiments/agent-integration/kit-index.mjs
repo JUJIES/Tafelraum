@@ -23,6 +23,9 @@ function findReferences(markdown, needle, files) {
   return matches;
 }
 
+export const kitReadLimit = 70_000;
+export const fullKitText = path => /\.(?:md|html|css|json)$/i.test(path);
+
 export async function kitIndex(kit) {
   const root = await realpath(kit.root);
   const manifest = JSON.parse(await readFile(join(root, 'agent-kit.json'), 'utf8'));
@@ -60,6 +63,10 @@ export async function kitIndex(kit) {
     if (expected.size) throw Error('Das Skill-Verzeichnis des Agent Kits ist unvollständig.');
     return join(root, prefix);
   }
+  function reading(path) {
+    const {bytes} = files.get(path);
+    return {bytes, tool: fullKitText(path) && bytes <= kitReadLimit ? 'read_kit' : 'search_kit'};
+  }
   async function lookup({query = '', path = '', line = 1}) {
     if (typeof query !== 'string' || query.length > 120 || typeof path !== 'string'
       || !Number.isSafeInteger(line) || line < 1) throw Error('Ungültige Suche im Agent Kit.');
@@ -67,12 +74,19 @@ export async function kitIndex(kit) {
     if (!path) {
       const matches = [...files.keys()].filter(key => key.toLowerCase().includes(needle));
       const result = {total: matches.length, paths: matches.slice(line - 1, line + 29)};
-      if (!files.has(referenceIndex)) return result;
-      if (!needle) return {...result, referenceIndex};
-      const references = findReferences(await read(referenceIndex), needle, files);
-      return {
-        ...result, referenceIndex, referenceTotal: references.length, references: references.slice(line - 1, line + 29),
-      };
+      result.reading = Object.fromEntries(result.paths.map(name => [name, reading(name)]));
+      if (files.has(referenceIndex)) {
+        result.referenceIndex = referenceIndex;
+        if (needle) {
+          const references = findReferences(await read(referenceIndex), needle, files);
+          result.referenceTotal = references.length;
+          result.references = references.slice(line - 1, line + 29);
+          for (const reference of result.references) {
+            for (const name of reference.paths) result.reading[name] ??= reading(name);
+          }
+        }
+      }
+      return result;
     }
     const lines = (await read(path)).split('\n');
     const excerpts = [];
@@ -80,7 +94,7 @@ export async function kitIndex(kit) {
       const index = lines[i].toLowerCase().indexOf(needle);
       if (index >= 0) excerpts.push([i + 1, lines[i].slice(Math.max(0, index - 80), index + 240)]);
     }
-    return {path, lines: lines.length, excerpts};
+    return {path, ...reading(path), lines: lines.length, excerpts};
   }
   // Validate the protected copy, including binary assets, before opening it.
   async function verifyReference(directory, staged, inventory) {

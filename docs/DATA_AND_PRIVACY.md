@@ -85,26 +85,33 @@ supply metadata. The agent can request a private working copy for editing or
 listening. Audio may remain in private model history even after a rejection.
 Use only recordings
 cleared for this processing. The paid speech-generation switch controls
-synthesis, not listening to existing audio.
+synthesis. Local timing measurements work independently of model audio
+support. Only timing and activity data return to the model for this operation.
 
 The personal Mac assistant sends image prompts and optional approved
 reference images through the connected ChatGPT account in a separate
-temporary Codex thread. Limits may apply. There is no image API fallback.
+temporary Codex thread. When the image tool is available, the lesson
+workspace can read three bundled imagegen guidance files in the Codex
+profile. This grants no profile directory access or image CLI access.
+Limits may apply. There is no image API fallback.
 The paid Realtime API receives each spoken passage with the chosen voice
 and any delivery notes. Dialogue notes can include shared scene instructions,
 a text profile for that voice and a cue for the line. Profiles apply only to
 the current batch. Optional dialogue keeps a session per voice for
 one batch. When the voice changes, Tafelraum sends the preceding generated
 audio and its script to the next voice as context. This can add input
-charges. The handoff cannot read other files. Individual approval is the default. The shared
-automatic media switch covers both paths across conversations and requires
-the OpenAI API key for speech. It has no spending cap. Automatic grants end on revocation, disconnection or restart.
+charges. The handoff cannot read other files. Individual approval is the default. Image-only
+automation authorizes images across conversations without a speech key.
+Speech still requires individual approval in this mode. Combined automation
+covers both paths and requires an OpenAI API key for speech with no spending cap. Automatic grants end on revocation, disconnection or restart.
 ChatGPT sign-in, archive read permission
 and sentence checking do not authorize these requests. The host passes a
 credential to the fixed provider adapter in memory only. The model receives
 relative file names and results. The host temporarily checkpoints verified
 PNG and WAV outputs as private conversation results. An interrupted turn
-retains these copies. Successful turns release the checkpoints after saving,
+retains these copies. A completed chat also keeps verified segments of an
+incomplete batch under the original source and recipient restrictions.
+For complete batches a successful turn releases the checkpoints after saving,
 keeping explicit offers, archived material and a sole standalone generation
 when no offer or import exists. Private offers stay in the
 archive under `_private/lesson-agent` until purged with their conversation.

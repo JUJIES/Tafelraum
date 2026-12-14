@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {chromium} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {inspectMaterial, runActions} from './material-browser.mjs';
+import {withStudioTools} from './studio.mjs';
 
 const entry = 'ui/index.html';
 const darwin = {skip: process.platform !== 'darwin'};
@@ -186,11 +187,13 @@ test('supports material drag gestures and local media', darwin, async t => {
       audio.onloadedmetadata = () => document.querySelector('[data-testid=audio]').textContent = 'Audio ' + audio.duration;
     </script>
   `, {'silent.wav': wave});
-  const {results} = await inspectMaterial({workspace, directory, actions: [
+  const {results, load} = await inspectMaterial({workspace, directory, actions: [
     {type: 'drag', target: {role: 'button', name: 'Karte'}, to: {role: 'button', name: 'Zielfeld'}},
     {type: 'read', target: count},
     {type: 'read', target: {text: 'Audio 0.1'}},
   ]});
+  assert.equal(load, undefined);
+  assert.ok(results.every(item => !item.resourceErrors && !item.missingFiles));
   assert.equal(results[1].text, 'Zugeordnet');
   assert.equal(results[2].text, 'Audio 0.1');
 });
@@ -247,4 +250,115 @@ test('browser renders verified Kit examples into scratch and detects changes to 
   assert.ok((await readFile(join(workspace, results[0].path))).length > 1000);
   await writeFile(join(root, directory, material.entry), '<html>changed</html>');
   await assert.rejects(inspect(directory), /verändert/);
+});
+
+test('reports script errors without leaking exceptions and keeps reads before a failed action', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <button>Prüfen</button><button>Zurück</button><div role="status">Bereit</div>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      document.querySelector('button').onclick = () => { throw Error('PRIVATE_SCRIPT_DETAIL'); };
+    </script>`);
+  const author = withStudioTools({}, {}, {}, workspace, undefined, {checkAccess: () => true});
+  const [response] = await author.call('browser', {target: 'workspace', path: directory, actions: [
+    {type: 'click', target: {role: 'button', name: 'Prüfen'}},
+    {type: 'read', target: count},
+    {type: 'click', target: {role: 'button'}},
+    {type: 'read'},
+  ]}, new AbortController().signal);
+  const result = JSON.parse(response.text);
+  assert.equal(author.toolCalls[0].ok, false);
+  assert.deepEqual(author.toolCalls[0].browser.actions, ['click', 'read', 'click']);
+  assert.equal(result.results.length, 3);
+  assert.deepEqual(result.results[0], {type: 'click', executed: true, scriptErrors: 1});
+  assert.equal(result.results[1].text, 'Bereit');
+  assert.equal(result.results[2].executed, false);
+  assert.match(result.results[2].error, /Browseraktion 3.*mehrdeutig/);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SCRIPT_DETAIL/);
+});
+
+test('isolated diagnostics start before loading and wait for visible content at the requested size', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <button>Prüfen</button><div hidden>Fertig</div>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      document.querySelector('button').onclick = () => setTimeout(() => {
+        document.querySelector('div').hidden = false;
+        throw Error('PRIVATE_DELAY');
+      }, 150);
+      new Image().src = 'assets/' + 'missing.png?private=SECRET';
+      throw Error('PRIVATE_START');
+    </script>`);
+  const viewport = {width: 768, height: 1024};
+  const report = await inspectMaterial({workspace, directory, viewport, actions: [
+    {type: 'click', target: {role: 'button'}},
+    {type: 'wait', target: {text: 'Fertig'}},
+    {type: 'read'}, {type: 'screenshot'},
+  ]});
+  assert.equal(report.load.scriptErrors, 1);
+  assert.deepEqual(report.load.missingFiles, ['ui/assets/missing.png']);
+  assert.equal(report.results[1].executed, true);
+  assert.equal(report.results.slice(0, 2).reduce((n, item) => n + (item.scriptErrors ?? 0), 0), 1);
+  assert.match(report.results[2].text, /Fertig/);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE|SECRET/);
+  const png = await readFile(join(workspace, report.results[3].path));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [768, 1024]);
+});
+
+test('rejects invalid inspection options before launching a browser', async () => {
+  for (const viewport of [{width: 319, height: 640}, {width: 800, height: 2161}, {width: 800, height: 640, url: 'x'}, null]) {
+    await assert.rejects(inspectMaterial({actions: [], viewport}), /viewport/);
+  }
+  for (const sceneCheckFrom of [0, 1.5, 201]) await assert.rejects(inspectMaterial({actions: [], sceneCheckFrom}), /sceneCheckFrom/);
+  await assert.rejects(inspectMaterial({actions: [{type: 'wait'}]}), /Materialziel/);
+});
+
+test('the chat browser samples bounded scene ranges and catches transient missing images and reverse failures', darwin, async t => {
+  const {createExplanation} = await import('../../scripts/create-explanation.mjs');
+  const {workspace} = await fixture(t);
+  const source = join(workspace, 'test.js');
+  const scenes = Array.from({length: 13}, (_, i) => ({title: 'Test ' + i, text: 'Probe', seconds: 1}));
+  await writeFile(source, `
+    let last = 0;
+    window.lesson = {scenes: /* scenes */${JSON.stringify(scenes)}/* /scenes */, render(stage, index, p) {
+      stage.replaceChildren();
+      if (index === 1 && p === 0.5) {
+        const image = new Image();
+        image.src = 'assets/' + 'missing.png';
+        stage.append(image);
+      }
+      const reverse = last > index;
+      last = index;
+      if (reverse && index === 2) throw Error('PRIVATE_RENDER');
+    }};`);
+  await createExplanation(source, join(workspace, 'film'), 'Probe');
+  const author = withStudioTools({}, {}, {}, workspace, undefined, {checkAccess: () => true});
+  const check = async sceneCheckFrom => {
+    const [response] = await author.call('browser', {target: 'workspace', path: 'film',
+      actions: [], sceneCheckFrom}, new AbortController().signal);
+    assert.doesNotMatch(response.text, /PRIVATE_RENDER/);
+    return JSON.parse(response.text).sceneCheck;
+  };
+  const first = await check(1);
+  assert.equal(first.samples, 48);
+  assert.equal(first.nextScene, 13);
+  assert.ok(first.issues.some(item => item.scene === 2 && item.progress === 0.5 && item.decodeErrors === 1
+    && item.missingFiles?.includes('assets/missing.png')));
+  assert.ok(first.issues.some(item => item.scene === 3 && item.reverse && item.renderFailed));
+  assert.deepEqual(await check(first.nextScene), {from: 13, through: 13, total: 13, samples: 4, issues: []});
+});
+
+test('invalid audio reports a resource failure without exposing the media URL', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <audio preload="auto"></audio><output>Start</output>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      const sound = document.querySelector('audio');
+      sound.onerror = () => document.querySelector('output').textContent = 'Geprüft';
+      sound.src = '../bad.wav?token=PRIVATE_AUDIO';
+    </script>`, {'bad.wav': Buffer.from('not an audio stream')});
+  const report = await inspectMaterial({workspace, directory, actions: [{type: 'wait', target: {text: 'Geprüft'}}]});
+  assert.doesNotMatch(JSON.stringify(report), /missingFiles/);
+  assert.ok(report.load?.resourceErrors || report.results[0].resourceErrors);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_AUDIO/);
 });

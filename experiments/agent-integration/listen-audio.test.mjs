@@ -94,7 +94,8 @@ test('measure_speech compares the same spoken words across edits and reports sou
   const audioStaging = join(root, 'protected');
   await Promise.all([mkdir(workspace), mkdir(audioStaging)]);
   const path = 'comparison.wav';
-  const tools = withStudioTools({}, {}, {}, workspace, undefined, {audioStaging});
+  const tools = withStudioTools({}, {}, {}, workspace, undefined, {attachmentStaging: audioStaging});
+  await assert.rejects(tools.call('listen_to_audio', {path}, new AbortController().signal), /keine Audioeingaben/);
   const measure = async args => {
     const [result] = await tools.call('measure_speech', {path, ...args}, new AbortController().signal);
     assert.equal(result.type, 'inputText');
@@ -123,6 +124,6 @@ test('measure_speech compares the same spoken words across edits and reports sou
   for (const args of [{wordCount: 0}, {wordCount: 1.2}, {wordCount: '6'}, {path: '../x.wav'}, {durationSeconds: 181}]) {
     await assert.rejects(measure(args));
   }
-  await assert.rejects(withStudioTools({}, {}, {}, workspace).call('measure_speech', {path}, new AbortController().signal), /keine Audioeingaben/);
+  await assert.rejects(withStudioTools({}, {}, {}, workspace).call('measure_speech', {path}, new AbortController().signal), /Arbeitsbereich/);
   assert.deepEqual(await readdir(audioStaging), []);
 });

@@ -32,7 +32,7 @@ try {
     window.isTauri=true;
     const qa=window.displayTest={actions:[],delay:true,fail:false};
     mockIPC(async(command,args)=>{
-      if(command==='room_display_inventory')return {mirrorRoute:[qa.triple?'3':'1','2'],disconnectedChannel:qa.disconnectedChannel,pair:qa.currentPair??'pair-a',selected:'monitor',devices:[{id:'beamer',nativeID:2,name:'LED Monitor'},{id:'monitor',nativeID:1,name:'Lehrermonitor'},...(qa.triple?[{id:'builtin',nativeID:3,name:'MacBook'}]:[])]};
+      if(command==='room_display_inventory')return {boardBlockedChannel:qa.blocked,mirrorRoute:[qa.triple?'3':'1','2'],disconnectedChannel:qa.disconnectedChannel,pair:qa.currentPair??'pair-a',selected:'monitor',devices:[{id:'beamer',nativeID:2,name:'LED Monitor'},{id:'monitor',nativeID:1,name:'Lehrermonitor'},...(qa.triple?[{id:'builtin',nativeID:3,name:'MacBook'}]:[])]};
       if(command!=='room_display_transition')return;
       qa.actions.push(args.action); qa.channel=args.channel;
       if(args.action==='reserve'){qa.reserved=args.channel;return true;}
@@ -252,6 +252,33 @@ try {
   await page.waitForFunction(()=>!window.clipFixture.room.state.active);
   assert.deepEqual(await page.evaluate(()=>window.displayTest.mirrorSelection),['3','2']);
   console.log('Drei Anzeigen: beschriftete Spiegelrichtung und IPC-Ziel geprüft.');
+
+  // A denied board only affects the teacher, once per confirmed Room session.
+  await page.evaluate(()=>{window.displayTest.blocked=window.displayTest.oldRoom;return window.clipFixture.room.start();});
+  await page.waitForFunction(()=>window.clipFixture.room.state.ready);
+  const boardDialog=page.getByRole('dialog',{name:'Touchboard gesperrt'});
+  const settings=boardDialog.getByRole('button',{name:'Eingabeüberwachung öffnen'});
+  assert.equal(await settings.count(),0);
+  await page.evaluate(async()=>{const qa=window.displayTest;qa.blocked=qa.channel;await qa.notifyDisplays();});
+  await settings.waitFor({timeout:5000});
+  assert.equal(await page.frameLocator('#display-test-room').getByText('Touchboard gesperrt').count(),0);
+  assert.ok(await boardDialog.evaluate(el=>el.matches(':modal') && el.contains(document.activeElement)));
+  await page.mouse.click(5,5);
+  assert.ok(await boardDialog.isVisible());
+  await boardDialog.getByRole('button',{name:'Ohne Touch fortfahren'}).click();
+  await page.evaluate(()=>window.displayTest.notifyDisplays());
+  await page.waitForTimeout(500);
+  assert.equal(await boardDialog.count(),0);
+  assert.equal(await page.evaluate(()=>window.displayTest.actions.includes('boardSettings')),false);
+  await page.getByRole('button',{name:/^Room Canvas, Touchboard gesperrt/}).click();
+  await page.getByRole('button',{name:'Touchboard freigeben'}).click();
+  await settings.click();
+  await page.waitForFunction(()=>window.displayTest.actions.includes('boardSettings'));
+  await boardDialog.waitFor({state:'hidden'});
+  await page.evaluate(async()=>{window.displayTest.blocked=null;await window.displayTest.notifyDisplays();});
+  await page.locator('.live-host-mode').filter({hasText:'Touchboard gesperrt'}).waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.clipFixture.room.state.ready),true);
+  await page.evaluate(()=>window.clipFixture.room.stop());
 
   // Compare stop requests with a macOS window open and its first frame still pending.
   await page.evaluate(()=>window.displayTest.noContent=true);

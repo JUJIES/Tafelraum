@@ -32,28 +32,39 @@ export function spokenLine(request, index) {
   return {text, voice, direction};
 }
 
-export function validSpeech(request) {
+export function speechIssue(request) {
   const {voice, direction, segments, profiles, dialogue = false} = request;
-  if (typeof dialogue !== 'boolean') return false;
-  if (!voices.includes(voice) || (direction !== undefined && !visibleText(direction, 500))
-    || !Array.isArray(segments) || !segments.length || segments.length > (dialogue ? dialogueLimit : 6)) return false;
+  if (typeof dialogue !== 'boolean') return 'dialogue erwartet true oder false.';
+  if (!voices.includes(voice)) return 'Unbekannte Standardstimme. Wähle eine Stimme aus voice.';
+  if (direction !== undefined && !visibleText(direction, 500)) return 'Ungültige Regie (1–500 Zeichen).';
+  const limit = dialogue ? dialogueLimit : 6;
+  if (!Array.isArray(segments) || !segments.length || segments.length > limit) return 'Erlaubt sind 1–' + limit + ' Segmente.';
   let length = 0;
-  for (const part of segments) {
-    if (typeof part !== 'string' && (!part || typeof part !== 'object'
-      || Object.keys(part).some(key => !['text', 'voice', 'direction'].includes(key))
-      || (part.voice !== undefined && !voices.includes(part.voice))
-      || (part.direction !== undefined && !visibleText(part.direction, 500)))) return false;
+  for (const [index, part] of segments.entries()) {
+    const label = 'Segment ' + (index + 1);
+    if (typeof part !== 'string') {
+      if (!part || typeof part !== 'object' || Object.keys(part).some(key => !['text', 'voice', 'direction'].includes(key))) {
+        return label + ' erwartet Text oder ein Objekt mit text, optional voice und direction.';
+      }
+      if (part.voice !== undefined && !voices.includes(part.voice)) return label + ' hat eine unbekannte Stimme.';
+      if (part.direction !== undefined && !visibleText(part.direction, 500)) return label + ' hat ungültige Regie (1–500 Zeichen).';
+    }
     const text = typeof part === 'string' ? part : part.text;
-    if (!visibleText(text, 500)) return false;
+    if (typeof text === 'string' && text.length > 500) return label + ' hat ' + text.length + ' Zeichen, maximal 500.';
+    if (!visibleText(text, 500)) return label + ' benötigt sichtbaren Text ohne Steuerzeichen.';
     length += text.length;
   }
-  if (length > 1800) return false;
-  if (!dialogue) return profiles === undefined;
+  if (length > 1800) return 'Gesamttext hat ' + length + ' Zeichen, maximal 1800.';
+  if (!dialogue) return profiles === undefined ? undefined : 'profiles erfordert dialogue=true.';
   const cast = new Set(segments.map(part => part.voice ?? voice));
-  if (cast.size < 2) return false;
-  return profiles === undefined || (profiles !== null && typeof profiles === 'object'
+  if (cast.size < 2) return 'Ein Dialog benötigt mindestens zwei verschiedene Stimmen.';
+  if (profiles !== undefined && !(profiles !== null && typeof profiles === 'object'
     && !Array.isArray(profiles) && Object.entries(profiles).every(([name, notes]) =>
-      cast.has(name) && visibleText(notes, 500)));
+      cast.has(name) && visibleText(notes, 500)))) return 'Profile nur für verwendete Stimmen mit je 1–500 Zeichen.';
+}
+
+export function validSpeech(request) {
+  return !speechIssue(request);
 }
 
 function describe(request, previousUncertainCents, previousUncertain) {

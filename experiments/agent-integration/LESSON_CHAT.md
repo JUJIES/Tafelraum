@@ -147,11 +147,38 @@ The bundled App Server registers the manifest-verified Kit skill directory
 with `skills/extraRoots/set` before starting or resuming a native thread.
 Codex selects and loads skills from the read-only Kit while the working
 directory stays in scratch. `search_kit` and `read_kit` remain reference
-tools. An optional worksheet layout citation needs a verified Kit file,
+tools. Search reports file sizes and the supported reader. Full reads take
+up to six Markdown, HTML, CSS or JSON files totalling 70,000 bytes. Use
+search excerpts for scripts or to narrow long documents. An optional worksheet layout citation needs a verified Kit file,
 with no prescribed reading tool.
 
+Codex advertises its own system skills independently of the Kit. When
+`generate_image` is available, the host also grants read-only access to
+`skills/.system/imagegen/SKILL.md`, `references/prompting.md` and
+`references/sample-prompts.md` under that skill in the active runtime
+profile. Missing or linked guides are skipped. These are optional design
+references. Keep the profile directory, CLI scripts and API fallback outside
+the grant. Use `generate_image` with working copies for edits. An empty
+`references` list is normalized to an omitted field before approval and
+duplicate checks.
+
 `browser` accepts structured actions. A mutation action reports execution.
-Use a read or screenshot in the same call to observe its result. Browser
+For isolated workspace and Kit packages, observation starts before scripts
+run. `load` and step results can include `scriptErrors` (uncaught exceptions
+and unhandled rejections), `resourceErrors` (element or policy errors) and
+up to six short relative `missingFiles` names per observation. Counts can
+overlap. Raw exceptions, external URLs and query strings stay private.
+In the lab only the authorized canvas frame is observed during actions.
+`wait` accepts a visible target with the usual 2.5 s step timeout.
+The optional isolated `viewport` uses CSS pixels and defaults to the package
+size. For a standard player, `sceneCheckFrom` selects up to 12 scenes from
+a one-based index. Sampling runs after successful actions in that disposable
+frame. It shares the developer check's scene sampling and image decoding.
+See [examples](../../docs/agent-video/README.md#optional-observations-in-the-lesson-chat).
+A failed selector or input after earlier steps ends the list
+with `executed: false` and a diagnostic. Completed observations remain
+available under the same access and frame checks. Use a read or screenshot
+in the same call to observe the result. Browser
 reads report text and field-value coverage and next offsets. To continue
 reading an edited state in a new isolated workspace or Kit call, repeat the
 preceding actions before the next read.
@@ -573,7 +600,9 @@ Availability in the UI means the search service is wired. The isolated
 thread must actually return search evidence for a successful result.
 There is no model allowlist or silent fallback to another model.
 The model formulates a public question. The default is a confirmation of
-the exact question. The web search switch permits searches across conversations
+the exact question. Repeating a manual question in one turn reports a
+denial, missing confirmation or an existing result without asking again.
+The web search switch permits searches across conversations
 for one connection. Tafelraum applies no per-connection search count. Turning
 the switch off cancels in-flight access and restores individual approval. The
 host starts a new ephemeral thread for the approved question with fixed
@@ -630,8 +659,8 @@ The shared teaching kit and source-only host do not assume installed media tools
 
 ### Optional native listening
 
-The selected model’s Codex `inputModalities` determines whether the host
-offers `listen_to_audio` and `measure_speech`. Both reads use the normal source
+Workspace authoring exposes local `measure_speech` independently of model
+audio support. Only `listen_to_audio` requires audio in Codex `inputModalities`. Both reads use the normal source
 and session checks and the same bounded decoder. Measurement returns only
 numbers and an activity flag. A supplied clip word count enables gross and
 estimated active rates. Quiet intervals use 5 ms RMS frames at about −50 dBFS
@@ -670,15 +699,19 @@ cannot open external URLs, select a provider endpoint or install material.
 See the [media guide](../../docs/agent-examples/MEDIEN.md).
 
 In manual mode the host accepts one image and one speech batch per turn.
-Each requires a separate gesture for the displayed request. The media switch
-authorizes automatic image and speech requests for the active connection.
+Each requires a separate gesture for the displayed request. The media grant
+has two alternatives. **Nur Bilder automatisch** uses an `image-v1` gesture
+bound to the connection and automation scope. Its `imageOnly` flag keeps
+speech manual. **Bilder und Sprache automatisch** uses `media-v1` and requires
+the speech key. Turn off the active mode to choose again. Both use the same
+media revocation and duplicate checks.
 An individual image uses a credential-free `image-v1` gesture. The assistant
 cannot start unapproved images in the main thread. The host enables native
 image generation in a temporary read-only Codex thread with no archive tools,
 shell or web search. It sends the prompt and optional frozen reference images,
 accepts one matching completed native image, checks the returned PNG and
 removes the thread output directory. ChatGPT usage limits apply. No API image
-fallback is available. The shared automatic switch still requires a speech key.
+fallback is available.
 
 OpenAI can charge for each speech dispatch. Tafelraum applies no estimated
 spending limit. The host prevents duplicate automatic requests across
@@ -701,7 +734,7 @@ previous take as raw PCM and its script from memory. It accepts no external audi
 Previous audio and retained history can add input charges. Duplicate checks
 still apply per spoken line. Completion, failure or revocation closes the
 sessions. A dropped connection never triggers an automatic resend.
-The agent chooses script and timing with ideas from the [media guide](../../docs/agent-examples/MEDIEN.md#spoken-dialogue).
+The agent chooses script and timing with ideas from the [media guide](../../docs/agent-examples/dialogue/GUIDE.md).
 
 An additional paid `retake_dialogue_line` requires active media automation.
 Only a completed original dialogue in this turn can supply the target.
@@ -737,8 +770,15 @@ the host checkpoints a verified private copy linked by `mediaEffectId`.
 An interrupted turn keeps these results for preview and `reopen_material_result`
 under the same recipient and source checks as other offers. A matching
 explicit offer replaces its checkpoint. With no offer or import, a single
-generation becomes a regular private result. On success the host removes remaining
-checkpoints after acknowledging the conversation write. Generation-only
+generation becomes a regular private result. If a batch stops partway,
+the tool identifies already available workspace files by segment. A normal
+chat reply still retains private copies of the incomplete batch. Reopen
+these via the saved result after restart. Never replay an uncertain send.
+After acknowledging the conversation write, the host releases the remaining
+checkpoints of complete batches. Invalid media inputs receive field or
+limit diagnostics before dispatch. Run statistics compare serialized tool
+arguments by an in-memory digest per turn. Media prompts and these digests
+stay out of the run log. Generation-only
 previews expire with the runtime. Old receipts alone cannot play audio.
 Use the ordinary confirmed material workflow for lasting results. For a
 standalone PNG or WAV, use `archive_request` with `import_media`, the
