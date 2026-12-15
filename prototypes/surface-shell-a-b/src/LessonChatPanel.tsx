@@ -279,6 +279,17 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
   }
   if (request.kind === 'approval' && request.website) {
     const site = request.website;
+    if (site.kind === 'verify' || site.kind === 'verifyDownload') {
+      return <fieldset className="lesson-chat-request lesson-chat-website" disabled={submitted || stopping}>
+        <legend>{t('Sicherheitsprüfung im Browser')}</legend>
+        <bdi dir="ltr">{site.origin}</bdi>
+        <p>{site.kind === 'verifyDownload' ? t('Erledige die Prüfung im selben Tab. Mit „Fortfahren“ übernimmt der Assistent wieder und kann eine heruntergeladene Datei verwenden.') : t('Übernimm kurz die Prüfung im Browser. Mit „Fortfahren“ gibst du den Tab an den Assistenten zurück.')}</p>
+        <div className="lesson-chat-approval-actions">
+          <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Abbrechen')}</button>
+          <button className="action-button" type="button" onClick={() => void answer(true)}>{t('Fortfahren')}</button>
+        </div>
+      </fieldset>;
+    }
     const opening = site.kind === 'open';
     return <fieldset className="lesson-chat-request lesson-chat-website" disabled={submitted || stopping}>
       <legend>{opening ? t('Website öffnen') : t('Auf der Website anmelden')}</legend>

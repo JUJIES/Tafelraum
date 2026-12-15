@@ -14,7 +14,7 @@ own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUND
 ## Mac teacher chat
 
 QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.
-Colleagues 0.1.152 requires a clean TAFELRAUM_LESSON_CHAT_RUNTIME_DIR with the pinned
+Colleagues 0.1.152 and later require a clean TAFELRAUM_LESSON_CHAT_RUNTIME_DIR with the pinned
 Codex ARM64 npm package and isolated CPython 3.12 file helper. Check the helper
 and a cold Playwright install under a synthetic HOME. The app downloads Chromium
 through the packaged Playwright CLI on first browser use. Verify the signed

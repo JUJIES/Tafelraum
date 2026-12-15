@@ -14,7 +14,7 @@ type Question = {id: string; question: string; isOther: boolean; options: {label
 type ChatMediaApproval = {scopeId: string; estimatedCents?: number; previousUncertainCents?: number; previousUncertain?: boolean} & (
   {kind: 'image'; references?: {path: string; sha256: string}[]; size: string; prompt: string; background?: 'transparent'} | {kind: 'speech'; voice: string; dialogue?: boolean; direction?: string; segments: (string | {text: string; voice?: string; direction?: string})[]}
 );
-export type ChatRequest = {id: string} & ({kind: 'approval'; text: string; website?: {kind: 'open' | 'login'; origin: string; address?: string; remember: boolean; password?: boolean; navigation?: boolean; research?: boolean}; media?: ChatMediaApproval; search?: {scopeId: string; query: string}} | {kind: 'questions'; questions: Question[]});
+export type ChatRequest = {id: string} & ({kind: 'approval'; text: string; website?: {kind: 'open' | 'login' | 'verify' | 'verifyDownload'; origin: string; address?: string; remember: boolean; password?: boolean; navigation?: boolean; research?: boolean}; media?: ChatMediaApproval; search?: {scopeId: string; query: string}} | {kind: 'questions'; questions: Question[]});
 export type ChatEffect = {
   previewAvailable?: boolean;
   estimatedCents?: number; index?: number; count?: number; transcriptCheck?: 'match' | 'review' | 'unavailable';

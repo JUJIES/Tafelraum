@@ -122,7 +122,7 @@ export async function saveScreenshot(png, workspace, signal) {
 
 export async function saveBrowserFile(bytes, extension, workspace, signal) {
   signal?.throwIfAborted();
-  if (!['png','jpg','webp','pdf'].includes(extension)) throw Error();
+  if (!['png','jpg','webp','pdf','mp3','ogg','wav'].includes(extension)) throw Error();
   const path = 'material-preview-' + randomUUID() + '.' + extension;
   const staging = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-screenshot-'));
   try {

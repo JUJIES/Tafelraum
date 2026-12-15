@@ -13,7 +13,14 @@ function filteredAddress(url, file) {
 
 export const cleanSource = url => filteredAddress(url, false);
 // An observed file anchor may use an opaque storage key. Never publish it.
-export const fileAddress = url => filteredAddress(url, true);
+export function fileAddress(url, observed = true) {
+  if (url?.search && [...url.searchParams.keys()].every(key => /^utm_(source|medium|campaign|term|content)$/i.test(key))) {
+    // Drop attribution only. Never send a query or discard functional parameters.
+    url = new URL(url);
+    url.search = '';
+  }
+  return filteredAddress(url, observed);
+}
 
 // Discard navigation state and signed parameters. Prefer a publisher's
 // same-origin canonical URL, otherwise keep only an identifiable document path.
@@ -227,4 +234,16 @@ export async function researchControl(item, type, name) {
     return /^(preview|vorschau|vorschau öffnen|show preview)$/i.test(title)
       && !form && control.hasAttribute('aria-controls');
   }, {type, name});
+}
+
+export function downloadControl(item, name) {
+  return item.evaluate((el, name) => {
+    const control = el.closest('button,a,[role=button],input[type=button]');
+    if (window !== window.top || !control || control.closest('[contenteditable],[formaction],[formmethod]')
+        || (control.form && control.type === 'submit')) return false;
+    const identity = [name, control.innerText, control.title, control.getAttribute('aria-label'),
+      control.getAttribute('data-action')].join(' ');
+    return (control.hasAttribute('download') || /download|herunterlad|runterlad|télécharger|descargar/i.test(identity))
+      && !/delete|remove|löschen|entfernen|kaufen|abonni|checkout|payment|bestell|pay|purchase|subscribe|publish|senden|send|logout|abmelden|password|passwort|confirm|bestätig/i.test(identity);
+  }, name);
 }

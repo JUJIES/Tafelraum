@@ -1,5 +1,6 @@
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
+import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, realpath, rm} from 'node:fs/promises';
@@ -56,9 +57,9 @@ async function fixture(t, retrieve, store) {
     return browser;
   }, store, retrieve);
   t.after(async () => { await service.close(); await rm(workspace, {recursive: true, force: true}); });
-  state.start = (draft = false, automation) => {
+  state.start = (draft = false, automation, turn) => {
     const controller = new AbortController();
-    const liveTurn = {signal: controller.signal, async ask({text}) {
+    const liveTurn = turn ?? {signal: controller.signal, async ask({text}) {
       state.requests.push(text);
       if (state.onAsk) await state.onAsk(text);
       return state.approved;
@@ -542,4 +543,268 @@ test('account research rechecks the form after an earlier action changes it', as
   assert.equal(state.requests.length,1);
   assert.equal(await page.locator('form').getAttribute('method'),'post');
   assert.equal(await page.locator('input').inputValue(),'');
+});
+
+test('automatic research downloads MP3, WAV and Ogg audio, rejecting mismatched MIME and video', async t => {
+  const ogg = packet => {
+    const header = Buffer.alloc(28);
+    header.write('OggS');
+    header[5] = 2;
+    header[26] = 1;
+    header[27] = packet.length;
+    return Buffer.concat([header, Buffer.from(packet)]);
+  };
+  const mp3 = Buffer.from('fffb9064', 'hex');
+  const wav = Buffer.alloc(46);
+  wav.write('RIFF');
+  wav.write('WAVE', 8);
+  let file;
+  const state = await fixture(t, async () => file);
+  const turn = state.start(false, await researchGrant());
+  const download = (mime, bytes) => {
+    file = {mime, bytes};
+    return turn.run({mode:'download',url:url+'recording'});
+  };
+  for (const [mime, bytes, extension] of [
+    ['audio/mpeg', mp3, 'mp3'], ['audio/mp3', Buffer.from('ID3\x04\0\0\0\0\0\0'), 'mp3'],
+    ['audio/wav', wav, 'wav'], ['audio/x-wav', wav, 'wav'],
+    ['application/ogg', ogg('\x01vorbis'), 'ogg'], ['audio/ogg', ogg('OpusHead'), 'ogg'],
+  ]) {
+    const result = await download(mime, bytes);
+    const saved = JSON.parse(result[1].text);
+    assert.ok(saved.path.endsWith('.' + extension));
+    assert.equal(saved.size, bytes.length);
+    assert.equal(saved.source, url+'recording');
+  }
+  for (const [mime, bytes] of [
+    ['application/ogg', ogg('\x80theora')], ['audio/ogg', mp3], ['audio/wav', Buffer.from('RIFFxxxxWEBP'.padEnd(50))],
+    ['audio/mpeg', Buffer.from('<html>')], ['application/octet-stream', mp3],
+  ]) assert.match((await download(mime, bytes))[0].text, /nicht verfügbar/);
+  assert.deepEqual(state.requests, []);
+});
+
+test('audio links lose only tracking tags before approval and public transfer', async t => {
+  const transfers = [];
+  const state = await fixture(t, async target => {
+    transfers.push(target.href);
+    return {mime:'audio/mpeg', bytes:Buffer.from('fffb9064', 'hex')};
+  });
+  const {run} = state.start();
+  const file = 'https://files.invalid/song.mp3';
+  const tagged = file + '?utm_source=library&utm_campaign=index&utm_content=original';
+  await run({url});
+  await state.context.pages()[0].setContent('<a href="' + tagged + '">Song</a>');
+  const song = ref(await run({}), 'Song');
+  const result = await run({mode:'download', ref:song});
+  assert.equal(JSON.parse(result[1].text).source, file);
+  assert.equal(state.requests.length, 2);
+  assert.ok(state.requests[1].includes(file));
+  assert.ok(!state.requests[1].includes('utm_'));
+  for (const suffix of ['&key=secret', '&utm_token=private', '#fragment']) {
+    await run({mode:'download', url:tagged + suffix});
+  }
+  assert.deepEqual(transfers, [file]);
+  assert.equal(state.requests.length, 2);
+});
+
+test('downloadClick captures only a requested browser file and cites the page, not a blob', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  await run({url});
+  const page = state.context.pages()[0];
+  await page.setContent(`<button onclick="save('track.mp3','ID3test')">Free download</button>
+    <button onclick="save('fake.mp3','&lt;html&gt;')">Download fake</button>
+    <button onclick="save('bad.exe','ID3test')">Download executable</button>
+    <button onclick="document.title='wrong'">Delete download</button>
+    <script>
+      function save(name, value) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([value], {type:'audio/mpeg'}));
+        a.download = name;
+        a.click();
+      }
+    </script>`);
+  const result = await run({});
+  const click = label => run({mode:'downloadClick',ref:ref(result,label)});
+  const saved = await click('Free download');
+  assert.equal(saved.length,2,JSON.stringify(saved));
+  assert.equal(JSON.parse(saved[1].text).source,url);
+  assert.match(saved[1].text,/material-preview-.*\.mp3/);
+  for (const name of ['Download fake','Download executable','Delete download']) {
+    assert.equal((await click(name)).length,1);
+  }
+  assert.notEqual(await page.title(),'wrong');
+  assert.deepEqual(state.requests,[]);
+});
+
+test('downloadClick checks account consent and revalidates the visible control before clicking', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  await run({mode:'account',url});
+  const page = state.context.pages()[0];
+  await page.setContent('<button onclick="document.title=1">Download</button>');
+  const button = ref(await run({}), 'Download');
+  state.onAsk = () => page.locator('button').evaluate(el => {el.textContent = 'Changed';});
+  await run({mode:'downloadClick',ref:button});
+  assert.match(state.requests.at(-1), /Downloadkontingent/);
+  assert.notEqual(await page.title(),'1');
+});
+
+test('revoking automatic search cancels a pending download click', async t => {
+  const state = await fixture(t);
+  const grant = await researchGrant();
+  const {run} = state.start(false, grant);
+  await run({url});
+  const page = state.context.pages()[0];
+  await page.setContent('<button onclick="document.title=1">Download</button>');
+  const pending = run({mode:'downloadClick',ref:ref(await run({}), 'Download')});
+  await page.waitForFunction(() => document.title === '1', null, {timeout:3000});
+  grant.revoke('search');
+  assert.equal((await pending).length, 1);
+  assert.deepEqual(state.requests, []);
+});
+
+test('a session download uses the approved button and keeps temporary addresses and filenames private', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  await run({mode:'account',url});
+  const page = state.context.pages()[0];
+  await page.route('**/export?*', route => route.fulfill({
+    headers:{'Content-Disposition':'attachment; filename="private-lesson.pdf"'},
+    contentType:'application/pdf', body:'%PDF-1.7\n%%EOF',
+  }));
+  await page.setContent('<button onclick="location.href=\'/export?token=private-value\'">Download PDF</button>');
+  const button = ref(await run({}), 'Download PDF');
+  const result = await run({mode:'downloadClick',ref:button});
+  assert.equal(state.requests.length,2);
+  assert.match(state.requests[1],/Downloadkontingent/);
+  const saved = JSON.parse(result[1].text);
+  assert.equal(saved.source,url);
+  assert.match(saved.path,/\.pdf$/);
+  assert.doesNotMatch(JSON.stringify(result),/private-value|private-lesson/);
+});
+
+test('downloadClick receives a public file from another host without changing the source tab', async t => {
+  const transfers = [];
+  const state = await fixture(t, async target => {
+    transfers.push(target.href);
+    return {mime:'audio/mpeg',bytes:Buffer.from('fffb9064','hex')};
+  });
+  const {run} = state.start(false, await researchGrant());
+  await run({url});
+  const page = state.context.pages()[0];
+  await page.unroute('**/*');
+  await page.setContent(`<button onclick="location.href='https://files.invalid/sound.mp3?utm_source=school'">Download sound</button>`);
+  const result = await run({mode:'downloadClick',ref:ref(await run({}),'Download sound')});
+  assert.equal(page.url(),url);
+  assert.deepEqual(transfers,['https://files.invalid/sound.mp3']);
+  const file = JSON.parse(result[1].text);
+  assert.equal(file.source,url);
+  assert.match(file.path,/\.mp3$/);
+  assert.doesNotMatch(JSON.stringify(result),/files\.invalid/);
+  assert.deepEqual(state.requests,[]);
+});
+
+test('external button never opens HTML or passes signed query parameters to public retrieval', async t => {
+  const transfers = [];
+  const state = await fixture(t, async target => {
+    transfers.push(target.href);
+    return {mime:'text/html',bytes:Buffer.from('<html>')};
+  });
+  const {run} = state.start(false, await researchGrant());
+  await run({url});
+  const page = state.context.pages()[0];
+  await page.unroute('**/*');
+  for (const address of ['https://files.invalid/song?token=private','https://files.invalid/page']) {
+    await page.setContent(`<button onclick="this.textContent='Hinweis anzeigen';location.href='${address}'">Download</button>`);
+    const result = await run({mode:'downloadClick',ref:ref(await run({}),'Download')});
+    assert.match(result[0].text,address.includes('?') ? /Parameter/ : /Externer Dateiserver/);
+    assert.match(result.at(-1).text,/Hinweis anzeigen/);
+    assert.doesNotMatch(result[0].text,/private/);
+    assert.equal(page.url(),url);
+  }
+  assert.deepEqual(transfers,['https://files.invalid/page']);
+});
+
+test('temporary verification pauses control and resumes on the same tab with fresh references', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  const home = await run({url});
+  const tab = state.context.pages()[0];
+  let parallel;
+  state.onAsk = async () => {
+    parallel = run({});
+    await tab.setContent('<button>Continue lesson</button>');
+  };
+  const result = await run({mode:'verify'});
+  assert.match((await parallel).at(-1).text,/Continue lesson/);
+  assert.match(result.at(-1).text,/Continue lesson/);
+  assert.equal(state.context.pages()[0],tab);
+  assert.match((await run({mode:'link',ref:ref(home,'Details')}))[0].text,/veraltet/);
+  assert.equal(state.requests.length,1);
+});
+
+test('manual download waits for the teacher and keeps the file and refreshed tab', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  await run({url});
+  const tab = state.context.pages()[0];
+  state.onAsk = async () => {
+    const started = tab.waitForEvent('download',{timeout:3000});
+    await tab.evaluate(() => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['ID3test'],{type:'audio/mpeg'}));
+      a.download = 'sample.mp3';
+      a.click();
+    });
+    await started;
+    await tab.setContent('<h1>Verified</h1>');
+  };
+  const result = await run({mode:'verifyDownload'});
+  assert.match(result[1].text,/material-preview-.*\.mp3/);
+  assert.match(result.at(-1).text,/Verified/);
+  assert.equal(state.requests.length,1);
+});
+
+test('manual verification never exposes protected content or resumes after a refusal', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  await run({url});
+  state.onAsk = () => state.context.pages()[0].setContent('<input type=password><p>secret</p>');
+  const response = await run({mode:'verify'});
+  assert.match(response[0].text,/geschützt/);
+  assert.doesNotMatch(JSON.stringify(response),/secret/);
+  state.onAsk = undefined;
+  state.approved = false;
+  await run({url});
+  assert.match((await run({mode:'verify'}))[0].text,/Abgelehnt/);
+  assert.match((await run({}))[0].text,/Abgelehnt/);
+});
+
+test('returning without a download reports no file and never clicks the button', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  await run({url});
+  const tab = state.context.pages()[0];
+  await tab.setContent('<button onclick="document.title=1">Download</button>');
+  const response = await run({mode:'verifyDownload'});
+  assert.match(response[1].text,/Keine Datei/);
+  assert.match(response.at(-1).text,/Download/);
+  assert.notEqual(await tab.title(),'1');
+  assert.equal(state.requests.length,1);
+});
+
+test('closing the verification tab dismisses the live request and rejects a late response', {timeout:8000}, async t => {
+  const state = await fixture(t);
+  const turn = createLiveTurn('chat', 'check', []);
+  const {run} = state.start(false, await researchGrant(), turn);
+  await run({url});
+  const pending = run({mode:'verifyDownload'});
+  while (!turn.snapshot('chat').pending) await new Promise(resolve => setTimeout(resolve,10));
+  const request = turn.snapshot('chat').pending;
+  assert.equal(request.website.kind, 'verifyDownload');
+  await state.context.pages()[0].close();
+  assert.match((await pending)[0].text,/Abgelehnt/);
+  assert.equal(turn.snapshot('chat').pending, undefined);
+  assert.equal(turn.answer(request.id, true), false);
 });

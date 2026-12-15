@@ -360,6 +360,18 @@ try {
         await box.waitFor({state:'hidden'});
         assert.deepEqual(siteFixture.websiteAnswers.at(-1), {approved:true,remember:true,navigation:kind==='open',password:kind==='login'});
       }
+      for (const kind of ['verify','verifyDownload']) {
+        siteFixture.website(kind, false);
+        const box = sites.locator('.lesson-chat-website');
+        await box.getByText(de ? 'Sicherheitsprüfung im Browser' : 'Browser verification').waitFor();
+        assert.equal(await box.getByRole('checkbox').count(), 0);
+        assert.ok(await box.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await box.screenshot({
+          path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, lang + '-' + kind + '.png')});
+        await box.getByRole('button').last().click();
+        await box.waitFor({state:'hidden'});
+        assert.equal(siteFixture.websiteAnswers.at(-1), true);
+      }
       console.log(engine.name(), lang, 'website choices and removal passed');
       await sites.close();
       const page = await browser.newPage({viewport: {width: workspace ? 1190 : 800, height: 760}});

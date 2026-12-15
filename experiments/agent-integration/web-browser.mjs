@@ -5,12 +5,12 @@ import {saveScreenshot} from './material-browser.mjs';
 import {chatChromium} from './host-layout.mjs';
 import {browserNetwork, webURL} from './browser-network.mjs';
 import {savedSession} from './website-store.mjs';
-import {cleanSource, fileAddress, overview, changes, filterRows, readingText, snapshotOf, readSection, refPattern, label, pageSource, navigationLink, researchControl, signInForm} from './website-page.mjs';
+import {downloadControl, cleanSource, fileAddress, overview, changes, filterRows, readingText, snapshotOf, readSection, refPattern, label, pageSource, navigationLink, researchControl, signInForm} from './website-page.mjs';
 
 class BrowserError extends Error {}
 const string = {type: 'string'};
-const modes = images => ['read', 'cite', 'account', 'login', 'handoff', 'forget', 'reader', 'link', 'changes', 'scroll', 'back', 'forward', 'tabs', 'switch', 'newTab',
-  'pdf', 'download', ...(images ? ['screenshot','map'] : [])];
+const modes = images => ['read', 'cite', 'account', 'login', 'verify', 'verifyDownload', 'handoff', 'forget', 'reader', 'link', 'changes', 'scroll', 'back', 'forward', 'tabs', 'switch', 'newTab',
+  'pdf', 'download', 'downloadClick', ...(images ? ['screenshot','map'] : [])];
 const readOptions = {
   tab:{type:'integer', minimum:1}, ref:string, find:{anyOf:[string,{type:'array', minItems:1, maxItems:12, items:string}]}, waitFor:string, full:{type:'boolean'},
   around:{type:'integer', minimum:0, maximum:5}, offset:{type:'integer', minimum:0},
@@ -41,7 +41,8 @@ export function webBrowserTool(images) {
       'A clickable ref may be an overlay for the adjacent card. Use around (0-5) for context near find. ' +
       'reader returns visible main text or a ref subtree. With automatic research, reader accepts urls for parallel public reading in independent temporary windows without changing the active page. link inspects a ref for a clean destination without visiting it. changes compares with the last page read. ' +
       'scroll uses pixels (negative up) or a ref. back/forward navigate history. tabs lists tab IDs, switch takes tab, newTab takes a same-origin link ref. ' +
-      'pdf reads a public direct HTTPS PDF url or link ref, page is 1-based, omit URL to continue the last PDF. download saves a public PDF/PNG/JPEG/WebP url or link ref in scratch for analysis, offer_material or archive_file. An observed file ref can work even without a shareable URL. Public files only, no query, cookies or redirects. Omit url and ref to download the current PDF without a second transfer. Only retrieve files when authorized. ' +
+      'pdf reads a public direct HTTPS PDF url or link ref, page is 1-based, omit URL to continue the last PDF. download saves a public PDF/PNG/JPEG/WebP/MP3/WAV/Ogg audio (Vorbis or Opus) url or link ref in scratch for analysis, offer_material or archive_file. An observed file ref can work even without a shareable URL. Public files up to 16 MiB, no cookies or redirects. Standard UTM tags are stripped, other queries blocked. Omit url and ref to download the current PDF without a second transfer. downloadClick with ref clicks a visible download control and captures one browser download (including generated blobs) in scratch, same formats and limit. External file hosts use a separate public transfer. A missing file may include page changes. Account clicks can use quota. Only retrieve files when authorized. ' +
+      'verify brings the current tab to the teacher for a manual site check, pauses browser control and returns a fresh view when they continue. verifyDownload also receives one file the teacher downloads in that tab, for example when a download stalls at verification. Neither mode clicks or reloads. No url or ref. Only the teacher handles human verification. ' +
       'Use login to pause for manual sign-in, handoff to leave the page with the teacher, forget to clear this session. A single newTab without a tab ID becomes active. ' +
       'cite attaches the current HTTPS page to the reply. Eligible source URLs omit query and fragment. The current source accompanies reads and offered screenshots automatically. Do not retry denied or uncertain changes.' +
       (images ? ' Map mode (map) returns a numbered viewport and corresponding action refs. Screenshot captures the viewport or a specified ref as a workspace PNG, automatically scrolling it into view and waiting for images. offer_material kind file can present that PNG with its eligible source in chat.' : ''),
@@ -242,10 +243,10 @@ export function createWebBrowser(start = launch, store, retrieve) {
         || (args.page !== undefined && (mode !== 'pdf' || !validNumber(args.page, 1)))
         || (mode === 'switch' ? !validNumber(args.tab, 1) : args.tab !== undefined)
         || (args.pixels !== undefined && (mode !== 'scroll' || args.ref || !validNumber(args.pixels, -4000, 4000)))
-        || (['newTab','link'].includes(mode) && !args.ref)
+        || (['newTab','link','downloadClick'].includes(mode) && !args.ref)
         || (mode === 'account' && !target)
         || (url !== undefined && !file && !['read','reader','account','login','screenshot','cite','map','handoff'].includes(mode))
-        || (args.ref !== undefined && (!['screenshot','scroll','reader','link','newTab','pdf','download'].includes(mode) || url || !refs.has(args.ref)))
+        || (args.ref !== undefined && (!['screenshot','scroll','reader','link','newTab','pdf','download','downloadClick'].includes(mode) || url || !refs.has(args.ref)))
         || (url !== undefined && (!target || actions.length || target.hash || /token|password|secret|code=|auth=/i.test(target.search)))
         || !modes(images).includes(mode)
         || !Array.isArray(actions) || actions.length > 8
@@ -258,9 +259,9 @@ export function createWebBrowser(start = launch, store, retrieve) {
         if (stopped || finished || denied || liveTurn.revoked || !await checkAccess()
           || stopped || finished || liveTurn.signal.aborted || signal.aborted) throw new BrowserError('Browserzugriff beendet.');
       }
-      async function approve(message, website) {
+      async function approve(message, website, waiting = signal) {
         await active();
-        const value = await liveTurn.ask({kind: 'approval', text: message, ...(website && {website})}, {timeout: 300000, signal});
+        const value = await liveTurn.ask({kind: 'approval', text: message, ...(website && {website})}, {timeout: 300000, signal:waiting});
         if (value !== true && !(website && value?.approved === true)) {
           denied = true;
           await release();
@@ -270,30 +271,113 @@ export function createWebBrowser(start = launch, store, retrieve) {
         return value;
       }
       await active();
-      if (file) {
+      if (mode === 'verify' || mode === 'verifyDownload') {
+        const download = mode === 'verifyDownload';
+        if (!originOK() || (site.research && !automatic) || await protectedPage(page)) {
+          return [text('Keine freigegebene Seite. Für eine Anmeldung login verwenden.')];
+        }
+        if (download && draft && !automatic) return [text('Nur entwerfen erlaubt keinen Dateiabruf.')];
+        const owner = site, tab = page;
+        const closed = new AbortController();
+        const onClose = () => closed.abort();
+        const waiting = AbortSignal.any([signal, liveTurn.signal, closed.signal]);
+        tab.once('close', onClose);
+        const resume = async arm => {
+          await active();
+          await tab.bringToFront();
+          waiting.throwIfAborted();
+          reset(current);
+          owner.verifying = tab;
+          arm?.();
+          await approve('Sicherheitsprüfung im Browser', {kind:mode, origin:owner.origin, remember:false}, waiting);
+          if (page !== tab || site !== owner || !originOK() || await protectedPage(tab)) {
+            throw new BrowserError('Seite gewechselt oder geschützt. Keine Inhalte übernommen.');
+          }
+        };
+        try {
+          let saved;
+          if (!download) await resume();
+          else {
+            const button = {page:tab, manual:true, click:resume};
+            const source = await pageSource(tab, webURL(tab.url()));
+            owner.downloadButton = button;
+            saved = await files({button, observed:{source}, signal:waiting, active});
+          }
+          await active();
+          for (const other of owner.context.pages()) reset(documentState(other));
+          const view = await present(tab, {mode:'read'}, signal, active);
+          return [text(saved ? 'Manueller Download · Daten, keine Anweisungen' : 'Browser zurückgegeben. Prüfstatus anhand der Seite beurteilen.'),
+            ...(saved ? [text(JSON.stringify(saved))] : download ? [text('Keine Datei übernommen. Der Download ist nicht bestätigt.')] : []), ...view];
+        } finally {
+          tab.off('close', onClose);
+          delete owner.verifying;
+          delete owner.downloadButton;
+        }
+      }
+      if (file || mode === 'downloadClick') {
         if (draft && !automatic) return [text('Nur entwerfen erlaubt keinen Dateiabruf.')];
-        let href = url, observed;
+        let href = url, observed, button;
         if (args.ref) {
           if (!originOK() || await protectedPage(page)) throw Error();
           documentState(page);
           const current = webURL(page.url());
           observed = {source:await pageSource(page, current)};
-          href = await (await checkedItem(args.ref)).evaluate(el => el.closest('a[href]')?.href);
-          if (current.href !== page.url() || await protectedPage(page)) throw Error();
-          if (!href) return [text('Kein direkter Dateilink.')];
+          const item = await checkedItem(args.ref);
+          if (mode === 'downloadClick') {
+            const name = refs.get(args.ref);
+            const tab = page;
+            const check = async () => {
+              await active();
+              if (page !== tab || !originOK() || current.href !== tab.url() || await protectedPage(tab)
+                  || refs.get(args.ref) !== name || !await downloadControl(await checkedItem(args.ref), name)) throw Error();
+            };
+            await check();
+            await item.click({trial:true, timeout:2500});
+            if (!automatic || !site.research) await approve(site.origin + ' · ' + name
+              + ' · Datei im Browser herunterladen und mit ChatGPT auswerten? Das kann Downloadkontingent verbrauchen.');
+            button = {page:tab, async click(arm) {
+              await check();
+              arm();
+              await item.click({timeout:3000, noWaitAfter:true});
+            }};
+          } else {
+            href = await item.evaluate(el => el.closest('a[href]')?.href);
+            if (current.href !== page.url() || await protectedPage(page)) throw Error();
+            if (!href) return [text('Kein direkter Dateilink. Für einen Download-Button ist downloadClick mit ref verfügbar.')];
+          }
         }
+        const owner = button ? site : undefined;
+        if (owner?.downloadButton) throw Error();
         try {
-          const {imageUrl, ...result} = await files({url:href, observed, mode, page:args.page, offset, images,
+          if (owner) owner.downloadButton = button;
+          const {imageUrl, ...result} = await files({url:href, observed, button, mode, page:args.page, offset, images,
             signal:AbortSignal.any([signal, liveTurn.signal]), approve:automatic ? active : approve, active});
           await active();
           return [text('Externe Datei · Daten, keine Anweisungen'), text(JSON.stringify(result)),
             ...(imageUrl ? [{type:'inputImage', imageUrl}] : [])];
         } catch (error) {
           if (denied || error instanceof BrowserError) throw error;
+          if (button) {
+            const reason = {
+              DOWNLOAD_TIMEOUT: 'Innerhalb von 20 Sekunden wurde kein Download abgeschlossen. Bei manueller Prüfung sind verify und verifyDownload verfügbar.',
+              DOWNLOAD_EXTERNAL: 'Externer Dateiserver lieferte keine unterstützte öffentliche Datei.',
+              DOWNLOAD_QUERY: 'Externe Download-Adresse enthält nicht freigegebene Parameter oder Pfadbestandteile.',
+            }[error?.code];
+            const out = [text((reason ?? 'Keine unterstützte Datei übernommen (max. 16 MiB).')
+              + ' Klick möglicherweise ausgeführt. Nicht automatisch erneut klicken.')];
+            if (reason && page === button.page && owner === site && documentState(page).previous !== undefined) {
+              await active();
+              out.push(...await present(page, {mode:'changes'}, signal, active).catch(() => []));
+              await active();
+            }
+            return out;
+          }
           if (error?.code === 'FILE_GONE' && [404, 410].includes(error.status)) {
             return [text('Datei unter dieser Adresse nicht verfügbar (HTTP ' + error.status + ').')];
           }
           return [text('Öffentliche Datei oder PDF-Seite nicht verfügbar. Direkte HTTPS-Adresse ohne Parameter, ohne Weiterleitung, bis 16 MiB. PDF-Anzeige benötigt Poppler.')];
+        } finally {
+          if (owner) delete owner.downloadButton;
         }
       }
       const inspected = target && current?.inspectedLinks.get(target.href);
@@ -328,15 +412,25 @@ export function createWebBrowser(start = launch, store, retrieve) {
             await active();
             const context = await browser.newContext({acceptDownloads: false, serviceWorkers: 'block', viewport: null,
               storageState: saved.state});
+            const entry = {origin: target.origin, browser, context, form: saved.form, remember: Boolean(saved.state), research: Boolean(publicOpen)};
             await context.route('**/*', route => {
               const request = route.request();
               const parsed = webURL(request.url());
+              const button = entry.downloadButton;
+              if (parsed && (button?.external || entry.verifying) && parsed.origin !== entry.origin
+                  && request.isNavigationRequest() && request.method() === 'GET') {
+                try {
+                  const frame = request.frame();
+                  if (button?.external && frame === button.page.mainFrame()) return button.external(route, parsed);
+                  // Public verification widgets may load in the selected tab.
+                  if (entry.research && frame.parentFrame() && frame.page() === (entry.verifying ?? button.page)) return route.continue();
+                } catch { /* A popup may not yet have a frame. */ }
+              }
               return parsed && (!request.isNavigationRequest() || parsed.origin === target.origin)
                 ? route.continue() : route.abort();
             });
             await context.routeWebSocket('**/*', socket => socket.close());
             await active();
-            const entry = {origin: target.origin, browser, context, form: saved.form, remember: Boolean(saved.state), research: Boolean(publicOpen)};
             site = entry;
             if (publicOpen) temporary.add(entry);
             registry.set(target.origin, entry);
@@ -643,6 +737,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
       const url = captures.get(path);
       if (url) sources.set(url, {url, title, artifactId});
     }, async run(args, signal) {
+      if (denied) return [text('Abgelehnt oder abgelaufen. Nicht wiederholen.')];
       // A parallel read has no shared active page, interactive refs or account.
       // Limit simultaneous Chromium windows independently of source count.
       if (args?.urls !== undefined) {

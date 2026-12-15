@@ -695,7 +695,7 @@ Desktop staging copies Playwright, not the browser binary. Each approved
 origin gets a temporary visible context. Its HTTPS proxy checks public IPv4
 destinations and connects to the checked address. Cross-origin navigation,
 service workers and WebSockets are restricted. Some SSO flows and complex
-apps may need manual use elsewhere. Browser uploads and ordinary browser downloads remain blocked.
+apps may need manual use elsewhere. Uploads and unsolicited downloads remain blocked.
 
 The connection's `search` grant (gesture scope `research-v3`) also covers
 public browsing, form interaction, navigation and supported temporary
@@ -707,13 +707,50 @@ off aborts transfers, resets the reusable PDF and closes controlled public
 windows. Further opens require confirmation. Handed-off windows remain
 under teacher control. Lesson edits and adoption have independent rights.
 
+For temporary manual verification, `verify` foregrounds the existing tab
+and waits for the teacher's explicit response through the website approval
+UI. `verifyDownload` also arms one supported file capture during the pause.
+Neither mode clicks a control or reloads the document. The studio serializes
+browser calls. Continue checks access, origin and sensitive fields again,
+discards earlier references and returns a fresh page read. It never certifies
+that the website accepted the check. A missing file is reported explicitly.
+Closing the tab, cancelling, revoking the grant or timing out ends the pause.
+The teacher has five minutes to respond. An active transfer can complete
+for up to 20 seconds after the response. `login` remains separate, and
+`handoff` leaves the browser with the teacher without resuming.
+
+Use `downloadClick` with a current visible download control to capture one
+Chromium download, including a same-origin blob. Automatic search covers
+public contexts. Account contexts always require confirmation for this click
+because it can spend quota. During a public download, embedded HTTPS GET
+frames can load verification widgets. Top-level navigation remains restricted.
+If that click starts a main-frame GET to another HTTPS host, cancel
+navigation without replacing the document. The public file reader can
+retrieve one eligible file without credentials, redirects or functional
+query parameters. Never pass an external document to the tab. This path
+shares the same size, MIME and signature checks as direct retrieval.
+An external transfer failure or timeout can include the visible page
+changes for agent review. A dialog or preview alone does not confirm
+an original download. Never replay a possibly quota-consuming click.
+
+`browser-files.mjs` temporarily enables Chromium downloads in a private
+directory for the selected context. Only an event from the selected main
+frame is eligible. Check suggested extension and file signature, progress
+and final size (16 MiB). Restore deny and remove temporary files on every
+exit. Only the referring page may become a citation. The agent gets a
+random scratch filename and no browser token or signed download URL.
+
 The separate `pdf` and `download` modes accept direct public HTTPS file
 addresses or observed anchor refs. Outside automatic research each transfer needs approval, even with a
 navigation grant, and draft mode blocks transfers. No cookies,
 redirects, query strings, fragments or private network destinations.
+File URLs with only UTM source, medium, campaign, term or content tags are
+normalized before approval, transfer and citation. The public file request
+identifies Tafelraum by its project URL without user or lesson details.
 `browser-files.mjs` pins the checked IPv4 address, checks MIME and file
 signatures and limits transfers to 16 MiB. Supported files are PDF, PNG,
-JPEG and WebP. PDF pages use the existing Poppler tools (pdfinfo,
+JPEG, WebP, MP3, WAV and Ogg audio (Vorbis or Opus). Audio downloads use the same
+search permission and temporary workspace as documents. PDF pages use the existing Poppler tools (pdfinfo,
 pdftotext and pdftoppm on PATH). Omit the URL for subsequent pages of
 the last approved PDF in this turn. Reading and saving that PDF share
 one approved byte buffer. An observed file link can have long opaque

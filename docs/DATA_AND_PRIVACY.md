@@ -97,11 +97,29 @@ existing permissions only when every step is covered. Other form edits
 and ambiguous buttons require confirmation before the group starts. Source links open externally and may need a separate
 sign-in. Browser sessions are isolated by HTTPS origin and ChatGPT recipient.
 
-With automatic search off, reading a public PDF or retrieving a public
-PDF, PNG, JPEG or WebP requires separate approval for the exact HTTPS address. The last PDF
+A temporary verification request brings the existing browser tab forward.
+Complete any human check there. Choose **Continue** to return control and
+share the refreshed page. If the prompt also mentions downloads, the
+assistant can receive one supported file downloaded in that tab during
+the pause. **Cancel** stops the transfer. Neither option saves a password
+or enables persistent login. The pause expires after five minutes.
+
+A browser download button can use the current website session, including
+cookies. In account windows the assistant asks for confirmation before
+using a download button, even with automatic search enabled. A click
+can consume quota even if no usable file arrives. Public downloads can
+load embedded verification widgets. When the button navigates to another
+file host, the assistant can retrieve a public file there without forwarding
+session cookies, the referring URL or signed parameters. The original page
+remains open. A failed transfer can return visible page changes to ChatGPT.
+The assistant accepts PDF, PNG, JPEG,
+WebP, MP3, WAV and Ogg audio (Vorbis or Opus) up to 16 MiB per file.
+
+With automatic search off, direct file retrieval requires separate approval
+for the exact HTTPS address. The last PDF
 can be read and saved again in this task using the same approved bytes.
 An opaque file address can appear in the approval. Its eligible referring
-page supplies the citation instead. The transfer sends
+page supplies the citation instead. A direct file transfer sends
 no browser cookies and follows no redirects. Page text and rendered PDF
 pages may reach ChatGPT. Approved files go to temporary scratch. Offering
 a file can retain a private conversation copy and its eligible source.

@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-15 · Browser downloads in 0.1.153
+
+The assistant can use download controls and direct links for supported files,
+including audio. A user can take over a tab for a site check and return it
+to the assistant. Site restrictions can still prevent a download.
+
 ## 2026-12-15 · Optional teacher chat on Colleagues Mac
 
 The fixed teacher app origin and channel select native chat, independently of
