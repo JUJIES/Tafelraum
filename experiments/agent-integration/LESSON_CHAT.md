@@ -1077,7 +1077,7 @@ See [Codex authentication](https://developers.openai.com/codex/auth) and
 [App Server auth](https://developers.openai.com/codex/app-server#auth-endpoints)
 for applicability to local applications.
 
-The optional Mac host requires a working `/usr/bin/python3` with POSIX
+Colleagues bundle a standalone Python file helper. Personal and QA require a working `/usr/bin/python3` with POSIX
 descriptor-relative file operations. Keep `workspace_paths.py`,
 `private_lesson_store.py` and `workspace-copy.py` together in trusted
 resources. The private store binds the archive and parent directories,
@@ -1107,7 +1107,7 @@ capability of the test app. [Build and launch instructions](README.md#macos-desk
 
 Set `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` to include the pinned runtime in
 the personal Mac build. The desktop server uses the existing archive.
-Public and colleagues packages omit the service. QA uses synthetic profiles.
+Colleagues 0.1.152 includes the same opt-in host with the updater enabled. Public packages omit the service. QA uses synthetic profiles.
 
 The first connection initializes the service for previously disabled
 profiles. On later launches, the enabled service tries to restore the

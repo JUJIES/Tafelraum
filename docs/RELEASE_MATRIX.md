@@ -11,9 +11,14 @@ Verify each staged kit against its exact build source with
 Record its material revision and confirm that each packaged server accepts its
 own kit and rejects a swapped manifest. See [contract 63](implementation/63_BUNDLED_AGENT_KIT.md).
 
-## Mac chat previews
+## Mac teacher chat
 
-Only QA lesson chat and the personal Mac preview stage FFmpeg and ffprobe.
+QA lesson chat, personal Mac and Colleagues stage FFmpeg and ffprobe.
+Colleagues 0.1.152 requires a clean TAFELRAUM_LESSON_CHAT_RUNTIME_DIR with the pinned
+Codex ARM64 npm package and isolated CPython 3.12 file helper. Check the helper
+and a cold Playwright install under a synthetic HOME. The app downloads Chromium
+through the packaged Playwright CLI on first browser use. Verify the signed
+updater independently. Public, pilot and manual packages omit the teacher host.
 `scripts/prepare-chat-ffmpeg.mjs` verifies both source archives by SHA-256 before extraction.
 The first build needs access to ffmpeg.org and downloads.sourceforge.net or the pinned
 `ffmpeg-9.1.tar.xz` and `lame-3.100.tar.gz` in `local-data/ffmpeg/`. Xcode tools compile

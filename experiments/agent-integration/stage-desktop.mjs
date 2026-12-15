@@ -20,7 +20,7 @@ export async function stageChatScripts(experiment, personal) {
   if (!personal) await cp(new URL('fixtures/', import.meta.url), join(experiment, 'fixtures'), {recursive: true});
 }
 
-export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
+export async function stageLessonChatDesktop(resources, {runtimeDir, colleagues = false} = {}) {
   const runtime = runtimeDir ? pathToFileURL(join(runtimeDir, 'node_modules') + '/') : qaRuntime;
   const experiment = join(resources, 'experiments', 'agent-integration');
   const modules = join(experiment, 'runtime', 'node_modules');
@@ -38,6 +38,13 @@ export async function stageLessonChatDesktop(resources, {runtimeDir} = {}) {
     const manifest = JSON.parse(await readFile(new URL(`${name}/package.json`, source), 'utf8'));
     assert.equal(manifest.version, version, `Unexpected lesson chat runtime version for ${name}`);
     await cp(new URL(name + '/', source), join(modules, name), {recursive: true});
+  }
+  if (colleagues) {
+    // Whitelist the standalone helper, never stage an entire local Python environment.
+    for (const file of ['bin/python3.12', 'lib/python312.zip', 'lib/python3.12/lib-dynload/README', 'LICENSE.txt']) {
+      await cp(join(runtimeDir, 'python', file), join(experiment, 'runtime/python', file));
+    }
+    await copyFile(join(modules, 'playwright/LICENSE'), join(experiment, 'runtime/CODEX-APACHE-2.0.txt'));
   }
   await stageChatFFmpeg(resources);
 }

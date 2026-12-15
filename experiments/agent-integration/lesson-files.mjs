@@ -1,3 +1,4 @@
+import {helperPython} from './host-layout.mjs';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {lstat, realpath, stat} from 'node:fs/promises';
@@ -17,7 +18,7 @@ const metadata = ({id, name, type, size}) => ({id, name, type, size});
 const helper = fileURLToPath(new URL('private_lesson_store.py', import.meta.url));
 
 async function operate(archive, identity, command, args, data, decode = value => value) {
-  const child = spawn('/usr/bin/python3', ['-I', '-S', '-B', helper, archive, JSON.stringify(identity), command, ...args],
+  const child = spawn(helperPython, ['-I', '-S', '-B', helper, archive, JSON.stringify(identity), command, ...args],
     {stdio: ['pipe', 'pipe', 'pipe']});
   let error = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { error = (error + chunk).slice(0, 2048); });

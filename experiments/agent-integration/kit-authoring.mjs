@@ -2,14 +2,13 @@ import {kitIndex, fullKitText, kitReadLimit} from './kit-index.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, dirname, isAbsolute, join, relative, sep} from 'node:path';
-import {packaged, packagedPrint, playwrightModule, serverModule} from './host-layout.mjs';
+import {packaged, packagedPrint, chatChromium, serverModule} from './host-layout.mjs';
 import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, withMaterialStaging} from './workspace-material.mjs';
 import {checkWorksheet} from './worksheet-check.mjs';
 import {bindWorksheetProofs, proofFields, viewWorksheetProof, worksheetPreview, worksheetProofReply} from './worksheet-proofs.mjs';
 
 const {interactiveMaterialFolderName, parseInteractiveMaterialManifest}
   = await import(serverModule('interactive-material.mjs'));
-const {chromium} = await import(playwrightModule);
 const printScript = packaged ? await readFile(packagedPrint, 'utf8') : undefined;
 
 const tool = (name, description, properties = {}, required = Object.keys(properties)) => ({
@@ -392,6 +391,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     try {
       let title, versions;
       await mkdir(assets, {mode: 0o700});
+      const chromium = await chatChromium();
       const browser = await chromium.launch({chromiumSandbox: true});
       const closeBrowser = () => { void browser.close().catch(() => {}); };
       signal?.addEventListener('abort', closeBrowser, {once: true});

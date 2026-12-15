@@ -1,3 +1,7 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {homedir} from 'node:os';
+import {access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -7,10 +11,11 @@ const delivery = await readFile(new URL('server/desktop-release.json', source), 
   .then(JSON.parse, error => { if (error.code !== 'ENOENT') throw error; });
 const qa = delivery?.channel === 'qa-lesson-chat'
   && delivery.identifier === 'app.jujies.tafelraum.qa.lessonchat' && delivery.port === 49324 && delivery.chatgptPort === 49325;
-export const personal = delivery?.channel === 'colleagues' && delivery.updatesEnabled === false
+export const teacherMac = delivery?.channel === 'colleagues' && delivery.profile === 'public'
   && delivery.identifier === 'app.jujies.tafelraum' && delivery.port === 49317;
-export const diagnosticRelease = personal ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
-export const packaged = qa || personal;
+export const colleagues = teacherMac && delivery.updatesEnabled !== false;
+export const diagnosticRelease = teacherMac && !colleagues ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
+export const packaged = qa || teacherMac;
 export const desktopPorts = qa ? {fixture: delivery.port, live: delivery.chatgptPort} : undefined;
 if (delivery && !packaged) throw Error('Die Stundenchat-Ressourcen gehören zu einem anderen Desktop-Ziel.');
 
@@ -25,7 +30,33 @@ export const mediaRuntime = packaged ? fileURLToPath(vendor('media'))
   : process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR
     ? join(process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR, 'media') : undefined;
 export const appDependency = name => new URL((packaged ? 'experiments/agent-integration/runtime/' : 'prototypes/surface-shell-a-b/') + 'node_modules/' + name, source);
+export const helperPython = colleagues ? fileURLToPath(vendor('python/bin/python3.12')) : '/usr/bin/python3';
 export const playwrightModule = appDependency('playwright/index.mjs');
 export const materialCheckModule = new URL(packaged ? 'agent-kit/scripts/check-interactive-material.mjs' : 'scripts/check-interactive-material.mjs', source);
 export const printHostModule = new URL('scripts/worksheet-print-browser-host.mjs', source);
 export const packagedPrint = new URL('worksheet-print.browser.js', import.meta.url);
+
+// Keep the teacher's Playwright cache separate from developer installations.
+// No network or browser dependency at application startup or for text-only chat.
+if (colleagues) process.env.PLAYWRIGHT_BROWSERS_PATH = join(homedir(), 'Library/Caches/app.jujies.tafelraum/playwright');
+let installing;
+export async function chatChromium() {
+  const {chromium} = await import(playwrightModule);
+  if (!colleagues) return chromium;
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  const {browsers} = JSON.parse(await readFile(appDependency('playwright-core/browsers.json'), 'utf8'));
+  const ready = () => Promise.all(['chromium', 'chromium-headless-shell'].map(name => {
+    const {revision} = browsers.find(browser => browser.name === name);
+    return access(join(cache, name.replaceAll('-', '_') + '-' + revision, 'INSTALLATION_COMPLETE'));
+  }));
+  try { await ready(); } catch {
+    installing ??= promisify(execFile)(process.execPath, [fileURLToPath(appDependency('playwright/cli.js')), 'install', 'chromium'], {
+      env: {HOME: homedir(), PATH: '/usr/bin:/bin', PLAYWRIGHT_BROWSERS_PATH: cache},
+      timeout: 600_000, maxBuffer: 4 * 1024 * 1024,
+    }).then(ready).catch(() => {
+      throw Error('Chromium konnte nicht eingerichtet werden. Bitte Internetverbindung und freien Speicher prüfen.');
+    }).finally(() => { installing = undefined; });
+    await installing;
+  }
+  return chromium;
+}

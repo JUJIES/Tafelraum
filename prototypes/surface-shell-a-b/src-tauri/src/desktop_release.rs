@@ -11,6 +11,10 @@ pub struct DesktopRelease {
 }
 
 impl DesktopRelease {
+    pub fn supports_teacher_chat(&self) -> bool {
+        self.channel == "colleagues" && self.port == 49317
+    }
+
     pub fn from_config(config: &tauri::Config) -> Result<Self, String> {
         let distribution: Value = serde_json::from_str(include_str!("../../distribution.json")).unwrap();
         Self::validate(distribution["profile"].as_str().unwrap_or(""), &serde_json::to_value(config).map_err(|e| e.to_string())?)

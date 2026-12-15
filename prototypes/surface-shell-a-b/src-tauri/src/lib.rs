@@ -47,7 +47,7 @@ fn official_updates_enabled(app: &AppHandle) -> bool {
 #[cfg(target_os = "macos")]
 fn install_chat_dictation(app: &tauri::App) -> tauri::Result<()> {
     let release = app.state::<DesktopRelease>();
-    if release.channel != "colleagues" || release.port != 49317 || release.updates_enabled() {
+    if !release.supports_teacher_chat() {
         return Ok(());
     }
     let Some(window) = app.get_webview_window("main") else {
@@ -826,8 +826,7 @@ fn stop_local_server(app: &AppHandle) {
                     }
                 }
                 #[cfg(unix)]
-                if app.state::<DesktopRelease>().channel == "colleagues"
-                    && !app.state::<DesktopRelease>().updates_enabled
+                if app.state::<DesktopRelease>().supports_teacher_chat()
                 {
                     if std::process::Command::new("/bin/kill")
                         .args(["-TERM", &child.id().to_string()]).status().is_ok_and(|status| status.success())

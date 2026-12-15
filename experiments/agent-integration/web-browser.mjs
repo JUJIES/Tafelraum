@@ -2,12 +2,11 @@ import {browserFiles} from './browser-files.mjs';
 import {browserMap} from './browser-map.mjs';
 import {textSection} from './document-read.mjs';
 import {saveScreenshot} from './material-browser.mjs';
-import {playwrightModule} from './host-layout.mjs';
+import {chatChromium} from './host-layout.mjs';
 import {browserNetwork, webURL} from './browser-network.mjs';
 import {savedSession} from './website-store.mjs';
 import {cleanSource, fileAddress, overview, changes, filterRows, readingText, snapshotOf, readSection, refPattern, label, pageSource, navigationLink, researchControl, signInForm} from './website-page.mjs';
 
-const {chromium} = await import(playwrightModule);
 class BrowserError extends Error {}
 const string = {type: 'string'};
 const modes = images => ['read', 'cite', 'account', 'login', 'handoff', 'forget', 'reader', 'link', 'changes', 'scroll', 'back', 'forward', 'tabs', 'switch', 'newTab',
@@ -69,6 +68,7 @@ export function connectedApps(entries) {
 async function launch() {
   const network = await browserNetwork();
   try {
+    const chromium = await chatChromium();
     const browser = await chromium.launch({headless: false, chromiumSandbox: true, proxy: network.proxy,
       env: {HOME: process.env.HOME, PATH: '/usr/bin:/bin', TMPDIR: process.env.TMPDIR},
       args: ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp']});

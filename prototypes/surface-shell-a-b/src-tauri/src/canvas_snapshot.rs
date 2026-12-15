@@ -8,8 +8,7 @@ pub(crate) async fn capture_teacher_canvas(
     {
         use tauri::Manager;
         let release = app.state::<crate::desktop_release::DesktopRelease>();
-        if release.channel == "colleagues"
-            && !release.updates_enabled
+        if release.supports_teacher_chat()
             && window.label() == "main"
             && window.url().is_ok_and(|url| {
                 url.origin().ascii_serialization() == format!("http://127.0.0.1:{}", release.port)

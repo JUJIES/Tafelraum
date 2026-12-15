@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-15 · Optional teacher chat on Colleagues Mac
+
+The fixed teacher app origin and channel select native chat, independently of
+the updater. Colleagues keep their signed feed and own local accounts. No
+personal provider, user profile or personal turn diagnostics ship. A standalone
+file helper and on-demand Playwright installation remove developer dependencies.
+Public and QA identities remain separate.
+
+
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
 ## 2026-12-15 · Worksheet revisions and independent archive destinations

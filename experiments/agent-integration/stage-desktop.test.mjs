@@ -53,3 +53,33 @@ test('the offline starter reuses its seed and preserves both worksheet layouts',
   const studio = await createLessonFixture({seed, navigation: true});
   assert.deepEqual(studio, {seed});
 });
+
+test('Mac teacher chat and personal diagnostics are independent of updater availability', async t => {
+  const {mkdir, copyFile, writeFile, realpath} = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'mac-teacher-chat-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const host = join(dir, 'experiments/agent-integration/host-layout.mjs');
+  await mkdir(join(dir, 'experiments/agent-integration'), {recursive:true});
+  await copyFile(new URL('./host-layout.mjs', import.meta.url), host);
+  await mkdir(join(dir, 'server'));
+  const previous = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+    else process.env.PLAYWRIGHT_BROWSERS_PATH = previous;
+  });
+  const delivery = {profile:'public', channel:'colleagues', identifier:'app.jujies.tafelraum', port:49317, version:'0.1.152'};
+  let i = 0;
+  async function load(patch) {
+    await writeFile(join(dir, 'server/desktop-release.json'), JSON.stringify({...delivery,...patch}));
+    return import(host + '?' + i++);
+  }
+  const personal = await load({updatesEnabled:false});
+  assert.equal(personal.diagnosticRelease.appVersion, delivery.version);
+  const shipped = await load({});
+  assert.equal(shipped.teacherMac, true);
+  assert.equal(shipped.diagnosticRelease, undefined);
+  assert.equal(shipped.helperPython, join(await realpath(dir), 'experiments/agent-integration/runtime/python/bin/python3.12'));
+  for (const patch of [{channel:'public'}, {port:49318}, {identifier:'other'}, {profile:'qa'}]) {
+    await assert.rejects(load(patch), /Desktop-Ziel/);
+  }
+});

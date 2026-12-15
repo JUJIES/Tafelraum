@@ -1,3 +1,4 @@
+import {helperPython} from './host-layout.mjs';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {lstat, mkdtemp, realpath, rm} from 'node:fs/promises';
@@ -120,7 +121,7 @@ export async function bindMaterialDirectory(directory) {
 export async function publishMediaFile(staging, name, workspace, checkWorkspace, signal) {
   const {dev, ino} = await checkWorkspace();
   signal.throwIfAborted();
-  await exec('/usr/bin/python3', ['-I', '-S', copyScript, '--publish', staging, name, workspace, String(dev), String(ino)],
+  await exec(helperPython, ['-I', '-S', '-B', copyScript, '--publish', staging, name, workspace, String(dev), String(ino)],
     {signal, timeout: 10000});
 }
 
@@ -147,8 +148,8 @@ export async function copyMaterialSource({sourceRoot, sourcePath, destinationRoo
   signal?.throwIfAborted();
   const maxFiles = packageFolder ? interactiveMaterialMaxFiles : 1;
   try {
-    const {stdout} = await exec('/usr/bin/python3', [
-      '-I', '-S', copyScript, sourceRoot, sourcePath, destinationRoot, outer,
+    const {stdout} = await exec(helperPython, [
+      '-I', '-S', '-B', copyScript, sourceRoot, sourcePath, destinationRoot, outer,
       packageFolder ? 'package' : 'file', String(maxFiles), String(maxBytes),
     ], {signal, timeout});
     if (!/^h:[a-f0-9]{64}$/.test(stdout.trim())) throw Error('Ungültige Materialversion.');

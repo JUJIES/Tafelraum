@@ -1,4 +1,10 @@
 {
+  "0.1.152": [
+    "Der optionale Unterrichtsassistent ist jetzt auf dem Mac verfügbar. Verbinde dein eigenes ChatGPT-Konto im Menü Unterrichtsassistent.",
+    "Recherchiere im Web, prüfe Vorschauen und ziehe Materialien aus dem Chat ins Stundenarchiv oder auf die Tafel.",
+    "Überarbeite Arbeitsblätter direkt im Unterricht. Kompatible Eingaben bleiben beim Austausch erhalten.",
+    "Die erste Browsernutzung lädt Chromium. Für den Unterricht ohne Assistent ist keine Anmeldung nötig."
+  ],
   "0.1.151": [
     "Research websites, preview sources in chat and optionally remember site logins on your Mac.",
     "Drag uploads and assistant materials to a lesson archive or onto the canvas.",

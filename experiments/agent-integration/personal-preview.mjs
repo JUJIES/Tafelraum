@@ -2,7 +2,7 @@ import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto'
 import {mkdir, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {personal, kitRoot, serverModule, vendor} from './host-layout.mjs';
+import {teacherMac, kitRoot, serverModule, vendor} from './host-layout.mjs';
 import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
 import {connectLessons} from './lesson.mjs';
 import {readJson} from './read-json.mjs';
@@ -10,7 +10,7 @@ import {checkSandbox} from './sandbox-check.mjs';
 import {personalMedia} from './personal-media.mjs';
 
 export async function createPersonalLessonChat(archive, getOrigin, approval, captureCanvas) {
-  if (!personal) throw Error('Die Stundenchat-Vorschau gehört zur persönlichen Mac-Arbeitsversion.');
+  if (!teacherMac) throw Error('Der Unterrichtsassistent benötigt die passende Mac-Version.');
   const settings = join(dirname(archive), 'lesson-chat-preview.json');
   const stored = await readFile(settings, 'utf8').then(JSON.parse).catch(() => undefined);
   let enabled = stored?.enabled === true;

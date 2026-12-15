@@ -57,7 +57,7 @@ fn lane(release: &DesktopRelease) -> Option<bool> {
 fn allows_protocol(release: &DesktopRelease, protocol: Option<&str>) -> bool {
     match protocol {
         Some("lesson-chat-v1" | "media-v1" | "search-v1" | "image-v1") => {
-            lane(release) == Some(true) && !release.updates_enabled
+            release.supports_teacher_chat()
         }
         Some("tafelraum-v1" | "video-lab-v1") => lane(release).is_some(),
         _ => false,
@@ -339,7 +339,7 @@ pub(super) fn answer(
         return;
     };
     let protocol = line.split_whitespace().last();
-    if protocol == Some("website-v1") && colleagues && !release.updates_enabled {
+    if protocol == Some("website-v1") && release.supports_teacher_chat() {
         return website(handle, pid, line, pipe, release.port);
     }
     let lesson_chat = protocol == Some("lesson-chat-v1");
@@ -468,7 +468,7 @@ mod tests {
                 let release = DesktopRelease { channel, port, updates_enabled };
                 assert_eq!(lane(&release), expected);
                 for protocol in ["media-v1", "lesson-chat-v1", "search-v1", "image-v1"] {
-                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true) && !updates_enabled);
+                    assert_eq!(allows_protocol(&release, Some(protocol)), expected == Some(true));
                 }
                 for protocol in ["tafelraum-v1", "video-lab-v1"] {
                     assert_eq!(allows_protocol(&release, Some(protocol)), expected.is_some());

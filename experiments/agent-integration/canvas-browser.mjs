@@ -1,8 +1,7 @@
-import {playwrightModule, serverModule} from './host-layout.mjs';
+import {chatChromium, serverModule} from './host-layout.mjs';
 import {runActions, serveSnapshotAsset} from './material-browser.mjs';
 import {withMaterialSnapshot} from './workspace-material.mjs';
 
-const {chromium} = await import(playwrightModule);
 const {interactiveMaterialFolderName, listInteractiveMaterialFiles, readInteractiveMaterialPackage} = await import(serverModule('interactive-material.mjs'));
 const labPages = new WeakMap();
 
@@ -21,6 +20,7 @@ function materialRoute(url) {
 // Only the lab owns a browser. Material frames start with a placeholder until
 // the tool binds one visible frame to a checked snapshot for the operation.
 export async function openLabTeacher(origin, lessons) {
+  const chromium = await chatChromium();
   const browser = await chromium.launch({chromiumSandbox: true, env: {PATH: '/usr/bin:/bin'}});
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 940}, serviceWorkers: 'block', acceptDownloads: false});

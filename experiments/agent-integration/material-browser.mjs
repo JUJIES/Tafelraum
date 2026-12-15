@@ -4,10 +4,9 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
-import {materialCheckModule, playwrightModule, serverModule} from './host-layout.mjs';
+import {materialCheckModule, chatChromium, serverModule} from './host-layout.mjs';
 import {bindMaterialDirectory, copyMaterialSource, snapshotPackage} from './workspace-material.mjs';
 
-const {chromium} = await import(playwrightModule);
 const {listInteractiveMaterialFiles} = await import(serverModule('interactive-material.mjs'));
 const {checkInteractiveMaterial} = await import(materialCheckModule);
 
@@ -332,6 +331,7 @@ export async function launchIsolated(work, workspace, viewport) {
   await mkdir(runtime, {mode: 0o700});
   // Playwright exposes the full Chromium path. Its matching headless shell
   // has no profile-singleton socket and can start with all socket access denied.
+  const chromium = await chatChromium();
   const fullBundle = dirname(dirname(dirname(chromium.executablePath())));
   const platformDirectory = dirname(fullBundle);
   const installation = dirname(platformDirectory);
