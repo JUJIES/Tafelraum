@@ -3,7 +3,7 @@
 const eventLimit = 64;
 export const diagnosticTurnLimit = 24;
 const nativeItems = new Set([
-  'commandExecution', 'fileChange', 'imageView', 'codeMode', 'codeModeExecution',
+  'commandExecution', 'fileChange', 'imageView', 'imageGeneration', 'codeMode', 'codeModeExecution',
   'dynamicToolCall', 'mcpToolCall', 'webSearch', 'contextCompaction', 'agentMessage',
 ]);
 export const diagnosticId = value => typeof value === 'string'

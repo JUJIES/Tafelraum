@@ -258,7 +258,7 @@ export async function createLessonChatHost({
 
   // The host cannot revoke a native capability in a running Codex thread.
   function stopNativeCapability(kind) {
-    if (kind === 'search' ? !connection?.nativeSearch : !connection?.imageApproval) return;
+    if (kind === 'search' ? !connection?.nativeSearch : !(connection?.imageApproval && connection.imageInput)) return;
     connection.suggestion?.controller.abort();
     if (connection.turn) connection.turn.stop();
     else retire(connection);
@@ -422,7 +422,8 @@ export async function createLessonChatHost({
         if (personal && navigation && authoring && recipient && media && searchApproval) {
           automationLifetime = new AbortController();
           const {signal} = automationLifetime;
-          automation = createAutomationGrants({approval: searchApproval, connectionId: login.id, signal});
+          automation = createAutomationGrants({approval: searchApproval, connectionId: login.id, signal,
+            onMediaUncertain: () => stopNativeCapability('media')});
           const remove = searchApproval.onMediaRevoke?.(() => {
             automation?.revoke('media');
             stopNativeCapability('media');

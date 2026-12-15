@@ -34,13 +34,16 @@ test('native approval binds the session, separate session capabilities', async (
 });
 
 test('overlapping media requests deduplicate and a doubtful send pauses the grant', async () => {
-  const grants = createAutomationGrants({connectionId: 'session', approval: {confirm: () => key}});
+  let stopped = 0;
+  const grants = createAutomationGrants({connectionId: 'session', approval: {confirm: () => key},
+    onMediaUncertain: () => stopped++});
   assert.equal(await grants.enable({kind: 'media', action}), true);
   const first = grants.reserveMedia(['a', 'b'], turn);
   assert.throws(() => grants.reserveMedia(['b'], turn), /bereits/);
   const second = grants.reserveMedia(['c'], turn);
   assert.equal(first.begin(0), key);
   first.finish(true);
+  assert.equal(stopped, 1);
   assert.throws(() => second.begin(0));
   second.finish();
   assert.deepEqual(grants.status().media, {enabled: true, needsDecision: true});

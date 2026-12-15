@@ -14,7 +14,7 @@ export function automationText(value) {
   return value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
 }
 
-export function createAutomationGrants({approval, connectionId, signal}) {
+export function createAutomationGrants({approval, connectionId, signal, onMediaUncertain}) {
   const capabilities = new Map(['media', 'search'].map(kind => [kind, {
     used: new Set(), controller: new AbortController(), grant: undefined, pending: undefined,
   }]));
@@ -131,6 +131,7 @@ export function createAutomationGrants({approval, connectionId, signal}) {
             grant.uncertain = true;
             grant.key = undefined;
             grant.controller.abort();
+            if (grant === capability.grant) onMediaUncertain?.();
           }
         },
       };
