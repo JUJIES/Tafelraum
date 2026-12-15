@@ -8,7 +8,7 @@ mock.module('@excalidraw/excalidraw',{namedExports:{
  newElementWith:(e:ExcalidrawElement,patch:object)=>({...e,...patch,version:e.version+1}),
  convertToExcalidrawElements:()=>[],FONT_FAMILY:{},CaptureUpdateAction:{IMMEDIATELY:'immediate'},
 }});
-const verifyHtmlReplacement=mock.fn(async()=>{});
+const verifyHtmlReplacement=mock.fn(async()=>({risk:false,state:undefined}));
 mock.module('./agent-html-replacement.ts',{namedExports:{verifyHtmlReplacement}});
 mock.module('./interactive-html-live.ts',{namedExports:{getInteractiveHtmlScroll:()=>({x:0,y:0})}});
 const {createCanvasAgent}=await import('./canvas-agent.ts');
@@ -35,7 +35,7 @@ function fixture(elements=[sheet],clips:PresentationClip[]=[],built:ExcalidrawEl
    getAppState:()=>({selectedElementIds:{},activeTool:{type:'selection'},zoom:{value:1}}),
    updateScene:(update:{elements:ExcalidrawElement[]})=>{elements=[...update.elements];},
   } as Parameters<typeof createCanvasAgent>[0]['api'],
-  getClips:()=>clips,getHtmlState:()=>({}),canReplaceHtml:()=>allow,commitClips:()=>assert.fail(),
+  getClips:()=>clips,getHtmlState:()=>({}),commitHtml:()=>{},confirmHtmlLoss:async()=>assert.fail(),canReplaceHtml:()=>allow,commitClips:()=>assert.fail(),
   onSelectionTool:()=>assert.fail(),persistence:()=>({archiveRevision:'1',pending:false,state:'ready'}),
   active:()=>true,busy:()=>false,theme:'light',flush:async()=>{},
   buildMaterial:()=>built,saveMaterials:async()=>duringSave(),
@@ -46,6 +46,7 @@ function fixture(elements=[sheet],clips:PresentationClip[]=[],built:ExcalidrawEl
   editDuringSave(){duringSave=()=>{elements=elements.map(e=>({...e,x:70,version:e.version+1}));};},
   editDuringVerification(){verifyHtmlReplacement.mock.mockImplementationOnce(async()=>{
    elements=elements.map(e=>({...e,y:80,version:e.version+1}));
+   return {risk:false,state:undefined};
   });},
   apply:(...operations:unknown[])=>agent.execute({type:'apply',expectedRevision:agent.inspect().revision,operations},
    new Map<string,AgentMaterial>([['new',built[0].type==='image'?{kind:'images',assets:[]}:html]])),

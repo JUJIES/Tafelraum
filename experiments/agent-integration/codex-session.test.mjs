@@ -70,6 +70,7 @@ test('managed login binds the current account and pages through native capabilit
   assert.equal(state.model, 'gpt-audio');
   assert.deepEqual(state.models.map(m => m.slug), ['gpt-test', 'gpt-audio']);
   assert.equal(state.models[1].defaultEffort, 'medium');
+  assert.equal(state.models[1].imageInput, true);
   assert.equal(state.models[1].audioInput, true);
   assert.doesNotMatch(JSON.stringify(state), /synthetic|recipient|rpc/);
   const cleanup = Promise.withResolvers();

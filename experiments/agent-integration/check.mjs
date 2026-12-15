@@ -79,6 +79,16 @@ try {
 
   // Wait for the synthetic host to switch from the welcome lesson before binding the attachment.
   await page.locator('.lesson-link[aria-current="page"]').filter({hasText:'Zwei Wege zur Bücherei'}).waitFor();
+  await prompt.fill('Fragen zu https://youtu.be/AbC123_xYz0?t=30');
+  await panel.getByRole('button', {name:'Transkript einfügen'}).click();
+  const transcript = page.getByRole('dialog', {name:'Transkript einfügen'});
+  await transcript.getByRole('textbox', {name:/Transkript mit/}).fill('0:30\nEine synthetische Szene.');
+  await transcript.screenshot({path:new URL('transcript-' + engine.name() + '.png', output).pathname});
+  await transcript.getByRole('button', {name:'Anhängen'}).click();
+  await panel.getByRole('button', {name:'YouTube-AbC123_xYz0.txt', exact:true}).click();
+  await panel.getByText('YouTube: https://www.youtube.com/watch?v=AbC123_xYz0').waitFor();
+  await panel.getByRole('button', {name:'Dateivorschau schließen'}).click();
+  await panel.getByRole('button', {name:'Anhang YouTube-AbC123_xYz0.txt entfernen'}).click();
   await prompt.fill('Erstelle ein Arbeitsblatt und platziere es auf dem Canvas.');
   const attachment = {name: 'Konzept.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetische Kontextdatei')};
   await panel.locator('input[type=file]').setInputFiles(attachment);

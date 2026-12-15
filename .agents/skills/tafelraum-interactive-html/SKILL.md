@@ -40,6 +40,13 @@ contract first. Keep layout, language and interaction specific to the task.
   provenance, geometry, clipping, shadow and outer controls. Avoid nested browser
   or paper chrome. Leave neutral areas for pan, use semantic controls and mark
   custom pointer targets with `data-tafelraum-interactive`.
+- **Revisions with answers.** The canvas can carry answers across layout and
+  wording changes. It matches the control tag, input type and first available
+  identifier (`data-tafelraum-state-key`, `id`, `name`, then `aria-label`).
+  An unchanged question can keep its unique identifier even when rows or
+  columns move. New or repurposed fields need distinct keys so an old answer
+  cannot silently become the answer to a different question. A possible loss
+  prompts the teacher. Actual answers are absent from the source package.
 - **Room.** Ordinary fields use the form bridge. Every scripted package must expose
   `window.tafelraumLive.getState()` and `applyState(value)`, round-trip bounded
   semantic JSON including phase, feedback and scores, and signal semantic changes

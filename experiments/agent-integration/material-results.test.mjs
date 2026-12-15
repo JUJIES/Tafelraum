@@ -55,6 +55,33 @@ async function worksheetPair(workspace, label, pageCounts) {
   }));
 }
 
+test('chat uploads preserve original file bytes by conversation, excluding plain text', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-uploads-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  await openLessonFiles(archive, workspace);
+  const store = await createMaterialResults({archive, checkArchive: async () => {}});
+  const conversation = randomUUID();
+  const signal = new AbortController().signal;
+  for (const [name, type, bytes, kind] of [
+    ['„Vorlage“.png','image/png',png,'image'], ['Bogen.pdf','application/pdf',await readFile(pdf),'file'],
+    ['Ton.wav','audio/wav',wav,'audio'], ['Film.mp4','video/mp4',await readFile(video),'video'],
+  ]) {
+    const item = await store.preserveUpload(conversation, {name, type, data: bytes.toString('base64')}, signal);
+    assert.equal(item.kind, kind);
+    const path = join(archive, '_private', 'lesson-agent', 'material-results', conversation, item.id, item.files[0].name);
+    assert.deepEqual(await readFile(path), bytes);
+    await assert.rejects(store.checkWorkingCopy(randomUUID(), item, signal));
+    await writeFile(path, 'changed');
+    await assert.rejects(store.checkWorkingCopy(conversation, item, signal));
+  }
+  assert.equal(await store.preserveUpload(conversation, {name:'Notiz.txt', type:'text/plain'}, signal), undefined);
+  await store.purge(conversation);
+  await assert.rejects(readFile(join(archive, '_private', 'lesson-agent', 'material-results', conversation)), {code:'ENOENT'});
+});
+
 test('interactive offers detect a nested MP4 soundtrack and preserve silent and older offers', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-video-')));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -192,7 +219,7 @@ async function lessonFixture(t) {
   const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
   const lab = await openLabTeacher(origin);
   t.after(() => lab.close());
-  return {archive, workspace, lessons, destination: lessons.seed.targetID};
+  return {archive, workspace, lessons, origin, destination: lessons.seed.targetID};
 }
 
 test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
@@ -366,7 +393,11 @@ test('private results survive generation and host replacement and adopt via the 
     return body;
   }
   for (const text of ['Dateien und Link', 'Arbeitsblatt und Karte', 'Freies Arbeitsblatt']) {
-    await success(await post('turn', {clientTurnId: randomUUID(), text}));
+    const attachments = text === 'Dateien und Link' ? [
+      {name: 'Quelle.txt', data: Buffer.from('Beispiel').toString('base64')},
+      {name: 'Eigenes Bild.png', data: png.toString('base64')},
+    ] : [];
+    await success(await post('turn', {clientTurnId: randomUUID(), text, attachments}));
   }
   const offered = (await state()).messages.flatMap(message => message.artifacts ?? []);
   assert.deepEqual(offered.map(item => item.kind), ['image', 'audio', 'file', 'video', 'link', 'worksheet', 'interactive', 'worksheet']);
@@ -494,6 +525,13 @@ test('private results survive generation and host replacement and adopt via the 
   const savedImage = (await success(await adopt(image.id))).artifact;
   assert.equal(savedImage.status, 'confirmed');
   assert.equal(savedImage.references.length, 1);
+  const [upload] = (await state()).messages[0].uploads;
+  assert.equal(upload.index, 1);
+  assert.equal(upload.kind, 'image');
+  assert.equal(upload.files, undefined);
+  assert.equal(upload.dependencies, undefined);
+  assert.equal((await success(await adopt(upload.id))).artifact.references[0].path, savedImage.references[0].path);
+  assert.equal((await state()).messages[0].uploads[0].status, 'confirmed');
   await lessons.archiveCommand('link', {lesson: destination, link: 'https://example.invalid/lehrprobe', title: 'Vorhandener Linktitel'});
   for (const artifact of [audio, document, film, link, worksheet, freeWorksheet, interactive]) {
     if (artifact === film || artifact === interactive) {
@@ -566,7 +604,10 @@ test('private results survive generation and host replacement and adopt via the 
   await runOnBoard('Unterbrechung fortsetzen');
   const piece = partial.artifacts[0];
   assert.deepEqual(Buffer.from((await preview(piece.id)).data, 'base64'), png);
-  assert.equal((await success(await adopt(piece.id))).artifact.status, 'confirmed');
+  const reused = await success(await adopt(piece.id));
+  assert.equal(reused.artifact.status, 'confirmed');
+  assert.equal(reused.alreadyArchived, true);
+  assert.equal(reused.artifact.references[0].path, savedImage.references[0].path);
   const lastUrl = await openPackage(interactive.id);
   const detail = await state();
   await success(await post('conversation', {op: 'trash', revision: detail.revision}));
@@ -587,7 +628,82 @@ test('private results survive generation and host replacement and adopt via the 
   host = await createLessonChatHost(options);
   await assert.rejects(readFile(privateImage), {code: 'ENOENT'});
   await success(await post('conversation', {op: 'purge', revision: trash.revision, confirmed: true}));
-  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 2);
+  // The interrupted turn added a link. Its image reused the earlier identical PNG.
+  assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 1);
+});
+
+test('private uploads and generated files retain independent lesson receipts across removal and restart', {timeout: 45_000}, async t => {
+  const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
+  const {archive, workspace, lessons, destination, origin} = await lessonFixture(t);
+  const conversations = await createConversations(await openLessonFiles(archive, workspace));
+  const conversationId = conversations.selectedId;
+  const results = await createMaterialResults({archive, checkArchive: async () => {}});
+  const signal = new AbortController().signal;
+  await writeFile(join(workspace, 'Bild.png'), png);
+  const image = await results.offer(conversationId, {kind: 'file', title: 'Bild',
+    files: [{root: workspace, path: 'Bild.png', packageFolder: false}]}, signal);
+  const upload = await results.preserveUpload(conversationId,
+    {name: 'Eigenes Bild.png', type: 'image/png', data: png.toString('base64')}, signal);
+  let host, connectionId;
+  const server = createServer((req, res) => host.handle(req, res, new URL(req.url, apiOrigin))).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const apiOrigin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => { await host?.close(); server.closeAllConnections(); server.close(); });
+  const recipient = createHash('sha256').update(JSON.stringify(['fixture', apiOrigin])).digest('hex');
+  await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
+    question: 'Bild?', answer: 'Fertig.', recipient, artifacts: [image], uploads: [{...upload, index: 0}],
+    dependencies: {contexts: [], materials: [], conversations: [], collection: false, shareable: true}});
+  async function success(response) {
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return body;
+  }
+  const state = (lesson = '') => fetch(apiOrigin + lessonChatPrefix + 'state?lesson=' + encodeURIComponent(lesson),
+    {headers: {'X-Tafelraum-Agent': '1'}}).then(success);
+  async function start() {
+    host = await createLessonChatHost({archive, workspace, lessons, navigation: true, authoring: true, previewOrigin: apiOrigin});
+    await host.startFixture(apiOrigin);
+    connectionId = (await state()).connectionId;
+  }
+  const adopt = (artifactId, lessonId = destination) => fetch(apiOrigin + lessonChatPrefix + 'artifact-adopt', {method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: apiOrigin, 'X-Tafelraum-Chat-Connection': connectionId},
+    body: JSON.stringify({conversationId, artifactId, lessonId})});
+  await start();
+  await lessons.archiveCommand('open', {lesson: destination});
+  const savedImage = (await success(await adopt(image.id))).artifact;
+  assert.equal((await success(await adopt(upload.id))).alreadyArchived, true);
+  const other = lessons.seed.previousID;
+  await lessons.archiveCommand('open', {lesson: other});
+  const firstMessage = async lesson => (await state(lesson)).messages[0];
+  assert.equal((await firstMessage(other)).uploads[0].status, 'ready');
+  assert.equal((await firstMessage(other)).artifacts[0].status, 'ready');
+  const secondImage = await success(await adopt(upload.id, other));
+  assert.equal(secondImage.alreadyArchived, false);
+  assert.equal((await success(await adopt(image.id, other))).alreadyArchived, true);
+  const secondInventory = await lessons.archiveCommand('materials', {lesson: other});
+  const secondFile = join(archive, secondInventory.basis.archivePath, secondImage.artifact.references[0].path);
+  assert.deepEqual(await readFile(secondFile), png);
+  await success(await fetch(origin + '/api/archive/lessons/' + other + '/materials', {
+    method: 'DELETE', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({path: secondImage.artifact.references[0].path}),
+  }));
+  // A different file can reuse the deleted path. Neither receipt should select it.
+  const replacement = Buffer.concat([png, Buffer.from('second')]);
+  await writeFile(secondFile, replacement);
+  const restored = await success(await adopt(image.id, other));
+  assert.equal(restored.alreadyArchived, false);
+  const restoredPath = restored.artifact.references[0].path;
+  assert.deepEqual(await readFile(join(archive, secondInventory.basis.archivePath, restoredPath)), png);
+  const repeated = await success(await adopt(upload.id, other));
+  assert.equal(repeated.alreadyArchived, true);
+  assert.equal(repeated.artifact.references[0].path, restoredPath);
+  assert.deepEqual(await readFile(secondFile), replacement);
+  await host.close();
+  await start();
+  await lessons.archiveCommand('open', {lesson: destination});
+  assert.equal((await firstMessage(destination)).uploads[0].lessonId, destination);
+  assert.equal((await firstMessage(destination)).artifacts[0].lessonId, destination);
+  assert.deepEqual((await success(await adopt(image.id))).artifact.references, savedImage.references);
 });
 
 test('audio recovery checks the target before importing and reconciles lost acknowledgements', {timeout: 45_000}, async t => {

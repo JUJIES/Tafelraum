@@ -557,8 +557,28 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     persistenceTimer.current = window.setTimeout(persistLatestSnapshot, persistenceDelay);
   }, [persistLatestSnapshot]);
 
+  const [lossPrompt, setLossPrompt] = useState<{titles: string[]; finish(accepted: boolean): void} | null>(null);
+  const pendingLoss = useRef<((accepted: boolean) => void) | null>(null);
+  const lossDialog = useRef<HTMLDialogElement>(null);
+  const confirmHtmlLoss = useCallback((titles: string[], expiresAt: number) => new Promise<boolean>(resolve => {
+    if (pendingLoss.current || Date.now() >= expiresAt) return resolve(false);
+    const finish = (accepted: boolean) => {
+      if (pendingLoss.current !== finish) return;
+      clearTimeout(timer);
+      pendingLoss.current = null;
+      lossDialog.current?.close();
+      setLossPrompt(null);
+      resolve(accepted);
+    };
+    const timer = window.setTimeout(() => finish(false), expiresAt - Date.now());
+    pendingLoss.current = finish;
+    setLossPrompt({titles, finish});
+  }), []);
+  useLayoutEffect(() => { if (lossPrompt) lossDialog.current?.showModal(); }, [lossPrompt]);
+  useEffect(() => () => pendingLoss.current?.(false), [lessonId]);
+
   const {
-    getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
+    getAgentStates, commitHtml, canSwapHtml, getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
     isHtmlReady, isHtmlRemembered, toggleInteractiveHtmlPersistence,
     interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,
   } = useInteractiveHtmlSession(api, lessonId, scheduleHtmlSnapshot, setCanvasActionError);
@@ -1973,7 +1993,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
         || isImageRotating() || isTextMoving() || isProjectedMediaMoving() || getMovingAnnotationId()
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },
-      getClips:() => clipsRef.current, getHtmlState:getStoredStates, canReplaceHtml,
+      getClips:() => clipsRef.current, getHtmlState:getAgentStates, commitHtml, canSwapHtml, confirmHtmlLoss, canReplaceHtml,
       commitClips:next => {if(!agentClipCommit.current)throw new Error(t("Clipsteuerung noch nicht bereit.")); agentClipCommit.current(next);},
       buildMaterial:(material:AgentMaterial,x,y) => {
         switch(material.kind){
@@ -2159,7 +2179,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         }
       },
     };
-  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.
@@ -2704,6 +2724,23 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
             <MonitorUp aria-hidden="true" strokeWidth={1.9}/>
           </button>}
         </div>
+      )}
+      {lossPrompt && (
+        <dialog ref={lossDialog} className="interactive-reset-dialog html-replacement-dialog"
+          aria-labelledby="replacement-title" aria-describedby="replacement-description"
+          onKeyDown={event => event.stopPropagation()}
+          onCancel={event => {event.preventDefault(); lossPrompt.finish(false);}}>
+          <TriangleAlert className="interactive-reset-dialog__icon" aria-hidden="true"/>
+          <div className="interactive-reset-dialog__copy">
+            <h2 id="replacement-title">{t("Material austauschen?")}</h2>
+            <p id="replacement-description">{t("Beim Austausch können Eingaben oder Spielstände verloren gehen.")}</p>
+            <p>{lossPrompt.titles.join(" · ")}</p>
+          </div>
+          <div className="interactive-reset-dialog__actions">
+            <button type="button" autoFocus onClick={() => lossPrompt.finish(false)}>{t("Abbrechen")}</button>
+            <button className="is-danger" type="button" onClick={() => lossPrompt.finish(true)}>{t("Trotzdem austauschen")}</button>
+          </div>
+        </dialog>
       )}
       {interactiveHtmlResetTarget && (
         <div

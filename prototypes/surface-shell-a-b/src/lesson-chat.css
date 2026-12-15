@@ -199,11 +199,11 @@
 .lesson-chat-panel .action-button { min-height: 48px; min-width: 48px; flex-shrink: 0; }
 .lesson-chat-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 15px 16px 10px; }
 .lesson-chat-messages, .lesson-chat-context ul, .lesson-chat-references, .lesson-chat-attachments { list-style: none; padding: 0; margin: 0; }
-.lesson-chat-exchange { margin-bottom: 28px; overflow-wrap: anywhere; }
+.lesson-chat-exchange { margin-bottom: 22px; overflow-wrap: anywhere; }
 .lesson-chat-question {
   white-space: pre-wrap;
-  margin: 0 0 12px auto;
-  padding: 9px 13px;
+  margin: 0 0 10px auto;
+  padding: 7px 11px;
   width: fit-content;
   max-width: 94%;
   background: var(--toolbar-strong);
@@ -211,24 +211,52 @@
 }
 .lesson-chat-question small { display: block; opacity: .8; }
 .lesson-chat-answer {
-  max-inline-size: 72ch;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.lesson-chat-answer :is(p, ul, ol, table, pre) { margin-block: .5em; }
+.lesson-chat-panel[data-workspace] .lesson-chat-answer { font-size: inherit; line-height: 1.55; }
+.lesson-chat-panel[data-workspace] .lesson-chat-answer > :not(.chat-table, pre) { max-inline-size: 68ch; }
+.lesson-chat-answer :is(p, ul, ol, .chat-table, pre) { margin-block: .5em; }
 .lesson-chat-answer :is(h1, h2, h3, h4, h5, h6) {
-  margin-block: 1em .3em;
+  margin-block: 1.1em .45em;
   font-size: 1em;
   font-weight: 650;
   line-height: 1.3;
 }
-.lesson-chat-answer :is(h1, h2) { font-size: 1.05em; }
-.lesson-chat-answer :is(ul, ol) { padding-inline-start: 1.4em; }
+.lesson-chat-answer :is(h1, h2) { font-size: 1.17em; letter-spacing: -.02em; }
+.lesson-chat-answer h3 { font-size: 1.05em; }
+.lesson-chat-answer li::marker { color: var(--text-muted); }
+.lesson-chat-answer :is(ul, ol) { padding-inline-start: 1.3em; }
 .lesson-chat-answer li + li { margin-block-start: .2em; }
 .lesson-chat-answer > :first-child { margin-block-start: 0; }
 .lesson-chat-answer > :last-child { margin-block-end: 0; }
-.lesson-chat-answer :is(pre, table), .lesson-chat-preview pre { display: block; max-width: 100%; overflow: auto; }
-.lesson-chat-answer table { border-collapse: collapse; line-height: 1.4; }
+.lesson-chat-answer :is(pre, .chat-table), .lesson-chat-preview pre { display: block; max-width: 100%; overflow: auto; }
+.lesson-chat-answer table { border-collapse: collapse; line-height: 1.4; font-size: max(14px, 1em - 1px); }
+/* Local masks travel with the content and uncover the edge shadows on scroll. */
+.chat-table.scrollable {
+  background:
+    linear-gradient(to right, var(--surface) 60%, transparent) left / 28px 100% local,
+    linear-gradient(to left, var(--surface) 60%, transparent) right / 28px 100% local,
+    linear-gradient(to right, var(--line), transparent) left / 12px 100% scroll,
+    linear-gradient(to left, var(--line), transparent) right / 12px 100% scroll;
+  background-repeat: no-repeat;
+}
+.chat-table .chat-cell-label { display: none; }
+.chat-table.stacked thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.chat-table.stacked :is(table, tbody, tr) { display: block; }
+.chat-table.stacked tr { display: flex; flex-wrap: wrap; column-gap: 14px; padding-block: 8px; border-block-start: 1px solid var(--line); }
+.chat-table.stacked td {
+  display: block;
+  padding: 1px 0;
+  min-width: 0;
+  max-inline-size: 100%;
+  border: none;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.chat-table.stacked td:first-child { font-weight: 600; }
+.chat-table.stacked .chat-cell-label { display: inline; margin-inline-end: .5em; color: var(--text-muted); font-size: max(13px, 1em - 1px); font-weight: 400; }
 .lesson-chat-answer :is(th, td) {
   max-inline-size: 24ch;
   padding: .45em .65em;
@@ -240,18 +268,45 @@
 .lesson-chat-answer th { background: var(--toolbar-strong); font-weight: 650; }
 .lesson-chat-answer pre, .lesson-chat-preview pre { background: var(--toolbar-strong); padding: 8px; border-radius: 8px; }
 .lesson-chat-context > header { display: flex; align-items: center; justify-content: space-between; }
-.lesson-chat-web-sources { min-width: 0; max-width: 72ch; font-size: 12px; display: flex; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; }
-.lesson-chat-web-sources li { min-width: 0; }
-.lesson-chat-web-sources a { display: inline-flex; min-height: 48px; vertical-align: middle; align-items: center; gap: 4px; max-width: 100%; color: var(--text-muted); padding: 5px 8px 5px 0; text-underline-offset: 3px; }
+.lesson-chat-web-sources, .chat-more-sources {
+  min-width: 0;
+  max-width: 72ch;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.lesson-chat-web-sources { list-style: none; padding: 0; margin: 0; }
+.chat-more-sources summary {
+  cursor: pointer;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-more-sources summary bdi { margin-inline-start: 6px; }
+.lesson-chat-web-sources a, .chat-card-source {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 26px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-underline-offset: 3px;
+  line-height: 1.35;
+}
+.chat-card-source { width: fit-content; text-decoration: none; }
+.lesson-chat-web-sources a:hover, .chat-card-source:hover { color: var(--text); text-decoration: underline; }
 .lesson-chat-web-sources a > svg { flex: none; }
-.lesson-chat-web-sources bdi { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.lesson-chat-web-sources[data-titles] { display: grid; }
-.lesson-chat-web-sources[data-titles] a { display: grid; grid-template-columns: auto minmax(0, auto) minmax(0, max-content); width: fit-content; font-size: 13px; text-decoration: none; }
-.lesson-chat-web-sources[data-titles] bdi[dir] { color: var(--text-muted); font-size: 12px; }
-.lesson-chat-web-sources[data-titles] .chat-link-title { white-space: normal; text-decoration: underline; }
-@container (max-width: 480px) {
-  .lesson-chat-web-sources[data-titles] a { grid-template-columns: auto 1fr; align-items: baseline; }
-  .lesson-chat-web-sources[data-titles] bdi[dir] { grid-column: 2; }
+.lesson-chat-web-sources bdi { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.lesson-chat-web-sources .chat-link-title { white-space: normal; }
+.chat-more-sources a { width: 100%; text-decoration: none; }
+.chat-more-sources .chat-link-title { text-decoration: underline; }
+.chat-more-sources bdi[dir] { flex-shrink: 0; max-width: 42%; }
+.lesson-chat-answer a { color: inherit; text-underline-offset: 3px; }
+@media (any-pointer: coarse) {
+  .lesson-chat-web-sources a, .chat-card-source, .chat-more-sources summary { min-height: 48px; min-width: 48px; }
+  .chat-more-sources summary { line-height: 48px; }
 }
 .lesson-chat-status { color: var(--text-muted); margin: 4px 0; }
 .lesson-chat-progress { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
@@ -285,6 +340,10 @@
   border: 0;
   background: transparent;
 }
+@media (pointer: fine) {
+  .lesson-chat-composer textarea { min-height: 36px; padding-block: 8px 4px; }
+  .lesson-chat-composer { padding-block: 2px; margin-block: 6px 8px; }
+}
 .lesson-chat-composer textarea[data-suggestion]::placeholder {
   color: color-mix(in srgb, currentColor 65%, transparent);
   opacity: 1;
@@ -306,7 +365,6 @@
   background: radial-gradient(circle, var(--toolbar-strong) 14px, transparent 15px);
 }
 .lesson-chat-actions .action-button.icon-only > svg { width: 18px; height: 18px; }
-.lesson-chat-keep { display: flex; align-items: center; min-height: 48px; gap: 5px; font-size: 12px; }
 .lesson-chat-panel .lesson-chat-actions .lesson-chat-send {
   color: var(--surface);
   background: transparent;
@@ -371,8 +429,12 @@
   .chat-model-trigger > svg:first-child { display: block; }
   .chat-model-trigger span, .chat-model-trigger > svg:last-child { display: none; }
 }
-.lesson-chat-attachments { max-height: 110px; overflow: auto; }
-.lesson-chat-attachments > li { background: var(--toolbar-strong); border-radius: 8px; margin-bottom: 3px; }
+.chat-file-name { display: flex; min-width: 0; white-space: nowrap; }
+.chat-file-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lesson-chat-attachments { max-height: min(196px, 24vh); overflow: auto; }
+.lesson-chat-attachments > li { border-top: 1px solid var(--line); }
+.lesson-chat-attachments .action-button.icon-only { flex: 0 0 48px; }
+.lesson-chat-attachments .action-button:first-child { padding-inline: 5px; font-size: 13px; font-weight: 500; text-align: start; justify-content: flex-start; }
 .lesson-chat-other-turn { padding: 0 12px; }
 .lesson-chat-other-turn .action-button[aria-controls] { color: var(--accent); }
 .lesson-chat-request-card { position: relative; display: flow-root; }
@@ -385,6 +447,13 @@
 .lesson-chat-request fieldset { border: 0; padding: 0; }
 .lesson-chat-request label { display: grid; gap: 4px; margin-bottom: 8px; }
 .lesson-chat-request :is(input, select) { min-width: 0; padding: 6px; min-height: 40px; font: inherit; }
+.lesson-chat-website, .lesson-chat-websites { min-inline-size: 0; overflow-wrap: anywhere; }
+.lesson-chat-website p, .lesson-chat-websites p { margin: 6px 0 10px; }
+.lesson-chat-website label { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 44px; }
+.lesson-chat-website input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; }
+.lesson-chat-websites { padding-inline: 12px; font-size: 13px; }
+.lesson-chat-websites .settings-option { font-size: inherit; gap: 6px; }
+.lesson-chat-websites bdi { min-width: 0; }
 .lesson-chat-media-request { min-inline-size: 0; }
 .lesson-chat-media-request > p { margin: 0 0 6px; }
 .lesson-chat-media-text {
@@ -560,16 +629,56 @@
 }
 .agent-rights-shield span { color: var(--mode-accent, var(--text)); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .agent-rights-dialog [role="alert"], .agent-rights-entry[data-mode="locked"] small { color: var(--danger); }
-.lesson-chat-steering-history {
-  margin: 0 0 16px;
-  margin-inline-start: 10px;
-  padding-inline-start: 12px;
-  border-inline-start: 2px solid var(--line);
+.lesson-chat-steering-history, .chat-live-notes {
+  white-space: normal;
   font-size: 13px;
-  line-height: 1.45;
+  color: var(--text-muted);
 }
-.lesson-chat-steering-history ul { list-style: none; margin: 0; padding: 0; }
-.lesson-chat-steering-history li + li { margin-block-start: 3px; }
-.lesson-chat-steering-history small { color: var(--text-muted); font-size: 12px; }
-.lesson-chat-steering-history div, .lesson-chat-steering-retained p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lesson-chat-steering-history summary, .chat-draft-files summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  cursor: pointer;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.lesson-chat-steering-history summary::-webkit-details-marker,
+.chat-draft-files summary::-webkit-details-marker { display: none; }
+.lesson-chat-steering-history summary span { display: inline-flex; gap: 4px; align-items: center; }
+.lesson-chat-steering-history summary span + span::before { content: '·'; }
+.chat-draft-files details[open] > summary > svg:last-child,
+.lesson-chat-steering-history[open] > summary > svg:last-child { transform: rotate(180deg); }
+.lesson-chat-steering-history ul, .chat-live-notes { list-style: none; padding: 0; margin: 4px 0; }
+.lesson-chat-steering-history li, .chat-live-notes li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lesson-chat-steering-history li + li, .chat-live-notes li + li { margin-block-start: 4px; }
+.lesson-chat-steering-history[open] ul + ul { border-top: 1px solid var(--line); padding-top: 5px; }
+.chat-draft-files { margin-inline: 8px; }
+.chat-draft-files summary svg { flex: none; }
+.chat-draft-files summary { flex-wrap: nowrap; width: fit-content; max-width: 100%; min-height: 34px; color: var(--text); }
+@media (pointer: coarse) {
+  .lesson-chat-steering-history summary, .chat-draft-files summary { min-height: 48px; }
+}
+.lesson-chat-steering-retained p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lesson-chat-edge > svg { transform: rotate(90deg); flex: none; }
+
+.chat-transcript[open] {
+  display: block;
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  text-align: start;
+}
+.chat-transcript form, .chat-transcript label { display: grid; gap: 8px; min-width: 0; }
+.chat-transcript form { gap: 14px; }
+.chat-transcript h2 { margin: 0; font-size: 19px; }
+.chat-transcript label { font-size: 14px; font-weight: 600; }
+.chat-transcript :is(input,textarea) {
+  box-sizing: border-box; width: 100%; min-width: 0; padding: 10px;
+  font: inherit; font-size: 14px; font-weight: 400; line-height: 1.5; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.chat-transcript textarea { resize: vertical; }
+.chat-transcript [role=alert] { color: var(--danger); }
+.chat-transcript .action-button { justify-self: start; gap: 6px; }

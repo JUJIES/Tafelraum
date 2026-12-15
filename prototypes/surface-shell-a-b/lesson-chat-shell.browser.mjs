@@ -20,6 +20,10 @@ try {
       const issues = [];
       page.on('pageerror', error => { issues.push(error.message); console.error(error.stack); });
       let phase = 'disabled';
+      const file = {type:'image/png', name: engine.name() + '-Vorlage.png',
+        data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQD6sFAAGKAPP3WdHFAAAAAElFTkSuQmCC'};
+      let withFiles = false;
+      let stored;
       const calls = [];
       const messages = [];
       let draftVersion = 0;
@@ -45,9 +49,17 @@ try {
           return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase,
             ...(phase === 'error' && {canDisconnect: true, detail: 'Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.'}),
             ...(connected && {email: 'lehrkraft@example.invalid', model: 'GPT-6.2 Sol'})},
-            busy: false, chatVersion: calls.length, messages, context: [], connectionId: connected ? 'connection' : undefined,
+            busy: false, chatVersion: calls.length, context: [],
+            ...(withFiles && {draft: {text:'', saved:[], keep:false, attachments:[file]}}),
+            messages: withFiles ? [{turnId:'one', status:'completed', question:'Meine Vorlage', answer:'Bereit',
+              attachments:[file.name], uploads:[{index:0, id:'sent', kind:'image', status:'ready', title:file.name}]}] : messages, connectionId: connected ? 'connection' : undefined,
             ...(phase !== 'disabled' && {conversationId: 'synthetic', conversations: [{id: 'synthetic', status: 'active', title: 'Taupunkt am Glas', revision: 1}], draftVersion}),
             ...(connected && {collection: false, workMode: 'prepare'})}});
+        }
+        if (action === 'artifact-adopt' && withFiles) {
+          const {lessonId,artifactId} = request.postDataJSON();
+          assert.equal(artifactId, 'sent');
+          return route.fulfill({json:{alreadyArchived:true, artifact:{references:[{kind:'material', lessonId, path:stored.material.path}]}}});
         }
         calls.push(action);
         if (action === 'conversation') {
@@ -413,7 +425,7 @@ try {
       await input.fill('Eine zweite Idee');
       await input.press('Meta+=');
       await button('Zur Seitenleiste').click();
-      assert.equal(await font(), '14px');
+      assert.equal(await font(), '15px');
       assert.equal(await page.locator('.chat-side').count(), 0);
       assert.ok(await board.isVisible());
       assert.ok(await painting.evaluate((node, before) => node.toDataURL() === before, painted), 'Room retains the same painting');
@@ -423,6 +435,56 @@ try {
       await input.press('Meta+0');
       assert.equal(await font(), '18px');
       await room.close();
+      await button('Zur Seitenleiste').click();
+      // Start a separate chat fixture for drag and drop after the Room proof.
+      await page.setViewportSize({width:1860,height:950});
+      phase = 'connected';
+      withFiles = true;
+      await page.reload();
+      await page.locator('.toolbar [data-chat-archive]:enabled').waitFor();
+      if (await edge.isVisible()) await edge.click();
+      const draft = page.locator('.chat-draft-files summary[draggable=true]');
+      await draft.waitFor();
+      await page.waitForFunction(() => !document.getAnimations().some(a => a instanceof CSSTransition));
+      const upload = page.waitForResponse(res => res.request().method() === 'PUT' && res.url().includes('/materials/file'));
+      await draft.dragTo(material);
+      stored = await (await upload).json();
+      await page.getByText('Im Materialarchiv gespeichert',{exact:true}).waitFor();
+      await material.click();
+      await settle();
+      const row = panel.locator('[data-material-path]').filter({hasText:file.name});
+      await row.waitFor();
+      assert.equal(await row.count(), 1);
+      const disclosure = page.locator('.lesson-chat-steering-history summary');
+      await disclosure.click();
+      const sent = page.locator('.lesson-chat-steering-history li[draggable=true]');
+      await sent.dragTo(panel.locator('.lesson-material-header'));
+      await page.getByText('Bereits im Materialarchiv',{exact:true}).waitFor();
+      await panel.getByLabel('Material schließen').click();
+      const canvasTarget = page.locator('.canvas-engine').first();
+      await sent.dragTo(canvasTarget, {targetPosition:{x:240,y:240}});
+      await page.waitForFunction(() => document.querySelector('.canvas-history-actions button:not(:disabled)'));
+      await draft.dragTo(canvasTarget, {targetPosition:{x:320,y:280}});
+      const duplicate = page.locator('dialog[open][aria-labelledby="material-duplicate-title"]');
+      await duplicate.waitFor();
+      await duplicate.getByText('Abbrechen').click();
+      await page.setViewportSize({width: 1100, height: 800});
+      await page.getByRole('button', {name:'Arbeitsbereich öffnen'}).click();
+      await page.locator('.lesson-chat-panel[data-workspace]').waitFor();
+      const startDrag = await draft.boundingBox();
+      await page.mouse.move(startDrag.x + 10, startDrag.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(startDrag.x + 45, startDrag.y - 30, {steps: 6});
+      const targets = page.locator('.chat-drop-targets');
+      await targets.waitFor();
+      if (evidence) await page.screenshot({path:join(evidence,'Ablage-' + engine.name() + '.png')});
+      assert.equal(await targets.locator('span').count(), 2);
+      const archive = await targets.locator('[data-chat-archive]').boundingBox();
+      await page.mouse.move(archive.x + 24, archive.y + 20, {steps: 6});
+      await page.mouse.move(archive.x + 30, archive.y + 24, {steps: 3});
+      await page.mouse.up();
+      await page.getByText('Bereits im Materialarchiv',{exact:true}).waitFor();
+      await targets.waitFor({state:'detached'});
       assert.deepEqual(issues, []);
       console.log(engine.name(), 'connection, docks, Room isolation, zoom, drafts and material previews passed');
     } finally { await browser.close(); }

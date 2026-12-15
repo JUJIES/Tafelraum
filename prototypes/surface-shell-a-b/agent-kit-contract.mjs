@@ -6,6 +6,7 @@ export const agentKitFormat='tafelraum-agent-kit-v1';
 export const runtimePackage = 'prototypes/surface-shell-a-b/package.json';
 const generatedFiles = ['README.md', 'AGENTS.md', runtimePackage];
 const referenceIndex = 'docs/agent-references/files.json';
+const templateReference = '.agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md';
 const realtimeSpeech = 'scripts/lesson-realtime.mjs';
 const dialogueGuide = 'docs/agent-examples/dialogue/GUIDE.md';
 const dialogueExample = ['README.md','change-of-plans.mp3','ben-abc.mp3','mia-cde.mp3']
@@ -38,6 +39,7 @@ export function agentKitFilesFor(referenceFiles) {
   'scripts/archive-tar.mjs',
   ...['teaching-agent-protocol.mjs','canvas-agent-protocol.mjs','archive-material-paths.mjs','interactive-material.mjs','sentence-check-contract.mjs','interactive-html-playback.mjs'].map(name=>'prototypes/surface-shell-a-b/'+name),
   ...['tafelraum-unterricht-organisieren','tafelraum-canvas-vorbereiten','tafelraum-unterrichtsmaterial','tafelraum-interactive-html'].map(name=>'.agents/skills/'+name+'/SKILL.md'),
+  templateReference,
   '.agents/skills/tafelraum-canvas-vorbereiten/references/layout.md',
   '.agents/skills/tafelraum-interactive-html/shared-pages.css',
   'docs/design/00_UI_UX_STYLEGUIDE.md','docs/design/05_INTERACTIVE_HTML_MATERIAL_UI_BRIEF.md',
@@ -74,7 +76,7 @@ export function validateAgentKitManifest(manifest, referenceFiles, {replacement=
   const speech = ['docs/agent-examples/MEDIEN.md','scripts/lesson-speech.mjs'];
   const animations = [...required].filter(name => name.startsWith('docs/agent-video/animationstechniken/'));
   const archivePaths = 'prototypes/surface-shell-a-b/archive-material-paths.mjs';
-  for (const group of [[dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
+  for (const group of [[templateReference], [dialogueGuide], dialogueExample, [realtimeSpeech], speech, animations, [archivePaths]]) {
    if (!legacy && group.some(name => present.has(name))) break;
    for (const name of group) required.delete(name);
   }

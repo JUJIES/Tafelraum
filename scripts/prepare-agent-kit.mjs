@@ -11,7 +11,7 @@ export const agentKitFiles = agentKitFilesFor(referenceFiles);
 const worksheetPath = name => name.startsWith('docs/agent-references/') ||
  name.startsWith('docs/agent-examples/starter-worksheet/') ||
  name.startsWith('.agents/skills/tafelraum-interactive-html/') ||
- name === '.agents/skills/tafelraum-unterrichtsmaterial/SKILL.md' ||
+ name.startsWith('.agents/skills/tafelraum-unterrichtsmaterial/') ||
  ['scripts/check-interactive-material.mjs','scripts/install-interactive-material.mjs',
   'prototypes/surface-shell-a-b/archive-material-paths.mjs',
   'prototypes/surface-shell-a-b/interactive-material.mjs',

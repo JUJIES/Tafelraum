@@ -35,7 +35,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
       if (enabled) {
         const protocol = imageOnly ? 'image-v1' : kind === 'media' ? 'media-v1' : 'search-v1';
         await withTeacherAiAction(event.nativeEvent, {
-          protocol, scope: JSON.stringify([protocol, 'automation-v2', connectionId]),
+          protocol, scope: JSON.stringify([protocol, kind === 'search' ? 'research-v3' : 'automation-v2', connectionId]),
           current: () => chat.isCurrent(chat.conversation?.id, connectionId),
         }, action => chatAction('automation', {kind: imageOnly ? 'image' : kind, enabled, action}, connectionId));
       } else await chatAction('automation', {kind, enabled}, connectionId);
@@ -57,7 +57,7 @@ export function ChatAutomation({chat}: {chat: LessonChat}) {
       const help = [
         imageOnly ? t('Nur Bilder und Vorlagen über ChatGPT. Sprachaufnahmen brauchen weiterhin eine eigene Freigabe.')
           : media ? t('Bilder und Vorlagen nutzen deinen ChatGPT-Zugang. Sprachaufnahmen mit Sprechregie laufen kostenpflichtig über deinen OpenAI-API-Key, ohne Tafelraum-Budgetgrenze.')
-          : t('Der Assistent kann ohne Rückfrage über deinen ChatGPT-Plan suchen. Die Suchfragen können Angaben aus dem Gespräch enthalten.'),
+          : t('Der Assistent darf ohne Rückfrage über ChatGPT suchen, öffentliche Websites bedienen und PDFs und Bilder vorübergehend herunterladen. Seiteninhalte können an ChatGPT gehen. Gespeicherte Website-Zugänge bleiben separat.'),
         t('Gilt für alle Gespräche bis zum Ausschalten, Trennen oder Neustart. Ohne Freigabe fragt der Assistent einzeln nach.'),
         t('Anfragen können personenbezogene Angaben aus Auftrag, Anhängen, Archiv und früheren Beiträgen enthalten. Nur für freigegebene Inhalte aktivieren.'),
       ].join(' ');

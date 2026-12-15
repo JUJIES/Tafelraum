@@ -1,6 +1,6 @@
 ---
 name: tafelraum-unterrichtsmaterial
-description: Develop a lesson, continue a unit or create and revise teaching materials for Tafelraum across formats. Use for learning design and content, including worksheets, explanations and activities. Skip for archive operations or purely technical fixes.
+description: Develop a lesson, continue a unit or create and revise teaching materials for Tafelraum across formats. Use for learning design and content, including reconstruction from photos, scans or PDFs, worksheets, explanations and activities. Skip for archive operations or purely technical fixes.
 ---
 
 # Unterricht und Materialien entwickeln
@@ -26,6 +26,7 @@ Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
 
 ## Nur den passenden Weg hinzunehmen
 
+- **Foto, Scan, Screenshot oder PDF übertragen** — [Vorlagen und Illustrationen](references/vorlagen.md) für Originaltreue, Bildqualität und gezielte Änderungen.
 - **Arbeitsblatt oder Lösung** — [Ausgabe und Hybridstandard](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckbarkeit-von-arbeitsblättern)
   beschreibt den Produktstandard. Bei Gestaltungsfragen hilft die [Layoutorientierung](../../../docs/agent-references/LAYOUT.md).
 - **Erklärung oder Tutorial** — [lokaler Leitfaden](../../../docs/agent-video/README.md).

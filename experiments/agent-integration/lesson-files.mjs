@@ -10,7 +10,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
 export const workModes = Object.freeze(['draft', 'confirm', 'prepare']);
 const maxBytes = 3 * 1024 * 1024;
-const textExtension = /\.(txt|md|csv|tsv|json|html|css)$/i;
+const textExtension = /\.(txt|srt|vtt|md|csv|tsv|json|html|css)$/i;
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const metadata = ({id, name, type, size}) => ({id, name, type, size});
 
@@ -85,7 +85,7 @@ export async function attachmentInput(file, {page, offset, visual, signal, lesso
     const location = workspace && staging
       ? 'Arbeitskopie: ' + await audioWorkingCopy(file, workspace, staging, signal)
       : 'Arbeitskopie über lesson_context ' + JSON.stringify(read);
-    return [{type: 'inputText', text: source + ' ' + location + '. Für eine Hörprobe listen_to_audio mit dem relativen Pfad verwenden, sofern verfügbar.'}];
+    return [{type: 'inputText', text: source + ' ' + location + '. Mit relativem Pfad, falls verfügbar: listen_to_audio für Ton, view_video für MP4-Bilder.'}];
   }
   if (imageTypes.includes(file.type)) return [{type: 'inputText', text: source},
     {type: 'inputImage', imageUrl: `data:${file.type};base64,${file.data}`}];

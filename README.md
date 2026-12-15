@@ -88,6 +88,8 @@ The lesson assistant uses **ChatGPT** through Codex. Tafelraum gives it tools to
 
 ### Optional Media API
 
+The personal Mac assistant can rebuild worksheets from photos and PDFs. Image-capable ChatGPT sessions can use native image generation and local image tools.
+
 On supported Macs, **Media API** manages an OpenAI API key in the macOS Keychain. It is separate from ChatGPT sign-in. Available features depend on the build and include approved sentence and translation checks and, in the personal assistant, media generation. [Data and privacy](docs/DATA_AND_PRIVACY.md)
 
 ## A lesson in three moves

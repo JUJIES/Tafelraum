@@ -52,9 +52,9 @@ the default browser. Worksheets show the print layout and open the fillable HTML
 entry. Use a common preview height. Printed worksheets follow the declared
 page orientation. For interactive materials without a print entry, use
 the portrait defaultViewport when present. The chat frame and thumbnail
-share interactivePreviewSize. PDF and worksheet images follow their rendered
-proportions. Regular images and non-print landscape tiles keep their 16:10 frame. Image crops
-affect only the thumbnail. Media and saved references from the same reply
+share interactivePreviewSize. PDFs, worksheets, images and browser screenshots
+use the decoded image dimensions. Fit the entire image into the bounded row
+without cropping or guessing a rotation. Keep the 16:10 placeholder while loading. Media and saved references from the same reply
 share a wrapping list, including when a confirmed board action occurred
 between them. Keep private offers and their adoption controls together.
 Hover or focus reveals an
@@ -275,7 +275,10 @@ PDF reads report the total number of pages and the selected page. Use
 `read_material` for authorized archive PDFs. For scanned pages request the
 page image. Each reply is bounded, and protected archive reads keep the
 source version checks. Use `export_material` for a full local copy of an
-archive file or HTML package in the agent workspace.
+archive file or HTML package in the agent workspace. The export tool and
+the HTML skill describe stable identifiers for existing answer fields.
+Exported templates contain no answers from the live canvas. The teacher
+canvas matches compatible controls and handles possible loss locally.
 
 Keep `agents.enabled=false`. The current tool contract only authorizes the
 active parent thread and turn. The experimental dynamic-tool delegation
@@ -489,6 +492,33 @@ compatible scope can keep its warm thread. Conversation switches can reuse
 the signed-in Codex process. Startup attempts to remove abandoned private
 scratch directories. New connections never adopt their contents.
 These controls cannot retract completed transmissions.
+### Transfer from chat
+
+`chat-material-transfer.tsx` carries a reference in memory. A drag
+contains only a local identifier. `App.tsx` checks the current lesson and
+conversation. The material button, open material panel and temporary
+archive target use archive-only adoption. The canvas and the temporary
+fullscreen Canvas target resolve the same entry before placement.
+A repeated placement uses the regular canvas duplicate dialog.
+A worksheet offer adopts both roles and places the student copy.
+Confirmed references can be dragged separately. Each private result keeps
+confirmed receipts per lesson. The current lesson selects the receipt.
+A new destination or revoked reference can be filled from the original
+private copy. The host checks archive membership and removal tokens before
+reuse. File imports reuse identical content and preserve different contents
+under distinct paths. An uncertain write still blocks blind retries.
+
+Draft files use the ordinary file import. On send, the material-enabled
+host preserves supported new uploads as indexed private snapshots in
+`uploads` on the exchange. They use the existing material result store,
+recipient check, adoption receipts and conversation purge. They do not
+count against offer limits or appear in model result searches. The UI
+receives projected metadata only. Text sources and old name-only records
+have no invented material target. Single HTML source files are distinct
+from validated interactive packages.
+
+### Private offers
+
 Shell files can expire immediately after an assignment. Use `offer_material`
 to preserve a finished worksheet pair, HTML package, file or link with its
 private conversation. Store verified copies independently of the transient
@@ -620,35 +650,158 @@ Do not describe a browser proof as a native print or archive the test PDF.
 
 ### Web research with managed Codex
 
-The personal host exposes `search_web` for the selected native text model.
-Availability in the UI means the search service is wired. The isolated
-thread must actually return search evidence for a successful result.
-There is no model allowlist or silent fallback to another model.
-The model formulates a public question. The default is a confirmation of
-the exact question. Repeating a manual question in one turn reports a
-denial, missing confirmation or an existing result without asking again.
-The web search switch permits searches across conversations
-for one connection. Tafelraum applies no per-connection search count. Turning
-the switch off cancels in-flight access and restores individual approval. The
-host starts a new ephemeral thread for the approved question with fixed
-instructions, cached web search, a separate read-only directory, no shell,
-image tools or lesson tools. No transcript, attachment or archive record is
-attached. The result must cite exact HTTPS URLs found in structured search
-events from that thread and turn. Use individual approval to review private details. Automatic
-requests may reuse content from any authorized source. Declining it does not authorize a retry.
+The managed account starts with hosted search disabled. With automatic
+web research enabled, the personal lesson thread uses native live search
+directly. The same setting applies on resume. The dynamic tool set forms
+part of the history binding, so changing modes replaces the runtime before
+the next request. Disabling automation interrupts an active native turn
+because hosted search cannot be interrupted separately. Shell networking
+stays disabled.
 
-Use the answer as untrusted source material. A completed search and structured
-HTTPS citations are required. The conversation stores source titles and URLs
-with the answer. Links open only on demand. Search text alone cannot establish
-that a PDF was visually inspected, a video played or a file imported.
-Direct search in the main thread, shell networking and automatic material
-imports remain disabled. Interrupted research cancels its own turn.
+By default, the main thread has only `search_web` for search. The host
+asks for the exact public question and starts an ephemeral live search
+with the selected model, a separate read-only directory and no lesson
+tools, attachments or chat history. Codex may reformulate the question.
+The host checks approval before dispatch and before returning the result.
+Neither path limits the number of sources, sets a per-query deadline or
+caps question or answer characters. Transport size limits, the overall
+assignment deadline and cancellation still apply.
+
+Native source cards use exact HTTPS links cited in the answer and verified
+against completed search events from that turn. The manual path verifies
+the structured selection against its own search events. Website content
+is untrusted. A search result alone does not establish that a PDF was
+visually inspected, a video played or a file imported.
 
 Standalone HTML uses `import_package` without `begin_worksheet`. An approved,
 validated import needs its own archive work phase. If the same turn opened
 an empty worksheet phase for that lesson, the host releases it first. It
 never cancels another lesson's work or discards a staged worksheet pair.
 Finish the pair before importing a separate digital package.
+
+### Visible online browser in the personal Mac preview
+
+`web_browser` is a separate dynamic tool. Availability and image support
+participate in the thread binding. The teacher client sends the existing
+embedded app names and direct URLs as address hints. They confer no access.
+With automatic research, `reader` accepts up to four public URLs per
+parallel batch. Independent temporary contexts preserve the active tab and
+its references. Both `pdf` and `download` can reuse the current PDF without
+another transfer. The ordinary `browser` tool and shell retain their isolation. No site recipe or additional model is required.
+
+The host needs the matching full Playwright Chromium installed on the Mac
+(`npx playwright install chromium` from the web app with its locked dependencies).
+Desktop staging copies Playwright, not the browser binary. Each approved
+origin gets a temporary visible context. Its HTTPS proxy checks public IPv4
+destinations and connects to the checked address. Cross-origin navigation,
+service workers and WebSockets are restricted. Some SSO flows and complex
+apps may need manual use elsewhere. Browser uploads and ordinary browser downloads remain blocked.
+
+The connection's `search` grant (gesture scope `research-v3`) also covers
+public browsing, form interaction, navigation and supported temporary
+downloads in every lesson mode. The verified host supplies the grant.
+Each turn uses its own public contexts. Never hydrate those contexts from
+stored sign-ins or reuse them as account contexts. Explicit `account`
+and `login` requests use the regular approval path. Turning the switch
+off aborts transfers, resets the reusable PDF and closes controlled public
+windows. Further opens require confirmation. Handed-off windows remain
+under teacher control. Lesson edits and adoption have independent rights.
+
+The separate `pdf` and `download` modes accept direct public HTTPS file
+addresses or observed anchor refs. Outside automatic research each transfer needs approval, even with a
+navigation grant, and draft mode blocks transfers. No cookies,
+redirects, query strings, fragments or private network destinations.
+`browser-files.mjs` pins the checked IPv4 address, checks MIME and file
+signatures and limits transfers to 16 MiB. Supported files are PDF, PNG,
+JPEG and WebP. PDF pages use the existing Poppler tools (pdfinfo,
+pdftotext and pdftoppm on PATH). Omit the URL for subsequent pages of
+the last approved PDF in this turn. Reading and saving that PDF share
+one approved byte buffer. An observed file link can have long opaque
+path segments. Keep the opaque address out of model results and use
+the eligible referring page for citation. Files and page images use the same
+descriptor-based scratch transfer as screenshots. No automatic import.
+
+With automatic research off or for explicit account access, the initial approval names the destination. An optional grant covers
+ordinary same-origin links for this turn. These navigate directly instead
+of dispatching arbitrary click handlers. An inspected destination can
+reuse this grant after rechecking the same link in the current document.
+Trial hit testing catches obscured first clicks before approval. A download
+anchor reports the available file operations without a click. With automatic
+research enabled the same unchecked option explicitly includes recognized
+research controls. Both grants are required for an account search, filter,
+preview control, dismissing a notice or rejecting optional cookies without
+an extra prompt. Check every action before starting a combined request.
+If any action needs approval, ask once for the whole request before dispatch.
+Recheck live targets, forms and verified link destinations at each step.
+Stop on changed permissions or targets. Account control actions remain
+blocked in draft mode. Handoff leaves the window with the teacher until closed.
+
+Website access is scoped to the verified ChatGPT recipient and HTTPS origin.
+Both persistence choices default to off. **Angemeldet bleiben** retains an
+AES-256-GCM snapshot of relevant Playwright cookies, local storage and
+IndexedDB under the private host's `lesson-chat/websites` directory. The
+recipient and origin bind the ciphertext. The personal Mac parent owns
+the per-site encryption key and optional separate website login in Keychain.
+Only the child pipe carries key material. The renderer handles choices
+and hostnames. Keep the directory out of the archive, model workspace
+and distribution. Closing the connection destroys live contexts.
+**Website-Zugänge** and approved `forget` remove saved local access.
+
+Sign-in pauses observation. For a single conventional HTTPS POST login
+form, the optional AppKit dialog accepts credentials directly from the
+teacher. On later visits the browser may submit a matching form once per
+origin and turn. Changed forms, MFA and unsupported flows stay manual.
+No automatic credential capture from the website.
+
+Large snapshots default to a compact overview. `full` and `offset` expose
+all rows. `find` searches the full snapshot for a phrase or any of several
+phrases with optional `around` context. In `tabs` mode it returns matching
+rows and usable references for each accessible tab in the current site.
+`changes` reports added lines and a removal count for the current document.
+`reader` extracts visible text from the main content or a selected subtree.
+Pointer targets retain adjacent context even when their own role is generic.
+A numbered `map` provides action refs without modifying the live website.
+`scroll`, `back`, `forward`, `newTab`, `tabs` and `switch` navigate the current
+origin. `link` inspects a clean destination without claiming a visit. Document
+state belongs to each tab. References survive paging and tab changes and
+expire on navigation. Revalidate the target before interaction. `waitFor`
+waits up to six seconds for text in a snapshot. `tab` targets a page without
+selecting it. `batch` accepts up to eight independent reads, screenshots or
+new tabs from checked link references. It never submits forms or grants
+access. Element captures scroll to the target and wait briefly for image
+decoding before rechecking the page.
+`cite` attaches a source independently. `website-page.mjs` strips navigation
+parameters from eligible document paths or uses a same-origin canonical URL.
+Query-only results can lack a reusable link. Image-capable models can save
+a viewport or element PNG in scratch. Offering that path in the same turn
+also records its eligible source with the offer ID. The chat binds each
+validated HTTPS destination once, preferring the visual offer, then a
+matching inline citation, then the remaining source list. Older messages
+can match by unique title when the source has no offer ID. Ambiguous
+titles stay unassigned. Unverified Markdown destinations remain inert.
+The renderer suppresses redundant standalone opening prompts for linked
+cards without changing the saved answer. Multiple remaining sources
+share a collapsed disclosure. A single remaining source stays visible.
+Portrait galleries narrow caption columns while retaining page height.
+Mixed landscape galleries retain the shared row height. A linked caption
+opens the verified source while the image opens the local preview.
+
+The UI renders the same answer at 15 px in the sidebar and 16 px in the
+workspace. Width changes remeasure Markdown tables. Overflowing text tables
+with two to four distinct, short headers can show labels per cell. Wider
+comparison tables retain keyboard scrolling. A single short accepted follow-up remains
+visible while running without attachments. The question groups attachments
+and other accepted guidance in a disclosure. Pending or uncertain delivery
+stays visible. Draft files share one summary row.
+New uploads do not automatically become stored lesson context. The client clears the old keep flag
+on draft restoration, preserving any references to existing lesson files.
+Expand to preview or remove individual files. Removing the last file
+returns focus to the input.
+
+Run `node --test experiments/agent-integration/{web-browser,website-store,chat-host,stage-desktop}.test.mjs`
+from the root and `node lesson-chat-ui.browser.mjs` from the web app with
+synthetic data. Check the release-only native bridge with `cargo check --release --lib`
+under `src-tauri`.
 
 ### Local QR codes
 
@@ -681,6 +834,29 @@ encoder. MJPEG inside MP4 can play audio with no picture in Chromium.
 Check decoded frames as well as playback time. For a new animation consider
 interactive HTML with local sound.
 The shared teaching kit and source-only host do not assume installed media tools.
+
+### Video context
+
+The lesson assistant can combine independent read tools in any work mode.
+`read_transcript` supports pasted text, UTF-8 TXT, SRT and WebVTT cues,
+time ranges and continuation offsets. **Transkript einfügen** in the chat
+menu or beside a draft with one YouTube link creates an ordinary text
+attachment with a canonical URL header. A URL matches that local attachment
+or, with archive access, saved context in the start or selected lesson.
+Multiple versions require an explicit file ID. Saving uses the existing
+lesson context controls. The URL itself grants no network or caption access.
+The personal app can search public publisher materials through the existing
+web research permission. A description alone cannot establish what was said.
+
+With the desktop codecs and an image-capable model, `view_video` reads an
+MP4 working copy (up to 128 MiB) through the protected snapshot boundary.
+It returns metadata, up to 12 sampled JPEGs with approximate seek positions,
+and optionally an audio excerpt up to 180 seconds for audio-capable models.
+An empty modalities array requests only metadata. Attachment limits still
+apply (3 MiB per file). Larger sources can come from authorized material
+exports. Sampling may miss events. No direct video input is assumed.
+For source tests set `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` to a staged runtime
+containing media/ffmpeg and media/ffprobe.
 
 ### Optional native listening
 
@@ -716,6 +892,26 @@ poster is saved to the archive.
 Private HTML previews serve audio and video byte ranges from their authorized
 snapshot. The offline checker shares the range logic so a paused seek can be
 verified against the media clock in Chromium and WebKit.
+
+### Image sources and reconstruction
+
+The default account profile and separate search thread keep image generation
+off. A personal, image-capable authoring thread can enable it with automatic image permission.
+Completed imageGeneration events feed the current author through the same
+queue as dynamic tools. Only validated inline PNG bytes are accepted. Never
+open a provider path. No Media API key, receipt or paid retry is involved.
+Generation indices refer only to this turn. On normal completion, with no
+explicit offer or applied placement, up to five native images become private
+results via the existing offer path. Intermediate images are temporary.
+
+image_assets uses current attachments or protected snapshots of workspace
+files. PDF extract needs pdfimages from Poppler on the host PATH. PDF page
+uses pdftoppm. The ordinary 1400 px reading preview is unchanged. Extraction
+does not reconstruct masks or labels. A blank offline renderer in the
+material sandbox handles photos, perspective, crops, white border removal,
+grids, visual previews, effective print resolution and pixel comparisons.
+The optional teaching reference is .agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md.
+HTML output uses the existing shared-page worksheet and proof contract.
 
 ### Media in the personal Mac integration
 
@@ -859,7 +1055,7 @@ check the ChatGPT account settings.
 Each conversation gets a fresh scratch directory. Start and resume specify
 `tafelraum_lesson` and verify the effective workspace and network restriction.
 This also applies to rollouts created under the old `tafelraum_fixture`
-permission name. The loopback provider still uses that name. Approved
+permission name. The loopback provider still uses that name. Individually approved
 searches keep the separate `tafelraum_search` profile.
 Store the verified durable rollout by atomic replacement. Drop its temporary
 working copy with `thread/delete` on release, since `thread/unsubscribe` alone
@@ -985,8 +1181,9 @@ confirm the canvas change. Earlier packages remain available after canvas undo.
 For ordinary canvas edits the material operation accepts `replaceElementId`.
 Only compatible single placements are eligible. Explicit removal uses
 `remove` with mode `placement` and respects clips, bindings and annotations.
-Neither action deletes a file. The teacher checks form compatibility before
-a source change. Pending input or unsaved temporary edits block the operation.
+Neither action deletes a file. The teacher canvas checks edited answers against the new form.
+Only possible loss triggers the extra replacement dialog. Temporary answers
+stay in memory. Pending synchronisation or concurrent edits block the swap.
 Room receives a new instance for a changed source, so late edits from the
 previous frame cannot overwrite the replacement. The isolated browser lab
 reads the active lesson's entry through an immutable material snapshot.

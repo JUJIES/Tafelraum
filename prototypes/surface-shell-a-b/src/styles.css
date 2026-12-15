@@ -3573,6 +3573,16 @@ button {
   pointer-events: auto;
 }
 
+.html-replacement-dialog {
+  margin: auto;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.html-replacement-dialog::backdrop {
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+}
+.html-replacement-dialog .interactive-reset-dialog__actions { flex-wrap: wrap; }
+
 .interactive-reset-dialog {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -5452,3 +5462,51 @@ button.agent-activity-field:focus-visible {outline:2px solid currentColor;outlin
 @keyframes agent-preview-in {from{opacity:0}to{opacity:1}}
 
 .agent-activity[data-state="error"] {color:var(--warning)}
+
+.lesson-chat-teacher-shell[data-chat-drag] :is([data-chat-archive], .lesson-material-panel[data-state="open"]) {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+.chat-transfer-notice {
+  position: fixed;
+  inset: auto auto 24px 50%;
+  transform: translateX(-50%);
+  z-index: 500;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-soft);
+  pointer-events: none;
+  font-size: 14px;
+}
+.chat-drop-targets {
+  position: absolute;
+  z-index: 110;
+  top: 68px;
+  right: 0;
+  width: var(--lesson-chat-width);
+  display: flex;
+  gap: 8px;
+  padding: 5px 10px;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+.chat-drop-targets[data-full] {
+  position: fixed;
+  top: 0;
+  right: 50%;
+  transform: translateX(50%);
+  width: min(440px, 100vw);
+}
+.chat-drop-targets > span {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+}
+.chat-drop-targets > span:hover { background: var(--toolbar-strong); }

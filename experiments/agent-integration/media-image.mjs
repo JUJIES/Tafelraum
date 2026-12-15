@@ -152,7 +152,7 @@ function validateMetadata(type, data, paletteSize) {
   }
 }
 
-function validatePng(png, width, height, checkAlpha) {
+export function validatePng(png, width, height, checkAlpha) {
   requirePng(png.subarray(0, pngSignature.length).equals(pngSignature));
   let compressed;
   let compressedLength = 0;

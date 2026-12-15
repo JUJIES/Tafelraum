@@ -38,14 +38,14 @@ const server = await createServer({
         const width = Number(params.get('width')) || 280;
         const lessonName = id => id === 'lesson' ? ${JSON.stringify(lessonTitle)} : undefined;
         function Fixture() {
-          const chat = useLessonChat('lesson', 'lesson');
           const [scene, setScene] = useState({lessonId: 'lesson', elements: []});
+          const chat = useLessonChat(scene.lessonId, scene.lessonId);
           window.setScene = setScene;
           return <div style={{'--lesson-chat-width': width + 'px'}}>
             <LessonChatPanel chat={chat} lessonId={scene.lessonId} canvasUsage={canvasMaterialUsageFromElements(scene.elements)} open width={width} lessonName={lessonName}
               workspace={params.has('workspace')} onResize={noop} onOpenChange={noop} onWorkspaceChange={noop}
               onFollow={async reference => { window.openedReference = reference; }} onAgentRights={noop}
-              materialActions={{onDrag: offer => { if (offer) window.dragged = offer.artifactId; },
+              materialActions={{onDrag: offer => { if (offer) {window.dragged = offer.artifactId; window.draggedOffer = offer;} },
                 onPlace: ({connectionId, conversationId, artifactId, lessonId, recoverMaterial}) =>
                   chatAction('artifact-adopt', {conversationId, artifactId, lessonId, recoverMaterial}, connectionId)}}/>
           </div>;
@@ -161,13 +161,16 @@ async function screenshots(page, stem) {
 async function preparePreviews(page) {
   return page.evaluate(() => {
     return Object.fromEntries([
+      ...['Reiz', 'Sinneszelle', 'Rückenmark', 'Reaktion'].map((topic, i) =>
+        ['station-' + i, '#fffefa', '#245668', (i + 1) + ' · ' + topic]),
       ['sheet', '#fff8e9', '#245668', 'Tau am Glas'],
       ['cloud', '#91c4df', '#f4fbfc', 'Wolke'],
       ['rain', '#d2f3e8', '#145d56', 'Wassertropfen'],
     ].map(([id, bg, fg, label]) => {
       const canvas = document.createElement('canvas');
       canvas.width = 352;
-      canvas.height = id === 'sheet' ? 498 : 220;
+      const heights = {sheet: 498, 'station-0': 498, 'station-1': 352, 'station-2': 220, 'station-3': 1200};
+      canvas.height = heights[id] ?? 220;
       const paint = canvas.getContext('2d');
       paint.fillStyle = bg;
       paint.fillRect(0, 0, canvas.width, canvas.height);
@@ -208,8 +211,8 @@ function silence() {
   return wav.toString('base64');
 }
 
-async function run(browser, engine, workspace, origin, width) {
-  const page = await browser.newPage({viewport});
+async function run(browser, engine, workspace, origin, width, browserPreviews = false) {
+  const page = await browser.newPage({viewport, hasTouch: browserPreviews && !workspace});
   page.setDefaultTimeout(7500);
   const previews = await preparePreviews(page);
   const stem = engine + (workspace ? '-Arbeitsbereich' : '-Seitenleiste-' + width);
@@ -217,6 +220,9 @@ async function run(browser, engine, workspace, origin, width) {
   page.on('pageerror', error => issues.push(error.message));
   const requests = [];
   const artifacts = structuredClone(offers);
+  const stations = Array.from({length: 4}, (_, index) => ({
+    ...offers[1], id: 'station-' + index, title: 'Reflexbogen – Station ' + (index + 1),
+  }));
   const openedPdfs = [];
   let proofViews = 0;
   let delayFirstPreview;
@@ -231,6 +237,7 @@ async function run(browser, engine, workspace, origin, width) {
   ];
   let version = 0;
   let includeMixed = false;
+  let removed = false;
   let offerCount = !workspace && width === 280 ? 2 : 3;
   let finishAdoption;
   const adoption = new Promise(resolve => { finishAdoption = resolve; });
@@ -252,7 +259,7 @@ async function run(browser, engine, workspace, origin, width) {
     if (url.pathname === '/api/archive/lessons/lesson/materials') {
       return route.fulfill({json: {lessonId: 'lesson', basis: {archivePath: 'basis'}, materials: [
         archivedAudio,
-        ...(artifacts[0].status === 'confirmed' ? archived : []),
+        ...(artifacts[0].status === 'confirmed' && !removed ? archived : []),
         ...(artifacts.some(item => item.id === archivedPdf.id && item.status === 'confirmed') ? [archivedPdf] : []),
       ]}});
     }
@@ -265,18 +272,24 @@ async function run(browser, engine, workspace, origin, width) {
     });
     if (!url.pathname.startsWith('/_agent-experiment/')) return route.continue();
     if (url.pathname.endsWith('/state')) return route.fulfill({json: {
-      lessonId: 'lesson', status: {phase: 'connected', model: 'gpt-6.2-sol'},
+      lessonId: url.searchParams.get('lesson'), status: {phase: 'connected', model: 'gpt-6.2-sol'},
       busy: false, connectionId: 'alpha', chatVersion: version, workMode: 'confirm',
       conversationId: 'current', revision: 1, draftVersion: 0,
       conversations: [{id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active'}],
-      messages: [{turnId: 'earlier', status: 'completed', question: 'Erstelle Material zur Kondensation.',
-        steering: ['Bitte kurz halten.', 'Mit einem Bild.', 'Für Klasse sechs.'].map((text, id) => ({id: String(id), text, status: 'accepted'})),
-        answer: 'Hier ist das Material zur Beobachtung am kalten Glas.',
-        effects: Array.from({length: artifacts[2].hasAudio ? 4 : 1}, (_, index) => ({
+      messages: [{turnId: 'earlier', status: 'completed', question: browserPreviews ? 'Zeig mir vier Stationen zum Reflexbogen mit Quellenlinks.' : 'Erstelle Material zur Kondensation.',
+        steering: browserPreviews ? [] : ['Bitte kurz halten.', 'Mit einem Bild.', 'Für Klasse sechs.'].map((text, id) => ({id: String(id), text, status: 'accepted'})),
+        answer: browserPreviews ? 'Hier sind die vier Vorschauen. [Hilfe](https://school.invalid/help) [Fremdlink](https://unknown.invalid/)\n\n**[Quelle](https://school.invalid/station-0)**\n\n[Material auf Website öffnen](https://school.invalid/station-1)' : 'Hier ist das Material zur Beobachtung am kalten Glas.',
+        effects: browserPreviews ? [] : Array.from({length: artifacts[2].hasAudio ? 4 : 1}, (_, index) => ({
           kind: 'media-speech', status: 'confirmed', id: 'clip-' + index, index, count: 4, transcriptCheck: 'review',
         })),
-        artifacts: includeMixed ? artifacts : artifacts.slice(0, offerCount),
-        webSources: [{title: 'Übersicht zur Kondensation', url: 'https://example.org/kondensation'}],
+        artifacts: browserPreviews ? stations : url.searchParams.get('lesson') === 'other'
+          ? artifacts.map(item => item.status === 'confirmed' ? {...item, status:'ready', references:undefined, lessonId:undefined} : item)
+          : includeMixed ? artifacts : artifacts.slice(0, offerCount),
+        webSources: browserPreviews
+          ? [...stations.map(({id, title}, index) => ({title, url: 'https://school.invalid/' + id, artifactId: index ? id : undefined})),
+            {title:'Hilfe', url:'https://school.invalid/help'}, {title:'Übersicht',url:'https://example.org/'},
+            {title:'Zusatz',url:'https://school.invalid/extra'}, {title:'Duplikat',url:'https://school.invalid/extra'}]
+          : [{title: 'Übersicht zur Kondensation', url: 'https://example.org/kondensation'}],
       }],
     }});
     const body = route.request().postDataJSON();
@@ -340,10 +353,50 @@ async function run(browser, engine, workspace, origin, width) {
   const exchange = page.locator('.lesson-chat-exchange').first();
   const results = exchange.locator('.chat-results');
   const cards = results.locator(':scope > .chat-result');
-  const thumbnail = index => exchange.getByRole('button', {exact: true, name: workspace
-    ? '„' + offers[index].title + '“ neben dem Chat öffnen'
-    : offers[index].title + (index === 1 ? ' vergrößern' : ' im Browser öffnen')});
-  const [sheet, cloud, rain] = [0, 1, 2].map(thumbnail);
+  const thumbnail = (title,action) => exchange.getByRole('button', {exact: true, name: workspace
+    ? '„' + title + '“ neben dem Chat öffnen' : title + ' ' + action});
+  if (browserPreviews) {
+    for (const {title, id} of stations) {
+      const preview = thumbnail(title,'vergrößern');
+      const box = await preview.locator('img').evaluate(async img => {
+        await img.decode();
+        const {width, height} = img.getBoundingClientRect();
+        return {width, height, ratio: img.naturalWidth / img.naturalHeight, fit: getComputedStyle(img).objectFit};
+      });
+      assert.equal(box.fit, 'contain');
+      assert.ok(box.height >= (workspace ? 125 : 48) && box.height <= (workspace ? 190 : 110));
+      if (box.width > 48) assert.ok(Math.abs(box.width - box.height * box.ratio) < 1, id);
+      const source = exchange.getByRole('link', {name: 'Quelle · ' + title + ' · school.invalid'});
+      assert.equal(await source.getAttribute('href'), 'https://school.invalid/' + id);
+      assert.equal(await source.isVisible(), true);
+      assert.equal(await source.locator('bdi').innerText(), title);
+      const target = await source.boundingBox();
+      if (!workspace) assert.ok(target.width >= 48 && target.height >= 48);
+      assert.ok(target.y >= (await preview.boundingBox()).y + box.height - 1);
+    }
+    assert.equal(await cards.count(), 4);
+    const captions = await cards.locator('.chat-result-title .chat-card-source').evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().top));
+    assert.equal(captions.length, 4);
+    assert.ok(Math.abs(captions[0] - captions[1]) < 1);
+    if (!workspace) assert.ok(Math.abs(captions[2] - captions[3]) < 1);
+    assert.doesNotMatch(await exchange.locator('.lesson-chat-answer').innerText(),/Quelle|Material auf/);
+    assert.deepEqual(await exchange.locator('.lesson-chat-answer a').evaluateAll(nodes => nodes.map(n => n.href)),
+      ['https://school.invalid/help']);
+    const more = exchange.locator('.chat-more-sources');
+    assert.equal(await more.locator('a').count(),2);
+    assert.equal(await more.locator('a').first().isVisible(),false);
+    await more.locator('summary').click();
+    assert.equal(await more.locator('a').first().isVisible(),true);
+    assert.ok(await exchange.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (screenshotDir) await exchange.screenshot({path: join(screenshotDir, stem + '-Quellen.png')});
+    assert.deepEqual(issues, []);
+    console.log(stem, 'four screenshots and source links passed');
+    await page.close();
+    return;
+  }
+  const [sheet, cloud, rain] = [0, 1, 2].map(index =>
+    thumbnail(offers[index].title,index === 1 ? 'vergrößern' : 'im Browser öffnen'));
   await cards.first().scrollIntoViewIfNeeded();
   await sheet.waitFor();
   if (offerCount === 2) {
@@ -358,7 +411,7 @@ async function run(browser, engine, workspace, origin, width) {
   for (const button of [sheet, cloud, rain]) {
     await button.locator('img').evaluate(img => img.decode());
   }
-  assert.equal(await exchange.locator('details').count(), 0);
+  assert.equal(await exchange.locator('details:not(.lesson-chat-steering-history)').count(), 0);
   assert.equal(await exchange.getByRole('link', {name: 'Übersicht zur Kondensation · example.org'}).count(), 1);
   await page.mouse.move(1, 1);
   await exchange.locator('.lesson-chat-question').scrollIntoViewIfNeeded();
@@ -374,10 +427,16 @@ async function run(browser, engine, workspace, origin, width) {
   assert.ok(Math.abs(previewBoxes[1].top - previewBoxes[0].top) < 1);
   assert.equal(await exchange.getByText(lessonTitle).count(), 0);
   const notes = exchange.locator('.lesson-chat-steering-history');
-  assert.deepEqual(await notes.locator('small').allTextContents(), ['Hinweise']);
+  const summary = notes.locator('summary');
+  assert.equal(await summary.innerText(), '3 Ergänzungen');
+  assert.equal(await notes.getByRole('listitem').count(), 0);
+  await summary.click();
   assert.equal(await notes.getByRole('listitem').count(), 3);
-  const noteBox = await notes.boundingBox();
-  assert.ok((await exchange.locator('.lesson-chat-answer').boundingBox()).y - noteBox.y - noteBox.height >= 14);
+  await summary.click();
+  assert.equal(await notes.evaluate(node => Boolean(node.closest('.lesson-chat-question'))), true);
+  const noteBox = await exchange.locator('.lesson-chat-question').boundingBox();
+  const noteGap = (await exchange.locator('.lesson-chat-answer').boundingBox()).y - noteBox.y - noteBox.height;
+  assert.ok(noteGap >= 8 && noteGap <= 12, 'Collapsed hints have compact spacing');
   const header = page.locator('.lesson-chat-header');
   assert.ok((await header.boundingBox()).height <= 50);
   assert.ok(await header.evaluate(node => node.scrollWidth <= node.clientWidth));
@@ -442,6 +501,14 @@ async function run(browser, engine, workspace, origin, width) {
   await cards.nth(offers.length - 1).waitFor();
   assert.equal(await cards.count(), offers.length);
   for (const [index, offer] of offers.entries()) {
+    const drag = cards.nth(index).locator('[draggable=true]').first();
+    if (offer.status === 'ready') {
+      await drag.evaluate(node => {
+        node.dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:new DataTransfer()}));
+        node.dispatchEvent(new DragEvent('dragend', {bubbles:true}));
+      });
+      assert.equal(await page.evaluate(() => window.dragged), offer.id);
+    } else assert.equal(await drag.count(), 0);
     assert.equal(await cards.nth(index).locator('.chat-result-title bdi').textContent(), offer.title);
     assert.equal(await cards.nth(index).evaluate(element => getComputedStyle(element).borderBlockStartWidth), '0px');
   }
@@ -555,6 +622,21 @@ async function run(browser, engine, workspace, origin, width) {
   assert.equal(await mark(first.locator('.chat-preview').last()).count(), 0);
   await scene([student], 'other');
   await mark(first).waitFor({state: 'detached'});
+  await first.locator('.chat-result-preview').waitFor();
+  removed = true;
+  await scene([student]);
+  const stale = first.locator('.chat-adopted-references .chat-file-reference[draggable=true]');
+  await stale.nth(1).waitFor();
+  for (const index of [0, 1]) {
+    await stale.nth(index).evaluate(node => node.dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:new DataTransfer()})));
+    const offer = await page.evaluate(() => window.draggedOffer);
+    assert.equal(offer.artifactId, 'sheet');
+    assert.equal(offer.referenceIndex, index);
+    assert.equal(offer.source, undefined, 'revalidate private source instead of trusting old archive path');
+  }
+  removed = false;
+  await scene([student], 'other');
+  await first.locator('.chat-result-preview').waitFor();
   await scene([student]);
   await mark(first).waitFor();
   await scene([{...student, isDeleted: true}]);
@@ -681,6 +763,7 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
+      for (const workspace of [false, true]) await run(browser, engine.name(), workspace, origin, 280, true);
       for (const [workspace, width] of [[false, 280], [false, 364], [true, 364]]) await run(browser, engine.name(), workspace, origin, width);
     } finally { await browser.close(); }
   }

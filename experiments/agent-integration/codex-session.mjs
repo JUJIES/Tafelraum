@@ -36,6 +36,7 @@ function modelOptions(entries) {
       : efforts.includes(entry.defaultReasoningEffort) ? entry.defaultReasoningEffort : efforts[0];
     const label = entry.displayName?.trim();
     models.push({slug, label: label && label.length <= 100 && !/\p{C}/u.test(label) ? label : slug,
+      ...(entry.inputModalities.includes('image') && {imageInput: true}),
       ...(entry.inputModalities.includes('audio') && {audioInput: true}),
       ...(efforts.length && {efforts, defaultEffort})});
   }

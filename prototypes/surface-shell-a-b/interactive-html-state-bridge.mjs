@@ -20,7 +20,7 @@ export function mergeMaterialEdit(base, next, current) {
 
 /** Injected into trusted, manifest-validated local HTML packages. The package
  * owns semantic state; the bridge only transports it across the sandbox. */
-export function installInteractiveHtmlStateBridge() {
+export function installInteractiveHtmlStateBridge(inertRoot) {
   const fieldSelector = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
   let api = null;
   let apiKind = null;
@@ -54,18 +54,17 @@ export function installInteractiveHtmlStateBridge() {
 
   const stateFields = () => {
     const occurrences = new Map();
-    const fields = [...document.querySelectorAll(fieldSelector)].map((element, index) => {
+    const fields = [...(inertRoot ?? document).querySelectorAll(fieldSelector)].map((element, index) => {
       const tag = element.tagName.toLowerCase();
       const type = tag === "input" ? (element.getAttribute("type") || "text").toLowerCase() : tag;
       const preferred = element.getAttribute("data-tafelraum-state-key")
         || element.id
         || element.getAttribute("name")
-        || element.getAttribute("aria-label")
-        || `${tag}-${type}-${index + 1}`;
-      const base = `${tag}:${type}:${preferred}`;
+        || element.getAttribute("aria-label");
+      const base = `${tag}:${type}:${preferred || `${tag}-${type}-${index + 1}`}`;
       const occurrence = (occurrences.get(base) || 0) + 1;
       occurrences.set(base, occurrence);
-      return { element, base, key: occurrence === 1 ? base : `${base}:${occurrence}` };
+      return { element, base, explicit: Boolean(preferred), key: occurrence === 1 ? base : `${base}:${occurrence}` };
     });
     // Reserve every legacy key first. A literal "answer:2" keeps its identity
     // in either DOM order. Only the colliding generated key needs a new slot.
@@ -117,6 +116,10 @@ export function installInteractiveHtmlStateBridge() {
       },
     };
   };
+
+  // Replacement checks use the same keys, defaults and browser value coercion
+  // on a detached template. Never install iframe listeners in the teacher UI.
+  if (inertRoot) return { ...createFormApi(), controls: stateFields() };
 
   const focusedFieldKey = () => {
     const focused = document.activeElement;

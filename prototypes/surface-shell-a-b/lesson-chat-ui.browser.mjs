@@ -39,7 +39,7 @@ const server = await createServer({
           const [trigger, setTrigger] = useState();
           const [paths, setPaths] = useState(['basis/cloud-copy.png', 'basis/html/transcript']);
           window.setPaths = setPaths;
-          return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture">
+          return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture" style={params.has("website") ? {width:280} : undefined}>
             <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" canvasUsage={{archivePaths: paths, legacyFileNames: []}} open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
             onWorkspaceChange={setWorkspace} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
@@ -52,7 +52,8 @@ const server = await createServer({
       vite.middlewares.use((request, response, next) => {
         if (new URL(request.url, 'http://127.0.0.1').pathname !== '/') return next();
         response.setHeader('content-type', 'text/html');
-        response.end('<!doctype html><meta charset="utf-8"><meta name="tafelraum-lesson-chat" content="synthetic"><div id="root"></div><script type="module" src="/lesson-chat-ui-fixture.jsx"></script>');
+        const personal = new URL(request.url, 'http://127.0.0.1').searchParams.has('website');
+        response.end('<!doctype html><meta charset="utf-8"><meta name="tafelraum-lesson-chat" content="' + (personal ? 'personal' : 'synthetic') + '"><div id="root"></div><script type="module" src="/lesson-chat-ui-fixture.jsx"></script>');
       });
     },
   }],
@@ -74,11 +75,14 @@ async function connectedFixture(page, origin) {
   let steering = [];
   let rejectingSteer = false;
   let request;
+  const websiteAnswers = [];
   let stopping = false;
   const interrupts = [];
   const automation = {media: {enabled: true, needsDecision: false}, search: {enabled: true}};
   const records = new Map([
-    ['current', {id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active', draftVersion: 0, messages: [
+    ['current', {id: 'current', title: 'Kondensation am Glas', revision: 1, status: 'active', draftVersion: 0,
+      draft: {text:'', saved:[], keep:true, contextLessonId:'older-lesson',
+        attachments:[{name:'Probe.txt',type:'text/plain',data:'QQ=='}]}, messages: [
       {turnId: 'earlier', status: 'completed', question: 'Woher kommen die Tropfen?', answer: '**Wasserdampf** kondensiert am kalten Glas.', progress: ['Versuch abgeglichen.']},
     ]}],
     ['older', {id: 'older', title: 'Früherer Chat', revision: 1, status: 'archived', draftVersion: 0, messages: [
@@ -125,6 +129,18 @@ async function connectedFixture(page, origin) {
       }});
     }
     const change = route.request().postDataJSON();
+    if (url.pathname.endsWith('/access')) return route.fulfill({json: {access:'synthetic'}});
+    if (url.pathname.endsWith('/website-access')) {
+      assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
+      return route.fulfill({json:{origins: change.forget ? [] : ['https://school.invalid']}});
+    }
+    if (url.pathname.endsWith('/answer') && request?.website) {
+      websiteAnswers.push(change.value);
+      request = undefined;
+      busy = false;
+      chatVersion++;
+      return route.fulfill({json:{ok:true}});
+    }
     if (url.pathname.endsWith('/model')) {
       assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
       assert.ok(models.some(entry => entry.slug === change.model));
@@ -215,6 +231,13 @@ async function connectedFixture(page, origin) {
   return {
     mutations, turns, modes, guidance, interrupts,
     imagesOnly() { automation.media = {enabled: true, imageOnly: true, needsDecision: false}; chatVersion++; },
+    websiteAnswers,
+    website(kind, research) {
+      busy = true;
+      request = {id: kind, kind: 'approval', text: 'Website', website: {
+        kind, research, origin: 'https://school.invalid', navigation: kind === 'open', remember: true, password: kind === 'login'}};
+      chatVersion++;
+    },
     disableSearchService() { searchAvailable = false; chatVersion++; },
     revokeSource() { suggestionTurnId = undefined; },
     replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
@@ -239,6 +262,20 @@ async function connectedFixture(page, origin) {
       chatVersion++;
     },
     lockMode() { workModeError = true; chatVersion++; },
+    addTables() {
+      records.get('current').messages.push({turnId: 'tables', status: 'completed', question: 'Stundenplan',
+        answer: [
+          '| Zeit | Unterrichtsphase | Arbeitsauftrag | Sozialform |',
+          '|---|---|---|---|',
+          '| 5 Min. | Einstieg | Beobachten | Plenum |',
+          '| 15 Min. | Erarbeitung | Ordnet die Stationen des Reflexbogens. | Partnerarbeit |',
+          '',
+          '| Unterrichtsphase | Arbeitsauftrag | Sozialform | Differenzierung | Ergebnissicherung |',
+          '|---|---|---|---|---|',
+          '| Einstieg | Beobachten | Plenum | Bild | Text |',
+        ].join('\n')});
+      chatVersion++;
+    },
     addEffects() {
       records.get('current').messages.push({turnId: 'effects', status: 'interrupted', question: 'Synthetische Wirkung', answer: '', effects: [
         {id: 'placed', kind: 'placement', status: 'confirmed', lessonId: 'lesson', path: 'material'},
@@ -293,6 +330,38 @@ try {
     const browser = await engine.launch();
     try {
       const de = lang === 'de';
+      const sites = await browser.newPage({viewport: {width: 860, height: 800}});
+      sites.setDefaultTimeout(7500);
+      const siteFixture = await connectedFixture(sites, origin);
+      await sites.goto(origin + '/?website&lang=' + lang);
+      await sites.getByRole('button', {name: de ? 'Website-Zugänge' : 'Website logins'}).click();
+      await sites.getByRole('button', {name: /school.invalid/}).click();
+      await sites.locator('.lesson-chat-websites').getByRole('button', {name: de ? 'Entfernen' : 'Remove', exact: true}).click();
+      await sites.getByText(de ? 'Keine Website-Zugänge gespeichert.' : 'No saved website logins.').waitFor();
+      for (const [kind, research] of [['open', false], ['login', false], ['open', true]]) {
+        siteFixture.website(kind, research);
+        const box = sites.locator('.lesson-chat-website');
+        await box.waitFor();
+        if (kind === 'open') {
+          const label = research ? (de ? /Links, Suche, Filter/ : /links, searches, filters/)
+            : (de ? /Links dieser Website/ : /Allow links on/);
+          await box.getByRole('checkbox', {name:label}).waitFor();
+        }
+        const choices = box.getByRole('checkbox');
+        assert.equal(await choices.count(), 2);
+        for (const choice of await choices.all()) {
+          assert.equal(await choice.isChecked(), false);
+          await choice.check();
+        }
+        assert.ok(await box.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await box.screenshot({
+          path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, lang + '-' + kind + '.png')});
+        await box.getByRole('button').last().click();
+        await box.waitFor({state:'hidden'});
+        assert.deepEqual(siteFixture.websiteAnswers.at(-1), {approved:true,remember:true,navigation:kind==='open',password:kind==='login'});
+      }
+      console.log(engine.name(), lang, 'website choices and removal passed');
+      await sites.close();
       const page = await browser.newPage({viewport: {width: workspace ? 1190 : 800, height: 760}});
       page.setDefaultTimeout(7500);
       const issues = [];
@@ -329,6 +398,10 @@ try {
       const draftMode = button('Nur entwerfen', 'Draft only');
       const composer = page.locator('form.lesson-chat-composer');
       const field = composer.locator('textarea');
+      const legacyFiles = composer.locator('.chat-draft-files');
+      await legacyFiles.locator('summary').click();
+      assert.equal(await composer.locator('.lesson-chat-status').count(), 0);
+      await legacyFiles.getByRole('button', {name:de ? 'Anhang Probe.txt entfernen' : 'Remove attachment Probe.txt'}).click();
       const modelChoice = composer.locator('.chat-model-trigger');
       assert.equal(await composer.locator('.chat-dictation').count(), 0);
       await page.evaluate(() => {
@@ -385,7 +458,20 @@ try {
       const chooser = page.waitForEvent('filechooser');
       await attach.click();
       assert.equal(await rightsDialog.count(), 0);
-      await (await chooser).setFiles([]);
+      const names = ['Unterrichtsentwurf mit sehr langem Dateinamen.txt', 'Lösung.txt', 'Text.txt'];
+      await (await chooser).setFiles(names.map(name => ({name, mimeType:'text/plain', buffer:Buffer.from('Probe')})));
+      const files = composer.locator('.chat-draft-files');
+      await files.locator('summary').waitFor();
+      assert.equal(await files.getByRole('listitem').count(), 0);
+      assert.equal(await files.getByRole('checkbox').count(), 0);
+      assert.ok((await files.boundingBox()).height <= 48);
+      await files.locator('summary').press('Enter');
+      assert.equal(await files.getByRole('listitem').count(), 3);
+      assert.ok(await files.locator('li').evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth)));
+      for (const name of names.toReversed()) {
+        await files.getByRole('button', {name: de ? 'Anhang ' + name + ' entfernen' : 'Remove attachment ' + name}).click();
+      }
+      assert.equal(await field.evaluate(node => node === document.activeElement), true);
       await shield.focus();
       await page.keyboard.press('Enter');
       await rightsDialog.waitFor();
@@ -412,6 +498,10 @@ try {
       const searchSwitch = rightsDialog.locator('[data-grant="search"] [role="switch"]');
       assert.equal(await searchSwitch.isChecked(), true);
       assert.equal(await searchSwitch.isEnabled(), true);
+      const searchInfo = rightsDialog.locator('[data-grant="search"] .agent-right-help');
+      await searchInfo.click();
+      await rightsDialog.getByText(de ? /öffentliche Websites bedienen/ : /interact with public websites/).waitFor();
+      await searchInfo.click();
       fixture.disableSearchService();
       await rightsDialog.getByText(de ? 'Websuche derzeit nicht verfügbar' : 'Web search currently unavailable').waitFor();
       assert.equal(await searchSwitch.getAttribute('aria-disabled'), 'true');
@@ -568,6 +658,7 @@ try {
         button('Senden', 'Send').click(),
       ]);
       assert.equal('canvasRevision' in fixture.turns.at(-1), false);
+      assert.equal(fixture.turns.at(-1).keep, false);
       assert.deepEqual(fixture.turns.at(-1)?.recall, [0]);
       assert.equal(fixture.turns.at(-1)?.legacyRecallConfirmed, true);
       await message.fill('Zeige mir ein Beispiel.');
@@ -639,12 +730,23 @@ try {
       await page.getByRole('heading', {name: 'Taupunkt am Glas', exact: true}).waitFor();
       assert.equal(fixture.mutations.at(-1)?.op, 'purge');
 
+      fixture.addTables();
+      const tables = page.locator('[data-exchange="tables"] .chat-table');
+      await tables.first().waitFor();
+      await page.waitForFunction(() => [...document.querySelectorAll('.chat-table')].every(node => node.dataset.width));
+      assert.equal(await tables.first().evaluate(box => box.classList.contains('stacked')), !workspace);
+      assert.equal(await tables.first().getByRole('columnheader').count(), 4);
+      assert.equal(await tables.first().getByRole('cell').count(), 8);
+      assert.equal(await tables.first().locator('.chat-cell-label:visible').count(), workspace ? 0 : 8);
       if (workspace) {
         await button('Zur Seitenleiste', 'Back to sidebar').click();
         await page.locator('.lesson-chat-panel').evaluate(panel => panel.style.width = '364px');
         await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
         await captureComposer('Seitenleiste');
       }
+      await tables.first().locator('.chat-cell-label').first().waitFor({state:'visible'});
+      assert.equal(await tables.last().getAttribute('tabindex'), '0');
+      assert.equal(await tables.first().locator('.chat-cell-label').count(), 8);
       fixture.addEffects();
       await page.getByText(de ? 'Ausgang unklar: Präsentationsausschnitt' : 'Outcome unknown: Presentation clip', {exact: true}).waitFor();
       assert.equal(await page.getByText(/Material auf der Tafel platziert|Material placed on the board/).count(), 0);
@@ -808,7 +910,7 @@ try {
       const steer = page.getByRole('textbox', {name: de ? 'Hinweis an den laufenden Auftrag' : 'Guide the current task', exact: true});
       await steer.fill('Bitte kürzer.');
       await button('Hinweis senden', 'Send guidance').click();
-      await page.locator('.lesson-chat-steering-history').getByText('Bitte kürzer.', {exact: true}).waitFor();
+      await page.locator('.chat-live-notes').getByText('Bitte kürzer.', {exact: true}).waitFor();
       assert.equal(await steer.inputValue(), '');
       assert.equal(fixture.guidance.at(-1).text, 'Bitte kürzer.');
       assert.equal(fixture.turns.length, 4);

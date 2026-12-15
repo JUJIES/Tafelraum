@@ -1,22 +1,52 @@
+import {useChatTransfer, TransferButtons} from './chat-material-transfer';
 import {useEffect, useRef, useState} from 'react';
 import {ChatDictation} from './ChatDictation';
 import {useChatInput} from './useChatInput';
-import {ArrowUp, Square} from 'lucide-react';
+import {ArrowUp, ChevronDown, Paperclip, Square} from 'lucide-react';
 import {t} from './i18n';
-import {chatAction, type ActiveChatTurn, type ChatSteeringEntry, type LessonChat} from './lesson-chat-client';
+import {chatAction, type ActiveChatTurn, type ChatExchange, type ChatSteeringEntry, type LessonChat} from './lesson-chat-client';
 
-export function ChatSteeringHistory({entries}: {entries?: ChatSteeringEntry[]}) {
-  if (!entries?.length) return null;
-  return <div className="lesson-chat-steering-history">
-    <small>{t(entries.length === 1 ? 'Hinweis' : 'Hinweise')}</small>
-    <ul aria-label={t('Hinweise zum Auftrag')}>
-      {entries.map(entry => <li key={entry.id}>
-        <div dir="auto">{entry.text}</div>
-        {entry.status !== 'accepted' && <small>{t(entry.status === 'uncertain'
-          ? 'Eingang des Hinweises unklar' : 'Hinweis wird gesendet …')}</small>}
-      </li>)}
-    </ul>
-  </div>;
+export function ChatSteeringHistory({entries = [], attachments = [], uploads, complete}: {
+  entries?: ChatSteeringEntry[]; attachments?: string[]; uploads?: ChatExchange['uploads']; complete: boolean;
+}) {
+  const transfer = useChatTransfer();
+  const uploadAt = (index: number) => {
+    const item = uploads?.find(upload => upload.index === index);
+    return item && (item.status === 'ready' || item.status === 'confirmed') ? transfer(item) : undefined;
+  };
+  const accepted = entries.filter(entry => entry.status === 'accepted');
+  const fold = complete || accepted.length > 1 || attachments.length > 0
+    || accepted.some(entry => entry.text.length > 80 || entry.text.includes('\n'));
+  const visible = fold ? entries.filter(entry => entry.status !== 'accepted') : entries;
+  const count = fold ? accepted.length : 0;
+  return <>
+    {!!(attachments.length || count) && <details className="lesson-chat-steering-history">
+      <summary {...(attachments.length === 1 ? uploadAt(0)?.props : undefined)}>
+        {!!attachments.length && <span><Paperclip size={13} aria-hidden="true"/>{attachments.length} {t(attachments.length === 1 ? 'Anhang' : 'Anhänge')}</span>}
+        {!!count && <span>{count} {t(count === 1 ? 'Ergänzung' : 'Ergänzungen')}</span>}
+        <ChevronDown size={14} aria-hidden="true"/>
+      </summary>
+      {!!attachments.length && <ul aria-label={t('Anhänge')}>
+        {attachments.map((name, i) => {
+          const drag = uploadAt(i);
+          return <li key={i} {...drag?.props}><Paperclip size={12} aria-hidden="true"/> <bdi>{name}</bdi>
+            {drag && <TransferButtons offer={drag.offer} name={name}/>}
+          </li>;
+        })}
+      </ul>}
+      {!!count && <ul aria-label={t('Hinweise zum Auftrag')}>
+        {accepted.map(entry => <li key={entry.id} dir="auto">{entry.text}</li>)}
+      </ul>}
+    </details>}
+    {(!complete || !!visible.length) && <div aria-live="polite" aria-relevant="additions text">
+      {!!visible.length && <ul className="chat-live-notes" aria-label={t('Hinweise zum Auftrag')}>
+        {visible.map(entry => <li key={entry.id} dir="auto">{entry.text}
+          {entry.status !== 'accepted' && <small>{t(entry.status === 'uncertain'
+            ? 'Eingang des Hinweises unklar' : 'Hinweis wird gesendet …')}</small>}
+        </li>)}
+      </ul>}
+    </div>}
+  </>;
 }
 
 export const stoppingTask = 'Auftrag wird abgebrochen …';

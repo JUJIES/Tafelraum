@@ -4,7 +4,7 @@ const credentialPattern = /^sk-[a-zA-Z0-9_-]{16,509}$/;
 const actionPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 export const automationScope = (kind, connectionId) =>
-  JSON.stringify([protocol[kind], 'automation-v2', connectionId]);
+  JSON.stringify([protocol[kind], kind === 'search' ? 'research-v3' : 'automation-v2', connectionId]);
 
 export class AutomationDecision extends Error {}
 

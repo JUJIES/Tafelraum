@@ -62,16 +62,78 @@ current ChatGPT connection. Disable automation to review each question.
 Assistant-written search queries, image prompts and narration can contain
 personal information from instructions, attachments, archive files and prior
 messages. Automatic mode does not classify or redact sensitive information.
-Only enable it for material cleared for this processing. OpenAI receives that question and fixed
-instructions through a separate temporary Codex search thread. It can reformulate the
-question for search. Review the text for private details before agreeing.
+Only enable it for material cleared for this processing. Automatic research
+runs live in the lesson thread and can draw on the authorized conversation
+context. Disabling it interrupts an active assignment with native search.
+With individual approval, only the approved question and fixed instructions
+enter a separate temporary search thread. Codex may reformulate the question.
+Review the text for private details before agreeing.
 Search results return to the same assistant. Source titles and URLs are
 stored in the local conversation. Opening a source contacts its website.
+
+The personal Mac preview can also open a separate visible browser.
+Site names and direct addresses configured in the app can appear in the
+assistant context. Review the destination before approving. The website
+and its external services receive normal browser requests. Page text, form
+contents and requested screenshots can reach ChatGPT and remain in private
+conversation history. Check for student or account information first.
+Website content is untrusted. Interactions can save changes immediately.
+**Automatic web search** also allows public browser interactions, searches,
+screenshots, page reading and supported file transfers without further
+prompts, even in draft mode. Public research uses temporary contexts per
+task, without saved site logins. Interactions can send data to websites.
+Keep the switch off for individual approvals. Turning it off closes
+assistant-controlled public research windows and cancels pending transfers.
+Explicit account access follows the separate approval flow below.
+
+Sign in on the website while the assistant waits. The optional checkbox
+applies only to this origin and task. Without automatic search it covers
+ordinary links. With automatic search it also covers recognized searches,
+filters, preview controls, closing notices and rejecting optional cookies.
+The browser checks control roles, forms and context before dispatch.
+These checks cannot guarantee how a site will handle an interaction.
+Leave the box unchecked to review each request. Combined actions reuse
+existing permissions only when every step is covered. Other form edits
+and ambiguous buttons require confirmation before the group starts. Source links open externally and may need a separate
+sign-in. Browser sessions are isolated by HTTPS origin and ChatGPT recipient.
+
+With automatic search off, reading a public PDF or retrieving a public
+PDF, PNG, JPEG or WebP requires separate approval for the exact HTTPS address. The last PDF
+can be read and saved again in this task using the same approved bytes.
+An opaque file address can appear in the approval. Its eligible referring
+page supplies the citation instead. The transfer sends
+no browser cookies and follows no redirects. Page text and rendered PDF
+pages may reach ChatGPT. Approved files go to temporary scratch. Offering
+a file can retain a private conversation copy and its eligible source.
+Adding it to a lesson is a separate action.
+
+**Stay signed in** stores an encrypted local snapshot outside the lesson
+archive. Website hostnames are visible in the file names. **Save password**
+is a separate choice for supported sign-in forms. Enter it in the native
+Mac dialog, never in chat. Keychain holds the per-site encryption key and
+the optional login. The local browser host can use those credentials to
+sign in to a matching form on the approved origin. The model has no
+password or cookie retrieval tool. Expired sessions, additional checks
+and some providers require manual sign-in.
+
+Disconnecting ChatGPT closes the live windows. Saved access remains available
+when the same account reconnects on this Mac. To remove it, use **Teaching
+assistant → Website logins** with that account connected. Removing local
+access does not revoke website sessions elsewhere or erase chat results.
 
 The lesson assistant can generate and scan QR codes locally. Scanning
 returns decoded text to the connected model without opening links. A code
 can contain private information. The text may remain in model history.
 Converting a recording to MP3 with the bundled encoder also runs locally.
+
+Pasted video transcripts are regular chat attachments. A YouTube link
+identifies a local transcript by video ID. Opening YouTube is an explicit
+external navigation. Transcript lookup does not fetch captions, use browser
+cookies or download videos. Public web searches retain their own approval
+rules. Saved transcripts use the existing private lesson context permissions.
+For supported models, the assistant can send sampled images and sound from
+an authorized local MP4 to ChatGPT. These excerpts and transcript text may
+remain in private conversation history. Use sources cleared for this purpose.
 
 For audio-capable models, the Mac lesson assistant can choose to send a
 workspace recording or excerpt to the connected ChatGPT model for listening.
@@ -84,7 +146,13 @@ cleared for this processing. The paid speech-generation switch controls
 synthesis. Local timing measurements work independently of model audio
 support. Only timing and activity data return to the model for this operation.
 
-The personal Mac assistant sends image prompts and optional approved
+With automatic image permission, the lesson thread can generate images
+directly through ChatGPT. Native outputs may be retained in private chat
+history and saved as private material results. Local image operations run
+offline. Previews and metadata requested by the assistant can return to
+the connected model. Use only material cleared for that use.
+
+For individual approval, the personal Mac assistant sends image prompts and optional approved
 reference images through the connected ChatGPT account in a separate
 temporary Codex thread. When the image tool is available, the lesson
 workspace can read three bundled imagegen guidance files in the Codex
@@ -128,6 +196,15 @@ recovery files and independent teaching materials. [Recovery details](../experim
 The personal host stores [bounded turn diagnostics](AGENT_DIAGNOSTICS.md)
 in the same private conversation. Archive backups also include earlier worksheet
 styles under `.history/worksheet-styles`. Treat CSS as lesson content.
+
+For supported new uploads (images, PDFs, audio and MP4), the material-enabled
+chat retains a verified private copy under
+`_private/lesson-agent/material-results/<conversation>/`. This lets the teacher
+transfer an original after sending or restarting. The copy is part of complete
+backups and is purged with the conversation. Transfers require the original
+recipient. Only an explicit import creates an independent lesson material.
+Deleting a chat does not delete that material. Earlier name-only entries
+cannot recover file bytes.
 New exchanges carry a local recipient fingerprint and known source dependencies.
 On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.

@@ -298,3 +298,82 @@ test('image authoring only grants read access to bundled imagegen documents', {
   await symlink(join(dir, 'references/cli.md'), files[0]);
   assert.deepEqual(await grants(true), {[files[1]]: 'read', [files[2]]: 'read'});
 });
+
+test('automatic search uses only the native main thread and cites verified current results', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'native-search-'));
+  t.after(() => rm(workspace, {recursive:true, force:true}));
+  await writeFile(join(workspace, 'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
+  const kit = {root:workspace, revision:'test'};
+  const model = 'test-model';
+  for (const nativeSearch of [false, true]) {
+    const events = new EventEmitter();
+    const url = 'https://example.org/exam.pdf';
+    const rpc = {events, provider:'openai', async request(method, params) {
+      if (method === 'thread/start') {
+        assert.equal(params.config.web_search, nativeSearch ? 'live' : 'disabled');
+        assert.equal(params.dynamicTools.some(tool => tool.name === 'search_web'), !nativeSearch);
+        assert.equal(params.config.permissions.tafelraum_lesson.network.enabled, false);
+        return {model, modelProvider:'openai', cwd:workspace, thread:{id:'main'},
+          activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
+      }
+      if (method === 'turn/start') {
+        const turn = {id:'now', status:'completed'};
+        const send = (item, turnId = turn.id) => events.emit('rpc:item/completed', {threadId:'main', turnId, item});
+        events.emit('rpc:turn/started', {threadId:'main', turn});
+        const source = {type:'text_result', title:'Exam', url};
+        send({type:'webSearch', results:[{...source, url:url+'-old'}]}, 'old');
+        send({type:'webSearch', results:[source, source, {...source, url:url+'-unused'}]});
+        send({type:'agentMessage', text:'[Exam](' + url + ') [Other](' + url + '-old)'});
+        events.emit('rpc:turn/completed', {threadId:'main', turn});
+        return {turn};
+      }
+      assert.equal(method, 'thread/unsubscribe');
+    }};
+    const agent = await connectAppServer({workspace, kit, chatgpt:{model,rpc,verifyAccount(){}},
+      personal:true, navigation:true, searchEnabled:true, nativeSearch});
+    const result = await agent.turn({conversationId:'test', context:{}, text:'test', author:{evidence(){},close(){}}});
+    assert.deepEqual(result.webSources, nativeSearch ? [{title:'Exam',url}] : undefined);
+    await agent.close();
+  }
+});
+
+test('native image tool is scoped to the image-capable personal thread and completes before the next tool', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'native-image-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  await writeFile(join(workspace,'agent-kit.json'),JSON.stringify({revision:'test',files:[]}));
+  for (const [personal,imageInput,imageApproval] of [[true,true,true],[false,true,true],[true,false,true],[true,true,false]]) {
+    const enabled=personal && imageInput && imageApproval;
+    const events=new EventEmitter();
+    const seen=[];
+    const turn={id:'turn',status:'completed'};
+    const rpc={events,provider:'openai',send(){},async request(method,params){
+      if (method==='thread/start') {
+        assert.equal(params.config.features?.image_generation,enabled || undefined);
+        assert.equal(params.dynamicTools.some(tool=>tool.name==='image_assets'),imageInput);
+        return {model:'test',modelProvider:'openai',cwd:workspace,thread:{id:'main'},
+          activePermissionProfile:{id:'tafelraum_lesson'},sandbox:{type:'workspaceWrite',networkAccess:false}};
+      }
+      if (method==='turn/start') {
+        events.emit('rpc:turn/started',{threadId:'main',turn});
+        const item={type:'imageGeneration',id:'generated',status:'completed',result:'generated-bytes'};
+        for (const turnId of ['old','turn','turn']) events.emit('rpc:item/completed',{threadId:'main',turnId,item});
+        await rpc.activeTurn({id:42,method:'item/tool/call',params:{threadId:'main',turnId:'turn',tool:'image_assets',arguments:{}}});
+        events.emit('rpc:item/completed',{threadId:'main',turnId:'turn',item:{type:'agentMessage',text:'Fertig'}});
+        events.emit('rpc:turn/completed',{threadId:'main',turn});
+        return {turn};
+      }
+      assert.equal(method,'thread/unsubscribe');
+    }};
+    const agent=await connectAppServer({workspace,kit:{root:workspace,revision:'test'},chatgpt:{model:'test',rpc,verifyAccount(){}},
+      personal,navigation:true,imageInput,imageApproval});
+    const author={evidence(){},close(){},async receiveNativeImage(item){await delay(5);seen.push(item.result)},
+      async call(){seen.push('call');return []},async offerNativeImages(){seen.push('offer');return 1}};
+    await agent.turn({conversationId:'test',context:{},text:'test',author});
+    assert.deepEqual(seen,enabled ? ['generated-bytes','call','offer'] : ['call']);
+    await agent.close();
+  }
+});

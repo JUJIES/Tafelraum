@@ -1,3 +1,4 @@
+import {useChatTransfer, type ChatMaterialOffer} from './chat-material-transfer';
 import {createContext, useContext, useLayoutEffect, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowUpRight, Check, ExternalLink, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
@@ -100,8 +101,8 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas, mat
   return <>
     <button ref={button} className={action ? 'action-button chat-answer-key' : pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
       style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}
-      data-page={pageRatio ? true : undefined}
-      onLoadCapture={pdf || (open && src) ? event => {
+      data-page={pageRatio ? true : undefined} data-portrait={pageRatio && pageRatio <= 1 || undefined}
+      onLoadCapture={pdf || src ? event => {
         const image = event.target;
         if (image instanceof HTMLImageElement && image.naturalHeight) {
           setPageRatio(image.naturalWidth / image.naturalHeight);
@@ -127,7 +128,8 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas, mat
   </>;
 }
 
-export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: {
+export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, artifact}: {
+  artifact?: {id: string; kind: ChatMaterialOffer['kind']; referenceIndex: number};
   audio?: ComponentProps<typeof ChatAudio>;
   reference: ChatReference; onOpen(ref: ChatReference): void; pdf?: boolean;
 }) {
@@ -152,6 +154,13 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
     }).catch(() => {}); // The normal reference action still handles removed items.
     return () => controller.abort();
   }, [near, lessonId, path, load]);
+  const transfer = useChatTransfer();
+  // An archived result can have been deleted or replaced. Resolve its private
+  // source again on drop, preserving which half of a worksheet pair was dragged.
+  const drag = artifact && path && canvas?.lessonId === lessonId ? transfer({...artifact, pdf: expectedPdf})
+    : material && path && canvas?.lessonId === lessonId ? transfer({
+    source: {path}, kind: material.kind === 'pdf' ? 'file' : material.kind, pdf: material.kind === 'pdf',
+  }) : undefined;
   const match = material && resolved?.identity && canvas?.lessonId === lessonId ? canvas.lookup(resolved.identity) : undefined;
   const onCanvas = !!match;
   const locate = () => onOpen(match && reference.kind === 'material' && match.path !== path
@@ -165,7 +174,7 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio}: 
   const pageRatio = size && (size.width < size.height || (material?.kind === 'interactive' && material.print))
     ? size.width / size.height : undefined;
   const visual = material?.kind === 'image' || material?.kind === 'interactive' || (workspace && material?.kind === 'video') || pdf;
-  return <div ref={ref} className={visual ? 'chat-visual-reference' : 'chat-file-reference'}
+  return <div ref={ref} {...drag?.props} className={visual ? 'chat-visual-reference' : 'chat-file-reference'}
     data-page={pageRatio ? true : undefined}
     style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}>
     {material?.kind === 'image' && <Preview onCanvas={onCanvas} title={title} src={lessonMaterialFileUrl(lessonId, material.path)}/>}

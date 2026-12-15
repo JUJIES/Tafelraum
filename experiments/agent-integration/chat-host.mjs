@@ -1,6 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {startTurnDiagnostics} from './turn-diagnostics.mjs';
 import {diagnosticRelease, serverModule} from './host-layout.mjs';
@@ -16,10 +16,12 @@ import {openLessonFiles, attachment, attachmentInput, workModes} from './lesson-
 import {createCanvasUndo} from './canvas-undo.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
+import {websiteStore} from './website-store.mjs';
+import {connectedApps, createWebBrowser} from './web-browser.mjs';
 import {createSearchTurn} from './search-turn.mjs';
 import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.mjs';
 import {installedReferences, resolveReference} from './lesson-references.mjs';
-import {createMaterialResults, projectMaterialResult, recoverableMaterial} from './material-results.mjs';
+import {createMaterialResults, materialAdoption, projectMaterialResult, recordMaterialAdoption, recoverableMaterial} from './material-results.mjs';
 import {
   completeExchange, eligibleRecall, proofVersion, recalledQuestion, selectAutomaticRecall, validCollectionDependencies,
 } from './automatic-recall.mjs';
@@ -148,6 +150,12 @@ export async function createLessonChatHost({
     return new Map(visible.map(lesson => [lesson.id, lesson]));
   }
 
+  async function listedMaterialPaths(id, archivePath) {
+    const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials');
+    if (listing.lessonId !== id || listing.basis?.archivePath !== archivePath) throw Error('Die Materialbasis wurde gewechselt.');
+    return new Set(listing.materials.map(item => item.path));
+  }
+
   async function checkMaterials(observed, visible, revoked) {
     const groups = new Map();
     for (const [id, {archivePath, paths, revocations = []}] of observed) {
@@ -166,9 +174,7 @@ export async function createLessonChatHost({
       groups.set(archivePath, group);
     }
     await Promise.all([...groups].map(async ([archivePath, {id, paths}]) => {
-      const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials');
-      if (listing.lessonId !== id || listing.basis?.archivePath !== archivePath) throw Error('Die Materialbasis wurde gewechselt.');
-      const available = new Set(listing.materials.map(item => item.path));
+      const available = await listedMaterialPaths(id, archivePath);
       if ([...paths].some(path => !available.has(path))) throw Error('Ein verwendetes Material wurde entfernt.');
     }));
   }
@@ -250,6 +256,14 @@ export async function createLessonChatHost({
     } catch { return false; }
   }
 
+  // The host cannot revoke a native capability in a running Codex thread.
+  function stopNativeCapability(kind) {
+    if (kind === 'search' ? !connection?.nativeSearch : !connection?.imageApproval) return;
+    connection.suggestion?.controller.abort();
+    if (connection.turn) connection.turn.stop();
+    else retire(connection);
+  }
+
   async function checkAccess(current, snapshot) {
     while (current === connection && current.login === login && !closing) {
       const version = current.rightsVersion;
@@ -293,7 +307,12 @@ export async function createLessonChatHost({
     if (closing || !account || account !== login || contextRemoval || collectionChange) {
       throw Error('Der Stundenchat ist nicht verbunden.');
     }
-    if (connection?.agent?.stopped || connection?.collection !== collection
+    const directImages = () => {
+      const grant = automation?.status().media;
+      return Boolean(grant?.enabled && !grant.needsDecision);
+    };
+    const directSearch = () => searchAvailable && automation?.allowsSearch() === true;
+    if (connection?.imageApproval !== directImages() || connection?.nativeSearch !== directSearch() || connection?.agent?.stopped || connection?.collection !== collection
       || connection?.conversationId !== conversationId || connection?.login !== account
       || connection?.durable !== durable) retire(connection);
     if (connection && navigation) await checkAccess(connection);
@@ -302,10 +321,13 @@ export async function createLessonChatHost({
     if (account.chatgpt?.rpc) await Promise.all(retired.keys());
     if (closing || account !== login || contextRemoval || collectionChange) throw Error('Der Stundenchat wurde getrennt.');
     if (!connection) {
+      const nativeSearch = directSearch();
       const current = {
+        imageInput: Boolean(navigation && authoring && session?.status().models?.some(item =>
+          item.slug === account.chatgpt?.model && item.imageInput)),
         audioInput: Boolean(navigation && authoring && session?.status().models?.some(item =>
           item.slug === account.chatgpt?.model && item.audioInput)),
-        conversationId, login: account, collection, durable, sources: new Map(),
+        conversationId, login: account, collection, durable, nativeSearch, imageApproval: directImages(), sources: new Map(),
         chatSources: new Set(), materialRevocations: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(), previews: new Map(),
       };
@@ -325,9 +347,9 @@ export async function createLessonChatHost({
         const options = {
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
           canvasCapture: Boolean(captureCanvas), labCanvas: Boolean(lab?.page),
-          audioInput: current.audioInput,
+          imageApproval: current.imageApproval, imageInput: current.imageInput, audioInput: current.audioInput,
           mediaEnabled: Boolean(media && navigation && authoring),
-          searchEnabled: searchAvailable,
+          browserEnabled: Boolean(current.login.browser), searchEnabled: searchAvailable, nativeSearch,
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
           checkAccess: navigation ? () => checkAccess(current)
             : live ? () => current === connection && current.login === login && !closing : undefined,
@@ -392,13 +414,18 @@ export async function createLessonChatHost({
         if (closing) throw Error('Die Vorschau wird beendet.');
         endAutomation();
         grant.openIsolated = signal => openIsolatedThread(grant, signal);
-        login = {chatgpt: grant, recipient, id: randomUUID()};
+        await login?.browser?.close();
+        login = {chatgpt: grant, recipient, id: randomUUID(),
+          browser: personal && navigation && authoring && recipient ? createWebBrowser(undefined,
+            persistentAccountDir && searchApproval?.website
+              ? websiteStore(dirname(persistentAccountDir), recipient, searchApproval) : undefined) : undefined};
         if (personal && navigation && authoring && recipient && media && searchApproval) {
           automationLifetime = new AbortController();
           const {signal} = automationLifetime;
           automation = createAutomationGrants({approval: searchApproval, connectionId: login.id, signal});
           const remove = searchApproval.onMediaRevoke?.(() => {
             automation?.revoke('media');
+            stopNativeCapability('media');
             chatVersion++;
           });
           if (remove) signal.addEventListener('abort', remove, {once: true});
@@ -425,11 +452,12 @@ export async function createLessonChatHost({
   async function stopChatgptLogin() {
     endAutomation();
     clearBrowserPreview();
+    const browserClosed = login?.browser?.close();
     login = undefined;
     artifactAction?.controller.abort();
     retire(connection);
     chatVersion++;
-    await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired.keys()]);
+    await Promise.all([browserClosed, turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired.keys()]);
   }
 
   function connectionStatus() {
@@ -494,8 +522,10 @@ export async function createLessonChatHost({
         || typeof artifactId !== 'string' || !uuid.test(artifactId)) throw Error('Unbekanntes Materialergebnis.');
     const account = login;
     const conversation = chats.get(conversationId);
-    const exchange = conversation?.messages.find(message => message.artifacts?.some(item => item.id === artifactId));
-    const artifact = exchange?.artifacts.find(item => item.id === artifactId);
+    const exchange = conversation?.messages.find(message => message.artifacts?.some(item => item.id === artifactId)
+      || message.uploads?.some(item => item.id === artifactId));
+    const group = exchange?.uploads?.some(item => item.id === artifactId) ? 'uploads' : 'artifacts';
+    const artifact = exchange?.[group]?.find(item => item.id === artifactId);
     const dependencies = artifact && resultDependencies(artifact, exchange.dependencies);
     if (!account || !artifact || conversation.status === 'trash' || !['completed', 'interrupted'].includes(exchange.status)
       || exchange.recipient !== account.recipient || !dependencies || !validCollectionDependencies(dependencies)) {
@@ -531,13 +561,14 @@ export async function createLessonChatHost({
       return preview;
     }
     if (typeof lessonId !== 'string' || !lessonId || lessonId.length > 200) throw Error('Wähle die sichtbare Zielstunde.');
+    const receipt = materialAdoption(artifact, lessonId);
     const recover = recoverableMaterial(artifact)
       && (value.recoverMaterial === true || (artifact.kind === 'audio' && value.recoverAudio === true))
-      && ['uncertain', 'pending'].includes(artifact.adoption?.status);
-    if (artifact.adoption && !recover) {
+      && ['uncertain', 'pending'].includes(receipt?.status);
+    if (receipt && receipt.status !== 'confirmed' && !recover) {
       await verifySources();
-      if (artifact.adoption.lessonId !== lessonId) throw Error('Das Ergebnis ist bereits einer anderen Stunde zugeordnet.');
-      return {artifact: projectMaterialResult(artifact, true), chatVersion};
+      if (receipt.lessonId !== lessonId) throw Error('Das Ergebnis ist bereits einer anderen Stunde zugeordnet.');
+      return {artifact: projectMaterialResult(artifact, true), alreadyArchived: true, chatVersion};
     }
     if (busy || artifactAction || contextRemoval || collectionChange || conversationChange) throw Error('Ein Vorgang läuft bereits.');
     const controller = new AbortController();
@@ -549,7 +580,7 @@ export async function createLessonChatHost({
       const current = chats.get(conversationId)?.messages.find(message => message.turnId === exchange.turnId);
       if (!current) throw Error('Der Beitrag ist nicht mehr verfügbar.');
       await chats.putTurn(conversationId, {...current,
-        artifacts: current.artifacts.map(item => item.id === artifactId ? {...item, adoption} : item)});
+        [group]: current[group].map(item => item.id === artifactId ? recordMaterialAdoption(item, adoption) : item)});
       chatVersion++;
     };
 
@@ -559,8 +590,8 @@ export async function createLessonChatHost({
       const destination = visible.get(lessonId);
       if (!destination) throw Error('Die Zielstunde ist nicht mehr sichtbar.');
       const basis = resolveLessonMaterialBasis(destination);
-      if (recover && (artifact.adoption.lessonId !== lessonId
-        || (artifact.adoption.archivePath && artifact.adoption.archivePath !== basis.archivePath))) {
+      if (recover && (receipt.lessonId !== lessonId
+        || (receipt.archivePath && receipt.archivePath !== basis.archivePath))) {
         throw Error('Die Materialzuordnung der Zielstunde wurde gewechselt.');
       }
       const verify = async () => {
@@ -573,7 +604,19 @@ export async function createLessonChatHost({
         }
         signal.throwIfAborted();
       };
+      // Deletion and reimport can reuse the same filename for a different file.
+      const available = receipt?.status === 'confirmed' && receipt.references?.length
+        && (!receipt.archivePath || receipt.archivePath === basis.archivePath)
+        ? await listedMaterialPaths(lessonId, basis.archivePath) : undefined;
       await verify();
+      const revoked = await materialRevocations(archiveRoot);
+      if (available) {
+        const observed = new Map(receipt.revocations);
+        if (receipt.references.every(({path}) => available.has(path)
+          && revoked.get(archiveMaterialPath(basis.archivePath, path)) === observed.get(path))) {
+          return {artifact: projectMaterialResult(artifact, true, false, lessonId), alreadyArchived: true, chatVersion};
+        }
+      }
       const beforeWrite = async () => {
         await verify();
         if (!reserved) {
@@ -583,10 +626,12 @@ export async function createLessonChatHost({
         }
       };
       const references = await materialResults.adopt({conversationId, artifact, lessonId, lessons, signal, verify,
-        beforeWrite, recoveryBasis: recover ? basis : undefined});
-      const adoption = {status: 'confirmed', lessonId, references};
+        beforeWrite, recoveryBasis: basis});
+      const revocations = references.map(({path}) => [path, revoked.get(archiveMaterialPath(basis.archivePath, path))])
+        .filter(([, token]) => token);
+      const adoption = {status: 'confirmed', lessonId, references, archivePath: basis.archivePath, revocations};
       await update(adoption);
-      return {artifact: projectMaterialResult({...artifact, adoption}, account === login), chatVersion};
+      return {artifact: projectMaterialResult({...artifact, adoption}, account === login), alreadyArchived: !reserved, chatVersion};
     } catch (error) {
       if (reserved) await update({...reserved, status: 'uncertain'}).catch(() => {});
       // Child process errors include the full command and private paths.
@@ -651,15 +696,19 @@ export async function createLessonChatHost({
         const fresh = url.searchParams.get('version') !== String(stateVersion);
         const detail = fresh ? chats.get(id) : chats.version(id);
         if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
-        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, nativeThread, failure, diagnostics, ...message}) => ({
+        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, uploads, nativeThread, failure, diagnostics, ...message}) => ({
           ...message, effects: message.effects?.map(({requestDigest, ...effect}) =>
             effect.status === 'confirmed' && ['media-speech', 'media-image'].includes(effect.kind)
               && !(disclose && connection?.conversationId === id && connection.previews.has(effect.id))
               ? {...effect, previewAvailable: false} : effect),
+          ...(message.status !== 'running' && Array.isArray(uploads) && disclose && detail.status !== 'trash'
+            && recipient === startLogin?.recipient && {uploads: uploads.map(item => ({
+              ...projectMaterialResult(item, true, artifactAction?.artifactId === item.id, lessonId), index: item.index,
+            }))}),
           ...(message.status !== 'running' && Array.isArray(artifacts) && {artifacts: artifacts.map(item => projectMaterialResult(item,
             disclose && detail.status !== 'trash' && recipient === startLogin?.recipient
               && (!resultDependencies(item, dependencies)?.collection || collection),
-            artifactAction?.artifactId === item.id))}),
+            artifactAction?.artifactId === item.id, lessonId))}),
         })) : undefined;
         const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
         return json(200, {lessonId, status, busy, chatVersion: stateVersion,
@@ -671,7 +720,7 @@ export async function createLessonChatHost({
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest', 'website-access'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -710,10 +759,29 @@ export async function createLessonChatHost({
         try { return await conversationChange; }
         finally { conversationChange = undefined; }
       }
-      if ((['collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer', 'suggest'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
+      if ((['collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer', 'suggest', 'website-access'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
         && !(action === 'logout' && !login && session?.status().canDisconnect && !req.headers['x-tafelraum-chat-connection'])
         && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      }
+      if (action === 'website-access') {
+        const owner = login;
+        const body = await readJson(req, 2048);
+        if (!owner?.browser || owner !== login || closing || !personal || !owner.recipient) {
+          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+        }
+        if (busy || turnReservation) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+        busy = true;
+        try {
+          await owner.chatgpt.verifyAccount();
+          const origins = await owner.browser.list();
+          if (owner !== login || closing) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+          if (body?.forget !== undefined) {
+            if (!origins.includes(body.forget)) return json(404, {error: 'Website-Zugang nicht gefunden.'});
+            await owner.browser.forget(body.forget);
+          }
+          return json(200, {origins: origins.filter(origin => origin !== body?.forget)});
+        } finally { busy = false; }
       }
       if (action === 'suggest') {
         const current = connection;
@@ -804,8 +872,10 @@ export async function createLessonChatHost({
           || typeof enabled !== 'boolean' || Object.keys(body).some(key => !fields.includes(key))) {
           return json(400, {error: 'Ungültige Freigabe.'});
         }
-        if (!enabled) grants.revoke(kind);
-        else {
+        if (!enabled) {
+          grants.revoke(kind);
+          stopNativeCapability(kind);
+        } else {
           if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
           enabling = grants;
           try {
@@ -997,7 +1067,7 @@ export async function createLessonChatHost({
       const startingLogin = login;
       const {
         conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
-        test, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
+        test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
       } = await readJson(req, 12 * 1024 * 1024);
       if (canvasRevision !== undefined) return json(400, {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'});
       if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
@@ -1356,6 +1426,20 @@ export async function createLessonChatHost({
             return {error: 'Der Hinweis konnte nicht sicher gespeichert oder gesendet werden.'};
           }
         }
+        if (materialResults && uploads.length) {
+          const snapshots = [];
+          for (const [index, file] of attached.entries()) {
+            if (!uploads.includes(file) || file.type === 'text/plain') continue;
+            const result = await materialResults.preserveUpload(conversationId, file, activeTurn.signal).catch(() => {
+              activeTurn.signal.throwIfAborted();
+              logWarning = 'Ein Anhang konnte nicht zur späteren Übernahme im Chat gespeichert werden.';
+            });
+            if (result) snapshots.push({...result, index, dependencies: {
+              contexts: [], materials: [], conversations: [], collection: false, shareable: false, chatAttachments: true,
+            }});
+          }
+          if (snapshots.length) await writeTurnUpdate(() => ({uploads: snapshots}));
+        }
         if (keep && attached.length) {
           for (const file of attached) {
             const effect = {id: randomUUID(), kind: 'context', lessonId: contextLessonId, title: file.name};
@@ -1434,7 +1518,7 @@ export async function createLessonChatHost({
           searchCurrent: (query, options) => searchSavedChats(query, true, options),
           searchCollection: (query, options) => searchSavedChats(query, false, options),
         };
-        const web = searchAvailable
+        const web = searchAvailable && !current.nativeSearch
           ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
             checkAccess: () => checkAccess(current)}) : undefined;
         const reopened = new Map();
@@ -1579,7 +1663,9 @@ export async function createLessonChatHost({
             throw error;
           }
         }
+        const browserSources = new Map();
         const contextFiles = {
+          videoStaging: current.imageInput ? current.staging : undefined,
           audioStaging: current.audioInput ? current.staging : undefined,
           attachmentStaging: navigation && authoring ? current.staging : undefined,
           workMode, checkWorkMode,
@@ -1600,6 +1686,8 @@ export async function createLessonChatHost({
           lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
             ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
           offerMaterial: materialResults ? (request, signal) => saveResult(request, signal) : undefined,
+          webBrowser: current.login.browser?.turn({automation: searchAvailable ? automation : undefined, workspace: current.agent.workspace, sources: browserSources, images: current.imageInput, liveTurn, draft: workMode === 'draft',
+            checkAccess: () => checkAccess(current)}),
           searchWeb: web?.search,
           generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
           media: media && navigation && authoring ? createMediaTurn({automation, media, chatgpt: current.login.chatgpt, liveTurn, workspace: current.agent.workspace,
@@ -1682,7 +1770,8 @@ export async function createLessonChatHost({
         const activeContext = personal && ready
           ? {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} : active;
         const permissions = personal ? automation?.status() : undefined;
-        const context = {active: activeContext, collection: current.collection, workMode, automation: permissions,
+        const context = {active: activeContext,
+          ...(current.login.browser ? {connectedApps: connectedApps(browserApps)} : {}), collection: current.collection, workMode, automation: permissions,
           ...(navigation ? {originLessonId: target.originId ?? null, writeTargetId: target.targetId ?? null} : {}), earlier, ...(recalled.length ? {recall: recalled} : {})};
         const log = startLog(record, {model: current.login.chatgpt?.model ?? 'fixture', lessonId: active.id,
           test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
@@ -1701,6 +1790,7 @@ export async function createLessonChatHost({
         } catch (error) {
           if (current === connection) throw error;
         } finally {
+          await contextFiles.webBrowser?.finish();
           await stopSteering();
           if (current === connection) await log.finish(author, result, active.id).catch(() => { logWarning = 'Laufprotokoll konnte nicht gespeichert werden.'; });
         }
@@ -1719,9 +1809,13 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
         const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
+        for (const source of result.webSources ?? []) {
+          if (!browserSources.has(source.url)) browserSources.set(source.url, source);
+        }
         const checkpoints = exchange.artifacts?.filter(item => item.recovery) ?? [];
         const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
-          ...(web?.sources.size && !interrupted ? {webSources: [...web.sources.values()]} : {}),
+          ...((web?.sources.size || browserSources.size) && !interrupted
+            ? {webSources: [...new Map([...(web?.sources ?? []), ...browserSources]).values()]} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
           effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
           dependencies: sourceDependencies(current),
@@ -1858,6 +1952,7 @@ export async function createLessonChatHost({
     async startFixture(modelEndpoint) {
       retire(connection);
       endAutomation();
+      await login?.browser?.close();
       login = {modelEndpoint, recipient: digest(['fixture', modelEndpoint]), id: randomUUID()};
       chatVersion++;
     },
@@ -1867,8 +1962,9 @@ export async function createLessonChatHost({
       endAutomation();
       artifactAction?.controller.abort();
       retire(connection);
+      const browserClosed = login?.browser?.close();
       login = undefined;
-      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, ...retired.keys(), session?.close({logout})]);
+      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, browserClosed, ...retired.keys(), session?.close({logout})]);
     },
   };
 }

@@ -1,4 +1,9 @@
 {
+  "0.1.151": [
+    "Research websites, preview sources in chat and optionally remember site logins on your Mac.",
+    "Drag uploads and assistant materials to a lesson archive or onto the canvas.",
+    "Revise worksheets in place, keep compatible answers and review possible input loss before replacing a copy."
+  ],
   "0.1.150": [
     "Adjust text size in full-screen chat and open materials next to your conversation while Room keeps presenting.",
     "Move selected materials together and review partial saves after cancelling an assistant task.",

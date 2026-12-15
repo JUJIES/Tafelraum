@@ -14,7 +14,7 @@ import {createArchiveMiddleware} from '../../prototypes/surface-shell-a-b/archiv
 import {createLessonChatHost, lessonChatPrefix as prefix} from './chat-host.mjs';
 import {connectAppServer, listNativeModels} from './app-server.mjs';
 import {createLiveTurn} from './live-turn.mjs';
-import {kitRoot, vendor} from './host-layout.mjs';
+import {kitRoot, vendor, mediaRuntime} from './host-layout.mjs';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
 import {readJson} from './read-json.mjs';
 import {replyAsFixture} from './model-fixture.mjs';
@@ -856,10 +856,11 @@ test('Native account replacement drains the old connection and isolates archive 
       };
       return rpc;
     },
-    async openAgent({workspace: scratch, home, checkAccess, chatgpt, searchEnabled, audioInput}) {
+    async openAgent({workspace: scratch, home, checkAccess, chatgpt, searchEnabled, nativeSearch, browserEnabled, audioInput}) {
+      assert.equal(browserEnabled, true);
       assert.equal(audioInput, chatgpt.model === 'gpt-6.3-astra');
       const agent = {
-        scratch, home, checkAccess, stopped: false, workspace: scratch, model: chatgpt.model, searchEnabled,
+        scratch, home, checkAccess, stopped: false, workspace: scratch, model: chatgpt.model, searchEnabled, nativeSearch,
         async close() {
           agent.stopped = true;
           await closingGate;
@@ -871,6 +872,7 @@ test('Native account replacement drains the old connection and isolates archive 
           }
           if (text === 'search B' || text === 'search after restart') assert.equal(context.workMode, 'draft');
           if (text === 'legacy with consent') {
+            assert.deepEqual(context.connectedApps, [{name: 'Words', directUrl: 'https://school.invalid/teacher'}]);
             assert.deepEqual(recall, [{question: oldChatMarker, answer: 'Gespeicherter Altverlauf'}]);
           } else {
             const recalled = JSON.stringify(recall ?? []);
@@ -897,6 +899,10 @@ test('Native account replacement drains the old connection and isolates archive 
             : text.startsWith('search') ? ['search_lesson_chats', {scope: 'lesson', query}]
             : text.startsWith('context') ? ['lesson_context', {action: 'read', id: saved.id}] : undefined;
           try {
+            if (text === 'context awaiting search revocation') {
+              assert.equal(liveTurn.signal.aborted, true);
+              return {text:'', interrupted:true};
+            }
             if (text === 'SYNTHETIC_TURN_OF_A') {
               const effect = {id: randomUUID(), kind: 'canvas', lessonId: a.id};
               await recordEffect({...effect, status: 'pending'});
@@ -924,6 +930,9 @@ test('Native account replacement drains the old connection and isolates archive 
   const first = await waitForPhase('connected');
   assert.equal(first.status.model, 'gpt-6.3-astra');
   assert.equal(first.status.searchAvailable, true);
+  assert.equal((await post('website-access', {}, 'stale')).status, 409);
+  assert.deepEqual(await (await post('website-access', {}, first.connectionId)).json(), {origins: []});
+  assert.equal((await post('website-access', {forget:'https://unknown.invalid'}, first.connectionId)).status, 404);
   assert.equal(first.status.effort, 'medium');
   assert.equal((await post('model', {model: first.status.model, effort: 'high'}, first.connectionId)).status, 200);
   assert.equal((await state()).status.effort, 'high');
@@ -959,6 +968,7 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal(offer.status, 'ready');
   assert.equal(oldAgent.model, 'gpt-6.3-astra');
   assert.equal(oldAgent.searchEnabled, true);
+  assert.equal(oldAgent.nativeSearch, false);
   const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID()}, first.connectionId);
   assert.equal(mediaApproval.status, 200);
   const pendingSearchApproval = post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId);
@@ -978,14 +988,20 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.deepEqual(newState.messages, oldState.messages);
   assert.equal(newState.automation.media.enabled, true);
   assert.equal(newState.automation.search.enabled, true);
+  const researching = turn(first.connectionId, 'context awaiting search revocation');
+  const researchQuestion = await nextQuestion();
+  assert.equal(agents.at(-1).nativeSearch, true);
   assert.equal((await post('automation', {kind: 'search', enabled: false}, first.connectionId)).status, 200);
-  assert.equal((await state()).automation.search.enabled, false);
+  assert.equal((await researching).status, 200);
+  const disabled = await state();
+  assert.equal(disabled.automation.search.enabled, false);
+  assert.equal(disabled.messages.find(message => message.turnId === researchQuestion.turnId).interrupted, true);
   const preview = await post('artifact-preview', {conversationId, artifactId: offer.id}, first.connectionId);
   const previewBody = await preview.json();
   assert.equal(preview.status, 200, previewBody.error);
   assert.equal(previewBody.data, png);
   assert.equal(await oldAgent.checkAccess(), false);
-  assert.equal(agents.length, 1);
+  assert.equal(agents.length, 2);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 200);
   assert.equal((await turn(first.connectionId, 'SYNTHETIC_TURN_OF_A', {...sent, model: 'gpt-6.1-terra'})).status, 409);
   assert.equal((await turn(first.connectionId, 'stale model', {model: 'gpt-6.3-astra'})).status, 409);
@@ -994,6 +1010,7 @@ test('Native account replacement drains the old connection and isolates archive 
   const staleQuestion = await nextQuestion();
   assert.equal(agents.at(-1).model, 'gpt-6.1-terra');
   assert.equal(agents.at(-1).searchEnabled, true);
+  assert.equal(agents.at(-1).nativeSearch, false);
   assert.equal((await post('model', {model: 'gpt-6.3-astra'}, first.connectionId)).status, 409);
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleQuestion.turnId);
@@ -1001,7 +1018,7 @@ test('Native account replacement drains the old connection and isolates archive 
   const duplicate = await turn(first.connectionId, 'context awaiting revocation', {clientTurnId: staleQuestion.turnId});
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).status, 'running');
-  assert.equal(acceptedTurns, 2);
+  assert.equal(acceptedTurns, 3);
   assert.equal((await post('login')).status, 409);
   closingGate = new Promise(resolve => { releaseClose = resolve; });
   const logout = post('logout', {}, first.connectionId);
@@ -1092,7 +1109,8 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
   const informed = {...legacySelection, legacyRecallConfirmed: true};
   assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);
-  assert.equal((await turn(second.connectionId, 'legacy with consent', informed)).status, 200);
+  assert.equal((await turn(second.connectionId, 'legacy with consent', {...informed,
+    browserApps: [{name: 'Words', directUrl: 'https://school.invalid/teacher', secret: 'ignored'}]})).status, 200);
 
   const contextB = turn(second.connectionId, 'context without consent');
   assert.equal((await contextB).status, 200);
@@ -1132,7 +1150,7 @@ test('Native account replacement drains the old connection and isolates archive 
   const searchApproval = {
     onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
     async confirm(_id, hash, _signal, protocol) {
-      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, 'automation-v2', connected.connectionId])).digest('hex'));
+      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, protocol === 'search-v1' ? 'research-v3' : 'automation-v2', connected.connectionId])).digest('hex'));
       return protocol === 'media-v1' ? proof : true;
     },
   };
@@ -2047,4 +2065,57 @@ for (const rejectAudio of [false, true]) test(rejectAudio
   agent = await connectAppServer({...options, resumeThread});
   await agent.turn({conversationId, text: 'Nur Text', context: {}, author, progress() {}});
   assert.match(JSON.stringify(requests.at(-1).input), /audio\/wav;base64/);
+});
+
+test('native thread receives linked cues and sampled MP4 images with sound', {
+  skip: !nativeMac || !mediaRuntime, timeout:30000,
+}, async t => {
+  const {execFileSync} = await import('node:child_process');
+  const {withStudioTools} = await import('./studio.mjs');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'lesson-listen-')));
+  const [workspace, staging, kit, home] = ['scratch', 'staging', 'kit', 'home'].map(name => join(root, name));
+  const requests = [];
+  let agent;
+  const fixture = createServer(async (req, res) => {
+    requests.push(await readJson(req, 2 * 1024 * 1024));
+    const calls = [
+      ['read_transcript', {url:'https://youtu.be/AbC123_xYz0'}],
+      ['view_video', {path:'clip.mp4', durationSeconds:1, fps:2, modalities:['image','audio']}],
+    ];
+    const next = calls[requests.length - 1];
+    modelReply(res, next
+      ? {type:'function_call', call_id:next[0], name:next[0], arguments:JSON.stringify(next[1])}
+      : {id:'answer', type:'message', role:'assistant', content:[{type:'output_text',text:'Received'}]});
+  }).listen(0, '127.0.0.1');
+  t.after(async () => {
+    await agent?.close();
+    fixture.closeAllConnections();
+    fixture.close();
+    await rm(root, {recursive: true, force: true});
+  });
+  await once(fixture, 'listening');
+  await Promise.all([workspace, staging, kit, home].map(dir => mkdir(dir)));
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  const blue = fileURLToPath(new URL('../../scripts/fixtures/agent-media/blue.mp4', import.meta.url));
+  execFileSync(join(mediaRuntime, 'ffmpeg'), ['-v','error','-i',blue,'-f','s16le','-ar','24000','-ac','1','-i','pipe:0',
+    '-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-t','2',join(workspace,'clip.mp4')], {input:Buffer.alloc(96000,16)});
+  const options = {
+    binary: await realpath(runtime), home, workspace, kit: {root: kit, revision: 'synthetic'},
+    persistent: true, navigation: true, personal: true, imageInput: true, audioInput: true, checkAccess: () => true,
+    chatgpt: {model: 'gpt-6.3-astra'}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
+  };
+  agent = await connectAppServer(options);
+  const conversationId = randomUUID();
+  const attached = [attachment({name:'YouTube-AbC123_xYz0.txt',
+    data:Buffer.from('YouTube: https://www.youtube.com/watch?v=AbC123_xYz0\n0:00\nSynthetische Szene').toString('base64')})];
+  const author = withStudioTools({evidence() {}, close() {}}, {}, {}, workspace, null,
+    {attached, videoStaging:staging, audioStaging:staging});
+  await agent.turn({conversationId, text:'Video', context:{}, author, progress() {}});
+  const result = (index, id) => requests[index].input.find(item => item.type === 'function_call_output' && item.call_id === id).output;
+  assert.match(JSON.stringify(result(1,'read_transcript')), /Synthetische Szene/);
+  const items = result(2,'view_video');
+  assert.deepEqual(items.map(item => item.type), ['input_text','input_image','input_image','input_audio']);
+  assert.deepEqual(JSON.parse(items[0].text).frameSeekSeconds,[0,0.5]);
+  assert.deepEqual(await readdir(staging), []);
+  assert.doesNotMatch(JSON.stringify(author.toolCalls), /base64|clip.mp4|AbC123/);
 });

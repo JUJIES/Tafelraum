@@ -1,4 +1,5 @@
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
+import {ChevronDown, ChevronRight, Trash2} from 'lucide-react';
 import {useState} from 'react';
 import {chatAction, lessonChatMode, useLessonChat, type LessonChat} from './lesson-chat-client';
 import {t} from './i18n';
@@ -53,6 +54,8 @@ export function LessonChatSettings({chat, onAgentRights}: {
     {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
     {chat.connected && onAgentRights && (personal || chat.collection !== undefined) &&
       <AgentRightsEntry chat={chat} settings onOpen={onAgentRights}/>}
+    {chat.connected && personal && chat.connectionId &&
+      <WebsiteAccess key={chat.connectionId} connectionId={chat.connectionId} busy={chat.busy}/>}
   </div>;
 }
 
@@ -62,4 +65,45 @@ export function LessonChatLabSettings() {
     <h1>{t('Einstellungen')}</h1>
     <LessonChatSettings chat={chat}/>
   </main>;
+}
+
+function WebsiteAccess({connectionId, busy}: {connectionId: string; busy: boolean}) {
+  const [origins, setOrigins] = useState<string[]>();
+  const [working, setWorking] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  async function load(forget?: string) {
+    setFailed(false);
+    setWorking(true);
+    try {
+      const result = await chatAction<{origins: string[]}>('website-access', {forget}, connectionId);
+      setOrigins(result.origins);
+      setConfirm('');
+    } catch { setFailed(true); }
+    finally { setWorking(false); }
+  }
+  return <>
+    <button className="settings-option" type="button" aria-expanded={Boolean(origins)} disabled={working || busy}
+      onClick={() => {setConfirm(''); setFailed(false); if (origins) setOrigins(undefined); else void load();}}>
+      <span>{t('Website-Zugänge')}</span>{origins ? <ChevronDown size={20}/> : <ChevronRight size={20}/>}
+    </button>
+    {origins && <div className="lesson-chat-websites">
+      {!origins.length && <p>{t('Keine Website-Zugänge gespeichert.')}</p>}
+      {origins.map(origin => <div key={origin}>
+        <button type="button" className="settings-option" disabled={working || busy}
+          aria-label={t('Zugang entfernen') + ' · ' + origin} onClick={() => setConfirm(origin)}>
+          <bdi dir="ltr">{origin.slice(8)}</bdi><Trash2 size={16} aria-hidden="true"/>
+        </button>
+        {confirm === origin && <>
+          <p>{t('Gespeicherte Sitzung und Passwort für diese Website auf diesem Mac entfernen?')}</p>
+          <div className="lesson-chat-approval-actions">
+            <button type="button" className="action-button" onClick={() => setConfirm('')}>{t('Abbrechen')}</button>
+            <button type="button" className="action-button" disabled={working || busy} onClick={() => void load(origin)}>{t('Entfernen')}</button>
+          </div>
+        </>}
+      </div>)}
+    </div>}
+    {failed && <p className="lesson-chat-error" role="alert">{t('Website-Zugänge sind gerade nicht verfügbar.')}</p>}
+  </>;
 }

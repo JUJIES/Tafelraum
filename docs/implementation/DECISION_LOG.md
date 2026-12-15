@@ -2,6 +2,124 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-15 · Worksheet revisions and independent archive destinations
+
+Both agent entry points use the live teacher canvas to preserve compatible
+answers and confirm potential loss before a source swap. No answer contents
+enter the agent projection. Private chat materials track adoption per lesson
+and can be restored after removal. A repeated canvas placement still asks.
+
+## 2026-12-15 · Chat materials and drop destinations
+
+A transfer to the lesson archive stops before canvas placement. Dropping
+on the canvas resolves the archive entry first. Existing placements use
+the same duplicate dialog as the material panel. New supported uploads
+have private conversation snapshots, independent of generated results.
+Name-only history remains readable without guessing an original file.
+
+## 2026-12-15 · Responsive lesson chat
+
+The client adapts typography, table layout, linked captions and completed
+guidance to the reading context. Only overflowing simple tables stack.
+Keep the original Markdown, verified destinations and conversation history
+unchanged across panel sizes. One disclosure on the question groups accepted
+guidance and file names. Draft uploads no longer offer lesson storage.
+Existing lesson context remains accessible. Normalize legacy draft opt-ins
+before sending. No new agent instructions or stored fields.
+
+## 2026-12-15 · Image sources and worksheet reconstruction
+
+Image-capable personal lesson threads enable native image generation
+independently of the paid media adapter. Local image operations reuse
+Poppler and isolated Chromium. Generated PNGs can be used as assets in
+the same turn. Explicit offers take precedence over automatic previews.
+The teaching skill links optional quality guidance. No new package type,
+archive migration or required sequence of actions.
+
+## 2026-12-15 · Combined browser actions
+
+Account research applies the same permissions to single and grouped actions.
+Check the full group before execution and revalidate each target at dispatch.
+This removes the special case for filling a search field and pressing Enter.
+
+## 2026-12-15 · Compact chat galleries and source links
+
+Use the decoded page aspect ratio to narrow portrait cards independently
+of caption length. Attach the browser offer ID to its source. Render each
+verified destination once, with a unique-title fallback for older records.
+Keep original answers intact. No archive migration or agent instructions.
+
+## 2026-12-15 · Research in authorized account tabs
+
+Combine the connection search grant with the explicit website option for
+one task. Recognized research controls can act without repeated prompts.
+Keep unknown actions on the confirmation path. Preserve references per
+document and allow parallel reads and captures without changing the
+selected tab. No website-specific recipes or persisted permissions.
+
+## 2026-12-15 · Native live research in the lesson thread
+
+The connection grant enables live search in the main thread. Retain the
+isolated search tool for exact-question approval. Changing the tool set
+invalidates incompatible runtime snapshots. Removing the grant interrupts
+a running native assignment. Use the existing turn budget and verified
+source events without a separate search deadline or source count.
+Parallel public reading keeps interactive browser state separate.
+
+## 2026-12-15 · One automatic public research grant
+
+Expand the connection search switch to anonymous browser interactions
+and temporary public file retrieval. Bind the expanded consent to
+`research-v3`. Revoke in-flight work through the existing grant signal.
+Account sessions, saved credentials and lesson writes stay separate.
+A wide image keeps the reference row height with its full contents visible.
+
+## 2026-12-15 · Browser research approvals
+
+Separate permission to retrieve an observed public file from eligibility to
+publish its link. Reuse identical PDF bytes within a turn. Check the first
+click before prompting and reuse the optional navigation grant only for
+ordinary links that still match their observed destination.
+
+## 2026-12-15 · Portable browser actions for lesson research
+
+Keep a single host-controlled Playwright tool with compact responses and
+optional full reads. The lesson shell remains offline. Card overlays retain
+their own references and need approval even with contextual labels.
+Numbered maps are for navigation only. Public PDF and image transfers
+use a separately approved credential-free request into scratch. No
+platform-specific skill, additional browser service or CLI is required.
+
+## 2026-12-15 · Uncropped image previews in chat
+
+Use the existing page sizing in ChatPreview for screenshots and image outputs.
+The browser supplies the intrinsic aspect ratio. Keep source bytes unchanged
+and use the existing zoom dialog for detail on very long pages.
+
+## 2026-12-15 · Optional website access across restarts
+
+Keep private site sessions and logins separate from learning materials.
+The Mac parent handles Keychain access through its existing child pipe.
+Each origin and ChatGPT recipient has separate opt-in storage. Retain
+navigation grants only for the current turn. Resolve document sources
+and page references generically without platform-specific instructions.
+
+## 2026-12-15 · Independent website access
+
+The personal lesson assistant can combine visible browser controls with
+existing tools. Reuse app addresses, approval prompts, private image offers
+and source links. Keep web sessions scoped to the connected teacher and
+separate from the offline package browser. No platform-specific workflow,
+saved password store or archive schema change.
+
+## 2026-12-15 · Video context for the lesson assistant
+
+Expose independent transcript and local MP4 reads to Codex. Reuse chat
+attachments, lesson context permissions, the workspace snapshot and model
+image/audio capabilities. YouTube links identify provided transcripts.
+Public source discovery remains a separate approved web search. No new
+provider, automatic download, paid generation permission or archive format.
+
 ## 2026-12-14 · Worksheet styles and private turn diagnostics
 
 Use [revision-checked stylesheet writes](47_TEACHING_AGENT.md#css-eines-arbeitsblatts-ändern)

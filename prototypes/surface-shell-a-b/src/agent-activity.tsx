@@ -4,7 +4,7 @@ import {agentSuccessMs,createAgentWorkTracker,hasArchivedMaterial,type ActivityE
 import {t} from './i18n/translate';
 
 type Phase = 'working'|'done'|'error';
-type Activity = {id:string;lessonId:string;label:string;phase:Phase;until:number;imageCount?:number};
+type Activity = {id:string;lessonId:string;label:string;phase:Phase;until:number;imageCount?:number;materialPath?:string};
 export type ShowActivity = (lessonId:string,id:string,label:string|null,phase?:Phase,deadline?:number,evidence?:ActivityEvidence)=>void;
 
 export function useAgentActivity(){
@@ -29,7 +29,7 @@ export function useAgentActivity(){
         if(item.id===id)return false;
         return phase!=='working'||item.phase==='working';
       });
-      return label?[...next,{lessonId,id,label,phase,until,imageCount:evidence?.imageCount}]:next;
+      return label?[...next,{lessonId,id,label,phase,until,imageCount:evidence?.imageCount,materialPath:evidence?.materialPath}]:next;
     });
   },[]);
   useEffect(()=>{

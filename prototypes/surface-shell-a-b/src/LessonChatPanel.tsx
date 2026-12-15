@@ -1,7 +1,9 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Paperclip, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {transcriptName, youtubeLink} from '../youtube-link.mjs';
+import {ChatTranscript, draftVideo} from './ChatTranscript';
 import {ChatDictation} from './ChatDictation';
 import {ChatModelChoice} from './ChatModelChoice';
 import {useChatSuggestion} from './useChatSuggestion';
@@ -11,15 +13,16 @@ import {ChatCanvas, ChatImage, chatMaterialLoader, MaterialReference} from './Ch
 import {ChatAudio} from './ChatAudio';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
 import {ChatSteering, ChatSteeringHistory, stoppingTask} from './ChatSteering';
-import {ChatArtifacts, type ChatMaterialActions} from './ChatArtifacts';
+import {ChatArtifacts} from './ChatArtifacts';
+import {ChatTransfers, fileOffer, useChatTransfer, TransferButtons, type ChatMaterialActions} from './chat-material-transfer';
 import {withTeacherAiAction} from './teacher-ai-action';
-import {chatMarkdown} from './lesson-chat-markdown';
+import {chatMarkdown, observeChatTables} from './lesson-chat-markdown';
 import {openExternalWebUrl} from './canvas/external-link';
 import {ChatWorkspace, ChatSidePreview, ChatZoom, useChatZoom, type ChatSelection} from './ChatWorkspace';
 import './lesson-chat.css';
 import './chat-workspace.css';
 
-const fileTypes = '.txt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp,.wav,.mp3,.m4a,.mp4,.flac,.ogg,.opus,.oga,.webm,.aac';
+const fileTypes = '.txt,.srt,.vtt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp,.wav,.mp3,.m4a,.mp4,.flac,.ogg,.opus,.oga,.webm,.aac';
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
 const boardEffectLabels = new Map([
@@ -29,26 +32,62 @@ const boardEffectLabels = new Map([
   ['canvasUndo', 'Rücknahme'],
 ]);
 
-function WebSources({sources}: {sources: ChatExchange['webSources']}) {
-  const [failedUrl, setFailedUrl] = useState('');
-  const entries = chatWebSources(sources);
+type Source = ReturnType<typeof chatWebSources>[number];
+
+function AttachmentName({name}: {name: string}) {
+  const end = name.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? '';
+  return <bdi className="chat-file-name" title={name}><span>{name.slice(0, name.length - end.length)}</span>{end}</bdi>;
+}
+
+function SourceLink({entry: {title, url}, card, showTitle}: {entry: Source; card?: string; showTitle?: boolean}) {
+  return <a className={card ? 'chat-card-source' : undefined} href={url.href} target="_blank" rel="noopener noreferrer"
+    title={title + ' · ' + url.href} aria-label={(card ? t('Quelle') + ' · ' + card : title) + ' · ' + url.host}>
+    <ExternalLink size={13} aria-hidden="true"/>
+    {card ? <strong><bdi>{card}</bdi></strong> : <>
+      {showTitle && <bdi className="chat-link-title">{title}</bdi>}
+      <bdi dir="ltr">{url.host}</bdi>
+    </>}
+  </a>;
+}
+
+function WebSources({entries}: {entries: Source[]}) {
   if (!entries.length) return null;
-  const repeatedHost = new Set(entries.map(({url}) => url.host)).size < entries.length;
-  return <ul className="lesson-chat-web-sources" data-titles={repeatedHost || undefined}>{entries.map(({title, url}) => <li key={url.href}>
-      <a href={url.href} target="_blank" rel="noopener noreferrer" title={title + ' · ' + url.href} aria-label={title + ' · ' + url.host} onClick={event => {
-        event.preventDefault();
-        setFailedUrl('');
-        void openExternalWebUrl(url.href).catch(() => {
-          // A browser may return null for a successfully opened noopener tab.
-          if ('__TAURI_INTERNALS__' in window) setFailedUrl(url.href);
-        });
-      }}>
-        <ExternalLink size={14} aria-hidden="true"/>
-        {repeatedHost && <bdi className="chat-link-title">{title}</bdi>}
-        <bdi dir="ltr">{url.host}</bdi>
-      </a>
-      {failedUrl === url.href && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
-    </li>)}</ul>;
+  const hosts = [...new Set(entries.map(({url}) => url.host))];
+  const list = <ul className="lesson-chat-web-sources">{entries.map(entry =>
+    <li key={entry.url.href}><SourceLink entry={entry} showTitle={entries.length > 1}/></li>)}</ul>;
+  return entries.length === 1 ? list : <details className="chat-more-sources" onToggle={event => {
+    const details = event.currentTarget;
+    const scroller = details.closest('.lesson-chat-scroll');
+    if (!details.open || !scroller) return;
+    const bounds = details.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    scroller.scrollTop += Math.max(0, Math.min(bounds.top - viewport.top, bounds.bottom - viewport.bottom));
+  }}>
+    <summary>{t('Quellen ({0})', entries.length)} <bdi dir="ltr">{hosts.join(' · ')}</bdi></summary>
+    {list}
+  </details>;
+}
+
+function replyContent(exchange: ChatExchange, showArtifacts: boolean) {
+  const entries = chatWebSources(exchange.webSources);
+  const items = showArtifacts ? exchange.artifacts ?? [] : [];
+  const sourceLinks = new Map<string, React.ReactNode>();
+  const gallery = new Set<string>();
+  for (const entry of entries) {
+    // Older conversations only stored the title. Never guess based on position.
+    const candidates = entry.artifactId ? items.filter(item => item.id === entry.artifactId)
+      : entries.filter(other => other.title === entry.title).length === 1
+        ? items.filter(item => item.title === entry.title) : [];
+    const [item] = candidates;
+    if (candidates.length !== 1 || sourceLinks.has(item.id)
+      || !(item.kind === 'image' || item.pdf) || !['ready','confirmed'].includes(item.status)) continue;
+    sourceLinks.set(item.id, <SourceLink entry={entry} card={item.title}/>);
+    gallery.add(entry.url.href);
+  }
+  const verified = new Set(entries.map(entry => entry.url.href));
+  const {html, linked} = chatMarkdown(exchange.answer, verified, gallery);
+  return {answerHtml:{__html:html}, sourceLinks, verified,
+    remaining: entries.filter(({url}) => !gallery.has(url.href) && !linked.has(url.href))};
 }
 
 function speechWarning(effect?: ChatEffect) {
@@ -65,9 +104,26 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
 }) {
   // Keep the text nodes stable when canvas actions or polling rerender the
   // panel. Replacing identical HTML invalidates the browser's scroll anchor.
-  const answerHtml = useMemo(() => ({__html: chatMarkdown(exchange.answer)}), [exchange.answer]);
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
-  const artifacts = complete || exchange.status === 'interrupted' ? exchange.artifacts ?? [] : [];
+  const showArtifacts = complete || exchange.status === 'interrupted';
+  const artifacts = showArtifacts ? exchange.artifacts ?? [] : [];
+  const {answerHtml, sourceLinks, verified, remaining} = useMemo(() => replyContent(exchange, showArtifacts),
+    [exchange.answer, exchange.webSources, exchange.artifacts, showArtifacts]);
+  const [failedLink, setFailedLink] = useState(false);
+  const answer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (answer.current) return observeChatTables(answer.current);
+  }, [answerHtml.__html]);
+
+  function openSource(event: MouseEvent) {
+    const link = event.target instanceof Element && event.target.closest('a');
+    if (!link || !verified.has(link.href)) return;
+    event.preventDefault();
+    setFailedLink(false);
+    void openExternalWebUrl(link.href).catch(() => {
+      if ('__TAURI_INTERNALS__' in window) setFailedLink(true);
+    });
+  }
   const references = exchange.references ?? [];
   const materialReferences = [...references, ...artifacts.flatMap(item => item.references ?? [])];
   const effects = exchange.effects?.filter(effect => effect.status !== 'confirmed' || !effect.path
@@ -97,15 +153,14 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   });
   const speechWarnings = finalAudio ? [...new Set(effects.filter(effect => !representedMedia.has(effect.id))
     .map(speechWarning).filter(Boolean))].join(' ') : undefined;
-  return <li className="lesson-chat-exchange" data-exchange={anchor}>
+  return <li className="lesson-chat-exchange" data-exchange={anchor} onClick={openSource}>
     <div className="lesson-chat-question">
       {exchange.question}
-      {!!exchange.attachments?.length && <small>{exchange.attachments.join(' · ')}</small>}
+      <ChatSteeringHistory complete={complete} entries={exchange.steering} attachments={exchange.attachments} uploads={exchange.uploads}/>
     </div>
-    <ChatSteeringHistory entries={exchange.steering}/>
-    {exchange.answer && <div className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
+    {exchange.answer && <div ref={answer} className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
-    {!!artifacts.length && <ChatArtifacts {...materialActions} items={artifacts} warningFor={item =>
+    {!!artifacts.length && <ChatArtifacts sourceLinks={sourceLinks} {...materialActions} items={artifacts} warningFor={item =>
       item === finalAudio ? speechWarnings : item.mediaEffectId && representedMedia.get(item.mediaEffectId) === item.id
         ? speechWarning(effects.find(effect => effect.id === item.mediaEffectId)) : undefined} chat={chat} lessonId={lessonId} lessonName={lessonName} onOpen={onOpen}/>}
     {(!!visibleEffects.length || !!references.length) && <ul className={visibleEffects.length ? 'lesson-chat-effects' : 'lesson-chat-references'} aria-label={t('Teilergebnisse')}>
@@ -145,7 +200,8 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
     {undoHintEffectId && effects.some(effect => effect.id === undoHintEffectId) && <p className="lesson-chat-undo-hint">
       {t('Solange die Tafel unverändert bleibt, kann ich den letzten Schritt zurücknehmen.')}
     </p>}
-    <WebSources sources={exchange.webSources}/>
+    <WebSources entries={remaining}/>
+    {failedLink && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
   </li>;
 }
 
@@ -154,6 +210,9 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
 }) {
   const [submitted, setSubmitted] = useState(false);
   const [approvalError, setApprovalError] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [password, setPassword] = useState(false);
+  const [navigation, setNavigation] = useState(false);
   async function answer(value: object | boolean) {
     if (submitted || stopping) return;
     setSubmitted(true);
@@ -215,6 +274,28 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
       <div className="lesson-chat-approval-actions">
         <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
         <button className="action-button" type="button" onClick={event => void send(event)}>{t('Einmal an OpenAI senden')}</button>
+      </div>
+    </fieldset>;
+  }
+  if (request.kind === 'approval' && request.website) {
+    const site = request.website;
+    const opening = site.kind === 'open';
+    return <fieldset className="lesson-chat-request lesson-chat-website" disabled={submitted || stopping}>
+      <legend>{opening ? t('Website öffnen') : t('Auf der Website anmelden')}</legend>
+      <bdi dir="ltr">{site.address ?? site.origin}</bdi>
+      <p>{opening ? t('Sichtbare Inhalte gehen an ChatGPT. Gespeicherte Zugänge können dich automatisch anmelden.')
+        : t('Melde dich im Browser an. Erst fortfahren, wenn die Anmeldung abgeschlossen ist.')}</p>
+      {site.navigation && <label><input type="checkbox" checked={navigation} onChange={event => setNavigation(event.target.checked)}/>
+        {site.research ? t('Für diesen Auftrag Links, Suche, Filter und das Schließen von Hinweisen auf dieser Website erlauben') : t('Links dieser Website für diesen Auftrag freigeben')}</label>}
+      {site.remember && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}/>
+        {t('Angemeldet bleiben')}</label>}
+      {site.password && <label><input type="checkbox" checked={password} onChange={event => setPassword(event.target.checked)}/>
+        {t('Passwort im macOS-Schlüsselbund speichern')}</label>}
+      {password && <p>{t('Der sichere macOS-Dialog öffnet sich nach dem Fortfahren.')}</p>}
+      <div className="lesson-chat-approval-actions">
+        <button className="action-button" type="button" onClick={() => void answer(false)}>{t('Ablehnen')}</button>
+        <button className="action-button" type="button" onClick={() => void answer({approved:true, remember, password, navigation})}>
+          {opening ? t('Öffnen') : t('Fortfahren')}</button>
       </div>
     </fieldset>;
   }
@@ -311,6 +392,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{conversationId: string; lessonId?: string; file: DraftFile}>();
   const [rename, setRename] = useState<{id: string; revision: number; title: string}>();
+  const [transcript, setTranscript] = useState<string>();
   const [contextView, setContextView] = useState<'legacy' | 'files'>();
   const contextClose = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { if (contextView) contextClose.current?.focus(); }, [contextView]);
@@ -357,7 +439,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const errorKey = conversationId ?? '';
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
   const editing = draftReady && !draft.clientTurnId;
-  const contextBound = draft.saved.length > 0 || draft.keep;
+  const videoUrl = useMemo(() => draftVideo(draft.text), [draft.text]);
+  const fileCount = draft.attachments.length + draft.saved.length;
+  const transfer = useChatTransfer({actions: materialActions, chat, lessonId});
+  const attachmentSummary = useRef<HTMLElement>(null);
+  const contextBound = draft.saved.length > 0;
   const legacyExchanges = editing && chat.connected
     ? chat.messages.flatMap((exchange, index) => isLegacyChatExchange(exchange) ? [{exchange, index}] : [])
     : [];
@@ -389,6 +475,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
 
   useLayoutEffect(() => {
     setPreview(undefined);
+    setTranscript(undefined);
     setContextView(undefined);
     setRename(undefined);
     setMenuOpen(false);
@@ -523,6 +610,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         }
         return {attachments: combined};
       });
+      return true;
     } catch (reason) { fail(reason); }
     finally { readingRef.current = undefined; setReading(undefined); }
   }
@@ -569,6 +657,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     catch (reason) { fail(reason); }
   }
 
+  function afterDetach() {
+    setPreview(undefined);
+    (fileCount === 1 ? input.current : attachmentSummary.current)?.focus();
+  }
+
   function attachSaved(file: ContextFile) {
     if (draft.attachments.length + draft.saved.length >= 4) return fail(Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.')));
     edit({saved: [...draft.saved, file.id], contextLessonId: lessonId});
@@ -579,7 +672,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     chat.editDraft(conversationId, latest => {
       if (latest.contextLessonId !== sourceLesson || !latest.saved.includes(id)) return {};
       const next = latest.saved.filter(item => item !== id);
-      return {saved: next, contextLessonId: next.length || latest.keep ? latest.contextLessonId : undefined};
+      return {saved: next, contextLessonId: next.length ? latest.contextLessonId : undefined};
     });
   }
 
@@ -670,7 +763,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     <Plus size={21} aria-hidden="true"/>{compactHeader && t('Neues Gespräch')}
   </button>;
 
-  return <aside ref={panel} className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
+  return <ChatTransfers.Provider value={{actions: materialActions, chat, lessonId}}><aside ref={panel} className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
     style={workspace ? {'--chat-font-size': zoom.size + 'px'} as CSSProperties : undefined}
     data-workspace={workspace || undefined} role={workspace ? 'dialog' : undefined} aria-modal={workspace || undefined}
     data-dragging={dragging || undefined} onDragOver={event => {
@@ -763,6 +856,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
                   <Archive size={17} aria-hidden="true"/>{t('Archivieren')}</button>
                 : <button className="action-button" type="button" disabled={!canManage} onClick={() => manage('restore')}>
                   <RotateCcw size={17} aria-hidden="true"/>{t('Wiederherstellen')}</button>}
+              {editing && chat.connected && !active && <button className="action-button" type="button"
+                onClick={() => {closeMenu(); setTranscript('');}}>{t('Transkript einfügen')}</button>}
               {!!saved.length && lessonId && <button className="action-button" type="button"
                 onClick={() => { closeMenu(); setContextView('files'); }}>{t('Gespeicherte Kontextdateien')}</button>}
               {!!legacyExchanges.length && <button className="action-button" type="button"
@@ -805,6 +900,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           {showList && !workspace && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         </section>
         <div className="lesson-chat-conversation" hidden={!conversationLayout}>
+          {transcript !== undefined && editing && chat.connected && !active && <ChatTranscript url={videoUrl}
+            initial={transcript} error={errors[errorKey]} attach={file => addFiles([file])} close={() => {setTranscript(undefined); input.current?.focus();}}/>}
           {conversation && rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
             event.preventDefault();
             if (!canManage || !rename.title.trim()) return;
@@ -936,26 +1033,52 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             {lessonName(draft.contextLessonId) ?? t('Gebundener Stundenkontext')}
             {draft.contextLessonId !== lessonId && <><br/>{t('Öffne diese Stunde oder entferne ihren Kontext aus dem Entwurf.')}</>}
           </p>}
-          {!!(draft.attachments.length + draft.saved.length) && <ul aria-label={t('Anhänge')} className="lesson-chat-attachments">
-            {draft.attachments.map((file, index) => <li key={index}>
-              <button type="button" className="action-button" onClick={() => conversationId && setPreview({conversationId, file})}>{file.name}</button>
-              <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
-                onClick={() => { const attachments = draft.attachments.filter((_, n) => n !== index);
-                  edit({attachments, keep: attachments.length > 0 && draft.keep, contextLessonId: attachments.length || draft.saved.length ? draft.contextLessonId : undefined}); setPreview(undefined); }}><X size={16}/></button>
-            </li>)}
-            {draft.saved.map(id => {
-              const name = (lessonId === draft.contextLessonId ? saved.find(file => file.id === id)?.name : undefined) ?? t('Gespeicherte Kontextdatei');
-              return <li key={id}>
-                <button type="button" className="action-button" disabled={!chat.connected || lessonId !== draft.contextLessonId}
-                  onClick={() => void viewContext(id, draft.contextLessonId)}>{name}</button>
-                <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', name)}
-                  onClick={() => { detachSaved(id); setPreview(undefined); }}><X size={16}/></button>
-              </li>;
-            })}
-          </ul>}
+          {!!fileCount && <div className="chat-draft-files" key={conversationId}>
+            <details>
+              <summary ref={attachmentSummary} {...(editing && fileCount === 1 && draft.attachments[0]
+                ? transfer(fileOffer(draft.attachments[0].name, {file: draft.attachments[0]}))?.props : undefined)}>
+                <Paperclip size={14} aria-hidden="true"/>
+                {fileCount === 1 && draft.attachments[0]
+                  ? <AttachmentName name={draft.attachments[0].name}/>
+                  : <span>{fileCount} {t(fileCount === 1 ? 'Anhang' : 'Anhänge')}</span>}
+                <ChevronDown size={14} aria-hidden="true"/>
+              </summary>
+              <ul aria-label={t('Anhänge')} className="lesson-chat-attachments">
+                {draft.attachments.map((file, index) => {
+                  const drag = editing ? transfer(fileOffer(file.name, {file})) : undefined;
+                  return <li key={index} {...drag?.props}>
+                    <button type="button" className="action-button" onClick={() => conversationId && setPreview({conversationId, file})}><AttachmentName name={file.name}/></button>
+                    <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
+                      onClick={() => { const attachments = draft.attachments.filter((_, n) => n !== index);
+                        edit({attachments}); afterDetach(); }}><X size={16}/></button>
+                    {drag && <TransferButtons name={file.name} offer={drag.offer}/>}
+                  </li>;
+                })}
+                {draft.saved.map(id => {
+                  const name = (lessonId === draft.contextLessonId ? saved.find(file => file.id === id)?.name : undefined) ?? t('Gespeicherte Kontextdatei');
+                  const drag = editing && lessonId === draft.contextLessonId ? transfer(fileOffer(name, {savedId: id})) : undefined;
+                  return <li key={id} {...drag?.props}>
+                    <button type="button" className="action-button" disabled={!chat.connected || lessonId !== draft.contextLessonId}
+                      onClick={() => void viewContext(id, draft.contextLessonId)}><AttachmentName name={name}/></button>
+                    <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', name)}
+                      onClick={() => { detachSaved(id); afterDetach(); }}><X size={16}/></button>
+                    {drag && <TransferButtons name={name} offer={drag.offer}/>}
+                  </li>;
+                })}
+              </ul>
+            </details>
+          </div>}
+          {videoUrl && editing && !draft.attachments.some(file => file.name === transcriptName(youtubeLink(videoUrl).videoId)) &&
+            <button type="button" className="action-button" onClick={() => setTranscript('')}>{t('Transkript einfügen')}</button>}
           <textarea ref={input} rows={1} maxLength={2000} value={draft.text} readOnly={!editing}
             onPaste={event => {
               if (!editing) return;
+              const pasted = event.clipboardData.getData('text/plain');
+              if (pasted.length + draft.text.length > 2000 && /^(?:WEBVTT|(?:\d+:)?\d{1,2}:\d{2}\b)/m.test(pasted)) {
+                event.preventDefault();
+                setTranscript(pasted);
+                return;
+              }
               const image = (type: string) => /^image\/(png|jpeg|webp)$/.test(type);
               const files = [...event.clipboardData.files].filter(file => image(file.type));
               if (!files.length) {
@@ -990,12 +1113,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               }
               if (canSend) event.currentTarget.form?.requestSubmit();
             }}/>
-            {!!draft.attachments.length && (lessonId || draft.keep) && <label className="lesson-chat-keep">
-              <input type="checkbox" disabled={!editing || (!draft.keep && (!lessonId || (contextBound && draft.contextLessonId !== lessonId)))}
-                checked={draft.keep} onChange={event => edit({keep: event.target.checked,
-                  contextLessonId: draft.saved.length ? draft.contextLessonId : event.target.checked ? lessonId : undefined})}/>
-              {t('Zur Stunde speichern')}
-            </label>}
           <div className="lesson-chat-actions">
             <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
               if (event.currentTarget.files) void addFiles(event.currentTarget.files);
@@ -1016,5 +1133,5 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         {workspace && selection && <ChatSidePreview selection={selection} close={closePreview}/>}
       </div>
     </div>
-  </aside>;
+  </aside></ChatTransfers.Provider>;
 }

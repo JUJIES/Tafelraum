@@ -8,7 +8,7 @@ import {withMaterialSnapshot, withMaterialStaging, copyMaterialSource, bindMater
 
 const exec = promisify(execFile);
 export const maxClipSeconds = 180; // Bound local decoding and per-clip context size (8.64 MB PCM before base64).
-const maxSourceBytes = 128 * 1024 * 1024;
+export const maxSourceBytes = 128 * 1024 * 1024;
 export const mediaTypes = new Map([
   ['.mp3', 'audio/mpeg'], ['.m4a', 'audio/mp4'], ['.aac', 'audio/aac'],
   ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'], ['.oga', 'audio/ogg'], ['.opus', 'audio/ogg'],
@@ -89,52 +89,66 @@ async function decodeClip(workspace, stagingRoot, args, signal) {
   }
   return withMaterialSnapshot({sourceRoot: workspace, sourcePath: path, stagingRoot, signal,
     packageFolder: false, maxBytes: maxSourceBytes, timeout: 30_000}, async source => {
-    const normalized = source + '.pcm.wav';
-    // Decode at most one sample beyond the limit, even for compressed video.
-    // Force a local container, never allow playlists or URL-based inputs.
-    const options = {signal, timeout: 30_000, env: {PATH: '/usr/bin:/bin'}};
-    const rateHz = 24000;
-    const startSample = Math.round(startSeconds * rateHz);
-    const frames = durationSeconds === undefined ? maxClipSeconds * rateHz + 1 : Math.round(durationSeconds * rateHz);
-    if (!frames || !Number.isSafeInteger(startSample)) throw Error('Ungültiger Audioausschnitt.');
-    try {
-      if (mediaRuntime) {
-        await exec(join(mediaRuntime, 'ffmpeg'), ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
-          '-f', format, '-i', source, '-map', '0:a:0', '-vn', '-ss', String(startSample / rateHz),
-          '-t', (frames / rateHz).toFixed(6), '-ar', String(rateHz), '-ac', '1', '-c:a', 'pcm_s16le', normalized], options);
-      } else {
-        await exec('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@24000', '-c', '1', source, normalized], options);
-      }
-    } catch {
-      signal.throwIfAborted();
-      throw Error('Audiodatei konnte nicht gelesen werden. Prüfe das Format und die Länge.');
-    }
-    const {parseWave, waveHeader} = await import(packaged
-      ? new URL('scripts/lesson-audio.mjs', kitRoot) : '../../scripts/lesson-audio.mjs');
-    const file = await open(normalized, 'r');
-    try {
-      const {start, length, rate} = await parseWave(file, (await file.stat()).size, 'Hörprobe');
-      const offset = mediaRuntime ? 0 : Math.round(startSeconds * rate) * 2;
-      if (offset >= length) throw Error('Die Hörprobe beginnt nach dem Aufnahmeende.');
-      const bytes = durationSeconds === undefined ? length - offset
-        : Math.min(length - offset, Math.round(durationSeconds * rate) * 2);
-      if (!bytes || bytes > maxClipSeconds * rate * 2) {
-        throw Error('Wähle mit startSeconds und durationSeconds einen Ausschnitt von bis zu 180 Sekunden.');
-      }
-      const parts = [waveHeader(rate, bytes)];
-      for await (const chunk of file.createReadStream({start: start + offset, end: start + offset + bytes - 1,
-        autoClose: false, signal})) parts.push(chunk);
-      signal.throwIfAborted();
-      const clip = Buffer.concat(parts);
-      if (clip.length !== bytes + 44) throw Error('Hörprobe ist unvollständig.');
-      return {clip, rate, startSeconds: startSample / rateHz};
-    } finally { await file.close(); }
+    return decodePcm(source, format, startSeconds, durationSeconds, signal);
   });
+}
+
+// Call only on the private snapshot shared by the requested modalities.
+export async function decodeAudio(source, format, startSeconds, durationSeconds, signal) {
+  const {clip} = await decodePcm(source, format, startSeconds, durationSeconds, signal);
+  return audioInput(clip);
+}
+
+async function decodePcm(source, format, startSeconds, durationSeconds, signal) {
+  const normalized = source + '.pcm.wav';
+  // Decode at most one sample beyond the limit, even for compressed video.
+  // Force a local container, never allow playlists or URL-based inputs.
+  const options = {signal, timeout: 30_000, env: {PATH: '/usr/bin:/bin'}};
+  const rateHz = 24000;
+  const startSample = Math.round(startSeconds * rateHz);
+  const frames = durationSeconds === undefined ? maxClipSeconds * rateHz + 1 : Math.round(durationSeconds * rateHz);
+  if (!frames || !Number.isSafeInteger(startSample)) throw Error('Ungültiger Audioausschnitt.');
+  try {
+    if (mediaRuntime) {
+      await exec(join(mediaRuntime, 'ffmpeg'), ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
+        '-f', format, '-i', source, '-map', '0:a:0', '-vn', '-ss', String(startSample / rateHz),
+        '-t', (frames / rateHz).toFixed(6), '-ar', String(rateHz), '-ac', '1', '-c:a', 'pcm_s16le', normalized], options);
+    } else {
+      await exec('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@24000', '-c', '1', source, normalized], options);
+    }
+  } catch {
+    signal.throwIfAborted();
+    throw Error('Audiodatei konnte nicht gelesen werden. Prüfe das Format und die Länge.');
+  }
+  const {parseWave, waveHeader} = await import(packaged
+    ? new URL('scripts/lesson-audio.mjs', kitRoot) : '../../scripts/lesson-audio.mjs');
+  const file = await open(normalized, 'r');
+  try {
+    const {start, length, rate} = await parseWave(file, (await file.stat()).size, 'Hörprobe');
+    const offset = mediaRuntime ? 0 : Math.round(startSeconds * rate) * 2;
+    if (offset >= length) throw Error('Die Hörprobe beginnt nach dem Aufnahmeende.');
+    const bytes = durationSeconds === undefined ? length - offset
+      : Math.min(length - offset, Math.round(durationSeconds * rate) * 2);
+    if (!bytes || bytes > maxClipSeconds * rate * 2) {
+      throw Error('Wähle mit startSeconds und durationSeconds einen Ausschnitt von bis zu 180 Sekunden.');
+    }
+    const parts = [waveHeader(rate, bytes)];
+    for await (const chunk of file.createReadStream({start: start + offset, end: start + offset + bytes - 1,
+      autoClose: false, signal})) parts.push(chunk);
+    signal.throwIfAborted();
+    const clip = Buffer.concat(parts);
+    if (clip.length !== bytes + 44) throw Error('Hörprobe ist unvollständig.');
+    return {clip, rate, startSeconds: startSample / rateHz};
+  } finally { await file.close(); }
+}
+
+function audioInput(clip) {
+  return [{type: 'inputAudio', audioUrl: 'data:audio/wav;base64,' + clip.toString('base64')}];
 }
 
 export async function listenToAudio(workspace, stagingRoot, args, signal) {
   const {clip} = await decodeClip(workspace, stagingRoot, args, signal);
-  return [{type: 'inputAudio', audioUrl: 'data:audio/wav;base64,' + clip.toString('base64')}];
+  return audioInput(clip);
 }
 
 // A level measurement only. A quiet interval may also be inside a sentence.

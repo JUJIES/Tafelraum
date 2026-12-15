@@ -1,6 +1,6 @@
 import {createReadStream} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdir, open, readFile, rename, rm, stat} from 'node:fs/promises';
+import {mkdir, open, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {basename, dirname, extname, join} from 'node:path';
 import {preserveWorksheetProofs, describeStoredProofs, viewWorksheetProof} from './worksheet-proofs.mjs';
 import {materialHeaderType} from './lesson-files.mjs';
@@ -100,8 +100,22 @@ export function recoverableMaterial(artifact) {
   return ['audio', 'image', 'video', 'interactive'].includes(artifact.kind) && artifact.files?.length === 1;
 }
 
-export function projectMaterialResult(artifact, available, inProgress = false) {
-  const {id, kind, title, adoption} = artifact;
+// Keep the last receipt readable by older hosts. A pending write must be
+// resolved in its original lesson before another destination can be chosen.
+export function materialAdoption({adoption, previousAdoptions}, lessonId) {
+  if (!lessonId || adoption?.status !== 'confirmed' || adoption.lessonId === lessonId) return adoption;
+  return previousAdoptions?.find(item => item.lessonId === lessonId);
+}
+
+export function recordMaterialAdoption(artifact, adoption) {
+  const previousAdoptions = [artifact.adoption, ...(artifact.previousAdoptions ?? [])]
+    .filter(item => item?.status === 'confirmed' && item.lessonId !== adoption.lessonId);
+  return {...artifact, adoption, previousAdoptions};
+}
+
+export function projectMaterialResult(artifact, available, inProgress = false, lessonId) {
+  const {id, kind, title} = artifact;
+  const adoption = materialAdoption(artifact, lessonId);
   if (!available) return {id, kind, title: 'Materialergebnis', status: 'unavailable'};
   const status = adoption?.status === 'confirmed' ? 'confirmed' : inProgress ? 'pending' : adoption ? 'uncertain' : 'ready';
   return {id, title, kind, status,
@@ -293,7 +307,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     const {size} = await stat(source);
     let expected;
     for (const item of listing.materials) {
-      if (item.kind !== artifact.kind || item.size !== size) continue;
+      if (item.kind !== (isPdf(artifact) ? 'pdf' : artifact.kind) || item.size !== size) continue;
       expected ??= await digest(source);
       await checkArchive();
       const actual = await withMaterialSnapshot({sourceRoot: archive,
@@ -313,6 +327,19 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
 
   return {
     offer,
+    // Teacher uploads use the same verified snapshot and deletion scope as
+    // generated files, but are never listed as agent results or revisions.
+    async preserveUpload(conversationId, file, signal) {
+      const ext = extname(file.name).toLowerCase();
+      if (fileTypes.get(ext) !== file.type) return;
+      const stem = file.name.slice(0, -ext.length).normalize('NFC')
+        .replace(/[^\p{L}\p{M}\p{N} ._·()–—-]/gu, '_').replace(/^[^\p{L}\p{N}]+/u, '');
+      const name = (Array.from(stem).slice(0, 90).join('').trim() || 'Material') + ext;
+      return withMaterialStaging('tafelraum-chat-upload-', async root => {
+        await writeFile(join(root, name), Buffer.from(file.data, 'base64'), {flag: 'wx', mode: 0o600});
+        return offer(conversationId, {title: name, kind: 'file', files: [{root, path: name, packageFolder: false}]}, signal);
+      });
+    },
     async checkWorkingCopy(conversationId, artifact, signal) {
       return verifiedFiles(conversationId, artifact, editableFiles(artifact), signal, '');
     },
@@ -431,7 +458,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
           }
           return result.installed.map(({path, validation}) => ({kind: 'material', lessonId, path, title: validation.title}));
         }
-        if (recoveryBasis && recoverableMaterial(artifact)) {
+        if (recoveryBasis && (recoverableMaterial(artifact) || isPdf(artifact))) {
           const existing = await recoverMaterial(artifact, sources[0], lessonId, recoveryBasis, lessons, signal);
           await verify();
           if (existing) return [existing];

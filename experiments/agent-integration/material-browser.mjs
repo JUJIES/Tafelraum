@@ -110,21 +110,31 @@ async function screenshot(frame, workspace, signal) {
   const iframe = await frame.frameElement();
   try {
     const png = await iframe.screenshot({timeout: stepTimeout, scale: 'css'});
-    signal?.throwIfAborted();
-    const path = 'material-preview-' + randomUUID() + '.png';
-    const staging = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-screenshot-'));
-    try {
-      await writeFile(join(staging, path), png, {flag: 'wx', mode: 0o600, signal});
-      // Reuse the descriptor-based transfer so a replaced workspace path
-      // cannot redirect screenshot bytes through a symlink.
-      await copyMaterialSource({sourceRoot: staging, sourcePath: path, destinationRoot: workspace,
-        packageFolder: false, signal, timeout: 5_000});
-      return {type: 'screenshot', path};
-    } finally {
-      await rm(staging, {recursive: true, force: true});
-    }
+    return await saveScreenshot(png, workspace, signal);
   } finally {
     await iframe.dispose();
+  }
+}
+
+export async function saveScreenshot(png, workspace, signal) {
+  const path = await saveBrowserFile(png, 'png', workspace, signal);
+  return {type: 'screenshot', path};
+}
+
+export async function saveBrowserFile(bytes, extension, workspace, signal) {
+  signal?.throwIfAborted();
+  if (!['png','jpg','webp','pdf'].includes(extension)) throw Error();
+  const path = 'material-preview-' + randomUUID() + '.' + extension;
+  const staging = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-screenshot-'));
+  try {
+    await writeFile(join(staging, path), bytes, {flag: 'wx', mode: 0o600, signal});
+    // Reuse the descriptor-based transfer so a replaced workspace path
+    // cannot redirect screenshot bytes through a symlink.
+    await copyMaterialSource({sourceRoot: staging, sourcePath: path, destinationRoot: workspace,
+      packageFolder: false, signal, timeout: 5_000});
+    return path;
+  } finally {
+    await rm(staging, {recursive: true, force: true});
   }
 }
 

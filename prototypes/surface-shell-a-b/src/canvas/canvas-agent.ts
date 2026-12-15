@@ -1,3 +1,4 @@
+import type {StoredInteractiveHtmlState,StoredInteractiveHtmlStates} from './interactive-html-persistence';
 import {flushSync} from 'react-dom';
 import {convertToExcalidrawElements,newElementWith,FONT_FAMILY,CaptureUpdateAction} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
@@ -21,12 +22,17 @@ export type AgentCanvasState = {
  clips:PresentationClip[];
 };
 type UndoReference = {id:string;revision:string};
-type CanvasInverse = {elements:ReadonlyMap<string,ExcalidrawElement|null>} | {clips:PresentationClip[]};
+type HtmlChanges = Map<string,StoredInteractiveHtmlState|undefined>;
+type CanvasInverse = {elements:ReadonlyMap<string,ExcalidrawElement|null>;html?:HtmlChanges} | {clips:PresentationClip[]};
 export type AgentCanvasResult = {ok:boolean;applied:boolean;persisted:boolean;state:AgentCanvasState;
  commitRevision?:string;undo?:UndoReference;created?:Record<string,string[]>;replaced?:Record<string,string>;selectionOnly?:true;error?:string};
 type Options={persistence():AgentCanvasState['persistence'];api:ExcalidrawImperativeAPI;busy():boolean;active():boolean;theme:'light'|'dark';flush():Promise<void>;
  canReplaceHtml?(id:string):boolean;
- getClips():PresentationClip[];getHtmlState():unknown;commitClips(clips:PresentationClip[]):void;
+ getClips():PresentationClip[];getHtmlState():StoredInteractiveHtmlStates;
+ commitHtml(changes:HtmlChanges):void;
+ confirmHtmlLoss(titles:string[],expiresAt:number):Promise<boolean>;
+ canSwapHtml?(id:string):boolean;
+ commitClips(clips:PresentationClip[]):void;
  onSelectionTool():void;
  revealCreated?(elements:readonly ExcalidrawElement[]):void;
  buildMaterial(material:AgentMaterial,x:number,y:number):ExcalidrawElement[];
@@ -209,6 +215,7 @@ function restoreElement(current:ExcalidrawElement, prior:ExcalidrawElement|null)
 
 /** Operates exclusively on the live engine; all mutation drafts are validated before one commit. */
 export function createCanvasAgent(o:Options){
+ const canSwap=o.canSwapHtml??o.canReplaceHtml;
  const generation=crypto.randomUUID();let revision=0,lastSignature='';
  let candidate:{reference:UndoReference;inverse:CanvasInverse}|undefined;
  const signatureOf=(elements:readonly ExcalidrawElement[],clips:PresentationClip[])=>
@@ -232,7 +239,7 @@ export function createCanvasAgent(o:Options){
     const target=isMaterialClip(clip)?clip:resolveAreaClip(clip,elements,getInteractiveHtmlScroll);
     return target?[target]:[];
    }),
-   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,o.canReplaceHtml),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
+   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,canSwap),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
  };
  const guard=(command:Exclude<AgentCommand,{type:'inspect'}>,expiresAt:number)=>{
   if(Date.now()>expiresAt)throw new Error('Agentauftrag ist vor der Übernahme abgelaufen.');
@@ -300,7 +307,7 @@ export function createCanvasAgent(o:Options){
     const elements=canonical.map(element=>{
      const prior=inverse.elements.get(element.id);
      if(prior!==undefined&&!element.isDeleted&&prior?.customData?.archiveMaterialPath!==element.customData?.archiveMaterialPath
-      &&!canChangeHtml(element,o.canReplaceHtml))throw new Error('Das Material wurde inzwischen bearbeitet: '+element.id);
+      &&!canChangeHtml(element,canSwap))throw new Error('Das Material wurde inzwischen bearbeitet: '+element.id);
      return prior===undefined?element:restoreElement(element,prior);
     });
     const appState=o.api.getAppState();
@@ -312,6 +319,7 @@ export function createCanvasAgent(o:Options){
     const clips=o.getClips();
     candidate=undefined;
     const expected=flushSync(()=>{
+     if(inverse.html)o.commitHtml(inverse.html);
      o.api.updateScene({elements:next,appState:selection,captureUpdate:CaptureUpdateAction.IMMEDIATELY});
      applied=true;
      return signatureOf(next,clips);
@@ -343,6 +351,8 @@ export function createCanvasAgent(o:Options){
    const removed=new Set(command.operations.flatMap(op=>op.type==='remove'?op.elementIds:[]));
    const created:Record<string,string[]>={};
    const replaced=new Map<string,string>();
+   const html:HtmlChanges=new Map(), priorHtml:HtmlChanges=new Map();
+   const atRisk:string[]=[];
    const target=(id:string)=>{const e=elements.find(e=>e.id===id&&!e.isDeleted);if(!e||e.locked)throw new Error('Objekt fehlt oder ist gesperrt: '+id);if(richTextImageSourceId(e))throw new Error('Rekonstruierbare Textgrafik ist kein Bearbeitungsziel.');return e;};
    const ink=o.theme==='dark'?'#f4f3ef':'#202b33';
    for(const op of command.operations){
@@ -368,10 +378,14 @@ export function createCanvasAgent(o:Options){
      if(!material)throw new Error('Material wurde nicht aufgelöst.');
      if(op.replaceElementId){
       const original=target(op.replaceElementId);
-      if(!placementReplaceable(original,o.canReplaceHtml))throw new Error('Materialquelle kann nicht ausgetauscht werden: '+original.id);
+      if(!placementReplaceable(original,canSwap))throw new Error('Materialquelle kann nicht ausgetauscht werden: '+original.id);
       const updated=replacePlacementSource(original,o.buildMaterial(material,original.x,original.y));
-      if(material.kind==='interactive'){
-       await verifyHtmlReplacement(original,material.asset,o.getHtmlState());
+      if(material.kind==='interactive'&&original.customData?.archiveMaterialPath!==updated.customData?.archiveMaterialPath){
+       const states=o.getHtmlState();
+       const {risk,state}=await verifyHtmlReplacement(original,material.asset,states);
+       if(risk)atRisk.push(String(original.customData?.sourceTitle||op.path));
+       priorHtml.set(original.id,states[original.id]);
+       html.set(original.id,state===undefined?undefined:{state});
        guard(command,expiresAt);
       }
       elements=elements.map(item=>item===original?updated:item);
@@ -388,12 +402,16 @@ export function createCanvasAgent(o:Options){
     }
    }
    if(elements.length>20000)throw new Error('Canvasgrenze überschritten.');
+   if(atRisk.length){
+    if(!await o.confirmHtmlLoss(atRisk,expiresAt))throw new Error('Austausch abgebrochen.');
+    guard(command,expiresAt);
+   }
    await o.saveMaterials([...materials.values()]);guard(command,expiresAt); // user edits during async asset work win
    // Unsaved inputs can change without altering the persisted HTML revision.
    if(replaced.size||removed.size){
     const changedIds=new Set([...replaced.values(),...removed]);
     for(const element of canonical){
-     if(changedIds.has(element.id)&&!canChangeHtml(element,o.canReplaceHtml))throw new Error('Das Material wurde inzwischen bearbeitet: '+element.id);
+     if(changedIds.has(element.id)&&!canChangeHtml(element,removed.has(element.id)?o.canReplaceHtml:canSwap))throw new Error('Das Material wurde inzwischen bearbeitet: '+element.id);
     }
    }
    const current=o.api.getAppState();
@@ -417,10 +435,11 @@ export function createCanvasAgent(o:Options){
     ...(changed||explicitSelection&&eraserActive?{elements:next}:{}),
     captureUpdate:changed?CaptureUpdateAction.IMMEDIATELY:CaptureUpdateAction.NEVER,
    };
-   const inverse=changed?elementInverse(canonical,elements):undefined;
+   const inverse=changed?{...elementInverse(canonical,elements),html:priorHtml}:undefined;
    const clips=o.getClips();
    if(changed)candidate=undefined;
    const expected=flushSync(()=>{
+    if(html.size)o.commitHtml(html);
     if(selected&&viewport)o.api.updateScene({...update,appState:{...selected,...viewport}});
     else if(selected)o.api.updateScene({...update,appState:selected});
     else o.api.updateScene({...update,appState:viewport});

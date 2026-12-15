@@ -85,8 +85,16 @@ Bei `placementReplaceable` kann eine Operation `material` mit `key`, `path`
 und `replaceElementId` die Quelle wechseln. Die bisherige Geometrie gilt.
 `replaced` ordnet den Schlüssel der erhaltenen ID zu. Ohne Ersatzziel
 entsteht wie bisher eine zusätzliche Platzierung. Nur gleichartige Einzelobjekte
-mit passendem Seitenformat kommen infrage. HTML-Formulare erfordern
-kompatible benannte Felder. Für eigene Skriptzustände separate Fassungen nutzen.
+mit passendem Seitenformat kommen infrage. Die Lehreransicht prüft den
+Eingabeverlust für externes Agent Kit und Stundenchat gemeinsam. Sie vergleicht
+den Formularstand mit den Ausgangswerten und prüft Änderungen über die
+Formularbrücke im inaktiven Zieldokument. Eindeutig übertragbare Antworten
+bleiben erhalten. Bei möglichem Verlust, etwa durch entfernte beantwortete
+Felder oder nicht zuordenbare Spielstände, bestätigt die Lehrkraft einmal
+für den Auftrag. Abbruch, Fristablauf oder eine geänderte Revision verhindern
+die Übernahme. „Merken“ aus lässt Antworten im Arbeitsspeicher. Ein Agenten-Undo
+stellt auch den vorherigen Antwortstand der betroffenen Platzierung wieder her.
+
 Eine Arbeitsblattrevision kann über `place_worksheet` mit Ziel-ID und aktueller
 Revision beide Pakete archivieren und nur das Schülerblatt austauschen.
 Undo betrifft den Canvas, die Archivhistorie bleibt erhalten.
@@ -105,7 +113,7 @@ weiterhin die separate vorhandene Clip-Rücknahme. Keine neue Verlaufsdatenbank.
 ## Revision, Persistenz und Fehler
 
 Die flüchtige Live-Revision ist an die konkrete Portinstanz gebunden und umfasst
-Elementversionen, Clipfolge und gespeicherte HTML-Zustände. Kamera und Auswahl
+Elementversionen, Clipfolge und gespeicherte wie temporäre HTML-Zustände. Kamera und Auswahl
 allein lösen keinen Inhaltskonflikt aus. Laufende Gesten/Texteingaben werden als
 busy abgewiesen. Vor und nach asynchronem Vorbereiten wird der Stand erneut
 geprüft. Alle Operationen werden zuerst in einem Entwurf validiert; anschließend

@@ -44,7 +44,7 @@ function fixture({model: selected = model, started = {}, items = [searched, mess
     run: options => searchWeb({query, chatgpt, checkAccess: () => true, ...options})};
 }
 
-test('sends only the approved query to an isolated cached search and uses exact native result URLs', async () => {
+test('sends only the approved query to an isolated live search and uses exact native result URLs', async () => {
   const f = fixture({items: [{...searched, results: [{...source, title: '  Apollo\n11 '}, source]},
     {...message(), phase: 'commentary', text: 'Ich suche…'}, message([url, url])]});
   assert.deepEqual(await f.run(), {answer, sources: [{url, title: 'Apollo 11'}]});
@@ -54,7 +54,7 @@ test('sends only the approved query to an isolated cached search and uses exact 
   assert.equal(thread.model, model);
   assert.equal(thread.ephemeral, true);
   assert.equal(thread.permissions, 'tafelraum_search');
-  assert.equal(thread.config.web_search, 'cached');
+  assert.equal(thread.config.web_search, 'live');
   assert.equal(thread.useSearchMcp, false);
   assert.deepEqual(thread.dynamicTools, []);
   for (const disabled of ['shell_tool', 'image_generation', 'view_image', 'apps', 'plugins', 'memories']) {
@@ -73,8 +73,8 @@ test('sends only the approved query to an isolated cached search and uses exact 
 test('denial, cancellation and revoked rights block dispatch or discard results', async () => {
   const f = fixture();
   assert.equal(validWebQuery(query), true);
-  assert.equal(validWebQuery('a'.repeat(webSearchTool.inputSchema.properties.query.maxLength)), true);
-  for (const invalid of [undefined, ' ', 'a'.repeat(401), 'a\nb', 'a\u200bb', '\ud800']) {
+  assert.equal(validWebQuery('a'.repeat(401)), true);
+  for (const invalid of [undefined, ' ', 'a\nb', 'a\u200bb', '\ud800']) {
     assert.equal(validWebQuery(invalid), false);
     await assert.rejects(f.run({query: invalid}), {code: 'invalid_query'});
   }
@@ -128,7 +128,6 @@ test('interrupted, oversized or failed searches leave no listeners, references o
     [{status: 'failed'}, 'search_incomplete'],
     [{onTurn: ({events}) => events.emit('closed')}, 'search_incomplete'],
     [{onTurn() { throw Error('private details'); }}, 'transport_error'],
-    [{items: [searched, message([url], 'x'.repeat(8001))]}, 'answer_too_long'],
     [{items: [{...searched, results: [{...source, snippet: 'x'.repeat(1024 * 1024)}]}]}, 'stream_limit'],
   ]) {
     const f = fixture(options);
@@ -147,4 +146,16 @@ test('search passes the chosen native model through without a family allowlist',
   await assert.rejects(unsupported.run(), {code: 'search_not_confirmed'});
   assert.deepEqual(unsupported.calls.filter(call => call.method === 'thread/start').map(call => call.params.model), ['future-text-v2']);
   await assert.rejects(fixture({model: 'invalid/model'}).run(), {code: 'missing_grant'});
+});
+
+test('research accepts long answers and more than five verified sources without a query timer', async t => {
+  const timer = t.mock.method(AbortSignal, 'timeout');
+  const results = Array.from({length: 12}, (_, i) => ({...source, url: 'https://example.org/' + i}));
+  const urls = results.map(item => item.url);
+  const answer = 'x'.repeat(8001);
+  const f = fixture({items: [{...searched, results}, message([...urls, urls[0]], answer)]});
+  const result = await f.run({query: 'a'.repeat(401)});
+  assert.equal(result.answer, answer);
+  assert.deepEqual(result.sources.map(source => source.url), urls);
+  assert.equal(timer.mock.callCount(), 0);
 });

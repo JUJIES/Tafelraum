@@ -294,6 +294,39 @@ pub(super) async fn manage_ai_connection(window: WebviewWindow, app: AppHandle) 
 }
 
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
+fn website(handle: &AppHandle, pid: u32, line: &str, pipe: &ApprovalPipe, port: u16) {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::ffi::CString;
+    extern "C" {
+        fn teacher_site_item(scope: *const std::ffi::c_char, domain: *const std::ffi::c_char,
+            operation: i32, english: bool, output: *mut u8, capacity: usize) -> usize;
+    }
+    let parts: Vec<_> = line.split_whitespace().collect();
+    let ["TAFELRAUM_AI_CHECK", challenge, scope, host, operation, "website-v1"] = parts.as_slice() else { return };
+    let operation = match *operation {
+        "key" => 1, "read" => 2, "save" => 3, "forget" => 4, "erase" => 5, _ => return,
+    };
+    if challenge.len() != 36 || !challenge.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+        || scope.len() != 64 || !scope.bytes().all(|b| b.is_ascii_hexdigit())
+        || host.len() > 253 || !host.contains('.') || !host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.')) {
+        return;
+    }
+    let trusted = || owns_child(handle, pid) && handle.get_webview_window("main")
+        .is_some_and(|window| teacher_origin(&window, port));
+    if !trusted() { return; }
+    let scope = CString::new(*scope).unwrap();
+    let host = CString::new(*host).unwrap();
+    let mut buffer = [0u8; 8192];
+    let length = unsafe { teacher_site_item(scope.as_ptr(), host.as_ptr(), operation,
+        super::ui_language::is_english(handle), buffer.as_mut_ptr(), buffer.len()) };
+    if trusted() && length <= buffer.len() {
+        let reply = if length == 0 { "-".to_owned() } else { STANDARD.encode(&buffer[..length]) };
+        pipe.send(None, |input| writeln!(input, "TAFELRAUM_SITE_REPLY {challenge} {reply}"));
+    }
+    buffer.fill(0);
+}
+
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
 pub(super) fn answer(
     handle: &AppHandle,
     pid: u32,
@@ -306,6 +339,9 @@ pub(super) fn answer(
         return;
     };
     let protocol = line.split_whitespace().last();
+    if protocol == Some("website-v1") && colleagues && !release.updates_enabled {
+        return website(handle, pid, line, pipe, release.port);
+    }
     let lesson_chat = protocol == Some("lesson-chat-v1");
     if !allows_protocol(&release, protocol) {
         return;

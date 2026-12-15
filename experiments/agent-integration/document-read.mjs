@@ -1,4 +1,6 @@
 import {execFile} from 'node:child_process';
+import {readFile, readdir, stat} from 'node:fs/promises';
+import {join} from 'node:path';
 
 function poppler(command, args, bytes, signal, message, maxBuffer = 32 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -43,4 +45,32 @@ export async function readPdf(file, {page = 1, offset = 0, visual = false, signa
     result.imageUrl = 'data:image/png;base64,' + image.toString('base64');
   }
   return result;
+}
+
+// Extract from a fixed copy, never from a path supplied to Poppler by the model.
+// Embedded images do not necessarily include vector annotations or page masks.
+export async function pdfPictures(bytes, page, directory, signal, render) {
+  if (!Number.isSafeInteger(page) || page<1) throw Error('PDF-Seite ab 1 wählen.');
+  const range = ['-f',String(page),'-l',String(page)];
+  if (render) {
+    return [await poppler('pdftoppm',[...range,'-singlefile','-scale-to','3508','-png','-'],bytes,signal,
+      'PDF-Seite konnte nicht gerendert werden.',16*1024*1024)];
+  }
+  const error='Keine eingebetteten Bilder verfügbar. Eine Seitenansicht ist über action=page möglich.';
+  const list=await poppler('pdfimages',[...range,'-list','-'],bytes,signal,error,256*1024);
+  const rows=list.toString().trim().split('\n').slice(2).map(row=>row.trim().split(/\s+/));
+  const pixels=rows.reduce((sum,row)=>sum+Number(row[3])*Number(row[4]),0);
+  if (!rows.length || rows.length>32 || !Number.isSafeInteger(pixels) || pixels<1 || pixels>24000000) throw Error(error);
+  await poppler('pdfimages',[...range,'-png','-',join(directory,'asset')],bytes,signal,error);
+  const names=(await readdir(directory)).filter(name=>/^asset-\d+\.png$/.test(name)).sort();
+  if (names.length!==rows.length) throw Error(error);
+  const images=[];
+  for (const [i,name] of names.entries()) {
+    if (rows[i][2]!=='image') continue;
+    const file=join(directory,name);
+    if ((await stat(file)).size>16777216) throw Error(error);
+    images.push(await readFile(file,{signal}));
+  }
+  if (!images.length) throw Error(error);
+  return images;
 }

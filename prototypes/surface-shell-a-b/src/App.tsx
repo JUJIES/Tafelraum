@@ -1,4 +1,4 @@
-import {chatMaterialDragMime, type ChatMaterialOffer} from './ChatArtifacts';
+import {chatMaterialDragMime, type ChatMaterialOffer} from './chat-material-transfer';
 import {audioPlayerHeight, audioPlayerWidth} from './canvas/audio-embed';
 import {videoPlayerHeight, videoPlayerWidth} from './canvas/video-embed';
 import {displaySize} from './canvas/material-elements';
@@ -123,7 +123,6 @@ import {
   loadLessonMaterials,
   removeLessonMaterial,
   lessonMaterialDisplayName,
-  lessonMaterialArchivePath,
   lessonMaterialDragMime,
   lessonMaterialToFile,
   parseLessonMaterialDragPayload,
@@ -326,7 +325,7 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
 function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, expanded, onClick }: { icon: IconName; fluentIcon?: FluentToolbarIconName; label: string; shortcut?: { aria: string; display: string }; disabled?: boolean; expanded?: boolean; onClick?: () => void }) {
   useUiLocale();
   return (
-    <button className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
+    <button data-chat-archive={fluentIcon === 'material' || undefined} className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
       {fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>} 
     </button>
   );
@@ -636,10 +635,19 @@ export function App() {
   }, [mobileCapture.state.revision, mobileCapture.state.lastReceivedLessonId, activeLesson.id]);
   const [focusedMaterialUsage, setFocusedMaterialUsage] = useState<CanvasMaterialUsage>(emptyCanvasMaterialUsage);
   const [canvasMaterialUsage, setCanvasMaterialUsage] = useState<CanvasMaterialUsage>(emptyCanvasMaterialUsage);
+  const [chatTransferNotice, setChatTransferNotice] = useState<{message: string; lessonId?: string; paths?: string[]}>();
+  const repeatsChatNotice = agentStatus?.phase === 'done' && agentStatus.label === 'Material archiviert'
+    && agentStatus.lessonId === chatTransferNotice?.lessonId && agentStatus.materialPath
+    && chatTransferNotice?.paths?.includes(agentStatus.materialPath);
+  useEffect(() => {
+    if (!chatTransferNotice) return;
+    const timer = window.setTimeout(() => setChatTransferNotice(undefined), 3500);
+    return () => window.clearTimeout(timer);
+  }, [chatTransferNotice]);
   const [materialImportError, setMaterialImportError] = useState<string | null>(null);
   const [pendingMaterialDuplicate, setPendingMaterialDuplicate] = useState<{
     lessonId: string; sourceLessonId: string; material: LessonMaterial; archiveMaterialPath: string;
-    point: { clientX: number; clientY: number };
+    point?: { clientX: number; clientY: number };
   } | null>(null);
   const duplicateDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { setPendingMaterialDuplicate(null); }, [activeLesson.id]);
@@ -1961,7 +1969,7 @@ export function App() {
       && lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId);
   }
 
-  async function placeChatMaterial(offer: ChatMaterialOffer, point?: CanvasViewportPoint) {
+  async function placeChatMaterial(offer: ChatMaterialOffer, point?: CanvasViewportPoint, archiveOnly = false) {
     const port = canvasPort;
     const switchRevision = teacherSwitchRevision.current;
     if (!port || !canPlaceChatMaterial(offer) || placingChatMaterial.current) {
@@ -1978,18 +1986,49 @@ export function App() {
     placingChatMaterial.current = true;
     setMaterialImportError(null);
     try {
-      const {artifact} = await chatAction<{artifact: {references?: ChatReference[]}}>('artifact-adopt',
-        {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
-      // The first reference of a worksheet pair is the student material.
-      const reference = artifact.references?.[0];
-      if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+      let targetPath: string;
+      let adoptedPaths: string[] | undefined;
+      let existing = false;
+      const source = offer.source;
+      if (source && 'path' in source) {
+        targetPath = source.path;
+        existing = true;
+      } else if (source) {
+        const draft = 'file' in source ? source.file : await chatAction<{name: string; data: string; type: string}>(
+          'context-read', {lessonId: offer.lessonId, id: source.savedId}, offer.connectionId);
+        checkTarget();
+        const file = new File([Uint8Array.from(atob(draft.data), byte => byte.charCodeAt(0))], draft.name, {type: draft.type});
+        const upload = await uploadLessonMaterial(offer.lessonId, file);
+        targetPath = upload.material.path;
+        existing = !upload.created;
+      } else {
+        const {artifact, alreadyArchived} = await chatAction<{artifact: {references?: ChatReference[]}; alreadyArchived?: boolean}>('artifact-adopt',
+          {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
+        // The default is the student material. A drag can also select the solution.
+        const reference = artifact.references?.[offer.referenceIndex ?? 0];
+        adoptedPaths = artifact.references?.flatMap(ref => ref.kind === 'material' ? [ref.path] : []);
+        if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+        targetPath = reference.path;
+        existing = !!alreadyArchived;
+      }
+      checkTarget();
       const collection = await loadLessonMaterials(offer.lessonId);
       checkTarget();
-      const material = collection.materials.find(candidate => candidate.path === reference.path);
+      const material = collection.materials.find(candidate => candidate.path === targetPath);
       if (!material || collection.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
-      const path = lessonMaterialArchivePath(collection.basis.archivePath, material.path);
+      if (archiveOnly) {
+        setChatTransferNotice({message: existing ? t('Bereits im Materialarchiv') : t('Im Materialarchiv gespeichert'),
+          lessonId: offer.lessonId, paths: adoptedPaths});
+        return;
+      }
+      const identity = lessonMaterialIdentities(collection.materials, collection.basis.archivePath)(material);
+      const path = identity.archivePath;
       if (teachingStateRef.current.importing) throw Error(t("Die Fläche ist noch nicht bereit."));
-      if (port.hasArchiveMaterial(path)) return;
+      if ([identity, ...identity.copies ?? []].some(item => port.hasArchiveMaterial(item.archivePath, item.legacyFileName))) {
+        setPendingMaterialDuplicate({lessonId: offer.lessonId, sourceLessonId: offer.lessonId, material,
+          archiveMaterialPath: path, point: point && {clientX: point.clientX, clientY: point.clientY}});
+        return;
+      }
       await importLessonMaterial(offer.lessonId, material, () => {
         checkTarget();
         return anchor?.();
@@ -1998,6 +2037,35 @@ export function App() {
       placingChatMaterial.current = false;
       setMaterialRefreshRevision(revision => revision + 1);
       lessonChat.refresh();
+    }
+  }
+
+  async function transferChatMaterial(offer: ChatMaterialOffer, archiveOnly: boolean, point?: CanvasViewportPoint) {
+    setChatTransferNotice(undefined);
+    try { await placeChatMaterial(offer, point, archiveOnly); }
+    catch (error) {
+      setChatTransferNotice({message: error instanceof Error ? error.message : t('Ergebnis nicht verfügbar')});
+      throw error;
+    }
+  }
+
+  function chatTargetDrag(event: ReactDragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes(chatMaterialDragMime) || !(event.target instanceof Element)) return;
+    const target = event.target.closest('.lesson-material-panel[data-state="open"], [data-chat-archive], [data-chat-board]');
+    if (!target || target.closest('[inert]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setChatDropOutline(undefined);
+    const offer = draggedChatMaterial.current;
+    if (!offer || placingChatMaterial.current || !canPlaceChatMaterial(offer)) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    event.dataTransfer.dropEffect = 'copy';
+    if (event.type !== 'drop') return;
+    setChatMaterialDrag();
+    if (event.dataTransfer.getData(chatMaterialDragMime) === offer.artifactId) {
+      void transferChatMaterial(offer, !target.hasAttribute('data-chat-board')).catch(() => {});
     }
   }
 
@@ -2034,7 +2102,7 @@ export function App() {
       const offer = draggedChatMaterial.current;
       setChatMaterialDrag();
       if (!offer || !isChatMaterialTarget(event) || event.dataTransfer.getData(chatMaterialDragMime) !== offer.artifactId) return;
-      void placeChatMaterial(offer, event).catch(error => setMaterialImportError(error.message));
+      void transferChatMaterial(offer, false, event).catch(() => {});
       return;
     }
     if (!isSupportedMaterialTransfer(event)) return;
@@ -2198,10 +2266,10 @@ export function App() {
   );
 
   return (
-    <main className="app-shell" data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
+    <main className="app-shell" onDragOverCapture={chatTargetDrag} onDropCapture={chatTargetDrag} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
       style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
-      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible}>
+      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatMaterialDragging || undefined}>
       <DesktopPersistenceGuard flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2540,7 +2608,7 @@ export function App() {
         <MobileCaptureControls capture={mobileCapture} open={mobileCaptureOpen} onClose={() => setMobileCaptureOpen(false)}
           lessonId={activeLesson.id} lessonTitle={lessonTitle}/>
         <AgentActivityDock dockRef={agentActivityDockRef}
-          item={agentTarget ? agentStatus : undefined}
+          item={agentTarget && !repeatsChatNotice ? agentStatus : undefined}
           target={agentTarget && agentTarget.id !== activeLesson.id ? agentTarget.title : undefined}
           onOpenTarget={agentTarget ? () => void openLesson(agentTarget) : undefined}/>
         {showDevControls && (
@@ -2760,7 +2828,7 @@ export function App() {
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: setChatMaterialDrag, onPlace: placeChatMaterial}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: setChatMaterialDrag, onPlace: offer => transferChatMaterial(offer, false), onArchive: offer => transferChatMaterial(offer, true)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
         lessonName={id => {
           const lesson = findVisibleLesson(id, lessonClasses);
           if (!lesson) return;
@@ -2771,6 +2839,11 @@ export function App() {
         }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
+      {chatMaterialDragging && <div className="chat-drop-targets" data-full={chatWorkspaceVisible || undefined} aria-hidden="true">
+        <span data-chat-archive>{t('Materialarchiv')}</span>
+        {chatWorkspaceVisible && <span data-chat-board>{t('Canvas')}</span>}
+      </div>}
+      {chatTransferNotice && <div role="status" className="chat-transfer-notice">{chatTransferNotice.message}</div>}
       {agentRightsTrigger && <AgentRightsDialog chat={lessonChat} trigger={agentRightsTrigger}
         onClose={() => setAgentRightsTrigger(undefined)}/>}
 

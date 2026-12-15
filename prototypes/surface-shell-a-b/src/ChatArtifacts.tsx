@@ -1,4 +1,5 @@
-import {useContext, useEffect, useRef, useState, type DragEvent} from 'react';
+import {startChatDrag, TransferButtons, type ChatMaterialActions} from './chat-material-transfer';
+import {useContext, useEffect, useRef, useState, type ReactNode, type DragEvent} from 'react';
 import {AudioLines, FileText, Image, Link2, PanelsTopLeft, Video} from 'lucide-react';
 import {ChatAudio} from './ChatAudio';
 import type {LessonChat, ChatReference} from './lesson-chat-client';
@@ -21,16 +22,9 @@ export type ChatArtifact = {
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
   lessonId?: string; references?: ChatReference[];
 };
-export const chatMaterialDragMime = 'application/x-tafelraum-chat-material';
-export type ChatMaterialOffer = {conversationId: string; artifactId: string; connectionId: string; lessonId: string;
-  kind: ChatArtifact['kind']; recoverMaterial?: boolean; imageSize?: {width: number; height: number}; pdf?: boolean};
-export type ChatMaterialActions = {
-  onDrag(offer?: ChatMaterialOffer): void;
-  onPlace(offer: ChatMaterialOffer): Promise<void>;
-};
-type Props = ChatMaterialActions & {warningFor?(item: ChatArtifact): string | undefined; chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
+type Props = ChatMaterialActions & {sourceLinks?: Map<string, ReactNode>; warningFor?(item: ChatArtifact): string | undefined; chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
 
-function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, onOpen, onDrag, onPlace}: Props & {item: ChatArtifact; adoptionTarget?: string}) {
+function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adoptionTarget, onOpen, onDrag, onPlace}: Props & {item: ChatArtifact; adoptionTarget?: string}) {
   const card = useRef<HTMLDivElement>(null);
   const placement = useRef<HTMLButtonElement>(null);
   const adopting = useRef(false);
@@ -59,13 +53,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
   const offer = canPlace && chat.connected && conversationId && adoptionTarget && lessonId && chat.connectionId && !chat.busy && !working
     ? {conversationId, artifactId: item.id, connectionId: chat.connectionId, lessonId, kind: item.kind, pdf: item.pdf, recoverMaterial} : undefined;
   function startDrag(event: DragEvent<HTMLElement>) {
-    if (!offer) { event.preventDefault(); return; }
-    const image = event.currentTarget.querySelector<HTMLImageElement>('.chat-preview img');
-    const imageSize = item.kind === 'image' && image?.naturalWidth && image.naturalHeight
-      ? {width: image.naturalWidth, height: image.naturalHeight} : undefined;
-    event.dataTransfer.setData(chatMaterialDragMime, item.id);
-    event.dataTransfer.effectAllowed = 'copy';
-    onDrag({...offer, imageSize});
+    startChatDrag(event, {onDrag, onPlace}, offer);
   }
   async function place() {
     if (!offer || !chat.isCurrent(conversationId, chat.connectionId, lessonId)) return;
@@ -96,14 +84,16 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
     {item.status !== 'confirmed' && listen ? <ChatAudio {...listen}/> : archivedAudio ? null
       : <div className="chat-result-title" draggable={!!offer && !visual} onDragStart={startDrag}>
       {!visual && <Icon aria-hidden="true"/>}
-      <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span><strong><bdi>{item.title}</bdi></strong>
+      <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span>
+      {sourceLinks?.get(item.id) ?? <strong title={item.title}><bdi>{item.title}</bdi></strong>}
       {item.status === 'confirmed' && <span className="sr-only">{t('Übernommen')}</span>}
     </div>}
     {warning && <small>{warning}</small>}
     {item.status === 'confirmed' && <>
       {previousTarget && <span className="chat-result-status"><bdi>{previousTarget}</bdi></span>}
       {!!item.references?.length && <div className="chat-adopted-references">
-        {item.references.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen} pdf={pdf} audio={archivedAudio}/>)}
+        {item.references.map((ref, index) => <MaterialReference key={index} reference={ref} onOpen={onOpen}
+          artifact={offer && {id: item.id, kind: item.kind, referenceIndex: index}} pdf={pdf} audio={archivedAudio}/>)}
       </div>}
     </>}
     {item.status === 'unavailable' && <span className="chat-result-status">{t('Ergebnis nicht verfügbar')}</span>}
@@ -113,6 +103,7 @@ function Result({item, warningFor, chat, lessonId, lessonName, adoptionTarget, o
         ? t('Platzierung fehlgeschlagen. Prüfe die Zielstunde.') : item.kind === 'audio' ? t('Übernahme unklar. Die Aufnahme ist noch verfügbar.') : t('Übernahme unklar. Bitte prüfe die Stunde.')}
       {uncertainTarget && <bdi className="chat-result-status-target">{uncertainTarget}</bdi>}
     </span>}
+    {offer && !recoverMaterial && <TransferButtons offer={offer} name={item.title} archiveOnly/>}
     {canPlace && adoptLabel && <button ref={placement} type="button" className={recoverMaterial ? 'action-button chat-material-recover' : 'action-button chat-keyboard-place'} disabled={!offer}
       aria-label={recoverMaterial ? undefined : adoptLabel} onClick={() => void place()}>
       {recoverMaterial ? t('Prüfen und platzieren') : t('Auf der Tafel platzieren')}</button>}

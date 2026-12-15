@@ -5,7 +5,7 @@ import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
 import { applyInteractiveHtmlState, getInteractiveHtmlState, interactiveHtmlApplyPending, requestInteractiveHtmlState,
   resetInteractiveHtmlState, subscribeInteractiveHtmlState } from "./interactive-html-live";
 import { countUnsavedInteractiveHtmlChanges, withInteractiveHtmlState, withoutInteractiveHtmlState,
-  type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
+  type StoredInteractiveHtmlState, type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
 
 export function useInteractiveHtmlSession(
   api: ExcalidrawImperativeAPI | null, lessonId: string,
@@ -49,12 +49,39 @@ export function useInteractiveHtmlSession(
     );
   }, [api]);
 
+  // Session-only answers participate in the revision guard and undo, never in the archive.
+  const pendingTransfers = useRef(new Map<string, JsonValue>());
+  const canSwapHtml = useCallback((id: string) =>
+    !interactiveHtmlApplyPending(id) && !pendingTransfers.current.has(id), []);
+  const getAgentStates = useCallback(() => {
+    const states = {...interactiveHtmlStatesRef.current};
+    for (const id of interactiveHtmlPersistenceDisabledIdsRef.current) {
+      const state = interactiveHtmlCurrentStatesRef.current.get(id);
+      if (state !== undefined) states[id] = {state};
+    }
+    return states;
+  }, []);
+  const commitHtml = useCallback((changes: Map<string, StoredInteractiveHtmlState | undefined>) => {
+    if (!changes.size) return;
+    const states = {...interactiveHtmlStatesRef.current};
+    for (const [id, entry] of changes) {
+      if (interactiveHtmlPersistenceDisabledIdsRef.current.has(id)) {
+        if (entry) {
+          pendingTransfers.current.set(id, entry.state);
+          interactiveHtmlCurrentStatesRef.current.set(id, entry.state);
+        } else interactiveHtmlCurrentStatesRef.current.delete(id);
+      } else if (entry) states[id] = entry;
+      else delete states[id];
+    }
+    replaceStoredStates(states);
+  }, [replaceStoredStates]);
+
   const canReplaceHtml = useCallback((elementId: string) => {
-    if (interactiveHtmlApplyPending(elementId)) return false;
+    if (!canSwapHtml(elementId)) return false;
     return !interactiveHtmlPersistenceDisabledIdsRef.current.has(elementId)
       || countUnsavedInteractiveHtmlChanges(new Set([elementId]),
         interactiveHtmlInitialStatesRef.current, interactiveHtmlCurrentStatesRef.current) === 0;
-  }, []);
+  }, [canSwapHtml]);
 
   useEffect(() => subscribeInteractiveHtmlState((change) => {
     if (change.lessonId !== lessonId) return;
@@ -67,6 +94,12 @@ export function useInteractiveHtmlSession(
     if (!readyInteractiveHtmlIds.current.has(change.elementId)) {
       readyInteractiveHtmlIds.current.add(change.elementId);
       setInteractiveHtmlStateVersion(version => version + 1);
+    }
+    const transfer = pendingTransfers.current.get(change.elementId);
+    if (change.stateRevision === 1 && transfer !== undefined) {
+      pendingTransfers.current.delete(change.elementId);
+      applyInteractiveHtmlState(change.elementId, transfer);
+      return;
     }
     const stored = interactiveHtmlStatesRef.current[change.elementId];
     if (change.stateRevision === 1 && stored && applyInteractiveHtmlState(change.elementId, stored.state)) return;
@@ -116,7 +149,7 @@ export function useInteractiveHtmlSession(
   }, [interactiveHtmlResetTarget]);
 
   return {
-    getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
+    getAgentStates, commitHtml, canSwapHtml, getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
     isHtmlReady: (id: string) => readyInteractiveHtmlIds.current.has(id),
     isHtmlRemembered: (id: string) => !interactiveHtmlPersistenceDisabledIdsRef.current.has(id),
     toggleInteractiveHtmlPersistence, interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,

@@ -36,6 +36,8 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
   }
 
   replies.on('line', line => {
+    const site = /^TAFELRAUM_SITE_REPLY ([a-f0-9-]{36}) (-|[A-Za-z0-9+/=]{1,10924})$/.exec(line);
+    if (site) return pending.get(site[1])?.website?.(site[2]);
     const control = /^TAFELRAUM_AI_MEDIA_(LOCK|UNLOCK) ([1-9][0-9]{0,19})$/.exec(line);
     if (control) {
       const generation = BigInt(control[2]);
@@ -48,7 +50,7 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
       return;
     }
     const match = /^TAFELRAUM_AI_REPLY ([a-f0-9-]{36}) (approved|yes|no|key (sk-[a-zA-Z0-9_-]{16,509}))$/.exec(line);
-    if (match) pending.get(match[1])?.receive(match[3] ?? match[2]);
+    if (match) pending.get(match[1])?.receive?.(match[3] ?? match[2]);
   });
   replies.on('close', () => {
     closed = true;
@@ -62,6 +64,23 @@ export function createTeacherApprovalPipe(input, output, timeoutMs = 3000, media
     onMediaRevoke(callback) {
       if (!closed) mediaRevokers.add(callback);
       return () => { mediaRevokers.delete(callback); };
+    },
+    // Only the verified personal desktop parent handles this private protocol.
+    website(scope, host, operation) {
+      if (closed || pending.size >= 4 || !/^[a-f0-9]{64}$/.test(scope) || !/^[a-z0-9.-]{1,253}$/.test(host)
+        || !['key', 'read', 'save', 'forget', 'erase'].includes(operation)) return;
+      const challenge = randomUUID();
+      return new Promise(resolve => {
+        const cancel = () => website('-');
+        const timer = setTimeout(cancel, mediaKeychainTimeoutMs);
+        function website(value) {
+          if (!pending.delete(challenge)) return;
+          clearTimeout(timer);
+          resolve(value === '-' ? undefined : Buffer.from(value, 'base64'));
+        }
+        pending.set(challenge, {website, cancel});
+        output.write(`TAFELRAUM_AI_CHECK ${challenge} ${scope} ${host} ${operation} website-v1\n`);
+      });
     },
     confirm(action, digest, signal, protocol) {
       const isMedia = protocol === 'media-v1';

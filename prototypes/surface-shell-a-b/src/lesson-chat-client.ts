@@ -1,3 +1,4 @@
+import {embeddedApps} from './embedded-apps';
 import {useEffect, useRef, useState} from 'react';
 
 export const lessonChatMode = typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>('meta[name="tafelraum-lesson-chat"]')?.content;
@@ -13,15 +14,16 @@ type Question = {id: string; question: string; isOther: boolean; options: {label
 type ChatMediaApproval = {scopeId: string; estimatedCents?: number; previousUncertainCents?: number; previousUncertain?: boolean} & (
   {kind: 'image'; references?: {path: string; sha256: string}[]; size: string; prompt: string; background?: 'transparent'} | {kind: 'speech'; voice: string; dialogue?: boolean; direction?: string; segments: (string | {text: string; voice?: string; direction?: string})[]}
 );
-export type ChatRequest = {id: string} & ({kind: 'approval'; text: string; media?: ChatMediaApproval; search?: {scopeId: string; query: string}} | {kind: 'questions'; questions: Question[]});
+export type ChatRequest = {id: string} & ({kind: 'approval'; text: string; website?: {kind: 'open' | 'login'; origin: string; address?: string; remember: boolean; password?: boolean; navigation?: boolean; research?: boolean}; media?: ChatMediaApproval; search?: {scopeId: string; query: string}} | {kind: 'questions'; questions: Question[]});
 export type ChatEffect = {
   previewAvailable?: boolean;
   estimatedCents?: number; index?: number; count?: number; transcriptCheck?: 'match' | 'review' | 'unavailable';
   id: string; kind: string; status: 'pending' | 'confirmed' | 'uncertain'; lessonId?: string; title?: string; path?: string;
 };
 export type ChatSteeringEntry = {id: string; text: string; status: 'pending' | 'accepted' | 'uncertain'};
-type ChatWebSource = {title: string; url: string};
+type ChatWebSource = {title: string; url: string; artifactId?: string};
 export type ChatExchange = {
+  uploads?: (import('./ChatArtifacts').ChatArtifact & {index: number})[];
   turnId?: string; status?: 'running' | 'completed' | 'interrupted'; effects?: ChatEffect[];
   question: string; answer: string; attachments?: string[]; interrupted?: boolean; progress?: string[]; steering?: ChatSteeringEntry[];
   webSources?: ChatWebSource[];
@@ -33,7 +35,7 @@ export function isLegacyChatExchange(exchange?: ChatExchange) {
     && (!exchange.status || exchange.status === 'completed') && exchange.question.trim() && exchange.answer.trim());
 }
 export function chatWebSources(value: unknown) {
-  const sources = new Map<string, {title: string; url: URL}>();
+  const sources = new Map<string, {title: string; url: URL; artifactId?: string}>();
   if (Array.isArray(value)) {
     for (const source of value) {
       if (typeof source?.title !== 'string' || typeof source.url !== 'string') continue;
@@ -43,7 +45,7 @@ export function chatWebSources(value: unknown) {
       try {
         const url = new URL(source.url);
         if (url.protocol !== 'https:' || url.username || url.password || sources.has(url.href)) continue;
-        sources.set(url.href, {title, url});
+        sources.set(url.href, {title, url, artifactId: typeof source.artifactId === 'string' ? source.artifactId : undefined});
       } catch {
         // Ignore invalid source URLs from the response.
       }
@@ -175,7 +177,11 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         if (id && full && fresh.draftVersion !== undefined) {
           const edit = edits.current.get(id);
           if (!edit || (edit.saved === edit.value && !edit.writing && fresh.draftVersion > edit.version)) {
-            const value = fresh.draft ?? emptyDraft;
+            // Older drafts could opt into saving new files to the lesson.
+            // Retain references to existing files, never inherit a hidden opt-in.
+            const restored = fresh.draft ?? emptyDraft;
+            const value = restored.keep ? {...restored, keep: false,
+              contextLessonId: restored.saved.length ? restored.contextLessonId : undefined} : restored;
             edits.current.set(id, {value, saved: value, version: fresh.draftVersion});
           }
           // The host stores a turn before starting work. This also acknowledges a
@@ -359,8 +365,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
     const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
-    const {text, attachments, saved, keep, contextLessonId} = turnDraft;
-    const hasLessonContext = saved.length > 0 || keep;
+    const {text, attachments, saved, contextLessonId} = turnDraft;
+    const hasLessonContext = saved.length > 0;
     pendingRef.current = id;
     setPending(id);
     try {
@@ -385,7 +391,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
       attempts.current.set(clientTurnId, {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision});
       const request = chatAction<{conversationId: string; turnId: string; canSuggest?: boolean}>('turn', {
-        conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep,
+        ...(lessonChatMode === 'personal' && embeddedApps.length
+          ? {browserApps: embeddedApps.map(({name, directUrl}) => ({name, directUrl}))} : {}),
+        conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);

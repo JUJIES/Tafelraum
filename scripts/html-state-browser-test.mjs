@@ -77,6 +77,32 @@ try {
     await page.waitForFunction(()=>window.clipFixture?.port && !window.clipFixture.api.getAppState().isLoading);
   };
   await openFixture('lesson-next');
+  await page.evaluate(async()=>{
+    const {planHtmlReplacement:plan}=await import('/src/canvas/agent-html-replacement.ts');
+    const check=(test,label)=>{if(!test)throw new Error(label)};
+    const value=value=>({kind:'value',value});
+    const form=fields=>({version:1,fields});
+    const html='<input id="a" value="default"><textarea id="b"></textarea><input type="checkbox" checked id="c">'
+      +'<select id="d"><option>A</option><option>B</option></select>';
+    const fields={'input:text:a':value('default'),'textarea:textarea:b':value(''),
+      'input:checkbox:c':{kind:'checked',value:true},'select:select:d':value('A')};
+    const script='<script>window.unexpectedExecution=true</script>';
+    check(!plan(html,script,form(fields)).risk && !window.unexpectedExecution,'Untouched form, inert scripts');
+    fields['input:text:a']=value('');
+    check(plan(html,script,form(fields)).risk,'Clearing a default is an edit');
+    fields['select:select:d']=value('B');
+    const next=plan(html,script+'<input id="a" value="new"><select id="d"><option>B</option></select><textarea id="new">Hello</textarea>',form(fields));
+    check(!next.risk && next.state.fields['input:text:a'].value==='' &&
+      next.state.fields['select:select:d'].value==='B' && next.state.fields['textarea:textarea:new'].value==='Hello','Carry only edits');
+    const partial=plan(html,'<input id="a"><select id="d"><option>C</option></select>',form(fields));
+    check(partial.risk && partial.state.fields['input:text:a'].value==='' &&
+      partial.state.fields['select:select:d'].value==='C','Deleted option and retained edits');
+    const pkg={points:2};
+    check(plan(script,'<style>body{color:red}</style>'+script,pkg).state===pkg &&
+      plan(script,'<p>Hello</p>',pkg).risk,'Custom state');
+    const anonymous=form({'textarea:textarea:textarea-textarea-1':value('A')});
+    check(!plan('<textarea></textarea>','<textarea style="color:red"></textarea>',anonymous).risk,'Anonymous CSS change');
+  });
   const worksheetId=await page.evaluate(async material=>{
     const {api,port}=window.clipFixture;
     await port.placeInteractiveHtml({...material,lessonId:'lesson-next',archiveMaterialPath:'next-material/interaktiv/two-pages'},
@@ -571,9 +597,13 @@ try {
   await teacherFrame.locator('textarea').fill('Antwort');
   await teacherFrame.locator('textarea').blur();
   await waitForValue(roomFrame.locator('textarea'),'Antwort');
-  const incompatible=await replace('incompatible');
+  const dialog=page.locator('dialog.html-replacement-dialog');
+  const pending=replace('incompatible');
+  await dialog.getByRole('button',{name:'Abbrechen'}).click();
+  const incompatible=await pending;
   assert.equal(incompatible.applied,false);
-  assert.match(incompatible.error,/Eingabefelder/);
+  assert.match(incompatible.error,/Austausch abgebrochen/);
+  await waitForValue(teacherFrame.locator('textarea'),'Antwort');
   await revisionRoom.evaluate(()=>{
     const send=BroadcastChannel.prototype.postMessage;
     BroadcastChannel.prototype.postMessage=function(message){
@@ -603,7 +633,34 @@ try {
     await frame.locator('h1',{hasText:'original'}).waitFor();
     await waitForValue(frame.locator('textarea'),'Antwort');
   }
-  console.log('HTML-Quellenwechsel und Undo in Regie und Room, veraltete Eingabe und unvereinbare Fassung abgewiesen.');
+  const approved=replace('incompatible');
+  await dialog.getByRole('button',{name:'Trotzdem austauschen'}).click();
+  const changed=await approved;
+  assert.ok(changed.persisted,JSON.stringify(changed));
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'incompatible'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'');
+  }
+  const empty=await replace('original');
+  assert.ok(empty.persisted,JSON.stringify(empty));
+  await teacherFrame.locator('h1',{hasText:'original'}).waitFor();
+  await waitForValue(teacherFrame.locator('textarea'),'');
+  await page.evaluate(id=>window.clipFixture.port.executeAgentCommand({type:'apply',
+    expectedRevision:window.clipFixture.port.inspectAgentCanvas().revision,
+    operations:[{type:'select',elementIds:[id]}]}),placement);
+  await remember.click();
+  assert.equal(await remember.getAttribute('aria-pressed'),'false');
+  await teacherFrame.locator('textarea').fill('Nur temporär');
+  await teacherFrame.locator('textarea').blur();
+  await waitForValue(roomFrame.locator('textarea'),'Nur temporär');
+  const temporaryEdit=await replace('revision');
+  assert.ok(temporaryEdit.persisted,JSON.stringify(temporaryEdit));
+  await teacherFrame.locator('h1',{hasText:'revision'}).waitFor();
+  await waitForValue(teacherFrame.locator('textarea'),'Nur temporär');
+  await page.evaluate(()=>window.clipFixture.port.flushPersistence());
+  const finalBoard=await (await page.request.get(origin+'/api/archive/lessons/lesson-next/board')).text();
+  assert.ok(finalBoard.includes(placement) && !finalBoard.includes('Nur temporär'));
+  console.log('HTML-Quellenwechsel und Undo in Regie und Room, Nachfrage nur bei drohendem Eingabeverlust.');
 } finally {
   await browser?.close();
   await server.close();
