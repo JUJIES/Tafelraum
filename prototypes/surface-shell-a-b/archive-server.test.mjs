@@ -766,6 +766,47 @@ test("class creation and rename preserve catalog, concurrent classes and stale c
   }
 });
 
+test("a slow upload leaves other lessons usable and publishes only complete material", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const created = await api("/lessons", "POST", {...createInput, lessonId: "other"});
+  assert.equal(created.status, 201);
+  const list = await api("/lessons/lesson-start/materials");
+  const directory = path.join(root, (await list.json()).basis.archivePath);
+  await mkdir(directory, {recursive:true});
+  const release = Promise.withResolvers();
+  async function* chunks() {
+    yield "first";
+    await release.promise;
+    yield "second";
+  }
+  const upload = fetch(list.url + "/file?name=slow.png", {method:"PUT", body:chunks(), duplex:"half"});
+  try {
+    const deadline = AbortSignal.timeout(3000);
+    while (!(await readdir(directory)).some(name => name.startsWith(".upload-"))) {
+      deadline.throwIfAborted();
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const other = await fetch(new URL("../other/materials", list.url), {signal: AbortSignal.timeout(3000)});
+    assert.equal(other.status, 200);
+    const during = await fetch(list.url, {signal: AbortSignal.timeout(3000)});
+    assert.deepEqual((await during.json()).materials, []);
+    // A faster upload may claim the same name while the first one is still streaming.
+    const fast = await fetch(list.url + "/file?name=slow.png", {
+      method: "PUT", body: "complete", signal: AbortSignal.timeout(3000),
+    });
+    assert.equal(fast.status, 201);
+  } finally {
+    release.resolve();
+    await upload;
+  }
+  assert.equal((await upload).status, 201);
+  const saved = await (await upload).json();
+  assert.equal(saved.material.path, "slow – Kopie.png");
+  assert.equal(await readFile(path.join(directory, "slow.png"), "utf8"), "complete");
+  assert.equal(await readFile(path.join(directory, saved.material.path), "utf8"), "firstsecond");
+  assert.ok(!(await readdir(directory)).some(name => name.startsWith(".upload-")));
+});
+
 test("Word upload is rejected and existing Word renditions remain PDF material", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "tafelraum-legacy-word-"));
   const catalog = emptyCatalog();

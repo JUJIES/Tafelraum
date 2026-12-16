@@ -222,6 +222,16 @@ async function preserveCurrent(filePath, historyRoot, prefix, minimumIntervalMs 
   await copyFile(filePath, path.join(historyRoot, `${prefix}-${timestamp()}-${randomUUID()}.json`), constants.COPYFILE_EXCL);
 }
 
+// A failed write rejects its caller, but cannot poison the next queued operation.
+function createWriteQueue() {
+  let tail = Promise.resolve();
+  return operation => {
+    const result = tail.then(operation);
+    tail = result.then(() => undefined, () => undefined);
+    return result;
+  };
+}
+
 async function writeAtomicJson(filePath, value, options = {}) {
   const nextContents = `${JSON.stringify(value, null, 2)}\n`;
   if (await exists(filePath)) {
@@ -1147,7 +1157,8 @@ async function sha256Stream(stream) {
   return hash.digest("hex");
 }
 
-async function saveLessonMaterialStream(materialRoot, requestedName, request) {
+async function saveLessonMaterialStream(archiveRoot, basis, requestedName, request, queueMaterialWrite) {
+  const materialRoot = basis.root;
   const contentLength = Number(request.headers["content-length"]);
   if (Number.isFinite(contentLength) && contentLength > maxMaterialRequestBytes) {
     throw new ArchiveHttpError(413, "material_too_large", "Materialdatei ist zu groß.");
@@ -1173,32 +1184,46 @@ async function saveLessonMaterialStream(materialRoot, requestedName, request) {
     await pipeline(request, checksumStream, createWriteStream(temporaryPath, { flags: "wx" }));
     if (size === 0) throw new Error("Materialdatei ist leer.");
     const checksum = hash.digest("hex");
-    let fileName = requestedName;
-    for (let copyNumber = 1; ; copyNumber += 1) {
-      const filePath = path.join(materialRoot, fileName);
-      if (await exists(filePath)) {
-        const metadata = await lstat(filePath);
-        if (metadata.isFile() && metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
-          // A case-insensitive lookup may have matched a differently spelled inventory key.
-          const storedName = path.basename(await realpath(filePath));
-          await unlink(temporaryPath);
-          return { created: false, fileName: storedName };
-        }
-        fileName = copyFileName(requestedName, copyNumber);
-        continue;
-      }
-      try {
-        await link(temporaryPath, filePath);
-        await unlink(temporaryPath);
-        return { created: true, fileName };
-      } catch (error) {
-        if (error?.code !== "EEXIST") throw error;
-        fileName = copyFileName(requestedName, copyNumber);
-      }
-    }
+    // Only the complete upload needs the shared material queue. A slow sender
+    // must not stall unrelated lessons while writing its hidden temporary file.
+    return await queueMaterialWrite(async () => {
+      const saved = await publishMaterialFile(materialRoot, requestedName, temporaryPath, size, checksum);
+      const archiveMaterialPath = path.posix.join(basis.archivePath, saved.fileName);
+      await reactivateMaterial(archiveRoot, archiveMaterialPath);
+      const materials = await listLessonMaterials(archiveRoot, materialRoot);
+      const material = materials.find(candidate => candidate.path === saved.fileName);
+      if (!material) throw new Error("Gespeichertes Material konnte nicht gelesen werden.");
+      return { material, created: saved.created, archiveMaterialPath };
+    });
   } catch (error) {
     await unlink(temporaryPath).catch(() => undefined);
     throw error;
+  }
+}
+
+async function publishMaterialFile(materialRoot, requestedName, temporaryPath, size, checksum) {
+  let fileName = requestedName;
+  for (let copyNumber = 1; ; copyNumber += 1) {
+    const filePath = path.join(materialRoot, fileName);
+    if (await exists(filePath)) {
+      const metadata = await lstat(filePath);
+      if (metadata.isFile() && metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
+        // A case-insensitive lookup may have matched a differently spelled inventory key.
+        const storedName = path.basename(await realpath(filePath));
+        await unlink(temporaryPath);
+        return { created: false, fileName: storedName };
+      }
+      fileName = copyFileName(requestedName, copyNumber);
+      continue;
+    }
+    try {
+      await link(temporaryPath, filePath);
+      await unlink(temporaryPath);
+      return { created: true, fileName };
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      fileName = copyFileName(requestedName, copyNumber);
+    }
   }
 }
 
@@ -1839,18 +1864,8 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   };
   // Session-local retry protection, one last restored deletion per archive item.
   const restoredDeletes = new Map();
-  let catalogWriteQueue = Promise.resolve();
-  function queueCatalogWrite(write) {
-    const result = catalogWriteQueue.then(write);
-    catalogWriteQueue = result.then(() => undefined, () => undefined);
-    return result;
-  }
-  let materialWriteQueue = Promise.resolve();
-  function queueMaterialWrite(write) {
-    const result = materialWriteQueue.then(write, write);
-    materialWriteQueue = result.then(() => undefined, () => undefined);
-    return result;
-  }
+  const queueCatalogWrite = createWriteQueue();
+  const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
 
   function queueLessonCanvas(lessonId, operation) {
@@ -1909,6 +1924,260 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     for (const lesson of copies) await removeEmptyStaging(path.join(staging, lesson.id));
   }
 
+  function queueMaterialEdit(lessonId, body, edit) {
+    return queueMaterialWrite(async () => {
+      const archive = await readArchive(archiveRoot);
+      const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
+      if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
+      return edit({ archive, basis, lessonId, body });
+    });
+  }
+
+  async function saveMaterialOrder({ basis, body }) {
+    const removals = await reactivateRestoredSources(archiveRoot);
+    const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
+      record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path)));
+    const current = materials.map(material => material.path);
+    if (JSON.stringify(current) !== JSON.stringify(body.previousPaths)) {
+      throw new ArchiveHttpError(409, "material-order-conflict", "Materialliste wurde inzwischen geändert. Bitte neu laden und erneut sortieren.");
+    }
+    if (!matchesMaterialInventory(body.paths, current)) {
+      throw new ArchiveHttpError(400, "invalid-material-order", "Die Reihenfolge muss alle vorhandenen Materialien genau einmal enthalten.");
+    }
+    if (JSON.stringify(current) !== JSON.stringify(body.paths)) {
+      await writeAtomicJson(path.join(basis.root, materialOrderFileName), {schemaVersion: 1, paths: body.paths}, {
+        historyRoot: path.join(basis.root, ".history", "material-order"), historyPrefix: "order",
+      });
+    }
+    const byPath = new Map(materials.map(material => [material.path, material]));
+    return {materials: body.paths.map(item => byPath.get(item))};
+  }
+
+  async function renameMaterial({ basis, body }) {
+    const material = (await listLessonMaterials(archiveRoot, basis.root)).find(item => item.path === body.path);
+    const removals = await readMaterialRemovals(archiveRoot);
+    if (!material || removals.some(item => item.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))) {
+      throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
+    }
+    if ((material.displayName ?? material.name) !== body.previousDisplayName) {
+      throw new ArchiveHttpError(409, "material-name-conflict", "Der Materialname wurde inzwischen geändert. Bitte abbrechen und Material neu laden.");
+    }
+    if (body.displayName.trim() === (material.displayName ?? material.name)) return { material };
+    const document = await readMaterialNames(archiveRoot, basis.root);
+    const names = { ...document.names };
+    const displayName = body.displayName.trim();
+    if (displayName === material.name) delete names[material.path];
+    else names[material.path] = displayName;
+    await writeAtomicJson(path.join(basis.root, materialNamesFileName), { schemaVersion: 1, names }, {
+      historyRoot: path.join(basis.root, ".history", "material-names"), historyPrefix: "names",
+    });
+    const { displayName: _previousName, ...source } = material;
+    return { material: { ...source, ...(displayName !== material.name ? { displayName } : {}) } };
+  }
+
+  async function removeMaterial({ archive, basis, lessonId, body }) {
+    const materials = await listLessonMaterials(archiveRoot, basis.root);
+    const material = materials.find(item => item.path === body.path);
+    if (!material) throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
+    const archiveMaterialPath = path.posix.join(basis.archivePath, material.path);
+    if (body.expectedMaterial !== undefined) {
+      // sameContentAs describes other entries in a listing, not the selected material.
+      const {sameContentAs, ...expected} = body.expectedMaterial ?? {};
+      if (basis.archivePath !== body.expectedBasis || !isDeepStrictEqual(material, expected)) {
+        throw new ArchiveHttpError(409, "material-changed", "Das Material wurde geändert. Bitte erneut prüfen.");
+      }
+    }
+    const previous = await readMaterialRemovals(archiveRoot);
+    const record = {archiveMaterialPath, lessonId,
+      lessonIds: archive.catalog.lessons.filter(lesson =>
+        lessonMaterialBasis(archiveRoot, archive.catalog, lesson.id)?.archivePath === basis.archivePath).map(lesson => lesson.id),
+      fileName: materials.filter(item => item.name === material.name).length === 1 ? material.name : "",
+    };
+    const elementIdsByLesson = {};
+    for (const lesson of archive.catalog.lessons) {
+      const boardPath = path.join(lessonRoot(archiveRoot, archive.catalog, lesson.id), "board", "scene.json");
+      if (!(await exists(boardPath))) continue;
+      const board = (await readBoard(boardPath)).snapshot;
+      const next = pruneRemovedMaterials(board, [record], lesson.id);
+      const kept = new Set(next.elements?.map(element => element.id));
+      elementIdsByLesson[lesson.id] = (board.elements ?? []).filter(element => !kept.has(element.id)).map(element => element.id);
+    }
+    record.elementIdsByLesson = elementIdsByLesson;
+    const removals = [...previous.filter(item => item.archiveMaterialPath !== archiveMaterialPath), record];
+    // Commit the guard first: interrupted cleanup remains recoverable and cannot resurrect a board.
+    await writeMaterialRemovals(archiveRoot, removals, archiveMaterialPath);
+    onSourcesRemoved?.(record.lessonIds, material.path);
+    try {
+      if (material.kind === "link") {
+        const document = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
+        await writeAtomicJson(path.join(basis.root, lessonMaterialLinksFileName), {
+          ...document, links: document.links.filter(link => `@links/${link.id}` !== material.path),
+        }, {historyRoot: path.join(basis.root, "_history", "links")});
+      } else {
+        const source = resolveArchiveRelativePath(basis.root, material.path);
+        const resolved = await realpath(source);
+        const resolvedRoot = await realpath(basis.root);
+        if (!resolved.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("Materialpfad liegt außerhalb des Archivs.");
+        const history = path.join(basis.root, ".history", "removed-materials", randomUUID());
+        await mkdir(history, {recursive: true});
+        await rename(source, path.join(history, path.basename(source)));
+      }
+    } catch (error) {
+      await writeMaterialRemovals(archiveRoot, previous);
+      throw error;
+    }
+    // Report only the revision transition caused by this removal in the active lesson.
+    let boardChange;
+    // Other lessons can share source provenance. Clean their persisted boards too.
+    for (const lesson of archive.catalog.lessons) {
+      const root = lessonRoot(archiveRoot, archive.catalog, lesson.id);
+      const boardPath = path.join(root, "board", "scene.json");
+      await queueLessonCanvas(lesson.id, async () => {
+        if (!(await exists(boardPath))) return;
+        const board = await readBoard(boardPath);
+        const next = pruneRemovedMaterials(board.snapshot, removals, lesson.id);
+        if (next === board.snapshot) return;
+        await writeAtomicJson(boardPath, next, {
+          historyRoot: path.join(root, ".history", "board"), historyPrefix: "material-removal",
+        });
+        if (lesson.id === lessonId) boardChange = { previous: board.revision, revision: (await readBoard(boardPath)).revision };
+      });
+    }
+    return {removed: true, removals, boardChange};
+  }
+
+  async function prepareMaterialCopy(id, request) {
+    const discard = request.method === "DELETE";
+    const target = discard ? null : await readRequestJson(request);
+    const targetId = discard ? id : target?.id;
+    if (!isSafeSegment(id) || !isSafeSegment(targetId) || (!discard && (id === targetId
+        || !isSafeSegment(target.subjectId) || !isSafeSegment(target.seriesId)))) {
+      throw new ArchiveHttpError(400, "invalid-copy", "Ungültige Stunden-ID für die Materialkopie.");
+    }
+    const prepare = () => queueMaterialWrite(async () => {
+      const archive = await readArchive(archiveRoot);
+      if (!discard) {
+        const prepared = await stageLessonMaterialCopy(archiveRoot, archive, id, targetId);
+        return { ...prepared, targetArchivePath: lessonMaterialArchivePath(target) };
+      }
+      if (archive.catalog.lessons.some(lesson => lesson.id === targetId)) {
+        throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
+      }
+      const staged = lessonRoot(archiveRoot, archive.catalog, targetId);
+      const material = path.join(staged, preparedMaterialCopy);
+      if (await archiveDirectoryAvailable(archiveRoot, material)) {
+        await rm(material, { recursive: true, force: true });
+      }
+      return { discarded: true };
+    });
+    return queueCatalogWrite(prepare);
+  }
+
+  async function serveMaterialFile(basis, request, requestUrl, response) {
+    const relativePath = requestUrl.searchParams.get("path");
+    const requestedFilePath = basis ? resolveMaterialFile(basis.root, relativePath) : null;
+    const mimeType = requestedFilePath ? materialMimeType(requestedFilePath) : null;
+    let filePath = null;
+    if (basis && requestedFilePath && mimeType
+        && await archiveDirectoryAvailable(archiveRoot, path.dirname(requestedFilePath))
+        && await exists(requestedFilePath) && (await lstat(requestedFilePath)).isFile()) {
+      const realMaterialRoot = await realpath(basis.root);
+      const realFilePath = await realpath(requestedFilePath);
+      if (realFilePath.startsWith(`${realMaterialRoot}${path.sep}`)) filePath = realFilePath;
+    }
+    if (!filePath || !mimeType) {
+      jsonResponse(response, 404, { error: "Material wurde im Unterrichtsarchiv nicht gefunden." });
+      return;
+    }
+    response.setHeader("Content-Type", mimeType);
+    response.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(path.basename(filePath))}`);
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    await streamMaterialFile(request, response, filePath);
+  }
+
+  async function addMaterialLink(basis, request, response) {
+    if (basis.scope !== "lesson") {
+      jsonResponse(response, 409, { error: "Neue Links benötigen eine stundenbezogene Materialbasis." });
+      return;
+    }
+    const body = await readRequestJson(request);
+    const resultPromise = queueMaterialWrite(async () => {
+      const result = await saveLessonMaterialLink(archiveRoot, basis.root, body.url);
+      await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.material.path));
+      return result;
+    });
+    try {
+      const result = await resultPromise;
+      jsonResponse(response, result.created ? 201 : 200, {
+        ...result,
+        archiveMaterialPath: path.posix.join(basis.archivePath, result.material.path),
+      });
+    } catch (error) {
+      jsonResponse(response, 422, {
+        error: error instanceof Error ? error.message : "Link konnte nicht gespeichert werden.",
+      });
+    }
+  }
+
+  async function handleMaterialInventory(lessonId, resource, request, requestUrl, response) {
+    const method = request.method;
+    if (resource === "copy" && ["POST", "DELETE"].includes(method)) {
+      return jsonResponse(response, 200, await prepareMaterialCopy(lessonId, request));
+    }
+    if (resource === "order" && method === "PUT") {
+      const body = await readRequestJson(request);
+      if (!validMaterialPaths(body?.paths) || !validMaterialPaths(body?.previousPaths)) {
+        throw new ArchiveHttpError(400, "invalid-material-order", "Materialreihenfolge ist ungültig.");
+      }
+      return jsonResponse(response, 200, await queueMaterialEdit(lessonId, body, saveMaterialOrder));
+    }
+    if (!resource && method === "PATCH") {
+      const body = await readRequestJson(request);
+      if (!validMaterialDisplayName(body?.displayName) || typeof body?.previousDisplayName !== "string") {
+        throw new ArchiveHttpError(400, "invalid-material-name", "Bitte einen Namen mit 1 bis 160 Zeichen ohne Zeilenumbrüche eingeben.");
+      }
+      return jsonResponse(response, 200, await queueMaterialEdit(lessonId, body, renameMaterial));
+    }
+    if (!resource && method === "DELETE") {
+      const body = await readRequestJson(request);
+      return jsonResponse(response, 200, await queueMaterialEdit(lessonId, body, removeMaterial));
+    }
+
+    const archive = await readArchive(archiveRoot);
+    const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
+    if (resource === "file" && method === "GET") return serveMaterialFile(basis, request, requestUrl, response);
+    if (!basis) return jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
+    if (!resource && method === "GET") {
+      const removals = await queueMaterialWrite(() => reactivateRestoredSources(archiveRoot));
+      return jsonResponse(response, 200, {
+        lessonId,
+        basis: {
+          archiveSeriesId: basis.archiveSeriesId,
+          archivePath: basis.archivePath,
+          label: basis.label,
+          scope: basis.scope,
+        },
+        materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent, removals}),
+      });
+    }
+    if (resource === "file" && method === "PUT") {
+      const name = requestUrl.searchParams.get("name");
+      if (name !== null && isDocxFileName(name)) {
+        throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
+      }
+      if (basis.scope !== "lesson") {
+        jsonResponse(response, 409, { error: "Neue Dateien benötigen eine stundenbezogene Materialbasis." });
+        return;
+      }
+      const requestedName = safeMaterialFileName(name);
+      const saved = await saveLessonMaterialStream(archiveRoot, basis, requestedName, request, queueMaterialWrite);
+      return jsonResponse(response, saved.created ? 201 : 200, saved);
+    }
+    if (resource === "links" && method === "POST") return addMaterialLink(basis, request, response);
+    return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
+  }
+
   return async function archiveMiddleware(request, response, next) {
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     if (!requestUrl.pathname.startsWith("/api/archive")) {
@@ -1955,206 +2224,6 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         jsonResponse(response, 200, {removals});
         return;
       }
-      const materialCopyMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/copy$/.exec(requestUrl.pathname);
-      if (materialCopyMatch && ["POST", "DELETE"].includes(request.method)) {
-        const id = decodeURIComponent(materialCopyMatch[1]);
-        const discard = request.method === "DELETE";
-        const target = discard ? null : await readRequestJson(request);
-        const targetId = discard ? id : target?.id;
-        if (!isSafeSegment(id) || !isSafeSegment(targetId) || (!discard && (id === targetId
-            || !isSafeSegment(target.subjectId) || !isSafeSegment(target.seriesId)))) {
-          throw new ArchiveHttpError(400, "invalid-copy", "Ungültige Stunden-ID für die Materialkopie.");
-        }
-        const prepare = () => queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          if (!discard) {
-            const prepared = await stageLessonMaterialCopy(archiveRoot, archive, id, targetId);
-            return { ...prepared, targetArchivePath: lessonMaterialArchivePath(target) };
-          }
-          if (archive.catalog.lessons.some(lesson => lesson.id === targetId)) {
-            throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde existiert bereits.");
-          }
-          const staged = lessonRoot(archiveRoot, archive.catalog, targetId);
-          const material = path.join(staged, preparedMaterialCopy);
-          if (await archiveDirectoryAvailable(archiveRoot, material)) {
-            await rm(material, { recursive: true, force: true });
-          }
-          return { discarded: true };
-        });
-        jsonResponse(response, 200, await queueCatalogWrite(prepare));
-        return;
-      }
-
-      const materialOrderMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/order$/.exec(requestUrl.pathname);
-      if (materialOrderMatch && request.method === "PUT") {
-        const lessonId = decodeURIComponent(materialOrderMatch[1]);
-        const body = await readRequestJson(request);
-        if (!validMaterialPaths(body?.paths) || !validMaterialPaths(body?.previousPaths)) {
-          throw new ArchiveHttpError(400, "invalid-material-order", "Materialreihenfolge ist ungültig.");
-        }
-        const result = await queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-          if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const removals = await reactivateRestoredSources(archiveRoot);
-          const materials = (await listLessonMaterials(archiveRoot, basis.root)).filter(material => !removals.some(record =>
-            record.archiveMaterialPath === path.posix.join(basis.archivePath, material.path)));
-          const current = materials.map(material => material.path);
-          if (JSON.stringify(current) !== JSON.stringify(body.previousPaths)) {
-            throw new ArchiveHttpError(409, "material-order-conflict", "Materialliste wurde inzwischen geändert. Bitte neu laden und erneut sortieren.");
-          }
-          if (!matchesMaterialInventory(body.paths, current)) {
-            throw new ArchiveHttpError(400, "invalid-material-order", "Die Reihenfolge muss alle vorhandenen Materialien genau einmal enthalten.");
-          }
-          if (JSON.stringify(current) !== JSON.stringify(body.paths)) {
-            await writeAtomicJson(path.join(basis.root, materialOrderFileName), {schemaVersion: 1, paths: body.paths}, {
-              historyRoot: path.join(basis.root, ".history", "material-order"), historyPrefix: "order",
-            });
-          }
-          const byPath = new Map(materials.map(material => [material.path, material]));
-          return {materials: body.paths.map(item => byPath.get(item))};
-        });
-        jsonResponse(response, 200, result);
-        return;
-      }
-
-      const materialListMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials$/.exec(requestUrl.pathname);
-      if (materialListMatch && request.method === "GET") {
-        const lessonId = decodeURIComponent(materialListMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        if (!basis) {
-          jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
-          return;
-        }
-        const removals = await queueMaterialWrite(() => reactivateRestoredSources(archiveRoot));
-        jsonResponse(response, 200, {
-          lessonId,
-          basis: {
-            archiveSeriesId: basis.archiveSeriesId,
-            archivePath: basis.archivePath,
-            label: basis.label,
-            scope: basis.scope,
-          },
-          materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent, removals}),
-        });
-        return;
-      }
-
-      if (materialListMatch && request.method === "PATCH") {
-        const lessonId = decodeURIComponent(materialListMatch[1]);
-        const body = await readRequestJson(request);
-        if (!validMaterialDisplayName(body?.displayName) || typeof body?.previousDisplayName !== "string") {
-          throw new ArchiveHttpError(400, "invalid-material-name", "Bitte einen Namen mit 1 bis 160 Zeichen ohne Zeilenumbrüche eingeben.");
-        }
-        const result = await queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-          if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const material = (await listLessonMaterials(archiveRoot, basis.root)).find(item => item.path === body.path);
-          const removals = await readMaterialRemovals(archiveRoot);
-          if (!material || removals.some(item => item.archiveMaterialPath === path.posix.join(basis.archivePath, material.path))) {
-            throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
-          }
-          if ((material.displayName ?? material.name) !== body.previousDisplayName) {
-            throw new ArchiveHttpError(409, "material-name-conflict", "Der Materialname wurde inzwischen geändert. Bitte abbrechen und Material neu laden.");
-          }
-          if (body.displayName.trim() === (material.displayName ?? material.name)) return { material };
-          const document = await readMaterialNames(archiveRoot, basis.root);
-          const names = { ...document.names };
-          const displayName = body.displayName.trim();
-          if (displayName === material.name) delete names[material.path];
-          else names[material.path] = displayName;
-          await writeAtomicJson(path.join(basis.root, materialNamesFileName), { schemaVersion: 1, names }, {
-            historyRoot: path.join(basis.root, ".history", "material-names"), historyPrefix: "names",
-          });
-          const { displayName: _previousName, ...source } = material;
-          return { material: { ...source, ...(displayName !== material.name ? { displayName } : {}) } };
-        });
-        jsonResponse(response, 200, result);
-        return;
-      }
-
-      if (materialListMatch && request.method === "DELETE") {
-        const lessonId = decodeURIComponent(materialListMatch[1]);
-        const body = await readRequestJson(request);
-        const result = await queueMaterialWrite(async () => {
-          const archive = await readArchive(archiveRoot);
-          const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-          if (!basis) throw new ArchiveHttpError(404, "lesson-not-found", "Unterricht wurde nicht gefunden.");
-          const materials = await listLessonMaterials(archiveRoot, basis.root);
-          const material = materials.find(item => item.path === body.path);
-          if (!material) throw new ArchiveHttpError(404, "material-not-found", "Material wurde nicht gefunden.");
-          const archiveMaterialPath = path.posix.join(basis.archivePath, material.path);
-          if (body.expectedMaterial !== undefined) {
-            // sameContentAs describes other entries in a listing, not the selected material.
-            const {sameContentAs, ...expected} = body.expectedMaterial ?? {};
-            if (basis.archivePath !== body.expectedBasis || !isDeepStrictEqual(material, expected)) {
-              throw new ArchiveHttpError(409, "material-changed", "Das Material wurde geändert. Bitte erneut prüfen.");
-            }
-          }
-          const previous = await readMaterialRemovals(archiveRoot);
-          const record = {archiveMaterialPath, lessonId,
-            lessonIds: archive.catalog.lessons.filter(lesson =>
-              lessonMaterialBasis(archiveRoot, archive.catalog, lesson.id)?.archivePath === basis.archivePath).map(lesson => lesson.id),
-            fileName: materials.filter(item => item.name === material.name).length === 1 ? material.name : "",
-          };
-          const elementIdsByLesson = {};
-          for (const lesson of archive.catalog.lessons) {
-            const boardPath = path.join(lessonRoot(archiveRoot, archive.catalog, lesson.id), "board", "scene.json");
-            if (!(await exists(boardPath))) continue;
-            const board = (await readBoard(boardPath)).snapshot;
-            const next = pruneRemovedMaterials(board, [record], lesson.id);
-            const kept = new Set(next.elements?.map(element => element.id));
-            elementIdsByLesson[lesson.id] = (board.elements ?? []).filter(element => !kept.has(element.id)).map(element => element.id);
-          }
-          record.elementIdsByLesson = elementIdsByLesson;
-          const removals = [...previous.filter(item => item.archiveMaterialPath !== archiveMaterialPath), record];
-          // Commit the guard first: interrupted cleanup remains recoverable and cannot resurrect a board.
-          await writeMaterialRemovals(archiveRoot, removals, archiveMaterialPath);
-          onSourcesRemoved?.(record.lessonIds, material.path);
-          try {
-            if (material.kind === "link") {
-              const document = await readLessonMaterialLinkDocument(archiveRoot, basis.root);
-              await writeAtomicJson(path.join(basis.root, lessonMaterialLinksFileName), {
-                ...document, links: document.links.filter(link => `@links/${link.id}` !== material.path),
-              }, {historyRoot: path.join(basis.root, "_history", "links")});
-            } else {
-              const source = resolveArchiveRelativePath(basis.root, material.path);
-              const resolved = await realpath(source);
-              const resolvedRoot = await realpath(basis.root);
-              if (!resolved.startsWith(`${resolvedRoot}${path.sep}`)) throw new Error("Materialpfad liegt außerhalb des Archivs.");
-              const history = path.join(basis.root, ".history", "removed-materials", randomUUID());
-              await mkdir(history, {recursive: true});
-              await rename(source, path.join(history, path.basename(source)));
-            }
-          } catch (error) {
-            await writeMaterialRemovals(archiveRoot, previous);
-            throw error;
-          }
-          // Report only the revision transition caused by this removal in the active lesson.
-          let boardChange;
-          // Other lessons can share source provenance. Clean their persisted boards too.
-          for (const lesson of archive.catalog.lessons) {
-            const root = lessonRoot(archiveRoot, archive.catalog, lesson.id);
-            const boardPath = path.join(root, "board", "scene.json");
-            await queueLessonCanvas(lesson.id, async () => {
-              if (!(await exists(boardPath))) return;
-              const board = await readBoard(boardPath);
-              const next = pruneRemovedMaterials(board.snapshot, removals, lesson.id);
-              if (next === board.snapshot) return;
-              await writeAtomicJson(boardPath, next, {
-                historyRoot: path.join(root, ".history", "board"), historyPrefix: "material-removal",
-              });
-              if (lesson.id === lessonId) boardChange = { previous: board.revision, revision: (await readBoard(boardPath)).revision };
-            });
-          }
-          return {removed: true, removals, boardChange};
-        });
-        jsonResponse(response, 200, result);
-        return;
-      }
-
       const styleMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/worksheet-style\/([^/]+)\/([^/]+)$/.exec(requestUrl.pathname);
       if (styleMatch && ['GET','PUT'].includes(request.method)) {
         if(!isLocalAgentRequest(request.headers))
@@ -2165,37 +2234,9 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         return jsonResponse(response,200,result);
       }
 
-      const materialFileMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/file$/.exec(requestUrl.pathname);
-      if (materialFileMatch && request.method === "PUT") {
-        const lessonId = decodeURIComponent(materialFileMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        if (!basis) {
-          jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
-          return;
-        }
-        const name = requestUrl.searchParams.get("name");
-        if (name !== null && isDocxFileName(name)) {
-          throw new ArchiveHttpError(415, "unsupported_material_format", wordDocumentImportHint);
-        }
-        if (basis.scope !== "lesson") {
-          jsonResponse(response, 409, { error: "Neue Dateien benötigen eine stundenbezogene Materialbasis." });
-          return;
-        }
-        const requestedName = safeMaterialFileName(name);
-        const saved = await queueMaterialWrite(async () => {
-          const result = await saveLessonMaterialStream(basis.root, requestedName, request);
-          await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.fileName));
-          return result;
-        });
-        const materials = await listLessonMaterials(archiveRoot, basis.root);
-        const material = materials.find((candidate) => candidate.path === saved.fileName);
-        if (!material) throw new Error("Gespeichertes Material konnte nicht gelesen werden.");
-        jsonResponse(response, saved.created ? 201 : 200, {
-          material,
-          created: saved.created,
-          archiveMaterialPath: path.posix.join(basis.archivePath, material.path),
-        });
+      const inventory = /^\/api\/archive\/lessons\/([^/]+)\/materials(?:\/(order|copy|links|file))?$/.exec(requestUrl.pathname);
+      if (inventory) {
+        await handleMaterialInventory(decodeURIComponent(inventory[1]), inventory[2], request, requestUrl, response);
         return;
       }
 
@@ -2293,65 +2334,6 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
         } catch {
           interactiveMaterialErrorResponse(response, 404);
         }
-        return;
-      }
-
-      const materialLinkMatch = /^\/api\/archive\/lessons\/([^/]+)\/materials\/links$/.exec(requestUrl.pathname);
-      if (materialLinkMatch && request.method === "POST") {
-        const lessonId = decodeURIComponent(materialLinkMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        if (!basis) {
-          jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
-          return;
-        }
-        if (basis.scope !== "lesson") {
-          jsonResponse(response, 409, { error: "Neue Links benötigen eine stundenbezogene Materialbasis." });
-          return;
-        }
-        const body = await readRequestJson(request);
-        const resultPromise = queueMaterialWrite(async () => {
-          const result = await saveLessonMaterialLink(archiveRoot, basis.root, body.url);
-          await reactivateMaterial(archiveRoot, path.posix.join(basis.archivePath, result.material.path));
-          return result;
-        });
-        try {
-          const result = await resultPromise;
-          jsonResponse(response, result.created ? 201 : 200, {
-            ...result,
-            archiveMaterialPath: path.posix.join(basis.archivePath, result.material.path),
-          });
-        } catch (error) {
-          jsonResponse(response, 422, {
-            error: error instanceof Error ? error.message : "Link konnte nicht gespeichert werden.",
-          });
-        }
-        return;
-      }
-      if (materialFileMatch && request.method === "GET") {
-        const lessonId = decodeURIComponent(materialFileMatch[1]);
-        const archive = await readArchive(archiveRoot);
-        const basis = lessonMaterialBasis(archiveRoot, archive.catalog, lessonId);
-        const relativePath = requestUrl.searchParams.get("path");
-        const requestedFilePath = basis ? resolveMaterialFile(basis.root, relativePath) : null;
-        const mimeType = requestedFilePath ? materialMimeType(requestedFilePath) : null;
-        let filePath = null;
-        if (basis && requestedFilePath && mimeType
-            && await archiveDirectoryAvailable(archiveRoot, path.dirname(requestedFilePath))
-            && await exists(requestedFilePath) && (await lstat(requestedFilePath)).isFile()) {
-          const realMaterialRoot = await realpath(basis.root);
-          const realFilePath = await realpath(requestedFilePath);
-          if (realFilePath.startsWith(`${realMaterialRoot}${path.sep}`)) filePath = realFilePath;
-        }
-        if (!filePath || !mimeType) {
-          jsonResponse(response, 404, { error: "Material wurde im Unterrichtsarchiv nicht gefunden." });
-          return;
-        }
-        response.setHeader("Content-Type", mimeType);
-        response.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(path.basename(filePath))}`);
-        response.setHeader("Cache-Control", "no-store");
-        response.setHeader("X-Content-Type-Options", "nosniff");
-        await streamMaterialFile(request, response, filePath);
         return;
       }
 
