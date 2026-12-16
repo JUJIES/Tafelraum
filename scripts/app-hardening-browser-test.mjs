@@ -31,7 +31,9 @@ window.__TAURI_INTERNALS__={transformCallback:fn=>fn,invoke:async(cmd,args)=>{
  if(cmd==='confirm_desktop_persistence')window.ack.push(args);
 }};
 createRoot(document.getElementById('root')).render(React.createElement(React.Fragment,null,
- React.createElement('input',{'aria-label':'Draft'}),React.createElement(DesktopPersistenceGuard,{flush:async()=>{
+ React.createElement('input',{'aria-label':'Draft'}),React.createElement(DesktopPersistenceGuard,{
+ draftsSaved:()=>new Promise(resolve=>window.finishDrafts=()=>resolve(true)),
+ flush:async()=>{
  window.focusDuringFlush=document.activeElement?.tagName;window.flushStarted=true;await new Promise((resolve,reject)=>window.finishFlush=ok=>ok?resolve():reject(Error('Synthetic disk failure')));
 }})));
 </script></body></html>`;
@@ -369,6 +371,9 @@ try{
   assert.equal(await guard.locator('dialog[open]').count(),0);
   await guard.evaluate(()=>{window.flushStarted=false;void window.handlers['tafelraum-flush-before-exit']({payload:18});});
   await guard.waitForFunction(()=>window.flushStarted);await guard.evaluate(()=>window.finishFlush(true));
+  await guard.waitForFunction(()=>window.finishDrafts);
+  assert.equal(await guard.evaluate(()=>window.ack.length),1,'the chat draft still awaits confirmation');
+  await guard.evaluate(()=>{window.finishDrafts();window.finishDrafts=null;});
   await guard.waitForFunction(()=>window.ack.length===2);
   assert.deepEqual(await guard.evaluate(()=>window.ack[1]),{id:18,saved:true});
   assert.equal(await guard.locator('dialog[open]').count(),1,'keep input blocked until native exit or release');
@@ -381,7 +386,10 @@ try{
   await guard.evaluate(()=>window.oldFinish(true));
   assert.equal(await guard.locator('dialog[open]').count(),1);
   assert.equal(await guard.evaluate(()=>window.ack.length),2,'expired completion cannot approve a new exit');
-  await guard.evaluate(()=>window.finishFlush(true));await guard.waitForFunction(()=>window.ack.length===3);
+  await guard.evaluate(()=>window.finishFlush(true));
+  await guard.waitForFunction(()=>window.finishDrafts);
+  await guard.evaluate(()=>window.finishDrafts());
+  await guard.waitForFunction(()=>window.ack.length===3);
   assert.deepEqual(await guard.evaluate(()=>window.ack[2]),{id:20,saved:true});
   checks.push(name+': desktop handshake blocks edits, waits for commit, rejects errors and releases after cancelled update');
   await guard.close();
