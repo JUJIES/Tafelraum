@@ -24,7 +24,7 @@ import { DesktopPersistenceGuard } from "./DesktopPersistenceGuard";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ToolbarTooltip } from "./ToolbarTooltip";
 import { ShortcutHelp } from "./ShortcutHelp";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   AlertTriangle,
   Blend,
@@ -842,100 +842,68 @@ export function App() {
     });
   };
 
-  useEffect(() => {
-    const handleDesktopShortcut = (event: globalThis.KeyboardEvent) => {
-      if (chatWorkspaceVisible || (event.target instanceof Element && event.target.closest('.lesson-chat-panel'))) return;
-      if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat
-        && /^[1-9]$/.test(event.key) && !isToolShortcutTextTarget(event.target)
-        && !isToolShortcutTextTarget(document.activeElement) && !document.querySelector("dialog[open]")
-        && liveCanvas.clipControls.addSelected.current?.(Number(event.key))) {
-        event.preventDefault(); event.stopImmediatePropagation(); return;
-      }
-      if (
-        event.altKey
-        || event.ctrlKey
-        || event.metaKey
-        || isToolShortcutTextTarget(event.target)
-        || isToolShortcutTextTarget(document.activeElement)
-      ) return;
+  const handleDesktopShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (chatWorkspaceVisible || event.metaKey || event.altKey
+      || (event.target instanceof Element && event.target.closest('.lesson-chat-panel'))
+      || isToolShortcutTextTarget(event.target) || isToolShortcutTextTarget(document.activeElement)) return;
 
-      const toolbarShortcut = desktopToolbarShortcutDecision({
-        code: event.code,
-        key: event.key,
-        repeat: event.repeat,
-      });
-      if (toolbarShortcut.suppress && !document.querySelector("dialog[open]") && !isToolbarDragging) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (toolbarShortcut.toggle) toggleToolbarVisibility();
-        return;
-      }
-
-      if (!event.shiftKey && !event.repeat && /^[1-9]$/.test(event.key)
-        && !document.querySelector("dialog[open]") && liveCanvas.clipControls.shortcut.current?.(Number(event.key))) {
-        event.preventDefault(); event.stopImmediatePropagation(); return;
-      }
-      const clipShortcut = desktopClipShortcutDecision({
-        code: event.code,
-        repeat: event.repeat,
-        shiftKey: event.shiftKey,
-      });
-      if (clipShortcut.suppress && !document.querySelector("dialog[open]")) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (clipShortcut.select && liveCanvas.ready) {
-          laser.cancel();
-          setOpenColorTool(null);
-          liveCanvas.setCreatingClip(true);
-        }
-        return;
-      }
-      const fullscreenShortcut = desktopFullscreenShortcutDecision({
-        code: event.code,
-        repeat: event.repeat,
-        shiftKey: event.shiftKey,
-      });
-      if (fullscreenShortcut.suppress) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (fullscreenShortcut.toggle) toggleFullscreen();
-        return;
-      }
-
-      const rotationShortcut = desktopSelectionRotationShortcutDecision({
-        code: event.code,
-        shiftKey: event.shiftKey,
-      });
-      if (rotationShortcut.suppress) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (rotationShortcut.direction) canvasPort?.rotateSelection(rotationShortcut.direction);
-        return;
-      }
-
-      const shortcut = desktopToolShortcutDecision({
-        code: event.code,
-        repeat: event.repeat,
-        shiftKey: event.shiftKey,
-      });
-      if (!shortcut.suppress) return;
-      // The reset layer owns tool keys even while focus is moving to its Cancel button.
-      if (shortcut.tool && document.querySelector('.interactive-reset-dialog-layer [role="dialog"][aria-modal="true"]')) return;
-
+    const consume = () => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!shortcut.tool) return;
-
-      laser.cancel();
-      liveCanvas.setCreatingClip(false);
-      setActiveTool(shortcut.tool);
-      setOpenColorTool(null);
-      canvasPort?.selectTool(shortcut.tool, toolContext);
     };
+    const dialogOpen = Boolean(document.querySelector("dialog[open]"));
+    if (!dialogOpen && !event.shiftKey && !event.repeat && /^[1-9]$/.test(event.key)) {
+      const clips = liveCanvas.clipControls;
+      const action = event.ctrlKey ? clips.addSelected : clips.shortcut;
+      if (action.current?.(Number(event.key))) return consume();
+    }
+    if (event.ctrlKey) return;
 
+    const toolbar = desktopToolbarShortcutDecision(event);
+    if (toolbar.suppress && !dialogOpen && !isToolbarDragging) {
+      consume();
+      if (toolbar.toggle) toggleToolbarVisibility();
+      return;
+    }
+    const clip = desktopClipShortcutDecision(event);
+    if (clip.suppress && !dialogOpen) {
+      consume();
+      if (clip.select && liveCanvas.ready) {
+        laser.cancel();
+        setOpenColorTool(null);
+        liveCanvas.setCreatingClip(true);
+      }
+      return;
+    }
+    const fullscreen = desktopFullscreenShortcutDecision(event);
+    if (fullscreen.suppress) {
+      consume();
+      if (fullscreen.toggle) toggleFullscreen();
+      return;
+    }
+    const rotation = desktopSelectionRotationShortcutDecision(event);
+    if (rotation.direction) {
+      consume();
+      canvasPort?.rotateSelection(rotation.direction);
+      return;
+    }
+    const shortcut = desktopToolShortcutDecision(event);
+    if (!shortcut.suppress) return;
+    // The reset layer owns tool keys even while focus is moving to its Cancel button.
+    if (shortcut.tool && document.querySelector('.interactive-reset-dialog-layer [role="dialog"][aria-modal="true"]')) return;
+    consume();
+    if (!shortcut.tool) return;
+    laser.cancel();
+    liveCanvas.setCreatingClip(false);
+    setActiveTool(shortcut.tool);
+    setOpenColorTool(null);
+    canvasPort?.selectTool(shortcut.tool, toolContext);
+  });
+
+  useEffect(() => {
     window.addEventListener("keydown", handleDesktopShortcut, true);
     return () => window.removeEventListener("keydown", handleDesktopShortcut, true);
-  }, [canvasPort, toolContext, isToolbarDragging, toolbarVisible, chatWorkspaceVisible]);
+  }, []);
 
   useLayoutEffect(() => {
     const protectCanvasSelection = (event: globalThis.KeyboardEvent) => {
