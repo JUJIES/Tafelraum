@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -131,6 +132,36 @@ test("serves the packaged app and local APIs from one loopback origin", async ()
     await new Promise((resolve) => server.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("desktop shutdown releases both agent polls before waiting for HTTP to drain", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "tafelraum-desktop-stop-"));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await writeFile(path.join(root, "index.html"), "<!doctype html>");
+  const server = await createDesktopServer({archiveRoot: path.join(root, "archive"), webRoot: root});
+  t.after(() => {
+    if (server.listening) server.close();
+    server.closeAllConnections();
+  });
+  const headers = {"x-tafelraum-agent": "1"};
+  const polls = [];
+  for (const agent of ["canvas", "teaching"]) {
+    const base = `http://127.0.0.1:${server.address().port}/api/${agent}-agent`;
+    const host = await fetch(`${base}/hosts`, {
+      method: "POST", headers, body: JSON.stringify({lessonId: "lesson", title: "Test"}),
+    });
+    assert.equal(host.status, 201);
+    const {id, token} = await host.json();
+    const received = once(server, "request");
+    polls.push(fetch(`${base}/sessions/${id}/poll`, {
+      method: "POST", headers: {...headers, authorization: `Bearer ${token}`},
+    }).then(response => response.json()));
+    await received;
+  }
+  const closed = once(server, "close", {signal: AbortSignal.timeout(3000)});
+  server.close();
+  const [results] = await Promise.all([Promise.all(polls), closed]);
+  assert.deepEqual(results, [{job: null}, {job: null}]);
 });
 
 test("rejects an invalid parent process id", () => {

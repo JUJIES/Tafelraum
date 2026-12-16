@@ -4,7 +4,7 @@ import {createDesktopAiServices, nativeAiSession} from './ai-settings-extension.
 import { createHmac, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { Server } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createArchiveMiddleware, ensureLessonMaterialBases } from "./archive-server.mjs";
@@ -177,7 +177,21 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     onSourcesRemoved: (ids, path) => server.emit('archiveSourcesRemoved', ids, path),
   });
   const materialToken = (lesson, material) => createHmac("sha256", materialSecret).update(`${lesson}/${material}`).digest("hex");
-  const server = createServer((request, response) => {
+  class DesktopServer extends Server {
+    close(callback) {
+      // Long polls can outlive the native shutdown window. Wake them before
+      // HTTP waits for active requests, without aborting archive writes.
+      canvasAgent.close();
+      teachingAgent.close();
+      return super.close(callback);
+    }
+  }
+  const server = new DesktopServer((request, response) => {
+    // Node closes idle connections at the start of close(), while responses
+    // completing during shutdown can still leave a keep-alive socket behind.
+    response.once("finish", () => {
+      if (!server.listening) server.closeIdleConnections();
+    });
     const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     const pathname = requestUrl.pathname;
     if(pathname==="/api/agent-kit"){void agentKit(request,response,()=>json(response,404,{error:"Agentenpaket nicht verfügbar."}));return;}
@@ -252,7 +266,6 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
     server.once('close', () => { server.lessonChatShutdown = lessonChat.close(); });
   }
-  server.once('close',() => {canvasAgent.close();teachingAgent.close();});
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
