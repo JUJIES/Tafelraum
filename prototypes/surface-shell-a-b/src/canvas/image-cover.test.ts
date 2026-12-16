@@ -6,6 +6,7 @@ import {
   forgetImageCover,
   imageCoverRectToScene,
   imagePointToNormalized,
+  indexImageCover,
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
@@ -156,4 +157,20 @@ test("ignores malformed remembered cover data", () => {
       },
     },
   }), null);
+});
+
+test("a fresh cover index retains the first live matching cover in scene order", () => {
+  const first = {customData: {role: "image-cover", imageId: "a"}, isDeleted: false};
+  const second = {...first};
+  const other = {customData: {...first.customData, imageId: "b"}, isDeleted: false};
+  const scene = [{...first, isDeleted: true}, {customData: {imageId: "a"}}, first, second, other];
+  const scan = () => {
+    const covers = new Map<string, typeof scene[number]>();
+    for (const element of scene) indexImageCover(covers, element);
+    return covers;
+  };
+  assert.equal(scan().get("a"), first);
+  first.isDeleted = true;
+  assert.equal(scan().get("a"), second);
+  assert.equal(scan().get("b"), other);
 });

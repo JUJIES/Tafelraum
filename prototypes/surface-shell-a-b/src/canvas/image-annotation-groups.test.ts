@@ -17,7 +17,7 @@ test("eraser preserves text, shapes and material but removes pen and marker ink"
     customData: { role: "marker-ribbon", tafelraumEraserLockState: true } }), false);
 });
 import {
-  readCanvasSelection, selectedMaterialTarget,
+  readCanvasSelection, selectedMaterialTarget, pendingAnnotationsByTarget,
   imageGroupIdsAfterIndependentShapeDetach,
   imageAnnotationGroupId,
   getCanvasAnnotationSelectionIntent,
@@ -603,4 +603,28 @@ test("material actions follow the selected bundle and ignore stale groups and re
   assert.equal(target({note: true, sheet: true}, false), null);
   assert.equal(target({note: true, removed: true}, true), null);
   assert.equal(target({sheet: true}, false), sheet);
+});
+
+test("pending strokes use only the topmost live target at their centre", () => {
+  const sheet = {id: "sheet", type: "rectangle", x: 0, y: 0, width: 200, height: 100, angle: 0,
+    customData: {materialKind: "interactive-html"}};
+  const app = {...sheet, id: "app", x: 100, customData: {surfaceKind: "embedded-app"}};
+  const note = {id: "note", type: "text", x: 90, y: 20, width: 40, height: 10, angle: 0};
+  const stroke = {...note, id: "stroke", type: "freedraw", x: 20};
+  const scene = [sheet, app, {...app, id: "deleted", isDeleted: true}, note, stroke];
+  const live = new Map(scene.filter(e => !e.isDeleted).map(e => [e.id, e]));
+  const pending = new Set(["note", "stroke", "missing"]);
+  let hits = 0;
+  const targetAt = (point: {x: number; y: number}) => {
+    hits++;
+    return findTopmostMaterialAnnotationTargetAtPoint(scene, point);
+  };
+  assert.deepEqual(pendingAnnotationsByTarget(live, pending, targetAt),
+    new Map([["sheet", new Set(["stroke"])], ["app", new Set(["note"])]]));
+  assert.equal(hits, 2, "one hit test per live pending annotation");
+  note.x = 5;
+  assert.deepEqual(pendingAnnotationsByTarget(live, pending, targetAt),
+    new Map([["sheet", new Set(["stroke", "note"])]]));
+  assert.equal(pendingAnnotationsByTarget(live, new Set(), targetAt).size, 0);
+  assert.equal(hits, 4);
 });

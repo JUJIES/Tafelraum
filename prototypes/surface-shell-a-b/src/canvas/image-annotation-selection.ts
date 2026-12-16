@@ -34,6 +34,27 @@ export function selectedMaterialTarget<T extends Pick<GroupedCanvasElement, "gro
   return null;
 }
 
+// Resolve each in-progress annotation once, even when several worksheets overlap.
+export function pendingAnnotationsByTarget(
+  liveElements: ReadonlyMap<string, {x: number; y: number; width: number; height: number}>,
+  pendingIds: ReadonlySet<string>,
+  targetAt: (center: {x: number; y: number}) => {id: string} | null,
+) {
+  const targets = new Map<string, Set<string>>();
+  for (const id of pendingIds) {
+    const candidate = liveElements.get(id);
+    if (!candidate) continue;
+    const target = targetAt({
+      x: candidate.x + candidate.width / 2, y: candidate.y + candidate.height / 2,
+    });
+    if (!target) continue;
+    const ids = targets.get(target.id) ?? new Set<string>();
+    ids.add(id);
+    targets.set(target.id, ids);
+  }
+  return targets;
+}
+
 const independentShapeTypes = new Set(["diamond", "ellipse", "rectangle"]);
 
 export function isIndependentMaterialAnnotation(element:Pick<GroupedCanvasElement,'type'|'customData'|'containerId'>) {

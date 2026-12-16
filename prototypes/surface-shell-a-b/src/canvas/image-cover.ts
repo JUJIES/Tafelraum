@@ -57,13 +57,17 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function imageCoverTarget(element: { customData?: Record<string, unknown> }) {
+  const data = element.customData;
+  return data?.role === imageCoverRole && typeof data.imageId === "string" ? data.imageId : undefined;
+}
+
 export function isImageCoverElement(element: { customData?: Record<string, unknown> }) {
-  return element.customData?.role === imageCoverRole
-    && typeof element.customData.imageId === "string";
+  return imageCoverTarget(element) !== undefined;
 }
 
 export function imageCoverBelongsTo(element: { customData?: Record<string, unknown> }, imageId: string) {
-  return isImageCoverElement(element) && element.customData?.imageId === imageId;
+  return imageCoverTarget(element) === imageId;
 }
 
 export function rememberImageCover(
@@ -251,6 +255,15 @@ export function sceneCoverToImageRect(image: ImageGeometry, cover: ImageGeometry
 
 export function constrainImageCoverGeometry(image: ImageGeometry, cover: ImageGeometry): ImageGeometry {
   return imageCoverRectToScene(image, constrainImageCoverRect(sceneCoverToImageRect(image, cover)));
+}
+
+// During a scene scan retain the first live cover, matching getImageCover even for older duplicates.
+export function indexImageCover<T extends {isDeleted?: boolean; customData?: Record<string, unknown>}>(
+  covers: Map<string, T>, element: T,
+) {
+  if (element.isDeleted) return;
+  const target = imageCoverTarget(element);
+  if (target !== undefined && !covers.has(target)) covers.set(target, element);
 }
 
 export function getImageCover(elements: readonly ExcalidrawElement[], imageId: ExcalidrawElement["id"]) {

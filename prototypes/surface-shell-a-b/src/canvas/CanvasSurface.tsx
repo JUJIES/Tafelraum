@@ -205,6 +205,7 @@ import {
 import { isExternalTextPaste } from "../clipboard-import";
 import {
   getImageCover,
+  indexImageCover,
   isImageCoverElement,
   isImageCoverFull,
 } from "./image-cover";
@@ -791,18 +792,21 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       if (!knownElementIds.current.has(element.id)) pendingNewAnnotationIds.current.add(element.id);
     }
     let hasNewImage = false;
+    const covers = new Map<string, ExcalidrawElement>();
     const elementsById = new Map<ExcalidrawElement["id"], ExcalidrawElement>();
     const images: ExcalidrawImageElement[] = [];
     for (const element of elements) {
       elementsById.set(element.id, element);
-      if (element.type === "image" && !element.isDeleted && !richTextImageSourceId(element)) images.push(element);
+      indexImageCover(covers, element);
+      const isImage = element.type === "image" && !element.isDeleted && !richTextImageSourceId(element);
+      if (isImage) images.push(element);
       if (!knownElementIds.current.has(element.id)) {
         knownElementIds.current.add(element.id);
-        hasNewImage ||= element.type === "image" && !element.isDeleted && !richTextImageSourceId(element);
+        hasNewImage ||= isImage;
       }
     }
     sceneImages.current = images;
-    const frames = collectCanvasMediaFrames(elements, appState, rootRef.current,
+    const frames = collectCanvasMediaFrames(elements, covers, appState, rootRef.current,
       transientAnnotationIds, interactiveHtmlScrollOffsets.current, getMovingAnnotationId());
     setAudioPlayerFrames(previous => sameAudioPlayerFrames(previous, frames.audio) ? previous : frames.audio);
     setVideoPlayerFrames(previous => sameVideoPlayerFrames(previous, frames.video) ? previous : frames.video);
@@ -820,7 +824,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     setShapeShadowFrames(previous => sameShapeShadowFrames(previous, nextShapeShadowFrames) ? previous : nextShapeShadowFrames);
     const nextProjectedMaterialCoverFrames = elements.flatMap((element) => {
       if (!isVideoMaterialElement(element) && !isInteractiveHtmlMaterialElement(element) && !isEmbeddedAppElement(element)) return [];
-      const cover = getImageCover(elements, element.id);
+      const cover = covers.get(element.id);
       if (!cover) return [];
       const frame = getImageCoverFrame(element, cover, appState, rootRef.current, true);
       return frame ? [frame] : [];
@@ -974,7 +978,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       )
       : null;
     const plainCanvasCover = plainCanvasCoverTarget
-      ? getImageCover(elements, plainCanvasCoverTarget.id)
+      ? covers.get(plainCanvasCoverTarget.id)
       : null;
     const nextCanvasCoverQuickAction = plainCanvasCoverTarget
       ? getCanvasCoverQuickAction(
@@ -1002,7 +1006,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     setImageControls((previous) => sameImageControls(previous, nextImageControls) ? previous : nextImageControls);
 
     const selectedVideo = selectedMaterialTarget(selectedElements, selectedGroupIds, isVideoOrAppElement);
-    const selectedVideoCover = selectedVideo ? getImageCover(elements, selectedVideo.id) : null;
+    const selectedVideoCover = selectedVideo ? covers.get(selectedVideo.id) : null;
     const nextVideoQuickActions = appState.activeTool.type === "selection" && selectedVideo
       ? getVideoQuickActions(selectedVideo, Boolean(selectedVideoCover), elements, appState, rootRef.current)
       : null;
@@ -1025,7 +1029,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     const selectedInteractive = nextInteractiveHtmlQuickActions
       ? elementsById.get(nextInteractiveHtmlQuickActions.elementId) ?? null
       : null;
-    const selectedInteractiveCover = selectedInteractive ? getImageCover(elements, selectedInteractive.id) : null;
+    const selectedInteractiveCover = selectedInteractive ? covers.get(selectedInteractive.id) : null;
 
     const nextVideoCoverFrame = selectedVideo && selectedVideoCover
       ? getImageCoverFrame(selectedVideo, selectedVideoCover, appState, rootRef.current)

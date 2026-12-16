@@ -8,8 +8,7 @@ import type { InteractiveHtmlCanvasFrameData } from "./InteractiveHtmlCanvasFram
 import type { VideoCanvasPlayerFrame } from "./VideoCanvasPlayer";
 import type { YouTubeCanvasPlayerFrame } from "./YouTubeCanvasPlayer";
 import { coverRectForTarget } from "./canvas-cover-geometry";
-import { materialAnnotationGroupIds } from "./image-annotation-selection";
-import { getImageCover } from "./image-cover";
+import { materialAnnotationGroupIds, pendingAnnotationsByTarget } from "./image-annotation-selection";
 import { withoutTemporaryEraserState } from "./eraser-policy";
 import { createInteractiveHtmlAnnotationScene, projectInteractiveHtmlAnnotations, type InteractiveHtmlAnnotationScene } from "./interactive-html-annotations";
 import { normalizeInteractiveHtmlContentZoom, type InteractiveHtmlScrollOffset } from "./interactive-html-embed";
@@ -52,9 +51,9 @@ export function getAudioPlayerFrame(
   };
 }
 
-export function getVideoPlayerFrame(
+function getVideoPlayerFrame(
   element: ExcalidrawElement,
-  elements: readonly ExcalidrawElement[],
+  covered: boolean,
   appState: AppState,
   root: HTMLDivElement | null,
 ): VideoCanvasPlayerFrame | null {
@@ -72,7 +71,7 @@ export function getVideoPlayerFrame(
     angle: element.angle,
     centerX: center.x - rootBounds.left,
     centerY: center.y - rootBounds.top,
-    covered: Boolean(getImageCover(elements, element.id)),
+    covered,
     elementId: element.id,
     fileName,
     height: Math.abs(element.height) * appState.zoom.value,
@@ -81,12 +80,13 @@ export function getVideoPlayerFrame(
   };
 }
 
-export function getInteractiveHtmlFrame(
+function getInteractiveHtmlFrame(
   element: ExcalidrawElement,
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,
-  pendingAnnotationIds: ReadonlySet<string>,
+  cover: ExcalidrawElement | undefined,
+  transientAnnotationIds: ReadonlySet<string> | undefined,
   currentScrollOffset?: InteractiveHtmlScrollOffset,
   movingAnnotationId?: string,
   annotationScene?: InteractiveHtmlAnnotationScene,
@@ -107,12 +107,6 @@ export function getInteractiveHtmlFrame(
     sceneY: element.y + element.height / 2,
   }, appState);
   const rootBounds = root.getBoundingClientRect();
-  const cover = getImageCover(elements, element.id);
-  const transientAnnotationIds = new Set(elements.flatMap((candidate) => {
-    if (!pendingAnnotationIds.has(candidate.id) || candidate.isDeleted) return [];
-    const center = { x: candidate.x + candidate.width / 2, y: candidate.y + candidate.height / 2 };
-    return findTopmostMaterialAnnotationTargetAtPoint(elements, center)?.id === element.id ? [candidate.id] : [];
-  }));
   const annotationProjection = projectInteractiveHtmlAnnotations(
     element,
     elements,
@@ -151,12 +145,13 @@ export function getInteractiveHtmlFrame(
   };
 }
 
-export function getEmbeddedAppFrame(
+function getEmbeddedAppFrame(
   element: ExcalidrawElement,
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,
-  pendingAnnotationIds: ReadonlySet<string>,
+  cover: ExcalidrawElement | undefined,
+  transientAnnotationIds: ReadonlySet<string> | undefined,
   currentScrollOffset?: InteractiveHtmlScrollOffset,
   movingAnnotationId?: string,
   annotationScene?: InteractiveHtmlAnnotationScene,
@@ -169,12 +164,6 @@ export function getEmbeddedAppFrame(
     sceneY: element.y + element.height / 2,
   }, appState);
   const rootBounds = root.getBoundingClientRect();
-  const cover = getImageCover(elements, element.id);
-  const transientAnnotationIds = new Set(elements.flatMap((candidate) => {
-    if (!pendingAnnotationIds.has(candidate.id) || candidate.isDeleted) return [];
-    const candidateCenter = { x: candidate.x + candidate.width / 2, y: candidate.y + candidate.height / 2 };
-    return findTopmostMaterialAnnotationTargetAtPoint(elements, candidateCenter)?.id === element.id ? [candidate.id] : [];
-  }));
   const annotationProjection = projectInteractiveHtmlAnnotations(
     element,
     elements,
@@ -213,9 +202,9 @@ export function getEmbeddedAppFrame(
   };
 }
 
-export function getYouTubePlayerFrame(
+function getYouTubePlayerFrame(
   element: ExcalidrawElement,
-  elements: readonly ExcalidrawElement[],
+  covered: boolean,
   appState: AppState,
   root: HTMLDivElement | null,
 ): YouTubeCanvasPlayerFrame | null {
@@ -233,7 +222,7 @@ export function getYouTubePlayerFrame(
     angle: element.angle,
     centerX: center.x - rootBounds.left,
     centerY: center.y - rootBounds.top,
-    covered: Boolean(getImageCover(elements, element.id)),
+    covered,
     elementId: element.id,
     height: projectionSize.viewportHeight,
     providerControlsHeight: getYouTubeProviderControlsHeight(projectionSize.surfaceHeight),
@@ -339,7 +328,8 @@ export function sameYouTubePlayerFrames(previous: readonly YouTubeCanvasPlayerFr
 
 
 export function collectCanvasMediaFrames(
-  elements: readonly ExcalidrawElement[], state: AppState, root: HTMLDivElement | null,
+  elements: readonly ExcalidrawElement[], covers: ReadonlyMap<string, ExcalidrawElement>,
+  state: AppState, root: HTMLDivElement | null,
   pendingIds: ReadonlySet<string>, offsets: ReadonlyMap<string, InteractiveHtmlScrollOffset>,
   movingId: string | undefined,
 ) {
@@ -353,10 +343,10 @@ export function collectCanvasMediaFrames(
     if (element.customData?.materialKind === "interactive-html" || isEmbeddedAppElement(element)) {
       hasInteractiveFrames = true;
     } else if (isLocalVideoMaterialElement(element)) {
-      const frame = getVideoPlayerFrame(element, elements, state, root);
+      const frame = getVideoPlayerFrame(element, covers.has(element.id), state, root);
       if (frame) video.push(frame);
     } else if (isYouTubeMaterialElement(element)) {
-      const frame = getYouTubePlayerFrame(element, elements, state, root);
+      const frame = getYouTubePlayerFrame(element, covers.has(element.id), state, root);
       if (frame) youtube.push(frame);
     } else if (element.customData?.materialKind === "audio") {
       const frame = getAudioPlayerFrame(element, state, root);
@@ -367,10 +357,16 @@ export function collectCanvasMediaFrames(
     // Restore transient ink bindings for the material and its annotations together.
     const projection = withoutTemporaryEraserState(elements);
     const annotations = createInteractiveHtmlAnnotationScene(projection);
+    const pending = pendingAnnotationsByTarget(annotations.liveElements, pendingIds,
+      center => findTopmostMaterialAnnotationTargetAtPoint(projection, center));
     for (const element of projection) {
       if (element.isDeleted) continue;
-      const frame = getInteractiveHtmlFrame(element, projection, state, root, pendingIds, offsets.get(element.id), movingId, annotations)
-        ?? getEmbeddedAppFrame(element, projection, state, root, pendingIds, offsets.get(element.id), movingId, annotations);
+      if (element.customData?.materialKind !== "interactive-html" && !isEmbeddedAppElement(element)) continue;
+      const cover = covers.get(element.id);
+      const transientIds = pending.get(element.id);
+      const offset = offsets.get(element.id);
+      const frame = getInteractiveHtmlFrame(element, projection, state, root, cover, transientIds, offset, movingId, annotations)
+        ?? getEmbeddedAppFrame(element, projection, state, root, cover, transientIds, offset, movingId, annotations);
       if (frame) html.push(frame);
     }
   }
