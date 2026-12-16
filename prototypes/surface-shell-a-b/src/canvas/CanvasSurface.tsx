@@ -55,6 +55,7 @@ import {HtmlPageSelection} from "./HtmlPageSelection";
 import { readHtmlPageOrientation } from "./interactive-html-pages";
 import { dispatchWheelToCanvas } from "./projected-media-gestures";
 import { TextBoxSelection } from "./TextBoxSelection";
+import { hasActiveCanvasEdit } from "./canvas-edit-state";
 import { TimerRuntime, timerConfig, isTimerWidget } from "../widgets/timer";
 import { TimerWidgetLayer } from "../widgets/TimerWidgetLayer";
 import { TimerSound } from "../widgets/timer-sound";
@@ -406,8 +407,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       const state = timerApiRef.current?.getAppState();
       return Boolean(inkPreviewId.current || isProjectedMediaMoving() || getMovingAnnotationId()
         || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving() || isImageRotating() || isTextMoving()
-        || isCropDragging() || state?.newElement || state?.editingTextElement
-        || state?.selectedElementsAreBeingDragged || state?.isResizing || state?.isRotating);
+        || isCropDragging() || (state && hasActiveCanvasEdit(state)));
     },
     onConfig: (config, origin) => {
       const currentApi = timerApiRef.current;
@@ -1975,9 +1975,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       },
       persistence:() => ({...fileCanvasSaveStatus(lessonId),pending:fileCanvasSaveStatus(lessonId).pending || persistenceTimer.current !== null}),
       active:() => agentActive.current && committedAgentPort.current === port,
-      busy:() => { const state=api.getAppState(); return Boolean(state.isLoading || state.editingTextElement || state.newElement
-        || state.selectedElementsAreBeingDragged || state.selectionElement || state.isResizing || state.isRotating || inkPreviewId.current
-        || (state.activeTool.type === "eraser" && state.cursorButton === "down")
+      busy:() => { const state=api.getAppState(); return Boolean(state.isLoading || hasActiveCanvasEdit(state)
+        || state.selectionElement || inkPreviewId.current
         || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
         || isImageRotating() || isTextMoving() || isProjectedMediaMoving() || getMovingAnnotationId()
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },

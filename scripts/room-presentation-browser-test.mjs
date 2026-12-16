@@ -74,6 +74,30 @@ try {
   await room.mouse.down();
   await room.mouse.move(100,120,{steps:12});
   await room.mouse.up();
+  // The teacher can still be erasing when a student changes the timer on the display.
+  await button(host, 'Radierer').click();
+  await host.mouse.move(370, 650);
+  await host.mouse.down();
+  await host.mouse.move(425, 650);
+  const timerSound = () => host.evaluate(() => window.clipFixture.api.getSceneElements()
+    .find(element => element.customData?.timerDurationSeconds).customData.timerSoundEnabled);
+  const before = await timerSound();
+  assert.equal(await host.evaluate(() => window.clipFixture.port.inspectAgentCanvas().busy), true, 'agent sees active eraser');
+  await host.evaluate(() => {
+    const channel = window.clipFixture.room.channel;
+    const receive = event => {
+      if (event.data.type !== 'timer-action') return;
+      channel.removeEventListener('message', receive);
+      window.timerActionReceived = true;
+    };
+    channel.addEventListener('message', receive);
+  });
+  await button(room.locator('.timer-widget'), before ? 'Ton ausschalten' : 'Ton einschalten').click();
+  await host.waitForFunction(() => window.timerActionReceived);
+  assert.equal(await timerSound(), before, 'Room must wait for the active teacher eraser');
+  await host.mouse.up();
+  await expect.poll(timerSound).toBe(!before);
+  await button(host, 'Hand').click();
   await room.locator('.timer-widget__start').click();
   await button(host.locator('.timer-widget'),'Pause').click();
   await button(room.locator('.timer-widget'),'Weiter').waitFor();

@@ -2,13 +2,13 @@ import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences.ts
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
 import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
-import {withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
+import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
 import { timerIntersectsViewport, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
 import { isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { isErasableInk } from '../canvas/eraser-policy.ts';
+import { hasActiveCanvasEdit } from '../canvas/canvas-edit-state.ts';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
@@ -617,7 +617,7 @@ export class RoomCanvasHost {
     const api=this.api;
     if(api&&this.pendingActions.length){
       const state=api.getAppState();
-      if(this.inkPreviewId||this.timerRuntime?.isConfigurationBusy()||state.newElement||state.editingTextElement||state.selectedElementsAreBeingDragged||state.isResizing||state.isRotating){
+      if(this.inkPreviewId||this.timerRuntime?.isConfigurationBusy()||hasActiveCanvasEdit(state)){
         const expired=this.pendingActions.filter(entry=>Date.now()-entry.receivedAt>5_000);
         if(expired.length){
           this.pendingActions=this.pendingActions.filter(entry=>Date.now()-entry.receivedAt<=5_000);
