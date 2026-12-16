@@ -374,15 +374,7 @@ try {
       await dock.getByRole('button', {name:'Hand', exact:true}).click();
       await handle.press('ArrowLeft');
       await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
-      // Finish the initial board and chat reads before reloading into the Room fixture.
-      await Promise.all([
-        page.waitForEvent('requestfinished', req => req.url().endsWith('/lesson-start/board') && req.method() === 'GET'),
-        page.waitForEvent('requestfinished', req => req.url().includes('/_agent-experiment/state?')),
-        page.reload(),
-      ]);
-      await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
-      assert.deepEqual(issues, []);
-      console.log(engine.name(), 'connection, account and four integrated docks, paging, visibility and persisted drag passed');
+      // Check the persisted dock on the same reload that opens the Room fixture.
       // Keep a visible board on the independent Room channel while preparing material.
       phase = 'connected';
       messages.push({turnId: 'materials', status: 'completed', question: 'Plane eine Beobachtung zur Kondensation.',
@@ -392,6 +384,9 @@ try {
       await page.setViewportSize({width: 1920, height: 1080});
       await page.evaluate(() => localStorage.setItem('surface-lab-theme-variants-v1', JSON.stringify({dark: 'clear'})));
       await page.reload();
+      await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
+      assert.deepEqual(issues, []);
+      console.log(engine.name(), 'connection, account and four integrated docks, paging, visibility and persisted drag passed');
       const button = name => page.getByRole('button', {name, exact: true});
       await page.locator('.toolbar button[aria-label="Material hinzufügen"]:enabled').waitFor();
       await button('Stift').click();
