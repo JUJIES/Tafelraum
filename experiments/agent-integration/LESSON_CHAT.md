@@ -229,6 +229,18 @@ bytes and lesson-qualified references. A separate draft version prevents a
 delayed save from replacing a newer draft. `selection.json` remembers the last
 choice. The UI orders conversations by activity within each status.
 
+When retrying a failed draft save, accept an identical stored copy without
+another write. If a newer draft differs, keep local edits visible and let the
+teacher load the saved version or replace it. Replacing with an empty draft
+explicitly deletes the saved draft. A further version change requires a new
+decision. File batches are read in selection order per conversation.
+
+A stored turn ID acknowledges its own draft. A completed or interrupted turn
+can release the composer while the HTTP reply is still in flight. If another
+conversation is visible, check the original turn before unlocking send.
+Run `node experiments/agent-integration/check-chat-lifecycle.mjs chromium --drafts`
+from the root for save conflicts and delayed replies. Repeat with `webkit`.
+
 The store reads V1 `<sha256(lesson ID)>/chat.json` histories additively.
 Each valid nonempty history gets a stable migration ID. Preserve the original
 order and known update time. Unknown creation and message times stay unknown.

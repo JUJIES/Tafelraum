@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Reconcile drafts and delayed sends by conversation
+
+Require a teacher choice before replacing a competing draft on retry.
+A terminal turn record can acknowledge a delayed send only for the same
+conversation and turn. Queue attachment reads independently per conversation.
+The archive format and send permissions stay unchanged.
+
 ## 2026-12-16 · Keep rejected archive requests retryable
 
 Studio and the archive share validation for dates, material names and order.
