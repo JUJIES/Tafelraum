@@ -93,6 +93,7 @@ async function connectedFixture(page, origin) {
   const turns = [];
   const modes = [];
   const guidance = [];
+  const context = ['A', 'B'].map(id => ({id, name: id + '.txt', type: 'text/plain', size: 1}));
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -120,7 +121,7 @@ async function connectedFixture(page, origin) {
       return route.fulfill({json: {
         lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, email: connectionId + '@example.invalid'},
         busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
-        revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages,
+        revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages, context,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
           ? {question: 'Weiterarbeiten?', answer: '', progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
@@ -129,6 +130,17 @@ async function connectedFixture(page, origin) {
       }});
     }
     const change = route.request().postDataJSON();
+    if (url.pathname.endsWith('/context-read') || url.pathname.endsWith('/context-remove')) {
+      const file = context.find(item => item.id === change.id);
+      assert.equal(change.lessonId, 'lesson');
+      assert.ok(file);
+      if (url.pathname.endsWith('/context-read')) {
+        return route.fulfill({json: {...file, data: Buffer.from(file.id).toString('base64')}});
+      }
+      context.splice(context.indexOf(file), 1);
+      chatVersion++;
+      return route.fulfill({json: {ok: true}});
+    }
     if (url.pathname.endsWith('/access')) return route.fulfill({json: {access:'synthetic'}});
     if (url.pathname.endsWith('/website-access')) {
       assert.equal(route.request().headers()['x-tafelraum-chat-connection'], connectionId);
@@ -257,8 +269,8 @@ async function connectedFixture(page, origin) {
       request = {id: 'media-' + media.kind, kind: 'approval', text: 'Medien an OpenAI senden?', media};
       chatVersion++;
     },
-    askQuestion() {
-      request = {id: 'clarification', kind: 'questions', questions: [{id: 'dauer', question: 'Wie lange soll der Versuch dauern?'}]};
+    askQuestion(id = 'clarification', question = 'Wie lange soll der Versuch dauern?') {
+      request = {id, kind: 'questions', questions: [{id: 'dauer', question}]};
       chatVersion++;
     },
     lockMode() { workModeError = true; chatVersion++; },
@@ -402,6 +414,43 @@ try {
       assert.equal(await button('Antwort kopieren', 'Copy reply').count(), 0);
       assert.equal(await page.getByRole('checkbox').count(), 0);
 
+      await menu.click();
+      await button('Gespeicherte Kontextdateien', 'Saved context files').click();
+      const contextPanel = page.locator('.lesson-chat-context');
+      const previewTitle = page.locator('.lesson-chat-preview strong');
+      // Hold an already delivered response so even cancelling the network request cannot retract its bytes.
+      for (const remove of [false, true]) {
+        await page.evaluate(() => {
+          const original = window.fetch;
+          window.fetch = async (...args) => {
+            if (!String(args[0]).endsWith('/context-read')) return original(...args);
+            window.fetch = original;
+            const response = await original(...args);
+            const data = await response.json();
+            await new Promise(resolve => { window.releaseContextRead = resolve; });
+            return Response.json(data);
+          };
+        });
+        await button('A.txt', 'A.txt').click();
+        await page.waitForFunction(() => !!window.releaseContextRead);
+        if (remove) {
+          page.once('dialog', dialog => dialog.accept());
+          await button('A.txt aus dem Stundenkontext entfernen', 'Remove A.txt from lesson context').click();
+          await button('A.txt', 'A.txt').waitFor({state: 'hidden'});
+        } else {
+          await button('B.txt', 'B.txt').click();
+          await previewTitle.filter({hasText: 'B.txt'}).waitFor();
+        }
+        await page.evaluate(async () => {
+          window.releaseContextRead();
+          delete window.releaseContextRead;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        assert.deepEqual(await previewTitle.allTextContents(), remove ? [] : ['B.txt']);
+        if (!remove) await button('Dateivorschau schließen', 'Close file preview').click();
+      }
+      await contextPanel.getByRole('button', {name: de ? 'Schließen' : 'Close'}).click();
+
       const rightsDialog = page.getByRole('dialog', {name: de ? 'Agentenrechte' : 'Agent permissions'});
       const shield = page.locator('.agent-rights-shield');
       const settingsEntry = page.locator('.agent-rights-entry');
@@ -500,6 +549,27 @@ try {
         await files.getByRole('button', {name: de ? 'Anhang ' + name + ' entfernen' : 'Remove attachment ' + name}).click();
       }
       assert.equal(await field.evaluate(node => node === document.activeElement), true);
+      await field.fill('https://youtu.be/abcdefghijk');
+      await button('Transkript einfügen', 'Paste transcript').click();
+      const transcript = page.locator('dialog.chat-transcript');
+      await transcript.locator('textarea').fill('00:01 Kondensation am Glas.');
+      await transcript.locator('form').evaluate(form => {
+        const original = FileReader.prototype.readAsDataURL;
+        FileReader.prototype.readAsDataURL = function(file) {
+          FileReader.prototype.readAsDataURL = original;
+          window.finishTranscript = () => original.call(this, file);
+        };
+        form.requestSubmit();
+        form.requestSubmit();
+      });
+      assert.ok(await transcript.locator('button[type=submit]').isDisabled());
+      await page.evaluate(() => window.finishTranscript());
+      await transcript.waitFor({state: 'hidden'});
+      await page.waitForFunction(() => document.querySelector('.lesson-chat-send')?.disabled === false);
+      assert.deepEqual(await files.locator('li .chat-file-name').allTextContents(), ['YouTube-abcdefghijk.txt']);
+      await files.locator('summary').click();
+      await files.getByRole('button', {name: de ? 'Anhang YouTube-abcdefghijk.txt entfernen' : 'Remove attachment YouTube-abcdefghijk.txt'}).click();
+      await field.fill('');
       await shield.focus();
       await page.keyboard.press('Enter');
       await rightsDialog.waitFor();
@@ -976,6 +1046,17 @@ try {
       await needsReply.press('Enter');
       await needsReply.waitFor({state: 'hidden'});
       assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
+      const partialAnswer = requestCard.locator('input[name="dauer"]');
+      await partialAnswer.fill('Zehn Minuten.');
+      await button('Gespräche öffnen', 'Open conversations').click();
+      await page.locator('.lesson-chat-overview').getByRole('button', {name: /Testgespräch ohne Auftrag/}).click();
+      await page.getByRole('heading', {name: 'Testgespräch ohne Auftrag', exact: true}).waitFor();
+      assert.equal(await partialAnswer.count(), 0);
+      await needsReply.click();
+      assert.equal(await partialAnswer.inputValue(), 'Zehn Minuten.');
+      fixture.askQuestion('next-clarification', 'Wie lange dauert die Auswertung?');
+      await requestCard.getByText('Wie lange dauert die Auswertung?').waitFor();
+      assert.equal(await partialAnswer.inputValue(), '', 'another question must not inherit the previous answer');
       fixture.askMedia({kind: 'speech', dialogue: true, voice: 'marin', direction: 'Surprised', segments: [
         'Six?', {voice: 'cedar', direction: 'Reassuring', text: 'Yes, six.'},
       ]});

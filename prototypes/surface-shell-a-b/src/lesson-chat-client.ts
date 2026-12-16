@@ -267,11 +267,13 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         item.version = result.draftVersion;
         item.saved = value;
       }
+      item.error = undefined;
     })().catch(error => {
       item.error = (error as Error).message;
       throw error;
     }).finally(() => {
       item.writing = undefined;
+      item.conflictVersion = undefined;
       notifyDraft();
     });
     return item.writing;
@@ -344,10 +346,12 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       notifyDraft();
       return;
     }
+    // A concurrent poll can render the editor while the replacement is still
+    // pending. Keep the error and the choice visible until the write settles.
     item.version = latest;
-    item.conflictVersion = undefined;
-    item.error = undefined;
-    await flushDraft(id, item);
+    const writing = flushDraft(id, item);
+    notifyDraft();
+    await writing;
   }
 
   async function changeConversation(change: ConversationChange) {
@@ -508,7 +512,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
-    draft, draftError: edit?.error, draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
+    draft, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
+    draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);
       if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});
@@ -525,7 +530,7 @@ export type LessonChat = ReturnType<typeof useLessonChat>;
 export function previewFile(file: File): Promise<PreviewFile> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(Error('Die Datei konnte nicht gelesen werden.'));
+    reader.onabort = reader.onerror = () => reject(Error('Die Datei konnte nicht gelesen werden.'));
     reader.onload = () => resolve({name: file.name, type: file.type, data: String(reader.result).split(',')[1]});
     reader.readAsDataURL(file);
   });

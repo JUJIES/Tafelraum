@@ -174,7 +174,23 @@ browserCheck: try {
     await retry.waitFor();
     assert.equal((await state()).draft.text, 'Dritte Fassung');
     await retry.click();
+    // A state poll during replacement must not dismiss the conflict before
+    // the archive acknowledges the new version.
+    let releaseReplacement;
+    const heldReplacement = new Promise(resolve => { releaseReplacement = resolve; });
+    await page.route(changeURL, async route => {
+      await heldReplacement;
+      await route.continue();
+    }, {times: 1});
+    const replacing = page.waitForRequest(changeURL);
     await replace.click();
+    await replacing;
+    try {
+      await page.waitForResponse(item => item.url().startsWith(origin + '/_agent-experiment/state?'));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await replace.isVisible(), 'A pending replacement must stay visible');
+      assert.ok(await replace.isDisabled());
+    } finally { releaseReplacement(); }
     await replace.waitFor({state: 'hidden'});
     assert.equal((await state()).draft, null);
 

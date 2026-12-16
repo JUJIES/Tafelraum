@@ -1,12 +1,13 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Paperclip, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
-import {chatAction, chatWebSources, previewFile, type ChatDraft, type DraftFile, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {chatAction, chatWebSources, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
 import {transcriptName, youtubeLink} from '../youtube-link.mjs';
 import {ChatTranscript, draftVideo} from './ChatTranscript';
 import {ChatDictation} from './ChatDictation';
 import {ChatModelChoice} from './ChatModelChoice';
 import {useChatSuggestion} from './useChatSuggestion';
+import {ChatFilePreview, DraftFiles, useChatFiles} from './ChatFiles';
 import {useChatInput} from './useChatInput';
 import {lessonMaterialUsageLookup, type LessonMaterialUsage} from './lesson-materials';
 import {ChatCanvas, ChatImage, chatMaterialLoader, MaterialReference} from './ChatPreview';
@@ -14,7 +15,7 @@ import {ChatAudio} from './ChatAudio';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
 import {ChatSteering, ChatSteeringHistory, stoppingTask} from './ChatSteering';
 import {ChatArtifacts} from './ChatArtifacts';
-import {ChatTransfers, fileOffer, useChatTransfer, TransferButtons, type ChatMaterialActions} from './chat-material-transfer';
+import {ChatTransfers, type ChatMaterialActions} from './chat-material-transfer';
 import {withTeacherAiAction} from './teacher-ai-action';
 import {chatMarkdown, observeChatTables} from './lesson-chat-markdown';
 import {openExternalWebUrl} from './canvas/external-link';
@@ -53,11 +54,6 @@ function DraftRecovery({conflict, empty, disabled, retry}: {
       </button>
     </>}
   </div>;
-}
-
-function AttachmentName({name}: {name: string}) {
-  const end = name.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? '';
-  return <bdi className="chat-file-name" title={name}><span>{name.slice(0, name.length - end.length)}</span>{end}</bdi>;
 }
 
 function SourceLink({entry: {title, url}, card, showTitle}: {entry: Source; card?: string; showTitle?: boolean}) {
@@ -226,7 +222,8 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   </li>;
 }
 
-function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
+function TurnQuestion({request, turnId, answers, stopping, isCurrent, onAnswer}: {
+  answers: Map<string, string>;
   request: ChatRequest; turnId: string; stopping: boolean; isCurrent(): boolean; onAnswer(value: object | boolean): Promise<void>;
 }) {
   const [submitted, setSubmitted] = useState(false);
@@ -338,18 +335,27 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
       <button className="action-button" type="button" onClick={() => void answer(true)}>{t('Zustimmen')}</button>
     </div>
   </fieldset>;
+  return <QuestionForm request={request} answers={answers} disabled={submitted || stopping} answer={answer}/>;
+}
+
+function QuestionForm({request, answers, disabled, answer}: {
+  request: Extract<ChatRequest, {kind: 'questions'}>; answers: Map<string, string>;
+  disabled: boolean; answer(value: object): Promise<void>;
+}) {
   return <form className="lesson-chat-request" onSubmit={event => {
     event.preventDefault();
     void answer(Object.fromEntries(new FormData(event.currentTarget)));
   }}>
-    <fieldset disabled={submitted || stopping}>
+    <fieldset disabled={disabled}>
       {request.questions.map((question, index) => <label key={question.id}>
         {question.question}
-        {question.options?.length && !question.isOther ? <select name={question.id} required defaultValue="">
+        {question.options?.length && !question.isOther ? <select name={question.id} required
+          defaultValue={answers.get(question.id) ?? ''} onChange={event => answers.set(question.id, event.currentTarget.value)}>
           <option value="" disabled>{t('Antwort wählen')}</option>
           {question.options.map(option => <option key={option.label} value={option.label}>{option.label} · {option.description}</option>)}
         </select> : <>
-          <input name={question.id} required maxLength={2000} list={'lesson-chat-question-' + index}/>
+          <input name={question.id} required maxLength={2000} list={'lesson-chat-question-' + index}
+            defaultValue={answers.get(question.id) ?? ''} onChange={event => answers.set(question.id, event.currentTarget.value)}/>
           <datalist id={'lesson-chat-question-' + index}>
             {question.options?.map(option => <option key={option.label} value={option.label}>{option.description}</option>)}
           </datalist>
@@ -362,22 +368,54 @@ function TurnQuestion({request, turnId, stopping, isCurrent, onAnswer}: {
   </form>;
 }
 
-function FilePreview({file}: {file: DraftFile}) {
-  const extension = file.name.split('.').at(-1)?.toLowerCase();
-  const imageTypes: Record<string, string> = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp'};
-  const imageType = extension && imageTypes[extension];
-  if (imageType) {
-    return <img src={`data:${imageType};base64,${file.data}`} alt={file.name}/>;
-  }
-  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    return <a className="action-button" download={file.name} href={`data:application/pdf;base64,${file.data}`}>{t('PDF herunterladen')}</a>;
-  }
-  if (/\.(wav|mp3|m4a|mp4|flac|ogg|opus|oga|webm|aac)$/i.test(file.name)) {
-    const type = extension === 'mp3' ? 'mpeg' : extension === 'm4a' ? 'mp4' : extension;
-    return <audio controls preload="metadata" style={{maxWidth: '100%'}} aria-label={file.name} src={`data:audio/${type};base64,${file.data}`}/>;
-  }
-  const bytes = Uint8Array.from(atob(file.data.slice(0, 8000)), character => character.charCodeAt(0));
-  return <pre>{new TextDecoder().decode(bytes)}{file.data.length > 8000 && '…'}</pre>;
+function MessageInput({input, text, editing, canSend, suggestion, onText, onTranscript, addFiles}: {
+  input: ReturnType<typeof useChatInput>; text: string; editing: boolean; canSend: boolean;
+  suggestion: ReturnType<typeof useChatSuggestion>; onText(text: string): void; onTranscript(text: string): void;
+  addFiles(files: File[]): void;
+}) {
+  return <textarea ref={input} rows={1} maxLength={2000} value={text} readOnly={!editing}
+    onPaste={event => {
+      if (!editing) return;
+      const pasted = event.clipboardData.getData('text/plain');
+      if (pasted.length + text.length > 2000 && /^(?:WEBVTT|(?:\d+:)?\d{1,2}:\d{2}\b)/m.test(pasted)) {
+        event.preventDefault();
+        onTranscript(pasted);
+        return;
+      }
+      const image = (type: string) => /^image\/(png|jpeg|webp)$/.test(type);
+      const files = [...event.clipboardData.files].filter(file => image(file.type));
+      if (!files.length) {
+        for (const item of event.clipboardData.items) {
+          if (item.kind !== 'file' || !image(item.type)) continue;
+          const file = item.getAsFile();
+          if (file) files.push(file);
+        }
+      }
+      if (!files.length) return;
+      event.preventDefault();
+      void addFiles(files);
+    }}
+    aria-label={t('Nachricht')} placeholder={suggestion.text || t('Nachricht …')}
+    aria-description={suggestion.text ? t('Vorschlag mit Enter übernehmen') : undefined}
+    data-suggestion={suggestion.text ? 'true' : undefined}
+    onChange={event => onText(event.target.value)}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape' && suggestion.text) {
+        event.stopPropagation();
+        suggestion.dismiss();
+        return;
+      }
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (suggestion.text && !event.currentTarget.value) {
+        onText(suggestion.text);
+        suggestion.dismiss();
+        return;
+      }
+      if (canSend) event.currentTarget.form?.requestSubmit();
+    }}/>
 }
 
 function ResizeChat({width, onResize}: {width: number; onResize(value: number): void}) {
@@ -422,7 +460,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const list = useRef<HTMLElement>(null);
   const focusNext = useRef<'edge' | 'history' | 'workspace' | 'back' | 'list'>(undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState<{conversationId: string; lessonId?: string; file: DraftFile}>();
   const [rename, setRename] = useState<{id: string; revision: number; title: string}>();
   const [transcript, setTranscript] = useState<string>();
   const [contextView, setContextView] = useState<'legacy' | 'files'>();
@@ -432,8 +469,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const conversationTitle = useRef<HTMLHeadingElement>(null);
-  const [readingIds, setReadingIds] = useState(new Set<string>());
-  const fileReads = useRef(new Map<string, Promise<boolean | undefined>>());
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -449,7 +484,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const [stoppingKey, setStoppingKey] = useState<string>();
   const {conversation, draft, running, activeTurn: active} = chat;
   const conversationId = conversation?.id;
-  const reading = !!conversationId && readingIds.has(conversationId);
   const zoom = useChatZoom();
   const [collapsed, setCollapsed] = useState(false);
   const [selection, select] = useState<ChatSelection>();
@@ -463,7 +497,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const conversationLayout = !overview || workspace;
   const showConversation = open && conversationLayout;
   const request = active?.pending;
-  const requestId = request?.id ?? running?.pendingRequestId ?? running?.pendingApprovalId;
+  const requestId = (running && 'pending' in running ? running.pending?.id : undefined)
+    ?? running?.pendingRequestId ?? running?.pendingApprovalId;
+  // The host keeps this identity visible in other conversations. Retain
+  // unfinished answers only for this request, never approval choices.
+  const requestKey = JSON.stringify([chat.connectionId, running?.conversationId, running?.id, requestId]);
+  const answers = useMemo(() => new Map<string, string>(), [requestKey]);
   const requestIsVisible = !!request && visibleRequest === request.id;
   const otherTurn = !!running && running.conversationId !== conversationId;
   const runningKey = running && JSON.stringify([chat.connectionId, running.id]);
@@ -474,8 +513,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const editing = draftReady && !draft.clientTurnId;
   const videoUrl = useMemo(() => draftVideo(draft.text), [draft.text]);
   const fileCount = draft.attachments.length + draft.saved.length;
-  const transfer = useChatTransfer({actions: materialActions, chat, lessonId});
-  const attachmentSummary = useRef<HTMLElement>(null);
+  const files = useChatFiles(chat, lessonId, editing, clearError, fail);
+  const {reading, addFiles} = files;
   const contextBound = draft.saved.length > 0;
   const legacyExchanges = editing && chat.connected
     ? chat.messages.flatMap((exchange, index) => isLegacyChatExchange(exchange) ? [{exchange, index}] : [])
@@ -484,16 +523,15 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     const exchange = chat.messages[index];
     return length + (exchange ? exchange.question.length + exchange.answer.length : 0);
   }, 0);
+  const composerReady = draftReady && chat.connected && !chat.switchingModel && !chat.draftError && !reading;
   const suggestion = useChatSuggestion(
     JSON.stringify([conversationId, lessonId, chat.connectionId, chat.status?.model, chat.workMode, chat.collection]),
-    !!(showConversation && chat.suggestions && chat.connected && editing && !chat.switchingModel && !chat.draftError
-      && !draft.text && !draft.attachments.length && !draft.saved.length && !chat.recall.length && !reading),
+    showConversation && chat.suggestions && composerReady && !draft.clientTurnId && !draft.text && !fileCount && !chat.recall.length,
     !chat.busy && !chat.pending && !running, chat.suggestionTurnId, conversationId, chat.connectionId);
   const input = useChatInput(draft.text || suggestion.text, conversation?.status === 'active' && !active, workspace ? zoom.size : undefined);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();
-  const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
-    && !reading && !!draft.text.trim() && recallSize <= 16000
+  const canSend = composerReady && !chat.busy && !chat.pending && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const undoHintEffectId = chat.workMode && chat.workMode !== 'draft' && !chat.workModeError
     ? chat.undoEffectId : undefined;
@@ -507,7 +545,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   };
 
   useLayoutEffect(() => {
-    setPreview(undefined);
     setTranscript(undefined);
     setContextView(undefined);
     setRename(undefined);
@@ -625,43 +662,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
 
   function clearError() { setErrors(current => ({...current, [errorKey]: ''})); }
   function fail(reason: unknown) { setErrors(current => ({...current, [errorKey]: (reason as Error).message})); }
-  async function addFiles(files: FileList | File[]) {
-    if (!editing || !conversationId) return;
-    clearError();
-    // Snapshot the FileList before the input resets. Keep insertion order within
-    // this draft while other conversations can read their own files independently.
-    const selected = [...files];
-    const previous = fileReads.current.get(conversationId);
-    const batch = Promise.resolve(previous).then(async () => {
-      if (selected.length + draft.attachments.length + draft.saved.length > 4) throw Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.'));
-      if (selected.some(file => !file.size || file.size > 3 * 1024 * 1024)) throw Error(t('Anhänge dürfen jeweils höchstens 3 MB groß sein.'));
-      const attachments = await Promise.all(selected.map(previewFile));
-      chat.editDraft(conversationId, latest => {
-        if (latest.attachments.length + latest.saved.length + attachments.length > 4) throw Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.'));
-        const combined = [...latest.attachments, ...attachments];
-        if (combined.reduce((size, file) => size + atob(file.data).length, 0) > 8 * 1024 * 1024) {
-          throw Error(t('Wähle insgesamt höchstens 8 MB an Anhängen.'));
-        }
-        return {attachments: combined};
-      });
-      return true;
-    }).catch(reason => { fail(reason); return undefined; });
-    fileReads.current.set(conversationId, batch);
-    setReadingIds(new Set(fileReads.current.keys()));
-    try { return await batch; }
-    finally {
-      if (fileReads.current.get(conversationId) === batch) {
-        fileReads.current.delete(conversationId);
-        setReadingIds(new Set(fileReads.current.keys()));
-      }
-    }
-  }
-
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!canSend || (conversationId && fileReads.current.has(conversationId))) return;
+    if (!canSend || files.isReading()) return;
     clearError();
-    setPreview(undefined);
+    files.close();
     followEnd.current = true;
     suggestion.dismiss();
     try {
@@ -689,33 +694,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     catch (reason) { fail(reason); }
   }
 
-  async function viewContext(id: string, sourceLesson?: string) {
-    if (!conversationId || !sourceLesson) return;
-    clearError();
-    try {
-      const file = await chatAction<PreviewFile>('context-read', {lessonId: sourceLesson, id}, chat.connectionId);
-      if (chat.isCurrent(conversationId, chat.connectionId, sourceLesson)) setPreview({conversationId, lessonId: sourceLesson, file});
-    }
-    catch (reason) { fail(reason); }
-  }
-
-  function afterDetach() {
-    setPreview(undefined);
-    (fileCount === 1 ? input.current : attachmentSummary.current)?.focus();
-  }
-
   function attachSaved(file: ContextFile) {
     if (draft.attachments.length + draft.saved.length >= 4) return fail(Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.')));
     edit({saved: [...draft.saved, file.id], contextLessonId: lessonId});
-  }
-
-  function detachSaved(id: string, sourceLesson = draft.contextLessonId) {
-    if (!conversationId) return;
-    chat.editDraft(conversationId, latest => {
-      if (latest.contextLessonId !== sourceLesson || !latest.saved.includes(id)) return {};
-      const next = latest.saved.filter(item => item !== id);
-      return {saved: next, contextLessonId: next.length ? latest.contextLessonId : undefined};
-    });
   }
 
   function stop(turn: ActiveChatTurn) {
@@ -1000,7 +981,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           {request && active && <div ref={requestCard} tabIndex={-1} id="lesson-chat-current-request" className="lesson-chat-request-card"
             role="group" aria-label={t('Antwort nötig')}>
             <span ref={requestStart} className="lesson-chat-request-start" aria-hidden="true"/>
-            <TurnQuestion key={active.id + request.id} request={request} turnId={active.id} stopping={stopping}
+            <TurnQuestion key={requestKey} request={request} turnId={active.id} answers={answers} stopping={stopping}
               isCurrent={() => chat.isCurrent(active.conversationId, chat.connectionId)}
               onAnswer={value => action('answer', {conversationId: active.conversationId, turnId: active.id, requestId: request.id, value})}/>
           </div>}
@@ -1030,7 +1011,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button type="button" className="action-button icon-only" ref={contextClose} aria-label={t('Schließen')}
               onClick={() => { setContextView(undefined); menuButton.current?.focus(); }}><X size={18}/></button></header>
           <ul>{saved.map(file => <li key={file.id}>
-            <button className="action-button" type="button" onClick={() => void viewContext(file.id, lessonId)}>{file.name}</button>
+            <button className="action-button" type="button" onClick={() => void files.viewContext(file.id)}>{file.name}</button>
             <button className="action-button icon-only" type="button" disabled={!editing || draft.saved.includes(file.id) || (contextBound && draft.contextLessonId !== lessonId)}
               aria-label={t('{0} anhängen', file.name)} title={t('{0} anhängen', file.name)} onClick={() => attachSaved(file)}><Plus size={18}/></button>
             <button className="action-button icon-only" type="button" aria-label={t('{0} aus dem Stundenkontext entfernen', file.name)}
@@ -1038,17 +1019,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
                 if (!window.confirm(t('„{0}“ aus dem Stundenkontext entfernen?', file.name)
                   + (chat.busy ? '\n' + t('Der laufende Auftrag kann dadurch abgebrochen werden.') : ''))) return;
                 void action('context-remove', {lessonId, id: file.id}).then(() => {
-                  detachSaved(file.id, lessonId);
-                  if (chat.isCurrent(conversationId, chat.connectionId, lessonId)) setPreview(undefined);
+                  files.detachSaved(file.id, lessonId);
+                  if (chat.isCurrent(conversationId, chat.connectionId, lessonId)) files.removed(file.id);
                 }).catch(() => undefined);
               }}><X size={18}/></button>
           </li>)}</ul>
         </section>}
-        {preview && preview.conversationId === conversationId && (preview.lessonId === undefined || preview.lessonId === lessonId) && <div className="lesson-chat-preview">
-          <div><strong>{preview.file.name}</strong><button className="action-button icon-only" type="button" aria-label={t('Dateivorschau schließen')}
-            onClick={() => setPreview(undefined)}><X size={18}/></button></div>
-          <FilePreview file={preview.file}/>
-        </div>}
+        {files.preview && <ChatFilePreview file={files.preview} close={files.close}/>}
         {showConversation && errors[errorKey] && <p className="lesson-chat-error" role="alert">{t(errors[errorKey])}</p>}
         <div className="lesson-chat-other-turn" aria-live="polite">
           {(otherTurn || (request && !requestIsVisible && !stopping)) && <button className="action-button" type="button"
@@ -1066,91 +1043,17 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               void chat.resetSend().catch(fail);
             }}>{t('Sendeversuch zurücksetzen')}</button>}
           {chat.draftError && <DraftRecovery conflict={chat.draftConflict} empty={!draft.text && !fileCount}
-            disabled={reading || !draftReady} retry={choice => void chat.retryDraft(conversation.id, choice).catch(fail)}/>}
+            disabled={reading || !draftReady || chat.retryingDraft} retry={choice => void chat.retryDraft(conversation.id, choice).catch(fail)}/>}
           {contextBound && draft.contextLessonId && <p className="lesson-chat-status">
             {lessonName(draft.contextLessonId) ?? t('Gebundener Stundenkontext')}
             {draft.contextLessonId !== lessonId && <><br/>{t('Öffne diese Stunde oder entferne ihren Kontext aus dem Entwurf.')}</>}
           </p>}
-          {!!fileCount && <div className="chat-draft-files" key={conversationId}>
-            <details>
-              <summary ref={attachmentSummary} {...(editing && fileCount === 1 && draft.attachments[0]
-                ? transfer(fileOffer(draft.attachments[0].name, {file: draft.attachments[0]}))?.props : undefined)}>
-                <Paperclip size={14} aria-hidden="true"/>
-                {fileCount === 1 && draft.attachments[0]
-                  ? <AttachmentName name={draft.attachments[0].name}/>
-                  : <span>{fileCount} {t(fileCount === 1 ? 'Anhang' : 'Anhänge')}</span>}
-                <ChevronDown size={14} aria-hidden="true"/>
-              </summary>
-              <ul aria-label={t('Anhänge')} className="lesson-chat-attachments">
-                {draft.attachments.map((file, index) => {
-                  const drag = editing ? transfer(fileOffer(file.name, {file})) : undefined;
-                  return <li key={index} {...drag?.props}>
-                    <button type="button" className="action-button" onClick={() => conversationId && setPreview({conversationId, file})}><AttachmentName name={file.name}/></button>
-                    <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
-                      onClick={() => { const attachments = draft.attachments.filter((_, n) => n !== index);
-                        edit({attachments}); afterDetach(); }}><X size={16}/></button>
-                    {drag && <TransferButtons name={file.name} offer={drag.offer}/>}
-                  </li>;
-                })}
-                {draft.saved.map(id => {
-                  const name = (lessonId === draft.contextLessonId ? saved.find(file => file.id === id)?.name : undefined) ?? t('Gespeicherte Kontextdatei');
-                  const drag = editing && lessonId === draft.contextLessonId ? transfer(fileOffer(name, {savedId: id})) : undefined;
-                  return <li key={id} {...drag?.props}>
-                    <button type="button" className="action-button" disabled={!chat.connected || lessonId !== draft.contextLessonId}
-                      onClick={() => void viewContext(id, draft.contextLessonId)}><AttachmentName name={name}/></button>
-                    <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', name)}
-                      onClick={() => { detachSaved(id); afterDetach(); }}><X size={16}/></button>
-                    {drag && <TransferButtons name={name} offer={drag.offer}/>}
-                  </li>;
-                })}
-              </ul>
-            </details>
-          </div>}
+          {!!fileCount && <DraftFiles key={conversationId} chat={chat} files={files} lessonId={lessonId} editing={editing}
+            actions={materialActions} focusInput={() => input.current?.focus()}/>}
           {videoUrl && editing && !draft.attachments.some(file => file.name === transcriptName(youtubeLink(videoUrl).videoId)) &&
             <button type="button" className="action-button" onClick={() => setTranscript('')}>{t('Transkript einfügen')}</button>}
-          <textarea ref={input} rows={1} maxLength={2000} value={draft.text} readOnly={!editing}
-            onPaste={event => {
-              if (!editing) return;
-              const pasted = event.clipboardData.getData('text/plain');
-              if (pasted.length + draft.text.length > 2000 && /^(?:WEBVTT|(?:\d+:)?\d{1,2}:\d{2}\b)/m.test(pasted)) {
-                event.preventDefault();
-                setTranscript(pasted);
-                return;
-              }
-              const image = (type: string) => /^image\/(png|jpeg|webp)$/.test(type);
-              const files = [...event.clipboardData.files].filter(file => image(file.type));
-              if (!files.length) {
-                for (const item of event.clipboardData.items) {
-                  if (item.kind !== 'file' || !image(item.type)) continue;
-                  const file = item.getAsFile();
-                  if (file) files.push(file);
-                }
-              }
-              if (!files.length) return;
-              event.preventDefault();
-              void addFiles(files);
-            }}
-            aria-label={t('Nachricht')} placeholder={suggestion.text || t('Nachricht …')}
-            aria-description={suggestion.text ? t('Vorschlag mit Enter übernehmen') : undefined}
-            data-suggestion={suggestion.text ? 'true' : undefined}
-            onChange={event => edit({text: event.target.value})}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Escape' && suggestion.text) {
-                event.stopPropagation();
-                suggestion.dismiss();
-                return;
-              }
-              if (event.key !== 'Enter' || event.shiftKey) return;
-              event.preventDefault();
-              if (event.repeat) return;
-              if (suggestion.text && !event.currentTarget.value) {
-                edit({text: suggestion.text});
-                suggestion.dismiss();
-                return;
-              }
-              if (canSend) event.currentTarget.form?.requestSubmit();
-            }}/>
+          <MessageInput input={input} text={draft.text} editing={editing} canSend={canSend} suggestion={suggestion}
+            onText={text => edit({text})} onTranscript={setTranscript} addFiles={addFiles}/>
           <div className="lesson-chat-actions">
             <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
               if (event.currentTarget.files) void addFiles(event.currentTarget.files);

@@ -233,7 +233,16 @@ When retrying a failed draft save, accept an identical stored copy without
 another write. If a newer draft differs, keep local edits visible and let the
 teacher load the saved version or replace it. Replacing with an empty draft
 explicitly deletes the saved draft. A further version change requires a new
-decision. File batches are read in selection order per conversation.
+decision. Keep the conflict visible and disable its actions while a replacement
+write awaits acknowledgement.
+
+File batches are read in selection order per conversation. Sending waits for
+file reads to finish. A transcript can only be attached once per submission.
+Discard late preview results when the selection, source file, lesson or
+connection changes.
+
+Keep unfinished question answers in memory for the same connection,
+conversation, turn and request. Never restore an approval from this state.
 
 A stored turn ID acknowledges its own draft. A completed or interrupted turn
 can release the composer while the HTTP reply is still in flight. If another

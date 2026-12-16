@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Keep pending chat actions tied to their origin
+
+ChatFiles owns file reads and preview cancellation. Enter accepts a
+suggestion into the draft before a separate send. Unfinished answers belong to a single question and
+stay in memory. Conflict actions remain disabled until the write settles.
+These UI changes require no archive migration.
+
 ## 2026-12-16 · Reconcile drafts and delayed sends by conversation
 
 Require a teacher choice before replacing a competing draft on retry.
