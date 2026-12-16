@@ -1,6 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
-import {lstat, mkdir, open, realpath, rename, rm, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, open, realpath, rename, rm, rmdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const loginFailed = 'Die ChatGPT-Anmeldung konnte nicht bestätigt werden.';
@@ -83,6 +83,18 @@ async function openBinding(directory) {
       return record;
     } finally { await handle.close(); }
   }
+  // Publish only complete records under the exclusive account lock. A short
+  // write must not leave a truncated journal that blocks future restores.
+  async function writeRecord(path, record) {
+    const temp = path + '.' + randomUUID();
+    try {
+      await writeFile(temp, JSON.stringify(record), {flag: 'wx', mode: 0o600});
+      await rename(temp, path);
+    } catch (error) {
+      if (error.code !== 'EEXIST') await rm(temp, {force: true});
+      throw error;
+    }
+  }
   // A crash leaves scratch files behind. Remove only the directory we
   // created, never a replacement, a link, or an arbitrary configured path.
   async function cleanup() {
@@ -110,17 +122,21 @@ async function openBinding(directory) {
     get saved() { return saved; },
     cleanup,
     async profile(id) {
+      if (await readRecord(journal)) throw Error(loginFailed);
       const profileDir = join(directory, 'login-' + id);
       await mkdir(profileDir, {mode: 0o700});
-      const {dev, ino} = await lstat(profileDir, {bigint: true});
-      await writeFile(journal, JSON.stringify({id, dev: String(dev), ino: String(ino)}), {mode: 0o600, flag: 'wx'});
+      try {
+        const {dev, ino} = await lstat(profileDir, {bigint: true});
+        await writeRecord(journal, {id, dev: String(dev), ino: String(ino)});
+      } catch (error) {
+        // The account process has not started yet. Only remove an empty directory.
+        await rmdir(profileDir);
+        throw error;
+      }
       return {profileDir, lockFd: lock.fd};
     },
     async remember(id, recipient) {
-      const temp = file + '.' + randomUUID();
-      await writeFile(temp, JSON.stringify({id, recipient}), {flag: 'wx', mode: 0o600});
-      try { await rename(temp, file); }
-      finally { await rm(temp, {force: true}); }
+      await writeRecord(file, {id, recipient});
       saved = {id, recipient};
     },
     async forget() {

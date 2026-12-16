@@ -402,3 +402,24 @@ test('missing Keychain entry never triggers a silent login, disabling the chat r
   assert.equal(c.calls.filter(method => method === 'account/logout').length, 1);
   assert.deepEqual(await readdir(directory), []);
 });
+
+test('a failed scratch journal write does not block the next personal restore', mac, async t => {
+  const {loginOnce, host, directory} = await isolated(t);
+  await (await loginOnce()).session.close();
+  // Limit only the synthetic child. Creation succeeds, writing the record fails.
+  const {execFileSync} = await import('node:child_process');
+  const child = `
+    import {createCodexSession} from '${new URL('./codex-session.mjs', import.meta.url).href}';
+    const session = createCodexSession({persistentAccountDir: process.argv[1],
+      openAccount: async () => { process.exitCode = 1; }});
+    await session.restore();
+    if (session.status().phase !== 'error') process.exitCode = 1;
+    await session.close();
+  `;
+  execFileSync('/bin/sh', ['-c', 'ulimit -f 0; trap "" XFSZ; exec "$@"', 'test',
+    process.execPath, '--input-type=module', '-e', child, directory]);
+  assert.deepEqual(await readdir(directory), ['connection.json']);
+  const retry = host();
+  await retry.session.restore();
+  assert.equal(retry.session.status().phase, 'connected');
+});
