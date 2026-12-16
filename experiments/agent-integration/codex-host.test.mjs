@@ -346,3 +346,22 @@ test('a broken native stream after dispatch cannot repeat a product operation', 
   assert.equal(attempts, 1);
   await agent.close();
 });
+
+test('a crashed account process releases its profile even when a helper inherited stdout', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'tafelraum-crash-'));
+  t.after(() => rm(workspace, {recursive: true, force: true}));
+  const binary = join(workspace, 'synthetic.mjs');
+  await writeFile(binary, `#!${process.execPath}
+import {spawn} from 'node:child_process';
+process.stdin.once('data', () => {
+  spawn('/bin/sleep', ['6'], {stdio: ['ignore', 'inherit', 'ignore']});
+  process.exit(1);
+});
+`, {mode: 0o700});
+  const started = Date.now();
+  await assert.rejects(openCodexAccount({binary, workspace}), /Codex App Server wurde beendet/);
+  assert.ok(Date.now() - started < 4500, 'shutdown waited for the inherited pipe');
+  assert.deepEqual(await readdir(workspace), ['synthetic.mjs']);
+});

@@ -710,6 +710,11 @@ async function initializeServer(child, navigation, clientName) {
 
   child.on('error', stop);
   child.stdin.on('error', stop);
+  // A helper can keep stdout open after the account process crashes.
+  // Shut down its process group on failure, before waiting for pipe EOF.
+  child.once('exit', code => {
+    if (navigation && code !== 0) void close();
+  });
   child.once('close', stop);
   createInterface({input: child.stdout}).on('line', line => {
     let value;
