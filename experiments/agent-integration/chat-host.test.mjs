@@ -749,6 +749,81 @@ test('native model requests follow the host connection and current source rights
   }
 });
 
+test('removing lesson context invalidates pending file reads and state snapshots', {timeout: 15000}, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-context-poll-')));
+  const archive = join(root, 'archive');
+  const workspace = join(root, 'workspace');
+  await Promise.all([mkdir(archive), mkdir(workspace)]);
+  const listed = Promise.withResolvers();
+  const read = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let host, catalogs = 0, resolutions = 0, invalidate = false;
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, origin);
+    if (url.pathname === '/api/archive/status') return res.end(JSON.stringify({available: true, archiveRoot: archive}));
+    if (url.pathname === '/api/archive') {
+      if (invalidate) host.sourcesRemoved([a.id]);
+      if (++catalogs === 2) {
+        listed.resolve();
+        await resume.promise;
+      }
+      return res.end(JSON.stringify({classes: [archiveClass], catalog: {subjects: [subject], series: [series], lessons: [a], trash: []}}));
+    }
+    return host.handle(req, res, url);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  t.after(async () => {
+    resume.resolve();
+    await host?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  });
+  const files = await openLessonFiles(archive, workspace);
+  const file = attachment({name: 'Quelle.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
+  await files.saveContext(a.id, file);
+  host = await createLessonChatHost({previewOrigin: origin, archive, workspace, lessons: {
+    kit: {appUrl: origin},
+    async archiveCommand(action) {
+      assert.equal(action, 'resolve');
+      if (++resolutions === 2) {
+        read.resolve();
+        await resume.promise;
+      }
+      return {lesson: a};
+    },
+  }});
+  await host.startFixture('synthetic');
+  const poll = (version = -1) => fetch(origin + prefix + 'state?lesson=' + a.id + '&version=' + version,
+    {headers: {'X-Tafelraum-Agent': '1'}}).then(response => response.json());
+  const post = action => fetch(origin + prefix + action, {
+    method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json'},
+    body: JSON.stringify({lessonId: a.id, id: file.id}),
+  });
+  // Hold both final visibility checks after reading the file and its metadata.
+  const snapshot = poll();
+  const download = post('context-read');
+  await Promise.all([listed.promise, read.promise]);
+  assert.equal((await post('context-remove')).status, 200);
+  resume.resolve();
+  const state = await snapshot;
+  const response = await download;
+  assert.deepEqual({download: response.status, context: state.context.map(item => item.id)}, {download: 409, context: []});
+  assert.equal((await response.text()).includes(file.data), false);
+  const before = catalogs;
+  assert.equal((await poll(state.chatVersion)).context, undefined);
+  assert.equal(catalogs, before, 'an unchanged idle poll needs no further lesson catalogue reads');
+
+  // Revocations need not advance chatVersion. An unstable retry must not
+  // tell the client to keep a partial projection for the current version.
+  invalidate = true;
+  const unstable = await fetch(origin + prefix + 'state?lesson=' + a.id, {headers: {'X-Tafelraum-Agent': '1'}});
+  assert.equal(unstable.status, 409);
+  invalidate = false;
+  assert.deepEqual((await poll()).context, []);
+});
+
 test('Native account replacement drains the old connection and isolates archive access without read prompts', {timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-accounts-')));
   const archive = join(root, 'archive');

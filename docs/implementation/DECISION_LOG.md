@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Invalidate pending context reads on removal
+
+Access can change independently of the chat version. Check both before
+returning a state snapshot and reject a pending download across revocation.
+This prevents a removed file from remaining in a cached list or reaching
+a preview after removal. Stored chat records are unchanged.
+
 ## 2026-12-16 · Recover a single PDF after a lost archive acknowledgement
 
 Allow explicit recovery in the original lesson for a frozen PDF. Reuse an

@@ -492,6 +492,14 @@ compatible scope can keep its warm thread. Conversation switches can reuse
 the signed-in Codex process. Startup attempts to remove abandoned private
 scratch directories. New connections never adopt their contents.
 These controls cannot retract completed transmissions.
+
+A context file read that overlaps a revocation must fail before returning
+bytes. A state poll uses the chat version from before its asynchronous reads.
+If that version or access changes, the host retries once. A second access
+change returns HTTP 409 so the client requests a full snapshot on its next
+poll. Unchanged polls skip the context listing. Active turns still check
+their tracked sources.
+
 ### Transfer from chat
 
 `chat-material-transfer.tsx` carries a reference in memory. A drag

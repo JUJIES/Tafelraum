@@ -98,7 +98,6 @@ export async function createLessonChatHost({
     automationLifetime?.abort();
     automationLifetime = automation = enabling = undefined;
   }
-  let turnSettled;
   let contextRemoval;
   let collectionChange;
   const usesWorkModes = personal && navigation;
@@ -458,7 +457,7 @@ export async function createLessonChatHost({
     artifactAction?.controller.abort();
     retire(connection);
     chatVersion++;
-    await Promise.all([browserClosed, turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired.keys()]);
+    await Promise.all([browserClosed, turnReservation?.finished, artifactAction?.done, contextRemoval, collectionChange, workModeChange, ...retired.keys()]);
   }
 
   function connectionStatus() {
@@ -678,6 +677,124 @@ export async function createLessonChatHost({
     return json(200, {ok: true});
   }
 
+  function projectMessages(detail, lessonId, disclose, collection) {
+    const canPreview = disclose && connection?.conversationId === detail.id;
+    const project = (item, available) =>
+      projectMaterialResult(item, available, artifactAction?.artifactId === item.id, lessonId);
+    return detail.messages.map(({recipient, dependencies, requestHash, artifacts, uploads, nativeThread, failure, diagnostics, ...message}) => {
+      const owned = disclose && detail.status !== 'trash' && recipient === login?.recipient;
+      const effects = message.effects?.map(({requestDigest, ...effect}) =>
+        effect.status === 'confirmed' && ['media-speech', 'media-image'].includes(effect.kind)
+          && !(canPreview && connection.previews.has(effect.id))
+          ? {...effect, previewAvailable: false} : effect);
+      if (message.status === 'running') return {...message, effects};
+      return {...message, effects,
+        ...(owned && Array.isArray(uploads) && {uploads: uploads.map(item => ({...project(item, true), index: item.index}))}),
+        ...(Array.isArray(artifacts) && {artifacts: artifacts.map(item => project(item,
+          owned && (!resultDependencies(item, dependencies)?.collection || collection)))}),
+      };
+    });
+  }
+
+  async function readChatState(url, json, retry = true) {
+    const lessonId = url.searchParams.get('lesson') ?? '';
+    if (lessonId.length > 200) return json(400, {error: 'Ungültige Stunde.'});
+    await checkArchive();
+    await contextRemoval;
+    const requestedId = url.searchParams.get('conversationId');
+    const id = requestedId || chats.selectedId;
+    const startLogin = login;
+    const stateVersion = chatVersion;
+    const permissionVersion = accessVersion;
+    const fresh = url.searchParams.get('version') !== String(stateVersion);
+    let context;
+    let visible;
+    if (fresh && connectionStatus().phase === 'connected' && lessonId) {
+      visible = await visibleCatalog().catch(() => undefined);
+      if (visible?.has(lessonId)) {
+        const listed = await files.listContext(lessonId);
+        visible = await visibleCatalog().catch(() => undefined);
+        if (visible?.has(lessonId)) context = listed;
+      }
+    }
+    const current = connection;
+    if (current?.turn && navigation) await checkAccess(current, visible);
+    const granted = startLogin === login && !collectionChange && await collectionGranted(startLogin).catch(() => false);
+    let workMode;
+    let workModeError;
+    if (usesWorkModes && startLogin && startLogin === login && connectionStatus().phase === 'connected') {
+      try {
+        await workModeChange;
+        workMode = await files.getWorkMode(startLogin.recipient);
+        workModeError = blockedWorkModes.has(startLogin.recipient);
+      } catch { workModeError = true; }
+    }
+    if (workModeError && startLogin === login) connection?.suggestion?.controller.abort();
+    // Never stamp an earlier file list with a later revision. Retry once
+    // across a concurrent write. Further changes stay visible to the next poll.
+    const accessChanged = permissionVersion !== accessVersion || contextRemoval || startLogin !== login;
+    if (retry && (stateVersion !== chatVersion || accessChanged)) return readChatState(url, json, false);
+    if (accessChanged) return json(409, {error: 'Der Quellenzugriff hat sich erneut geändert. Lade den Chat neu.'});
+    const status = connectionStatus();
+    const disclose = status.phase === 'connected';
+    const collection = Boolean(granted && disclose && !collectionChange);
+    const detail = fresh ? chats.get(id) : chats.version(id);
+    if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
+    const messages = fresh && detail ? projectMessages(detail, lessonId, disclose, collection) : undefined;
+    const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
+    return json(200, {lessonId, status, busy, chatVersion: stateVersion,
+      ...(recovery && recovery.lessonId === lessonId && {undoEffectId: recovery.effectId}), connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
+      ...(disclose && {workMode, ...(workModeError && {workModeError})}),
+      conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
+      suggestionTurnId: disclose ? suggestionFor(id)?.turnId : undefined,
+      running: disclose ? liveTurn?.snapshot(id) : undefined,
+      ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
+        messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
+  }
+
+  async function handleLessonContext(action, req, json) {
+    if (connectionStatus().phase !== 'connected') return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+    const startLogin = login;
+    const value = await readJson(req, 12 * 1024);
+    try {
+      if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+      if (action === 'reference') {
+        const reference = await resolveReference(lessons, value);
+        if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+        return json(200, reference);
+      }
+      const lesson = await resolveVisible(value.lessonId);
+      if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+      if (contextRemoval) return json(409, {error: 'Der Stundenkontext wird geändert.'});
+      if (action === 'context-read') {
+        const version = accessVersion;
+        const file = await files.readContext(lesson.id, value.id);
+        await resolveVisible(lesson.id);
+        if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
+        if (version !== accessVersion || contextRemoval) {
+          return json(409, {error: 'Der Stundenkontext wurde geändert. Prüfe die Datei erneut.'});
+        }
+        return json(200, file);
+      }
+      if (typeof value.id !== 'string' || !/^[a-f0-9]{64}$/.test(value.id)) return json(400, {error: 'Unbekannte Kontextdatei.'});
+      let settled;
+      invalidateAccess();
+      contextRemoval = new Promise(resolve => { settled = resolve; });
+      try {
+        if (artifactAction?.dependencies.contexts.some(([id, known]) => id === lesson.id && known.includes(value.id))) {
+          artifactAction.controller.abort();
+        }
+        if (connection?.sources.has(lesson.id) || !navigation) retire(connection);
+        await files.removeContext(lesson.id, value.id);
+        chatVersion++;
+        return json(200, {ok: true});
+      } finally {
+        settled();
+        contextRemoval = undefined;
+      }
+    } catch (error) { return json(404, {error: error.message}); }
+  }
+
   async function handle(req, res, url) {
     const json = (status, data) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -690,66 +807,7 @@ export async function createLessonChatHost({
         return json(200, {phase, detail, model, effort, models, searchAvailable, busy, chatVersion});
       }
       if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
-        const lessonId = url.searchParams.get('lesson') ?? '';
-        if (lessonId.length > 200) return json(400, {error: 'Ungültige Stunde.'});
-        await checkArchive();
-        const requestedId = url.searchParams.get('conversationId');
-        const id = requestedId || chats.selectedId;
-        const startLogin = login;
-        let context;
-        let visible;
-        if (connectionStatus().phase === 'connected' && lessonId) {
-          visible = await visibleCatalog().catch(() => undefined);
-          if (visible?.has(lessonId)) {
-            const listed = await files.listContext(lessonId);
-            visible = await visibleCatalog().catch(() => undefined);
-            if (visible?.has(lessonId)) context = listed;
-          }
-        }
-        const current = connection;
-        if (current?.turn && navigation) await checkAccess(current, visible);
-        const permissionVersion = accessVersion;
-        const granted = startLogin === login && !collectionChange && await collectionGranted(startLogin).catch(() => false);
-        let workMode;
-        let workModeError;
-        if (usesWorkModes && startLogin && startLogin === login && connectionStatus().phase === 'connected') {
-          try {
-            await workModeChange;
-            workMode = await files.getWorkMode(startLogin.recipient);
-            workModeError = blockedWorkModes.has(startLogin.recipient);
-          } catch { workModeError = true; }
-        }
-        if (workModeError && startLogin === login) connection?.suggestion?.controller.abort();
-        const status = connectionStatus();
-        const disclose = startLogin === login && status.phase === 'connected';
-        const collection = Boolean(granted && disclose && permissionVersion === accessVersion && !collectionChange);
-        const stateVersion = chatVersion;
-        const fresh = url.searchParams.get('version') !== String(stateVersion);
-        const detail = fresh ? chats.get(id) : chats.version(id);
-        if (requestedId && !detail) return json(404, {error: 'Dieses Gespräch ist nicht verfügbar.'});
-        const messages = fresh ? detail?.messages.map(({recipient, dependencies, requestHash, artifacts, uploads, nativeThread, failure, diagnostics, ...message}) => ({
-          ...message, effects: message.effects?.map(({requestDigest, ...effect}) =>
-            effect.status === 'confirmed' && ['media-speech', 'media-image'].includes(effect.kind)
-              && !(disclose && connection?.conversationId === id && connection.previews.has(effect.id))
-              ? {...effect, previewAvailable: false} : effect),
-          ...(message.status !== 'running' && Array.isArray(uploads) && disclose && detail.status !== 'trash'
-            && recipient === startLogin?.recipient && {uploads: uploads.map(item => ({
-              ...projectMaterialResult(item, true, artifactAction?.artifactId === item.id, lessonId), index: item.index,
-            }))}),
-          ...(message.status !== 'running' && Array.isArray(artifacts) && {artifacts: artifacts.map(item => projectMaterialResult(item,
-            disclose && detail.status !== 'trash' && recipient === startLogin?.recipient
-              && (!resultDependencies(item, dependencies)?.collection || collection),
-            artifactAction?.artifactId === item.id, lessonId))}),
-        })) : undefined;
-        const recovery = disclose && !busy && detail?.status !== 'trash' && canvasUndo.get(startLogin?.id, id);
-        return json(200, {lessonId, status, busy, chatVersion: stateVersion,
-          ...(recovery && recovery.lessonId === lessonId && {undoEffectId: recovery.effectId}), connectionId: login?.id, automation: disclose ? automation?.status() : undefined, collection, bootstrap: needsInitialLesson,
-          ...(disclose && {workMode, ...(workModeError && {workModeError})}),
-          conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion,
-          suggestionTurnId: disclose ? suggestionFor(id)?.turnId : undefined,
-          running: disclose ? liveTurn?.snapshot(id) : undefined,
-          ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
-            messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
+        return await readChatState(url, json);
       }
       if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'login-cancel', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest', 'website-access'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
@@ -1007,42 +1065,7 @@ export async function createLessonChatHost({
         return await handleTurnControl(action, req, json);
       }
       if (['reference', 'context-read', 'context-remove'].includes(action)) {
-        if (connectionStatus().phase !== 'connected') return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
-        const startLogin = login;
-        const value = await readJson(req, 12 * 1024);
-        try {
-          if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
-          if (action === 'reference') {
-            const reference = await resolveReference(lessons, value);
-            if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
-            return json(200, reference);
-          }
-          const lesson = await resolveVisible(value.lessonId);
-          if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
-          if (action === 'context-read') {
-            const file = await files.readContext(lesson.id, value.id);
-            await resolveVisible(lesson.id);
-            if (startLogin !== login) return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
-            return json(200, file);
-          }
-          if (typeof value.id !== 'string' || !/^[a-f0-9]{64}$/.test(value.id)) return json(400, {error: 'Unbekannte Kontextdatei.'});
-          if (contextRemoval) return json(409, {error: 'Der Stundenkontext wird geändert.'});
-          let settled;
-          invalidateAccess();
-          contextRemoval = new Promise(resolve => { settled = resolve; });
-          try {
-            if (artifactAction?.dependencies.contexts.some(([id, known]) => id === lesson.id && known.includes(value.id))) {
-              artifactAction.controller.abort();
-            }
-            if (connection?.sources.has(lesson.id) || !navigation) retire(connection);
-            await files.removeContext(lesson.id, value.id);
-            chatVersion++;
-            return json(200, {ok: true});
-          } finally {
-            settled();
-            contextRemoval = undefined;
-          }
-        } catch (error) { return json(404, {error: error.message}); }
+        return await handleLessonContext(action, req, json);
       }
       if (action === 'login' || action === 'login-cancel' || action === 'logout') {
         if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
@@ -1139,10 +1162,11 @@ export async function createLessonChatHost({
       connection?.suggestion?.controller.abort();
       busy = true;
       const assignedWorkModeVersion = workModeVersion;
-      let settleAcceptance;
-      turnReservation = {conversationId, turnId, requestHash, accepted: new Promise(resolve => { settleAcceptance = resolve; })};
-      let settle;
-      turnSettled = new Promise(resolve => { settle = resolve; });
+      // Retries wait for the first durable receipt. Shutdown and cleanup must
+      // wait for the final write, even if the request was never accepted.
+      const acceptance = Promise.withResolvers();
+      const completion = Promise.withResolvers();
+      turnReservation = {conversationId, turnId, requestHash, accepted: acceptance.promise, finished: completion.promise};
       let current;
       let watch;
       let exchange, diagnostics;
@@ -1271,7 +1295,7 @@ export async function createLessonChatHost({
         if (recall.length) retire(connection);
         const durable = Boolean(nativeHistory && action === 'turn' && !recall.length);
         current = await connectAgent(conversationId, durable);
-        current.turnFinished = turnSettled;
+        current.turnFinished = completion.promise;
         if (assignedWorkModeVersion !== workModeVersion) {
           retire(current);
           return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
@@ -1378,7 +1402,7 @@ export async function createLessonChatHost({
         await chats.putTurn(conversationId, exchange);
         current.nativeSaved = false;
         accepted = true;
-        settleAcceptance(exchange);
+        acceptance.resolve(exchange);
         chatVersion++;
         activeTurn = liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId, sendSteering);
         async function checkWorkMode(signal) {
@@ -1894,10 +1918,9 @@ export async function createLessonChatHost({
             else if (action === 'turn') current.hasHistory = true;
           }
           liveTurn = undefined;
-          settle();
-          turnSettled = undefined;
+          if (!accepted) acceptance.resolve();
+          completion.resolve();
           turnReservation = undefined;
-          settleAcceptance();
           chatVersion++;
           busy = false;
         }
@@ -1956,7 +1979,7 @@ export async function createLessonChatHost({
       retire(connection);
       const browserClosed = login?.browser?.close();
       login = undefined;
-      await Promise.all([turnSettled, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, browserClosed, ...retired.keys(), session?.close({logout})]);
+      await Promise.all([turnReservation?.finished, artifactAction?.done, contextRemoval, collectionChange, workModeChange, conversationChange, runtimeOpening, browserClosed, ...retired.keys(), session?.close({logout})]);
     },
   };
 }
