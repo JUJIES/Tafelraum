@@ -11,7 +11,7 @@ export async function replyAsFixture(request, response, {authoring = false} = {}
   const id = randomUUID();
   if (prompt === 'Prüfe die laufende Markdown-Antwort.') return streamExample(response, id);
   if (authoring && prompt === 'Speichere die angehängte Kontextdatei für diese Stunde.') {
-    const received = user.content.map(item => /Kontextdatei .*? \(([a-f0-9]{64})\)/.exec(item.text ?? '')?.[1]).find(Boolean);
+    const received = user.content.map(item => /Kontextdatei .*? \(([a-f0-9]{64}), \d+ Bytes\)/.exec(item.text ?? '')?.[1]).find(Boolean);
     const called = body.input.slice(body.input.lastIndexOf(user) + 1).some(item => item.type === 'function_call_output');
     const item = received && !called
       ? {type: 'function_call', call_id: id, name: 'lesson_context', arguments: JSON.stringify({action: 'save', id: received})}
