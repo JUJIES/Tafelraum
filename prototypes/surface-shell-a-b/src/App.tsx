@@ -119,15 +119,13 @@ import {
   removeLessonMaterial,
   lessonMaterialDisplayName,
   lessonMaterialDragMime,
-  lessonMaterialToFile,
   parseLessonMaterialDragPayload,
   uploadLessonMaterial,
   lessonMaterialIdentities,
   type MaterialDeletionRequest,
   type LessonMaterial,
 } from "./lesson-materials";
-import { placeLessonMaterial, placeLink, placeMedia, type PlacementInput } from "./material-placement";
-import { materialFilesToCanvasImages } from "./material-import";
+import { placeArchivedMaterial, placeLessonMaterial, type PlacementInput } from "./material-placement";
 import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
 import { nearestDock, type ToolbarPosition } from "./toolbar-docking";
 import { toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
@@ -1694,7 +1692,8 @@ export function App() {
     try {
       await result;
     } catch (error) {
-      const fallback = "url" in input ? t("Link konnte nicht hinzugefügt werden.") : t("Material konnte nicht importiert werden.");
+      const fallback = "url" in input ? t("Link konnte nicht hinzugefügt werden.")
+        : "material" in input ? t("Archivmaterial konnte nicht geöffnet werden.") : t("Material konnte nicht importiert werden.");
       console.error(fallback, error);
       const failure = error instanceof Error ? error : new Error(fallback);
       setMaterialImportError(failure.message);
@@ -1719,64 +1718,12 @@ export function App() {
   const addLessonMaterialLink = (url: string, point?: CanvasViewportPoint, label?: string) =>
     startMaterialPlacement({url, label}, point);
 
-  const importLessonMaterial = async (
+  const importLessonMaterial = (
     sourceLessonId: string,
     material: LessonMaterial,
-    point?: CanvasViewportPoint | (() => CanvasViewportPoint | undefined),
+    point?: CanvasViewportPoint,
     archiveMaterialPath?: string,
-  ) => {
-    if (!canvasPort || isImportingMaterial || (typeof point !== 'function' && placingChatMaterial.current)) {
-      if (typeof point === 'function') throw Error(t("Die Fläche ist noch nicht bereit."));
-      return;
-    }
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    const placementPoint = () => typeof point === 'function' ? point() : point;
-    try {
-      await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (material.kind === "audio" || material.kind === "video") {
-        if (!archiveMaterialPath) throw new Error(material.kind === "audio"
-          ? t("Dem Audiomaterial fehlt der Archivpfad.") : t("Dem Videomaterial fehlt der Archivpfad."));
-        placeMedia(canvasPort, material, archiveMaterialPath, sourceLessonId, placementPoint());
-        return;
-      }
-      if (material.kind === "interactive") {
-        if (!archiveMaterialPath) throw new Error(t("Dem interaktiven Material fehlt der Archivpfad."));
-        canvasPort.placeInteractiveHtml({
-          archiveMaterialPath,
-          id: material.id,
-          title: material.name,
-          lessonId: sourceLessonId,
-          entry: material.entry,
-          print: material.print,
-          defaultViewport: material.defaultViewport,
-        }, placementPoint());
-        return;
-      }
-      if (material.kind === "link") {
-        if (!archiveMaterialPath) throw new Error(t("Dem Link fehlt der Archivpfad."));
-        placeLink(canvasPort, material, archiveMaterialPath, placementPoint());
-        return;
-      }
-      const file = await lessonMaterialToFile(sourceLessonId, material);
-      const assets = await materialFilesToCanvasImages([file]);
-      await canvasPort.placeImages(assets.map((asset) => ({
-        ...asset,
-        source: {
-          ...asset.source,
-          ...(archiveMaterialPath ? { archiveMaterialPath } : {}),
-        },
-      })), point);
-    } catch (error) {
-      if (typeof point === "function") throw error;
-      console.error(t("Archivmaterial konnte nicht geöffnet werden."), error);
-      setMaterialImportError(error instanceof Error
-        ? error.message
-        : "Das Archivmaterial konnte nicht geöffnet werden.");
-    } finally {
-      setIsImportingMaterial(false);
-    }
-  };
+  ) => startMaterialPlacement({sourceLessonId, material, archiveMaterialPath}, point).catch(() => undefined);
 
   function canPlaceChatMaterial(offer: ChatMaterialOffer) {
     const current = teachingStateRef.current;
@@ -1845,10 +1792,14 @@ export function App() {
           archiveMaterialPath: path, point: point && {clientX: point.clientX, clientY: point.clientY}});
         return;
       }
-      await importLessonMaterial(offer.lessonId, material, () => {
-        checkTarget();
-        return anchor?.();
-      }, path);
+      // Chat transfers cancel on navigation instead of holding the source lesson open.
+      setIsImportingMaterial(true);
+      try {
+        await placeArchivedMaterial(port, {sourceLessonId: offer.lessonId, material, archiveMaterialPath: path}, () => {
+          checkTarget();
+          return anchor?.();
+        });
+      } finally { setIsImportingMaterial(false); }
     } finally {
       placingChatMaterial.current = false;
       setMaterialRefreshRevision(revision => revision + 1);

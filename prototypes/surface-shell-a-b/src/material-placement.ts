@@ -1,23 +1,23 @@
 import type { CanvasImageAsset, CanvasPort, CanvasViewportPoint } from "./canvas/canvas-port";
 import { t } from "./i18n/translate";
-import { loadMaterialRemovals, saveLessonMaterialLink, uploadLessonMaterial, type LessonMaterial } from "./lesson-materials";
+import { lessonMaterialToFile, loadMaterialRemovals, saveLessonMaterialLink, uploadLessonMaterial, type LessonMaterial } from "./lesson-materials";
 import { materialFilesToCanvasImages } from "./material-import";
 
-export type PlacementInput = { files: readonly File[] } | { url: string; label?: string };
+type ArchivePlacement = {
+  sourceLessonId: string;
+  material: LessonMaterial;
+  archiveMaterialPath?: string;
+};
+
+export type PlacementInput = { files: readonly File[] } | { url: string; label?: string } | ArchivePlacement;
 
 // Keep both the archive write and the placement on the original lesson and port.
 export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: string, input: PlacementInput,
   point: CanvasViewportPoint | undefined, signal: AbortSignal) {
-  async function applyRemovals() {
-    const removals = await loadMaterialRemovals(signal);
-    signal.throwIfAborted();
-    await canvasPort.applyArchiveMaterialRemovals(removals);
-    signal.throwIfAborted();
-  }
-
+  if ("material" in input) return placeArchivedMaterial(canvasPort, input, point, signal);
   if ("url" in input) {
     const saved = await saveLessonMaterialLink(lessonId, input.url, signal);
-    await applyRemovals();
+    await applyRemovals(canvasPort, signal);
     placeLink(canvasPort, saved.material, saved.archiveMaterialPath, point, input.label);
     return;
   }
@@ -27,7 +27,7 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
   for (const file of input.files) {
     signal.throwIfAborted();
     const uploaded = await uploadLessonMaterial(lessonId, file, signal);
-    await applyRemovals();
+    await applyRemovals(canvasPort, signal);
     if (uploaded.material.kind === "audio" || uploaded.material.kind === "video") {
       const offset = mediaIndex++ * 28;
       placeMedia(canvasPort, uploaded.material, uploaded.archiveMaterialPath, lessonId,
@@ -55,14 +55,62 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
   if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, point, signal);
 }
 
-export function placeMedia(port: CanvasPort, material: Extract<LessonMaterial, {kind: "audio" | "video"}>,
+async function applyRemovals(port: CanvasPort, signal?: AbortSignal) {
+  const removals = await loadMaterialRemovals(signal);
+  signal?.throwIfAborted();
+  await port.applyArchiveMaterialRemovals(removals);
+  signal?.throwIfAborted();
+}
+
+export async function placeArchivedMaterial(canvasPort: CanvasPort,
+  {sourceLessonId, material, archiveMaterialPath}: ArchivePlacement,
+  point: CanvasViewportPoint | (() => CanvasViewportPoint | undefined) | undefined, signal?: AbortSignal) {
+  await applyRemovals(canvasPort, signal);
+  const placementPoint = () => typeof point === "function" ? point() : point;
+  if (material.kind === "audio" || material.kind === "video") {
+    if (!archiveMaterialPath) throw new Error(material.kind === "audio"
+      ? t("Dem Audiomaterial fehlt der Archivpfad.") : t("Dem Videomaterial fehlt der Archivpfad."));
+    placeMedia(canvasPort, material, archiveMaterialPath, sourceLessonId, placementPoint());
+    return;
+  }
+  if (material.kind === "interactive") {
+    if (!archiveMaterialPath) throw new Error(t("Dem interaktiven Material fehlt der Archivpfad."));
+    canvasPort.placeInteractiveHtml({
+      archiveMaterialPath,
+      id: material.id,
+      title: material.name,
+      lessonId: sourceLessonId,
+      entry: material.entry,
+      print: material.print,
+      defaultViewport: material.defaultViewport,
+    }, placementPoint());
+    return;
+  }
+  if (material.kind === "link") {
+    if (!archiveMaterialPath) throw new Error(t("Dem Link fehlt der Archivpfad."));
+    placeLink(canvasPort, material, archiveMaterialPath, placementPoint());
+    return;
+  }
+  const file = await lessonMaterialToFile(sourceLessonId, material, signal);
+  const assets = await materialFilesToCanvasImages([file]);
+  signal?.throwIfAborted();
+  await canvasPort.placeImages(assets.map((asset) => ({
+    ...asset,
+    source: {
+      ...asset.source,
+      ...(archiveMaterialPath ? { archiveMaterialPath } : {}),
+    },
+  })), point, signal);
+}
+
+function placeMedia(port: CanvasPort, material: Extract<LessonMaterial, {kind: "audio" | "video"}>,
   archiveMaterialPath: string, lessonId: string, point?: CanvasViewportPoint) {
   const asset = {archiveMaterialPath, fileName: material.name, lessonId, materialPath: material.path};
   if (material.kind === "audio") port.placeAudio({...asset, mimeType: material.mimeType}, point);
   else port.placeVideo({...asset, mimeType: material.mimeType}, point);
 }
 
-export function placeLink(port: CanvasPort, material: Extract<LessonMaterial, {kind: "link"}>,
+function placeLink(port: CanvasPort, material: Extract<LessonMaterial, {kind: "link"}>,
   archiveMaterialPath: string, point?: CanvasViewportPoint, label?: string) {
   const source = {archiveMaterialPath, url: material.url};
   if (material.provider === "youtube") {

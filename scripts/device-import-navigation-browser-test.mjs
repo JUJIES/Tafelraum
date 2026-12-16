@@ -376,6 +376,27 @@ try {
   await current("Import A").waitFor();
   assert.equal((await storedImages(a.id)).length, expectedFiles.size, "late completion must not place an aborted image");
   assert.equal((await storedImages("lesson-B")).length, 1);
+  // Reusing an archive image must also finish before the source board closes.
+  const sourceRow = materialRow.filter({hasText: "Importprobe.png"});
+  await sourceRow.locator(".lesson-material-used").waitFor();
+  const read = responseGate();
+  await page.route("**/materials/file?*", async route => {
+    if (route.request().resourceType() !== "fetch") return route.fallback();
+    const response = await route.fetch();
+    read.ready.resolve(response.status());
+    await read.release.promise;
+    await route.fulfill({response});
+  });
+  try {
+    await sourceRow.locator(".lesson-material-insert").click();
+    assert.equal(await heldStatus(read), 200);
+    await button("Import B").click();
+    await button("Import C").click();
+  } finally { read.release.resolve(); }
+  await current("Import B").waitFor();
+  assert.equal((await storedImages(a.id)).length, expectedFiles.size + 1, "archive insertion must persist in A");
+  assert.equal((await storedImages("lesson-B")).length, 1);
+  assert.equal(uploads.length, 4 + cases.length, "existing material must not upload again");
   console.log(engine, "– Geräteimport, ausstehender Stundenwechsel, zweiter Klick und Fehlerfreigabe bestanden.");
 } finally {
   gate?.release.resolve();
