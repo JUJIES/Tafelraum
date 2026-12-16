@@ -280,6 +280,21 @@ Beim Löschen einer Reihe konnten bisher alle sichtbaren Stunden verschwinden, w
 
 Der Papierkorb-Browsertest legt A und B in derselben Reihe und C in einer anderen Reihe an. Er prüft die gesperrte Aktion ohne C, einen abgewiesenen Board-Schreibzugriff und das Entfernen von C während des Speicherabschlusses. Mit C gelingt der Wechsel. Nach Reload ist ausschließlich C um den neuen Strich ergänzt, und die Wiederherstellung bringt A und B mit ihren ursprünglichen Strichen zurück. Der ergänzte Fall scheiterte vor der Änderung in beiden Quellprofilen in Chromium und WebKit. Alle vier Nachher-Läufe bestanden mit temporären Archiven.
 
+## Stundenwechsel und ausstehende Materialaktionen (16. Dezember 2026)
+
+- Geräteimport, abgelegte Dateien, externe Bilder aus der Zwischenablage
+  und bestätigte Links gehören zur Ausgangsstunde. Beim Wechsel wartet
+  die App auf die Platzierung und das Speichern der Tafel. Scheitert
+  die Platzierung, bleibt die Ausgangsstunde offen.
+- Ein noch unbestätigter Linktext bleibt in seiner Stunde sichtbar und
+  wird erst beim Absenden archiviert. Die App hält einen Entwurf im
+  Arbeitsspeicher. Ein neuer Link ersetzt ihn.
+- Startet die Raumansicht während des Speicherns, muss die Lehrkraft
+  den Wechsel vor der Übernahme bestätigen. Ein Agent darf diese
+  Entscheidung nicht treffen.
+- Einfügen und Duplizieren verändern nach der Speicherbestätigung
+  keine zwischenzeitlich geänderte Klassenauswahl.
+
 ## Organisationsagent und manueller Stundenwechsel (2. Dezember 2026)
 
 In `App.tsx` prüft `switchLesson` vor dem Speicherabschluss die Präsentationsfreigabe und ungesicherte HTML-Eingaben. Bis zur Archivbestätigung bleibt die Quellstunde sichtbar. In diesem Zeitfenster konnte ein früherer Agentenauftrag für C noch erfolgreich enden, obwohl die Lehrkraft inzwischen B gewählt hatte. Die aktive Archivzeile sprang von A über C nach B. Der Host bestätigte C, die CLI wartete vergeblich auf dessen bereite Fläche.

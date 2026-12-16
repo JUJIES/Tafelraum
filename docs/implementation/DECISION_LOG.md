@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Keep accepted material placements on the source board
+
+Files and confirmed links share one pending placement per board. A lesson
+switch waits for it and the resulting board write. An unsubmitted link label
+stays local to its lesson. Recheck presentation state after saving. Archive
+copy completion publishes the catalogue without changing the selected class.
+
 ## 2026-12-16 · Interrupt chat before HTTP shutdown and guard update recovery
 
 The desktop server starts chat shutdown before waiting for the open turn
