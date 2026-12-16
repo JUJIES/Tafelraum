@@ -8,6 +8,17 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Keep copy retries readable and publish complete uploads
+
+Hold new lesson queues until catalogue publication. On failure, reverse this
+attempt’s directory moves so a retry can read and edit the staged boards.
+This covers handled errors within the running server. The archive format
+is unchanged and there is no crash journal.
+
+Stream uploads into hidden files before entering the shared material queue.
+The first complete upload to enter the queue gets the available name.
+Identical uploads reuse the stored spelling when the filesystem resolves an alias.
+
 ## 2026-12-16 · Scope catalogue retries to pending edits
 
 Browser drafts and archive PUTs carry optional `catalogChanges` alongside

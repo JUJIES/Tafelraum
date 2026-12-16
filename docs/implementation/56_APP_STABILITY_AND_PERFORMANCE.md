@@ -355,6 +355,7 @@ Die [App](../../prototypes/surface-shell-a-b/src/App.tsx) verbindet Archivnaviga
 Der [Hook für den Unterrichtskatalog](../../prototypes/surface-shell-a-b/src/useLessonCatalog.ts) hält den angezeigten Katalog, den sofort lesbaren Stand für laufende Befehle und die geladenen Klassendefinitionen. Der Einstieg richtet sich nach der Herkunft des Stands.
 
 - Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie nur einen sauberen Browserkatalog vor dem Abgleich. Bei gleicher Stunden-ID gewinnt der Dateititel, außer der lokale Entwurf enthält eine ausstehende Änderung dieser Stunde. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
+- Liegt beim Eintreffen der ersten Archivantwort eine offene Änderung vor, liest der Hook den Entwurf erneut aus dem Browsercache. So erfasst er auch eine Umbenennung, die ein anderer Tab während der Anfrage lokal gesichert hat.
 - Nach einer lokalen Organisationsänderung stellt `persistLessonCatalog` den neuen Stand sofort bereit, sichert ihn im verfügbaren Cache und übergibt ihn der bestehenden Archiv-Schreibqueue. Nur die Antwort zur aktuellen Änderungskennung darf die ausstehende Bestätigung aufheben.
 - Nach einem bestätigten Agentenabruf übernimmt `adoptArchiveProfile` Katalog und Klassen in die Ansicht. Das Archiv ist bereits aktuell. Agentenprüfung, Beenden und Konfliktreload fragen über `hasPendingCatalogWrite` ab, ob eine Bestätigung aussteht.
 
