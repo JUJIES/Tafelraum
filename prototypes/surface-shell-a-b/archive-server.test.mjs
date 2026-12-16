@@ -56,6 +56,7 @@ test("Windows atomic board replacement tolerates short locks and preserves data 
     assert.equal(JSON.parse(await readFile(file,'utf8')).testValue,2);
     await lock();const failed=await put(next,3);assert.equal(failed.status,500);assert.equal(JSON.parse(await readFile(file,'utf8')).testValue,2);
     assert.equal((await fetch(url)).headers.get('ETag'),next,'failed replacement preserves revision');
+    assert.deepEqual(await readdir(path.dirname(file)), ["scene.json"], "failed replacement leaves no temporary board");
     await release();assert.equal((await put(revision,4)).status,409,'retry never bypasses stale-write protection');
     assert.equal((await put(next,3)).status,200,'normal write remains possible after lock release');
   } finally {if(locker)await release();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}
@@ -1497,6 +1498,30 @@ test("stale catalog edits keep unrelated trash and hidden IDs across delete and 
   assert.deepEqual((await put({ ...initial, trash: [series] }, ["series:series-start"])).trash, [lesson, series]);
   assert.deepEqual((await put(initial, ["lesson:lesson-start"])).trash, [series]);
   assert.deepEqual((await put(deleted, [])).trash, [series]);
+});
+
+test("interrupted board writes leave room for retry and preserve the confirmed revision", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const first = await api(url, "PUT", { elements: [], value: 1 }, { "If-None-Match": "*" });
+  const revision = (await first.json()).revision;
+  const folder = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board");
+  const save = () => api(url, "PUT", { elements: [], value: 2 }, { "If-Match": revision });
+  const handle = await open(path.join(folder, "scene.json"), "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const original = prototype.writeFile;
+  const write = t.mock.method(prototype, "writeFile", async function (contents, options) {
+    await original.call(this, contents.slice(0, 10), options);
+    throw Object.assign(new Error("No space left on device"), { code: "ENOSPC" });
+  }, { times: 1 });
+  assert.equal((await save()).status, 500);
+  assert.equal(write.mock.callCount(), 1);
+  assert.deepEqual(await readdir(folder), ["scene.json"]);
+  const confirmed = await api(url);
+  assert.equal(confirmed.headers.get("etag"), revision);
+  assert.equal((await confirmed.json()).value, 1);
+  assert.equal((await save()).status, 200);
 });
 
 test("explicit recovery protects the current version even when the first save is identical", async t => {

@@ -257,8 +257,24 @@ async function writeAtomicJson(filePath, value, options = {}) {
     if (currentContents === nextContents) return false;
   }
   await mkdir(path.dirname(filePath), { recursive: true });
-  const temporaryPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(temporaryPath, nextContents, { encoding: "utf8", flag: "wx" });
+  const temporaryPath = `${filePath}.tmp-${randomUUID()}`;
+  const temporary = await open(temporaryPath, "wx");
+  try {
+    try {
+      await temporary.writeFile(nextContents, "utf8");
+    } finally {
+      await temporary.close();
+    }
+    await replaceJsonFile(temporaryPath, filePath);
+    return true;
+  } catch (error) {
+    // Drop only the file this write created, including partial data after ENOSPC.
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function replaceJsonFile(temporaryPath, filePath) {
   // Windows readers/scanners can briefly deny replacement of an existing file.
   // Keep the same atomic rename inside the existing write queue: never unlink
   // the canonical file or repeat the revision/history part of the transaction.
@@ -266,13 +282,12 @@ async function writeAtomicJson(filePath, value, options = {}) {
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(temporaryPath, filePath);
-      break;
+      return;
     } catch (error) {
       if (!["EPERM", "EACCES", "EBUSY"].includes(error?.code) || attempt >= retryDelays.length) throw error;
       await delay(retryDelays[attempt]);
     }
   }
-  return true;
 }
 
 async function readRequestJson(request) {
