@@ -443,7 +443,6 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
       if (artifact.kind === 'link') {
         await beforeWrite();
         await verify();
-        // The CLI's optional title also renames an existing link found by URL.
         // The offered title belongs to the card. Adoption only adds the link.
         return [reference(await lessons.archiveCommand('link', {lesson: lessonId, link: safeLink(artifact.url)}, signal))];
       }

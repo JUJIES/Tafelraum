@@ -482,7 +482,7 @@ export async function connectLessons({origin, archive, workspace, navigation = t
     if ((await context()).id !== lesson) throw Error('Die aktive Stunde hat gewechselt.');
     const phase = await beginWork(signal, 'archive', lesson);
     try {
-      const path = 'interaktiv/' + posix.basename(directory);
+      const path = 'interaktiv/' + basename(directory);
       const result = await mutation({kind: 'import', lessonId: lesson, path}, path, signal, async () => {
         await beforeWrite?.();
         await verify?.();

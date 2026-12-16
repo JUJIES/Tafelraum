@@ -148,6 +148,9 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   const card = initial.materials.find(material => material.kind === 'interactive');
   const exportedCard = await exportMaterial({lessons, lesson: source, path: card.path, workspace, signal});
   const copied = await importPackage({lessons, lesson: target, directory: exportedCard.directory, workspace, signal});
+  assert.equal(receipts.at(-2).status, 'pending');
+  assert.equal(receipts.at(-2).path, 'interaktiv/' + card.id);
+  assert.equal(receipts.at(-1).path, receipts.at(-2).path);
   const material = copied.materials.find(item => item.id === card.id);
   const placed = await lessons.inspectCanvas(target);
   const phase = await lessons.beginWork(signal, 'canvas', target);

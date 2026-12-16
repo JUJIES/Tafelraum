@@ -46,6 +46,17 @@ async function openStudio(t) {
   return {folder, workspace, origin, lessons, page};
 }
 
+test('adding a link twice preserves its existing archive title and path', async t => {
+  const {lessons} = await openStudio(t);
+  const {id: lesson} = await lessons.context({open: true});
+  const signal = () => AbortSignal.timeout(30000);
+  const link = 'https://example.invalid/repeat';
+  const original = await lessons.archiveCommand('link', {lesson, link}, signal());
+  const repeated = await lessons.archiveCommand('link', {lesson, link, title: 'Quelltitel'}, signal());
+  assert.equal(repeated.result.created, false);
+  assert.deepEqual(repeated.result.material, original.result.material);
+});
+
 test('archive deletion always goes through the teacher dialog, including draft and prepare', async t => {
   const {workspace, lessons, page} = await openStudio(t);
   const {id: lesson} = await lessons.context({open: true});

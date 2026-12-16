@@ -188,7 +188,7 @@ export async function runTeachingCommand(action,o={},log=()=>{}) {
     }else if(action==='link'){
       if(!o.link)throw new Error('--link fehlt.');
       result=await request(base+'/links',{method:'POST',body:{url:o.link}});
-      if(o.title){
+      if(result.created && o.title){
         try{
           const renamed=await request(base,{method:'PATCH',body:{path:result.material.path,displayName:o.title,previousDisplayName:result.material.displayName??result.material.name}});
           result={...result,material:renamed.material};
