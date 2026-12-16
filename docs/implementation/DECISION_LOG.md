@@ -8,6 +8,14 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Recheck teacher decisions when a board save completes
+
+A discard confirmation covers the exact unsaved HTML answers on each
+sheet. Preserve class selections made while opening a lesson or deleting
+the active class. Reinserting an archive item uses the pending placement
+of the source board. Chat transfers still revalidate their target, and
+a material reference expires when its panel closes or the lesson changes.
+
 ## 2026-12-16 · Keep accepted material placements on the source board
 
 Files and confirmed links share one pending placement per board. A lesson

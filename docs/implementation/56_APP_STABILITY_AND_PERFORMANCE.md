@@ -283,7 +283,8 @@ Der Papierkorb-Browsertest legt A und B in derselben Reihe und C in einer andere
 ## Stundenwechsel und ausstehende Materialaktionen (16. Dezember 2026)
 
 - Geräteimport, abgelegte Dateien, externe Bilder aus der Zwischenablage
-  und bestätigte Links gehören zur Ausgangsstunde. Beim Wechsel wartet
+  sowie bestätigte Links und erneut eingefügtes Archivmaterial gehören
+  zur Ausgangsstunde. Beim Wechsel wartet
   die App auf die Platzierung und das Speichern der Tafel. Scheitert
   die Platzierung, bleibt die Ausgangsstunde offen.
 - Ein noch unbestätigter Linktext bleibt in seiner Stunde sichtbar und
@@ -293,7 +294,15 @@ Der Papierkorb-Browsertest legt A und B in derselben Reihe und C in einer andere
   den Wechsel vor der Übernahme bestätigen. Ein Agent darf diese
   Entscheidung nicht treffen.
 - Einfügen und Duplizieren verändern nach der Speicherbestätigung
-  keine zwischenzeitlich geänderte Klassenauswahl.
+  keine zwischenzeitlich geänderte Klassenauswahl. Das gilt auch beim
+  Öffnen einer Stunde und beim Wechsel zur Ersatzstunde, wenn die aktive
+  Klasse in den Papierkorb wandert.
+- Bei ausgeschaltetem „Merken“ gilt die Verwerfentscheidung je Blatt
+  für den bestätigten Antwortstand. Kommen während des Speicherns neue
+  oder geänderte Antworten hinzu, fragt die App vor dem Wechsel erneut.
+- Ein Chatverweis auf Material außerhalb der Tafel öffnet die Vorschau
+  nur für die aktuelle Archivansicht. Schließen oder Stundenwechsel
+  beendet den Auftrag. Beim manuellen Öffnen bleibt die Auswahl frei.
 
 ## Organisationsagent und manueller Stundenwechsel (2. Dezember 2026)
 
