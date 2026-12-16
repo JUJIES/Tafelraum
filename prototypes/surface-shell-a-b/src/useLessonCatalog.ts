@@ -117,7 +117,9 @@ export function useLessonCatalog() {
   function restoreInitialProfile(profile: ArchiveProfile) {
     const revision = readBrowserCache(archiveDirtyStorageKey);
     pendingRevision.current = revision;
-    const browserCatalog = currentCatalog.current;
+    // A different tab can save a draft while this tab waits for the archive GET.
+    // Recover the catalog that goes with the current marker, not the mount-time copy.
+    const browserCatalog = revision ? loadLocalLessonCatalog() : currentCatalog.current;
     // Import standalone legacy titles on the clean browser side so that the
     // file still wins on shared IDs. A pending catalog already has the intended titles.
     const browser = revision ? browserCatalog : { ...browserCatalog, lessons: browserCatalog.lessons.map(withLegacyTitle) };

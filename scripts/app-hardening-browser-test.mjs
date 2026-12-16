@@ -155,6 +155,34 @@ async function checkCatalogTitles(page, origin, engine) {
   await expectTitles(draftTitle, remoteTitle);
   assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(legacyKeys)),
     legacyKeys, 'startup and modern renames must leave historical title keys untouched');
+
+  // A second tab already mounted with the old cache before the failed rename.
+  const second = await page.context().newPage();
+  const release = Promise.withResolvers();
+  await second.route('**/api/archive', async route => {
+    if (route.request().method() === 'GET') await release.promise;
+    await route.continue();
+  });
+  const latest = 'Entwurf während des zweiten Starts';
+  try {
+    await Promise.all([second.waitForRequest(origin + '/api/archive'), second.goto(origin)]);
+    await page.route('**/api/archive', route => route.fulfill({status:503, json:{error:'Synthetic archive failure'}}), {times:1});
+    const failed = page.waitForResponse(catalogPut);
+    await lessonRow(draftTitle).click({button:'right'});
+    await page.getByRole('menuitem', {name:'Umbenennen', exact:true}).click();
+    await input.fill(latest);
+    await input.press('Enter');
+    assert.equal((await failed).status(), 503);
+    const retried = second.waitForResponse(catalogPut);
+    release.resolve();
+    assert.equal((await retried).status(), 200);
+    assert.equal((await readSavedTitles())[active.id], latest, 'A delayed startup must recover the draft matching its marker');
+    await second.getByRole('heading', {name:latest, exact:true}).waitFor();
+    await second.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
+  } finally {
+    release.resolve();
+    await second.close();
+  }
 }
 
 const checks=[],errors=[],outbound=[];
