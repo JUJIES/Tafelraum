@@ -47,6 +47,8 @@ try {
         if (action === 'state') {
           const connected = phase === 'connected';
           return route.fulfill({json: {lessonId: url.searchParams.get('lesson') ?? '', status: {phase,
+            ...(phase === 'authorizing' && {attemptId: 'test', device: {
+              verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-1234'}}),
             ...(phase === 'error' && {canDisconnect: true, detail: 'Verbindung unterbrochen. Versuche es erneut oder trenne ChatGPT.'}),
             ...(connected && {email: 'lehrkraft@example.invalid', model: 'GPT-6.2 Sol'})},
             busy: false, chatVersion: calls.length, context: [],
@@ -80,10 +82,17 @@ try {
         }
         if (action === 'enable') phase = 'disconnected';
         else if (action === 'login') {
+          if (request.postDataJSON().type === 'chatgptDeviceCode') {
+            phase = 'authorizing';
+            return route.fulfill({json: {}});
+          }
           assert.deepEqual(request.postDataJSON(), {});
           const resume = phase === 'error';
           phase = 'connected';
           return route.fulfill({json: resume ? {} : {authorizationUrl: origin + '/#synthetic'}});
+        } else if (action === 'login-cancel') {
+          assert.deepEqual(request.postDataJSON(), {attemptId: 'test'});
+          phase = 'disconnected';
         } else if (action === 'logout') {
           assert.deepEqual(request.postDataJSON(), {});
           assert.equal(request.headers()['x-tafelraum-chat-connection'], phase === 'connected' ? 'connection' : undefined);
@@ -235,6 +244,18 @@ try {
       await disconnect.waitFor({state: 'detached'});
       assert.equal(await toggle.getAttribute('aria-checked'), 'false');
       assert.deepEqual(calls, ['enable', 'login', 'logout', 'login', 'login', 'logout']);
+      const deviceLogin = settings.getByRole('button', {name: 'Mit Gerätecode anmelden'});
+      await deviceLogin.click();
+      await settings.getByText('TEST-1234').waitFor();
+      assert.equal(await toggle.isDisabled(), true);
+      assert.equal(page.url(), beforeResume);
+      assert.equal(await settings.getByText('https://auth.openai.com/codex/device').count(), 1);
+      assert.equal(await page.locator('.lesson-chat-panel').getByText('TEST-1234').count(), 0);
+      if (evidence) await settings.screenshot({path: join(evidence, 'Geraetecode-' + engine.name() + '.png')});
+      await settings.getByRole('button', {name: 'Anmeldung abbrechen'}).click();
+      await deviceLogin.waitFor();
+      assert.equal(await settings.getByText('TEST-1234').count(), 0);
+      assert.deepEqual(calls.slice(-2), ['login', 'login-cancel']);
       await page.keyboard.press('Escape');
       await page.locator('.lesson-chat-panel').waitFor();
       assert.equal(await page.locator('.archive-toggle').getAttribute('aria-expanded'), 'true');

@@ -1,5 +1,5 @@
 import {fileURLToPath} from 'node:url';
-import {packaged, vendor, mediaRuntime} from './host-layout.mjs';
+import {packaged, vendor, mediaRuntime, appVersion} from './host-layout.mjs';
 import {restoreRollout, saveRollout} from './native-history.mjs';
 import {readCodexModels} from './codex-session.mjs';
 import {kitIndex} from './kit-index.mjs';
@@ -660,7 +660,7 @@ async function initializeServer(child, navigation, clientName) {
         clearTimeout(timer);
         sampleSignal?.removeEventListener('abort', cancel);
         if (method === 'thread/sample') void request('thread/sample/cancel', {requestId: id}).catch(() => {});
-        reject(Error('Keine Antwort von Codex App Server.'));
+        reject(Object.assign(Error('Keine Antwort von Codex App Server.'), {rpcTimeout: !sampleSignal?.aborted}));
       };
       const timer = setTimeout(cancel, 20_000);
       sampleSignal?.addEventListener('abort', cancel, {once: true});
@@ -733,7 +733,7 @@ async function initializeServer(child, navigation, clientName) {
 
   try {
     await request('initialize', {
-      clientInfo: {name: clientName ?? 'tafelraum_experiment', title: 'Tafelraum Experiment', version: '0.1.126'},
+      clientInfo: {name: clientName ?? 'tafelraum_experiment', title: packaged ? 'Tafelraum' : 'Tafelraum Experiment', version: appVersion},
       capabilities: {experimentalApi: true},
     });
     send({method: 'initialized'});

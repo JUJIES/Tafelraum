@@ -721,7 +721,7 @@ export async function createLessonChatHost({
           ...(fresh ? {conversations: chats.list(), skippedLegacy: chats.skippedLegacy,
             messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest', 'website-access'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'login-cancel', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest', 'website-access'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
@@ -1040,14 +1040,22 @@ export async function createLessonChatHost({
           }
         } catch (error) { return json(404, {error: error.message}); }
       }
-      if (action === 'login' || action === 'logout') {
+      if (action === 'login' || action === 'login-cancel' || action === 'logout') {
         if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
         try {
+          if (action === 'login-cancel') {
+            const body = await readJson(req, 2048);
+            await session.cancel(body?.attemptId);
+            return json(200, {ok: true});
+          }
           if (action === 'login') {
             const body = await readJson(req, 2048);
-            if (!body || Object.keys(body).length) return json(400, {error: 'Wähle das Konto im ChatGPT-Anmeldefenster.'});
+            const device = personal && body?.type === 'chatgptDeviceCode';
+            if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== (device ? 1 : 0)) {
+              return json(400, {error: 'Wähle das Konto im ChatGPT-Anmeldefenster.'});
+            }
             if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
-            return json(200, {authorizationUrl: await session.begin()});
+            return json(200, {authorizationUrl: await session.begin(device ? 'chatgptDeviceCode' : 'chatgpt')});
           }
           return json(200, await session.disconnect(stopChatgptLogin));
         } catch (error) {

@@ -7,6 +7,14 @@ Eintrag [Medien-API](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) verwaltet den
 Schlüssel für unterstützte Funktionen. Die Anmeldung über Codex benötigt
 keinen API-Schlüssel.
 
+Der ChatGPT-Schalter startet die Browseranmeldung. Im Mac-Lehrerprofil
+steht bei getrennter Verbindung darunter „Mit Gerätecode anmelden“.
+Die Lehrkraft öffnet die angezeigte OpenAI-Adresse auf einem zweiten Gerät
+und bestätigt dort den einmaligen Code. Während der Freigabe ist der
+Schalter gesperrt. „Anmeldung abbrechen“ beendet nur den laufenden Versuch.
+Der Code verschwindet auch bei Erfolg, Fehler und Ablauf. Weder Room noch
+der Gesprächsverlauf zeigen ihn.
+
 „Websuche automatisch“ gilt auch für öffentliche Browseraktionen und
 temporäre PDF- und Bilddownloads, unabhängig vom Unterrichtsmodus.
 Die Hilfe erklärt die Weitergabe an ChatGPT und die Trennung von

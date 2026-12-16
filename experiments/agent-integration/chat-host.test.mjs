@@ -838,7 +838,9 @@ test('Native account replacement drains the old connection and isolates archive 
     async openAccount() {
       const rpc = peer = {
         events: new EventEmitter(),
-        async request(method) {
+        async request(method, params) {
+          if (method === 'account/login/start' && params.type === 'chatgptDeviceCode') return {
+            type: params.type, verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-1234', loginId: 'attempt'};
           if (method === 'account/read') return rpc.user ? {account: {type: 'chatgpt', email: rpc.user === 'Account A' ? 'a@example.test' : 'b@example.test'},
             userId: rpc.user, workspaceRouting: {chatgptAccountId: 'fixture'}} : {account: null};
           if (method === 'account/login/start') return {type: 'chatgpt', authUrl: 'https://auth.openai.com/synthetic', loginId: 'attempt'};
@@ -926,7 +928,15 @@ test('Native account replacement drains the old connection and isolates archive 
   host = await createLessonChatHost(hostOptions);
 
   conversationId = (await state()).conversationId;
-  await signIn('Account A');
+  assert.equal((await post('login', {type: 'apiKey'})).status, 400);
+  assert.equal((await post('login', {type: 'chatgptDeviceCode', accountId: 'foreign'})).status, 400);
+  assert.deepEqual(await (await post('login', {type: 'chatgptDeviceCode'})).json(), {});
+  const deviceStatus = (await state()).status;
+  assert.equal(deviceStatus.device.userCode, 'TEST-1234');
+  assert.doesNotMatch(await (await fetch(origin + prefix + 'session')).text(), /TEST-1234/);
+  assert.equal((await post('login-cancel', {attemptId: 'stale'})).status, 409);
+  peer.user = 'Account A';
+  peer.events.emit('rpc:account/login/completed', {loginId: 'attempt', success: true});
   const first = await waitForPhase('connected');
   assert.equal(first.status.model, 'gpt-6.3-astra');
   assert.equal(first.status.searchAvailable, true);

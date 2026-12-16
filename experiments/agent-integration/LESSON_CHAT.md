@@ -1074,7 +1074,17 @@ selected workspace ID form the recipient digest. Recheck identity before
 new work and on account changes. Codex uses a dedicated home. The chat
 login uses neither the teacher’s CLI profile nor the media API key.
 
-Codex selects one account in its browser login. The UI displays the
+The Mac teacher settings also offer device code sign-in. An empty login
+body requests the browser. Only the Mac teacher profile accepts the alternative
+`{"type":"chatgptDeviceCode"}`. Codex owns polling, credentials and renewal.
+The teacher's transient state carries the verification address and code only
+during authorization. Never include these in session diagnostics, logs, chat
+history or Room. A local attempt ID scopes `login-cancel` to the current
+attempt. Browser and device attempts have 10 and 15 minute limits respectively.
+ChatGPT security settings or workspace policy must allow device codes.
+OpenAI can still require phone verification.
+
+Codex selects one account during authorization. The UI displays the
 optional email or a generic account label. Each connection gets a fresh
 local request ID. The email never determines access. Login requests with
 legacy account selectors are rejected before reaching Codex.

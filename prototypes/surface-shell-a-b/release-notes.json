@@ -1,4 +1,8 @@
 {
+  "0.1.154": [
+    "Unter Einstellungen → Unterrichtsassistent kannst du ChatGPT jetzt auch mit einem Gerätecode auf deinem Smartphone verbinden. Die Anmeldung per Gerätecode muss in ChatGPT erlaubt sein.",
+    "Du kannst eine laufende Anmeldung abbrechen. Wenn die Modellliste nicht rechtzeitig lädt, versucht Tafelraum den Abruf einmal erneut."
+  ],
   "0.1.153": [
     "Der Unterrichtsassistent kann MP3-, WAV- und Ogg-Dateien herunterladen und in HTML-Materialien einbetten.",
     "Er kann auch Download-Schaltflächen auf Webseiten nutzen. Bei einer Sicherheitsprüfung kannst du den Browser kurz übernehmen und den Assistenten danach im selben Tab fortfahren lassen."

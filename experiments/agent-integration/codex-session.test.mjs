@@ -158,14 +158,81 @@ test('refuse a pre-existing account without signing it out or opening a browser'
   assert.equal(f.grants.length, 0);
 });
 
-test('closing a pending restart cannot create a new login process during shutdown', async () => {
+test('a duplicate login cannot replace a pending attempt during shutdown', async () => {
   const f = fixture();
   await f.session.begin();
-  const restart = f.session.begin();
+  await assert.rejects(f.session.begin(), /bereits aktiv/);
   await f.session.close();
-  await assert.rejects(restart, /beendet/);
+  await assert.rejects(f.session.begin(), /beendet/);
   assert.equal(f.calls.filter(call => call === 'account/login/start').length, 1);
   assert.equal(f.session.status().phase, 'disconnected');
+});
+
+const deviceLogin = {type: 'chatgptDeviceCode', loginId: login.loginId,
+  verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-1234'};
+
+test('a catalogue timeout retries once after rechecking the recipient without restarting OAuth', async () => {
+  for (const outcome of ['success', 'timeout', 'changed']) {
+    let calls = 0;
+    const f = fixture({
+      'account/read': () => calls && outcome === 'changed' ? {...account, userId: 'other'} : account,
+      'model/list': () => {
+        if (++calls === 1 || outcome === 'timeout') throw Object.assign(Error(), {rpcTimeout: true});
+        return {data: [model]};
+      },
+    });
+    await f.session.begin();
+    await f.complete();
+    assert.equal(calls, outcome === 'changed' ? 1 : 2);
+    assert.equal(f.calls.filter(method => method === 'account/login/start').length, 1);
+    assert.equal(f.session.status().phase, outcome === 'success' ? 'connected' : 'error');
+    await f.session.close();
+  }
+});
+
+test('device approval uses the same identity checks and clears the code before activation', async () => {
+  const f = fixture({'account/login/start': params => {
+    assert.deepEqual(params, {type: deviceLogin.type});
+    return deviceLogin;
+  }});
+  assert.equal(await f.session.begin(deviceLogin.type), undefined);
+  const {attemptId, device} = f.session.status();
+  assert.equal(device.userCode, deviceLogin.userCode);
+  await assert.rejects(f.session.cancel('stale'));
+  await f.complete({loginId: 'stale'});
+  assert.equal(f.grants.length, 0);
+  await f.complete();
+  assert.equal(f.session.status().phase, 'connected');
+  assert.equal(f.session.status().device, undefined);
+  await assert.rejects(f.session.cancel(attemptId));
+  assert.equal(f.grants.length, 1);
+  await f.session.close();
+});
+
+test('device cancellation, rejection and timeout clear the attempt and fence late approvals', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const reason of ['cancel', 'reject', 'timeout']) {
+    const f = fixture({'account/login/start': () => deviceLogin});
+    await f.session.begin(deviceLogin.type);
+    if (reason === 'cancel') await f.session.cancel(f.session.status().attemptId);
+    if (reason === 'reject') await f.complete({success: false});
+    if (reason === 'reject') assert.match(f.session.status().detail, /Gerätecode/);
+    if (reason === 'timeout') t.mock.timers.tick(15 * 60_000);
+    await f.complete();
+    assert.equal(f.session.status().phase, reason === 'cancel' ? 'disconnected' : 'error');
+    assert.equal(f.session.status().device, undefined);
+    assert.equal(f.calls.includes('account/login/cancel'), reason !== 'reject');
+    assert.equal(f.grants.length, 0);
+  }
+});
+
+test('device login refuses unexpected methods, URLs and malformed codes', async () => {
+  for (const result of [login, {...deviceLogin, verificationUrl: 'https://auth.openai.com.example.test/codex/device'},
+    {...deviceLogin, userCode: 'invalid code'}]) {
+    const f = fixture({'account/login/start': () => result});
+    await assert.rejects(f.session.begin(deviceLogin.type));
+    assert.equal(f.session.status().device, undefined);
+  }
 });
 
 const mac = {skip: process.platform !== 'darwin'};

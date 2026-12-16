@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-16 · Device code sign-in for the Mac teacher assistant
+
+Keep browser sign-in as the default. Offer Codex-managed device authorization
+in the same isolated profile. A pending attempt must be cancelled explicitly
+before switching methods. Both paths use the same user and workspace checks.
+On a model catalogue timeout, recheck the recipient before one retry.
+Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
+
 ## 2026-12-16 · Concurrent catalog reads
 
 A catalog save can replace `archive.json` while a board loads. If the file

@@ -14,6 +14,8 @@ export function LessonChatSettings({chat, onAgentRights}: {
   const fixture = lessonChatMode === 'fixture';
   const personal = lessonChatMode === 'personal';
   const phase = chat.status?.phase;
+  const pending = phase === 'authorizing';
+  const device = pending ? chat.status?.device : undefined;
   const status = fixture ? t('Testmodell · Mit synthetischem Archiv verbunden')
     : phase === 'disconnecting' || (working && chat.connected) ? t('Verbindung wird getrennt …')
     : chat.connected ? chatRecipient(chat)
@@ -25,15 +27,18 @@ export function LessonChatSettings({chat, onAgentRights}: {
     || phase === 'verifying' || phase === 'disconnecting';
   const actionLabel = chat.connected ? t('ChatGPT trennen') : t('ChatGPT verbinden');
 
-  async function change(action: 'connect' | 'disconnect') {
+  async function change(action: 'connect' | 'device' | 'cancel' | 'disconnect') {
     setWorking(true);
     setError('');
     try {
-      if (action === 'disconnect') {
+      if (action === 'cancel') {
+        await chatAction('login-cancel', {attemptId: chat.status?.attemptId});
+      } else if (action === 'disconnect') {
         await chatAction('logout', {}, chat.connected ? chat.connectionId : undefined);
       } else {
         if (personal && phase === 'disabled') await chatAction('enable');
-        const {authorizationUrl} = await chatAction<{authorizationUrl?: string}>('login', {});
+        const {authorizationUrl} = await chatAction<{authorizationUrl?: string}>('login',
+          action === 'device' ? {type: 'chatgptDeviceCode'} : {});
         if (!authorizationUrl) return;
         if ('__TAURI_INTERNALS__' in window) await openExternalWebUrl(authorizationUrl);
         else location.assign(authorizationUrl);
@@ -45,13 +50,25 @@ export function LessonChatSettings({chat, onAgentRights}: {
   return <div className="lesson-chat-settings">
     <button className="settings-option lesson-chat-account" type="button" role="switch"
       aria-checked={chat.connected} aria-label={actionLabel} aria-describedby={status ? 'chat-account-status' : undefined}
-      title={actionLabel} disabled={fixture || blocked} onClick={() => void change(chat.connected ? 'disconnect' : 'connect')}>
+      title={actionLabel} disabled={fixture || blocked || pending} onClick={() => void change(chat.connected ? 'disconnect' : 'connect')}>
       <span>ChatGPT{status && <small id="chat-account-status" role="status">{status}</small>}</span>
       <span className="settings-option-switch" aria-hidden="true"><span/></span>
     </button>
+    {personal && !chat.status?.canDisconnect && ['disabled', 'disconnected', 'error'].includes(phase ?? '') &&
+      <button className="settings-option" disabled={blocked} onClick={() => void change('device')}>
+        {t('Mit Gerätecode anmelden')}
+      </button>}
+    {device && <div className="lesson-chat-device" role="status">
+      <span>{t('Öffne diese Adresse auf deinem Smartphone und gib den Code ein.')}</span>
+      <strong>{device.verificationUrl}</strong>
+      <code>{device.userCode}</code>
+      <span>{t('Teile den Code mit niemandem.')}</span>
+    </div>}
+    {pending && chat.status?.attemptId && <button className="settings-option" disabled={working}
+      onClick={() => void change('cancel')}>{t('Anmeldung abbrechen')}</button>}
     {!chat.connected && !fixture && chat.status?.canDisconnect && <button className="settings-option"
       type="button" disabled={blocked} onClick={() => void change('disconnect')}>{t('ChatGPT trennen')}</button>}
-    {error && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
+    {error && t(error) !== status && <p className="lesson-chat-error" role="alert">{t(error)}</p>}
     {chat.connected && onAgentRights && (personal || chat.collection !== undefined) &&
       <AgentRightsEntry chat={chat} settings onOpen={onAgentRights}/>}
     {chat.connected && personal && chat.connectionId &&

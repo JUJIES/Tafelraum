@@ -9,6 +9,17 @@
 .lesson-chat-account > span:first-child { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .lesson-chat-settings .lesson-chat-account small { color: var(--text-muted); font-weight: 400; }
 .lesson-chat-account:disabled { cursor: default; }
+.lesson-chat-device {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.4;
+  user-select: text;
+}
+.lesson-chat-device strong { font-size: 12px; font-weight: 600; }
+.lesson-chat-device code { font-size: 20px; font-weight: 600; letter-spacing: .08em; }
 .lesson-chat-settings .settings-option small, .lesson-chat-unavailable small {
   display: block;
   margin-top: 2px;
