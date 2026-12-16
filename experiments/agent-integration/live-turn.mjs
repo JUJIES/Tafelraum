@@ -1,10 +1,10 @@
 import {randomUUID} from 'node:crypto';
 
-export function createLiveTurn(conversationId, question, attachments, id = randomUUID()) {
+export function createLiveTurn(conversationId, question, attachments, id = randomUUID(), deliverHint) {
   const messages = new Map();
   const controller = new AbortController();
   const steering = new Map();
-  let sendSteering;
+  let sendSteering, inFlightHint;
   let pending;
   let revoked = false;
   let progress = 'Auftrag läuft …';
@@ -18,7 +18,29 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       if (!this.steerable) throw Error('Dieser Auftrag nimmt keine Hinweise mehr an.');
       return sendSteering(message);
     },
-    steering(id) { return steering.get(id); },
+    // Hold the ID through both the native call and its final durable receipt.
+    // A retry can arrive even before the pending receipt has been written.
+    submitHint(id, text) {
+      if (!deliverHint || controller.signal.aborted) return {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'};
+      const previous = steering.get(id);
+      const pending = inFlightHint?.id === id ? inFlightHint : undefined;
+      const known = pending ?? previous;
+      if (known && known.text !== text) {
+        return {error: 'Diese Hinweis-ID gehört zu einem anderen Text.'};
+      }
+      if (pending) return pending.result;
+      if (previous?.status === 'accepted') return {ok: true};
+      if (previous) return {error: 'Der Eingang dieses Hinweises konnte nicht bestätigt werden.'};
+      if (inFlightHint || !this.steerable) return {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'};
+      const result = deliverHint(id, text).finally(() => { inFlightHint = undefined; });
+      inFlightHint = {id, text, result};
+      return result;
+    },
+    finishSteering() {
+      deliverHint = undefined;
+      sendSteering = undefined;
+      return inFlightHint?.result;
+    },
     recordSteering(id, entry) {
       if (entry) steering.set(id, entry);
       else steering.delete(id);

@@ -1982,6 +1982,8 @@ test('steering binds hints to the running conversation and persists native accep
   assert.deepEqual((await state(conversationId)).running.steering, [{id: input.clientMessageId, text: input.text, status: 'pending'}]);
   assert.equal((await state(other.conversationId)).running.steering, undefined);
   const duplicate = steer();
+  assert.equal((await steer({clientMessageId: randomUUID(), text: 'Zweiter Hinweis'})).status, 409);
+  assert.equal((await post('interrupt', {conversationId, turnId: randomUUID()})).status, 409);
   assert.equal((await steer({text: 'Abweichender Text'})).status, 409);
   confirm.resolve();
   for (const result of await Promise.all([pending, duplicate, steer()])) {
