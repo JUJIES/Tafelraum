@@ -17,6 +17,7 @@ test("eraser preserves text, shapes and material but removes pen and marker ink"
     customData: { role: "marker-ribbon", tafelraumEraserLockState: true } }), false);
 });
 import {
+  readCanvasSelection, selectedMaterialTarget,
   imageGroupIdsAfterIndependentShapeDetach,
   imageAnnotationGroupId,
   getCanvasAnnotationSelectionIntent,
@@ -586,3 +587,20 @@ for (const materialKind of ["youtube", "interactive-html"]) {
     assert.deepEqual(getMaterialMoveSelection([original, newNote, other], original).members, [original, newNote]);
   });
 }
+
+test("material actions follow the selected bundle and ignore stale groups and removed sheets", () => {
+  const note = {id: "note", groupIds: ["copied"]};
+  const sheet = {id: "sheet", groupIds: ["copied"]};
+  const old = {id: "old", groupIds: ["old-group"]};
+  const elements = [old, note, sheet, {...old, id: "removed", isDeleted: true}];
+  const target = (selectedElementIds: Record<string, boolean>, copied: boolean) => {
+    const {selectedElements, selectedGroupIds} = readCanvasSelection(elements, {
+      selectedElementIds, selectedGroupIds: {"old-group": true, copied},
+    });
+    return selectedMaterialTarget(selectedElements, selectedGroupIds, element => element.id !== "note");
+  };
+  assert.equal(target({note: true, sheet: true, removed: true}, true), sheet);
+  assert.equal(target({note: true, sheet: true}, false), null);
+  assert.equal(target({note: true, removed: true}, true), null);
+  assert.equal(target({sheet: true}, false), sheet);
+});

@@ -141,6 +141,7 @@ import {
   gateMarkerEraserHits,
   shapeAnnotationGroupPrefix,
 } from "./image-annotation-groups";
+import { readCanvasSelection, selectedMaterialTarget } from "./image-annotation-selection";
 import { useCanvasElementContextMenu } from "./useCanvasElementContextMenu";
 import { useCoveredMaterialMove } from "./useCoveredMaterialMove";
 import { getMaterialMoveSelection, movesWithMaterialAnnotations, translateMaterialBundleElements } from "./material-bundle-drag";
@@ -671,10 +672,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, [getCropImageId]);
 
   const handleChange: NonNullable<ExcalidrawProps["onChange"]> = useCallback((elements, appState) => {
-    const selected=elements.filter(element=>!element.isDeleted&&appState.selectedElementIds[element.id]);
-    const page=selected.find(element=>!element.locked&&readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation));
-    const pageOnly=page&&selected.every(element=>element.id===page.id||element.groupIds.includes(imageAnnotationGroupId(page.id)));
-    setSelectedPageId(pageOnly&&!appState.selectionElement&&appState.activeTool.type==='selection'?page.id:null);
+    const selection = readCanvasSelection(elements, appState);
+    const { selectedElements, selectedGroupIds } = selection;
+    const page = selectedElements.find(element => !element.locked && readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation));
+    const pageOnly = page && selectedElements.every(element => element.id === page.id || element.groupIds.includes(imageAnnotationGroupId(page.id)));
+    setSelectedPageId(pageOnly && !appState.selectionElement && appState.activeTool.type === "selection" ? page.id : null);
     const normalizedHtml = normalizeHtmlPageFrames(normalizeInteractiveHtmlFrameGeometry(elements));
     if (normalizedHtml !== elements && api) {
       api.updateScene({ elements: normalizedHtml, captureUpdate: CaptureUpdateAction.NEVER });
@@ -868,11 +870,6 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       persistenceTimer.current = window.setTimeout(persistLatestSnapshot, persistenceDelay);
     }
 
-    const selectedIds = Object.keys(appState.selectedElementIds).filter((id) => appState.selectedElementIds[id]);
-    const selectedElements = selectedIds.flatMap((id) => {
-      const element = elementsById.get(id);
-      return element ? [element] : [];
-    });
     setSimpleMarkerSelection(selectedElements.length === 1 && isMarkerRibbonElement(selectedElements[0]));
     const selectedLinearElementId = appState.selectedLinearElement?.elementId;
     const selectedLinearElement = selectedLinearElementId
@@ -956,9 +953,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     setTextFormattingContext((previous) => (
       sameTextFormattingContext(previous, nextTextFormattingContext) ? previous : nextTextFormattingContext
     ));
-    const selectedShapeGroupId = Object.keys(appState.selectedGroupIds).find((groupId) => (
-      isShapeAnnotationGroupId(groupId) && appState.selectedGroupIds[groupId]
-    ));
+    const selectedShapeGroupId = selectedGroupIds.find(isShapeAnnotationGroupId);
     const groupedShape = selectedShapeGroupId
       ? elementsById.get(selectedShapeGroupId.slice(shapeAnnotationGroupPrefix.length)) ?? null : null;
     const selectedShape = selectedElements.length === 1 && isBasicShapeElement(selectedElements[0])
@@ -974,8 +969,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     const plainCanvasCoverTarget = appState.activeTool.type === "selection"
       ? resolvePlainCanvasCoverTarget(
         elements,
-        selectedIds,
-        Object.keys(appState.selectedGroupIds).filter((groupId) => appState.selectedGroupIds[groupId]),
+        selectedElements.map(element => element.id),
+        selectedGroupIds,
       )
       : null;
     const plainCanvasCover = plainCanvasCoverTarget
@@ -994,14 +989,9 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         ? previous
         : nextCanvasCoverQuickAction
     ));
-    const selectedImageGroupId = Object.keys(appState.selectedGroupIds).find((groupId) => isImageAnnotationGroupId(groupId));
-    const groupedSelectedImage = selectedImageGroupId
-      ? images.find((element) => element.groupIds.includes(selectedImageGroupId))
-      : null;
-    let selectedImage: ExcalidrawImageElement | null = groupedSelectedImage?.type === "image" ? groupedSelectedImage : null;
-    if (!selectedImage && selectedElements.length === 1 && selectedElements[0].type === "image" && !richTextImageSourceId(selectedElements[0])) {
-      selectedImage = selectedElements[0];
-    }
+    const imageTarget = selectedMaterialTarget(selectedElements, selectedGroupIds.filter(isImageAnnotationGroupId),
+      element => element.type === "image" && !richTextImageSourceId(element));
+    const selectedImage = imageTarget?.type === "image" ? imageTarget : null;
     selectedImageId.current = selectedImage?.id ?? null;
     const selectingCropImageId = getCropImageId();
     const nextImageControls = appState.activeTool.type === "selection" && selectedImage
@@ -1011,17 +1001,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       : null;
     setImageControls((previous) => sameImageControls(previous, nextImageControls) ? previous : nextImageControls);
 
-    const selectedVideoGroupId = Object.keys(appState.selectedGroupIds).find((groupId) => (
-      elements.some((element) => isVideoOrAppElement(element) && element.groupIds.includes(groupId))
-    ));
-    const groupedSelectedVideo = selectedVideoGroupId
-      ? elements.find((element) => isVideoOrAppElement(element) && element.groupIds.includes(selectedVideoGroupId))
-      : null;
-    const selectedVideo = groupedSelectedVideo && isVideoOrAppElement(groupedSelectedVideo)
-      ? groupedSelectedVideo
-      : selectedElements.length === 1 && isVideoOrAppElement(selectedElements[0])
-        ? selectedElements[0]
-        : null;
+    const selectedVideo = selectedMaterialTarget(selectedElements, selectedGroupIds, isVideoOrAppElement);
     const selectedVideoCover = selectedVideo ? getImageCover(elements, selectedVideo.id) : null;
     const nextVideoQuickActions = appState.activeTool.type === "selection" && selectedVideo
       ? getVideoQuickActions(selectedVideo, Boolean(selectedVideoCover), elements, appState, rootRef.current)
@@ -1034,6 +1014,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       elements,
       appState,
       rootRef.current,
+      selection,
     );
     setInteractiveHtmlQuickActions((previous) => (
       sameInteractiveHtmlQuickActions(previous, nextInteractiveHtmlQuickActions)

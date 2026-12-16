@@ -10,6 +10,30 @@ type GroupedCanvasElement = {
   type: string;
 };
 
+export function readCanvasSelection<T extends {id: string; isDeleted?: boolean}>(
+  elements: readonly T[],
+  state: {selectedElementIds: Readonly<Record<string, boolean>>; selectedGroupIds: Readonly<Record<string, boolean>>},
+) {
+  return {
+    selectedElements: elements.filter(element => !element.isDeleted && state.selectedElementIds[element.id]),
+    selectedGroupIds: Object.keys(state.selectedGroupIds).filter(id => state.selectedGroupIds[id]),
+  };
+}
+
+// Quick actions belong to a selected material, never to an old group left in the editor state.
+export function selectedMaterialTarget<T extends Pick<GroupedCanvasElement, "groupIds" | "isDeleted">>(
+  selected: readonly T[],
+  groupIds: readonly string[],
+  matches: (element: T) => boolean,
+): T | null {
+  if (selected.length === 1) return !selected[0].isDeleted && matches(selected[0]) ? selected[0] : null;
+  for (const id of groupIds) {
+    const target = selected.find(element => !element.isDeleted && element.groupIds.includes(id) && matches(element));
+    if (target) return target;
+  }
+  return null;
+}
+
 const independentShapeTypes = new Set(["diamond", "ellipse", "rectangle"]);
 
 export function isIndependentMaterialAnnotation(element:Pick<GroupedCanvasElement,'type'|'customData'|'containerId'>) {

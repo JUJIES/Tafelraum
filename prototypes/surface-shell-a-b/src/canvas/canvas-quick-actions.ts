@@ -1,3 +1,4 @@
+import { readCanvasSelection, selectedMaterialTarget } from "./image-annotation-selection";
 import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
@@ -276,23 +277,9 @@ export function getSelectedInteractiveHtmlQuickActions(
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,
+  { selectedElements, selectedGroupIds } = readCanvasSelection(elements, appState),
 ) {
-  const selectedIds = Object.keys(appState.selectedElementIds).filter((id) => appState.selectedElementIds[id]);
-  const selectedElements = selectedIds.flatMap((id) => {
-    const element = elements.find((candidate) => candidate.id === id);
-    return element ? [element] : [];
-  });
-  const selectedGroupId = Object.keys(appState.selectedGroupIds).find((groupId) => (
-    elements.some((element) => isInteractiveHtmlMaterialElement(element) && element.groupIds.includes(groupId))
-  ));
-  const groupedSelection = selectedGroupId
-    ? elements.find((element) => isInteractiveHtmlMaterialElement(element) && element.groupIds.includes(selectedGroupId))
-    : null;
-  const selected = groupedSelection && isInteractiveHtmlMaterialElement(groupedSelection)
-    ? groupedSelection
-    : selectedElements.length === 1 && isInteractiveHtmlMaterialElement(selectedElements[0])
-      ? selectedElements[0]
-      : null;
+  const selected = selectedMaterialTarget(selectedElements, selectedGroupIds, isInteractiveHtmlMaterialElement);
   if (appState.activeTool.type !== "selection" || !selected) return null;
   return getInteractiveHtmlQuickActions(
     selected,
