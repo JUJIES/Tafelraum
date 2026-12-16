@@ -583,6 +583,9 @@ for (const materialKind of ["youtube", "interactive-html"]) {
       members: [material, pastedNote, newNote],
       selectedGroupIds: {"pasted-inner": true, [canonical]: true},
     });
+    const cover = {id: "cover", groupIds: []};
+    assert.deepEqual(getMaterialBundleElements([...scene, cover], material.id, ["pasted-inner", canonical], cover.id),
+      [material, pastedNote, newNote, cover]);
     const original = {...material, groupIds: [canonical, "outer"]};
     assert.deepEqual(getMaterialMoveSelection([original, newNote, other], original).members, [original, newNote]);
   });

@@ -1186,6 +1186,30 @@ async function checkCoverGripHistory(page) {
     'Each cover gesture must have one history step, preserving the cover ID and the image geometry');
 }
 
+async function checkCoveredPlayerCopy(page, copiedIds, positions) {
+  await page.evaluate(id => window.clipFixture.api.updateScene({
+    appState: {selectedElementIds: {[id]: true}, selectedGroupIds: {}},
+  }), copiedIds.videoId);
+  await page.locator('.video-material-quick-actions .image-cover-button').click();
+  const surface = page.getByRole('button', {name:'Inhalt verschieben', exact:true});
+  await surface.waitFor({timeout:5000});
+  const before = await positions();
+  const box = await surface.boundingBox();
+  await page.mouse.move(box.x + 100, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 110, {steps: 5});
+  await page.mouse.up();
+  const moved = await positions();
+  assert.deepEqual(moved.slice(0, 2), before.slice(0, 2));
+  assert.notDeepEqual(moved[2], before[2]);
+  assert.deepEqual(moved.slice(2), before.slice(2).map(p => ({x:p.x + 60, y:p.y + 30})),
+    'The pasted note must move with the covered copy');
+  await applyHistory(page, 'undo');
+  assert.deepEqual(await positions(), before);
+  await applyHistory(page, 'redo');
+  assert.deepEqual(await positions(), moved);
+}
+
 async function checkCoveredImageMoveHistory(page) {
   const ids = await createCoveredTestImage(page);
   const snapshot = () => page.evaluate(ids => ids.map(id => {
@@ -1791,6 +1815,7 @@ try {
   await applyHistory(page, 'redo');
   assert.deepEqual(await positions(), after, 'Projected player and note must move together again on Redo');
   if (browser.browserType().name() === 'chromium') await checkTwoFingerPlayerDrag(page, original, copiedIds, positions);
+  await checkCoveredPlayerCopy(page, copiedIds, positions);
   console.log('Copied player and note moved together, both originals stayed in place.');
   // Exercise both inputs from a selection of the pasted sheet alone. Selecting
   // its note as well could mask a missed binding through native group movement.

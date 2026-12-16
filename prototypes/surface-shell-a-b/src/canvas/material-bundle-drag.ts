@@ -16,11 +16,12 @@ export function getMaterialBundleElements<Element extends BundleElement>(
   elements: readonly Element[],
   materialId: string,
   groupId: string | readonly string[],
+  coverId?: string,
 ) {
   const groups = typeof groupId === "string" ? [groupId] : groupId;
   return elements.filter((element) => (
     !element.isDeleted
-    && (element.id === materialId || groups.some(id => element.groupIds.includes(id)))
+    && (element.id === materialId || element.id === coverId || groups.some(id => element.groupIds.includes(id)))
   ));
 }
 

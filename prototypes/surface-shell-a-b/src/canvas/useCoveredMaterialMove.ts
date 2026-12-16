@@ -1,4 +1,5 @@
-import { extendMaterialDragSelection } from "./material-bundle-drag";
+import { materialAnnotationGroupIds } from "./image-annotation-selection";
+import { extendMaterialDragSelection, getMaterialBundleElements, movesWithMaterialAnnotations } from "./material-bundle-drag";
 import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -32,14 +33,11 @@ export function useCoveredMaterialMove(
       event.stopPropagation();
       return;
     }
-    const groupId = coverBundleGroupId(image);
-    const members = elements.filter((element) => (
-      !element.isDeleted
-      && (element.id === image.id || element.id === cover.id || element.groupIds.includes(groupId))
-    ));
+    const groups = movesWithMaterialAnnotations(image) ? materialAnnotationGroupIds(image) : [coverBundleGroupId(image)];
+    const members = getMaterialBundleElements(elements, image.id, groups, cover.id);
     if (members.length < 2 || image.locked) return;
     const {members: startElements, selectedGroupIds} = extendMaterialDragSelection(
-      elements, image, {members, selectedGroupIds: { [groupId]: true }}, api.getAppState(),
+      elements, image, {members, selectedGroupIds: Object.fromEntries(groups.map(id => [id, true]))}, api.getAppState(),
     );
 
     event.preventDefault();
