@@ -130,6 +130,96 @@ browserCheck: try {
   await prompt.waitFor();
   const original = await selectedId();
 
+  if (process.argv.includes('--drafts')) {
+    releaseBoard();
+    await page.unroute(board);
+    await openLesson(target);
+    const changeURL = origin + '/_agent-experiment/conversation';
+    const retry = panel.getByRole('button', {name: 'Entwurf erneut speichern'});
+    const load = panel.getByRole('button', {name: 'Gespeicherte Fassung laden'});
+    const replace = panel.getByRole('button', {name: 'Gespeicherten Entwurf löschen'});
+    const state = async () => (await page.request.get(origin + '/_agent-experiment/state?version=-1&conversationId=' + original,
+      {headers: {'X-Tafelraum-Agent': '1', Origin: origin}})).json();
+    const competingSave = async text => {
+      // The second window saves after this one has read the draft version.
+      await page.route(changeURL, async route => {
+        const change = route.request().postDataJSON();
+        assert.equal(change.op, 'draft');
+        const other = await page.request.post(changeURL, {headers: {Origin: origin},
+          data: {...change, draft: {text, attachments: [], saved: [], keep: false}}});
+        assert.equal(other.status(), 200, await other.text());
+        await route.continue();
+      }, {times: 1});
+    };
+    await competingSave('Fassung aus dem zweiten Fenster');
+    await prompt.fill('Meine Fassung');
+    await retry.click();
+    await load.waitFor();
+    assert.equal((await state()).draft.text, 'Fassung aus dem zweiten Fenster');
+    assert.equal(await prompt.inputValue(), 'Meine Fassung');
+    await captureView('entwurf-konflikt');
+    await load.click();
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Fassung aus dem zweiten Fenster');
+    await competingSave('Weitere Änderung');
+    await prompt.fill('');
+    await retry.click();
+    await replace.waitFor();
+    const competing = await state();
+    assert.equal(competing.draft.text, 'Weitere Änderung');
+    const changedAgain = await page.request.post(changeURL, {headers: {Origin: origin},
+      data: {op: 'draft', conversationId: original, draftVersion: competing.draftVersion,
+        draft: {...competing.draft, text: 'Dritte Fassung'}}});
+    assert.equal(changedAgain.status(), 200);
+    await replace.click();
+    await retry.waitFor();
+    assert.equal((await state()).draft.text, 'Dritte Fassung');
+    await retry.click();
+    await replace.click();
+    await replace.waitFor({state: 'hidden'});
+    assert.equal((await state()).draft, null);
+
+    await competingSave('Anderer Text');
+    await prompt.fill('Lokale Änderung');
+    await retry.click();
+    const overwrite = panel.getByRole('button', {name: 'Mit meiner Fassung ersetzen'});
+    await overwrite.click();
+    await overwrite.waitFor({state: 'hidden'});
+    assert.equal((await state()).draft.text, 'Lokale Änderung');
+
+    // Drop the reply after a successful write. A retry must not create another version.
+    await page.route(changeURL, async route => {
+      assert.equal((await route.fetch()).status(), 200);
+      await route.abort();
+    }, {times: 1});
+    await prompt.fill('Gespeichert ohne Antwort');
+    await retry.waitFor();
+    const saved = await state();
+    await retry.click();
+    await retry.waitFor({state: 'hidden'});
+    assert.equal((await state()).draftVersion, saved.draftVersion);
+
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const lost = page.waitForEvent('requestfailed', request => request.url() === turnURL);
+    await page.route(turnURL, async route => {
+      assert.equal((await route.fetch()).status(), 200);
+      await held;
+      await route.abort();
+    }, {times: 1});
+    await prompt.fill(streamPrompt);
+    await sent.click();
+    await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
+    await prompt.fill('Nächster Entwurf');
+    release();
+    await lost;
+    await prompt.blur();
+    assert.equal(await prompt.inputValue(), 'Nächster Entwurf');
+    assert.equal(await panel.locator('[role=alert]').count(), 0);
+    assert.deepEqual(errors, []);
+    console.log(engine.name(), 'draft conflicts, lost acknowledgements and delayed turn replies passed');
+    break browserCheck;
+  }
+
   if (approval) {
     await openLesson(target);
     await attach();
@@ -287,6 +377,8 @@ browserCheck: try {
     await page.unroute(conversationURL, holdDraft);
     await attach();
     await expectDraftFile();
+    // The completed turn in the first conversation must not block sending in this one.
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-send')?.disabled === false);
     releaseTurn();
     const completed = await response;
     assert.equal(completed.status(), 200, await completed.text());

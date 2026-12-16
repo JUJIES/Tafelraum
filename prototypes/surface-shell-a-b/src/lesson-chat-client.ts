@@ -65,11 +65,28 @@ export type ChatDraft = {
   text: string; attachments: DraftFile[]; saved: string[]; keep: boolean; contextLessonId?: string; clientTurnId?: string;
 };
 export const emptyDraft: ChatDraft = {text: '', attachments: [], saved: [], keep: false};
-type DraftEdit = {value: ChatDraft; version: number; saved?: ChatDraft; writing?: Promise<void>; error?: string};
+type DraftEdit = {value: ChatDraft; version: number; saved?: ChatDraft; writing?: Promise<void>; error?: string; conflictVersion?: number};
+
+function restoredDraft(draft?: ChatDraft | null) {
+  // Retain existing context references without restoring a legacy opt-in.
+  if (!draft) return emptyDraft;
+  return draft.keep ? {...draft, keep: false, contextLessonId: draft.saved.length ? draft.contextLessonId : undefined} : draft;
+}
+
+function sameDraft(a: ChatDraft, b: ChatDraft) {
+  return a.text === b.text && a.contextLessonId === b.contextLessonId && a.clientTurnId === b.clientTurnId
+    && a.saved.length === b.saved.length && a.saved.every((id, i) => id === b.saved[i])
+    && a.attachments.length === b.attachments.length && a.attachments.every((file, i) => {
+      const other = b.attachments[i];
+      return file.name === other.name && file.type === other.type && file.data === other.data;
+    });
+}
+
 type ConversationChange =
   | {op: 'create'}
   | {op: 'select'; conversationId: string}
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
+type TurnReply = {conversationId: string; turnId: string; canSuggest?: boolean};
 type SendAttempt = {
   draft: ChatDraft; model?: string; effort?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
@@ -81,6 +98,16 @@ type ChatState = {
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
 };
+
+function canRetrySend(previous: SendAttempt | undefined, next: SendAttempt, fresh: ChatState) {
+  return previous?.draft === next.draft && previous.lessonId === next.lessonId
+    && previous.connectionId === next.connectionId && fresh.connectionId === next.connectionId
+    && fresh.status.phase === 'connected' && previous.model === next.model
+    && (!next.model || next.model === fresh.status.model)
+    && previous.effort === next.effort && fresh.status.effort === next.effort
+    && previous.revision === next.revision && (!next.recall.length || fresh.revision === next.revision)
+    && previous.recall.join(',') === next.recall.join(',');
+}
 
 async function parsed<T>(response: Response) {
   const data = await response.json();
@@ -144,6 +171,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const pendingRef = useRef<string>(undefined);
   const [, renderDraft] = useState(0);
   const edits = useRef(new Map<string, DraftEdit>());
+  const pendingReply = useRef<{conversationId: string; turnId: string; finish: (canSuggest: boolean) => void}>(undefined);
   const attempts = useRef(new Map<string, SendAttempt>());
   const conversationWrites = useRef(Promise.resolve());
   const [recallSelection, setRecallSelection] = useState<{conversationId: string; connectionId?: string; revision?: number; indices: number[]}>();
@@ -174,23 +202,14 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         const full = version !== fresh.chatVersion;
         version = fresh.chatVersion;
         const id = fresh.conversationId;
-        if (id && full && fresh.draftVersion !== undefined) {
-          const edit = edits.current.get(id);
-          if (!edit || (edit.saved === edit.value && !edit.writing && fresh.draftVersion > edit.version)) {
-            // Older drafts could opt into saving new files to the lesson.
-            // Retain references to existing files, never inherit a hidden opt-in.
-            const restored = fresh.draft ?? emptyDraft;
-            const value = restored.keep ? {...restored, keep: false,
-              contextLessonId: restored.saved.length ? restored.contextLessonId : undefined} : restored;
-            edits.current.set(id, {value, saved: value, version: fresh.draftVersion});
-          }
-          // The host stores a turn before starting work. This also acknowledges a
-          // send whose HTTP response was lost or interrupted by a reload.
-          const current = edits.current.get(id);
-          if (current?.value.clientTurnId && fresh.messages?.some(message => message.turnId === current.value.clientTurnId)) {
-            attempts.current.delete(current.value.clientTurnId);
-            updateDraft(id, emptyDraft);
-          }
+        if (id && full) observeConversation(id, fresh);
+        const pending = pendingReply.current;
+        if (pending && !busy && pending.conversationId !== id) {
+          // A different conversation is visible. Its idle flag alone cannot
+          // acknowledge this send. Check the original without switching views.
+          void readConversation(pending.conversationId, controller.signal).then(origin => {
+            if (!controller.signal.aborted && pendingReply.current === pending) observeConversation(pending.conversationId, origin);
+          }).catch(() => { /* Keep waiting for the POST or another poll. */ });
         }
         setSnapshot(previous => {
           const sameConversation = previous?.conversationId === fresh.conversationId;
@@ -266,23 +285,67 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     if (!item.error) void flushDraft(id, item).catch(() => undefined);
   }
 
-  async function readConversation(id: string) {
-    const query = new URLSearchParams({conversationId: id, version: '-1'});
-    const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
-      headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()},
-    }));
-    if (fresh.conversationId !== id || fresh.draftVersion === undefined) throw Error('Dieses Gespräch ist nicht verfügbar.');
-    return fresh;
+  function adoptDraft(id: string, version: number, value: ChatDraft) {
+    const prior = edits.current.get(id)?.value.clientTurnId;
+    if (prior && prior !== value.clientTurnId) attempts.current.delete(prior);
+    edits.current.set(id, {version, value, saved: value});
   }
 
-  async function retryDraft(id: string) {
+  function observeConversation(id: string, fresh: ChatState) {
     const item = edits.current.get(id);
-    if (!item || item.writing) return;
-    const version = item.version;
-    // Explicit retry after a stale revision (e.g. another teacher window).
+    if (fresh.draftVersion !== undefined && (!item ||
+      (item.saved === item.value && !item.writing && fresh.draftVersion > item.version))) {
+      adoptDraft(id, fresh.draftVersion, restoredDraft(fresh.draft));
+    }
+    // A recorded turn acknowledges the submitted draft, even while running.
+    // Only its final state can release a send waiting on the HTTP response.
+    const turnId = edits.current.get(id)?.value.clientTurnId;
+    if (turnId && fresh.messages?.some(message => message.turnId === turnId)) {
+      attempts.current.delete(turnId);
+      updateDraft(id, emptyDraft);
+    }
+    const pending = pendingReply.current;
+    if (!fresh.busy && pending?.conversationId === id && fresh.messages?.some(message =>
+      message.turnId === pending.turnId && (message.status === 'completed' || message.status === 'interrupted'))) {
+      pending.finish(fresh.suggestionTurnId === pending.turnId);
+    }
+  }
+
+  async function readConversation(id: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({conversationId: id, version: '-1'});
+    const fresh = await parsed<ChatState>(await fetch(endpoint + 'state?' + query, {
+      headers: {'X-Tafelraum-Agent': '1', ...await chatHeaders()}, signal,
+    }));
+    if (fresh.conversationId !== id || fresh.draftVersion === undefined) throw Error('Dieses Gespräch ist nicht verfügbar.');
+    return {...fresh, draftVersion: fresh.draftVersion};
+  }
+
+  async function retryDraft(id: string, choice?: 'load' | 'replace') {
+    const item = edits.current.get(id);
+    if (!item?.error || item.writing) return;
+    const {value, version, conflictVersion} = item;
     const fresh = await readConversation(id);
-    if (edits.current.get(id) !== item || item.writing || item.version !== version || !item.error) return;
-    item.version = fresh.draftVersion!;
+    if (recipient.current?.id !== id || edits.current.get(id) !== item || item.writing || item.value !== value
+      || item.version !== version || item.conflictVersion !== conflictVersion || !item.error) return;
+    const remote = restoredDraft(fresh.draft);
+    const latest = fresh.draftVersion;
+    const sent = value.clientTurnId && fresh.messages?.some(message => message.turnId === value.clientTurnId);
+    if (choice === 'load' || sameDraft(value, remote) || sent) {
+      // A lost save acknowledgement needs no write. A completed send may
+      // already have been followed by another window's next draft.
+      adoptDraft(id, latest, remote);
+      observeConversation(id, fresh);
+      notifyDraft();
+      return;
+    }
+    if (latest !== version && (choice !== 'replace' || conflictVersion !== latest)) {
+      // If the stored draft changed again, ask for a fresh decision.
+      item.conflictVersion = choice === 'replace' ? undefined : latest;
+      notifyDraft();
+      return;
+    }
+    item.version = latest;
+    item.conflictVersion = undefined;
     item.error = undefined;
     await flushDraft(id, item);
   }
@@ -301,7 +364,11 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
         setRecallSelection(undefined);
         setSelection(result.conversationId);
       }
-      if (change.op === 'purge') edits.current.delete(change.conversationId);
+      if (change.op === 'purge') {
+        const turnId = edits.current.get(change.conversationId)?.value.clientTurnId;
+        if (turnId) attempts.current.delete(turnId);
+        edits.current.delete(change.conversationId);
+      }
     } finally {
       changingRef.current = false;
       setChanging(false);
@@ -311,11 +378,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
 
   async function reconcileSend(id: string, item: DraftEdit, clientTurnId: string) {
     const fresh = await readConversation(id);
-    if (item.value.clientTurnId !== clientTurnId || fresh.messages?.some(message => message.turnId === clientTurnId)) {
-      attempts.current.delete(clientTurnId);
-      if (item.value.clientTurnId === clientTurnId) updateDraft(id, emptyDraft);
-      return;
-    }
+    observeConversation(id, fresh);
+    if (edits.current.get(id) !== item || item.value.clientTurnId !== clientTurnId) return;
     return fresh;
   }
 
@@ -365,6 +429,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
     const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
+    const attempt = {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
     const {text, attachments, saved, contextLessonId} = turnDraft;
     const hasLessonContext = saved.length > 0;
     pendingRef.current = id;
@@ -373,12 +438,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       if (draft.clientTurnId) {
         const fresh = await reconcileSend(id, edit, clientTurnId);
         if (!fresh) return;
-        const previous = attempts.current.get(clientTurnId);
-        if (!previous || previous.draft !== turnDraft || previous.model !== model || previous.effort !== effort || fresh.status.effort !== effort
-          || (model && model !== fresh.status.model) || previous.connectionId !== connectionId
-          || fresh.connectionId !== connectionId || fresh.status.phase !== 'connected' || previous.lessonId !== viewLessonId
-          || previous.revision !== revision || (recall.length && revision !== fresh.revision)
-          || previous.recall.join(',') !== recall.join(',')) {
+        if (!canRetrySend(attempts.current.get(clientTurnId), attempt, fresh)) {
           throw Error('Setze den Sendeversuch zurück und prüfe den Entwurf vor dem erneuten Senden.');
         }
         if (fresh.busy) throw Error('Warte, bis der laufende Auftrag beendet ist.');
@@ -389,25 +449,32 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       await flushDraft(id, edit);
       if (recipient.current?.connectionId !== connectionId) throw Error('Die ChatGPT-Verbindung wurde geändert.');
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
-      attempts.current.set(clientTurnId, {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision});
-      const request = chatAction<{conversationId: string; turnId: string; canSuggest?: boolean}>('turn', {
+      attempts.current.set(clientTurnId, attempt);
+      const request = chatAction<TurnReply>('turn', {
         ...(lessonChatMode === 'personal' && embeddedApps.length
           ? {browserApps: embeddedApps.map(({name, directUrl}) => ({name, directUrl}))} : {}),
         conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
         ...(hasLessonContext ? {contextLessonId} : {}), ...(recall.length ? {recall, revision} : {}),
         ...(recall.length ? {legacyRecallConfirmed: true} : {}),
       }, connectionId);
+      // A terminal record is authoritative even when the POST reply stalls.
+      // Scope the wakeup to this send so a late reply cannot unlock another.
+      const polled = new Promise<TurnReply>(resolve => {
+        pendingReply.current = {conversationId: id, turnId: clientTurnId,
+          finish: canSuggest => resolve({conversationId: id, turnId: clientTurnId, canSuggest})};
+      });
       refresh();
-      const result = await request;
+      const result = await Promise.race([request, polled]);
       if (result.conversationId !== id || result.turnId !== clientTurnId) throw Error('Die Antwort konnte dem Auftrag nicht zugeordnet werden.');
       attempts.current.delete(clientTurnId);
-      if (edit.value.clientTurnId === clientTurnId) {
+      if (edits.current.get(id) === edit && edit.value.clientTurnId === clientTurnId) {
         updateDraft(id, emptyDraft);
         await flushDraft(id, edit);
       }
       setRecallSelection(current => current?.conversationId === id && current.indices === recall ? undefined : current);
       if (result.canSuggest && suggestions) return clientTurnId;
     } finally {
+      pendingReply.current = undefined;
       pendingRef.current = undefined;
       setPending(undefined);
       refresh();
@@ -441,7 +508,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
-    draft, draftError: edit?.error, pending, recall, toggleRecall,
+    draft, draftError: edit?.error, draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);
       if (item && !item.value.clientTurnId && pendingRef.current !== id) updateDraft(id, {...item.value, ...patch(item.value), clientTurnId: undefined});

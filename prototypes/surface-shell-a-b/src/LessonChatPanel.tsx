@@ -34,6 +34,27 @@ const boardEffectLabels = new Map([
 
 type Source = ReturnType<typeof chatWebSources>[number];
 
+function DraftRecovery({conflict, empty, disabled, retry}: {
+  conflict: boolean; empty: boolean; disabled: boolean; retry(choice?: 'load' | 'replace'): void;
+}) {
+  return <div className="lesson-chat-error" role="alert">
+    {conflict ? <>
+      <p>{t('Der gespeicherte Entwurf hat sich geändert. Welche Fassung möchtest du behalten?')}</p>
+      <button type="button" className="action-button" disabled={disabled} onClick={() => retry('load')}>
+        {t('Gespeicherte Fassung laden')}
+      </button>
+      <button type="button" className="action-button" disabled={disabled} onClick={() => retry('replace')}>
+        {empty ? t('Gespeicherten Entwurf löschen') : t('Mit meiner Fassung ersetzen')}
+      </button>
+    </> : <>
+      <p>{t('Entwurf konnte nicht gespeichert werden.')}</p>
+      <button type="button" className="action-button" disabled={disabled} onClick={() => retry()}>
+        {t('Entwurf erneut speichern')}
+      </button>
+    </>}
+  </div>;
+}
+
 function AttachmentName({name}: {name: string}) {
   const end = name.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? '';
   return <bdi className="chat-file-name" title={name}><span>{name.slice(0, name.length - end.length)}</span>{end}</bdi>;
@@ -1044,12 +1065,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               clearError();
               void chat.resetSend().catch(fail);
             }}>{t('Sendeversuch zurücksetzen')}</button>}
-          {chat.draftError && <div className="lesson-chat-error" role="alert">
-            <p>{t('Entwurf konnte nicht gespeichert werden.')}</p>
-            <button type="button" className="action-button" onClick={() => void chat.retryDraft(conversation.id).catch(fail)}>
-              {t('Entwurf erneut speichern')}
-            </button>
-          </div>}
+          {chat.draftError && <DraftRecovery conflict={chat.draftConflict} empty={!draft.text && !fileCount}
+            disabled={reading || !draftReady} retry={choice => void chat.retryDraft(conversation.id, choice).catch(fail)}/>}
           {contextBound && draft.contextLessonId && <p className="lesson-chat-status">
             {lessonName(draft.contextLessonId) ?? t('Gebundener Stundenkontext')}
             {draft.contextLessonId !== lessonId && <><br/>{t('Öffne diese Stunde oder entferne ihren Kontext aus dem Entwurf.')}</>}
