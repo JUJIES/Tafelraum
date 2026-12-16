@@ -153,6 +153,8 @@ input need their own hardware check.
 - Codex owns transport and retries. The host checks access before model work,
   steering, tool dispatch and returning results. A source removal revokes
   affected work. Retiring a running managed turn stops the entire process.
+  On an abnormal account process exit, stop its isolated process group
+  immediately. A helper may still hold the output pipe open.
   Native stream retries may continue after kit, status and local QR file
   reads. Direct proof reads and QR reads from a proof depend on current
   lesson permissions and mutable draft state. After either of those or any other potentially consequential call,
@@ -243,6 +245,10 @@ connection changes.
 
 Keep unfinished question answers in memory for the same connection,
 conversation, turn and request. Never restore an approval from this state.
+
+Before native exit or update, wait for queued attachment reads and draft
+writes across conversations. Unconfirmed edits require explicit discard.
+Cancelling keeps the local draft available for recovery.
 
 A stored turn ID acknowledges its own draft. A completed or interrupted turn
 can release the composer while the HTTP reply is still in flight. If another

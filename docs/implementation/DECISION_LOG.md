@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Coordinate desktop startup and shutdown
+
+Check readiness against the live child before navigation. Include pending
+chat attachments and draft writes in the native save handshake. Release
+long polls before draining HTTP and stop the account process group on a
+crash even when a helper holds stdout open.
+
 ## 2026-12-16 · Keep pending chat actions tied to their origin
 
 ChatFiles owns file reads and preview cancellation. Enter accepts a

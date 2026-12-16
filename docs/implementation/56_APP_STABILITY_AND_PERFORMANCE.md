@@ -43,14 +43,20 @@ Tauri hält Schließen/Beenden zurück und fordert einen eindeutigen Speicherauf
 von `main` an. Der vorhandene Canvas-Port liefert den letzten Stand; Notizen warten
 auch auf bereits laufende Autosaves und deren neueren Folgeauftrag. Die bestehenden
 Archivqueues und ein noch ausstehender Katalogentwurf werden mitgeprüft.
+Die Chatprüfung wartet in allen Gesprächen auf ausgewählte Dateianhänge
+und nachfolgende Entwurfsspeicherungen. Bleiben Änderungen unbestätigt,
+ist zum Beenden eine ausdrückliche Verwerfentscheidung nötig. Abbrechen
+erhält den lokalen Entwurf. Ein Konflikt wird dabei nie automatisch überschrieben.
 
 Ein modaler Speicherzustand beendet Textfokus und sperrt neue Lehrereingaben. Room
 wird vor dem letzten Snapshot beendet, damit vorne keine neuen Eingaben eintreffen.
 Unspeicherbar geschaltete HTML-Eingaben behalten ihre bewusste Verwerfbestätigung.
 Nur das passende positive ACK erlaubt Exit; veraltete/zweite ACKs gelten nicht.
-Fehler oder30-Sekunden-Timeout lassen die App offen. Ein bereits beendetes Room-
+Fehler oder 30-Sekunden-Timeout lassen die App offen. Ein bereits beendetes Room-
 Fenster startet dabei nicht automatisch erneut. Der lokale Dienst endet erst mit
-wirklichem Exit, nicht schon bei `ExitRequested`.
+wirklichem Exit, nicht schon bei `ExitRequested`. Beim Herunterfahren
+beantwortet der Server offene Canvas- und Teaching-Abfragen vor dem
+Warten auf aktive HTTP-Anfragen. Laufende Schreibzugriffe können abschließen.
 
 Updates laden zuerst ihre Bytes, schließen dann das Speichern ab und installieren
 anschließend. Während eines Downloads bleibt geordnetes Beenden möglich; tatsächlicher
