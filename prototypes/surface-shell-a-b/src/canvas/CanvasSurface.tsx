@@ -1864,8 +1864,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable='true'], form")) return;
-      if (event.key === "Escape" && focusedElementIds.current.length > 0) clearImageFocus();
+      if (event.key !== "Escape" || event.defaultPrevented || !focusedElementIds.current.length) return;
+      if (event.target instanceof Element && event.target.closest(
+        "input, textarea, [contenteditable='true'], form, dialog[open], [role='dialog'][aria-modal='true']",
+      )) return;
+      clearImageFocus();
     };
     window.addEventListener("keydown", handleEscape, true);
     return () => window.removeEventListener("keydown", handleEscape, true);

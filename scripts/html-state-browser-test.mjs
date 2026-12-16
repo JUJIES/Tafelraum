@@ -318,6 +318,18 @@ try {
   await counter(first).click();
   await counter(first).filter({hasText:/^2$/}).waitFor();
   await select(first);
+  await toolButton('Interaktives Material fokussieren').click();
+  const spotlight = page.locator('.element-focus-layer').first();
+  await spotlight.waitFor();
+  await openReset.click();
+  await resetDialog.waitFor();
+  assert.ok(await spotlight.isVisible(), 'Opening the reset dialog keeps material focus');
+  await page.keyboard.press('Escape');
+  await resetDialog.waitFor({state:'detached'});
+  assert.ok(await spotlight.isVisible(), 'Escape cancels reset without exiting material focus');
+  await page.keyboard.press('Escape');
+  await spotlight.waitFor({state:'detached'});
+  await select(first);
   await openReset.click();
   await cancelReset.click();
   await page.keyboard.press('Delete');
