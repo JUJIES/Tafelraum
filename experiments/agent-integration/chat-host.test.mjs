@@ -981,7 +981,7 @@ test('Native account replacement drains the old connection and isolates archive 
             await recordEffect({id: randomUUID(), kind: 'place', lessonId: a.id, status: 'pending'});
           }
           // Keep the synthetic turn open for account and work-mode changes, independently of read access.
-          if (text.startsWith('context awaiting') || text === 'search B') {
+          if (text.startsWith('context awaiting') || text === 'search B' || text === 'search before shutdown') {
             await liveTurn.ask({kind: 'questions', questions: [{id: 'topic', question: 'Welches Thema?'}]});
           }
           const query = text === 'search after restart' ? 'SYNTHETIC_TURN_OF_A' : '';
@@ -1224,11 +1224,16 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await turn(second.connectionId, 'context after revocation')).status, 200);
   assert.match(JSON.stringify(results.get('context after revocation')), /ohne Rückfrage/);
   assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
+  const pendingLookup = turn(second.connectionId, 'search before shutdown');
+  const atExit = await nextQuestion();
   await host.close();
+  assert.equal((await pendingLookup).status, 409);
+  assert.ok(agents.at(-1).stopped);
   assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
 
   host = await createLessonChatHost(hostOptions);
   const restarted = await state();
+  assert.equal(restarted.messages.find(message => message.turnId === atExit.turnId).status, 'interrupted');
   assert.equal(restarted.status.phase, 'disconnected');
   const persisted = restarted.messages.find(message => message.turnId === staleQuestion.turnId);
   assert.equal(persisted.status, 'interrupted');
@@ -1914,9 +1919,15 @@ test('interrupted speech survives host restart, reopens privately and never repl
   let original;
   const standalone = Buffer.concat([waveHeader(24000, 480), Buffer.alloc(480, 7)]);
   const extension = Buffer.concat([waveHeader(24000, 480), Buffer.alloc(480, 8)]);
-  const media = {async approve() {
+  let pendingSpeech;
+  const media = {async approve({signal}) {
     return {maximumUsd: 0.66, async send(index) {
       calls.push(index);
+      if (pendingSpeech) {
+        pendingSpeech.signal = signal;
+        await once(signal, 'abort', {signal: AbortSignal.timeout(5000)});
+        signal.throwIfAborted();
+      }
       const wav = calls.length <= 6 ? Buffer.alloc(524, index + 1) : calls.length === 7 ? standalone : extension;
       return {wav, durationMs: 10, transcriptCheck: 'match'};
     }};
@@ -2001,6 +2012,18 @@ test('interrupted speech survives host restart, reopens privately and never repl
   assert.deepEqual(await read(original), standalone);
   assert.deepEqual(await read(revision.id), Buffer.concat([waveHeader(24000, 960), standalone.subarray(44), extension.subarray(44)]));
   assert.deepEqual(calls, [0, 1, 2, 3, 4, 5, 0, 0]);
+
+  // A native exit during a paid request must not send the remaining segments.
+  pendingSpeech = {};
+  const request = post('turn', {...payload, clientTurnId: randomUUID()}, restarted.connectionId);
+  await until(() => pendingSpeech.signal);
+  await host.close();
+  assert.equal(pendingSpeech.signal.aborted, true);
+  assert.equal((await request).status, 409);
+  const interrupted = (await start()).messages.at(-1);
+  assert.equal(interrupted.status, 'interrupted');
+  assert.deepEqual(interrupted.effects.map(effect => effect.status), ['uncertain']);
+  assert.deepEqual(calls, [0, 1, 2, 3, 4, 5, 0, 0, 0]);
 });
 
 test('steering binds hints to the running conversation and persists native acceptance once', {timeout: 30_000}, async t => {

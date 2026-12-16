@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { copyFile, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -202,4 +203,43 @@ test("retired Remote routes return 404 and ignore a former service configuration
   }
   assert.equal(calls, 0);
   assert.equal(await readFile(configPath, "utf8"), fixture);
+});
+
+test("the desktop host interrupts an open turn before waiting for its HTTP response", {
+  skip: process.platform === "win32", // The teacher chat is staged on macOS only.
+}, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "tafelraum-turn-stop-"));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const app = path.join(root, "app");
+  const chat = path.join(root, "experiments", "agent-integration");
+  await mkdir(app);
+  await mkdir(chat, {recursive: true});
+  await writeFile(path.join(app, "index.html"), "<!doctype html>");
+  // Reproduce the packaged layout, with a synthetic turn waiting for an answer.
+  for (const name of await readdir(import.meta.dirname)) {
+    if (!name.endsWith(".mjs")) continue;
+    const stage = name === "desktop-server.mjs" ? copyFile : symlink;
+    await stage(path.join(import.meta.dirname, name), path.join(app, name));
+  }
+  await writeFile(path.join(chat, "personal-preview.mjs"), `
+    export function createPersonalLessonChat() {
+      let response;
+      return {
+        sourcesRemoved() {},
+        matches: url => url.pathname === "/turn",
+        handle(req, res) { response = res; },
+        async close() { response.end("interrupted"); },
+      };
+    }
+  `);
+  const staged = await import(pathToFileURL(path.join(app, "desktop-server.mjs")));
+  const server = await staged.createDesktopServer({archiveRoot: path.join(root, "archive"), webRoot: app});
+  t.after(() => server.closeAllConnections());
+  const received = once(server, "request");
+  const turn = fetch(`http://127.0.0.1:${server.address().port}/turn`, {method: "POST"}).then(r => r.text());
+  await received;
+  const closed = once(server, "close", {signal: AbortSignal.timeout(3000)});
+  server.close();
+  const [reply] = await Promise.all([turn, closed, server.lessonChatShutdown]);
+  assert.equal(reply, "interrupted");
 });

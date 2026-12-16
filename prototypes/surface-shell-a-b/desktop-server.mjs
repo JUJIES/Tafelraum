@@ -181,6 +181,12 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
     close(callback) {
       // Long polls can outlive the native shutdown window. Wake them before
       // HTTP waits for active requests, without aborting archive writes.
+      // A turn holds its HTTP response until the host interrupts it. Handle
+      // cleanup failures immediately, even while other writes are draining.
+      if (lessonChat) this.lessonChatShutdown ??= lessonChat.close().then(() => 0, () => {
+        console.error("Der Unterrichtsassistent konnte nicht vollständig beendet werden.");
+        return 1;
+      });
       canvasAgent.close();
       teachingAgent.close();
       return super.close(callback);
@@ -262,10 +268,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
   capture = createMobileCaptureReceiver({configPath:captureConfigPath,getArchiveUrl:() => `http://127.0.0.1:${server.address().port}`});
   server.once('close',() => void capture.close());
   server.once('close',() => documentImage.close());
-  if (lessonChat) {
-    server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
-    server.once('close', () => { server.lessonChatShutdown = lessonChat.close(); });
-  }
+  if (lessonChat) server.on('archiveSourcesRemoved', lessonChat.sourcesRemoved);
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
@@ -274,8 +277,7 @@ export async function createDesktopServer({ archiveRoot, webRoot, port = 0, nati
 }
 
 async function finishShutdown(server) {
-  try { await server.lessonChatShutdown; }
-  finally { process.exit(0); }
+  process.exit((await server.lessonChatShutdown) ?? 0);
 }
 
 export function stopWhenParentExits(server, parentPid, intervalMs = 1_000) {
