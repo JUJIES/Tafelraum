@@ -411,8 +411,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const conversationTitle = useRef<HTMLHeadingElement>(null);
-  const [reading, setReading] = useState<string>();
-  const readingRef = useRef<string>(undefined);
+  const [readingIds, setReadingIds] = useState(new Set<string>());
+  const fileReads = useRef(new Map<string, Promise<boolean | undefined>>());
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -428,6 +428,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const [stoppingKey, setStoppingKey] = useState<string>();
   const {conversation, draft, running, activeTurn: active} = chat;
   const conversationId = conversation?.id;
+  const reading = !!conversationId && readingIds.has(conversationId);
   const zoom = useChatZoom();
   const [collapsed, setCollapsed] = useState(false);
   const [selection, select] = useState<ChatSelection>();
@@ -471,7 +472,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();
   const canSend = draftReady && !chat.switchingModel && chat.connected && !chat.busy && !chat.pending && !chat.draftError
-    && reading !== conversationId && !!draft.text.trim() && recallSize <= 16000
+    && !reading && !!draft.text.trim() && recallSize <= 16000
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const undoHintEffectId = chat.workMode && chat.workMode !== 'draft' && !chat.workModeError
     ? chat.undoEffectId : undefined;
@@ -479,7 +480,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     ? {connectionId: chat.connectionId, conversationId} : undefined;
   const saved = chat.context;
   const canManage = Boolean(!draft.clientTurnId && conversation && !chat.changing && chat.running?.conversationId !== conversationId && chat.pending !== conversationId
-    && reading !== conversationId && !chat.draftError);
+    && !reading && !chat.draftError);
   const edit = (patch: Partial<ChatDraft>) => {
     if (conversationId) chat.editDraft(conversationId, () => patch);
   };
@@ -604,12 +605,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   function clearError() { setErrors(current => ({...current, [errorKey]: ''})); }
   function fail(reason: unknown) { setErrors(current => ({...current, [errorKey]: (reason as Error).message})); }
   async function addFiles(files: FileList | File[]) {
-    if (!editing || !conversationId || readingRef.current) return;
+    if (!editing || !conversationId) return;
     clearError();
+    // Snapshot the FileList before the input resets. Keep insertion order within
+    // this draft while other conversations can read their own files independently.
     const selected = [...files];
-    readingRef.current = conversationId;
-    setReading(conversationId);
-    try {
+    const previous = fileReads.current.get(conversationId);
+    const batch = Promise.resolve(previous).then(async () => {
       if (selected.length + draft.attachments.length + draft.saved.length > 4) throw Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.'));
       if (selected.some(file => !file.size || file.size > 3 * 1024 * 1024)) throw Error(t('Anhänge dürfen jeweils höchstens 3 MB groß sein.'));
       const attachments = await Promise.all(selected.map(previewFile));
@@ -622,13 +624,21 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         return {attachments: combined};
       });
       return true;
-    } catch (reason) { fail(reason); }
-    finally { readingRef.current = undefined; setReading(undefined); }
+    }).catch(reason => { fail(reason); return undefined; });
+    fileReads.current.set(conversationId, batch);
+    setReadingIds(new Set(fileReads.current.keys()));
+    try { return await batch; }
+    finally {
+      if (fileReads.current.get(conversationId) === batch) {
+        fileReads.current.delete(conversationId);
+        setReadingIds(new Set(fileReads.current.keys()));
+      }
+    }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!canSend || readingRef.current === conversationId) return;
+    if (!canSend || (conversationId && fileReads.current.has(conversationId))) return;
     clearError();
     setPreview(undefined);
     followEnd.current = true;

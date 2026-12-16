@@ -471,8 +471,24 @@ try {
       await attach.click();
       assert.equal(await rightsDialog.count(), 0);
       const names = ['Unterrichtsentwurf mit sehr langem Dateinamen.txt', 'Lösung.txt', 'Text.txt'];
-      await (await chooser).setFiles(names.map(name => ({name, mimeType:'text/plain', buffer:Buffer.from('Probe')})));
+      const upload = name => ({name, mimeType:'text/plain', buffer:Buffer.from('Probe')});
+      await field.fill('Mit allen Anhängen');
+      await page.evaluate(() => {
+        const original = FileReader.prototype.readAsDataURL;
+        FileReader.prototype.readAsDataURL = function(file) {
+          FileReader.prototype.readAsDataURL = original;
+          window.finishFirstFile = () => original.call(this, file);
+        };
+      });
+      await (await chooser).setFiles(upload(names[0]));
+      await composer.locator('input[type="file"]').setInputFiles(names.slice(1).map(upload));
+      assert.ok(await composer.locator('.lesson-chat-send').isDisabled());
+      await page.evaluate(() => window.finishFirstFile());
       const files = composer.locator('.chat-draft-files');
+      await files.locator('li').nth(2).waitFor({state: 'attached'});
+      assert.deepEqual(await files.locator('li .chat-file-name').allTextContents(), names);
+      assert.ok(await composer.locator('.lesson-chat-send').isEnabled());
+      await field.fill('');
       await files.locator('summary').waitFor();
       assert.equal(await files.getByRole('listitem').count(), 0);
       assert.equal(await files.getByRole('checkbox').count(), 0);
