@@ -323,7 +323,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     return lesson;
   }
 
-  async function targetLesson(selector = lessons.targetId, signal) {
+  async function targetLesson(selector, signal) {
     if (!lessons.targetId) throw Error('Öffne zuerst die ausdrücklich gewählte Zielstunde.');
     const lesson = await resolveLesson(selector, signal);
     const active = await lessons.context({signal});
@@ -673,7 +673,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         attachmentInput(await files.readContext(id, args.id), {...options, lesson: id}));
     }
     if (!['save', 'import'].includes(args.action)) throw Error('Unbekannte Kontextaktion.');
-    const target = await targetLesson(args.lesson || lessons.originId, signal);
+    const target = await targetLesson(args.lesson || lessons.originId || lessons.targetId, signal);
     const importing = args.action === 'import';
     let file = attached.find(item => item.id === args.id);
     const fromAttachment = Boolean(file);
@@ -701,6 +701,195 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     return input(result ?? {confirmed: false});
   }
 
+  async function readWorksheet(name, args, signal, progress) {
+    if (name === 'view_proof' && args.proofId) {
+      const saved = await contextFiles?.readReopenedProof?.(args, signal);
+      if (saved) return saved;
+    }
+    if (name === 'view_proof' && contextFiles?.offerMaterial && author.hasWorksheetDraft?.()) {
+      return author.call(name, args, signal, progress);
+    }
+    const target = await targetLesson(lessons.targetId, signal);
+    return await readSource(target.id, 'worksheet', signal, async id => {
+      await targetLesson(id, signal);
+      await checkAccess(signal);
+      const result = await author.call(name, args, signal, progress);
+      if (name === 'revise_worksheet') draftLabel = `Überarbeitung von ${args.sourceId}`;
+      if (!contextFiles?.trackMaterial) return result;
+      let paths = [];
+      let proof = 'content';
+      if (name === 'read_worksheet_source') {
+        const data = JSON.parse(result[0].text);
+        if (data.lessonId !== id) throw Error('Das Arbeitsblatt gehört zu einer anderen Stunde.');
+        if (data.candidates) proof = undefined;
+        paths = data.candidates
+          ? data.candidates.flatMap(({sourceId}) => [{path: sourceId}, {path: sourceId + '-loesung'}])
+          : [data.worksheet, data.solution];
+      } else if (name === 'revise_worksheet') {
+        paths = [{path: args.sourceId}, {path: args.sourceId + '-loesung'}];
+      } else {
+        const draft = author.evidence?.()?.proof;
+        const saved = contextFiles?.worksheetHistory?.get(id);
+        if (saved && (!draft || draft === saved.assets)) {
+          const displayed = saved.installed[args.page.startsWith('solution-') ? 1 : 0];
+          if (!displayed?.materialVersion) throw Error('Prüfbild ohne Inhaltsbeleg. Prüfe das Arbeitsblatt erneut.');
+          paths = [displayed];
+          proof = displayed.materialVersion;
+        }
+      }
+      await trackMaterials(id, paths, proof);
+      return result;
+    });
+  }
+
+  async function saveWorksheet(name, args, signal, progress) {
+    const archiveOnly = name === 'archive_worksheet';
+    const target = await targetLesson(lessons.targetId, signal);
+    const save = async (binding) => {
+      const result = await author.call(name, args, signal, progress);
+      const applied = author.evidence?.()?.applied;
+      if (applied?.persisted && applied.lesson === target.id) {
+        if (binding && canReadOwnCanvas(target.id, binding) && applied.commitRevision) {
+          commitOwnCanvas(target.id, applied.commitRevision);
+        }
+        const saved = contextFiles?.worksheetHistory?.get(target.id);
+        for (const item of applied.installed) {
+          const source = saved?.installed.find(entry => entry.path === item.path);
+          await trackMaterials(target.id, [item], source?.materialVersion);
+        }
+      }
+      return result;
+    };
+    if (!personal) return save();
+    const draft = author.evidence?.()?.proof;
+    if (!draft) throw Error('Es liegt kein geprüfter Entwurf vor. Für eine wiedergeöffnete Kopie stage_worksheet_pair mit worksheetPath und solutionPath verwenden.');
+    const {replaceElementId, expectedRevision} = args;
+    const readBinding = async () => {
+      const proof = {draft: author.evidence?.()?.proof};
+      if (archiveOnly) return proof;
+      return {...proof, replaceElementId, ...await canvasBinding(target.id, signal, undefined, replaceElementId)};
+    };
+    const binding = await readBinding();
+    let action = 'den Canvas unverändert lassen';
+    if (!archiveOnly) {
+      if ((replaceElementId !== undefined || expectedRevision !== undefined) && expectedRevision !== binding.revision) {
+        throw Error('Zum Ersetzen wird die aktuelle expectedRevision benötigt. Prüfe den Canvasstand.');
+      }
+      await authorize(target, 'canvas', signal, canReadOwnCanvas(target.id, binding));
+      action = replaceElementId ? `die Quelle von ${binding.placement ?? replaceElementId} durch das Arbeitsblatt ersetzen`
+        : 'nur das Arbeitsblatt auf dem Canvas platzieren';
+    }
+    await confirmChange(target, `Geprüftes Arbeitsblattpaar ${draftLabel ?? basename(draft)} archivieren und ${action}`,
+      signal, binding, readBinding);
+    return await lessons.withWorksheetTarget({...binding, lesson: target.id, verify: async () => {
+      await verifyWrite(target, signal, binding, readBinding);
+    }}, () => save(archiveOnly ? undefined : binding));
+  }
+
+  async function viewCanvas(args, signal) {
+    const target = await targetLesson(args.lesson, signal);
+    if (!contextFiles?.captureCanvas || (args.elementId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(args.elementId))) {
+      throw Error('Die native Canvasaufnahme ist für dieses Ziel nicht verfügbar.');
+    }
+    const {image, revision, persistent, materialPaths} = await readSource(target.id, 'canvas', signal,
+      id => contextFiles.captureCanvas(id, args.elementId, signal));
+    await targetLesson(target.id, signal);
+    await checkAccess(signal);
+    if (!persistent || !await contextFiles.trackCanvasMaterials?.(target.id, materialPaths ?? [])) {
+      contextFiles.restrictCanvasObservation();
+    }
+    return [...input({lesson: target.id, revision, elementId: args.elementId ?? null}),
+      {type: 'inputImage', imageUrl: image}];
+  }
+
+  async function inspectCanvas(args, signal) {
+    const target = await targetLesson(args.lesson, signal);
+    if (isOwnDestination(target.id)) {
+      const snapshot = await lessons.inspectCanvas(target.id);
+      const {state} = snapshot;
+      if (canReadOwnCanvas(target.id, {revision: state.revision, empty: state.objects.length === 0 && state.clips.length === 0})) {
+        await verifyWrite(target, signal);
+        commitOwnCanvas(target.id, state.revision);
+        contextFiles?.trackCatalog?.(target.id);
+        return input(snapshot);
+      }
+    }
+    return input(await readSource(target.id, 'canvas', signal, id => {
+      if (id !== lessons.targetId) throw Error('Die Zielstunde wurde gewechselt.');
+      return lessons.inspectCanvas(id);
+    }));
+  }
+
+  async function editCanvas(args, signal, progress, record) {
+    const target = await targetLesson(args.lesson, signal);
+    const rawCommand = parseObjectParameter(args.commandJson, 'commandJson');
+    if (rawCommand?.type === 'undo') throw Error('Verwende undo_canvas für die Rücknahme einer eigenen Änderung.');
+    const command = readCanvasAgentCommand(rawCommand);
+    if (command.type === 'inspect') throw Error('Verwende inspect_canvas für den Canvasstand.');
+    const selectionOnly = isSelectionOnly(command);
+    if (selectionOnly) record.selectionOnly = true;
+    const paths = command.operations?.filter(op => op.type === 'material').map(op => op.path);
+    const bindCanvas = async () => {
+      const canvas = await canvasBinding(target.id, signal, command);
+      if (!paths?.length) return canvas;
+      const {basis, materials} = await materialListing(target.id, signal);
+      const selected = paths.map(path => materials.find(item => item.path === path));
+      if (selected.some(item => !item)) throw Error('Ein Material für die Canvasänderung ist nicht mehr verfügbar.');
+      return {...canvas, basis, materials: selected};
+    };
+    const binding = personal || selectionOnly ? await bindCanvas() : undefined;
+    if (binding && binding.revision !== command.expectedRevision) {
+      throw Error('Der Canvas wurde geändert. Lies den aktuellen Stand erneut.');
+    }
+    const ownCanvas = binding && canReadOwnCanvas(target.id, binding);
+    await authorize(target, 'canvas', signal, ownCanvas);
+    if (isOwnDestination(target.id) && paths?.length) {
+      await authorize(target, 'materials', signal);
+    }
+    if (selectionOnly) {
+      await verifyWrite(target, signal);
+    } else {
+      await confirmChange(target, binding?.description, signal, binding, bindCanvas);
+    }
+    const {undo: _undo, ...result} = await lessons.editCanvas(target.id, command, signal, undefined, binding?.session);
+    const ownCommit = result.commitRevision && result.commitRevision === result.state?.revision;
+    if (result.persisted && ownCanvas && ownCommit) commitOwnCanvas(target.id, result.commitRevision);
+    const stateMatchesAction = selectionOnly ? result.state?.revision === command.expectedRevision
+      : !personal || Boolean(ownCommit);
+    const currentState = stateMatchesAction ? result.state : undefined;
+    const clip = command.type === 'clip' && currentState?.clips.find(clip => clip.number === command.number);
+    if (result.persisted && clip) references.push({kind: 'clip', lessonId: target.id, clipId: clip.id, title: 'Clip ' + clip.number});
+    if (result.selectionOnly && result.ok) progress('Canvasauswahl aktualisiert.');
+    else if (result.persisted) progress('Canvasänderung gespeichert.');
+    await resolveLesson(target.id, signal);
+    return input({...result, state: currentState});
+  }
+
+  async function undoCanvas(args, signal, progress) {
+    const target = await targetLesson(args.lesson, signal);
+    const readBinding = async () => {
+      const proof = await contextFiles?.lastCanvasUndo?.();
+      if (!proof?.id || proof.lessonId !== target.id) throw Error('Für diese Stunde liegt keine eigene Änderung zur Rücknahme vor.');
+      const canvas = await canvasBinding(target.id, signal);
+      if (proof.session !== canvas.session || proof.revision !== canvas.revision) {
+        throw Error('Für diesen Canvasstand ist keine eigene Änderung zur Rücknahme verfügbar.');
+      }
+      return proof;
+    };
+    const binding = await readBinding();
+    await authorize(target, 'canvas', signal,
+      canReadOwnCanvas(target.id, binding));
+    await confirmChange(target, 'Letzte eigene Canvasänderung rückgängig machen', signal, binding, readBinding);
+    const {persisted, commitRevision, state} = await lessons.editCanvas(target.id,
+      {type: 'undo', undoId: binding.id, expectedRevision: binding.revision}, signal, undefined, binding.session);
+    if (persisted !== true) throw Error('Die Rücknahme wurde nicht bestätigt. Prüfe den Canvasstand.');
+    if (binding.revision === ownCanvasRevision && commitRevision && commitRevision === state?.revision) {
+      commitOwnCanvas(target.id, commitRevision);
+    }
+    progress('Eigene Canvasänderung zurückgenommen.');
+    return input({persisted: true});
+  }
+
   async function dispatch(name, args, signal, progress, record) {
     switch (name) {
       case 'image_assets': {
@@ -713,7 +902,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         return input(await generateQrCode(workspace, contextFiles?.attachmentStaging, args, signal));
       case 'read_qr_code':
         return input(await readQrCode(workspace, contextFiles?.attachmentStaging, args, signal,
-          () => dispatch('view_proof', args, signal, progress, record)));
+          () => readWorksheet('view_proof', args, signal, progress)));
       case 'measure_speech':
         if (!contextFiles?.attachmentStaging) throw Error('Kein freigegebener Arbeitsbereich für Audiomessungen.');
         return input(await measureSpeech(workspace, contextFiles.attachmentStaging, args, signal));
@@ -799,7 +988,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         }
         if (viewport !== undefined || sceneCheckFrom !== undefined) throw Error('Vorschaugröße und Szenenprüfung erfordern ein isoliertes Paket.');
         if (args.target !== 'canvas') throw Error('Ungültiges Browserziel.');
-        const target = await targetLesson(undefined, signal);
+        const target = await targetLesson(lessons.targetId, signal);
         return observed(await readSource(target.id, 'canvas', signal, async id => {
           await targetLesson(id, signal);
           const result = await inspectEmbedded({lessons, page: teacherPage, path: args.path, actions, workspace, signal,
@@ -904,107 +1093,14 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         });
         return mutationResult(result, target.id, signal);
       }
-      case 'view_canvas': {
-        const target = await targetLesson(args.lesson, signal);
-        if (!contextFiles?.captureCanvas || (args.elementId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(args.elementId))) {
-          throw Error('Die native Canvasaufnahme ist für dieses Ziel nicht verfügbar.');
-        }
-        const {image, revision, persistent, materialPaths} = await readSource(target.id, 'canvas', signal,
-          id => contextFiles.captureCanvas(id, args.elementId, signal));
-        await targetLesson(target.id, signal);
-        await checkAccess(signal);
-        if (!persistent || !await contextFiles.trackCanvasMaterials?.(target.id, materialPaths ?? [])) {
-          contextFiles.restrictCanvasObservation();
-        }
-        return [...input({lesson: target.id, revision, elementId: args.elementId ?? null}),
-          {type: 'inputImage', imageUrl: image}];
-      }
-      case 'inspect_canvas': {
-        const target = await targetLesson(args.lesson, signal);
-        if (isOwnDestination(target.id)) {
-          const snapshot = await lessons.inspectCanvas(target.id);
-          const {state} = snapshot;
-          if (canReadOwnCanvas(target.id, {revision: state.revision, empty: state.objects.length === 0 && state.clips.length === 0})) {
-            await verifyWrite(target, signal);
-            commitOwnCanvas(target.id, state.revision);
-            contextFiles?.trackCatalog?.(target.id);
-            return input(snapshot);
-          }
-        }
-        return input(await readSource(target.id, 'canvas', signal, id => {
-          if (id !== lessons.targetId) throw Error('Die Zielstunde wurde gewechselt.');
-          return lessons.inspectCanvas(id);
-        }));
-      }
-      case 'edit_canvas': {
-        const target = await targetLesson(args.lesson, signal);
-        const rawCommand = parseObjectParameter(args.commandJson, 'commandJson');
-        if (rawCommand?.type === 'undo') throw Error('Verwende undo_canvas für die Rücknahme einer eigenen Änderung.');
-        const command = readCanvasAgentCommand(rawCommand);
-        if (command.type === 'inspect') throw Error('Verwende inspect_canvas für den Canvasstand.');
-        const selectionOnly = isSelectionOnly(command);
-        if (selectionOnly) record.selectionOnly = true;
-        const paths = command.operations?.filter(op => op.type === 'material').map(op => op.path);
-        const bindCanvas = async () => {
-          const canvas = await canvasBinding(target.id, signal, command);
-          if (!paths?.length) return canvas;
-          const {basis, materials} = await materialListing(target.id, signal);
-          const selected = paths.map(path => materials.find(item => item.path === path));
-          if (selected.some(item => !item)) throw Error('Ein Material für die Canvasänderung ist nicht mehr verfügbar.');
-          return {...canvas, basis, materials: selected};
-        };
-        const binding = personal || selectionOnly ? await bindCanvas() : undefined;
-        if (binding && binding.revision !== command.expectedRevision) {
-          throw Error('Der Canvas wurde geändert. Lies den aktuellen Stand erneut.');
-        }
-        const ownCanvas = binding && canReadOwnCanvas(target.id, binding);
-        await authorize(target, 'canvas', signal, ownCanvas);
-        if (isOwnDestination(target.id) && paths?.length) {
-          await authorize(target, 'materials', signal);
-        }
-        if (selectionOnly) {
-          await verifyWrite(target, signal);
-        } else {
-          await confirmChange(target, binding?.description, signal, binding, bindCanvas);
-        }
-        const {undo: _undo, ...result} = await lessons.editCanvas(target.id, command, signal, undefined, binding?.session);
-        const ownCommit = result.commitRevision && result.commitRevision === result.state?.revision;
-        if (result.persisted && ownCanvas && ownCommit) commitOwnCanvas(target.id, result.commitRevision);
-        const stateMatchesAction = selectionOnly ? result.state?.revision === command.expectedRevision
-          : !personal || Boolean(ownCommit);
-        const currentState = stateMatchesAction ? result.state : undefined;
-        const clip = command.type === 'clip' && currentState?.clips.find(clip => clip.number === command.number);
-        if (result.persisted && clip) references.push({kind: 'clip', lessonId: target.id, clipId: clip.id, title: 'Clip ' + clip.number});
-        if (result.selectionOnly && result.ok) progress('Canvasauswahl aktualisiert.');
-        else if (result.persisted) progress('Canvasänderung gespeichert.');
-        await resolveLesson(target.id, signal);
-        return input({...result, state: currentState});
-      }
-      case 'undo_canvas': {
-        if (!args.lesson) throw Error('Wähle die Zielstunde für die Rücknahme.');
-        const target = await targetLesson(args.lesson, signal);
-        const readBinding = async () => {
-          const proof = await contextFiles?.lastCanvasUndo?.();
-          if (!proof?.id || proof.lessonId !== target.id) throw Error('Für diese Stunde liegt keine eigene Änderung zur Rücknahme vor.');
-          const canvas = await canvasBinding(target.id, signal);
-          if (proof.session !== canvas.session || proof.revision !== canvas.revision) {
-            throw Error('Für diesen Canvasstand ist keine eigene Änderung zur Rücknahme verfügbar.');
-          }
-          return proof;
-        };
-        const binding = await readBinding();
-        await authorize(target, 'canvas', signal,
-          canReadOwnCanvas(target.id, binding));
-        await confirmChange(target, 'Letzte eigene Canvasänderung rückgängig machen', signal, binding, readBinding);
-        const {persisted, commitRevision, state} = await lessons.editCanvas(target.id,
-          {type: 'undo', undoId: binding.id, expectedRevision: binding.revision}, signal, undefined, binding.session);
-        if (persisted !== true) throw Error('Die Rücknahme wurde nicht bestätigt. Prüfe den Canvasstand.');
-        if (binding.revision === ownCanvasRevision && commitRevision && commitRevision === state?.revision) {
-          commitOwnCanvas(target.id, commitRevision);
-        }
-        progress('Eigene Canvasänderung zurückgenommen.');
-        return input({persisted: true});
-      }
+      case 'view_canvas':
+        return viewCanvas(args, signal);
+      case 'inspect_canvas':
+        return inspectCanvas(args, signal);
+      case 'edit_canvas':
+        return editCanvas(args, signal, progress, record);
+      case 'undo_canvas':
+        return undoCanvas(args, signal, progress);
       case 'lesson_status':
         if (personal) {
           const {active, canvasSessions} = await lessons.authoringContext();
@@ -1014,52 +1110,14 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         return await author.call(name, args, signal, progress);
       case 'read_worksheet_source':
       case 'revise_worksheet':
-      case 'view_proof': {
-        if (name === 'view_proof' && args.proofId) {
-          const saved = await contextFiles?.readReopenedProof?.(args, signal);
-          if (saved) return saved;
-        }
-        if (name === 'view_proof' && contextFiles?.offerMaterial && author.hasWorksheetDraft?.()) {
-          return author.call(name, args, signal, progress);
-        }
-        const target = await targetLesson(undefined, signal);
-        return await readSource(target.id, 'worksheet', signal, async id => {
-          await targetLesson(id, signal);
-          await checkAccess(signal);
-          const result = await author.call(name, args, signal, progress);
-          if (name === 'revise_worksheet') draftLabel = `Überarbeitung von ${args.sourceId}`;
-          if (!contextFiles?.trackMaterial) return result;
-          let paths = [];
-          let proof = 'content';
-          if (name === 'read_worksheet_source') {
-            const data = JSON.parse(result[0].text);
-            if (data.lessonId !== id) throw Error('Das Arbeitsblatt gehört zu einer anderen Stunde.');
-            if (data.candidates) proof = undefined;
-            paths = data.candidates
-              ? data.candidates.flatMap(({sourceId}) => [{path: sourceId}, {path: sourceId + '-loesung'}])
-              : [data.worksheet, data.solution];
-          } else if (name === 'revise_worksheet') {
-            paths = [{path: args.sourceId}, {path: args.sourceId + '-loesung'}];
-          } else {
-            const draft = author.evidence?.()?.proof;
-            const saved = contextFiles?.worksheetHistory?.get(id);
-            if (saved && (!draft || draft === saved.assets)) {
-              const displayed = saved.installed[args.page.startsWith('solution-') ? 1 : 0];
-              if (!displayed?.materialVersion) throw Error('Prüfbild ohne Inhaltsbeleg. Prüfe das Arbeitsblatt erneut.');
-              paths = [displayed];
-              proof = displayed.materialVersion;
-            }
-          }
-          await trackMaterials(id, paths, proof);
-          return result;
-        });
-      }
+      case 'view_proof':
+        return readWorksheet(name, args, signal, progress);
       case 'begin_worksheet':
-        await targetLesson(undefined, signal);
+        await targetLesson(lessons.targetId, signal);
         return await author.call(name, args, signal, progress);
       case 'stage_worksheet_pair':
       case 'stage_worksheet': {
-        if (!contextFiles?.offerMaterial) await targetLesson(undefined, signal);
+        if (!contextFiles?.offerMaterial) await targetLesson(lessons.targetId, signal);
         const result = await author.call(name, args, signal, progress);
         draftLabel = name === 'stage_worksheet_pair'
           ? author.evidence?.()?.title ?? 'aus den beiden geprüften Paketordnern'
@@ -1067,49 +1125,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         return result;
       }
       case 'archive_worksheet':
-      case 'place_worksheet': {
-        const archiveOnly = name === 'archive_worksheet';
-        const target = await targetLesson(undefined, signal);
-        const save = async (binding) => {
-          const result = await author.call(name, args, signal, progress);
-          const applied = author.evidence?.()?.applied;
-          if (applied?.persisted && applied.lesson === target.id) {
-            if (binding && canReadOwnCanvas(target.id, binding) && applied.commitRevision) {
-              commitOwnCanvas(target.id, applied.commitRevision);
-            }
-            const saved = contextFiles?.worksheetHistory?.get(target.id);
-            for (const item of applied.installed) {
-              const source = saved?.installed.find(entry => entry.path === item.path);
-              await trackMaterials(target.id, [item], source?.materialVersion);
-            }
-          }
-          return result;
-        };
-        if (!personal) return save();
-        const draft = author.evidence?.()?.proof;
-        if (!draft) throw Error('Es liegt kein geprüfter Entwurf vor. Für eine wiedergeöffnete Kopie stage_worksheet_pair mit worksheetPath und solutionPath verwenden.');
-        const {replaceElementId, expectedRevision} = args;
-        const readBinding = async () => {
-          const proof = {draft: author.evidence?.()?.proof};
-          if (archiveOnly) return proof;
-          return {...proof, replaceElementId, ...await canvasBinding(target.id, signal, undefined, replaceElementId)};
-        };
-        const binding = await readBinding();
-        let action = 'den Canvas unverändert lassen';
-        if (!archiveOnly) {
-          if ((replaceElementId !== undefined || expectedRevision !== undefined) && expectedRevision !== binding.revision) {
-            throw Error('Zum Ersetzen wird die aktuelle expectedRevision benötigt. Prüfe den Canvasstand.');
-          }
-          await authorize(target, 'canvas', signal, canReadOwnCanvas(target.id, binding));
-          action = replaceElementId ? `die Quelle von ${binding.placement ?? replaceElementId} durch das Arbeitsblatt ersetzen`
-            : 'nur das Arbeitsblatt auf dem Canvas platzieren';
-        }
-        await confirmChange(target, `Geprüftes Arbeitsblattpaar ${draftLabel ?? basename(draft)} archivieren und ${action}`,
-          signal, binding, readBinding);
-        return await lessons.withWorksheetTarget({...binding, lesson: target.id, verify: async () => {
-          await verifyWrite(target, signal, binding, readBinding);
-        }}, () => save(archiveOnly ? undefined : binding));
-      }
+      case 'place_worksheet':
+        return saveWorksheet(name, args, signal, progress);
       default:
         return await author.call(name, args, signal, progress);
     }

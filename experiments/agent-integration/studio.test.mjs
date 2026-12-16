@@ -258,6 +258,15 @@ test('studio finds material, opens another lesson, saves a canvas and rejects st
   assert.equal(work.lesson, lesson);
   await work.close(true);
   const [card] = (await archiveCall('materials', {lesson})).materials;
+  for (const [tool, args] of [
+    ['copy_material', {from: source, path: first.path}],
+    ['import_package', {directory: 'testkarte'}],
+    ['edit_canvas', {commandJson: '{}'}],
+    ['inspect_canvas', {}], ['view_canvas', {}], ['undo_canvas', {}],
+  ]) {
+    await assert.rejects(call(tool, args), /ausdrückliche Stunde/, tool);
+  }
+  assert.equal((await archiveCall('materials', {lesson})).materials.length, 1);
   const copy = await call('copy_material', {from: source, path: first.path, target: lesson});
   assert.equal(copy.persisted, true);
   assert.equal((await archiveCall('materials', {lesson})).materials.length, 2);
