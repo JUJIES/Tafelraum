@@ -578,7 +578,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   useEffect(() => () => pendingLoss.current?.(false), [lessonId]);
 
   const {
-    getAgentStates, commitHtml, canSwapHtml, getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
+    getAgentStates, commitHtml, canSwapHtml, getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChanges, canReplaceHtml,
     isHtmlReady, isHtmlRemembered, toggleInteractiveHtmlPersistence,
     interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,
   } = useInteractiveHtmlSession(api, lessonId, scheduleHtmlSnapshot, setCanvasActionError);
@@ -619,14 +619,14 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
 
   useEffect(() => {
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (getUnsavedInteractiveHtmlChangeCount() === 0 && persistenceTimer.current === null
+      if (getUnsavedInteractiveHtmlChanges().size === 0 && persistenceTimer.current === null
         && !fileCanvasSaveStatus(lessonId).pending) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [getUnsavedInteractiveHtmlChangeCount, lessonId]);
+  }, [getUnsavedInteractiveHtmlChanges, lessonId]);
 
   const handleRichPreviewPainted = useCallback((textId: string) => {
     if (!api || (api.getAppState().editingTextElement?.id !== textId && lastRichResizingId.current !== textId)) return;
@@ -2164,7 +2164,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         focusMaterial(target.id);
         return true;
       },
-      getUnsavedInteractiveHtmlChangeCount,
+      getUnsavedInteractiveHtmlChanges,
       getInkInputState,
       initialScene,
       flushPersistence,
@@ -2179,7 +2179,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         }
       },
     };
-  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.

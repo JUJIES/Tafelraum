@@ -4,8 +4,8 @@ import type { JsonValue } from "../../../../shared/live-canvas/protocol";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
 import { applyInteractiveHtmlState, getInteractiveHtmlState, interactiveHtmlApplyPending, requestInteractiveHtmlState,
   resetInteractiveHtmlState, subscribeInteractiveHtmlState } from "./interactive-html-live";
-import { countUnsavedInteractiveHtmlChanges, withInteractiveHtmlState, withoutInteractiveHtmlState,
-  type StoredInteractiveHtmlState, type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
+import { unsavedInteractiveHtmlChanges, withInteractiveHtmlState, withoutInteractiveHtmlState,
+  type InteractiveHtmlSessionStates, type StoredInteractiveHtmlState, type StoredInteractiveHtmlStates } from "./interactive-html-persistence";
 
 export function useInteractiveHtmlSession(
   api: ExcalidrawImperativeAPI | null, lessonId: string,
@@ -34,18 +34,19 @@ export function useInteractiveHtmlSession(
     scheduleSnapshot(states);
   }, [replaceStoredStates, scheduleSnapshot]);
 
-  const getUnsavedInteractiveHtmlChangeCount = useCallback(() => {
-    if (!api) return 0;
+  const getUnsavedInteractiveHtmlChanges = useCallback((approved?: InteractiveHtmlSessionStates): InteractiveHtmlSessionStates => {
+    if (!api) return new Map();
     const activeInteractiveHtmlIds = new Set(api.getSceneElements().flatMap((element) => (
       isInteractiveHtmlMaterialElement(element) ? [element.id] : []
     )));
     const activeDisabledIds = new Set([...interactiveHtmlPersistenceDisabledIdsRef.current].filter((elementId) => (
       activeInteractiveHtmlIds.has(elementId)
     )));
-    return countUnsavedInteractiveHtmlChanges(
+    return unsavedInteractiveHtmlChanges(
       activeDisabledIds,
       interactiveHtmlInitialStatesRef.current,
       interactiveHtmlCurrentStatesRef.current,
+      approved,
     );
   }, [api]);
 
@@ -79,8 +80,8 @@ export function useInteractiveHtmlSession(
   const canReplaceHtml = useCallback((elementId: string) => {
     if (!canSwapHtml(elementId)) return false;
     return !interactiveHtmlPersistenceDisabledIdsRef.current.has(elementId)
-      || countUnsavedInteractiveHtmlChanges(new Set([elementId]),
-        interactiveHtmlInitialStatesRef.current, interactiveHtmlCurrentStatesRef.current) === 0;
+      || unsavedInteractiveHtmlChanges(new Set([elementId]),
+        interactiveHtmlInitialStatesRef.current, interactiveHtmlCurrentStatesRef.current).size === 0;
   }, [canSwapHtml]);
 
   useEffect(() => subscribeInteractiveHtmlState((change) => {
@@ -149,7 +150,7 @@ export function useInteractiveHtmlSession(
   }, [interactiveHtmlResetTarget]);
 
   return {
-    getAgentStates, commitHtml, canSwapHtml, getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChangeCount, canReplaceHtml,
+    getAgentStates, commitHtml, canSwapHtml, getStoredStates, replaceStoredStates, loadStoredStates, getUnsavedInteractiveHtmlChanges, canReplaceHtml,
     isHtmlReady: (id: string) => readyInteractiveHtmlIds.current.has(id),
     isHtmlRemembered: (id: string) => !interactiveHtmlPersistenceDisabledIdsRef.current.has(id),
     toggleInteractiveHtmlPersistence, interactiveHtmlResetTarget, setInteractiveHtmlResetTarget, confirmInteractiveHtmlReset,

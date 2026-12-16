@@ -541,6 +541,16 @@ async function waitForMaterialPlacement(placement: MaterialPlacement) {
   finally { window.clearTimeout(timeout); }
 }
 
+function confirmDiscardHtmlChanges(count: number) {
+  if (!count) return true;
+  const materialLabel = count === 1
+    ? t("einem interaktiven Material")
+    : t("{0} interaktiven Materialien", count);
+  return window.confirm(
+    t("Ungespeicherte Inhalte in {0}\n\nBeim Stundenwechsel gehen dort Eingaben oder Spielstände verloren, weil das Speichern ausgeschaltet ist. Trotzdem wechseln?", materialLabel),
+  );
+}
+
 export function App() {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
@@ -1406,15 +1416,8 @@ export function App() {
     if (canvasPort?.getInkInputState().active) return blockForActiveInk();
     const presentingAtStart = liveCanvas.room.state.active;
     if (!await liveCanvas.confirmSourceChange(lesson.title)) return false;
-    const unsavedInteractiveHtmlCount = canvasPort?.getUnsavedInteractiveHtmlChangeCount() ?? 0;
-    if (unsavedInteractiveHtmlCount > 0) {
-      const materialLabel = unsavedInteractiveHtmlCount === 1
-        ? t("einem interaktiven Material")
-        : t("{0} interaktiven Materialien", unsavedInteractiveHtmlCount);
-      if (!window.confirm(
-        t("Ungespeicherte Inhalte in {0}\n\nBeim Stundenwechsel gehen dort Eingaben oder Spielstände verloren, weil das Speichern ausgeschaltet ist. Trotzdem wechseln?", materialLabel),
-      )) return false;
-    }
+    const approved = canvasPort?.getUnsavedInteractiveHtmlChanges();
+    if (!confirmDiscardHtmlChanges(approved?.size ?? 0)) return false;
     // A teacher switch is accepted after the presentation and HTML prompts, before saving.
     if (guard) guard();
     else teacherSwitchRevision.current += 1;
@@ -1441,6 +1444,7 @@ export function App() {
     // guard rejects this case without opening a teacher decision dialog.
     if (!guard && !presentingAtStart && liveCanvas.room.state.active
       && !await liveCanvas.confirmSourceChange(lesson.title)) return false;
+    if (!guard && !confirmDiscardHtmlChanges(canvasPort?.getUnsavedInteractiveHtmlChanges(approved).size ?? 0)) return false;
     const ink = canvasPort?.getInkInputState();
     if (ink?.active) return blockForActiveInk();
     if (ink?.commitRevision !== savingInkRevision) {
@@ -1600,7 +1604,7 @@ export function App() {
         guardCatalog();
         const state=teachingStateRef.current;
         if(!port||state.port!==port||state.lessonId!==command.lessonId||state.presenting||state.importing||
-          port.inspectAgentCanvas().busy||port.inspectAgentCanvas().revision!==revision||port.getUnsavedInteractiveHtmlChangeCount())
+          port.inspectAgentCanvas().busy||port.inspectAgentCanvas().revision!==revision||port.getUnsavedInteractiveHtmlChanges().size)
           throw new Error('Zielstunde öffnen und laufende Bearbeitung oder Präsentation beenden. Stand vor Abschluss erneut prüfen.');
         if(activity.work.check(command.lessonId,command.workId)!==version)throw new Error('Arbeitsphase während des Abschlusses verändert.');
       };
@@ -1648,7 +1652,7 @@ export function App() {
         if (teacherSwitchRevision.current !== initialTeacherSwitch || state.lessonId !== command.expectedLessonId
           || (current?.revision ?? null) !== command.expectedRevision || current?.busy || state.importing)
           throw new Error(t("Lehreransicht wurde verändert oder wird gerade bedient. Kontext erneut lesen."));
-        if (state.lessonId !== target.id && (liveCanvas.room.state.active || state.port?.getUnsavedInteractiveHtmlChangeCount()))
+        if (state.lessonId !== target.id && (liveCanvas.room.state.active || state.port?.getUnsavedInteractiveHtmlChanges().size))
           throw new Error(t("Stundenwechsel benötigt eine Entscheidung in der App: laufende Präsentation oder ungespeicherte HTML-Eingaben."));
       };
       guard();
@@ -2051,7 +2055,7 @@ export function App() {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
         }
-        if (canvasPort.getUnsavedInteractiveHtmlChangeCount() > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
+        if (canvasPort.getUnsavedInteractiveHtmlChanges().size > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?"))) {
           throw new Error(t("Beenden abgebrochen."));
         }
         liveCanvas.room.stop();
@@ -2094,7 +2098,7 @@ export function App() {
                 onClick={async () => {
                   try {
                     if (!canvasPort || isImportingMaterial) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
-                    if (canvasPort.getUnsavedInteractiveHtmlChangeCount() > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
+                    if (canvasPort.getUnsavedInteractiveHtmlChanges().size > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
                     liveCanvas.room.stop();
                     await flushNotes();
                     if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));

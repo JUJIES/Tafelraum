@@ -1,6 +1,7 @@
 import type { AgentCanvasState, AgentCanvasResult } from "./canvas-agent";
 import type { AgentMaterial, PendingMaterial } from "./agent-materials";
 import type { MaterialRemoval } from "../../material-removal.mjs";
+import type { InteractiveHtmlSessionStates } from "./interactive-html-persistence";
 export type CanvasTheme = "light" | "dark";
 
 export type CanvasTool =
@@ -122,7 +123,7 @@ export interface CanvasPort {
   hasArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
   focusMaterialElement(elementId: string): boolean;
   focusArchiveMaterial(archivePath: string, legacyFileName?: string): boolean;
-  getUnsavedInteractiveHtmlChangeCount(): number;
+  getUnsavedInteractiveHtmlChanges(approved?: InteractiveHtmlSessionStates): InteractiveHtmlSessionStates;
   getInkInputState(): { active: boolean; commitRevision: number };
   /** Stable for the mounted engine even as other port commands are refreshed. */
   initialScene: { readonly ready: boolean; waitUntilReady(timeoutMs: number): Promise<boolean> };

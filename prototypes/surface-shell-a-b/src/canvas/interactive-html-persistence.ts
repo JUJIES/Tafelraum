@@ -67,16 +67,19 @@ function sameJsonValue(first: JsonValue, second: JsonValue): boolean {
     ));
 }
 
-export function countUnsavedInteractiveHtmlChanges(
+export function unsavedInteractiveHtmlChanges(
   persistenceDisabledIds: ReadonlySet<string>,
   initialStates: InteractiveHtmlSessionStates,
   currentStates: InteractiveHtmlSessionStates,
-): number {
-  let count = 0;
+  approved?: InteractiveHtmlSessionStates,
+): InteractiveHtmlSessionStates {
+  const changes = new Map<string, JsonValue>();
   for (const elementId of persistenceDisabledIds) {
     const initial = initialStates.get(elementId);
     const current = currentStates.get(elementId);
-    if (initial !== undefined && current !== undefined && !sameJsonValue(initial, current)) count += 1;
+    const accepted = approved?.get(elementId);
+    if (initial !== undefined && current !== undefined && !sameJsonValue(initial, current)
+      && (accepted === undefined || !sameJsonValue(accepted, current))) changes.set(elementId, current);
   }
-  return count;
+  return changes;
 }

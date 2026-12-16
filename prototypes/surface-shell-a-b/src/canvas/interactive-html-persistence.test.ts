@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  countUnsavedInteractiveHtmlChanges,
+  unsavedInteractiveHtmlChanges,
   readStoredInteractiveHtmlStates,
   withInteractiveHtmlState,
   withoutInteractiveHtmlState,
@@ -43,17 +43,27 @@ test("warns only for changed instances whose automatic persistence was disabled"
     ["disabled-clean", { answer: "" }],
     ["enabled-dirty", { answer: "Kapstadt" }],
   ]);
-  assert.equal(countUnsavedInteractiveHtmlChanges(
+  assert.equal(unsavedInteractiveHtmlChanges(
     new Set(["disabled-dirty", "disabled-clean"]),
     initial,
     current,
-  ), 1);
+  ).size, 1);
 });
 
 test("compares semantic object state independent of property order", () => {
-  assert.equal(countUnsavedInteractiveHtmlChanges(
+  assert.equal(unsavedInteractiveHtmlChanges(
     new Set(["element-1"]),
     new Map([["element-1", { first: 1, second: 2 }]]),
     new Map([["element-1", { second: 2, first: 1 }]]),
-  ), 0);
+  ).size, 0);
+});
+
+test("discard approval only covers the same answers", () => {
+  const ids = new Set(["quiz"]);
+  const initial = new Map([["quiz", ""]]);
+  const answers = new Map([["quiz", "Berlin"]]);
+  const approved = unsavedInteractiveHtmlChanges(ids, initial, answers);
+  assert.equal(unsavedInteractiveHtmlChanges(ids, initial, answers, approved).size, 0);
+  answers.set("quiz", "Paris");
+  assert.equal(unsavedInteractiveHtmlChanges(ids, initial, answers, approved).size, 1);
 });

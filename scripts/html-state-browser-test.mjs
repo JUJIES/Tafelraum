@@ -182,16 +182,26 @@ try {
   assert.equal(await remember.getAttribute('aria-pressed'),'false');
   await counter(first).click();
   assert.equal(await counter(first).innerText(), '1', 'Erster Klick auf Blatt A');
-  await counter(second).click();
-  assert.equal(await counter(second).innerText(), '1', 'Erster Klick auf Blatt B');
-  await counter(second).click();
   const prompts=[];
   let allowSwitch=false;
   page.on('dialog',async dialog=>{
     prompts.push(dialog.message());
     if (allowSwitch) await dialog.accept(); else await dialog.dismiss();
   });
+  // An answer with persistence disabled may first arrive while the switch
+  // is waiting for its source board. Cancellation must retain the answer.
+  const write=Promise.withResolvers();
+  await page.route(boardUrl, route=>write.resolve(route),{times:1});
   await next.click();
+  const held=await write.promise;
+  assert.equal(held.request().method(),'PUT');
+  await counter(second).click();
+  assert.equal(await counter(second).innerText(), '1', 'Erster Klick auf Blatt B');
+  await page.waitForFunction(async id=>(await import('/src/canvas/interactive-html-live.ts')).getInteractiveHtmlState(id)===1,second);
+  const warning=page.waitForEvent('dialog').then(()=>true);
+  const switched=sheet(second).waitFor({state:'detached'}).then(()=>false);
+  await held.fallback();
+  assert.equal(await Promise.race([warning, switched]),true,'late unsaved answers need a decision');
   assert.equal(prompts.length,1);
   assert.match(prompts[0],/Ungespeicherte Inhalte in einem interaktiven Material/);
   const assertScores = async (firstScore, secondScore) => {
@@ -200,6 +210,7 @@ try {
     assert.equal(await counter(first).innerText(), String(firstScore));
     assert.equal(await counter(second).innerText(), String(secondScore));
   };
+  await counter(second).click();
   await assertScores(1, 2);
   await select(first);
   const openReset = page.getByRole('button', {name:'Inhalte zurücksetzen', exact:true});
