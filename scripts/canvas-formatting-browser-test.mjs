@@ -707,6 +707,23 @@ async function checkLaserTextDoubleClick(page) {
       await editor.waitFor({timeout: 5000});
       assert.match(await editor.inputValue(), /Arbeitsblatt 1/);
       await editor.press('Escape');
+      await editor.waitFor({state:'detached'});
+      await button(activation === 'held' ? 'Hand' : 'Auswahl').click();
+      await page.evaluate(() => {
+        const {api} = window.clipFixture;
+        api.updateScene({
+          elements: api.getSceneElements().map(e => e.type === 'text' ? {...e, locked:true, version:e.version + 1} : e),
+          appState: {selectedElementIds:{}, selectedGroupIds:{}},
+        });
+      });
+      await page.mouse.dblclick(point.x, point.y);
+      // The canvas dispatches Enter on the next frame when opening an annotation editor.
+      const editingLocked = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return !!(window.clipFixture.api.getAppState().editingTextElement
+          || document.querySelector('dialog[open] textarea, textarea.excalidraw-wysiwyg'));
+      });
+      assert.equal(editingLocked, false, `Locked ${kind} must not open an editor after ${activation} laser use`);
       await page.evaluate(() => window.clipFixture.port.flushPersistence());
     }
   }

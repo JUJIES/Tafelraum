@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allowsNativeTextDoubleClick, editableShapeAboveImageAtPoint, existingTextSelectionTarget } from "./canvas-double-click.ts";
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import { allowsNativeTextDoubleClick, editableShapeAboveImageAtPoint, existingTextSelectionTarget, resolveCanvasDoubleClick } from "./canvas-double-click.ts";
 
 test("allows text editing only for existing text and plain user shapes", () => {
   assert.equal(allowsNativeTextDoubleClick({ type: "text" }), true);
@@ -86,4 +87,14 @@ test("does not promote shapes below an image or technical rectangles", () => {
   };
 
   assert.equal(editableShapeAboveImageAtPoint([shapeBelow, image, cover], image.id, { x: 200, y: 180 }), null);
+});
+
+test("a lock on either side of a shape label prevents editing through the other side", () => {
+  const shape = { type: "rectangle", id: "shape", boundElements: [{type: "text", id: "label"}], groupIds: [] } as ExcalidrawElement;
+  const label = { type: "text", id: "label", containerId: "shape", groupIds: [] } as ExcalidrawElement;
+  for (const [target, other] of [[shape, label], [label, shape]]) {
+    const scene = [target, {...other, locked: true}];
+    assert.equal(resolveCanvasDoubleClick("selection", target, null, scene).kind, "block");
+    assert.equal(resolveCanvasDoubleClick("hand", target, null, scene).kind, "select");
+  }
 });
