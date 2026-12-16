@@ -254,6 +254,14 @@ try {
       }
       assert.equal(await heldStatus(), 201);
       assert.equal((await materials(a.id)).filter(item => item.name === name).length, 1);
+      if (order === "drop") {
+        const {viewport} = await (await fetch(boardA)).json();
+        const moved = page.waitForRequest(req => req.method() === "PUT" && req.url() === boardA
+          && Math.abs(req.postDataJSON().viewport.scrollX - viewport.scrollX) > 40);
+        await page.mouse.move(660, 510);
+        await page.mouse.wheel(92, 0);
+        await moved;
+      }
       if (beforeSwitch) {
         await button("Import B").click();
       } else {
@@ -287,6 +295,11 @@ try {
     page.off("response", recordSave);
     assert.deepEqual(visitsToC, []);
     const added = saved.find(image => image.customData.sourceFileName === name);
+    if (order === "drop") {
+      const expectedX = control.x + control.width / 2 - 200;
+      const actualX = added.x + added.width / 2;
+      assert.ok(Math.abs(actualX - expectedX) < 1, `drop moved with the camera: ${actualX} vs ${expectedX}`);
+    }
     assert.ok(added.fileId && ![...expectedFiles.values()].includes(added.fileId));
     expectedFiles.set(name, added.fileId);
     assert.equal(await page.locator('.lesson-material-item[data-focused="true"], .material-import-error').count(), 0);

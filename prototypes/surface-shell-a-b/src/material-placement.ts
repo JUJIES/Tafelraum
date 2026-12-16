@@ -14,11 +14,13 @@ export type PlacementInput = { files: readonly File[] } | { url: string; label?:
 // Keep both the archive write and the placement on the original lesson and port.
 export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: string, input: PlacementInput,
   point: CanvasViewportPoint | undefined, signal: AbortSignal) {
-  if ("material" in input) return placeArchivedMaterial(canvasPort, input, point, signal);
+  // A drop targets the scene under the pointer, even if the camera moves during upload.
+  const anchor = point && canvasPort.anchorMaterialDrop(point);
+  if ("material" in input) return placeArchivedMaterial(canvasPort, input, anchor, signal);
   if ("url" in input) {
     const saved = await saveLessonMaterialLink(lessonId, input.url, signal);
     await applyRemovals(canvasPort, signal);
-    placeLink(canvasPort, saved.material, saved.archiveMaterialPath, point, input.label);
+    placeLink(canvasPort, saved.material, saved.archiveMaterialPath, anchor?.(), input.label);
     return;
   }
 
@@ -29,9 +31,10 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     const uploaded = await uploadLessonMaterial(lessonId, file, signal);
     await applyRemovals(canvasPort, signal);
     if (uploaded.material.kind === "audio" || uploaded.material.kind === "video") {
+      const target = anchor?.();
       const offset = mediaIndex++ * 28;
       placeMedia(canvasPort, uploaded.material, uploaded.archiveMaterialPath, lessonId,
-        point && {clientX: point.clientX + offset, clientY: point.clientY + offset});
+        target && {clientX: target.clientX + offset, clientY: target.clientY + offset});
       continue;
     }
     if (uploaded.material.kind !== "image" && uploaded.material.kind !== "pdf") {
@@ -52,7 +55,7 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     })));
   }
   signal.throwIfAborted();
-  if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, point, signal);
+  if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, anchor, signal);
 }
 
 async function applyRemovals(port: CanvasPort, signal?: AbortSignal) {
