@@ -1,4 +1,6 @@
-const imageAnnotationGroupPrefix = "tafelraum-image-annotations:";
+import { isImageAnnotationGroupId } from "../../material-removal.mjs";
+export { imageAnnotationGroupId, isImageAnnotationGroupId, materialAnnotationGroupIds } from "../../material-removal.mjs";
+
 export const shapeAnnotationGroupPrefix = "tafelraum-shape-annotations:";
 
 type GroupedCanvasElement = {
@@ -60,28 +62,6 @@ const independentShapeTypes = new Set(["diamond", "ellipse", "rectangle"]);
 export function isIndependentMaterialAnnotation(element:Pick<GroupedCanvasElement,'type'|'customData'|'containerId'>) {
   return (element.type==='text'&&!element.containerId)||element.type==='freedraw'
     ||(element.type==='line'&&['ink-pen','marker-ribbon'].includes(String(element.customData?.role)));
-}
-
-export function imageAnnotationGroupId(imageId: string) {
-  return `${imageAnnotationGroupPrefix}${imageId}`;
-}
-
-// Native paste renames the innermost material group. Later annotations
-// can already use the ID-based group on that same pasted sheet.
-export function materialAnnotationGroupIds(material: {
-  id: string;
-  groupIds?: readonly string[];
-  customData?: Record<string, unknown>;
-}) {
-  const canonical = imageAnnotationGroupId(material.id);
-  const kind = material.customData?.materialKind;
-  const inner = material.groupIds?.[0];
-  return (kind === "interactive-html" || kind === "youtube") && inner && inner !== canonical
-    ? [inner, canonical] : [canonical];
-}
-
-export function isImageAnnotationGroupId(groupId: string) {
-  return groupId.startsWith(imageAnnotationGroupPrefix);
 }
 
 export function shapeAnnotationGroupId(shapeId: string) {

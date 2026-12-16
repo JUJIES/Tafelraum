@@ -891,7 +891,20 @@ test("archive material removal cleans all referencing boards and blocks stale re
     await mkdir(path.join(root, "interaktiv", "test"), {recursive: true});
     await writeFile(path.join(root, "interaktiv", "test", "manifest.json"), JSON.stringify({format: "tafelraum-interactive-html", schemaVersion: 1, id: "test", title: "Test", entry: "index.html", defaultViewport: {width: 800, height: 600}}));
     await writeFile(path.join(root, "interaktiv", "test", "index.html"), "<!doctype html><title>Test</title>");
+    // Native paste renames the innermost group. Later notes use the copy's own ID.
+    const current = await fetch(boardUrl);
+    const copied = await current.json();
+    copied.elements.push(
+      {id: "sheet", type: "rectangle", groupIds: ["pasted", "outer", "tafelraum-image-annotations:sheet"],
+        customData: {materialKind: "interactive-html", archiveMaterialPath: path.posix.join(path.posix.dirname(sourcePath), "interaktiv/test")}},
+      {id: "pasted-note", type: "text", groupIds: ["pasted", "outer"]},
+      {id: "later-note", type: "text", groupIds: ["tafelraum-image-annotations:sheet"]},
+      {id: "other", type: "text", groupIds: ["outer"]},
+    );
+    const put = await fetch(boardUrl, {method: "PUT", headers: {"Content-Type": "application/json", "If-Match": current.headers.get("etag")}, body: JSON.stringify(copied)});
+    assert.equal(put.status, 200);
     assert.equal((await remove("interaktiv/test")).status, 200);
+    assert.deepEqual((await (await fetch(boardUrl)).json()).elements.map(e => e.id), ["unrelated", "other"]);
     assert.equal((await fetch(`${origin}/lessons/lesson-test/materials/interactive/test/index.html`)).status, 404);
   } finally {
     await new Promise(resolve => server.close(resolve));
