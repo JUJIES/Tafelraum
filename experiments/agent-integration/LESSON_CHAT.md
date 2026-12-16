@@ -904,7 +904,9 @@ The shared teaching kit and source-only host do not assume installed media tools
 
 The lesson assistant can combine independent read tools in any work mode.
 `read_transcript` supports pasted text, UTF-8 TXT, SRT and WebVTT cues,
-time ranges and continuation offsets. **Transkript einfügen** in the chat
+time ranges and continuation offsets. Within an SRT or WebVTT cue, a spoken
+clock time at the start of a line remains text. Only a new timing range
+starts another cue. **Transkript einfügen** in the chat
 menu or beside a draft with one YouTube link creates an ordinary text
 attachment with a canonical URL header. A URL matches that local attachment
 or, with archive access, saved context in the start or selected lesson.

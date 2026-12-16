@@ -907,6 +907,71 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     return input({persisted: true});
   }
 
+  async function inspectBrowser(args, signal, record) {
+    const {actions, viewport, sceneCheckFrom} = args;
+    const observed = report => {
+      record.browser = {target: args.target, actions: report.results.map(step => step.type)};
+      record.ok = report.results.at(-1)?.executed !== false;
+      return input(report);
+    };
+    if (args.target === 'kit' || args.target === 'workspace') {
+      const kit = args.target === 'kit' ? lessons.kit : undefined;
+      if (args.target === 'kit' && !kit) throw Error('Kein Agent Kit verfügbar.');
+      return observed(await inspectMaterial({workspace, kit, directory: args.path, actions, signal, viewport, sceneCheckFrom}));
+    }
+    if (viewport !== undefined || sceneCheckFrom !== undefined) throw Error('Vorschaugröße und Szenenprüfung erfordern ein isoliertes Paket.');
+    if (args.target !== 'canvas') throw Error('Ungültiges Browserziel.');
+    const target = await targetLesson(lessons.targetId, signal);
+    return observed(await readSource(target.id, 'canvas', signal, async id => {
+      await targetLesson(id, signal);
+      const result = await inspectEmbedded({lessons, page: teacherPage, path: args.path, actions, workspace, signal,
+        trackMaterial: contextFiles?.trackMaterial});
+      await trackMaterials(result.lesson, [result], 'content');
+      return result;
+    }));
+  }
+
+  async function reopenMaterial(args, signal) {
+    if (!contextFiles?.listResults || !contextFiles?.reopenResult) {
+      throw Error('Private Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
+    }
+    const {id, query, after} = args;
+    if (id !== undefined) {
+      if (typeof id !== 'string' || !id) throw Error('Wähle die ID eines gelisteten Materialergebnisses.');
+      if (query !== undefined || after !== undefined) throw Error('Zum Öffnen genügt die Ergebnis-ID.');
+      return input(await contextFiles.reopenResult(id, signal));
+    }
+    if (query !== undefined && (typeof query !== 'string' || query.length > 100)) {
+      throw Error('Gib einen Suchtext mit höchstens 100 Zeichen ein.');
+    }
+    if (after !== undefined && (typeof after !== 'string' || !after)) {
+      throw Error('Verwende die letzte Ergebnis-ID aus der Liste.');
+    }
+    return input(await contextFiles.listResults(signal, {query, after}));
+  }
+
+  async function offerMaterial(args, signal) {
+    if (!contextFiles?.offerMaterial) throw Error('Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
+    let request;
+    if (args.kind === 'worksheet') {
+      request = await author.worksheetOffer?.();
+      if (!request) throw Error('Prüfe zuerst ein vollständiges Arbeitsblattpaar.');
+    } else if (args.kind === 'interactive' || args.kind === 'file') {
+      request = {files: [{root: workspace, path: args.path, packageFolder: args.kind === 'interactive'}]};
+    } else if (args.kind === 'link') {
+      request = {url: args.url};
+    } else {
+      throw Error('Unbekannter Ergebnistyp.');
+    }
+    const {id, kind, title} = await contextFiles.offerMaterial({
+      ...request, kind: args.kind, title: args.title,
+      ...(args.revisionOf !== undefined && {revisionOf: args.revisionOf}),
+    }, signal);
+    explicitOffer = true;
+    if (args.kind === 'file') contextFiles.webBrowser?.offered(args.path, title, id);
+    return input({id, kind, title, private: true});
+  }
+
   async function dispatch(name, args, signal, progress, record) {
     switch (name) {
       case 'image_assets': {
@@ -991,29 +1056,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         sources.set(data.source.lessonId + '/' + data.source.path, data.source);
         return [...input(data), ...(imageUrl ? [{type: 'inputImage', imageUrl}] : [])];
       }
-      case 'browser': {
-        const {actions, viewport, sceneCheckFrom} = args;
-        const observed = report => {
-          record.browser = {target: args.target, actions: report.results.map(step => step.type)};
-          record.ok = report.results.at(-1)?.executed !== false;
-          return input(report);
-        };
-        if (args.target === 'kit' || args.target === 'workspace') {
-          const kit = args.target === 'kit' ? lessons.kit : undefined;
-          if (args.target === 'kit' && !kit) throw Error('Kein Agent Kit verfügbar.');
-          return observed(await inspectMaterial({workspace, kit, directory: args.path, actions, signal, viewport, sceneCheckFrom}));
-        }
-        if (viewport !== undefined || sceneCheckFrom !== undefined) throw Error('Vorschaugröße und Szenenprüfung erfordern ein isoliertes Paket.');
-        if (args.target !== 'canvas') throw Error('Ungültiges Browserziel.');
-        const target = await targetLesson(lessons.targetId, signal);
-        return observed(await readSource(target.id, 'canvas', signal, async id => {
-          await targetLesson(id, signal);
-          const result = await inspectEmbedded({lessons, page: teacherPage, path: args.path, actions, workspace, signal,
-            trackMaterial: contextFiles?.trackMaterial});
-          await trackMaterials(result.lesson, [result], 'content');
-          return result;
-        }));
-      }
+      case 'browser':
+        return inspectBrowser(args, signal, record);
       case 'export_material': {
         const {materialVersion, ...result} = await readSource(args.lesson, 'materials', signal, id =>
           exportMaterial({lessons, lesson: id, path: args.path, workspace, signal}));
@@ -1021,45 +1065,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         sources.set(result.source.lessonId + '/' + result.source.path, result.source);
         return input(result);
       }
-      case 'reopen_material_result': {
-        if (!contextFiles?.listResults || !contextFiles?.reopenResult) {
-          throw Error('Private Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
-        }
-        const {id, query, after} = args;
-        if (id !== undefined) {
-          if (typeof id !== 'string' || !id) throw Error('Wähle die ID eines gelisteten Materialergebnisses.');
-          if (query !== undefined || after !== undefined) throw Error('Zum Öffnen genügt die Ergebnis-ID.');
-          return input(await contextFiles.reopenResult(id, signal));
-        }
-        if (query !== undefined && (typeof query !== 'string' || query.length > 100)) {
-          throw Error('Gib einen Suchtext mit höchstens 100 Zeichen ein.');
-        }
-        if (after !== undefined && (typeof after !== 'string' || !after)) {
-          throw Error('Verwende die letzte Ergebnis-ID aus der Liste.');
-        }
-        return input(await contextFiles.listResults(signal, {query, after}));
-      }
-      case 'offer_material': {
-        if (!contextFiles?.offerMaterial) throw Error('Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
-        let request;
-        if (args.kind === 'worksheet') {
-          request = await author.worksheetOffer?.();
-          if (!request) throw Error('Prüfe zuerst ein vollständiges Arbeitsblattpaar.');
-        } else if (args.kind === 'interactive' || args.kind === 'file') {
-          request = {files: [{root: workspace, path: args.path, packageFolder: args.kind === 'interactive'}]};
-        } else if (args.kind === 'link') {
-          request = {url: args.url};
-        } else {
-          throw Error('Unbekannter Ergebnistyp.');
-        }
-        const {id, kind, title} = await contextFiles.offerMaterial({
-          ...request, kind: args.kind, title: args.title,
-          ...(args.revisionOf !== undefined && {revisionOf: args.revisionOf}),
-        }, signal);
-        explicitOffer = true;
-        if (args.kind === 'file') contextFiles.webBrowser?.offered(args.path, title, id);
-        return input({id, kind, title, private: true});
-      }
+      case 'reopen_material_result':
+        return reopenMaterial(args, signal);
+      case 'offer_material':
+        return offerMaterial(args, signal);
       case 'request_material_deletion': {
         if (!args.lesson || !args.path || Object.keys(args).some(key => !['lesson', 'path'].includes(key))) {
           throw Error('Wähle die Zielstunde und genau einen Materialpfad.');
