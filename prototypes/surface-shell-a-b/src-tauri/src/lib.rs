@@ -342,24 +342,16 @@ fn confirm_update(app: AppHandle, update: Update) {
                 }
                 owns_persistence = true;
                 persistence_exit::flush(&install_app).await?;
-                update.install(bytes).map_err(|e| e.to_string())
+                let result = update.install(bytes).map_err(|e| e.to_string());
+                #[cfg(not(debug_assertions))]
+                if cfg!(windows) {
+                    if let Err(error) = result {
+                        return Err(recover_after_install_failure(&install_app, error).await);
+                    }
+                }
+                result
             }.await;
             if let Err(error) = install_result {
-                #[cfg(windows)]
-                let error = if owns_persistence {
-                    let stopped = install_app.try_state::<ServerProcess>()
-                        .and_then(|server| server.0.lock().ok().map(|child| child.is_none()))
-                        .unwrap_or(false);
-                    if stopped {
-                        match start_local_server(&install_app) {
-                            Ok(()) => { log_update(&install_app, "Windows-Update fehlgeschlagen; eigener Dienst wird wieder gestartet."); error }
-                            Err(restart_error) => {
-                                log_update(&install_app, format!("Lokaler Wiederanlauf fehlgeschlagen: {restart_error}"));
-                                format!("{error}\nDie Änderungen wurden gespeichert. Bitte Tafelraum neu starten.")
-                            }
-                        }
-                    } else { error }
-                } else { error };
                 if owns_persistence {
                     persistence_exit::release(&install_app);
                     install_app.state::<PersistenceExit>().busy.store(false, Ordering::SeqCst);
@@ -661,7 +653,39 @@ fn teacher_ai_query(line: &str, port: u16) -> Option<(&str, String, bool)> {
 }
 
 #[cfg(not(debug_assertions))]
+async fn recover_after_install_failure(app: &AppHandle, error: String) -> String {
+    // The Windows pre-exit hook only runs after successful extraction.
+    let Some(server) = app.try_state::<ServerProcess>() else { return error; };
+    if !server.0.lock().is_ok_and(|slot| slot.is_none()) { return error; }
+    let handle = app.clone();
+    let recovery = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let pid = launch_local_server(&handle, Some(sender)).map_err(|e| e.to_string())?;
+        let server = handle.state::<ServerProcess>();
+        if !server.wait_for_restart(pid, receiver, Duration::from_secs(30)) {
+            return Err("Lokaler Dienst nicht verfügbar".into());
+        }
+        // Keep the edit guard until the replacement can serve the reload.
+        // Reload renews the process-scoped capabilities of interactive materials.
+        let window = handle.get_webview_window("main").ok_or("Lehreransicht nicht verfügbar")?;
+        window.reload().map_err(|e| e.to_string())
+    }).await;
+    if matches!(recovery, Ok(Ok(()))) {
+        log_update(app, "Windows-Update fehlgeschlagen; eigener Dienst wieder gestartet.");
+        error
+    } else {
+        log_update(app, format!("Lokaler Wiederanlauf fehlgeschlagen: {recovery:?}"));
+        format!("{error}\nDie Änderungen wurden gespeichert. Bitte Tafelraum neu starten.")
+    }
+}
+
+#[cfg(not(debug_assertions))]
 fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    launch_local_server(app, None).map(|_| ())
+}
+
+#[cfg(not(debug_assertions))]
+fn launch_local_server(app: &AppHandle, recovery: Option<std::sync::mpsc::Sender<bool>>) -> Result<u32, Box<dyn std::error::Error>> {
     let handle = app.clone();
     if let Some(server) = app.try_state::<ServerProcess>() {
         if server.0.lock().map_err(|_| "Lokaler Dienst nicht verfügbar")?.is_some() {
@@ -741,6 +765,12 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         let mut line = String::new();
         let ready = reader.read_line(&mut line).is_ok()
             && line.trim() == format!("TAFELRAUM_READY {local_port}");
+        // A recovery reply belongs only to its waiting updater. Never enqueue
+        // a second navigation after a timeout has released the teacher view.
+        if let Some(sender) = recovery {
+            let _ = sender.send(ready);
+            return;
+        }
         let window_handle = handle.clone();
         let _ = handle.run_on_main_thread(move || {
             match window_handle.state::<ServerProcess>().start_status(pid, ready) {
@@ -798,7 +828,7 @@ fn start_local_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
             pipe.disconnect();
         }
     });
-    Ok(())
+    Ok(pid)
 }
 
 #[cfg(debug_assertions)]
@@ -935,6 +965,7 @@ fn request_saved_exit(app: &AppHandle) {
                 app.exit(0);
             }
             Err(error) => {
+                persistence_exit::release(&app);
                 app.state::<PersistenceExit>().busy.store(false, Ordering::SeqCst);
                 show_message(&app, "Nicht gespeichert", error, MessageDialogKind::Error);
             }

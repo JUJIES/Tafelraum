@@ -36,6 +36,17 @@ impl ServerProcess {
         StartStatus::Failed
     }
 
+    #[cfg(any(not(debug_assertions), test))]
+    pub(super) fn wait_for_restart(
+        &self,
+        pid: u32,
+        result: std::sync::mpsc::Receiver<bool>,
+        timeout: std::time::Duration,
+    ) -> bool {
+        let ready = result.recv_timeout(timeout).unwrap_or(false);
+        self.start_status(pid, ready) == StartStatus::Ready
+    }
+
     pub(super) fn stop(&self, qa: bool, teacher_chat: bool) {
         if let Ok(mut slot) = self.0.lock() {
             if let Some(server) = slot.take() {
@@ -135,6 +146,23 @@ mod tests {
         assert_eq!(line.trim(), "TAFELRAUM_READY 49317");
         assert_eq!(server.start_status(pid, true), StartStatus::Failed);
         assert!(server.0.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn update_recovery_requires_ready_and_rejects_late_navigation() {
+        use std::{sync::mpsc, time::Duration};
+
+        let (server, pid, _reader) = waiting_server();
+        let (sender, receiver) = mpsc::channel();
+        assert!(!server.wait_for_restart(pid, receiver, Duration::ZERO));
+        assert!(sender.send(true).is_err());
+        assert!(server.0.lock().unwrap().is_none());
+
+        let (server, pid, _reader) = waiting_server();
+        let (sender, receiver) = mpsc::channel();
+        sender.send(true).unwrap();
+        assert!(server.wait_for_restart(pid, receiver, Duration::from_secs(1)));
+        server.stop(false, false);
     }
 
     #[test]
