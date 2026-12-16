@@ -76,7 +76,9 @@ async function checkInkPersistence(page) {
   let scrollX = 0;
   for (const [tool, type, y] of [['Stift', 'freedraw', 450], ['Marker', 'line', 550]]) {
     await page.getByRole('button', {name: tool, exact: true}).click();
-    for (const cancelled of [true, false]) {
+    for (const outcome of ['cancel', 'release', 'chord']) {
+      const cancelled = outcome === 'cancel';
+      const chord = outcome === 'chord';
       await page.mouse.move(650, y);
       await page.mouse.down();
       await page.mouse.move(750, y, {steps: 8});
@@ -99,7 +101,19 @@ async function checkInkPersistence(page) {
         }
       }
       if (cancelled) await page.keyboard.press('Escape');
+      if (chord) await page.mouse.down({button: 'middle'});
       await page.mouse.up();
+      let releasedWidth;
+      if (chord) {
+        const released = await page.evaluate(id => ({
+          active: window.clipFixture.port.getInkInputState().active,
+          width: window.clipFixture.api.getSceneElements().find(element => element.id === id).width,
+        }), preview.id);
+        assert.equal(released.active, false, 'Releasing the primary button ends the stroke even with the wheel held');
+        releasedWidth = released.width;
+        await page.mouse.move(1150, y);
+        await page.mouse.up({button: 'middle'});
+      }
       if (!cancelled) committed.push(preview.id);
       await expect.poll(async () => (await readBoard()).elements
         .filter(element => !element.isDeleted).map(element => element.id)).toEqual([...baseline, ...committed]);
@@ -111,6 +125,7 @@ async function checkInkPersistence(page) {
         const saved = (await readBoard()).elements.find(element => element.id === preview.id);
         assert.equal(saved.type, type);
         assert.ok(saved.width >= 90);
+        if (chord) assert.equal(saved.width, releasedWidth, 'Wheel motion must not extend the saved stroke');
         for (const [command, deleted] of [['undo', true], ['redo', false]]) {
           await applyHistory(page, command);
           await expect.poll(async () => (await readBoard()).elements

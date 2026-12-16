@@ -147,6 +147,9 @@ export function useInkInput(
         if (result.exited) { finish(); return; }
         changed = result.changed || changed;
       }
+      // With another button held, releasing the tip or left button emits
+      // pointermove. The eventual pointerup belongs to the other button.
+      if (event.button === 0 && !(event.buttons & 1)) { finish(); return; }
       if (!changed) return;
       current.straight = current.kind === "marker" && event.shiftKey;
       if (hold.current !== null) clearTimeout(hold.current);
