@@ -29,7 +29,8 @@ function parse(text) {
     if (vtt && !line.includes('-->') && lines[i + 1]?.includes('-->')) continue;
     if (/^\d+$/.test(line) && lines[i + 1]?.includes('-->')) continue;
     const start = time(line);
-    if (start) {
+    // Within a timed subtitle, a clock time can be part of the spoken text.
+    if (start && (cue?.endSeconds === undefined || start.rest.startsWith('-->'))) {
       cue = {startSeconds: start.seconds, text: start.rest};
       if (start.rest.startsWith('-->')) {
         const end = time(start.rest.slice(3).trim());

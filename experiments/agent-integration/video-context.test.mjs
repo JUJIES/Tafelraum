@@ -63,6 +63,13 @@ test('subtitle overlap, VTT metadata and paging of a long untimed passage', asyn
     const read = reader({attached:[source]});
     assert.deepEqual(JSON.parse(await read({id:source.id,startSeconds:2})).segments,
       [{startSeconds:1.5,endSeconds:3,text:'Eins Zwei'}]);
+    const clock = file(name,text+'\n12:30 Uhr beginnt die Pause.\n'+
+      '\n00:03.000 --> 00:05.000\n13:00 Uhr geht es weiter.');
+    const subtitles = reader({attached:[clock]});
+    assert.deepEqual(JSON.parse(await subtitles({id:clock.id,startSeconds:2,endSeconds:4})).segments, [
+      {startSeconds:1.5,endSeconds:3,text:'12:30 Uhr beginnt die Pause.'},
+      {startSeconds:3,endSeconds:5,text:'13:00 Uhr geht es weiter.'},
+    ]);
   }
   const plain = file('a.txt','x'.repeat(12000)+'Ende');
   const read = reader({attached:[plain]});
