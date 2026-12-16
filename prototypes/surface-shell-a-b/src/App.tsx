@@ -66,10 +66,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { LiveCanvasControls, LiveClipTool, useLiveCanvas } from "./live/LiveCanvasControls";
 import { useLaserTool, LaserToolButton } from "./live/LaserTool";
 import { useHostPointer } from "./live/useHostPointer";
-import {
-  clearCanvasFiles, clearCanvasSnapshot, copyCanvasLessonState,
-  discardStagedLessonMaterialCopy, stageLessonMaterialCopy, type CopiedMaterialReference,
-} from "./canvas/canvas-persistence";
+import { persistArchiveCopy } from "./archive-copy";
 import type { BasicShape, CanvasImageAsset, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
 import {
   defaultToolStrokeSizeId,
@@ -1273,7 +1270,7 @@ export function App() {
     persistLessonCatalog(nextCatalog);
   };
 
-  const copyArchiveItemWithState = async (item: ArchiveClipboardItem, target: ArchivePasteTarget) => {
+  const copyArchiveItemWithState = async (item: ArchiveClipboardItem, destination: ArchivePasteTarget | ArchiveDuplicatePlacement) => {
     const sourceLessons = item.kind === "subject"
       ? item.subject.series.flatMap((series) => series.lessons)
       : item.kind === "series"
@@ -1285,60 +1282,22 @@ export function App() {
       localLessonCatalog,
       lessonClasses,
       item,
-      target,
+      "target" in destination ? destination.target : destination,
       (prefix) => `${prefix}-${crypto.randomUUID()}`,
     );
 
-    const stagedMaterialIds: string[] = [];
-    try {
-      const copiedPaths = new Map<string, CopiedMaterialReference>();
-      const copiedMaterialRoots: string[] = [];
-      if (archiveClassDefinitions !== null) {
-        for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
-          const targetLesson = result.catalog.lessons.find(lesson => lesson.id === targetLessonId);
-          if (!targetLesson) throw new Error(t("Unterricht wurde im Archiv nicht gefunden."));
-          const { sourceArchivePath, copiedPaths: paths } = await stageLessonMaterialCopy(sourceLessonId, targetLesson);
-          if (sourceArchivePath) copiedMaterialRoots.push(sourceArchivePath);
-          if (paths.size) stagedMaterialIds.push(targetLessonId);
-          for (const [source, target] of paths) copiedPaths.set(source, target);
-        }
-      }
-      for (const { sourceLessonId, targetLessonId } of result.lessonCopies) {
-        await copyCanvasLessonState(sourceLessonId, targetLessonId, copiedPaths, copiedMaterialRoots);
-      }
-      if (getCurrentCatalog() !== localLessonCatalog) {
-        throw new Error(t("Unterrichtsorganisation wurde während des Kopierens geändert. Bitte erneut versuchen."));
-      }
-    } catch (error) {
-      await Promise.allSettled([
-        ...stagedMaterialIds.map(discardStagedLessonMaterialCopy),
-        ...result.lessonCopies.flatMap(copy => [
-          clearCanvasSnapshot(copy.targetLessonId), clearCanvasFiles(copy.targetLessonId),
-        ]),
-      ]);
-      throw error;
+    if ("target" in destination) {
+      const { siblingIds, sourceId, level, parentId } = destination;
+      const orderedIds = reorderSiblingIds([...siblingIds, result.rootCopyId], result.rootCopyId, sourceId, "after");
+      result.catalog = withCatalogOrder(result.catalog, level, parentId, orderedIds);
     }
-
-    return result;
-  };
-
-  const pasteArchiveItem = async (item: ArchiveClipboardItem, target: ArchivePasteTarget) => {
-    const result = await copyArchiveItemWithState(item, target);
-    if (!await persistLessonCatalog(result.catalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
-    setActiveClassId(target.classId);
-  };
-
-  const duplicateArchiveItem = async (item: ArchiveClipboardItem, placement: ArchiveDuplicatePlacement) => {
-    const result = await copyArchiveItemWithState(item, placement.target);
-    const orderedIds = reorderSiblingIds(
-      [...placement.siblingIds, result.rootCopyId],
-      result.rootCopyId,
-      placement.sourceId,
-      "after",
-    );
-    const nextCatalog = withCatalogOrder(result.catalog, placement.level, placement.parentId, orderedIds);
-    if (!await persistLessonCatalog(nextCatalog)) throw new Error(t("Unterrichtsarchiv konnte nicht gespeichert werden."));
-    setActiveClassId(placement.target.classId);
+    // Both actions originate in the selected class. A late save must not
+    // navigate back after the teacher has moved on.
+    await persistArchiveCopy(result, {
+      fileArchive: archiveClassDefinitions !== null,
+      isCurrent: () => getCurrentCatalog() === localLessonCatalog,
+      persistLessonCatalog,
+    });
   };
 
   const renameLesson = (lesson: TestLesson, title: string) => {
@@ -2332,12 +2291,12 @@ export function App() {
         lessonClasses={lessonClasses}
         onArchiveItemTrash={trashArchiveItem}
         onClassSelect={(id) => { setActiveClassId(id); writeBrowserCache("tafelraum-active-class", id); }}
-        onDuplicateArchiveItem={duplicateArchiveItem}
+        onDuplicateArchiveItem={copyArchiveItemWithState}
         onLessonCreate={createLesson}
         onLessonRename={renameLesson}
         onLessonSelect={openLesson}
         onOrderChange={changeArchiveOrder}
-        onPasteArchiveItem={pasteArchiveItem}
+        onPasteArchiveItem={copyArchiveItemWithState}
         onSeriesCreate={createSeries}
         onSeriesRename={renameSeries}
         onSubjectCreate={createSubject}
