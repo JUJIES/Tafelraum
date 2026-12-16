@@ -1788,6 +1788,11 @@ export async function createLessonChatHost({
               return savedFile;
             },
           },
+          discardPending: id => writeTurnUpdate(() => {
+            if (effects.get(id)?.status !== 'pending') return false;
+            effects.delete(id);
+            return {};
+          }),
           attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
           accountSession: live,
           async trackMaterial(id, path) {

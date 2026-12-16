@@ -31,11 +31,14 @@ export function materialWriteProof(result, lessonId) {
 
 // Keep the receipt on the turn even when the tool reply is lost. A failure
 // after dispatch is ambiguous, including an abort or a failed receipt write.
-export function effectRecorder(recordEffect) {
+export function effectRecorder(recordEffect, discardPending) {
   const dispatched = new Map();
   const operationKey = (effect, key) => JSON.stringify([effect.kind, effect.lessonId, key]);
-  async function mutation(effect, key, signal, run, evidence, {repeatable = false} = {}) {
-    if (!recordEffect) return await run();
+  async function mutation(effect, key, signal, run, evidence, {repeatable = false, beforeDispatch} = {}) {
+    if (!recordEffect) {
+      if (beforeDispatch) await beforeDispatch();
+      return await run();
+    }
     const operation = operationKey(effect, key);
     signal?.throwIfAborted();
     if (dispatched.has(operation)) throw Error('Dieser Schritt wurde bereits ausgelöst. Prüfe zuerst den gespeicherten Stand.');
@@ -43,8 +46,18 @@ export function effectRecorder(recordEffect) {
     dispatched.set(operation, receipt);
     try {
       await recordEffect({...receipt, status: 'pending'});
+    } catch (error) {
+      dispatched.delete(operation);
+      throw error;
+    }
+    // Recheck after the journal write. Only this phase is known not to
+    // have sent a command. Once run starts, a lost reply must block retries.
+    try {
+      signal?.throwIfAborted();
+      if (beforeDispatch) await beforeDispatch();
       signal?.throwIfAborted();
     } catch (error) {
+      await discardPending?.(receipt.id);
       dispatched.delete(operation);
       throw error;
     }

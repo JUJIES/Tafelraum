@@ -8,6 +8,7 @@ import {readPdf} from './document-read.mjs';
 import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 import {serverModule} from './host-layout.mjs';
 
+const {normalizeScheduledFor} = await import(serverModule('teaching-agent-protocol.mjs'));
 const {isSelectionOnly} = await import(serverModule('canvas-agent-protocol.mjs'));
 const exec = promisify(execFile);
 const untrackedMutation = effectRecorder();
@@ -15,6 +16,31 @@ const untrackedMutation = effectRecorder();
 function materialProof(lesson, result) {
   const material = materialWriteProof(result, lesson);
   if (material) return {path: material.path, title: material.title};
+}
+
+const archiveOptions = {
+  find: ['query', 'class', 'subject', 'series'], resolve: ['lesson', 'class', 'subject', 'series'],
+  materials: ['lesson'], open: ['lesson', 'from-lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
+  rename: ['lesson', 'path', 'name', 'previous-name'], link: ['lesson', 'link', 'title'],
+  'style-status': ['lesson', 'path', 'name'],
+  'update-style': ['lesson', 'path', 'name', 'revision', 'css'],
+  'restore-style': ['lesson', 'path', 'name', 'revision', 'restore'],
+  'request-delete': ['lesson', 'path'], order: ['lesson', 'order'], refresh: [],
+};
+
+export function archiveArguments(action, options) {
+  if (!Object.hasOwn(archiveOptions, action) || !options || typeof options !== 'object' || Array.isArray(options)) {
+    throw Error('Unbekannter Archivauftrag.');
+  }
+  const args = [];
+  for (const [key, value] of Object.entries(options)) {
+    if (!archiveOptions[action].includes(key)) throw Error('Unbekannte Archivoption: ' + key);
+    if (key === 'order' || key === 'css') continue;
+    if (typeof value !== 'string' || value.length > 2000 || value.startsWith('--')) throw Error('Ungültige Archivoption: ' + key);
+    args.push('--' + key, value);
+  }
+  if (action === 'create') normalizeScheduledFor(options.date);
+  return args;
 }
 
 export async function connectLessons({origin, archive, workspace, navigation = true, seed, synthetic = false}) {
@@ -282,27 +308,8 @@ export async function connectLessons({origin, archive, workspace, navigation = t
     }
   }
 
-  const archiveOptions = {
-    find: ['query', 'class', 'subject', 'series'], resolve: ['lesson', 'class', 'subject', 'series'],
-    materials: ['lesson'], open: ['lesson', 'from-lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
-    rename: ['lesson', 'path', 'name', 'previous-name'], link: ['lesson', 'link', 'title'],
-    'style-status': ['lesson', 'path', 'name'],
-    'update-style': ['lesson', 'path', 'name', 'revision', 'css'],
-    'restore-style': ['lesson', 'path', 'name', 'revision', 'restore'],
-    'request-delete': ['lesson', 'path'], order: ['lesson', 'order'], refresh: [],
-  };
-
   async function archiveCommand(action, options = {}, signal, stagingRoot) {
-    if (!Object.hasOwn(archiveOptions, action) || !options || typeof options !== 'object' || Array.isArray(options)) {
-      throw Error('Unbekannter Archivauftrag.');
-    }
-    const args = [];
-    for (const [key, value] of Object.entries(options)) {
-      if (!archiveOptions[action].includes(key)) throw Error('Unbekannte Archivoption: ' + key);
-      if (key === 'order' || key === 'css') continue;
-      if (typeof value !== 'string' || value.length > 2000 || value.startsWith('--')) throw Error('Ungültige Archivoption: ' + key);
-      args.push('--' + key, value);
-    }
+    const args = archiveArguments(action, options);
     signal?.throwIfAborted();
     await checkArchive();
     if (action !== 'order' && action !== 'update-style') return await teachingWithSignal(signal, action, ...args);

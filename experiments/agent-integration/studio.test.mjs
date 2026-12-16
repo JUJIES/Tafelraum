@@ -569,6 +569,11 @@ test('personal studio keeps navigation, source types and saved excerpts independ
   assert.equal(asks.length, approvalCount + 1);
   assert.match(asks.at(-1), /zweiter-link/);
 
+  await assert.rejects(request('rename', {lesson: 'b', path: material.path, 'previous-name': marker}), /Materialname/);
+  for (const paths of [[], [material.path, material.path], ['unbekannt']]) {
+    await assert.rejects(request('order', {lesson: 'b', order: {previousPaths: [material.path], paths}}), /genau einmal/);
+  }
+  assert.equal(asks.length, approvalCount + 1);
   duringApproval = () => { material.modifiedAt = '2026-01-03'; };
   await assert.rejects(request('rename', {lesson: 'Stunde b', path: material.path, name: 'Neuer Name', 'previous-name': marker}),
     /Stand wurde geändert/);
@@ -714,6 +719,8 @@ test('an empty lesson context resolves only explicit targets and retains confirm
   await assert.rejects(request('open', {}), /ausdrückliche Stunde/);
   assert.deepEqual(calls, [['find', undefined]]);
   await request('open', {lesson: 'a'});
+  await assert.rejects(request('link', {lesson: 'a', link: 'https://example.invalid/synthetic', name: 'Link'}), /Unbekannte Archivoption/);
+  assert.ok(![...receipts.values()].some(item => item.kind === 'link'));
   await link('a');
   await request('open', {lesson: 'b'});
   await assert.rejects(link('a'), /Zielstunde/);
@@ -724,6 +731,47 @@ test('an empty lesson context resolves only explicit targets and retains confirm
   assert.deepEqual(links.map(({lessonId, status, path}) => [lessonId, status, path]), [
     ['a', 'confirmed', 'link.url'], ['b', 'uncertain', undefined],
   ]);
+});
+
+test('a target switch during the pending receipt permits retry before dispatch', async () => {
+  const lesson = {id: 'a', title: 'Stunde A'};
+  let active = lesson.id;
+  let switchOnce = true;
+  const receipts = new Map();
+  const writes = [];
+  const bound = bindLesson({
+    context: async () => ({ready: true, id: active}),
+    async archiveCommand(action, options) {
+      if (action === 'resolve') return {lesson};
+      assert.equal(action, 'link');
+      writes.push(options.lesson);
+      const material = {path: 'link.url', name: 'Link'};
+      return {lesson, persisted: true, verified: true, result: {material}, materials: [material]};
+    },
+  }, lesson.id);
+  const studio = withStudioTools({}, bound, undefined, undefined, undefined, {
+    personal: true, workMode: 'prepare', async checkWorkMode() {},
+    async recordEffect(effect) {
+      receipts.set(effect.id, effect);
+      if (switchOnce && effect.status === 'pending') {
+        switchOnce = false;
+        active = 'b';
+      }
+    },
+    async discardPending(id) {
+      assert.equal(receipts.get(id).status, 'pending');
+      receipts.delete(id);
+    },
+  });
+  const link = () => studio.call('archive_request', {action: 'link',
+    optionsJson: JSON.stringify({lesson: 'a', link: 'https://example.invalid/retry'})}, AbortSignal.timeout(5000));
+  await assert.rejects(link(), /Zielstunde/);
+  assert.deepEqual(writes, []);
+  assert.equal(receipts.size, 0);
+  active = lesson.id;
+  await link();
+  assert.deepEqual(writes, ['a']);
+  assert.deepEqual([...receipts.values()].map(item => item.status), ['confirmed']);
 });
 
 test('archive mutations require the bound lesson and cannot be redirected by title', async () => {
@@ -1194,6 +1242,10 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   const call = async (name, args) => JSON.parse((await studio.call(name, args, AbortSignal.timeout(5000)))[0].text);
   const request = (action, options) => call('archive_request', {action, optionsJson: JSON.stringify(options)});
   const create = () => request('create', {series: 'series', title: 'Neue Stunde'});
+  for (const date of [null, '2026-02-30', '12.03.2026']) {
+    await assert.rejects(request('create', {series: 'series', title: 'Neue Stunde', date}), /Archivoption|Unterrichtsdatum/);
+  }
+  assert.deepEqual(effects, []);
   assert.equal((await create()).created, false);
   await assert.rejects(request('open', {lesson: created.id}), /neuen Auftrag/);
 

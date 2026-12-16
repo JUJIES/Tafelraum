@@ -40,7 +40,7 @@ import {
   resolveInteractiveMaterialFile,
 } from "./interactive-material.mjs";
 
-import { isLocalAgentRequest, teachingCatalog } from "./teaching-agent-protocol.mjs";
+import { isLocalAgentRequest, normalizeScheduledFor, teachingCatalog, validMaterialDisplayName, validMaterialPaths, matchesMaterialInventory } from "./teaching-agent-protocol.mjs";
 import { catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
@@ -388,9 +388,6 @@ function lessonMaterialBasis(archiveRoot, catalog, lessonId) {
 const materialNamesFileName = ".material-names.json";
 
 const materialOrderFileName = ".material-order.json";
-const validMaterialPaths = paths => Array.isArray(paths) && paths.length <= 10000
-  && paths.every(item => typeof item === "string" && item.length > 0 && item.length <= 4096)
-  && new Set(paths).size === paths.length;
 class ArchiveChangedDuringRead extends Error {}
 
 // Listings also reach the agent. Darwin O_NOFOLLOW_ANY (sys/fcntl.h)
@@ -443,11 +440,6 @@ async function readMaterialOrder(archiveRoot, materialRoot) {
     throw new Error("Materialreihenfolge im Archiv ist ungültig.");
   }
   return document.paths;
-}
-
-function validMaterialDisplayName(value) {
-  return typeof value === "string" && value.trim().length > 0 && value.trim().length <= 160
-    && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
 async function readMaterialNames(archiveRoot, materialRoot) {
@@ -1416,18 +1408,6 @@ function resolveUniqueArchiveItem(items, selector, kind) {
   return matches[0];
 }
 
-function normalizeScheduledFor(value) {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error("Unterrichtsdatum muss YYYY-MM-DD sein oder fehlen.");
-  }
-  const date = new Date(`${value}T12:00:00Z`);
-  if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value) {
-    throw new Error("Unterrichtsdatum ist ungültig.");
-  }
-  return value;
-}
-
 function normalizeSourceReferences(value) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error("Quellenreferenzen müssen eine Liste sein.");
@@ -1990,7 +1970,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           if (JSON.stringify(current) !== JSON.stringify(body.previousPaths)) {
             throw new ArchiveHttpError(409, "material-order-conflict", "Materialliste wurde inzwischen geändert. Bitte neu laden und erneut sortieren.");
           }
-          if (body.paths.length !== current.length || body.paths.some(item => !current.includes(item))) {
+          if (!matchesMaterialInventory(body.paths, current)) {
             throw new ArchiveHttpError(400, "invalid-material-order", "Die Reihenfolge muss alle vorhandenen Materialien genau einmal enthalten.");
           }
           if (JSON.stringify(current) !== JSON.stringify(body.paths)) {

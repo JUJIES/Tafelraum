@@ -255,6 +255,12 @@ material and canvas changes. On restart, unfinished turns become interrupted
 and unconfirmed effects remain uncertain. Inspect the canonical archive and
 board before deciding what still needs doing. Never replay an uncertain write.
 
+Studio validates archive arguments before requesting approval or writing a
+receipt. For lesson creation, stylesheet changes, links, renames and ordering,
+it rechecks the approved target after recording the pending operation. If that
+check fails before dispatch, the host withdraws the pending receipt and the
+teacher can retry. A missing reply after dispatch still blocks a blind retry.
+
 ## Personal host boundaries
 
 The visible catalogue is searchable without an open lesson. Each returned
