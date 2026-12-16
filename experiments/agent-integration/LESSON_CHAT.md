@@ -563,8 +563,8 @@ charges visible. If interrupted or missing a usable final track, retain
 individual previews. A directly offered original replaces only its own clip.
 
 An audio offer stays playable and downloadable during adoption and after an
-uncertain result. For audio, image, video and digital HTML results a new
-drag or **Prüfen und platzieren** in the original lesson
+uncertain result. For audio, image, video, single PDF files and digital HTML
+results a new drag or **Prüfen und platzieren** in the original lesson
 requests recovery explicitly. The host checks access, target and frozen bytes,
 then compares same-kind, same-size files by content, including renamed copies.
 Digital packages use the verified manifest ID and the full package version.

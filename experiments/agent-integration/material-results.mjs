@@ -97,7 +97,7 @@ function safeLink(value) {
 
 // A single frozen file or digital package has one verifiable archive counterpart.
 export function recoverableMaterial(artifact) {
-  return ['audio', 'image', 'video', 'interactive'].includes(artifact.kind) && artifact.files?.length === 1;
+  return isPdf(artifact) || (['audio', 'image', 'video', 'interactive'].includes(artifact.kind) && artifact.files?.length === 1);
 }
 
 // Keep the last receipt readable by older hosts. A pending write must be
@@ -458,7 +458,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
           }
           return result.installed.map(({path, validation}) => ({kind: 'material', lessonId, path, title: validation.title}));
         }
-        if (recoveryBasis && (recoverableMaterial(artifact) || isPdf(artifact))) {
+        if (recoveryBasis && recoverableMaterial(artifact)) {
           const existing = await recoverMaterial(artifact, sources[0], lessonId, recoveryBasis, lessons, signal);
           await verify();
           if (existing) return [existing];

@@ -534,8 +534,8 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal((await state()).messages[0].uploads[0].status, 'confirmed');
   await lessons.archiveCommand('link', {lesson: destination, link: 'https://example.invalid/lehrprobe', title: 'Vorhandener Linktitel'});
   for (const artifact of [audio, document, film, link, worksheet, freeWorksheet, interactive]) {
-    if (artifact === film || artifact === interactive) {
-      const method = artifact === film ? 'importMaterialFile' : 'installDigitalPackage';
+    if (artifact === document || artifact === film || artifact === interactive) {
+      const method = artifact === interactive ? 'installDigitalPackage' : 'importMaterialFile';
       const original = lessons[method];
       let writes = 0;
       lessons[method] = async (...args) => {

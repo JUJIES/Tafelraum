@@ -8,6 +8,12 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Recover a single PDF after a lost archive acknowledgement
+
+Allow explicit recovery in the original lesson for a frozen PDF. Reuse an
+identical archived file after checking the material location and file contents.
+Keep worksheet pairs and other generic files outside this recovery path.
+
 ## 2026-12-16 · Concurrent catalog reads
 
 A catalog save can replace `archive.json` while a board loads. If the file

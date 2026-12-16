@@ -691,6 +691,15 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
       await card('pdf-text').screenshot({path: join(screenshotDir, stem + '-PDF-Text.png'), animations: 'disabled'});
       await card('pdf-scan').screenshot({path: join(screenshotDir, stem + '-PDF-Scan.png'), animations: 'disabled'});
     }
+    const offeredPdf = artifacts.find(item => item.id === 'pdf-text');
+    Object.assign(offeredPdf, {status: 'uncertain', lessonId: 'lesson', recoverable: true});
+    version++;
+    const retryPdf = card('pdf-text').getByRole('button', {name: 'Prüfen und platzieren'});
+    await retryPdf.waitFor();
+    assert.equal(await card('pdf-text').locator('.chat-result-title').getAttribute('draggable'), 'true');
+    Object.assign(offeredPdf, {status: 'ready', recoverable: false, lessonId: undefined});
+    version++;
+    await retryPdf.waitFor({state: 'detached'});
     async function openPdf(id) {
       const button = pdfButton(id);
       const navigation = page.context().waitForEvent('request', {
