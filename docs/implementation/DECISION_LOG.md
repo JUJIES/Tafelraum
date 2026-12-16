@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Scope catalogue retries to pending edits
+
+Browser drafts and archive PUTs carry optional `catalogChanges` alongside
+`trashChanges`. Merge by record and sibling order so retrying one rename
+preserves unrelated confirmed changes. Legacy drafts still use full-record
+merging. The on-disk catalogue format stays unchanged.
+
 ## 2026-12-16 · Share the native edit check across teacher, Room and agent
 
 The eraser has no new scene element. Use the pressed button and active tool

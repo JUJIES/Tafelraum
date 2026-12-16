@@ -348,17 +348,25 @@ Der [HTML-Browsertest](../../scripts/html-state-browser-test.mjs) hält eine etw
 
 In beiden Varianten bestanden der endgültige HTML-Test in Chromium und WebKit, die App-/Live-Typprüfungen, die Projekt- und Live-/Room-Suiten sowie die Browserprüfungen für Entwurfswiederherstellung, Lesefehler, Entwicklerstart und Room-Texteingabe. Persönlich bestanden 524 Projekt-, 15 Playback- und 128 Live-/Room-Tests, öffentlich 646 Projekt- und 104 Live-/Room-Tests mit drei Windows-spezifischen Auslassungen auf macOS. Der neue Test und die betroffene CanvasSurface sind in beiden Arbeitsbäumen bytegleich.
 
-## Katalogzustand der Lehreransicht in App.tsx (2. Dezember 2026)
+## Katalogzustand der Lehreransicht in App.tsx (16. Dezember 2026)
 
 Die [App](../../prototypes/surface-shell-a-b/src/App.tsx) verbindet Archivnavigation, aktive Stunde und Canvas-Port. `openLesson` koordiniert Präsentationsfreigabe, HTML-Warnung, Notiz- und Canvas-Speicherung vor dem Wechsel. Der Teaching-Agent prüft am aktuellen Zustand, ob er einen Auftrag fortsetzen darf. Geräteimport, Archivmaterial und Zwischenablage führen über die Material-API zum Port. Andocken, Tastenkürzel und Layout der Werkzeugleiste nutzen ihre bestehenden Fachmodule.
 
 Der [Hook für den Unterrichtskatalog](../../prototypes/surface-shell-a-b/src/useLessonCatalog.ts) hält den angezeigten Katalog, den sofort lesbaren Stand für laufende Befehle und die geladenen Klassendefinitionen. Der Einstieg richtet sich nach der Herkunft des Stands.
 
-- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie nur einen sauberen Browserkatalog vor dem Abgleich. Bei gleicher Stunden-ID gewinnt der Dateititel, bei ausstehendem Entwurf der Katalogentwurf. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
+- Vor dem Archivabruf dürfen alte Titelschlüssel die Browser-Startstunden benennen. Bei `restoreInitialProfile` ergänzen sie nur einen sauberen Browserkatalog vor dem Abgleich. Bei gleicher Stunden-ID gewinnt der Dateititel, außer der lokale Entwurf enthält eine ausstehende Änderung dieser Stunde. Reine Browserstunden behalten eigene alte Titel. Die Schlüssel bleiben für Altbestände erhalten. Anzeige, Kopie und Umbenennung folgen danach dem Katalog.
 - Nach einer lokalen Organisationsänderung stellt `persistLessonCatalog` den neuen Stand sofort bereit, sichert ihn im verfügbaren Cache und übergibt ihn der bestehenden Archiv-Schreibqueue. Nur die Antwort zur aktuellen Änderungskennung darf die ausstehende Bestätigung aufheben.
 - Nach einem bestätigten Agentenabruf übernimmt `adoptArchiveProfile` Katalog und Klassen in die Ansicht. Das Archiv ist bereits aktuell. Agentenprüfung, Beenden und Konfliktreload fragen über `hasPendingCatalogWrite` ab, ob eine Bestätigung aussteht.
 
-Die Zusammenführungsregel bleibt in `lesson-catalog.ts`, der flüchtige Ersatz für gesperrten Browserspeicher in `browser-cache.ts` und die Schreibreihenfolge in `archive-file-persistence.ts`. Der [Hardening-Browsertest](../../scripts/app-hardening-browser-test.mjs) legt bei abgewiesenem Cache mehrere Fächer an, erzwingt einen Archivfehler und hält zwei nachfolgende Schreibbestätigungen getrennt zurück. Nach der älteren Antwort lehnt die Lehreransicht einen Agenten-Refresh weiter ab. Nach der jüngeren Antwort gelingen zwei Refreshs ohne Katalog-PUT. Nach Reload sind alle drei Fächer sichtbar. Die Probe läuft mit synthetischem Archiv in Chromium und WebKit.
+`catalog-hierarchy.mjs` führt beim Neustart und beim Schreiben dieselben Einträge zusammen.
+`catalogChanges` nennt geänderte Fächer, Reihen und Stunden sowie geänderte Sortierungen
+je übergeordnetem Eintrag. Neue Einträge bleiben von beiden Seiten erhalten.
+`trashChanges` erfasst Löschen und Wiederherstellen separat. Die Warteschlange übernimmt
+fehlgeschlagene Änderungen in den nächsten Versuch und lässt bestätigte weg.
+Fehlt `catalogChanges` bei Altbeständen, gilt der gesamte Katalogentwurf.
+Bei zwei Änderungen desselben Eintrags entscheidet weiterhin die zuletzt gespeicherte Fassung.
+
+`lesson-catalog.ts` koordiniert den Startabgleich. `browser-cache.ts` hält bei gesperrtem Browserspeicher einen flüchtigen Ersatz bereit. `archive-file-persistence.ts` regelt die Schreibreihenfolge. Der [Hardening-Browsertest](../../scripts/app-hardening-browser-test.mjs) legt bei abgewiesenem Cache mehrere Fächer an, erzwingt einen Archivfehler und hält zwei nachfolgende Schreibbestätigungen getrennt zurück. Nach der älteren Antwort lehnt die Lehreransicht einen Agenten-Refresh weiter ab. Nach der jüngeren Antwort gelingen zwei Refreshs ohne Katalog-PUT. Nach Reload sind alle drei Fächer sichtbar. Die Probe läuft mit synthetischem Archiv in Chromium und WebKit.
 
 ## Darstellung im Lehrercanvas
 
