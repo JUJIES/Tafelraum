@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Verify mixed recall and preserve interrupted results
+
+Apply the same material identity check to selected history and tool reads.
+A reimport cannot authorize an older reference at the same path. Check for
+interruption again after the native save and decide which media to retain
+before committing the final conversation record. No archive migration.
+
 ## 2026-12-16 · Invalidate pending context reads on removal
 
 Access can change independently of the chat version. Check both before

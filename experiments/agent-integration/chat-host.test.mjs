@@ -327,7 +327,8 @@ test('native model requests follow the host connection and current source rights
     await writeFile(join(archive, archivePath, retainedPath), retainedMarker);
     await writeFile(join(archive, archivePath, 'foreign.pdf'), sourceMarker);
     const files = await openLessonFiles(archive);
-    await writeLegacyHistory(archive, {question: oldChatMarker, answer: 'Alter vertraulicher Verlauf'});
+    await writeLegacyHistory(archive, {question: oldChatMarker, answer: 'Alter vertraulicher Verlauf',
+      references: [{kind: 'material', lessonId: a.id, path: retainedPath, title: 'Alte Quelle'}]});
     const file = attachment({name: 'Synthetische Anlage.txt', type: 'text/plain', data: Buffer.from(attachmentMarker).toString('base64')});
     await files.saveContext(a.id, file);
     const staged = [];
@@ -550,6 +551,18 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('after immediate reimport')).status, 200);
     assert.ok(!requests.find(item => item.prompt === 'after immediate reimport').body.includes(retainedMarker));
     assert.notEqual(staged.at(-1), previousStage);
+
+    // A verified replacement cannot vouch for a legacy reference at the same path.
+    const legacyId = offline.conversationId;
+    assert.equal((await turn('read retained material', {conversationId: legacyId})).status, 200);
+    const mixed = await get(a.id, legacyId);
+    const beforeMixed = requests.length;
+    for (const recall of [[0, 1], [1, 0]]) {
+      const response = await turn('mixed recall', {conversationId: legacyId, revision: mixed.revision,
+        legacyRecallConfirmed: true, recall});
+      assert.equal(response.status, 409, JSON.stringify(recall));
+    }
+    assert.equal(requests.length, beforeMixed);
 
     const options = {previewOrigin: origin, archive, home, workspace, binary: await realpath(runtime),
       lessons, navigation: true, authoring: true, personal: true, captureCanvas};

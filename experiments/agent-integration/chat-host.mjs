@@ -53,6 +53,45 @@ function sourceDependencies(current) {
   };
 }
 
+// Within a lesson each path must refer to one archive location and one
+// generation, including the original generation without a revocation token.
+function mergeMaterialPath(materials, id, archivePath, path, token) {
+  const material = materials.get(id) ?? {archivePath, paths: new Set(), revocations: new Map()};
+  if (material.archivePath !== archivePath) return false;
+  if (material.paths.has(path)) return material.revocations.get(path) === token;
+  material.paths.add(path);
+  if (token) material.revocations.set(path, token);
+  materials.set(id, material);
+  return true;
+}
+
+function finalEffects(effects) {
+  return [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect);
+}
+
+// Plan cleanup without touching the stored files. Interrupted turns and
+// partial batches keep their recoverable media even after a normal reply.
+function planTurnArtifacts({artifacts, effects, interrupted}) {
+  if (interrupted || !artifacts?.some(item => item.recovery)) return {artifacts, discard: []};
+  if (artifacts.length === 1 && !effects.some(effect => effect.kind === 'import')) {
+    const {recovery, ...standalone} = artifacts[0];
+    return {artifacts: [standalone], discard: []};
+  }
+  const confirmed = new Map();
+  for (const effect of effects) {
+    if (!effect.batchId || effect.status !== 'confirmed') continue;
+    confirmed.set(effect.batchId, (confirmed.get(effect.batchId) ?? 0) + 1);
+  }
+  const partial = new Set(effects.filter(effect => effect.batchId
+    && (confirmed.get(effect.batchId) ?? 0) < effect.count).map(effect => effect.id));
+  const keep = [], discard = [];
+  for (const item of artifacts) {
+    if (item.recovery && !partial.has(item.mediaEffectId)) discard.push(item);
+    else keep.push(item);
+  }
+  return {artifacts: keep, discard};
+}
+
 function resultDependencies(artifact, savedDependencies) {
   return Object.hasOwn(artifact, 'dependencies') ? artifact.dependencies : savedDependencies;
 }
@@ -795,6 +834,133 @@ export async function createLessonChatHost({
     } catch (error) { return json(404, {error: error.message}); }
   }
 
+  // The host checks rights again when a tool observes a new source during
+  // an asynchronous check. Only grow the tracked set for this connection.
+  function createSourceTracker(current) {
+    function trackLesson(id) {
+      if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+      if (!current.sources.has(id)) {
+        current.sources.set(id, new Set());
+        current.rightsVersion++;
+      }
+      return current.sources.get(id);
+    }
+    function trackChatSource(id) {
+      if (current.chatSources.has(id)) return;
+      current.chatSources.add(id);
+      current.rightsVersion++;
+    }
+    function trackContext(id, ids) {
+      const known = trackLesson(id);
+      for (const fileId of ids) {
+        if (known.has(fileId)) continue;
+        known.add(fileId);
+        current.rightsVersion++;
+      }
+    }
+    function trackMaterial(id, archivePath, path, revoked = current.materialRevocations.get(archiveMaterialPath(archivePath, path))) {
+      if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+      const tracked = current.materials.get(id)?.paths.has(path);
+      if (!mergeMaterialPath(current.materials, id, archivePath, path, revoked ?? undefined)) {
+        retire(current);
+        throw Error('Eine frühere Materialquelle wurde gewechselt.');
+      }
+      if (!tracked) current.rightsVersion++;
+    }
+    function trackDependencies(dependencies) {
+      current.usedCollection ||= dependencies.collection;
+      for (const id of dependencies.conversations) trackChatSource(id);
+      for (const [id, fileIds] of dependencies.contexts) trackContext(id, fileIds);
+      for (const [id, {archivePath, paths, revocations}] of dependencies.materials) {
+        const recorded = new Map(revocations);
+        for (const path of paths) trackMaterial(id, archivePath, path, recorded.get(path) ?? null);
+      }
+    }
+    function trackCanvasMaterials(id, absolutePaths) {
+      const lesson = current.visible?.get(id);
+      if (!lesson || !Array.isArray(absolutePaths)) return false;
+      const own = resolveLessonMaterialBasis(lesson).archivePath;
+      const candidates = current.collection
+        ? [...current.visible.values()].map(item => [item.id, resolveLessonMaterialBasis(item).archivePath])
+        : [];
+      const sources = [];
+      for (const path of absolutePaths) {
+        if (typeof path !== 'string') return false;
+        const [sourceId, basis] = path.startsWith(own + '/') ? [id, own]
+          : candidates.filter(([, root]) => path.startsWith(root + '/')).sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+        if (!basis) return false;
+        sources.push([sourceId, basis, path.slice(basis.length + 1)]);
+      }
+      for (const [sourceId, basis, path] of sources) {
+        if (sourceId !== id) current.usedCollection = true;
+        trackMaterial(sourceId, basis, path);
+      }
+      return true;
+    }
+    return {trackLesson, trackChatSource, trackContext, trackMaterial, trackDependencies, trackCanvasMaterials};
+  }
+
+  async function prepareRecall(conversation, startingLogin, {recall, revision, legacyRecallConfirmed}) {
+    if (recall.length && revision !== conversation.revision) {
+      return {status: 409, error: 'Das Gespräch wurde geändert. Wähle die früheren Beiträge erneut aus.'};
+    }
+    const recalled = [];
+    const recallAccess = {collection: recall.length > 0 && await collectionGranted(startingLogin)};
+    const recallNeedsCollection = recall.some(index => conversation.messages[index]?.dependencies?.collection === true);
+    const recallContexts = new Map();
+    const recallMaterials = new Map();
+    const recallConversations = new Set();
+    for (const index of recall) {
+      const earlier = conversation.messages[index];
+      const origin = conversation.legacyLessonId;
+      if (!earlier?.question?.trim() || !earlier.answer?.trim() || earlier.interrupted
+        || (earlier.turnId
+          ? !eligibleRecall(earlier, recallAccess)
+          : !origin || index >= conversation.legacyMessageCount)) {
+        return {status: 409, error: 'Dieser Beitrag ist für die aktuelle Verbindung nicht verfügbar.'};
+      }
+      if (origin && !earlier.turnId) {
+        if (legacyRecallConfirmed !== true) {
+          return {status: 409, error: 'Bestätige die Übermittlung des alten Beitrags an das verbundene ChatGPT-Konto.'};
+        }
+        recallContexts.set(origin, recallContexts.get(origin) ?? new Set());
+        for (const item of [...(earlier.sources ?? []), ...(earlier.references ?? [])]) {
+          if (!item.lessonId) continue;
+          recallContexts.set(item.lessonId, recallContexts.get(item.lessonId) ?? new Set());
+          if (!item.path) continue;
+          const lesson = await resolveVisible(item.lessonId).catch(() => undefined);
+          if (!lesson) return {status: 409, error: 'Eine frühere Materialquelle ist nicht sichtbar.'};
+          const archivePath = resolveLessonMaterialBasis(lesson).archivePath;
+          // Legacy references predate revocation tokens. Never inherit a
+          // replacement file's token from another selected exchange.
+          if (!mergeMaterialPath(recallMaterials, item.lessonId, archivePath, item.path)) {
+            return {status: 409, error: 'Eine frühere Materialquelle wurde gewechselt.'};
+          }
+        }
+      }
+      for (const [id, files] of earlier.dependencies?.contexts ?? []) {
+        const known = recallContexts.get(id) ?? new Set();
+        for (const file of files) known.add(file);
+        recallContexts.set(id, known);
+      }
+      for (const [id, {archivePath, paths, revocations = []}] of earlier.dependencies?.materials ?? []) {
+        const expected = new Map(revocations);
+        for (const path of paths) {
+          if (!mergeMaterialPath(recallMaterials, id, archivePath, path, expected.get(path))) {
+            return {status: 409, error: 'Eine frühere Materialquelle wurde gewechselt.'};
+          }
+        }
+      }
+      for (const id of earlier.dependencies?.conversations ?? []) recallConversations.add(id);
+      recalled.push({question: recalledQuestion(earlier), answer: earlier.answer});
+    }
+    if (recalled.reduce((size, item) => size + item.question.length + item.answer.length, 0) > 16000) {
+      return {status: 400, error: 'Die früheren Beiträge dürfen zusammen höchstens 16000 Zeichen umfassen.'};
+    }
+    return {recalled, dependencies: {contexts: recallContexts, materials: recallMaterials,
+      conversations: recallConversations, collection: recallNeedsCollection}};
+  }
+
   async function handle(req, res, url) {
     const json = (status, data) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -1217,64 +1383,9 @@ export async function createLessonChatHost({
         if ((saved.length || keep) && (!contextLessonId || contextLessonId !== active.id)) {
           return respond(409, {error: 'Wähle die Kontextdateien für die aktuelle Stunde erneut aus.'});
         }
-        if (recall.length && revision !== conversation.revision) {
-          return respond(409, {error: 'Das Gespräch wurde geändert. Wähle die früheren Beiträge erneut aus.'});
-        }
-        const recalled = [];
-        const recallAccess = {};
-        if (recall.length) recallAccess.collection = await collectionGranted(startingLogin);
-        const recallNeedsCollection = recall.some(index => conversation.messages[index]?.dependencies?.collection === true);
-        const recallContexts = new Map();
-        const recallMaterials = new Map();
-        const recallConversations = new Set();
-        for (const index of recall) {
-          const earlier = conversation.messages[index];
-          const origin = conversation.legacyLessonId;
-          if (!earlier?.question?.trim() || !earlier.answer?.trim() || earlier.interrupted
-            || (earlier.turnId
-              ? !eligibleRecall(earlier, recallAccess)
-              : !origin || index >= conversation.legacyMessageCount)) {
-            return respond(409, {error: 'Dieser Beitrag ist für die aktuelle Verbindung nicht verfügbar.'});
-          }
-          if (origin && !earlier.turnId) {
-            if (legacyRecallConfirmed !== true) {
-              return respond(409, {error: 'Bestätige die Übermittlung des alten Beitrags an das verbundene ChatGPT-Konto.'});
-            }
-            recallContexts.set(origin, recallContexts.get(origin) ?? new Set());
-            for (const item of [...(earlier.sources ?? []), ...(earlier.references ?? [])]) {
-              if (!item.lessonId) continue;
-              recallContexts.set(item.lessonId, recallContexts.get(item.lessonId) ?? new Set());
-              if (!item.path) continue;
-              const lesson = await resolveVisible(item.lessonId).catch(() => undefined);
-              if (!lesson) return respond(409, {error: 'Eine frühere Materialquelle ist nicht sichtbar.'});
-              const archivePath = resolveLessonMaterialBasis(lesson).archivePath;
-              const known = recallMaterials.get(item.lessonId) ?? {archivePath, paths: new Set(), revocations: new Map()};
-              known.paths.add(item.path);
-              recallMaterials.set(item.lessonId, known);
-            }
-          }
-          for (const [id, files] of earlier.dependencies?.contexts ?? []) {
-            const known = recallContexts.get(id) ?? new Set();
-            for (const file of files) known.add(file);
-            recallContexts.set(id, known);
-          }
-          for (const [id, {archivePath, paths, revocations = []}] of earlier.dependencies?.materials ?? []) {
-            const known = recallMaterials.get(id) ?? {archivePath, paths: new Set(), revocations: new Map()};
-            const expected = new Map(revocations);
-            if (known.archivePath !== archivePath || paths.some(path => known.paths.has(path)
-              && known.revocations.get(path) !== expected.get(path))) {
-              return respond(409, {error: 'Eine frühere Materialquelle wurde gewechselt.'});
-            }
-            for (const path of paths) known.paths.add(path);
-            for (const [path, token] of expected) known.revocations.set(path, token);
-            recallMaterials.set(id, known);
-          }
-          for (const id of earlier.dependencies?.conversations ?? []) recallConversations.add(id);
-          recalled.push({question: recalledQuestion(earlier), answer: earlier.answer});
-        }
-        if (recalled.reduce((size, item) => size + item.question.length + item.answer.length, 0) > 16000) {
-          return respond(400, {error: 'Die früheren Beiträge dürfen zusammen höchstens 16000 Zeichen umfassen.'});
-        }
+        const selection = await prepareRecall(conversation, startingLogin, {recall, revision, legacyRecallConfirmed});
+        if (selection.error) return respond(selection.status, {error: selection.error});
+        const {recalled} = selection;
         let attached, inputs;
         try {
           const inputFiles = [...uploads, ...await Promise.all(saved.map(id => files.readContext(contextLessonId, id)))];
@@ -1301,64 +1412,15 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
         }
         if (startingLogin !== current.login) return respond(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        if (recallNeedsCollection && !current.collection) {
+        if (selection.dependencies.collection && !current.collection) {
           return respond(409, {error: 'Die Sammlungsfreigabe dieses Beitrags fehlt.'});
         }
         current.temporaryRights ||= recall.length > 0;
-        current.usedCollection ||= recallNeedsCollection;
         current.chatAttachments ||= uploads.length > 0 && !keep;
+        const {trackLesson, trackChatSource, trackContext, trackMaterial, trackDependencies, trackCanvasMaterials} =
+          createSourceTracker(current);
         if (navigation && active.id) trackLesson(active.id);
-        for (const [id, files] of recallContexts) {
-          const known = current.sources.get(id) ?? new Set();
-          for (const file of files) known.add(file);
-          current.sources.set(id, known);
-        }
-        for (const [id, material] of recallMaterials) current.materials.set(id, material);
-        for (const id of recallConversations) current.chatSources.add(id);
-        if (recall.length) current.rightsVersion++;
-        function trackLesson(id) {
-          if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-          if (!current.sources.has(id)) {
-            current.sources.set(id, new Set());
-            current.rightsVersion++;
-          }
-          return current.sources.get(id);
-        }
-        function trackChatSource(id) {
-          if (current.chatSources.has(id)) return;
-          current.chatSources.add(id);
-          current.rightsVersion++;
-        }
-        function trackContext(id, ids) {
-          const known = trackLesson(id);
-          for (const fileId of ids) {
-            if (known.has(fileId)) continue;
-            known.add(fileId);
-            current.rightsVersion++;
-          }
-        }
-        function trackMaterial(id, archivePath, path, revoked = current.materialRevocations.get(archiveMaterialPath(archivePath, path))) {
-          if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-          const material = current.materials.get(id) ?? {archivePath, paths: new Set(), revocations: new Map()};
-          if (material.archivePath !== archivePath || (material.paths.has(path) && material.revocations.get(path) !== (revoked ?? undefined))) {
-            retire(current);
-            throw Error('Eine frühere Materialquelle wurde gewechselt.');
-          }
-          if (material.paths.has(path)) return;
-          material.paths.add(path);
-          if (revoked) material.revocations.set(path, revoked);
-          current.materials.set(id, material);
-          current.rightsVersion++;
-        }
-        function trackDependencies(dependencies) {
-          current.usedCollection ||= dependencies.collection;
-          for (const id of dependencies.conversations) trackChatSource(id);
-          for (const [id, fileIds] of dependencies.contexts) trackContext(id, fileIds);
-          for (const [id, {archivePath, paths, revocations}] of dependencies.materials) {
-            const recorded = new Map(revocations);
-            for (const path of paths) trackMaterial(id, archivePath, path, recorded.get(path) ?? null);
-          }
-        }
+        if (recall.length) trackDependencies(selection.dependencies);
         // A warm native thread already has its authorized history. Rebuild
         // only on a fresh generation and verify each older exchange separately.
         if (navigation && !recall.length && !current.hasHistory && action === 'turn') {
@@ -1369,7 +1431,7 @@ export async function createLessonChatHost({
           const verified = new Map();
           let visible;
           const automatic = await selectAutomaticRecall(conversation,
-            {...recallAccess, collection: current.collection}, async dependencies => {
+            {collection: current.collection}, async dependencies => {
               const key = JSON.stringify(dependencies);
               if (!verified.has(key)) {
                 visible ??= await visibleCatalog();
@@ -1503,7 +1565,7 @@ export async function createLessonChatHost({
                     || dependencies.contexts.some(([id, ids]) => ids.length && id !== active.id)
                     || dependencies.materials.some(([id]) => id !== active.id)))) return false;
             } else if (ownConversation
-              ? !eligibleRecall(message, {...recallAccess, collection: current.collection})
+              ? !eligibleRecall(message, {collection: current.collection})
               : message.recipient !== current.login.recipient || dependencies?.shareable !== true
                 || !validCollectionDependencies(dependencies)) return false;
             if (!await verifyRecallSources(dependencies, visible)) return false;
@@ -1702,8 +1764,6 @@ export async function createLessonChatHost({
           lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
             ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
           offerMaterial: materialResults ? (request, signal) => saveResult(request, signal) : undefined,
-          webBrowser: current.login.browser?.turn({automation: searchAvailable ? automation : undefined, workspace: current.agent.workspace, sources: browserSources, images: current.imageInput, liveTurn, draft: workMode === 'draft',
-            checkAccess: () => checkAccess(current)}),
           searchWeb: web?.search,
           generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
           media: media && navigation && authoring ? createMediaTurn({automation, media, chatgpt: current.login.chatgpt, liveTurn, workspace: current.agent.workspace,
@@ -1745,27 +1805,7 @@ export async function createLessonChatHost({
             trackLesson(id);
           },
           captureCanvas,
-          trackCanvasMaterials(id, absolutePaths) {
-            const lesson = current.visible?.get(id);
-            if (!lesson || !Array.isArray(absolutePaths)) return false;
-            const own = resolveLessonMaterialBasis(lesson).archivePath;
-            const candidates = current.collection
-              ? [...current.visible.values()].map(item => [item.id, resolveLessonMaterialBasis(item).archivePath])
-              : [];
-            const sources = [];
-            for (const path of absolutePaths) {
-              if (typeof path !== 'string') return false;
-              const [sourceId, basis] = path.startsWith(own + '/') ? [id, own]
-                : candidates.filter(([, root]) => path.startsWith(root + '/')).sort((a, b) => b[1].length - a[1].length)[0] ?? [];
-              if (!basis) return false;
-              sources.push([sourceId, basis, path.slice(basis.length + 1)]);
-            }
-            for (const [sourceId, basis, path] of sources) {
-              if (sourceId !== id) current.usedCollection = true;
-              trackMaterial(sourceId, basis, path);
-            }
-            return true;
-          },
+          trackCanvasMaterials,
           restrictCanvasObservation() { current.temporaryRights = true; },
           checkAccess: () => checkAccess(current),
         };
@@ -1794,6 +1834,9 @@ export async function createLessonChatHost({
         let result;
         phase = 'agent';
         try {
+          // Register browser listeners only after preparation has succeeded.
+          contextFiles.webBrowser = current.login.browser?.turn({automation: searchAvailable ? automation : undefined, workspace: current.agent.workspace, sources: browserSources, images: current.imageInput, liveTurn, draft: workMode === 'draft',
+            checkAccess: () => checkAccess(current)});
           result = action === 'external-check'
           ? {text: 'Externe Gegenprobe archiviert und platziert.', applied: await scopedLessons.place({
             external,
@@ -1806,8 +1849,8 @@ export async function createLessonChatHost({
         } catch (error) {
           if (current === connection) throw error;
         } finally {
-          await contextFiles.webBrowser?.finish();
-          await activeTurn.finishSteering();
+          try { await contextFiles.webBrowser?.finish(); }
+          finally { await activeTurn.finishSteering(); }
           if (current === connection) await log.finish(author, result, active.id).catch(() => { logWarning = 'Laufprotokoll konnte nicht gespeichert werden.'; });
         }
         if (current !== connection || (navigation && !await checkAccess(current))) {
@@ -1824,40 +1867,10 @@ export async function createLessonChatHost({
         if (current !== connection || (navigation && !await checkAccess(current))) {
           return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
         }
-        const interrupted = Boolean(result.interrupted || liveTurn.signal.aborted);
-        for (const source of result.webSources ?? []) {
-          if (!browserSources.has(source.url)) browserSources.set(source.url, source);
-        }
-        const checkpoints = exchange.artifacts?.filter(item => item.recovery) ?? [];
+        const interrupted = Boolean(result.interrupted || activeTurn.signal.aborted);
         const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
-          ...((web?.sources.size || browserSources.size) && !interrupted
-            ? {webSources: [...new Map([...(web?.sources ?? []), ...browserSources]).values()]} : {}),
           sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
-          effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect),
-          dependencies: sourceDependencies(current),
-          ...(diagnostics && {diagnostics: diagnostics.snapshot(interrupted ? 'interrupted' : 'completed')})};
-        // A single standalone generation is already a verified result. An
-        // explicit offer or archive action takes precedence over its ingredients.
-        const standalone = checkpoints.length === 1 && !offerCount()
-          && !completed.effects.some(effect => effect.kind === 'import');
-        // A completed chat can still contain a partially delivered batch.
-        const batches = new Map();
-        for (const effect of completed.effects) {
-          if (!effect.batchId || effect.status !== 'confirmed') continue;
-          batches.set(effect.batchId, (batches.get(effect.batchId) ?? 0) + 1);
-        }
-        const partial = new Set(completed.effects.filter(effect => effect.batchId
-          && (batches.get(effect.batchId) ?? 0) < effect.count).map(effect => effect.id));
-        const discard = checkpoints.filter(item => !partial.has(item.mediaEffectId));
-        if (!interrupted && checkpoints.length) {
-          if (standalone) {
-            const {recovery, ...result} = checkpoints[0];
-            completed.artifacts = [result];
-          } else {
-            completed.artifacts = completed.artifacts.filter(item => !discard.includes(item));
-            if (!completed.artifacts.length) delete completed.artifacts;
-          }
-        }
+          effects: finalEffects(effects), dependencies: sourceDependencies(current)};
         if (current.native && completeExchange(completed)
           && validCollectionDependencies(completed.dependencies) && completed.dependencies.shareable
           && uuid.test(current.agent.persistentThreadId)) {
@@ -1865,15 +1878,31 @@ export async function createLessonChatHost({
           // Keep the checked transcript and omit the incompatible checkpoint.
           const saved = !current.agent.save || await current.agent.save().then(() => true, () => false);
           if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-          if (saved) completed.nativeThread = {id: current.agent.persistentThreadId, generation: current.native.generation,
+          // An interrupt can arrive while the native rollout is being copied.
+          if (activeTurn.signal.aborted) {
+            completed.interrupted = true;
+            completed.status = 'interrupted';
+          } else if (saved) completed.nativeThread = {id: current.agent.persistentThreadId, generation: current.native.generation,
             binding: current.native.binding};
         }
+        if (diagnostics) completed.diagnostics = diagnostics.snapshot(completed.status);
+        if (!completed.interrupted) {
+          for (const source of result.webSources ?? []) {
+            if (!browserSources.has(source.url)) browserSources.set(source.url, source);
+          }
+          if (web?.sources.size || browserSources.size) {
+            completed.webSources = [...new Map([...(web?.sources ?? []), ...browserSources]).values()];
+          }
+        }
+        const {artifacts, discard} = planTurnArtifacts(completed);
+        if (artifacts?.length) completed.artifacts = artifacts;
+        else delete completed.artifacts;
         await chats.putTurn(conversationId, completed);
         current.nativeSaved = Boolean(completed.nativeThread);
         if (completed.nativeThread) await nativeHistory.prune(conversationId, current.native.generation).catch(() => {});
         exchange = completed;
         // Never delete before the completed turn is durably acknowledged.
-        if (!interrupted && !standalone) for (const item of discard) {
+        for (const item of discard) {
           await materialResults.discard(conversationId, item).catch(() => {});
         }
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
@@ -1906,7 +1935,7 @@ export async function createLessonChatHost({
             await turnWritten.catch(() => {});
             const interrupted = {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true, ...(failure && {failure}),
               ...(diagnostics && {diagnostics: diagnostics.snapshot(failure && !liveTurn?.signal.aborted ? 'failed' : 'interrupted')}),
-              effects: [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect)};
+              effects: finalEffects(effects)};
             await chats.putTurn(conversationId, interrupted);
             exchange = interrupted;
           }

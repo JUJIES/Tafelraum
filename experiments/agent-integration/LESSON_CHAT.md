@@ -302,6 +302,9 @@ transition. A manual view change never grants a different write destination.
 cover the current V2 chat, collection searches require the collection
 read grant. Imported V1 passages are excluded from both searches. The teacher
 can still explicitly include selected old text in the composer.
+For the same lesson and path, all selected references must agree on the
+archive location and revocation token. Imported V1 references have no
+token. They cannot inherit one from a later reimport, in either order.
 Authorized completed exchanges include accepted steering. The tool
 returns bounded passages and reports continuation with `truncated` and
 `next`. Use `passage` for a specific field or text offset. Rights and
@@ -1043,6 +1046,8 @@ generation becomes a regular private result. If a batch stops partway,
 the tool identifies already available workspace files by segment. A normal
 chat reply still retains private copies of the incomplete batch. Reopen
 these via the saved result after restart. Never replay an uncertain send.
+An interrupt received while saving the native thread keeps the turn
+interrupted, preserves recovery files and prevents resuming that thread.
 After acknowledging the conversation write, the host releases the remaining
 checkpoints of complete batches. Invalid media inputs receive field or
 limit diagnostics before dispatch. Run statistics compare serialized tool
