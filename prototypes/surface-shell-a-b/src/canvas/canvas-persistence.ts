@@ -50,6 +50,8 @@ type LocalSnapshotRecord = {
   sequence: string;
   pending: boolean;
   baseRevision?: string | null;
+  // A chosen recovery must preserve the previous archive even across restarts.
+  preservePrevious?: boolean;
 };
 export type CanvasRecoveryChoice = "draft" | "archive";
 export type ResolveCanvasRecovery = () => Promise<CanvasRecoveryChoice>;
@@ -150,7 +152,7 @@ export async function loadCanvasSnapshot(lessonId: string, resolveConflict?: Res
       const choice = conflict ? await resolveConflict!() : "draft";
       if (choice === "draft") {
         if (revision === undefined && local.baseRevision !== undefined) restoreFileCanvasRevision(lessonId, local.baseRevision);
-        if (conflict) recoveryWrites.add(lessonId);
+        if (conflict || local.preservePrevious) recoveryWrites.add(lessonId);
         // Stage cached image bytes before any recovered board can be committed.
         const ids = [...new Set(local.snapshot.elements.flatMap(referencedImageFileIds))];
         const files = await loadCanvasFiles(lessonId, ids);
@@ -177,14 +179,20 @@ export async function loadCanvasSnapshot(lessonId: string, resolveConflict?: Res
   return local?.snapshot ?? null;
 }
 
+function cachePendingSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot, sequence: string) {
+  return updateLocalSnapshot(lessonId, current => {
+    const preservePrevious = recoveryWrites.has(lessonId);
+    return { snapshot, sequence, pending: true, preservePrevious,
+      baseRevision: current?.pending && !preservePrevious ? current.baseRevision : fileCanvasRevision(lessonId) };
+  });
+}
+
 export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanvasSnapshot) {
   snapshot = {...snapshot,elements:withoutTemporaryEraserState(snapshot.elements)};
   const sequence = crypto.randomUUID();
   let cached = true;
   try {
-    await updateLocalSnapshot(lessonId, current => ({ snapshot, sequence, pending: true,
-      baseRevision: recoveryWrites.has(lessonId) ? fileCanvasRevision(lessonId)
-        : current?.pending ? current.baseRevision : fileCanvasRevision(lessonId) }));
+    await cachePendingSnapshot(lessonId, snapshot, sequence);
   } catch { cached = false; }
   queueFileCanvasSnapshot(lessonId, snapshot, {
     preservePrevious: recoveryWrites.has(lessonId),
@@ -192,8 +200,8 @@ export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanva
       recoveryWrites.delete(lessonId);
       await updateLocalSnapshot(lessonId, current => {
         if (!current) return null;
-        if (current.sequence === sequence) return { ...current, pending: false, baseRevision: revision };
-        return (current.baseRevision ?? null) === previous ? { ...current, baseRevision: revision } : current;
+        if (current.sequence === sequence) return { ...current, pending: false, preservePrevious: false, baseRevision: revision };
+        return (current.baseRevision ?? null) === previous ? { ...current, preservePrevious: false, baseRevision: revision } : current;
       });
     },
   });
@@ -207,11 +215,9 @@ export async function saveCanvasSnapshot(lessonId: string, snapshot: StoredCanva
 // Reload recovery is allowed only after the current scene has a durable draft.
 // Do not queue another stale archive write or acknowledge the failed commit.
 export async function cacheCanvasRecoveryDraft(lessonId: string, snapshot: StoredCanvasSnapshot) {
-  await updateLocalSnapshot(lessonId, current => ({
-    snapshot: { ...snapshot, elements: withoutTemporaryEraserState(snapshot.elements) },
-    sequence: crypto.randomUUID(), pending: true,
-    baseRevision: current?.pending ? current.baseRevision : fileCanvasRevision(lessonId),
-  }));
+  await cachePendingSnapshot(lessonId, {
+    ...snapshot, elements: withoutTemporaryEraserState(snapshot.elements),
+  }, crypto.randomUUID());
 }
 
 export async function clearCanvasSnapshot(lessonId: string) {

@@ -4,7 +4,7 @@ import {localExcalidrawFonts} from '../prototypes/surface-shell-a-b/excalidraw-f
 import assert from 'node:assert/strict';
 import {createTeachingClient} from './tafelraum-unterricht.mjs';
 import {createRequire} from 'node:module';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -344,9 +344,23 @@ try{
   await page.evaluate(()=>{IDBDatabase.prototype.transaction=window.originalTransaction;});
   await page.getByRole('button',{name:'Konflikt lösen',exact:true}).click();
   await page.getByRole('heading',{name:'Welche Fassung öffnen?',exact:true}).waitFor();
-  const recovered=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
+  // The chosen draft is cached before its first recovery PUT. Simulate a disk
+  // failure and a fresh app start while the archive still holds the other edit.
+  const boardPattern='**/lessons/lesson-start/board';
+  const failedRecovery=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.status()===503);
+  await page.route(boardPattern,route=>route.request().method()==='PUT'
+    ? route.fulfill({status:503,json:{error:'Archive temporarily unavailable'}}) : route.continue());
   await page.getByRole('button',{name:'Entwurf wiederherstellen',exact:true}).click();
+  assert.equal((await failedRecovery).request().headers()['x-tafelraum-recovery'],'1');
+  await page.unroute(boardPattern);
+  const recovered=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
+  await page.reload();
   await recovered;
+  const history=(await readdir(archiveRoot,{recursive:true}))
+    .filter(file=>file.includes(path.join('.history','board','scene-')));
+  const previous=await Promise.all(history.map(file=>readFile(path.join(archiveRoot,file),'utf8')));
+  assert.ok(previous.some(text=>JSON.stringify(JSON.parse(text))===JSON.stringify(otherBoard)),
+    'the first successful recovery write must preserve the replaced archive version even after reload');
   const restored=await (await page.request.get(origin+'/api/archive/lessons/lesson-start/board')).json();
   // Excalidraw hydration normalizes absent bindings from null to an empty list.
   const bindings=elements=>elements.map(element=>({...element,boundElements:element.boundElements??[]}));
