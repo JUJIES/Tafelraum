@@ -172,11 +172,14 @@ try {
     await route.continue();
   }, { times: 1 });
   // Navigation stays available while a large copy waits for the archive.
+  const selectClass = async (target, name) => {
+    await target.locator(".class-picker-trigger").click();
+    await target.locator(".class-picker-option").filter({ hasText: name }).click();
+  };
   const picker = page.locator(".class-picker-trigger");
   await page.route(origin + "api/archive", async route => {
     if (route.request().method() !== "PUT") return route.continue();
-    await picker.click();
-    await page.locator(".class-picker-option").filter({ hasText: "Andere Klasse" }).click();
+    await selectClass(page, "Andere Klasse");
     assert.equal(await picker.textContent(), "Andere Klasse");
     await route.continue();
   });
@@ -240,8 +243,19 @@ try {
   // Lesson switching flushes the active canvas and rejects a still-loading scene.
   await reopened.locator(".lesson-link[aria-current=page]").filter({ hasText: /^Erster Unterricht$/ }).waitFor();
   await expectCanvasColors(reopened, [0x2448cc]);
+  // The chosen lesson still opens, but its delayed board save must not undo newer browsing.
+  const classPicker = reopened.locator(".class-picker-trigger");
+  const sourceClass = await classPicker.textContent();
+  await reopened.route(source + "board", async route => {
+    if (route.request().method() !== "PUT") return route.continue();
+    const response = await route.fetch();
+    await selectClass(reopened, "Andere Klasse");
+    await route.fulfill({ response });
+  }, { times: 1 });
   await reopened.locator(".lesson-link").filter({ hasText: copy.title }).click();
   await expectCanvasColors(reopened, [0xea1897, 0x16c596]);
+  assert.equal(await classPicker.textContent(), "Andere Klasse", "a late board save must not undo a newer class selection");
+  await selectClass(reopened, sourceClass);
   // Startup can load the copy before the click. Verify the durable bytes independently.
   const stored = await fresh.request.post(apiUrl + copy.id + "/assets", {
     data: { fileIds: files.map(file => file.id) },

@@ -1,7 +1,7 @@
 // Exercise the archive menu and the actual lesson-save boundary on an isolated archive.
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -313,6 +313,31 @@ try {
   deleteAck.resolve();
   await renamed;
   assert.deepEqual((await catalog()).trash, [], "the queued rename must not replay the acknowledged delete");
+  // Deleting the current class opens the fallback lesson. Browsing a third class stays independent.
+  const profilePath = path.join(archive, "archive.json");
+  const profile = JSON.parse(await readFile(profilePath, "utf8"));
+  profile.classes.push({id:"fallback", label:"Zielklasse"}, {id:"browse", label:"Andere Klasse"});
+  const ids = {classId:"fallback", subjectId:"fallback-subject", seriesId:"fallback-series"};
+  profile.catalog.subjects.push({id:ids.subjectId, classId:ids.classId, label:"Fach"});
+  profile.catalog.series.push({...ids, id:ids.seriesId, label:"Reihe", archiveRole:"navigation"});
+  profile.catalog.lessons.push({...profile.catalog.lessons[0], ...ids, id:"fallback-lesson", title:"Zielstunde"});
+  await writeFile(profilePath, JSON.stringify(profile));
+  await page.reload();
+  await current("Dritte Stunde");
+  const picker = page.locator(".class-picker-trigger");
+  await page.route(boardUrl(thirdId), async route => {
+    if (route.request().method() !== "PUT") return route.continue();
+    const response = await route.fetch();
+    await picker.click();
+    await page.locator(".class-picker-option").filter({hasText:"Andere Klasse"}).click();
+    await route.fulfill({response});
+  });
+  await picker.click();
+  page.once("dialog", dialog => dialog.accept());
+  await Promise.all([confirmedCatalog(cat => cat.trash.some(item => item.kind === "class")), button("Löschen").click()]);
+  await page.locator(".topbar-lesson-title").filter({hasText:"Zielstunde"}).waitFor();
+  assert.equal(await picker.textContent(), "Andere Klasse");
+  assert.equal(await page.evaluate(() => localStorage.getItem("tafelraum-active-class")), "browse");
   console.log(engine, "– Manueller Wechsel mit ausgeblendetem Ziel, Strich in A, Reload und sichtbares Ziel bestanden.");
   console.log(engine, "– Papierkorbschutz, Speicherfehler, Wechselziel, Reload und Wiederherstellung bestanden.");
 } finally {

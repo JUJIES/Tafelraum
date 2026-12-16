@@ -1391,9 +1391,12 @@ export function App() {
     if (fallback && !await openLesson(fallback, { pendingTrash: trashItem })) return;
     persistLessonCatalog(moveArchiveItemToTrash(getCurrentCatalog(), trashItem));
     if (target.kind === "class" && activeClassId === trashItem.classId) {
+      // A fallback switch already selected its class unless the teacher browsed elsewhere.
       const nextClassId = fallback?.classId ?? decision.remainingLessons[0]?.classId ?? currentClasses()[0].id;
-      setActiveClassId(nextClassId);
-      writeBrowserCache("tafelraum-active-class", nextClassId);
+      if (!fallback) setActiveClassId(nextClassId);
+      if (readBrowserCache("tafelraum-active-class") === trashItem.classId) {
+        writeBrowserCache("tafelraum-active-class", nextClassId);
+      }
     }
   };
 
@@ -1406,6 +1409,7 @@ export function App() {
 
   const switchLesson = async (
     lesson: TestLesson, { agentGuard: guard, pendingTrash }: LessonSwitchOptions, pendingSwitch?: LessonSwitchState,
+    classIdAtStart = activeClassId,
   ) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
@@ -1459,7 +1463,8 @@ export function App() {
     setCanvasMaterialUsage(emptyCanvasMaterialUsage);
     setOpenColorTool(null);
     setActiveTool("hand");
-    setActiveClassId(lesson.classId);
+    // The teacher can keep browsing other classes while the source lesson saves.
+    setActiveClassId(current => current === classIdAtStart ? lesson.classId : current);
     setMaterialImportError(null);
     setActiveLesson(lesson);
     return true;
@@ -1493,7 +1498,7 @@ export function App() {
         if (!ready) { setMaterialImportError(notReady); return false; }
         if (!findVisibleLesson(lesson.id, currentClasses(options.pendingTrash))) return false;
       }
-      return await currentSwitchLesson.current(lesson, options, pending ? undefined : switching);
+      return await currentSwitchLesson.current(lesson, options, pending ? undefined : switching, activeClassId);
     } finally {
       lessonSwitch.current = null;
     }
