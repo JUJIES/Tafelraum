@@ -943,6 +943,28 @@ test("removal preserves unrelated groups and scopes remembered IDs to their less
   assert.equal(pruneRemovedMaterials(other, [record], "lesson-b"), other);
 });
 
+test("uploading identical material under a filesystem alias keeps the stored path and display name", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const route = "/lessons/lesson-start/materials";
+  const upload = name => api(route + "/file?name=" + encodeURIComponent(name), "PUT", "same bytes");
+  const original = await (await upload("Aufgabe.png")).json();
+  assert.equal((await api(route, "PATCH", {path: original.material.path,
+    previousDisplayName: original.material.name, displayName: "Einstieg"})).status, 200);
+  const alias = "aufgabe.PNG";
+  const aliasPath = path.join(root, path.dirname(original.archiveMaterialPath), alias);
+  const sameFile = await readFile(aliasPath).then(() => true, error => {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  });
+  const retry = await upload(alias);
+  assert.equal(retry.status, sameFile ? 200 : 201);
+  const result = await retry.json();
+  assert.equal(result.material.path, sameFile ? original.material.path : alias);
+  assert.equal(result.material.displayName, sameFile ? "Einstieg" : undefined);
+  const {materials} = await (await api(route)).json();
+  assert.equal(materials.length, sameFile ? 1 : 2);
+});
+
 test("material display names persist by source path for every kind without changing sources, order or boards", async () => {
   const archiveRoot = await mkdtemp(path.join(os.tmpdir(), "tafelraum-material-names-"));
   const catalog = emptyCatalog();

@@ -1177,10 +1177,12 @@ async function saveLessonMaterialStream(materialRoot, requestedName, request) {
     for (let copyNumber = 1; ; copyNumber += 1) {
       const filePath = path.join(materialRoot, fileName);
       if (await exists(filePath)) {
-        const metadata = await stat(filePath);
-        if (metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
+        const metadata = await lstat(filePath);
+        if (metadata.isFile() && metadata.size === size && await sha256Stream(createReadStream(filePath)) === checksum) {
+          // A case-insensitive lookup may have matched a differently spelled inventory key.
+          const storedName = path.basename(await realpath(filePath));
           await unlink(temporaryPath);
-          return { created: false, fileName };
+          return { created: false, fileName: storedName };
         }
         fileName = copyFileName(requestedName, copyNumber);
         continue;
