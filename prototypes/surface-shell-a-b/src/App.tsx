@@ -1,7 +1,5 @@
-import {chatMaterialDragMime, type ChatMaterialOffer} from './chat-material-transfer';
-import {audioPlayerHeight, audioPlayerWidth} from './canvas/audio-embed';
-import {videoPlayerHeight, videoPlayerWidth} from './canvas/video-embed';
-import {displaySize} from './canvas/material-elements';
+import type {ChatMaterialOffer} from './chat-material-transfer';
+import {useChatMaterialDrop} from './useChatMaterialDrop';
 import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
 import {AgentRightsDialog} from './AgentRightsDialog';
 import {LessonChatSettings} from './LessonChatSettings';
@@ -680,10 +678,7 @@ export function App() {
   const [workspaceChromeLayout, setWorkspaceChromeLayout] = useState<WorkspaceChromeLayout | null>(null);
   const lastCanvasPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const materialDragDepth = useRef(0);
-  const draggedChatMaterial = useRef<ChatMaterialOffer | undefined>(undefined);
   const placingChatMaterial = useRef(false);
-  const [chatMaterialDragging, setChatMaterialDragging] = useState(false);
-  const [chatDropOutline, setChatDropOutline] = useState<{left: number; top: number; width: number; height: number}>();
   const forwardedCanvasPastes = useRef(new WeakSet<ClipboardEvent>());
   const archivingImagePaste = useRef(false);
   const showDevControls = useMemo(() => new URLSearchParams(window.location.search).get("dev") === "1", []);
@@ -1774,12 +1769,6 @@ export function App() {
     }
   };
 
-  function setChatMaterialDrag(offer?: ChatMaterialOffer) {
-    draggedChatMaterial.current = offer;
-    setChatMaterialDragging(Boolean(offer));
-    setChatDropOutline(undefined);
-  }
-
   function canPlaceChatMaterial(offer: ChatMaterialOffer) {
     const current = teachingStateRef.current;
     return !placingChatMaterial.current && current.lessonId === offer.lessonId && !!current.port?.initialScene.ready
@@ -1867,30 +1856,7 @@ export function App() {
     }
   }
 
-  function chatTargetDrag(event: ReactDragEvent<HTMLElement>) {
-    if (!event.dataTransfer.types.includes(chatMaterialDragMime) || !(event.target instanceof Element)) return;
-    const target = event.target.closest('.lesson-material-panel[data-state="open"], [data-chat-archive], [data-chat-board]');
-    if (!target || target.closest('[inert]')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setChatDropOutline(undefined);
-    const offer = draggedChatMaterial.current;
-    if (!offer || placingChatMaterial.current || !canPlaceChatMaterial(offer)) {
-      event.dataTransfer.dropEffect = 'none';
-      return;
-    }
-    event.dataTransfer.dropEffect = 'copy';
-    if (event.type !== 'drop') return;
-    setChatMaterialDrag();
-    if (event.dataTransfer.getData(chatMaterialDragMime) === offer.artifactId) {
-      void transferChatMaterial(offer, !target.hasAttribute('data-chat-board')).catch(() => {});
-    }
-  }
-
-  function isChatMaterialTarget(event: ReactDragEvent<HTMLElement>) {
-    return event.target instanceof Element && !!event.target.closest('.canvas-engine')
-      && !event.target.closest('[inert], button, input, textarea, select, [role=dialog], [contenteditable=true]');
-  }
+  const chatDrop = useChatMaterialDrop(zoomPercent, canPlaceChatMaterial, transferChatMaterial);
 
   const isSupportedMaterialTransfer = (event: ReactDragEvent<HTMLElement>) => (
     event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes(lessonMaterialDragMime)
@@ -1914,15 +1880,7 @@ export function App() {
   };
 
   const handleMaterialDrop = (event: ReactDragEvent<HTMLElement>) => {
-    if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
-      event.preventDefault();
-      event.stopPropagation();
-      const offer = draggedChatMaterial.current;
-      setChatMaterialDrag();
-      if (!offer || !isChatMaterialTarget(event) || event.dataTransfer.getData(chatMaterialDragMime) !== offer.artifactId) return;
-      void transferChatMaterial(offer, false, event).catch(() => {});
-      return;
-    }
+    if (chatDrop.onCanvas(event)) return;
     if (!isSupportedMaterialTransfer(event)) return;
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
@@ -2085,10 +2043,10 @@ export function App() {
   );
 
   return (
-    <main className="app-shell" onDragOverCapture={chatTargetDrag} onDropCapture={chatTargetDrag} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
+    <main className="app-shell" onDragOverCapture={chatDrop.onTarget} onDropCapture={chatDrop.onTarget} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
       style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
-      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatMaterialDragging || undefined}>
+      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
       <DesktopPersistenceGuard draftsSaved={lessonChat.draftsSaved} flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2218,34 +2176,12 @@ export function App() {
       <section
         ref={workspaceRef}
         className={`workspace${isMaterialDragActive ? " is-material-dragging" : ""}${materialPanelOpen ? " is-material-panel-open" : ""}`}
-        data-chat-material-drag={chatMaterialDragging || undefined}
+        data-chat-material-drag={chatDrop.dragging || undefined}
         aria-label={t("Arbeitsfläche")}
         onDragEnterCapture={handleMaterialDragEnter}
-        onDragLeaveCapture={event => {
-          if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
-            if (!(event.relatedTarget instanceof Element) || !event.relatedTarget.closest('.canvas-engine')) setChatDropOutline(undefined);
-          } else handleMaterialDragLeave(event);
-        }}
+        onDragLeaveCapture={event => { if (!chatDrop.onCanvas(event)) handleMaterialDragLeave(event); }}
         onDragOverCapture={(event) => {
-          if (event.dataTransfer.types.includes(chatMaterialDragMime)) {
-            const offer = draggedChatMaterial.current;
-            if (!offer || !isChatMaterialTarget(event) || placingChatMaterial.current || !canPlaceChatMaterial(offer)) {
-              setChatDropOutline(undefined);
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            event.dataTransfer.dropEffect = 'copy';
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const size = offer.kind === 'audio' ? {width: audioPlayerWidth, height: audioPlayerHeight}
-              : offer.kind === 'video' ? {width: videoPlayerWidth, height: videoPlayerHeight}
-              : offer.imageSize ? displaySize({pixelWidth: offer.imageSize.width, pixelHeight: offer.imageSize.height})
-              : offer.kind === 'worksheet' || offer.pdf ? {width: 480, height: 680} : {width: 480, height: 320};
-            const zoom = zoomPercent / 100;
-            const width = size.width * zoom, height = size.height * zoom;
-            setChatDropOutline({left: event.clientX - bounds.left - width / 2, top: event.clientY - bounds.top - height / 2, width, height});
-            return;
-          }
+          if (chatDrop.onCanvas(event)) return;
           if (!isSupportedMaterialTransfer(event)) return;
           if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
           event.preventDefault();
@@ -2259,7 +2195,7 @@ export function App() {
           lastCanvasPointerRef.current = { clientX: event.clientX, clientY: event.clientY };
         }}
       >
-        {chatDropOutline && <div className="chat-material-drop-outline" style={chatDropOutline} aria-hidden="true"/>}
+        {chatDrop.outline && <div className="chat-material-drop-outline" style={chatDrop.outline} aria-hidden="true"/>}
         <CanvasSurface
           key={activeLesson.id}
           activeShape={activeShape}
@@ -2647,7 +2583,7 @@ export function App() {
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: setChatMaterialDrag, onPlace: offer => transferChatMaterial(offer, false), onArchive: offer => transferChatMaterial(offer, true)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false), onArchive: offer => transferChatMaterial(offer, true)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
         lessonName={id => {
           const lesson = findVisibleLesson(id, lessonClasses);
           if (!lesson) return;
@@ -2658,7 +2594,7 @@ export function App() {
         }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
-      {chatMaterialDragging && <div className="chat-drop-targets" data-full={chatWorkspaceVisible || undefined} aria-hidden="true">
+      {chatDrop.dragging && <div className="chat-drop-targets" data-full={chatWorkspaceVisible || undefined} aria-hidden="true">
         <span data-chat-archive>{t('Materialarchiv')}</span>
         {chatWorkspaceVisible && <span data-chat-board>{t('Canvas')}</span>}
       </div>}
