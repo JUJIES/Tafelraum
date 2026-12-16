@@ -1209,6 +1209,25 @@ test("failed adoption keeps a multi-lesson copy out of the catalog until retry",
 });
 
 
+test("retrying a registered image preserves its manifest filename and readable bytes", async t => {
+  const { root, api } = await openCanvasArchive(t);
+  const assets = path.join(root, "_unassigned", "stunden", "existing-image", "assets");
+  const endpoint = "/lessons/existing-image/assets";
+  const asset = { fileId: "photo", fileName: "photo.jpeg", mimeType: "image/jpeg", created: 1 };
+  await mkdir(assets, { recursive: true });
+  await writeFile(path.join(assets, asset.fileName), Buffer.from([255, 216, 255, 217]));
+  await writeFile(path.join(assets, "manifest.json"), JSON.stringify({ schemaVersion: 1, assets: [asset] }));
+  const read = async () => {
+    const response = await api(endpoint, "POST", { fileIds: [asset.fileId] });
+    assert.equal(response.status, 200);
+    return (await response.json()).files;
+  };
+  const original = await read();
+  assert.equal(original.length, 1);
+  assert.equal((await api(endpoint, "PUT", { files: original })).status, 200);
+  assert.deepEqual(await read(), original);
+});
+
 test("asset retry repairs an unregistered partial write and protects committed bytes", async t => {
   const { root, api } = await openCanvasArchive(t);
   const lesson = path.join(root, "_unassigned", "stunden", "partial-write");

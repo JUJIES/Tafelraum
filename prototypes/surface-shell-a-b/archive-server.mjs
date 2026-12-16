@@ -1535,9 +1535,10 @@ async function saveAssets(lessonDirectory, files) {
   for (const file of files) {
     const fileId = safeSegment(file.id);
     const { mimeType, bytes } = assetPayloadToBuffer(file);
-    const fileName = `${fileId}${extensionForMimeType(mimeType)}`;
     const existing = assetsById.get(fileId);
-    const filePath = path.join(assetsRoot, existing?.fileName ?? fileName);
+    // A retry must keep the registered filename, including alternate extensions such as .jpeg.
+    const fileName = existing?.fileName ?? `${fileId}${extensionForMimeType(mimeType)}`;
+    const filePath = path.join(assetsRoot, fileName);
     const previous = await exists(filePath) ? await readFile(filePath) : null;
     // Old writers could leave an unregistered prefix at the final path. Keep it in history
     // before repairing; a registered file (including a case-insensitive alias) is immutable.
