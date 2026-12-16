@@ -1,3 +1,4 @@
+import { catalogChangeKeys } from "../catalog-hierarchy.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -413,4 +414,25 @@ test("class tombstones survive the browser catalog reader; mismatched class iden
   Object.defineProperty(globalThis,"window",{configurable:true,value:{localStorage:{getItem:()=>JSON.stringify({...catalog,trash:[valid,{...valid,id:"mismatch"}]})}}});
   try { assert.deepEqual(loadLocalLessonCatalog().trash,[valid]); }
   finally { if(previous)Object.defineProperty(globalThis,"window",previous);else Reflect.deleteProperty(globalThis,"window"); }
+});
+
+test("recovering a rename keeps the other view's names and order, including browser-only additions", () => {
+  const base = emptyCatalog();
+  base.subjects = ["a","b"].map(id => ({id, classId:"class", label:id}));
+  base.subjectOrderByClassId = {class:["a","b"]};
+  const draft = structuredClone(base);
+  draft.subjects[0].label = "Local";
+  const edits = catalogChangeKeys(base, draft);
+  assert.deepEqual(edits, ["subjects:a"]);
+  const current = structuredClone(base);
+  current.subjects[1].label = "Remote";
+  current.subjectOrderByClassId.class.reverse();
+  draft.subjects.push({id:"c", classId:"class", label:"Browser"});
+  draft.subjectOrderByClassId.class.push("c");
+  const merged = reconcileFileAndBrowserCatalog(current, draft, true, [], edits);
+  assert.deepEqual(merged.subjects.map(item => item.label), ["Local", "Remote", "Browser"]);
+  assert.deepEqual(merged.subjectOrderByClassId.class, ["b","a","c"]);
+  const reordered = catalogChangeKeys(base, draft);
+  assert.deepEqual(reordered, ["subjects:a", "subjects:c", "subjectOrderByClassId:class"]);
+  assert.deepEqual(reconcileFileAndBrowserCatalog(current, draft, true, [], reordered).subjectOrderByClassId.class, ["a","b","c"]);
 });

@@ -301,6 +301,7 @@ try {
   const restored = await catalog();
   assert.deepEqual(restored.trash.map(item => item.id), [aId]);
   restored.trash = [];
+  restored.lessons.find(lesson => lesson.id === aId).title = "Extern bestätigt";
   assert.ok((await fetch(catalogUrl, {method: "PUT", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({catalog: restored})})).ok);
   await row(b).click({button: "right"});
@@ -313,6 +314,8 @@ try {
   deleteAck.resolve();
   await renamed;
   assert.deepEqual((await catalog()).trash, [], "the queued rename must not replay the acknowledged delete");
+  assert.equal((await catalog()).lessons.find(lesson => lesson.id === aId).title, "Extern bestätigt",
+    "the queued rename must preserve another lesson's confirmed title");
   // Deleting the current class opens the fallback lesson. Browsing a third class stays independent.
   const profilePath = path.join(archive, "archive.json");
   const profile = JSON.parse(await readFile(profilePath, "utf8"));

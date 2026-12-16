@@ -1479,6 +1479,26 @@ test("full catalog sync preserves equivalent JSON and repairs damaged projection
   assert.equal(await readFile(path.join(history, entries[0]), "utf8"), "{damaged");
 });
 
+test("catalog retries keep untouched records and order while legacy writes still replace shared entries", async t => {
+  const { api } = await openCanvasArchive(t);
+  const draft = (await (await api("")).json()).catalog;
+  const subject = draft.subjects[0];
+  const sibling = { ...subject, id: "another" };
+  draft.subjects.push(sibling);
+  draft.subjectOrderByClassId[subject.classId] = [subject.id, sibling.id];
+  const remote = structuredClone(draft);
+  remote.subjects[0].label = "Updated elsewhere";
+  remote.subjectOrderByClassId[subject.classId].reverse();
+  assert.equal((await api("", "PUT", { catalog: remote })).status, 200);
+  sibling.label = "My edit";
+  const save = catalogChanges => api("", "PUT", { catalog: draft, catalogChanges, trashChanges: [] });
+  assert.equal((await save("subjects:another")).status, 400);
+  const {catalog} = await (await save(["subjects:another"])).json();
+  assert.deepEqual(catalog.subjects.map(item => item.label), ["Updated elsewhere", "My edit"]);
+  assert.deepEqual(catalog.subjectOrderByClassId, remote.subjectOrderByClassId);
+  assert.deepEqual((await (await save(undefined)).json()).catalog.subjects, draft.subjects);
+});
+
 test("stale catalog edits keep unrelated trash and hidden IDs across delete and restore", async t => {
   const { api } = await openCanvasArchive(t);
   const initial = (await (await api("")).json()).catalog;

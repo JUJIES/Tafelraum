@@ -1,4 +1,4 @@
-import { mergeTrashChanges } from "../catalog-hierarchy.mjs";
+import { mergeCatalogEntries, mergeTrashChanges } from "../catalog-hierarchy.mjs";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { t } from "./i18n/translate.ts";
 export type LessonSeed = {
@@ -109,39 +109,20 @@ const emptyLocalLessonCatalog = (): LocalLessonCatalog => ({
   lessonOrderBySeriesId: {},
 });
 
-function mergeById<T extends { id: string }>(existing: readonly T[], incoming: readonly T[]) {
-  const merged = new Map(existing.map((item) => [item.id, item]));
-  for (const item of incoming) merged.set(item.id, item);
-  return [...merged.values()];
-}
-
-function mergeOrderMap(existing: Record<string, string[]>, incoming: Record<string, string[]>) {
-  const merged = { ...existing };
-  for (const [parentId, incomingIds] of Object.entries(incoming)) {
-    merged[parentId] = [...new Set([...incomingIds, ...(existing[parentId] ?? [])])];
-  }
-  return merged;
-}
-
 /**
  * Additively combines the file archive with a browser catalog. Items from the
- * incoming catalog win on identical ids, while ids known only on either side
+ * incoming catalog win on edited ids (all shared ids for legacy drafts), while ids known only on either side
  * are retained. This is the migration boundary from the former browser-only
  * archive to the file archive.
  */
-export function mergeLocalLessonCatalog(existing: LocalLessonCatalog, incoming: LocalLessonCatalog): LocalLessonCatalog {
+export function mergeLocalLessonCatalog(existing: LocalLessonCatalog, incoming: LocalLessonCatalog, catalogChanges?: string[]): LocalLessonCatalog {
   const trash = new Map(existing.trash.map((item) => [`${item.kind}:${item.id}`, item]));
   for (const item of incoming.trash) trash.set(`${item.kind}:${item.id}`, item);
   return {
     version: 1,
-    subjects: mergeById(existing.subjects, incoming.subjects),
-    series: mergeById(existing.series, incoming.series),
-    lessons: mergeById(existing.lessons, incoming.lessons),
+    ...mergeCatalogEntries(existing, incoming, catalogChanges),
     hiddenLessonIds: [...new Set([...existing.hiddenLessonIds, ...incoming.hiddenLessonIds])],
     trash: [...trash.values()],
-    subjectOrderByClassId: mergeOrderMap(existing.subjectOrderByClassId, incoming.subjectOrderByClassId),
-    seriesOrderBySubjectId: mergeOrderMap(existing.seriesOrderBySubjectId, incoming.seriesOrderBySubjectId),
-    lessonOrderBySeriesId: mergeOrderMap(existing.lessonOrderBySeriesId, incoming.lessonOrderBySeriesId),
   };
 }
 
@@ -150,9 +131,10 @@ export function reconcileFileAndBrowserCatalog(
   browserCatalog: LocalLessonCatalog,
   browserHasUnsavedChanges: boolean,
   trashChanges?: string[],
+  catalogChanges?: string[],
 ) {
   const merged = browserHasUnsavedChanges
-    ? mergeLocalLessonCatalog(fileCatalog, browserCatalog)
+    ? mergeLocalLessonCatalog(fileCatalog, browserCatalog, catalogChanges)
     : mergeLocalLessonCatalog(browserCatalog, fileCatalog);
   const authoritativeCatalog = browserHasUnsavedChanges ? browserCatalog : fileCatalog;
   return {

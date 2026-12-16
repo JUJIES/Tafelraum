@@ -41,7 +41,7 @@ import {
 } from "./interactive-material.mjs";
 
 import { isLocalAgentRequest, normalizeScheduledFor, teachingCatalog, validMaterialDisplayName, validMaterialPaths, matchesMaterialInventory } from "./teaching-agent-protocol.mjs";
-import { catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
+import { mergeCatalogEntries, catalogHierarchyIssues, mergeTrashChanges, validCatalogShape } from "./catalog-hierarchy.mjs";
 import { pruneRemovedMaterials } from "./material-removal.mjs";
 import { isDocxFileName, wordDocumentImportHint } from "./material-upload.mjs";
 
@@ -132,21 +132,7 @@ function extensionForMimeType(mimeType) {
   return ".bin";
 }
 
-function mergeById(existing, incoming) {
-  const merged = new Map(existing.map((item) => [item.id, item]));
-  for (const item of incoming) merged.set(item.id, item);
-  return [...merged.values()];
-}
-
-function mergeOrderMap(existing, incoming) {
-  const result = { ...existing };
-  for (const [parentId, incomingIds] of Object.entries(incoming)) {
-    result[parentId] = [...new Set([...incomingIds, ...(existing[parentId] ?? [])])];
-  }
-  return result;
-}
-
-function mergeCatalog(existing, incoming, trashChanges) {
+function mergeCatalog(existing, incoming, trashChanges, catalogChanges) {
   // Legacy clients send complete lists. The app identifies only deliberate trash edits.
   let trash = incoming.trash;
   if (trashChanges !== undefined) {
@@ -157,14 +143,9 @@ function mergeCatalog(existing, incoming, trashChanges) {
   }
   return {
     version: 1,
-    subjects: mergeById(existing.subjects, incoming.subjects),
-    series: mergeById(existing.series, incoming.series),
-    lessons: mergeById(existing.lessons, incoming.lessons),
+    ...mergeCatalogEntries(existing, incoming, catalogChanges),
     hiddenLessonIds: trashChanges === undefined ? [...new Set(incoming.hiddenLessonIds)] : existing.hiddenLessonIds,
     trash,
-    subjectOrderByClassId: mergeOrderMap(existing.subjectOrderByClassId, incoming.subjectOrderByClassId),
-    seriesOrderBySubjectId: mergeOrderMap(existing.seriesOrderBySubjectId, incoming.seriesOrderBySubjectId),
-    lessonOrderBySeriesId: mergeOrderMap(existing.lessonOrderBySeriesId, incoming.lessonOrderBySeriesId),
   };
 }
 
@@ -1314,7 +1295,7 @@ function checkCatalogHierarchy(current, catalog) {
   }
 }
 
-async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, trashChanges, restoredDeletes, onSourcesRemoved) {
+async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges, catalogChanges}, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved) {
   const archivePath = path.join(archiveRoot, "archive.json");
   const current = await readArchive(archiveRoot);
   if (!validCatalogShape(incomingCatalog)) {
@@ -1343,7 +1324,10 @@ async function saveArchive(archiveRoot, incomingCatalog, adoptCatalogCanvases, t
       .map(item => `${item.kind}:${item.id}`));
     trashChanges = trashChanges.filter(key => !replayed.has(key));
   }
-  const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges);
+  if (catalogChanges !== undefined && (!Array.isArray(catalogChanges) || !catalogChanges.every(key => typeof key === "string"))) {
+    throw new ArchiveHttpError(400, "invalid_catalog", "Ungültige Katalogänderungen.");
+  }
+  const merged = mergeCatalog(current.catalog, incomingCatalog, trashChanges, catalogChanges);
   checkCatalogHierarchy(current, merged);
   if (trashChanges?.length && !teachingCatalog({ ...current, catalog: merged }).lessons.length
       && teachingCatalog(current).lessons.length) {
@@ -1921,7 +1905,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
       }
       if (requestUrl.pathname === "/api/archive" && request.method === "PUT") {
         const body = await readRequestJson(request);
-        const save = () => saveArchive(archiveRoot, body.catalog, adoptCatalogCanvases, body.trashChanges, restoredDeletes, onSourcesRemoved);
+        const save = () => saveArchive(archiveRoot, body, adoptCatalogCanvases, restoredDeletes, onSourcesRemoved);
         jsonResponse(response, 200, await queueCatalogWrite(save));
         return;
       }

@@ -141,12 +141,18 @@ async function checkCatalogTitles(page, origin, engine) {
   await page.unroute('**/api/archive');
   page.on('dialog', dialog => dialog.accept());
 
+  // Another view confirms a different lesson title while our rename is pending.
+  const concurrent = (await readArchive()).catalog;
+  const remoteTitle = 'In der zweiten Ansicht bestätigt';
+  concurrent.lessons.find(lesson => lesson.id === inactive.id).title = remoteTitle;
+  assert.ok((await page.request.put(origin + '/api/archive', {data: {catalog: concurrent}})).ok());
+  expected[inactive.id] = remoteTitle;
   expected[active.id] = draftTitle;
   assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: retry must save the pending catalog title`);
-  await expectTitles(draftTitle, inactive.title);
+  await expectTitles(draftTitle, remoteTitle);
   await page.waitForFunction(key => localStorage.getItem(key) === null, dirtyKey);
   assert.deepEqual(await openAndSave(() => page.reload()), expected, `${engine}: confirmed rename must survive another reload`);
-  await expectTitles(draftTitle, inactive.title);
+  await expectTitles(draftTitle, remoteTitle);
   assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(legacyKeys)),
     legacyKeys, 'startup and modern renames must leave historical title keys untouched');
 }

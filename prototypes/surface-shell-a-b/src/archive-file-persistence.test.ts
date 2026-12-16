@@ -335,19 +335,22 @@ for (const success of [true, false]) {
   test(`a queued rename ${success ? "forgets confirmed" : "retries failed"} trash edits`, async t => {
     const archive = await freshArchive();
     const sent: string[][] = [];
+    const records: string[][] = [];
     const ack = Promise.withResolvers<Response>();
     t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       sent.push(body.trashChanges);
+      records.push(body.catalogChanges);
       return sent.length === 1 ? ack.promise : ok({ catalog: body.catalog });
     });
     const catalog = { trash: [{ kind: "lesson", id: "first" }] } as never;
-    const remove = archive.saveFileArchiveCatalog(catalog, ["lesson:first"]);
-    const rename = archive.saveFileArchiveCatalog(catalog, []);
+    const remove = archive.saveFileArchiveCatalog(catalog, {trashChanges: ["lesson:first"], catalogChanges: ["subjects:english"]});
+    const rename = archive.saveFileArchiveCatalog(catalog, {trashChanges: [], catalogChanges: ["lessons:second"]});
     ack.resolve(success ? ok({ catalog }) : Response.json({ error: "disk" }, { status: 503 }));
     if (success) await remove;
     else await assert.rejects(remove, /disk/);
     await rename;
     assert.deepEqual(sent, [["lesson:first"], success ? [] : ["lesson:first"]]);
+    assert.deepEqual(records, [["subjects:english"], success ? ["lessons:second"] : ["subjects:english", "lessons:second"]]);
   });
 }

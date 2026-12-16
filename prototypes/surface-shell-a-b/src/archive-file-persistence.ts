@@ -179,18 +179,25 @@ export async function loadFileArchiveProfile() {
   }
 }
 
-// Carry failed intents forward, but never replay a successful delete on a queued rename.
-const unsavedTrashKeys = new Set<string>();
-export function saveFileArchiveCatalog(catalog: LocalLessonCatalog, edits?: string[], onDispatch?: (keys: string[]) => void) {
+// Missing keys denote an older full-catalog draft. Keep its semantics until confirmation.
+export type CatalogEdits = { trashChanges?: string[]; catalogChanges?: string[] };
+export function combineCatalogEdits(previous: CatalogEdits, next: CatalogEdits): CatalogEdits {
+  const combine = (a?: string[], b?: string[]) => a && b && [...new Set([...a, ...b])];
+  return { trashChanges: combine(previous.trashChanges, next.trashChanges),
+    catalogChanges: combine(previous.catalogChanges, next.catalogChanges) };
+}
+
+// Carry failed edits forward, but never replay a confirmed edit on a queued rename.
+let unsavedEdits: CatalogEdits | undefined;
+export function saveFileArchiveCatalog(catalog: LocalLessonCatalog, edits: CatalogEdits, onDispatch?: (keys: CatalogEdits) => void) {
   const save = async () => {
-    for (const key of edits ?? []) unsavedTrashKeys.add(key);
-    const trashChanges = edits && [...unsavedTrashKeys];
-    if (trashChanges) onDispatch?.(trashChanges);
+    unsavedEdits = unsavedEdits ? combineCatalogEdits(unsavedEdits, edits) : edits;
+    onDispatch?.(unsavedEdits);
     const archive = await writeArchiveRequest<ArchiveDocument>("/api/archive", {
       method: "PUT",
-      body: JSON.stringify({ catalog, trashChanges }),
+      body: JSON.stringify({ catalog, ...unsavedEdits }),
     });
-    if (archive) unsavedTrashKeys.clear();
+    if (archive) unsavedEdits = undefined;
     return archive?.catalog ?? null;
   };
   const result = catalogSaveQueue.then(save, save);
