@@ -46,7 +46,7 @@ async function assertButtonStates(page,button){
 
 try {
  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
- // Both engines use the same synthetic archive and each adds one placement of the same image.
+ // Import once. WebKit reopens that archive and places the same entry a second time.
  let placements = 0;
  for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
   browser=await engine.launch({headless:true});
@@ -58,10 +58,14 @@ try {
   await page.goto(origin+'/?dev=1');
   const settings=page.getByRole('button',{name:'Einstellungen',exact:true});await settings.waitFor();
   assert.equal(await page.locator('.topbar-utility-group > .desktop-update-menu, .topbar-utility-group > .desktop-update-trigger').count(),0);
-  const saved=page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
-  await page.getByLabel('Material auswählen',{exact:true}).setInputFiles(path.join(app,'src/assets/demo/transport-set.png'));
+  const boardSaved=()=>page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
-  await shadow.waitFor();await saved;placements++;
+  if(!placements){
+   const saved=boardSaved();
+   await page.getByLabel('Material auswählen',{exact:true}).setInputFiles(path.join(app,'src/assets/demo/transport-set.png'));
+   await saved;placements++;
+  }
+  await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
@@ -113,8 +117,12 @@ try {
     await row.dispatchEvent('dragend',{dataTransfer:transfer});await transfer.dispose();
     const duplicate=page.locator('dialog[open]').filter({has:page.locator('#material-duplicate-title')});await duplicate.waitFor();
     for(const button of await duplicate.getByRole('button').all())await assertButtonStates(page,button);
-    await duplicate.getByRole('button',{name:'Abbrechen',exact:true}).click();
-    await panel.locator('.lesson-material-remove').first().click();
+    if(name==='webkit'&&placements===1){
+     const saved=boardSaved();
+     await duplicate.getByRole('button',{name:'Nochmal hinzufügen',exact:true}).click();
+     await saved;placements++;
+    }else await duplicate.getByRole('button',{name:'Abbrechen',exact:true}).click();
+    await row.locator('.lesson-material-remove').click();
     const removal=page.getByRole('dialog',{name:'Material aus dieser Stunde löschen?',exact:true});await removal.waitFor();
     const placementText=placements===1?'Die Platzierung auf der Tafel wird ebenfalls entfernt.'
       :`Die ${placements} Platzierungen auf der Tafel werden ebenfalls entfernt.`;

@@ -215,11 +215,9 @@ try{
    await materialButton.click();
   }
   await switchTheme(true);
-  await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-  const presentation=page.getByRole('region',{name:'Präsentieren',exact:true});
-  assert.equal(await presentation.getByRole('button',{name:/Remote Canvas|Room Canvas|Link kopieren|QR-Code/}).count(),0);
-  assert.ok(await presentation.getByRole('button',{name:'Starten',exact:true}).isEnabled());
-  await presentation.getByRole('button',{name:'Schließen',exact:true}).click();
+  assert.ok(await page.getByRole('button',{name:'Raumansicht starten',exact:true}).isEnabled());
+  assert.equal(await page.getByRole('button',{name:'Präsentieren',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:/Remote Canvas|Room Canvas|Link kopieren|QR-Code/}).count(),0);
   checks.push(name+': presentation starts Room directly without an output selector or invitations');
   assert.deepEqual(outbound.filter(entry=>entry.engine===name),[],'empty canvas must not contact providers');
   if(distribution.embeddedApps.length){

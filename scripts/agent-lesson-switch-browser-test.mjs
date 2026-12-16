@@ -190,9 +190,8 @@ try {
   assert.deepEqual(await catalog(), originalCatalog);
   assert.deepEqual(await storedMarkers(), originalMarkers);
   // An active Room still requires a decision on the teacher surface.
-  await button("Präsentieren").click();
   const roomOpened = page.waitForEvent("popup");
-  await button("Starten").click();
+  await button("Raumansicht starten").click();
   const room = await roomOpened;
   await assert.rejects(runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId}),
     /laufende Präsentation oder ungespeicherte HTML-Eingaben/);

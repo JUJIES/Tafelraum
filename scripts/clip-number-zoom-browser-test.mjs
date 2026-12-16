@@ -261,14 +261,13 @@ try {
       await page.route('**/room.html?channel=*', route => route.fulfill({
         contentType:'text/html', body:'<!doctype html><title>Room Canvas</title>',
       }), {times:1});
-      await page.getByRole('button', {name:'Präsentieren',exact:true}).click();
-      await page.getByRole('button', {name:'Starten',exact:true}).click();
+      await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
       await page.getByRole('button', {name:'Room Canvas, Wird vorbereitet …',exact:true}).waitFor();
       // The simulated second display must not intercept clicks on the teacher's retry button.
       await receiverFrame.evaluate(frame => { frame.style.left='8px'; frame.style.right='auto'; });
       const firstRoomUrl = await receiverFrame.getAttribute('src');
       await material.focus(); await page.keyboard.press('Enter');
-      await page.getByRole('button', {name:'Room Canvas, Nicht bereit',exact:true}).waitFor();
+      await page.getByRole('button', {name:'Room Canvas, Nicht bereit',exact:true}).click();
       const startupError = page.getByRole('alert').filter({hasText:'Room Canvas konnte nicht starten.'});
       await startupError.waitFor();
       await startupError.screenshot({path:out + engine + '-room-startup-error.png'});
@@ -458,8 +457,7 @@ try {
         return {x:(sheet.x + sheet.width / 2 + s.scrollX) * s.zoom.value + s.offsetLeft,
           y:(sheet.y + sheet.height / 2 + s.scrollY) * s.zoom.value + s.offsetTop};
       }, pdf.id);
-      await page.getByRole('button',{name:'Präsentieren',exact:true}).click();
-      await page.getByRole('button',{name:'Starten',exact:true}).click();
+      await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
       await page.waitForFunction(() => window.clipFixture.room.state.ready);
       await page.keyboard.press('1');
       await page.waitForFunction(() => window.clipFixture.room.state.target.clip?.number === 1);
