@@ -784,6 +784,12 @@ export function App() {
   }, [updateToolbarOverflow, compactDock]);
 
   useEffect(() => {
+    if (requestedMaterial && (!materialPanelOpen || requestedMaterial.lessonId !== activeLesson.id)) {
+      setRequestedMaterial(undefined);
+    }
+  }, [activeLesson.id, materialPanelOpen, requestedMaterial]);
+
+  useEffect(() => {
     if (materialPanelOpen) {
       setMaterialPanelPresent(true);
       return;

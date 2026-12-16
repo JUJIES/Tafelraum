@@ -54,9 +54,13 @@ try {
             busy: false, chatVersion: calls.length, context: [],
             ...(withFiles && {draft: {text:'', saved:[], keep:false, attachments:[file]}}),
             messages: withFiles ? [{turnId:'one', status:'completed', question:'Meine Vorlage', answer:'Bereit',
+              references: stored ? [{kind:'material', lessonId:'lesson-start', path:stored.material.path, title:file.name}] : [],
               attachments:[file.name], uploads:[{index:0, id:'sent', kind:'image', status:'ready', title:file.name}]}] : messages, connectionId: connected ? 'connection' : undefined,
             ...(phase !== 'disabled' && {conversationId: 'synthetic', conversations: [{id: 'synthetic', status: 'active', title: 'Taupunkt am Glas', revision: 1}], draftVersion}),
             ...(connected && {collection: false, workMode: 'prepare'})}});
+        }
+        if (action === 'reference' && withFiles) {
+          return route.fulfill({json: {...request.postDataJSON(), archivePath: stored.archiveMaterialPath}});
         }
         if (action === 'artifact-adopt' && withFiles) {
           const {lessonId,artifactId} = request.postDataJSON();
@@ -370,7 +374,12 @@ try {
       await dock.getByRole('button', {name:'Hand', exact:true}).click();
       await handle.press('ArrowLeft');
       await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
-      await page.reload();
+      // Finish the initial board and chat reads before reloading into the Room fixture.
+      await Promise.all([
+        page.waitForEvent('requestfinished', req => req.url().endsWith('/lesson-start/board') && req.method() === 'GET'),
+        page.waitForEvent('requestfinished', req => req.url().includes('/_agent-experiment/state?')),
+        page.reload(),
+      ]);
       await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
       assert.deepEqual(issues, []);
       console.log(engine.name(), 'connection, account and four integrated docks, paging, visibility and persisted drag passed');
@@ -471,11 +480,18 @@ try {
       await draft.dragTo(material);
       stored = await (await upload).json();
       await page.getByText('Im Materialarchiv gespeichert',{exact:true}).waitFor();
+      const locate = page.locator('.lesson-chat-references .chat-locate');
+      await locate.press('Enter');
+      await panel.locator('.lesson-material-hover-preview').waitFor();
+      await panel.getByLabel('Material schließen').click();
+      await panel.waitFor({state:'detached'});
       await material.click();
       await settle();
       const row = panel.locator('[data-material-path]').filter({hasText:file.name});
       await row.waitFor();
       assert.equal(await row.count(), 1);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await panel.locator('.lesson-material-hover-preview').count(), 0, 'manual reopen must not replay a chat reference');
       const disclosure = page.locator('.lesson-chat-steering-history summary');
       await disclosure.click();
       const sent = page.locator('.lesson-chat-steering-history li[draggable=true]');
