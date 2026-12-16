@@ -515,12 +515,23 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           }
           const context = await worksheetContext();
           const {lessonId, candidates, history} = context;
-          const sourceId = args.sourceId ?? history?.installed[0]?.path ?? (candidates.length === 1 ? candidates[0].path : undefined);
-          if (!sourceId) {
+          const latest = history?.installed[0]?.path;
+          const sourceId = args.sourceId ?? latest ?? (candidates.length === 1 ? candidates[0].path : undefined);
+          // Never silently redirect a revision when the last confirmed pair disappears.
+          const missingLatest = args.sourceId === undefined && latest && !candidates.some(item => item.path === latest);
+          if (!sourceId || missingLatest) {
             if (!candidates.length) throw Error('In der aktiven Stunde gibt es kein vollständiges live-kit-Arbeitsblattpaar.');
-            return [{type: 'inputText', text: JSON.stringify({lessonId, candidates: candidates.map(item => ({
-              sourceId: item.path, title: item.displayName ?? item.name, modifiedAt: item.modifiedAt,
-            }))})}];
+            const choices = {
+              lessonId,
+              ...(missingLatest && {
+                missingSourceId: latest,
+                message: 'Das letzte Arbeitsblattpaar ist nicht mehr vollständig. Wähle eine andere sourceId nur bei eindeutigem Auftrag.',
+              }),
+              candidates: candidates.map(item => ({
+                sourceId: item.path, title: item.displayName ?? item.name, modifiedAt: item.modifiedAt,
+              })),
+            };
+            return [{type: 'inputText', text: JSON.stringify(choices)}];
           }
           const {draft, fingerprint} = await loadPair(context, sourceId, signal);
           selected = {lessonId, sourceId, fingerprint, materialPath: archiveMaterialPath(context.basis.archivePath, sourceId)};

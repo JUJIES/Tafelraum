@@ -365,6 +365,12 @@ It takes the mode from storage when accepting the turn. Model arguments and
 tool results cannot change it. Collection access and the connection's web
 and media allowances remain separate.
 
+Studio requires the tool's explicit lesson selector for file and package
+imports, material copies and canvas commands. A selected destination alone
+cannot supply a missing required argument. Context saves and worksheet
+operations keep their own optional or implicit lesson bindings. Adding a
+link applies its title only on creation. Use rename to change an existing title.
+
 - **Nur entwerfen** (`draft`) permits local production, validation and private
   offers. The teacher can adopt an offer into a lesson.
 - **Vor Änderungen fragen** (`confirm`) is the default. It retains individual
@@ -639,6 +645,11 @@ Small previews accompany the report. Request a particular view with
 `view_proof` using the returned proof ID, role and state in `page`, and the
 one-based `number`. Older images count towards the model request limit.
 A new failed attempt does not make the earlier draft eligible for handoff.
+
+If the last confirmed pair is incomplete, `read_worksheet_source` without
+an ID reports `missingSourceId` and lists other complete pairs when available.
+Even a single alternative needs an explicit choice. An explicit missing ID
+fails, and revision still requires reading the selected pair first.
 
 The private result retains the original numbered PNGs as one optional set
 (up to 32 MiB). The verified cover can serve both as the thumbnail and as

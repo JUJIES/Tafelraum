@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Bind studio operations to explicit targets
+
+Keep required tool targets separate from the current lesson. Preserve an
+existing link title on repeated import and use the package folder name in
+pending archive receipts on every platform. If a confirmed worksheet pair
+disappears, list alternatives for explicit selection. See [lesson tools](../../experiments/agent-integration/LESSON_CHAT.md#working-on-a-lesson).
+
 ## 2026-12-16 · Verify mixed recall and preserve interrupted results
 
 Apply the same material identity check to selected history and tool reads.
