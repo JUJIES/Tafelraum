@@ -48,7 +48,8 @@ try {
         const upload = request.method === "PUT" && request.url.includes("/materials/file?");
         if (upload) uploads.push(request.url);
         const board = request.method === "PUT" && request.url === "/api/archive/lessons/" + a.id + "/board";
-        const held = upload ? gate : board && boardGate;
+        const link = request.method === "POST" && request.url.endsWith("/materials/links");
+        const held = upload || link ? gate : board && boardGate;
         if (held) {
           // The real archive has committed when its middleware calls end().
           const end = response.end.bind(response);
@@ -153,6 +154,25 @@ try {
     }), {visible, rgb});
   }
 
+  // An unfinished label belongs to the canvas where the URL was pasted.
+  const pasteLink = () => page.locator(".canvas-engine .excalidraw").evaluate(canvas => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "https://example.invalid/lesson-a");
+    canvas.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData: data}));
+  });
+  await pasteLink();
+  const label = page.locator(".canvas-link-label-editor input");
+  await label.fill("Nur in A");
+  await button("Import B").click();
+  await current("Import B").waitFor();
+  assert.equal(await label.count(), 0, "A's link must not be submitted to B");
+  await button("Import A").click();
+  await current("Import A").waitFor();
+  await page.getByText("Noch kein Material", {exact: true}).waitFor();
+
+  await expect(label).toHaveValue("Nur in A");
+  await label.press("Escape");
+
   const visitsToC = [];
   page.on("request", request => {
     if (request.url() === resource("lesson-C", "board")) visitsToC.push(request.method());
@@ -185,14 +205,21 @@ try {
   assert.equal((await materials(a.id)).length, 1);
 
   const control = (await storedImages(a.id))[0];
-  const cases = process.argv[3] ? [process.argv[3]] : ["drop", "device-after-switch", "device-before-board-ack"];
+  const colors = {
+    drop: [23, 140, 70],
+    paste: [156, 80, 203],
+    "device-after-switch": [37, 104, 221],
+    "device-before-board-ack": [211, 73, 34],
+  };
+  const cases = process.argv[3] ? [process.argv[3]] : Object.keys(colors);
   const expectedFiles = new Map([[control.customData.sourceFileName, control.fileId]]);
   for (const order of cases) {
-    assert.ok(["drop", "device-after-switch", "device-before-board-ack"].includes(order));
-    const drop = order === "drop";
+    assert.ok(Object.hasOwn(colors, order));
+    const paste = order === "paste";
+    const beforeSwitch = order === "drop" || paste;
     const earlyPlacement = order === "device-before-board-ack";
     const name = order + ".png";
-    const rgb = drop ? [23, 140, 70] : earlyPlacement ? [211, 73, 34] : [37, 104, 221];
+    const rgb = colors[order];
     const bytes = await pictureBytes("rgb(" + rgb.join(",") + ")", 72, 54);
     const boardA = resource(a.id, "board");
     let savedBeforeOpeningB = false;
@@ -210,7 +237,13 @@ try {
     page.on("request", recordOpen);
     holdUpload();
     try {
-      if (drop) {
+      if (paste) {
+        await page.locator(".canvas-engine .excalidraw").evaluate((canvas, {name, bytes}) => {
+          const data = new DataTransfer();
+          data.items.add(new File([Uint8Array.from(bytes)], name, {type: "image/png"}));
+          canvas.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData: data}));
+        }, {name, bytes: [...bytes]});
+      } else if (beforeSwitch) {
         await dropFiles([{name, bytes, type: "image/png"}]);
       } else {
         boardGate = responseGate();
@@ -221,7 +254,7 @@ try {
       }
       assert.equal(await heldStatus(), 201);
       assert.equal((await materials(a.id)).filter(item => item.name === name).length, 1);
-      if (drop) {
+      if (beforeSwitch) {
         await button("Import B").click();
       } else {
         await button("Import C").click();
@@ -292,6 +325,25 @@ try {
   assert.equal((await storedImages("lesson-B")).length, 1);
   assert.equal((await storedImages(a.id)).length, expectedFiles.size);
   assert.equal(uploads.length, 3 + cases.length);
+
+  // A submitted link is a placement, even while the archive reply is delayed.
+  await expectPicture();
+  await pasteLink();
+  await label.fill("Link in A");
+  holdUpload();
+  await label.press("Enter");
+  assert.ok([200, 201].includes(await heldStatus()));
+  await button("Import B").click();
+  await button("Import C").click();
+  releaseUpload();
+  await current("Import B").waitFor();
+  const links = async id => (await (await fetch(resource(id, "board"))).json()).elements
+    .filter(item => item.customData?.sourceUrl === "https://example.invalid/lesson-a");
+  assert.equal((await links(a.id)).length, 1, "the submitted link belongs on A's saved board");
+  assert.equal((await links("lesson-B")).length, 0);
+  await button("Import A").click();
+  await current("Import A").waitFor();
+  await expectPicture();
 
   const priorMaterials = await materials(a.id);
   const pdf = await readFile(new URL("./fixtures/agent-media/two-pages.pdf", import.meta.url));

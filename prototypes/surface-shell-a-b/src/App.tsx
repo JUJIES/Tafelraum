@@ -67,7 +67,7 @@ import { LiveCanvasControls, LiveClipTool, useLiveCanvas } from "./live/LiveCanv
 import { useLaserTool, LaserToolButton } from "./live/LaserTool";
 import { useHostPointer } from "./live/useHostPointer";
 import { persistArchiveCopy } from "./archive-copy";
-import type { BasicShape, CanvasImageAsset, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
+import type { BasicShape, CanvasPort, CanvasViewportPoint, CanvasTool, CanvasToolContext, ShapeFillMode } from "./canvas/canvas-port";
 import {
   defaultToolStrokeSizeId,
   toolStrokeWidth,
@@ -123,12 +123,12 @@ import {
   lessonMaterialDragMime,
   lessonMaterialToFile,
   parseLessonMaterialDragPayload,
-  saveLessonMaterialLink,
   uploadLessonMaterial,
   lessonMaterialIdentities,
   type MaterialDeletionRequest,
   type LessonMaterial,
 } from "./lesson-materials";
+import { placeLessonMaterial, placeLink, placeMedia, type PlacementInput } from "./material-placement";
 import { materialFilesToCanvasImages } from "./material-import";
 import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
 import { nearestDock, type ToolbarPosition } from "./toolbar-docking";
@@ -160,6 +160,7 @@ type DragPoint = { startX: number; startY: number; pointerId: number; dock: Tool
 type InsertMenuAnchor = { x: number; y: number };
 type ShapeToolAppearance = { color: string; fillMode: ShapeFillMode; shape: BasicShape };
 type PendingCanvasLink = {
+  lessonId: string;
   anchor: { x: number; y: number };
   label: string;
   point: { clientX: number; clientY: number };
@@ -531,10 +532,10 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
 
 type LessonSwitchOptions = { agentGuard?: () => void; pendingTrash?: ArchiveTrashItem };
 
-type FilePlacement = { controller: AbortController; finished: Promise<boolean> };
-type LessonSwitchFiles = { placement: FilePlacement | null };
+type MaterialPlacement = { controller: AbortController; finished: Promise<boolean> };
+type LessonSwitchState = { placement: MaterialPlacement | null };
 
-async function waitForFilePlacement(placement: FilePlacement) {
+async function waitForMaterialPlacement(placement: MaterialPlacement) {
   const timeout = window.setTimeout(() => placement.controller.abort(new Error(
     t("Der Dateiimport dauert zu lange. Bitte den Materialbestand prüfen und den Stundenwechsel erneut versuchen."),
   )), 120_000);
@@ -652,14 +653,15 @@ export function App() {
     if (pendingMaterialDuplicate) duplicateDialog.current?.showModal();
     else duplicateDialog.current?.close();
   }, [pendingMaterialDuplicate]);
-  const [pendingCanvasLink, setPendingCanvasLink] = useState<PendingCanvasLink | null>(null);
+  const [linkDraft, setPendingCanvasLink] = useState<PendingCanvasLink | null>(null);
+  const pendingCanvasLink = linkDraft?.lessonId === activeLesson.id ? linkDraft : null;
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
   const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
   const archiveSaveFailurePendingRef = useRef(false);
-  const activeFilePlacement = useRef<FilePlacement | null>(null);
+  const activePlacement = useRef<MaterialPlacement | null>(null);
   const [waitingForSourceScene, setWaitingForSourceScene] = useState(false);
-  const lessonSwitchFiles = useRef<LessonSwitchFiles | null>(null);
+  const lessonSwitch = useRef<LessonSwitchState | null>(null);
   const teacherSwitchRevision = useRef(0);
   const materialInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -1398,7 +1400,7 @@ export function App() {
   };
 
   const switchLesson = async (
-    lesson: TestLesson, { agentGuard: guard, pendingTrash }: LessonSwitchOptions, filesDuringSwitch?: LessonSwitchFiles,
+    lesson: TestLesson, { agentGuard: guard, pendingTrash }: LessonSwitchOptions, pendingSwitch?: LessonSwitchState,
   ) => {
     guard?.();
     if (lesson.id === activeLesson.id) return true;
@@ -1407,6 +1409,7 @@ export function App() {
       return false;
     };
     if (canvasPort?.getInkInputState().active) return blockForActiveInk();
+    const presentingAtStart = liveCanvas.room.state.active;
     if (!await liveCanvas.confirmSourceChange(lesson.title)) return false;
     const unsavedInteractiveHtmlCount = canvasPort?.getUnsavedInteractiveHtmlChangeCount() ?? 0;
     if (unsavedInteractiveHtmlCount > 0) {
@@ -1434,11 +1437,15 @@ export function App() {
       await flushNotes();
       if (!await flushBoard()) return false;
       // The first snapshot can predate a file accepted while A was still on screen.
-      if (filesDuringSwitch?.placement) {
-        if (!await waitForFilePlacement(filesDuringSwitch.placement)) return false;
+      if (pendingSwitch?.placement) {
+        if (!await waitForMaterialPlacement(pendingSwitch.placement)) return false;
         if (!await flushBoard()) return false;
       }
     } catch { setMaterialImportError("Die aktuelle Stunde konnte nicht gespeichert werden. Bitte erneut versuchen."); return false; }
+    // Room can start while the source lesson is still saving. An agent's
+    // guard rejects this case without opening a teacher decision dialog.
+    if (!guard && !presentingAtStart && liveCanvas.room.state.active
+      && !await liveCanvas.confirmSourceChange(lesson.title)) return false;
     const ink = canvasPort?.getInkInputState();
     if (ink?.active) return blockForActiveInk();
     if (ink?.commitRevision !== savingInkRevision) {
@@ -1463,16 +1470,16 @@ export function App() {
   const currentSwitchLesson = useRef(switchLesson);
   currentSwitchLesson.current = switchLesson;
   const openLesson = async (lesson: TestLesson, options: LessonSwitchOptions = {}) => {
-    if (lessonSwitchFiles.current) return false;
-    const pending = activeFilePlacement.current;
+    if (lessonSwitch.current) return false;
+    const pending = activePlacement.current;
     // An agent waiting for an archive ACK must still yield to an accepted teacher switch.
     if (options.agentGuard && !pending) return switchLesson(lesson, options);
     options.agentGuard?.();
     if (lesson.id === activeLesson.id) return true;
-    const files: LessonSwitchFiles = { placement: pending };
-    lessonSwitchFiles.current = files;
+    const switching: LessonSwitchState = { placement: pending };
+    lessonSwitch.current = switching;
     try {
-      if (pending && !await waitForFilePlacement(pending)) return false;
+      if (pending && !await waitForMaterialPlacement(pending)) return false;
       const source = teachingStateRef.current;
       const scene = source.port?.initialScene;
       if (!options.agentGuard && !scene?.ready) {
@@ -1487,9 +1494,9 @@ export function App() {
         if (!ready) { setMaterialImportError(notReady); return false; }
         if (!findVisibleLesson(lesson.id, currentClasses(options.pendingTrash))) return false;
       }
-      return await currentSwitchLesson.current(lesson, options, pending ? undefined : files);
+      return await currentSwitchLesson.current(lesson, options, pending ? undefined : switching);
     } finally {
-      lessonSwitchFiles.current = null;
+      lessonSwitch.current = null;
     }
   };
 
@@ -1660,104 +1667,53 @@ export function App() {
     return {ok:true,refreshed:true,context:context()};
   },activity.disconnectWork);
 
-  const importMaterialFiles = async (files: readonly File[], point?: { clientX: number; clientY: number }, signal?: AbortSignal) => {
-    if (!canvasPort || isImportingMaterial || files.length === 0) return false;
-    if (files.some(file => isDocxFileName(file.name))) {
-      setMaterialImportError(wordDocumentImportHint);
-      return false;
+  const startMaterialPlacement = async (input: PlacementInput, point?: CanvasViewportPoint) => {
+    const switching = lessonSwitch.current;
+    if (!canvasPort || isImportingMaterial || placingChatMaterial.current || activePlacement.current || switching?.placement) {
+      throw new Error(t("Die Fläche ist noch nicht bereit."));
     }
+    const controller = new AbortController();
+    const {signal} = controller;
     setIsImportingMaterial(true);
     setMaterialImportError(null);
-    const placeFiles = async () => {
-      const visualAssets: CanvasImageAsset[] = [];
-      let mediaIndex = 0;
-      for (const file of files) {
-        signal?.throwIfAborted();
-        const uploaded = await uploadLessonMaterial(activeLesson.id, file, signal);
-        const removals = await loadMaterialRemovals(signal);
-        signal?.throwIfAborted();
-        await canvasPort.applyArchiveMaterialRemovals(removals);
-        signal?.throwIfAborted();
-        if (uploaded.material.kind === "audio") {
-          canvasPort.placeAudio({
-            archiveMaterialPath: uploaded.archiveMaterialPath,
-            fileName: uploaded.material.name,
-            lessonId: activeLesson.id,
-            materialPath: uploaded.material.path,
-            mimeType: uploaded.material.mimeType,
-          }, point ? { clientX: point.clientX + mediaIndex * 28, clientY: point.clientY + mediaIndex * 28 } : undefined);
-          mediaIndex += 1;
-          continue;
-        }
-        if (uploaded.material.kind === "video") {
-          canvasPort.placeVideo({
-            archiveMaterialPath: uploaded.archiveMaterialPath,
-            fileName: uploaded.material.name,
-            lessonId: activeLesson.id,
-            materialPath: uploaded.material.path,
-            mimeType: uploaded.material.mimeType,
-          }, point ? { clientX: point.clientX + mediaIndex * 28, clientY: point.clientY + mediaIndex * 28 } : undefined);
-          mediaIndex += 1;
-          continue;
-        }
-        if (uploaded.material.kind !== "image" && uploaded.material.kind !== "pdf") {
-          throw new Error(t("Die Datei wurde nicht als unterstütztes Material erkannt."));
-        }
-        const archivedFile = new File([file], uploaded.material.name, {
-          type: uploaded.material.mimeType,
-          lastModified: file.lastModified,
-        });
-        const assets = await materialFilesToCanvasImages([archivedFile]);
-        visualAssets.push(...assets.map((asset) => ({
-          ...asset,
-          source: {
-            ...asset.source,
-            archiveMaterialPath: uploaded.archiveMaterialPath,
-            fileName: uploaded.material.name,
-          },
-        })));
-      }
-      signal?.throwIfAborted();
-      if (visualAssets.length > 0) await canvasPort.placeImages(visualAssets, point, signal);
-    };
-
-    // Decoding and browser storage can outlive a network abort. Late results must not place an image.
+    // Decoding and browser storage can outlive a network abort.
     let rejectOnAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      rejectOnAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", rejectOnAbort, { once: true });
+    });
+    const result = Promise.race([placeLessonMaterial(canvasPort, activeLesson.id, input, point, signal), aborted]);
+    const placement = { controller, finished: result.then(() => true, () => false) };
+    activePlacement.current = placement;
+    // Keep an accepted operation on the switch even if it finishes before the first board ACK.
+    if (switching) switching.placement = placement;
     try {
-      if (signal) {
-        const aborted = new Promise<never>((_, reject) => {
-          rejectOnAbort = () => reject(signal.reason);
-          signal.addEventListener("abort", rejectOnAbort, { once: true });
-        });
-        await Promise.race([placeFiles(), aborted]);
-      } else {
-        await placeFiles();
-      }
-      setMaterialRefreshRevision((revision) => revision + 1);
-      return true;
+      await result;
     } catch (error) {
-      console.error(t("Material konnte nicht importiert werden."), error);
-      setMaterialImportError(error instanceof Error
-        ? error.message
-        : "Das Material konnte nicht in die Stunde übernommen werden.");
-      if (signal) setMaterialRefreshRevision(revision => revision + 1);
-      return false;
+      const fallback = "url" in input ? t("Link konnte nicht hinzugefügt werden.") : t("Material konnte nicht importiert werden.");
+      console.error(fallback, error);
+      const failure = error instanceof Error ? error : new Error(fallback);
+      setMaterialImportError(failure.message);
+      throw failure;
     } finally {
-      if (rejectOnAbort) signal?.removeEventListener("abort", rejectOnAbort);
+      if (rejectOnAbort) signal.removeEventListener("abort", rejectOnAbort);
+      activePlacement.current = null;
+      setMaterialRefreshRevision(revision => revision + 1);
       setIsImportingMaterial(false);
     }
   };
 
-  const startFilePlacement = (files: readonly File[], point?: { clientX: number; clientY: number }) => {
-    const switching = lessonSwitchFiles.current;
-    if (!canvasPort || isImportingMaterial || placingChatMaterial.current || !files.length || activeFilePlacement.current || switching?.placement) return;
-    const controller = new AbortController();
-    const placement = { controller, finished: importMaterialFiles(files, point, controller.signal) };
-    activeFilePlacement.current = placement;
-    // Keep the accepted operation on the switch even if it finishes before the first board ACK.
-    if (switching) switching.placement = placement;
-    void placement.finished.finally(() => { activeFilePlacement.current = null; });
+  const startFilePlacement = (files: readonly File[], point?: CanvasViewportPoint) => {
+    if (!files.length) return;
+    if (files.some(file => isDocxFileName(file.name))) {
+      setMaterialImportError(wordDocumentImportHint);
+      return;
+    }
+    void startMaterialPlacement({files}, point).catch(() => undefined);
   };
+
+  const addLessonMaterialLink = (url: string, point?: CanvasViewportPoint, label?: string) =>
+    startMaterialPlacement({url, label}, point);
 
   const importLessonMaterial = async (
     sourceLessonId: string,
@@ -1774,26 +1730,10 @@ export function App() {
     const placementPoint = () => typeof point === 'function' ? point() : point;
     try {
       await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (material.kind === "audio") {
-        if (!archiveMaterialPath) throw new Error(t("Dem Audiomaterial fehlt der Archivpfad."));
-        canvasPort.placeAudio({
-          archiveMaterialPath,
-          fileName: material.name,
-          lessonId: sourceLessonId,
-          materialPath: material.path,
-          mimeType: material.mimeType,
-        }, placementPoint());
-        return;
-      }
-      if (material.kind === "video") {
-        if (!archiveMaterialPath) throw new Error(t("Dem Videomaterial fehlt der Archivpfad."));
-        canvasPort.placeVideo({
-          archiveMaterialPath,
-          fileName: material.name,
-          lessonId: sourceLessonId,
-          materialPath: material.path,
-          mimeType: material.mimeType,
-        }, placementPoint());
+      if (material.kind === "audio" || material.kind === "video") {
+        if (!archiveMaterialPath) throw new Error(material.kind === "audio"
+          ? t("Dem Audiomaterial fehlt der Archivpfad.") : t("Dem Videomaterial fehlt der Archivpfad."));
+        placeMedia(canvasPort, material, archiveMaterialPath, sourceLessonId, placementPoint());
         return;
       }
       if (material.kind === "interactive") {
@@ -1811,20 +1751,7 @@ export function App() {
       }
       if (material.kind === "link") {
         if (!archiveMaterialPath) throw new Error(t("Dem Link fehlt der Archivpfad."));
-        if (material.provider === "youtube") {
-          canvasPort.placeYouTube({
-            archiveMaterialPath,
-            title: material.name,
-            url: material.url,
-            videoId: material.videoId,
-          }, placementPoint());
-        } else {
-          canvasPort.placeLink({
-            archiveMaterialPath,
-            label: material.name,
-            url: material.url,
-          }, placementPoint());
-        }
+        placeLink(canvasPort, material, archiveMaterialPath, placementPoint());
         return;
       }
       const file = await lessonMaterialToFile(sourceLessonId, material);
@@ -1847,42 +1774,6 @@ export function App() {
     }
   };
 
-  const addLessonMaterialLink = async (
-    url: string,
-    point?: { clientX: number; clientY: number },
-    label?: string,
-  ) => {
-    if (!canvasPort || isImportingMaterial) throw new Error(t("Die Fläche ist noch nicht bereit."));
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    try {
-      const saved = await saveLessonMaterialLink(activeLesson.id, url);
-      await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (saved.material.provider === "youtube") {
-        canvasPort.placeYouTube({
-          archiveMaterialPath: saved.archiveMaterialPath,
-          title: saved.material.name,
-          url: saved.material.url,
-          videoId: saved.material.videoId,
-        }, point);
-      } else {
-        canvasPort.placeLink({
-          archiveMaterialPath: saved.archiveMaterialPath,
-          label: label?.trim() || saved.material.name,
-          url: saved.material.url,
-        }, point);
-      }
-      setMaterialRefreshRevision((revision) => revision + 1);
-    } catch (error) {
-      console.error(t("Link konnte nicht hinzugefügt werden."), error);
-      const materialError = error instanceof Error ? error : new Error(t("Link konnte nicht hinzugefügt werden."));
-      setMaterialImportError(materialError.message);
-      throw materialError;
-    } finally {
-      setIsImportingMaterial(false);
-    }
-  };
-
   function setChatMaterialDrag(offer?: ChatMaterialOffer) {
     draggedChatMaterial.current = offer;
     setChatMaterialDragging(Boolean(offer));
@@ -1891,20 +1782,20 @@ export function App() {
 
   function canPlaceChatMaterial(offer: ChatMaterialOffer) {
     const current = teachingStateRef.current;
-    return current.lessonId === offer.lessonId && !!current.port?.initialScene.ready
-      && !current.presenting && !current.importing && !lessonSwitchFiles.current
+    return !placingChatMaterial.current && current.lessonId === offer.lessonId && !!current.port?.initialScene.ready
+      && !current.presenting && !current.importing && !lessonSwitch.current
       && lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId);
   }
 
   async function placeChatMaterial(offer: ChatMaterialOffer, point?: CanvasViewportPoint, archiveOnly = false) {
     const port = canvasPort;
     const switchRevision = teacherSwitchRevision.current;
-    if (!port || !canPlaceChatMaterial(offer) || placingChatMaterial.current) {
+    if (!port || !canPlaceChatMaterial(offer)) {
       throw Error(t('Übernahme nicht bestätigt. Prüfe zuerst die Zielstunde.'));
     }
     function checkTarget() {
       if (teacherSwitchRevision.current !== switchRevision || teachingStateRef.current.port?.initialScene !== port?.initialScene
-        || lessonSwitchFiles.current || teachingStateRef.current.presenting
+        || lessonSwitch.current || teachingStateRef.current.presenting
         || !lessonChat.isCurrent(offer.conversationId, offer.connectionId, offer.lessonId)) {
         throw Error(t('Die Stunde wurde gewechselt.'));
       }
@@ -2128,7 +2019,7 @@ export function App() {
             return;
           }
         }
-        await importMaterialFiles(files);
+        startFilePlacement(files);
       })();
       return;
     }
@@ -2156,6 +2047,7 @@ export function App() {
     const availableHeight = workspaceRect?.height ?? window.innerHeight;
     const preferredY = localY + 14;
     setPendingCanvasLink({
+      lessonId: activeLesson.id,
       anchor: {
         x: Math.min(Math.max(localX, margin), Math.max(margin, availableWidth - editorWidth - margin)),
         y: Math.min(
@@ -2418,7 +2310,7 @@ export function App() {
               const label = pending.label.trim();
               if (!label || isImportingMaterial) return;
               void addLessonMaterialLink(pending.url, pending.point, label)
-                .then(() => setPendingCanvasLink(null))
+                .then(() => setPendingCanvasLink(current => current === pending ? null : current))
                 .catch(() => undefined);
             }}
           >

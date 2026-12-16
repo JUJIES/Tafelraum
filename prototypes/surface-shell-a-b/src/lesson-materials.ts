@@ -208,11 +208,12 @@ export async function uploadLessonMaterial(lessonId: string, file: File, signal?
   return await response.json() as { archiveMaterialPath: string; created: boolean; material: LessonMaterial };
 }
 
-export async function saveLessonMaterialLink(lessonId: string, url: string) {
+export async function saveLessonMaterialLink(lessonId: string, url: string, signal?: AbortSignal) {
   const response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/links`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
+    signal,
   });
   if (!response.ok) throw new Error(await materialError(response));
   return await response.json() as {

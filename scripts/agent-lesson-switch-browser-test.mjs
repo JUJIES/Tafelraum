@@ -128,29 +128,37 @@ try {
     /Lehreransicht wurde verändert oder wird gerade bedient/);
   const originalCatalog = await catalog(), originalMarkers = await storedMarkers();
 
-  async function openWhileSaving(requestId, clickLesson) {
+  async function holdBoardSave(lesson, profileRead) {
     const held = Promise.withResolvers(), release = Promise.withResolvers();
     releaseAck = release.resolve;
-    // Install the hold only after the open command reaches the teacher and reads its catalog.
-    const profileRead = page.waitForResponse(response => response.url() === origin + "/api/archive" && response.request().method() === "GET");
-    const holdBoard = async route => {
+    await page.route(board(lesson), async route => {
       if (route.request().method() !== "PUT") return route.continue();
       await profileRead;
       const response = await route.fetch();
       held.resolve(response.status());
       await release.promise;
       await route.fulfill({response});
+    }, {times: 1});
+    return {
+      release: release.resolve,
+      async wait() {
+        const timeout = AbortSignal.timeout(12000);
+        assert.equal(await Promise.race([held.promise, new Promise((_, reject) =>
+          timeout.addEventListener("abort", () => reject(new Error("No archive acknowledgement for " + lesson.id)), {once: true}))]), 200);
+      },
     };
-    await page.route(board(a), holdBoard, {times: 1});
+  }
+
+  async function openWhileSaving(requestId, clickLesson) {
+    const profileRead = page.waitForResponse(response => response.url() === origin + "/api/archive" && response.request().method() === "GET");
+    const save = await holdBoardSave(a, profileRead);
     const result = runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId, "request-id": requestId})
       .then(value => ({value}), error => ({error: error.message}));
     try {
-      const timeout = AbortSignal.timeout(12000);
-      assert.equal(await Promise.race([held.promise, new Promise((_, reject) =>
-        timeout.addEventListener("abort", () => reject(new Error("No archive acknowledgement for A")), {once: true}))]), 200);
+      await save.wait();
       await button(clickLesson.title).click();
     } finally {
-      release.resolve();
+      save.release();
     }
     const cli = await result;
     const job = await client.request("/api/teaching-agent/sessions/" + sessionId + "/jobs/" + requestId);
@@ -189,10 +197,19 @@ try {
   assert.equal((await client.command({type: "context"}, {sessionId})).context.lessonId, b.id);
   assert.deepEqual(await catalog(), originalCatalog);
   assert.deepEqual(await storedMarkers(), originalMarkers);
-  // An active Room still requires a decision on the teacher surface.
+  // Starting Room while the teacher waits for the source board to save
+  // must still require the same decision before the lesson changes.
+  const save = await holdBoardSave(b);
+  await button(c.title).click();
+  await save.wait();
   const roomOpened = page.waitForEvent("popup");
   await button("Raumansicht starten").click();
   const room = await roomOpened;
+  save.release();
+  await page.locator('.lesson-link[aria-current="page"]').filter({hasText: c.title}).or(page.getByRole("dialog")).first().waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 1, "Room started during the save needs a decision");
+  await page.getByRole("dialog").getByRole("button", {name: "Abbrechen"}).click();
+  await expectLesson(b);
   await assert.rejects(runTeachingCommand("open", {url: origin, lesson: c.id, session: sessionId}),
     /laufende Präsentation oder ungespeicherte HTML-Eingaben/);
   await button(c.title).click();
