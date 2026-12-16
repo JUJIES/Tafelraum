@@ -8,9 +8,7 @@ export function useChatFiles(chat: LessonChat, lessonId: string | undefined, edi
   clearError: () => void, fail: (reason: unknown) => void) {
   const {draft, context} = chat;
   const conversationId = chat.conversation?.id;
-  const [readingIds, setReadingIds] = useState(new Set<string>());
-  const fileReads = useRef(new Map<string, Promise<boolean | undefined>>());
-  const reading = !!conversationId && readingIds.has(conversationId);
+  const isReading = () => !!conversationId && chat.readingFiles(conversationId);
   const request = useRef<{id: string; controller: AbortController}>(undefined);
   const [preview, setPreview] = useState<DraftFile>();
 
@@ -55,8 +53,7 @@ export function useChatFiles(chat: LessonChat, lessonId: string | undefined, edi
     // Snapshot the FileList before the input resets. Keep insertion order within
     // this draft while other conversations can read their own files independently.
     const selected = [...files];
-    const previous = fileReads.current.get(conversationId);
-    const batch = Promise.resolve(previous).then(async () => {
+    return chat.queueDraftFiles(conversationId, async () => {
       if (selected.length + draft.attachments.length + draft.saved.length > 4) throw Error(t('Wähle bis zu vier Kontextdateien pro Nachricht.'));
       if (selected.some(file => !file.size || file.size > 3 * 1024 * 1024)) throw Error(t('Anhänge dürfen jeweils höchstens 3 MB groß sein.'));
       const attachments = await Promise.all(selected.map(previewFile));
@@ -69,16 +66,7 @@ export function useChatFiles(chat: LessonChat, lessonId: string | undefined, edi
         return {attachments: combined};
       });
       return true;
-    }).catch(reason => { fail(reason); return undefined; });
-    fileReads.current.set(conversationId, batch);
-    setReadingIds(new Set(fileReads.current.keys()));
-    try { return await batch; }
-    finally {
-      if (fileReads.current.get(conversationId) === batch) {
-        fileReads.current.delete(conversationId);
-        setReadingIds(new Set(fileReads.current.keys()));
-      }
-    }
+    }, fail);
   }
 
   function detachSaved(id: string, sourceLesson = draft.contextLessonId) {
@@ -90,7 +78,7 @@ export function useChatFiles(chat: LessonChat, lessonId: string | undefined, edi
     });
   }
 
-  return {reading, isReading: () => !!conversationId && fileReads.current.has(conversationId),
+  return {reading: isReading(), isReading,
     addFiles, detachSaved, viewContext, preview, close, removed,
     showAttachment(file: DraftFile) { close(); setPreview(file); }};
 }

@@ -13,7 +13,7 @@ const server = await createServer({
   root, cacheDir, configFile: false, logLevel: 'error',
   oxc: {jsx: {runtime: 'automatic'}},
   server: {host: '127.0.0.1', port: 0, watch: null},
-  optimizeDeps: {noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', 'lucide-react', 'marked', '@tauri-apps/api/core']},
+  optimizeDeps: {noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', 'react-dom', 'lucide-react', 'marked', 'qrcode', '@tauri-apps/api/core']},
   plugins: [{
     name: 'lesson-chat-ui-fixture',
     resolveId(id) { if (id === '/lesson-chat-ui-fixture.jsx') return entry; },
@@ -25,6 +25,7 @@ const server = await createServer({
         import {AgentRightsDialog} from './src/AgentRightsDialog';
         import {LessonChatSettings} from './src/LessonChatSettings';
         import {LessonChatPanel} from './src/LessonChatPanel';
+        import {DesktopPersistenceGuard} from './src/DesktopPersistenceGuard';
         import {useLessonChat} from './src/lesson-chat-client';
         import {setUiLocale} from './src/i18n/locale';
         import './src/styles.css';
@@ -40,6 +41,7 @@ const server = await createServer({
           const [paths, setPaths] = useState(['basis/cloud-copy.png', 'basis/html/transcript']);
           window.setPaths = setPaths;
           return <div style={{'--lesson-chat-width': '280px'}}><section aria-label="Settings fixture" style={params.has("website") ? {width:280} : undefined}>
+            {params.has('exit') && <DesktopPersistenceGuard flush={async () => { window.flushed = true; }} draftsSaved={chat.draftsSaved}/>}
             <LessonChatSettings chat={chat} onAgentRights={setTrigger}/></section><LessonChatPanel chat={chat} lessonId="lesson" canvasUsage={{archivePaths: paths, legacyFileNames: []}} open={open} width={280}
             lessonName={noop} workspace={workspace} onResize={noop} onOpenChange={setOpen}
             onWorkspaceChange={setWorkspace} onFollow={ref => { window.openedReference = ref; }} onAgentRights={setTrigger}/>
@@ -58,6 +60,71 @@ const server = await createServer({
     },
   }],
 });
+
+function holdFileRead(page) {
+  return page.evaluate(() => {
+    const original = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function(file) {
+      FileReader.prototype.readAsDataURL = original;
+      window.finishFirstFile = () => original.call(this, file);
+    };
+  });
+}
+
+async function checkDraftExit(browser, origin, lang) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7500);
+  await connectedFixture(page, origin);
+  await page.addInitScript(() => {
+    window.isTauri = true;
+    window.handlers = {};
+    window.acks = [];
+    window.__TAURI_INTERNALS__ = {transformCallback: fn => fn, invoke: async (cmd, args) => {
+      if (cmd === 'plugin:event|listen') window.handlers[args.event] = args.handler;
+      if (cmd === 'confirm_desktop_persistence') window.acks.push(args);
+    }};
+  });
+  await page.goto(origin + '/?exit&lang=' + lang);
+  const field = page.locator('form.lesson-chat-composer textarea');
+  const held = Promise.withResolvers();
+  await page.route('**/_agent-experiment/conversation', route => held.resolve(route), {times: 1});
+  await field.fill('A');
+  const first = await held.promise;
+  await field.fill('AB');
+  await holdFileRead(page);
+  await page.locator('form.lesson-chat-composer input[type="file"]').setInputFiles({
+    name: 'Probe.txt', mimeType: 'text/plain', buffer: Buffer.from('Probe'),
+  });
+  await page.evaluate(() => { void window.handlers['tafelraum-flush-before-exit']({payload: 1}); });
+  await page.waitForFunction(() => window.flushed);
+  assert.deepEqual(await page.evaluate(() => window.acks), []);
+  const followup = Promise.withResolvers();
+  await page.route('**/_agent-experiment/conversation', route => followup.resolve(route), {times: 1});
+  await first.fallback();
+  const second = await followup.promise;
+  assert.equal(second.request().postDataJSON().draft.text, 'AB');
+  assert.deepEqual(await page.evaluate(() => window.acks), []);
+  const attachment = Promise.withResolvers();
+  await page.route('**/_agent-experiment/conversation', route => attachment.resolve(route), {times: 1});
+  await second.fallback();
+  await page.waitForFunction(() => window.finishFirstFile);
+  await page.evaluate(() => window.finishFirstFile());
+  const third = await attachment.promise;
+  assert.equal(third.request().postDataJSON().draft.attachments[0].name, 'Probe.txt');
+  assert.deepEqual(await page.evaluate(() => window.acks), []);
+  const dialog = page.waitForEvent('dialog');
+  await third.fulfill({status: 500, json: {error: 'Disk full'}});
+  const prompt = await dialog;
+  assert.match(prompt.message(), lang === 'de' ? /Chatentwürfe/ : /chat drafts/);
+  await prompt.dismiss();
+  await page.waitForFunction(() => window.acks.length === 1);
+  assert.equal(await page.evaluate(() => window.acks[0].saved), false);
+  assert.equal(await field.inputValue(), 'AB');
+  page.once('dialog', dialog => dialog.accept());
+  await page.evaluate(() => window.handlers['tafelraum-flush-before-exit']({payload: 2}));
+  assert.deepEqual(await page.evaluate(() => window.acks[1]), {id: 2, saved: true});
+  await page.close();
+}
 
 async function connectedFixture(page, origin) {
   let selected = 'current';
@@ -386,6 +453,7 @@ try {
       }
       console.log(engine.name(), lang, 'website choices and removal passed');
       await sites.close();
+      await checkDraftExit(browser, origin, lang);
       const page = await browser.newPage({viewport: {width: workspace ? 1190 : 800, height: 760}});
       page.setDefaultTimeout(7500);
       const issues = [];
@@ -522,13 +590,7 @@ try {
       const names = ['Unterrichtsentwurf mit sehr langem Dateinamen.txt', 'Lösung.txt', 'Text.txt'];
       const upload = name => ({name, mimeType:'text/plain', buffer:Buffer.from('Probe')});
       await field.fill('Mit allen Anhängen');
-      await page.evaluate(() => {
-        const original = FileReader.prototype.readAsDataURL;
-        FileReader.prototype.readAsDataURL = function(file) {
-          FileReader.prototype.readAsDataURL = original;
-          window.finishFirstFile = () => original.call(this, file);
-        };
-      });
+      await holdFileRead(page);
       await (await chooser).setFiles(upload(names[0]));
       await composer.locator('input[type="file"]').setInputFiles(names.slice(1).map(upload));
       assert.ok(await composer.locator('.lesson-chat-send').isDisabled());

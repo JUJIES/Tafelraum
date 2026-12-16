@@ -170,6 +170,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const [pending, setPending] = useState<string>();
   const pendingRef = useRef<string>(undefined);
   const [, renderDraft] = useState(0);
+  const fileReads = useRef(new Map<string, Promise<boolean | undefined>>());
   const edits = useRef(new Map<string, DraftEdit>());
   const pendingReply = useRef<{conversationId: string; turnId: string; finish: (canSuggest: boolean) => void}>(undefined);
   const attempts = useRef(new Map<string, SendAttempt>());
@@ -277,6 +278,35 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       notifyDraft();
     });
     return item.writing;
+  }
+
+  async function queueDraftFiles(id: string, read: () => Promise<boolean>, fail: (reason: unknown) => void) {
+    const batch = Promise.resolve(fileReads.current.get(id)).then(read).catch(reason => {
+      fail(reason);
+      return undefined;
+    });
+    fileReads.current.set(id, batch);
+    notifyDraft();
+    try { return await batch; }
+    finally {
+      if (fileReads.current.get(id) === batch) {
+        fileReads.current.delete(id);
+        notifyDraft();
+      }
+    }
+  }
+
+  async function draftsSaved() {
+    // Switching conversations can leave a failed draft outside the visible panel.
+    // Wait for each writer's follow-up edits without retrying a version conflict.
+    // A selected file becomes a draft edit only after its bytes arrive.
+    const reads = await Promise.all(fileReads.current.values());
+    while (true) {
+      const items = [...edits.current.values()];
+      const writers = items.flatMap(item => item.writing ? [item.writing] : []);
+      if (!writers.length) return reads.every(Boolean) && items.every(item => item.saved === item.value);
+      await Promise.allSettled(writers);
+    }
   }
 
   function updateDraft(id: string, value: ChatDraft) {
@@ -512,7 +542,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
     messages: selected ? snapshot?.messages ?? [] : [],
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
-    draft, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
+    queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),
+    draft, draftsSaved, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
     draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);

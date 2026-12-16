@@ -2270,7 +2270,7 @@ export function App() {
       style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
       <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatMaterialDragging || undefined}>
-      <DesktopPersistenceGuard flush={async () => {
+      <DesktopPersistenceGuard draftsSaved={lessonChat.draftsSaved} flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
         }

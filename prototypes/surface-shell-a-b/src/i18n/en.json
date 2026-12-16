@@ -609,6 +609,7 @@
   "Link konnte nicht hinzugefügt werden.": "Could not add link.",
   "Eine Canvasaktion läuft noch. Bitte danach erneut beenden.": "A canvas action is still running. Please try closing again afterwards.",
   "Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und beenden?": "Discard unsaved inputs in interactive materials and quit?",
+  "Nicht gespeicherte Chatentwürfe verwerfen und beenden?": "Discard unsaved chat drafts and quit?",
   "Beenden abgebrochen.": "Closing cancelled.",
   "Die Unterrichtsorganisation ist noch nicht gespeichert.": "Lesson organisation has not been saved yet.",
   "Änderungen konnten nicht in das Unterrichtsarchiv geschrieben werden.": "Could not write changes to the lesson archive.",
