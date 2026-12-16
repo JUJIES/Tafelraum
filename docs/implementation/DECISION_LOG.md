@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-16 · Concurrent catalog reads
+
+A catalog save can replace `archive.json` while a board loads. If the file
+identity or metadata changes mid-read, discard those bytes and open the
+catalog once more with the same checks. A second change still fails.
+Material reads and board revision checks are unchanged.
+
 ## 2026-12-15 · Browser downloads in 0.1.153
 
 The assistant can use download controls and direct links for supported files,

@@ -391,6 +391,8 @@ const materialOrderFileName = ".material-order.json";
 const validMaterialPaths = paths => Array.isArray(paths) && paths.length <= 10000
   && paths.every(item => typeof item === "string" && item.length > 0 && item.length <= 4096)
   && new Set(paths).size === paths.length;
+class ArchiveChangedDuringRead extends Error {}
+
 // Listings also reach the agent. Darwin O_NOFOLLOW_ANY (sys/fcntl.h)
 // rejects a link in any path segment below the canonical archive. A
 // directory listing only supplies candidate names. Every returned file
@@ -407,7 +409,7 @@ async function checkedMetadata(file, directory, use) {
       const current = await handle.stat({bigint: true});
       if (current.dev !== before.dev || current.ino !== before.ino || current.nlink !== before.nlink ||
           current.ctimeNs !== before.ctimeNs || current.size !== before.size) {
-        throw new Error("Archivbestand wurde während des Lesens geändert.");
+        throw new ArchiveChangedDuringRead("Archivbestand wurde während des Lesens geändert.");
       }
     };
     await verify();
@@ -1281,7 +1283,15 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
 
 async function readArchive(archiveRoot) {
   const archivePath = path.join(archiveRoot, "archive.json");
-  const document = await readMaterialJson(archiveRoot, archivePath);
+  // An atomic catalog replacement can overlap a board load. Discard the
+  // interrupted read and reopen once with all path and handle checks intact.
+  let document;
+  try {
+    document = await readMaterialJson(archiveRoot, archivePath);
+  } catch (error) {
+    if (!(error instanceof ArchiveChangedDuringRead)) throw error;
+    document = await readMaterialJson(archiveRoot, archivePath);
+  }
   if (document.format !== archiveFormat || document.schemaVersion !== 1) {
     throw new Error("Unbekanntes Unterrichtsarchivformat.");
   }

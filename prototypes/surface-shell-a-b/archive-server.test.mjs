@@ -1,6 +1,6 @@
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -1099,6 +1099,37 @@ async function openCanvasArchive(t) {
   });
   return { root, api };
 }
+
+test("catalog reads discard an interrupted snapshot and reject a second change", async t => {
+  const {root, api} = await openCanvasArchive(t);
+  const file = path.join(root, "archive.json");
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const read = prototype.readFile;
+  let expected = await readFile(file, "utf8");
+  let changes = 0;
+  let remaining = 1;
+  // Change the catalog after the bytes arrive, before the final metadata check.
+  t.mock.method(prototype, "readFile", async function (...args) {
+    const bytes = await read.apply(this, args);
+    if (remaining && bytes === expected) {
+      remaining--;
+      // Change size deterministically, even where an open file cannot be renamed.
+      expected = JSON.stringify({...JSON.parse(bytes), testRevision: ++changes}) + " ".repeat(bytes.length);
+      await writeFile(file, expected);
+    }
+    return bytes;
+  });
+  const stable = await api("");
+  assert.equal(stable.status, 200);
+  assert.equal((await stable.json()).testRevision, 1);
+  remaining = 2;
+  const unstable = await api("");
+  assert.equal(unstable.status, 500);
+  assert.match((await unstable.json()).error, /während des Lesens geändert/);
+  assert.equal(changes, 3);
+});
 
 test("independent archive requests preserve every acknowledged image and order resets with uploads", async t => {
   const { api } = await openCanvasArchive(t);
