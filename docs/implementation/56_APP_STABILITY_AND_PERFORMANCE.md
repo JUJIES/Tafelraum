@@ -676,6 +676,22 @@ die sichtbare Startposition auf den aktuellen Scrollstand der Kopie umgerechnet.
 Der Browsertest misst die vier sichtbaren Positionen während der Bewegung und
 nach dem Loslassen.
 
+## Lehrertafel bei verzögerten Aktionen (16. Dezember 2026)
+
+- Entscheidet sich die Lehrkraft bei einem Konflikt für den lokalen Entwurf,
+  bleibt der Auftrag zur Sicherung der bisherigen Archivfassung bis zur
+  ersten bestätigten Speicherung im lokalen Entwurf erhalten. Das gilt auch
+  nach einem fehlgeschlagenen Schreibversuch und erneutem Laden.
+  `test:hardening-browser` prüft die tatsächliche Kopie in `.history/board`.
+- Beim Ablegen einer Datei gilt der Punkt auf der Tafel zum Beginn des
+  Imports. Verschieben oder Zoomen während der Übertragung verschiebt das
+  Ziel nicht. Ohne vorgegebenen Punkt bleibt die automatische Platzierung erhalten.
+- Escape schließt zuerst den geöffneten Rücksetzdialog. Ein weiterer
+  Tastendruck beendet den Materialfokus. Materialaktionen berücksichtigen
+  die ausgewählten Objekte und aktiven Gruppen gemeinsam.
+- Das Loslassen der linken Maustaste beendet den Strich auch bei weiter
+  gedrücktem Mausrad. Die weitere Bewegung verlängert den Strich nicht.
+
 ## Bestandsaufnahme von CanvasSurface in Dateireihenfolge
 
 Stand 01.12.2026. Persönliche und öffentliche Arbeitsquelle wurden direkt verglichen. Die [Komponente](../../prototypes/surface-shell-a-b/src/canvas/CanvasSurface.tsx) ist in beiden bytegleich (2.773 Zeilen, Git-unabhängige SHA-1-Prüfsumme `a989218288b6091b8fb69000eecabdde5cdbd4ff`). Deshalb gilt dieselbe Reihenfolge für beide Varianten. Die Zeilen beziehen sich auf diesen Stand. Nach Änderungen den benannten Einstieg verwenden und die Bereiche aktualisieren.

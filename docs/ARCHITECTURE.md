@@ -31,6 +31,8 @@ These are starting points. Add a case for the changed behaviour.
 | Change | Follow the existing path | First checks |
 | --- | --- | --- |
 | Settings or button copy | `src/App.tsx` → `SettingsMenu` or its child. Keep German source, accessible name and `src/i18n/en.json` aligned. Check the [settings brief (German)](design/01_SURFACE_LAB_UI_BRIEF.md#geordnetes-einstellungsmenü-30102026). | `test:ui-settings`, `test:ui-language` |
+| Material selection and focus | `CanvasSurface.tsx` reads the current selection once per change. `image-annotation-selection.ts` resolves material actions from selected objects and active groups. Modal dialogs handle Escape before focus is cleared. | `test:canvas-formatting-browser`, `test:html-state-browser` |
+| Teacher ink and material drops | `useInkInput.ts` ends a stroke when the primary button is released. `material-placement.ts` uses `anchorMaterialDrop` before asynchronous work to keep the target fixed in scene coordinates. | `test:canvas-formatting-browser`, `test:device-import-browser` |
 | Shape formatting | `src/canvas/ShapeFormattingToolbar.tsx` changes the scene. `CanvasSurface.tsx` saves snapshots. Check projection and allowed values before adding a property. | `src/live/public-projection.test.ts`, `test:canvas-formatting-browser`, undo and reload |
 | Room output and input | `src/live/public-projection-plan.ts` → **root** `shared/live-canvas/protocol.ts` → `LiveViewerCanvas.tsx`. Commands return via `room-canvas-host.ts`. Keep engine conversion outside the protocol. | `test:live`, `test:room-input-browser`, `test:browser:clips` for clip changes |
 | Archive navigation and titles | `src/ArchiveNavigation.tsx` → `useLessonCatalog.ts` → `lesson-catalog.ts` and `archive-file-persistence.ts` → `archive-server.mjs`. Distinguish startup recovery from confirmed refresh. Browser saves identify pending trash edits so other tabs retain unrelated entries. | `src/lesson-catalog.test.ts`, `test:hardening-browser`, `test:archive-trash-browser` |
@@ -67,7 +69,9 @@ These are starting points. Add a case for the changed behaviour.
   revision or an explicit first write. A material deletion can advance only
   the revision it actually cleaned. Browser
   caches/outboxes recover unconfirmed work; they are not a second confirmed
-  archive. Recovery and native save-before-exit are described in
+  archive. After a draft wins a conflict, `canvas-persistence.ts` keeps
+  `preservePrevious` on the pending local record until the archive confirms
+  the recovery write. Recovery and native save-before-exit are described in
   [stability contract56 (German)](implementation/56_APP_STABILITY_AND_PERFORMANCE.md).
 - **Materials enter the archive before use.** Source assets and rendered content
   follow existing imports; canvas geometry references those materials. Images/PDF
