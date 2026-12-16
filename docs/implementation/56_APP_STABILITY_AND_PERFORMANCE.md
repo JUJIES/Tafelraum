@@ -691,6 +691,13 @@ nach dem Loslassen.
   die ausgewählten Objekte und aktiven Gruppen gemeinsam.
 - Das Loslassen der linken Maustaste beendet den Strich auch bei weiter
   gedrücktem Mausrad. Die weitere Bewegung verlängert den Strich nicht.
+- Beim Radieren bleibt die Tafel bis zum Loslassen für Änderungen aus Room
+  und durch den Agenten belegt. Room stellt Aktionen in die bestehende
+  Warteschlange. Ein ausgewählter Radierer allein blockiert die Tafel nicht.
+- Ein Doppelklick öffnet gesperrte Texte und Materialnotizen nicht zur
+  Bearbeitung. Bei Beschriftungen gilt die Sperre von Text oder Form.
+- Beim Verschieben einer abgedeckten Kopie bleiben übernommene und später
+  ergänzte Notizen am Material. Rückgängig und Wiederholen bewegen sie gemeinsam.
 
 ## Bestandsaufnahme von CanvasSurface in Dateireihenfolge
 

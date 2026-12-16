@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Share the native edit check across teacher, Room and agent
+
+The eraser has no new scene element. Use the pressed button and active tool
+to identify the gesture. Room defers incoming edits through its existing queue,
+and the agent keeps its busy response. Material moves include both pasted and
+later annotations even when initiated on a cover.
+
 ## 2026-12-16 · Preserve the previous board across recovery retries
 
 Store the pending history request with the local draft in IndexedDB.
