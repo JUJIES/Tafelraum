@@ -1208,14 +1208,32 @@ test("failed adoption keeps a multi-lesson copy out of the catalog until retry",
     catalog.lessons.push({ ...original, id });
     assert.ok((await api(`/lessons/${id}/assets`, "PUT", { files: [file] })).ok);
   }
+  const board = "/lessons/first-copy/board";
+  const saved = await api(board, "PUT", { elements: [], value: 1 }, { "If-None-Match": "*" });
+  assert.equal(saved.status, 200);
   const parent = path.join(root, "faecher", original.subjectId, "reihen", original.seriesId, "stunden");
   await mkdir(parent, { recursive: true });
   const obstacle = path.join(parent, copies[1]);
   await writeFile(obstacle, "synthetic filesystem failure");
   assert.equal((await api("", "PUT", { catalog })).status, 500);
   assert.deepEqual((await (await api("")).json()).catalog.lessons.map(l => l.id), [original.id]);
+  // The pending browser catalogue can reopen the first copy before the retry.
+  const reopened = await api(board);
+  assert.equal(reopened.status, 200, "the first confirmed board must still be readable after the second adoption fails");
+  assert.equal(reopened.headers.get("etag"), saved.headers.get("etag"));
+  assert.deepEqual((await (await api("/lessons/first-copy/assets", "POST", { fileIds: [file.id] })).json()).files, [file]);
+  const edited = await api(board, "PUT", { elements: [], value: 2 }, { "If-Match": reopened.headers.get("etag") });
+  assert.equal(edited.status, 200);
   await unlink(obstacle);
+  // A failure in the publication itself must return all newly moved folders, too.
+  const history = path.join(root, "_history", "archive");
+  await mkdir(path.dirname(history), { recursive: true });
+  await writeFile(history, "synthetic history failure");
+  assert.equal((await api("", "PUT", { catalog })).status, 500);
+  assert.equal((await api(board)).headers.get("etag"), edited.headers.get("etag"));
+  await unlink(history);
   assert.ok((await api("", "PUT", { catalog })).ok);
+  assert.equal((await (await api(board)).json()).value, 2);
   for (const id of copies) {
     const response = await api(`/lessons/${id}/assets`, "POST", { fileIds: [file.id] });
     assert.deepEqual((await response.json()).files, [file]);

@@ -1336,8 +1336,8 @@ async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges,
   }
   const catalog = ensureLessonMaterialBases(merged, current.catalog);
   // Publish the catalog only after all referenced copy targets have their durable canvas data.
-  await adoptCatalogCanvases(catalog);
   if (isDeepStrictEqual(current.catalog, catalog)) {
+    await adoptCatalogCanvases(catalog, current.catalog);
     await materializeCatalog(archiveRoot, current);
     return current;
   }
@@ -1346,10 +1346,10 @@ async function saveArchive(archiveRoot, {catalog: incomingCatalog, trashChanges,
     updatedAt: new Date().toISOString(),
     catalog,
   };
-  await writeAtomicJson(archivePath, updated, {
+  await adoptCatalogCanvases(catalog, current.catalog, () => writeAtomicJson(archivePath, updated, {
     historyRoot: path.join(archiveRoot, "_history", "archive"),
     historyPrefix: "archive",
-  });
+  }));
   if (onSourcesRemoved) {
     const visible = new Set(teachingCatalog(updated).lessons.map(lesson => lesson.id));
     const removed = teachingCatalog(current).lessons.map(lesson => lesson.id).filter(id => !visible.has(id));
@@ -1729,8 +1729,7 @@ async function stageLessonMaterialCopy(archiveRoot, archive, sourceId, targetId)
 }
 
 // Before the catalog knows a new lesson, confirmed copy data lives under _unassigned.
-async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
-  if (root === staged || !(await exists(staged))) return;
+async function adoptLessonCanvas(archiveRoot, root, staged, lesson, move = rename) {
   const stagedMaterial = path.join(staged, preparedMaterialCopy);
   if (await exists(stagedMaterial)) {
     const basis = resolveLessonMaterialBasis(lesson);
@@ -1745,7 +1744,7 @@ async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
     if ((await readdir(root)).includes("material")) {
       throw new ArchiveHttpError(409, "copy-target-exists", "Die Zielstunde enthält bereits einen Materialordner.");
     }
-    await rename(stagedMaterial, target);
+    await move(stagedMaterial, target);
   }
   for (const resource of ["board", "assets"]) {
     const source = path.join(staged, resource);
@@ -1755,7 +1754,7 @@ async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
     const assetsWereReset = resource === "assets" && await exists(path.join(history, "assets-reset"));
     await mkdir(root, { recursive: true });
     if (!(await exists(target)) && !assetsWereReset) {
-      await rename(source, target);
+      await move(source, target);
       continue;
     }
     // A previous copy may already have been edited or explicitly reset at its final location.
@@ -1763,11 +1762,14 @@ async function adoptLessonCanvas(archiveRoot, root, staged, lesson) {
       await mergeStagedAssets(source, target, history);
     }
     await mkdir(history, { recursive: true });
-    await rename(source, path.join(history, `pre-catalog-${resource}-${randomUUID()}`));
+    await move(source, path.join(history, `pre-catalog-${resource}-${randomUUID()}`));
   }
+}
+
+async function removeEmptyStaging(staged) {
   // Failed copy attempts may also have an independent history to retain here.
   try { await rmdir(staged); } catch (error) {
-    if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+    if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
   }
 }
 
@@ -1863,17 +1865,46 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   async function resolveCanvasRoot(catalog, lessonId) {
     const root = lessonRoot(archiveRoot, catalog, lessonId);
     const staged = path.join(archiveRoot, "_unassigned", "stunden", safeSegment(lessonId));
-    await adoptLessonCanvas(archiveRoot, root, staged, catalog.lessons.find(lesson => lesson.id === lessonId));
+    if (root !== staged && await exists(staged)) {
+      await adoptLessonCanvas(archiveRoot, root, staged, catalog.lessons.find(lesson => lesson.id === lessonId));
+      await removeEmptyStaging(staged);
+    }
     return root;
   }
 
-  async function adoptCatalogCanvases(catalog) {
+  async function adoptCatalogCanvases(catalog, current, publish) {
     const staging = path.join(archiveRoot, "_unassigned", "stunden");
-    if (!(await exists(staging))) return;
-    const staged = new Set(await readdir(staging));
-    for (const { id } of catalog.lessons) {
-      if (staged.has(id)) await queueLessonCanvas(id, () => resolveCanvasRoot(catalog, id));
+    const staged = new Set(await exists(staging) ? await readdir(staging) : []);
+    const registered = new Set(current.lessons.map(lesson => lesson.id));
+    const copies = [];
+    for (const lesson of catalog.lessons) {
+      if (!registered.has(lesson.id)) copies.push(lesson);
+      else if (staged.has(lesson.id)) await queueLessonCanvas(lesson.id, () => resolveCanvasRoot(catalog, lesson.id));
     }
+    // Hold each new lesson until the catalog points at its final location. Otherwise
+    // a board request can recreate an empty _unassigned copy between two moves.
+    async function adopt(index) {
+      const lesson = copies[index];
+      if (!lesson) return publish?.();
+      return queueLessonCanvas(lesson.id, async () => {
+        const moves = [];
+        const move = async (source, target) => {
+          await rename(source, target);
+          moves.push({ source, target });
+        };
+        try {
+          await adoptLessonCanvas(archiveRoot, catalogLessonRoot(archiveRoot, lesson),
+            path.join(staging, lesson.id), lesson, move);
+          await adopt(index + 1);
+        } catch (error) {
+          // Restore only this attempt's moves. Leave pre-existing targets intact.
+          for (const { source, target } of moves.reverse()) await rename(target, source);
+          throw error;
+        }
+      });
+    }
+    await adopt(0);
+    for (const lesson of copies) await removeEmptyStaging(path.join(staging, lesson.id));
   }
 
   return async function archiveMiddleware(request, response, next) {
