@@ -8,6 +8,14 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-16 · Interrupt chat before HTTP shutdown and guard update recovery
+
+The desktop server starts chat shutdown before waiting for the open turn
+response. Publish the temporary profile journal atomically to keep the next
+login recoverable after a failed write. A Windows installer launch failure
+keeps the save guard until the replacement server is ready for a reload or
+recovery fails. The updater owns that reload and ignores late replies.
+
 ## 2026-12-16 · Coordinate desktop startup and shutdown
 
 Check readiness against the live child before navigation. Include pending

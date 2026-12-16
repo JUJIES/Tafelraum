@@ -38,7 +38,9 @@ The update-QA configuration requires `http://127.0.0.1:49322/latest.json`, a dis
 
 Tauri's generated runtime context intentionally omits bundler-only fields such as targets and NSIS options. Those constraints are enforced before staging; native validation checks the retained runtime identity, channel and origin. The Rust regression test uses the actual `generate_context!()` result in addition to raw configuration fixtures.
 
-On Windows, the updater performs the existing canonical persistence flush, stops and waits for its owned local server in its pre-exit hook, then hands off through Tauri's standard updater. It preserves the UI/resources until installer launch succeeds, so a failed launch can restart its own server and release the persistence lock. No second installer implementation or delay-based process workaround is used.
+On Windows, the updater performs the existing canonical persistence flush, stops and waits for its owned local server in its pre-exit hook, then hands off through Tauri's standard updater. If installer launch fails after the server stopped, the updater keeps editing locked while waiting up to 30 seconds for its replacement to report readiness. It checks that the child is still alive and requests a reload to refresh material access tokens before releasing the lock.
+
+During Windows QA, check that an installer launch failure restores the teacher view. A failed or timed-out recovery must release the lock and ask for a restart. A late readiness message must never reload an editable page.
 
 ## Official signing handoff
 

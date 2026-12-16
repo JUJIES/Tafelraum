@@ -55,8 +55,10 @@ Nur das passende positive ACK erlaubt Exit; veraltete/zweite ACKs gelten nicht.
 Fehler oder 30-Sekunden-Timeout lassen die App offen. Ein bereits beendetes Room-
 Fenster startet dabei nicht automatisch erneut. Der lokale Dienst endet erst mit
 wirklichem Exit, nicht schon bei `ExitRequested`. Beim Herunterfahren
-beantwortet der Server offene Canvas- und Teaching-Abfragen vor dem
-Warten auf aktive HTTP-Anfragen. Laufende Schreibzugriffe können abschließen.
+unterbricht der Server den laufenden Chat-Auftrag und beantwortet offene
+Canvas- und Teaching-Abfragen. Erst dann wartet er auf aktive HTTP-Anfragen,
+weil die Antwort auf den Chat-Auftrag selbst vom Abbruch abhängen kann.
+Laufende Schreibzugriffe können abschließen.
 
 Updates laden zuerst ihre Bytes, schließen dann das Speichern ab und installieren
 anschließend. Während eines Downloads bleibt geordnetes Beenden möglich; tatsächlicher

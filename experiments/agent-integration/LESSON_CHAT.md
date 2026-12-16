@@ -1152,8 +1152,10 @@ The personal Mac host selects `keyring`. Under `lesson-chat/account` outside
 the archive, `connection.json` holds a random profile ID and the recipient
 digest. The host recreates the same home path for Keychain lookup, checks
 the stored recipient and refreshes the model list. A directory lock prevents
-simultaneous use. The cleanup journal identifies temporary files after a
-crash. Normal shutdown retains the login and expires connection-scoped
+simultaneous use. Under that lock, publish the binding and the cleanup journal
+(`scratch.json`) by atomic rename. If the journal write fails before launch,
+remove the empty profile. After a crash, only remove a profile matching the
+recorded directory identity. Normal shutdown retains the login and expires connection-scoped
 automation. Explicit disconnect or disabling the service removes the local
 binding and requests `account/logout`. If revocation cannot be confirmed,
 check the ChatGPT account settings.
