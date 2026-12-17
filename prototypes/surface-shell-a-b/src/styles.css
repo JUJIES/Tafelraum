@@ -609,7 +609,8 @@ button {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
-.material-import-error {
+.material-import-error,
+.image-print-error {
   position: absolute;
   z-index: 19;
   right: 24px;
@@ -2103,7 +2104,8 @@ button {
 
 .audio-canvas-player-layer,
 .local-video-canvas-player-layer,
-.interactive-html-canvas-layer {
+.interactive-html-canvas-layer,
+.youtube-canvas-player-layer {
   position: absolute;
   z-index: 6;
   inset: 0;
@@ -2328,15 +2330,6 @@ button {
 }
 /* The host owns a material gesture until release, including over other embeds. */
 .canvas-engine.is-material-moving iframe { pointer-events:none; }
-
-.youtube-canvas-player-layer {
-  position: absolute;
-  z-index: 6;
-  inset: 0;
-  overflow: hidden;
-  contain: strict;
-  pointer-events: none;
-}
 
 .youtube-canvas-player {
   position: absolute;
@@ -3526,12 +3519,8 @@ button {
   animation: image-focus-button-in 140ms ease-out both;
 }
 
-.image-quick-action:is(:hover, :focus-visible) {
-  background-color: var(--accent-soft);
-}
-
-.image-quick-action:active {
-  color: var(--toolbar);
+.image-quick-action:active:not(:disabled) {
+  color: var(--on-accent);
   background-color: var(--accent);
   transform: translate(-50%, -50%) scale(0.94);
 }
@@ -3547,14 +3536,15 @@ button {
   opacity: 1;
 }
 
-.interactive-persist-button[aria-pressed="true"] {
-  color: var(--toolbar);
+.image-quick-action[aria-pressed="true"] {
   border-color: var(--accent);
-  background-color: var(--accent-strong);
+  color: var(--on-accent);
+  background-color: var(--accent);
 }
 
-.interactive-persist-button[aria-pressed="true"]:hover {
-  background-color: var(--accent);
+.image-quick-action[aria-pressed="true"]:is(:hover, :focus-visible):not(:disabled) {
+  outline: none;
+  background-color: var(--accent-strong);
 }
 
 .interactive-persist-button:disabled,
@@ -3647,45 +3637,9 @@ button {
   background: var(--danger);
 }
 
-.image-focus-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
 .image-focus-button[aria-pressed="true"]:disabled {
   cursor: default;
   opacity: 1;
-}
-
-.image-cover-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
-.image-crop-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
-.image-enhance-button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--toolbar);
-  background-color: var(--accent);
-  box-shadow: var(--shadow-soft);
-}
-
-.image-enhance-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
-}
-
-.image-crop-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
 }
 
 .image-crop-mode-menu {
@@ -3884,14 +3838,6 @@ button {
   outline-offset: -3px;
 }
 
-.image-cover-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
-}
-
-.image-focus-button[aria-pressed="true"]:hover {
-  background-color: var(--accent-strong);
-}
-
 .image-quick-action svg {
   width: 19px;
   height: 19px;
@@ -3997,22 +3943,6 @@ button {
   width: 18px;
   height: 18px;
   color: var(--accent-strong);
-}
-
-.image-print-error {
-  position: absolute;
-  z-index: 19;
-  right: 24px;
-  bottom: 24px;
-  max-width: min(440px, calc(100% - 48px));
-  padding: 13px 16px;
-  border: 1px solid color-mix(in srgb, #b94a48 46%, var(--line));
-  border-radius: 12px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--toolbar) 96%, transparent);
-  box-shadow: var(--shadow-soft);
-  font-size: 14px;
-  line-height: 1.4;
 }
 
 .material-print-frame {

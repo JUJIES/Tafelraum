@@ -18,6 +18,7 @@ import {DocumentImageEditor} from '/src/canvas/DocumentImageEditor.tsx';
 import {CanvasRecoveryDialog} from '/src/canvas/CanvasRecoveryDialog.tsx';
 import {MobileCaptureControls} from '/src/MobileCaptureControls.tsx';
 import {StudentNotes,CourseStudentsEditor} from '/src/StudentNotes.tsx';
+import {CoverButton,ShowMaterialButton} from '/src/canvas/CanvasQuickActionButtons.tsx';
 import {ShortcutHelp} from '/src/ShortcutHelp.tsx';
 import {DistributionSettings} from '/src/DistributionSettings.tsx';
 import '/src/styles.css';
@@ -27,6 +28,11 @@ canvas.getContext('2d').fillRect(0,0,400,240);const source=canvas.toDataURL();
 const result={dataURL:source,width:400,height:240,rect:{x:0,y:0,width:1,height:1},uncertain:false};
 const anchor={left:30,right:450,top:70,bottom:90};
 const components={
+ quick:()=>h('div',{className:'image-quick-actions'},
+   h(CoverButton,{position:{x:120,y:120},covered:true,onClick:noop}),
+   h(CoverButton,{position:{x:180,y:120},covered:false,onClick:noop}),
+   h(ShowMaterialButton,{position:{x:240,y:120},showing:true,onClick:noop})),
+
  document:()=>h(DocumentImageEditor,{source,result,fixedRect:null,angle:0,mirrorX:false,mirrorY:false,saving:false,error:null,onCancel:noop,onApply:noop}),
  recovery:()=>h(CanvasRecoveryDialog,{resolve:noop}),
  capture:()=>h(MobileCaptureControls,{capture:{state:{session:{title:'Synthetic lesson',connected:true,savedCount:0}},busy:false,error:null,change:async()=>true},open:true,onClose:noop,lessonId:'synthetic',lessonTitle:'Synthetic lesson'}),
@@ -76,8 +82,25 @@ try{
    assert.ok(count>0,kind);results.push({engine:engineName,theme,kind,buttons:count});
    await page.mouse.move(0,0);await page.screenshot({path:path.join(output,`${engineName}-${theme}-${kind}.png`),animations:'disabled'});
   }
+  for(const theme of ['light','dark']){
+   await page.goto(origin+'/audit.html?kind=quick');
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   const covered=page.locator('.image-cover-button[aria-pressed="true"]');
+   const neutral=page.locator('.image-cover-button[aria-pressed="false"]');
+   const shown=page.locator('.image-focus-button');
+   await shown.waitFor();
+   await page.mouse.move(0,0);await settle(shown);const disabled=await state(shown),rest=await state(covered);
+   await shown.hover();await settle(shown);assert.deepEqual(await state(shown),disabled);
+   await neutral.hover();await settle(neutral);const hover=await state(neutral);
+   await covered.hover();await settle(covered);const active=await state(covered);
+   assert.notEqual(active.background,rest.background,engineName+'/'+theme+': selected controls need a visible hover state');
+   assert.notEqual(active.background,hover.background,engineName+'/'+theme+': hovering a covered item must retain its selected surface');
+   await page.mouse.move(0,0);await page.keyboard.press('Tab');await covered.focus();await settle(covered);
+   assert.deepEqual(await state(covered),active,engineName+'/'+theme+': focus and hover must preserve the same selected surface');
+   results.push({engine:engineName,theme,kind:'quick',buttons:3});
+  }
   await browser.close();browser=null;
  }
  assert.deepEqual(errors,[]);await writeFile(path.join(output,'report.json'),JSON.stringify({profile:distribution.profile,results},null,2)+'\n');
- console.log(`${distribution.profile}: ${results.length} actual dialog/theme/browser cases, ${results.reduce((n,r)=>n+r.buttons,0)} button checks passed`);
+ console.log(`${distribution.profile}: ${results.length} component/theme/browser cases, ${results.reduce((n,r)=>n+r.buttons,0)} button checks passed`);
 }finally{await browser?.close();await server.close();await rm(temporary,{recursive:true,force:true});}
