@@ -624,6 +624,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   await scene([student], 'other');
   await mark(first).waitFor({state: 'detached'});
   await first.locator('.chat-result-preview').waitFor();
+  assert.equal(await cards.nth(1).getByRole('alert').count(), 0, 'A placement failure belongs to the original lesson');
   removed = true;
   await scene([student]);
   const stale = first.locator('.chat-adopted-references .chat-file-reference[draggable=true]');

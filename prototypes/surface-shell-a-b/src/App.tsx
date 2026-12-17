@@ -1,9 +1,10 @@
-import type {ChatMaterialOffer} from './chat-material-transfer';
+import {resolveChatMaterial, type ChatMaterialOffer} from './chat-material-transfer';
+import {useChatReference} from './useChatReference';
 import {useChatMaterialDrop} from './useChatMaterialDrop';
 import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
 import {AgentRightsDialog} from './AgentRightsDialog';
 import {LessonChatSettings} from './LessonChatSettings';
-import {chatAction, lessonChatMode, lessonChatSettingsReturn, useLessonChat, type ChatReference, type LessonChat} from './lesson-chat-client';
+import {lessonChatMode, lessonChatSettingsReturn, useLessonChat, type LessonChat} from './lesson-chat-client';
 import { useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
@@ -120,7 +121,6 @@ import {
   lessonMaterialDisplayName,
   lessonMaterialDragMime,
   parseLessonMaterialDragPayload,
-  uploadLessonMaterial,
   lessonMaterialIdentities,
   type MaterialDeletionRequest,
   type LessonMaterial,
@@ -615,7 +615,6 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatWorkspace, setChatWorkspace] = useState(false);
   const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
-  const [chatReference, setChatReference] = useState<{reference: ChatReference; resolve(): void; reject(error: Error): void}>();
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
   const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
@@ -1518,52 +1517,18 @@ export function App() {
     }
   };
 
-  async function followChatReference(reference: ChatReference) {
-    const lesson = findVisibleLesson(reference.lessonId, currentClasses());
-    if (!lesson || !await openLesson(lesson)) throw Error(t("Stundenwechsel wurde nicht ausgeführt."));
-    if (reference.kind === 'lesson') return;
-    await new Promise<void>((resolve, reject) => {
-      setChatReference(current => {
-        current?.reject(Error(t('Ein neuer Verweis wurde geöffnet.')));
-        return {reference, resolve, reject};
-      });
-    });
-  }
-
-  const focusChatClip = liveCanvas.focusArea;
-  useEffect(() => {
-    if (!chatReference) return;
-    const {reference, resolve, reject} = chatReference;
-    if (activeLesson.id !== reference.lessonId) {
-      reject(Error(t('Die Stunde wurde gewechselt.')));
-      setChatReference(undefined);
-      return;
-    }
-    if (!canvasPort) return;
-    let current = true;
-    void canvasPort.initialScene.waitUntilReady(8000).then(ready => {
-      if (!current) return;
-      try {
-        if (!ready) throw Error(t('Die Fläche ist noch nicht bereit.'));
-        if (reference.kind === 'material' && reference.archivePath) {
-          if (!canvasPort.focusArchiveMaterial(reference.archivePath, reference.legacyFileName)) {
-            setNotesAnchor(null);
-            setRequestedMaterial({lessonId: reference.lessonId, path: reference.path});
-            setMaterialPanelOpen(true);
-          }
-        } else if (reference.kind === 'clip') {
-          const clip = canvasPort.inspectAgentCanvas().clips.find(item => item.id === reference.clipId);
-          if (!clip) throw Error(t('Dieser Clip ist nicht mehr verfügbar.'));
-          if ('elementId' in clip) {
-            if (!canvasPort.focusMaterialElement(clip.elementId)) throw Error(t('Dieses Clipmaterial ist nicht mehr verfügbar.'));
-          } else focusChatClip(clip);
-        }
-        resolve();
-      } catch (reason) { reject(reason as Error); }
-      finally { setChatReference(undefined); }
-    });
-    return () => { current = false; };
-  }, [activeLesson.id, canvasPort, chatReference, focusChatClip]);
+  const followChatReference = useChatReference({
+    lessonId: activeLesson.id, canvasPort, focusArea: liveCanvas.focusArea,
+    async open(id) {
+      const lesson = findVisibleLesson(id, currentClasses());
+      return !!lesson && openLesson(lesson);
+    },
+    showMaterial(lessonId, path) {
+      setNotesAnchor(null);
+      setRequestedMaterial({lessonId, path});
+      setMaterialPanelOpen(true);
+    },
+  });
 
   // Read current app state after every asynchronous step; another user action wins.
   const teachingStateRef = useRef({lessonId:activeLesson.id,port:canvasPort,presenting:liveCanvas.presenting,importing:isImportingMaterial});
@@ -1765,36 +1730,8 @@ export function App() {
     placingChatMaterial.current = true;
     setMaterialImportError(null);
     try {
-      let targetPath: string;
-      let adoptedPaths: string[] | undefined;
-      let existing = false;
-      const source = offer.source;
-      if (source && 'path' in source) {
-        targetPath = source.path;
-        existing = true;
-      } else if (source) {
-        const draft = 'file' in source ? source.file : await chatAction<{name: string; data: string; type: string}>(
-          'context-read', {lessonId: offer.lessonId, id: source.savedId}, offer.connectionId);
-        checkTarget();
-        const file = new File([Uint8Array.from(atob(draft.data), byte => byte.charCodeAt(0))], draft.name, {type: draft.type});
-        const upload = await uploadLessonMaterial(offer.lessonId, file);
-        targetPath = upload.material.path;
-        existing = !upload.created;
-      } else {
-        const {artifact, alreadyArchived} = await chatAction<{artifact: {references?: ChatReference[]}; alreadyArchived?: boolean}>('artifact-adopt',
-          {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
-        // The default is the student material. A drag can also select the solution.
-        const reference = artifact.references?.[offer.referenceIndex ?? 0];
-        adoptedPaths = artifact.references?.flatMap(ref => ref.kind === 'material' ? [ref.path] : []);
-        if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
-        targetPath = reference.path;
-        existing = !!alreadyArchived;
-      }
+      const {collection, material, existing, adoptedPaths} = await resolveChatMaterial(offer, checkTarget);
       checkTarget();
-      const collection = await loadLessonMaterials(offer.lessonId);
-      checkTarget();
-      const material = collection.materials.find(candidate => candidate.path === targetPath);
-      if (!material || collection.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
       if (archiveOnly) {
         setChatTransferNotice({message: existing ? t('Bereits im Materialarchiv') : t('Im Materialarchiv gespeichert'),
           lessonId: offer.lessonId, paths: adoptedPaths});

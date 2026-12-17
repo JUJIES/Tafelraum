@@ -1,7 +1,8 @@
 import {createContext, useContext, type ContextType, type DragEvent} from 'react';
 import {Archive, Presentation} from 'lucide-react';
 import type {ChatArtifact} from './ChatArtifacts';
-import type {DraftFile, LessonChat} from './lesson-chat-client';
+import {chatAction, type ChatReference, type DraftFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {loadLessonMaterials, uploadLessonMaterial} from './lesson-materials';
 import {t} from './i18n';
 
 export const chatMaterialDragMime = 'application/x-tafelraum-chat-material';
@@ -10,6 +11,43 @@ export type ChatMaterialOffer = {
   kind: ChatArtifact['kind']; referenceIndex?: number; recoverMaterial?: boolean; imageSize?: {width: number; height: number}; pdf?: boolean;
   source?: {file: DraftFile} | {savedId: string} | {path: string};
 };
+
+// Archive and canvas targets resolve the same entry. Recheck before writing
+// a context file and before reading back an asynchronous adoption.
+export async function resolveChatMaterial(offer: ChatMaterialOffer, checkTarget: () => void) {
+  let targetPath: string;
+  let adoptedPaths: string[] | undefined;
+  let existing = false;
+  const source = offer.source;
+  if (source && 'path' in source) {
+    targetPath = source.path;
+    existing = true;
+  } else if (source) {
+    const draft = 'file' in source ? source.file : await chatAction<PreviewFile>(
+      'context-read', {lessonId: offer.lessonId, id: source.savedId}, offer.connectionId);
+    checkTarget();
+    const file = new File([Uint8Array.from(atob(draft.data), byte => byte.charCodeAt(0))], draft.name, {type: draft.type});
+    const upload = await uploadLessonMaterial(offer.lessonId, file);
+    targetPath = upload.material.path;
+    existing = !upload.created;
+  } else {
+    const {artifact, alreadyArchived} = await chatAction<{artifact: {references?: ChatReference[]}; alreadyArchived?: boolean}>('artifact-adopt',
+      {conversationId: offer.conversationId, artifactId: offer.artifactId, lessonId: offer.lessonId, recoverMaterial: offer.recoverMaterial}, offer.connectionId);
+    // The default is the student material. A drag can also select the solution.
+    const reference = artifact.references?.[offer.referenceIndex ?? 0];
+    adoptedPaths = artifact.references?.flatMap(ref => ref.kind === 'material' ? [ref.path] : []);
+    if (reference?.kind !== 'material' || reference.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+    targetPath = reference.path;
+    existing = !!alreadyArchived;
+  }
+  checkTarget();
+  const collection = await loadLessonMaterials(offer.lessonId);
+  checkTarget();
+  const material = collection.materials.find(candidate => candidate.path === targetPath);
+  if (!material || collection.lessonId !== offer.lessonId) throw Error(t('Ergebnis nicht verfügbar'));
+  return {collection, material, existing, adoptedPaths};
+}
+
 export type ChatMaterialActions = {
   onDrag(offer?: ChatMaterialOffer): void;
   onPlace(offer: ChatMaterialOffer): Promise<void>;

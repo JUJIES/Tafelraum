@@ -476,10 +476,19 @@ try {
       stored = await (await upload).json();
       await page.getByText('Im Materialarchiv gespeichert',{exact:true}).waitFor();
       const locate = page.locator('.lesson-chat-references .chat-locate');
+      // A slow first lookup must not reopen a preview the teacher already dismissed.
+      const firstLookup = Promise.withResolvers();
+      await page.route('**/_agent-experiment/reference', route => firstLookup.resolve(route), {times:1});
+      await locate.press('Enter');
+      const delayed = await firstLookup.promise;
       await locate.press('Enter');
       await panel.locator('.lesson-material-hover-preview').waitFor();
       await panel.getByLabel('Material schließen').click();
       await panel.waitFor({state:'detached'});
+      await delayed.fulfill({json: {...delayed.request().postDataJSON(), archivePath: stored.archiveMaterialPath}});
+      await (await delayed.request().response())?.finished();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await panel.count(), 0, 'An obsolete reference reopened the material panel');
       await material.click();
       await settle();
       const row = panel.locator('[data-material-path]').filter({hasText:file.name});

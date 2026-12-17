@@ -38,7 +38,8 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
     }
   }, [item.status]);
   const [working, setWorking] = useState(false);
-  const [failedAction, setFailedAction] = useState<'place' | 'recover'>();
+  const [failure, setFailure] = useState<{lessonId: string; action: 'place' | 'recover'}>();
+  const failedAction = failure && failure.lessonId === lessonId ? failure.action : undefined;
   const conversationId = chat.conversation?.id;
   const previousLesson = item.lessonId && item.lessonId !== lessonId ? item.lessonId : undefined;
   const previousTarget = previousLesson ? lessonName(previousLesson) : undefined;
@@ -58,13 +59,13 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
   async function place() {
     if (!offer || !chat.isCurrent(conversationId, chat.connectionId, lessonId)) return;
     setWorking(true);
-    setFailedAction(undefined);
+    setFailure(undefined);
     adopting.current = true;
     try {
       await onPlace(offer);
     } catch {
       adopting.current = false;
-      setFailedAction(recoverMaterial ? 'recover' : 'place');
+      setFailure({lessonId: offer.lessonId, action: recoverMaterial ? 'recover' : 'place'});
     } finally {
       setWorking(false);
     }

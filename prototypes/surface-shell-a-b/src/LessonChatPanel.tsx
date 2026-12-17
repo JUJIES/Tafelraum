@@ -301,7 +301,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   materialActions: ChatMaterialActions;
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; open: boolean; workspace: boolean; width: number;
   onAgentRights(trigger: HTMLButtonElement): void;
-  onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onResize(value: number): void; onFollow(reference: ChatReference): Promise<void>;
+  onOpenChange(open: boolean): void; onWorkspaceChange(workspace: boolean): void; onResize(value: number): void; onFollow(reference: ChatReference, signal: AbortSignal): Promise<void>;
 }) {
   const load = useMemo(() => lessonId ? chatMaterialLoader(lessonId) : undefined, [lessonId, materialRevision]);
   const canvas = useMemo(() => lessonId && canvasUsage && load
@@ -535,16 +535,26 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     catch (reason) { fail(reason); throw reason; }
   }
 
+  const lookup = useRef<AbortController | null>(null);
+  useEffect(() => () => lookup.current?.abort(), [conversationId, chat.connectionId]);
+
   async function openReference(reference: ChatReference) {
+    lookup.current?.abort();
+    const controller = new AbortController();
+    lookup.current = controller;
+    const {signal} = controller;
     clearError();
     try {
-      const current = await chatAction<ChatReference>('reference', reference, chat.connectionId);
-      if (chat.isCurrent(conversationId, chat.connectionId)) {
-        await onFollow(current);
-        if (chat.isCurrent(conversationId, chat.connectionId) && panel.current?.dataset.workspace) showWorkspace(false);
-      }
+      const current = await chatAction<ChatReference>('reference', reference, chat.connectionId, signal);
+      // Following the reference may itself switch lessons. Check the source only before navigation.
+      if (signal.aborted || !chat.isCurrent(conversationId, chat.connectionId, lessonId)) return;
+      await onFollow(current, signal);
+      if (!signal.aborted && chat.isCurrent(conversationId, chat.connectionId) && panel.current?.dataset.workspace) showWorkspace(false);
+    } catch (reason) {
+      if (!signal.aborted) fail(reason);
+    } finally {
+      if (lookup.current === controller) lookup.current = null;
     }
-    catch (reason) { fail(reason); }
   }
 
   function attachSaved(file: ContextFile) {
