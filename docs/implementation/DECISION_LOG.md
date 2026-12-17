@@ -8,6 +8,14 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Preserve edits across canvas actions
+
+List toggles keep each paragraph’s alignment and inline marks, including
+pasted bullets with nonbreaking spaces. When moving a worksheet, include
+covers attached to its notes by owner ID. Quick actions keep keyboard
+activation inside the focused button. PDF import and preview share one
+loading task lifecycle per request. No stored formats changed.
+
 ## 2026-12-17 · Keep material controls consistent across source changes
 
 Resolve HTML package capabilities independently of the encoded entry name.
