@@ -1113,6 +1113,10 @@ test('Native account replacement drains the old connection and isolates archive 
   const whilePending = await state();
   const pending = whilePending.messages.find(message => message.turnId === staleQuestion.turnId);
   assert.deepEqual(pending.effects.map(effect => effect.status), ['confirmed', 'pending']);
+  assert.equal((await post('turn', null, first.connectionId)).status, 400);
+  const conflict = await turn(first.connectionId, 'changed question', {clientTurnId: staleQuestion.turnId});
+  assert.equal(conflict.status, 409);
+  assert.match((await conflict.json()).error, /anderen Inhalt/);
   const duplicate = await turn(first.connectionId, 'context awaiting revocation', {clientTurnId: staleQuestion.turnId});
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).status, 'running');
