@@ -1,5 +1,5 @@
 // Isolated real React/IndexedDB regression check. Every archive request is synthetic.
-// From the app directory: npm run test:storage-material-browser
+// From the app directory: npm run test:storage-material-browser [-- webkit]
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -11,11 +11,13 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../prototypes/surface-shell-a-b/package.json', import.meta.url));
 const {createServer} = await import(require.resolve('vite'));
 const {default: react} = await import(require.resolve('@vitejs/plugin-react'));
-const {chromium} = process.argv[2]
-  ? await import(pathToFileURL(path.resolve(process.argv[2])).href)
-  : require('playwright');
+const target = process.argv[2] ?? 'chromium';
+// Existing external adapters export their launcher as chromium.
+const engine = ['chromium', 'webkit'].includes(target)
+  ? require('playwright')[target]
+  : (await import(pathToFileURL(path.resolve(target)).href)).chromium;
 const cacheDir = await mkdtemp(path.join(tmpdir(), 'tafelraum-storage-material-'));
-const output = path.join(root, 'output/storage-material-regression');
+const output = path.join(root, 'output/storage-material-regression', target === 'webkit' ? 'webkit' : '');
 await mkdir(output, {recursive: true});
 
 const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div>
@@ -104,7 +106,7 @@ const archiveRoute = async route => {
 };
 try {
   await server.listen();
-  browser = await chromium.launch({headless:true});
+  browser = await engine.launch({headless:true});
   const page = await browser.newPage({viewport:{width:1100,height:800}});
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));

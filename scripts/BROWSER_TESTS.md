@@ -12,7 +12,7 @@ The suite uses its own temporary archives, browser profiles and loopback servers
 
 | Check | What it exercises |
 | --- | --- |
-| `test:storage-material-browser` | Archive writes, the browser cache, lesson switching and material recovery. |
+| `test:storage-material-browser` | Archive writes, the browser cache, lesson switching and material recovery. Chromium runs by default. Use `npm run test:storage-material-browser -- webkit` for WebKit. Its reports are separate under `output/storage-material-regression/webkit/`. |
 | [Concurrent agent and teacher lesson switches](agent-lesson-switch-browser-test.mjs) | Holds a real archive acknowledgement and checks teacher navigation, the CLI response and Room presentation guards in Chromium and WebKit. `npm run test:agent-switch-browser`. |
 | [Agent canvas selection and removal](agent-canvas-edit-browser-test.mjs) | Real teacher engine, archive and Room with a synthetic board. Checks a selection while a save is pending, atomic removal, stale revisions, separate teacher and Room histories, and reopening in a clean browser context. From the repository root, run `node scripts/agent-canvas-edit-browser-test.mjs chromium` and repeat with `webkit`. |
 | [File import during a lesson switch](device-import-navigation-browser-test.mjs) | Drops a file before switching and picks a device file before or during a switch. Chromium and WebKit check saved image IDs, rendered pixels after reload, the destination lesson, failure and timeout. Run `npm run test:device-import-browser`. |
