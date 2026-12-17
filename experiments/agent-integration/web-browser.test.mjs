@@ -851,3 +851,24 @@ test('closing the verification tab dismisses the live request and rejects a late
   assert.equal(turn.snapshot('chat').pending, undefined);
   assert.equal(turn.answer(request.id, true), false);
 });
+
+test('reading and saving the same tracked PDF link uses the originally approved bytes', async t => {
+  const transfers = [];
+  const file = url + 'lesson.pdf';
+  const state = await fixture(t, async target => {
+    transfers.push(target.href);
+    return {mime:'application/pdf', bytes:await readFile('scripts/fixtures/agent-media/two-pages.pdf')};
+  });
+  const {run} = state.start();
+  await run({url});
+  await state.context.pages()[0].setContent('<a href="' + file + '?utm_source=school">Worksheet</a>');
+  const worksheet = ref(await run({}), 'Worksheet');
+  const first = await run({mode:'pdf',ref:worksheet});
+  assert.equal(JSON.parse(first[1].text).source, file);
+  const saved = await run({mode:'download',ref:worksheet});
+  assert.equal(JSON.parse(saved[1].text).source, file);
+  const blocked = await run({mode:'download',url:file + '?version=2'});
+  assert.equal(blocked.length, 1);
+  assert.deepEqual(transfers, [file]);
+  assert.equal(state.requests.length, 2); // One page approval and one file approval.
+});
