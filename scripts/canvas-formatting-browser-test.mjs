@@ -965,6 +965,35 @@ async function checkImageRotation(page) {
     const matrix = new DOMMatrix(getComputedStyle(el).transform);
     return Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI * 100) / 100;
   });
+  if (page.context().browser().browserType().name() === 'chromium') {
+    const session = await page.context().newCDPSession(page);
+    const send = async (type, touchPoints) => {
+      await session.send('Input.dispatchTouchEvent', {type, touchPoints});
+      await paint();
+    };
+    try {
+      await session.send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:2});
+      const first = {...controls, id:1};
+      const mid = {...first, x:first.x + 80};
+      const second = {...controls, id:2};
+      await send('touchStart', [first]);
+      await send('touchMove', [mid]);
+      const angle = await angleDegrees();
+      assert.notEqual(angle, 13);
+      await send('touchStart', [mid, second]);
+      await send('touchMove', [mid, {...second, x:second.x - 60}]);
+      assert.equal(await preview.count(), 1, 'A second touch must preserve the rotation preview');
+      assert.equal(await angleDegrees(), angle, 'Another finger must not take over a rotation');
+      await send('touchMove', [{...mid, x:mid.x + 50}, {...second, x:second.x - 60}]);
+      assert.notEqual(await angleDegrees(), angle);
+      await send('touchCancel', []);
+      assert.equal(await preview.count(), 0);
+      assert.deepEqual(await snapshot(), [image, note]);
+    } finally {
+      await session.send('Emulation.setTouchEmulationEnabled', {enabled:false});
+      await session.detach();
+    }
+  }
   const start = async () => {
     await page.mouse.move(controls.x, controls.y);
     await page.evaluate(() => window.addEventListener('pointerdown', e => {

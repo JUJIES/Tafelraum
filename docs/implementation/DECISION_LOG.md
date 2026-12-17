@@ -29,6 +29,12 @@ even when focus has moved outside the popover. For rotation, cover grips,
 text, covered material and annotation moves, discard interrupted previews
 using the same window events as crop. A late release cannot commit the edit.
 
+Apply the same rule to the text toolbar and projected media. Restore the
+previous toolbar placement, including automatic placement. In the photo
+editor and worksheet controls only the active pointer can finish or cancel
+the current adjustment. Window blur rolls it back. A second touch during
+image rotation leaves selection and rotation with the first pointer.
+
 ## 2026-12-17 · Keyboard dismissal and interrupted toolbar drags
 
 Escape returns focus to the trigger when leaving settings or a keyboard-opened

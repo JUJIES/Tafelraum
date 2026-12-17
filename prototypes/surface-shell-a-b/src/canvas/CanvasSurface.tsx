@@ -2339,10 +2339,14 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       onClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasClickCapture(event); }}
       onContextMenuCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasContextMenu(event); }}
       onDoubleClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .rich-text-selection-overlay, .timer-widget"))) handleCanvasDoubleClickCapture(event); }}
+      onTouchStartCapture={event => {
+        // Excalidraw clears the selection on a two-finger touchstart independently of pointerdown.
+        if (event.touches.length > 1 && isImageRotating()) event.stopPropagation();
+      }}
       onPointerDownCapture={event => {
         // Keep a second contact out of both the native canvas and projected hit targets
         // before they can change selection or capture the pointer.
-        if (getMovingAnnotationId() || isTextMoving()) {
+        if (getMovingAnnotationId() || isTextMoving() || isImageRotating()) {
           event.preventDefault();
           event.stopPropagation();
           return;
