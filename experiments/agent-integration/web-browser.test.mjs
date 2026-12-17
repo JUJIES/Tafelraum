@@ -95,6 +95,18 @@ test('a later document keeps working refs, screenshots stay private until offere
   assert.equal(state.context.pages().length, 0);
 });
 
+test('citing the page after offering a screenshot preserves its material source link', async t => {
+  const state = await fixture(t);
+  const {run, author, controller} = state.start();
+  const detail = await run({url: url + 'detail'});
+  const capture = await run({mode: 'screenshot', ref: ref(detail, 'Test Sheet')});
+  const {path} = JSON.parse(capture[1].text);
+  await author.call('offer_material', {kind: 'file', title: 'Preview', path}, controller.signal);
+  const citation = await run({mode: 'cite'});
+  assert.equal(JSON.parse(citation[0].text).url, url + 'detail');
+  assert.deepEqual([...state.sources.values()], [{title: 'Preview', url: url + 'detail', artifactId: 'image'}]);
+});
+
 test('manual login never returns the sign-in form, handoff locks the session, denial stops retries', async t => {
   const state = await fixture(t);
   const {run, finish} = state.start();
