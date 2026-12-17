@@ -42,6 +42,8 @@ export async function verifyDesktopWebDirectory(directory) {
     }
   }
   await collect(directory);
+  // New desktop builds have two Vite entries. Keep historical ZIP checks independent.
+  assert.ok(files.includes('room.html'), 'Missing built desktop Room entry point: room.html');
   return verifyWebAssets(files, name => readFile(path.join(directory, name), 'utf8'));
 }
 

@@ -7,6 +7,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {downloadIdentity, packageDownload} from './package-desktop-download.mjs';
 import {readDesktopRelease} from './desktop-release-config.mjs';
+import {verifyDesktopWebDirectory} from './verify-desktop-web-assets.mjs';
 import {verifyDownload} from './verify-desktop-download.mjs';
 import {verifyPublishedDownload} from './verify-published-download.mjs';
 import {archiveTar} from './archive-tar.mjs';
@@ -24,6 +25,14 @@ async function fixture(t,prefix){
  t.after(()=>rm(root,{recursive:true,force:true}));
  return root;
 }
+
+test('desktop staging requires the Room entry alongside the teacher entry',async t=>{
+ const web=await fixture(t,'desktop-web-');
+ await writeFile(path.join(web,'index.html'),'<main>Teacher</main>');
+ await assert.rejects(verifyDesktopWebDirectory(web),/Missing.*room\.html/);
+ await writeFile(path.join(web,'room.html'),'<main>Room</main>');
+ await verifyDesktopWebDirectory(web);
+});
 
 async function downloadFixture(root,identity,fields={},asset='window.appRegistry=[];'){
  const filename=path.join(root,identity.filename);
@@ -182,6 +191,7 @@ test('signed Mac packaging checks the selected delivery and rejects private reso
  await mkdir(path.dirname(executable),{recursive:true});
  await mkdir(resources,{recursive:true});
  await mkdir(path.join(web,'assets'),{recursive:true});
+ await writeFile(path.join(web,'room.html'),'<main>Room</main>');
  await writeFile(path.join(web,'index.html'),'<script src="assets/index-a1b2.js"></script>');
  await writeFile(path.join(web,'assets/index-a1b2.js'),'window.appRegistry=[];');
  await copyFile(path.join(app,'distribution.json'),path.join(resources,'distribution.json'));
