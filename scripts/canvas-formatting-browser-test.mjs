@@ -1513,6 +1513,11 @@ try {
   const rightX = east.x + east.width / 2;
   const rightY = east.y + east.height / 2;
   await page.mouse.move(rightX, rightY);
+  await page.mouse.down({button:'right'});
+  await page.mouse.move(rightX - 25, rightY);
+  await page.mouse.up({button:'right'});
+  assert.deepEqual(await readImage(), beforeTrim, 'A secondary-button drag must not trim the image');
+  await page.mouse.move(rightX, rightY);
   await page.mouse.down();
   await page.mouse.move(rightX - 25, rightY, { steps: 5 });
   await page.mouse.up();
@@ -1536,14 +1541,20 @@ try {
     await page.mouse.down();
     await page.mouse.move(startX + box.width / 2, startY + box.height / 2, { steps: 4 });
   };
-  await cropSurface.evaluate(el => el.addEventListener('pointerdown', e => {
-    window.cropTestPointerId = e.pointerId;
-  }, { once: true }));
-  await drawRect();
-  await cropSurface.dispatchEvent('pointercancel', { pointerId: await page.evaluate(() => window.cropTestPointerId) });
-  await page.mouse.up();
-  assert.deepEqual(await readImage(), trimmed, 'An interrupted selection must preserve the previous crop');
-  assert.equal(await cropFrame.locator('.image-crop-selection-window').count(), 0);
+  for (const reason of ['pointercancel', 'blur', 'lostpointercapture']) {
+    await cropSurface.evaluate(el => el.addEventListener('pointerdown', e => {
+      window.cropTestPointerId = e.pointerId;
+    }, { once: true }));
+    await drawRect();
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else if (reason === 'lostpointercapture') {
+      await cropSurface.evaluate(el => el.releasePointerCapture(window.cropTestPointerId));
+      await page.mouse.move(startX + box.width / 2 + 1, startY + box.height / 2);
+    } else await cropSurface.dispatchEvent('pointercancel', { pointerId: await page.evaluate(() => window.cropTestPointerId) });
+    await page.mouse.up();
+    assert.deepEqual(await readImage(), trimmed, reason + ' must preserve the previous crop');
+    assert.equal(await cropFrame.locator('.image-crop-selection-window').count(), 0);
+  }
   await drawRect();
   await page.mouse.up();
   await cropFrame.waitFor({state:'hidden'});

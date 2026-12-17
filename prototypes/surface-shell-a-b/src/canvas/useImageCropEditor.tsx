@@ -143,56 +143,40 @@ export function useImageCropEditor(
     }
   }, [api, closeImageCropMenu, rootRef, setCanvasActionError]);
 
-  const startImageCropSelectionDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!api || !imageCropSelection) return;
-    const image = api.getSceneElements().find((element) => (
-      element.id === imageCropSelection.imageId && element.type === "image" && !element.isDeleted
-    ));
-    if (!image || image.type !== "image") return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const point = viewportCoordsToSceneCoords({ clientX: event.clientX, clientY: event.clientY }, api.getAppState());
-    imageCropSelectionDrag.current = {
-      image,
-      mode: "select",
-      naturalHeight: imageCropSelection.naturalHeight,
-      naturalWidth: imageCropSelection.naturalWidth,
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startPoint: imagePointToNormalized(image, point),
-    };
-  }, [api, imageCropSelection]);
-
-  const startImageTrimDrag = useCallback((
+  const startCropDrag = useCallback((
     event: ReactPointerEvent<HTMLButtonElement>,
-    handle: ImageCropTrimHandle,
+    handle?: ImageCropTrimHandle,
   ) => {
-    if (!api || imageCropSelection?.mode !== "trim" || !imageCropSelection.rect) return;
-    const image = api.getSceneElements().find((element) => (
-      element.id === imageCropSelection.imageId && element.type === "image" && !element.isDeleted
-    ));
-    if (!image || image.type !== "image") return;
+    if (!api || !imageCropSelection || imageCropSelectionDrag.current || event.button !== 0 || !event.isPrimary) return;
+    const rect = imageCropSelection.rect;
+    if (handle && !rect) return;
+    const image = api.getSceneElements().find(element => element.id === imageCropSelection.imageId);
+    if (!image || image.type !== "image" || image.isDeleted) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = viewportCoordsToSceneCoords(event, api.getAppState());
     const pointer = imagePointToNormalized(image, point);
-    const rect = imageCropSelection.rect;
-    const edgeX = handle.includes("east") ? rect.x + rect.width : rect.x;
-    const edgeY = handle.includes("south") ? rect.y + rect.height : rect.y;
-    imageCropSelectionDrag.current = {
-      grabOffset: { x: pointer.x - edgeX, y: pointer.y - edgeY },
-      handle,
+    const drag = {
       image,
-      mode: "trim",
       naturalHeight: imageCropSelection.naturalHeight,
       naturalWidth: imageCropSelection.naturalWidth,
       pointerId: event.pointerId,
       startClientX: event.clientX,
       startClientY: event.clientY,
-      startRect: imageCropSelection.rect,
+    };
+    if (!handle || !rect) {
+      imageCropSelectionDrag.current = { ...drag, mode: "select", startPoint: pointer };
+      return;
+    }
+    const edgeX = handle.includes("east") ? rect.x + rect.width : rect.x;
+    const edgeY = handle.includes("south") ? rect.y + rect.height : rect.y;
+    imageCropSelectionDrag.current = {
+      grabOffset: { x: pointer.x - edgeX, y: pointer.y - edgeY },
+      ...drag,
+      handle,
+      mode: "trim",
+      startRect: rect,
     };
   }, [api, imageCropSelection]);
 
@@ -230,9 +214,9 @@ export function useImageCropEditor(
       setImageCropSelection(next);
     };
 
-    const cancelSelection = (event: PointerEvent) => {
+    const cancelSelection = (event: PointerEvent | FocusEvent) => {
       const drag = imageCropSelectionDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag || ("pointerId" in event && drag.pointerId !== event.pointerId)) return;
       imageCropSelectionDrag.current = null;
       restorePreview(drag);
     };
@@ -273,10 +257,14 @@ export function useImageCropEditor(
     window.addEventListener("pointermove", continueSelection, true);
     window.addEventListener("pointerup", finishSelection, true);
     window.addEventListener("pointercancel", cancelSelection, true);
+    window.addEventListener("lostpointercapture", cancelSelection, true);
+    window.addEventListener("blur", cancelSelection);
     return () => {
       window.removeEventListener("pointermove", continueSelection, true);
       window.removeEventListener("pointerup", finishSelection, true);
       window.removeEventListener("pointercancel", cancelSelection, true);
+      window.removeEventListener("lostpointercapture", cancelSelection, true);
+      window.removeEventListener("blur", cancelSelection);
     };
   }, [api, clearImageCropSelection, transformDragThreshold]);
 
@@ -331,7 +319,7 @@ export function useImageCropEditor(
           className="image-crop-selection-surface"
           type="button"
           aria-label={t("Ausschnitt aufziehen")}
-          onPointerDown={startImageCropSelectionDrag}
+          onPointerDown={(event) => startCropDrag(event)}
         />
       ) : (
         <div
@@ -363,7 +351,7 @@ export function useImageCropEditor(
           aria-label={t(label)}
           title={t(label)}
           style={getImageCropTrimHandleStyle(handle, imageCropSelection.rect!)}
-          onPointerDown={(event) => startImageTrimDrag(event, handle)}
+          onPointerDown={(event) => startCropDrag(event, handle)}
         />
       ))}
     </div>
