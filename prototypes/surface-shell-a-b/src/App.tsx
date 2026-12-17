@@ -367,7 +367,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
   }, [open]);
 
   return (
-    <div className="settings-menu" ref={rootRef}>
+    <div className="settings-menu" ref={rootRef} data-owns-escape={open || update.open || undefined}>
       <button
         ref={triggerRef}
         className="action-button icon-only settings-trigger"

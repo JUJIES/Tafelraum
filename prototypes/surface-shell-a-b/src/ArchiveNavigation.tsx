@@ -317,8 +317,9 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
         dismissMenu();
         return;
       }
-      // Nested editors and the open class picker own their Escape before the archive.
-      if (event.target instanceof Element && (event.target.closest("input, textarea, dialog[open]")
+      // Window-level popovers own Escape even when focus remains outside them.
+      if (document.querySelector("dialog[open], [data-owns-escape]")) return;
+      if (event.target instanceof Element && (event.target.closest('input, textarea, select, [role="dialog"]')
         || event.target.closest(".class-picker")?.querySelector(".class-picker-popover"))) return;
       setSelectedSubjectIds([]);
       subjectSelectionAnchorRef.current = null;
