@@ -507,9 +507,12 @@ export function createWebBrowser(start = launch, store, retrieve) {
       }
       if (mode === 'switch') {
         const tab = site.context.pages().find(tab => tabId(tab) === args.tab);
-        if (!tab || webURL(tab.url())?.origin !== site.origin) throw Error();
+        const unavailable = () => new BrowserError('Tab nicht verfügbar. Offene Tabs erneut prüfen.');
+        if (!tab || webURL(tab.url())?.origin !== site.origin) throw unavailable();
+        // Keep the current document and its refs until the requested tab is active.
+        try { await tab.bringToFront(); } catch { throw unavailable(); }
+        if (tab.isClosed() || webURL(tab.url())?.origin !== site.origin) throw unavailable();
         page = tab;
-        await page.bringToFront();
       }
       if (mode === 'forget') {
         await approve('Browsersitzung für ' + site.origin + ' schließen und lokale Anmeldedaten verwerfen?');

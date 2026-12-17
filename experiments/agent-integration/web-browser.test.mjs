@@ -233,6 +233,21 @@ test('card overlays keep real targets, context, numbered map, readable text and 
   assert.match(state.requests.at(-1),/Other heading/);
 });
 
+test('switching to a closed tab preserves the current document and its refs', async t => {
+  const state = await fixture(t);
+  const {run} = state.start();
+  const home = await run({url});
+  const detail = await run({mode:'newTab', ref:ref(home, 'Details')});
+  const back = ref(detail, 'Return');
+  const tabs = JSON.parse((await run({mode:'tabs'}))[0].text);
+  const closed = tabs.find(tab => !tab.current);
+  await state.context.pages()[0].close();
+  const failed = await run({mode:'switch', tab:closed.tab});
+  const result = await run({actions:[{type:'click', ref:back}]});
+  assert.match(result.at(-1).text, /Query/);
+  assert.match(failed[0].text, /Tab nicht verfügbar/);
+});
+
 test('tabs stay selected and history returns to the original document', async t => {
   const state = await fixture(t);
   const {run} = state.start();
