@@ -1185,7 +1185,7 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
   assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
-  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection']) {
+  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection', 'automation', 'media-preview']) {
     assert.equal((await post(action, staleQuestion, first.connectionId)).status, 409, action);
   }
   assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);

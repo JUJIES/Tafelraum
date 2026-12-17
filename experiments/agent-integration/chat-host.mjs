@@ -509,6 +509,26 @@ export async function createLessonChatHost({
     })};
   }
 
+  async function handleLogin(action, req, json) {
+    if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
+    try {
+      if (action === 'logout') return json(200, await session.disconnect(stopChatgptLogin));
+      const body = await readJson(req, 2048);
+      if (action === 'login-cancel') {
+        await session.cancel(body?.attemptId);
+        return json(200, {ok: true});
+      }
+      const device = personal && body?.type === 'chatgptDeviceCode';
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== (device ? 1 : 0)) {
+        return json(400, {error: 'Wähle das Konto im ChatGPT-Anmeldefenster.'});
+      }
+      if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
+      return json(200, {authorizationUrl: await session.begin(device ? 'chatgptDeviceCode' : 'chatgpt')});
+    } catch (error) {
+      return json(409, {error: error.message});
+    }
+  }
+
   // Keep the two roles of one open pair available independently. A different
   // result replaces both views. Opening a key never extends the sheet's lease.
   const browserPreviews = new Map();
@@ -683,6 +703,61 @@ export async function createLessonChatHost({
       artifactAction = undefined;
       busy = false;
       done();
+    }
+  }
+
+  function abortOnClose(res, controller) {
+    const abort = () => controller.abort();
+    res.once('close', abort);
+    if (res.destroyed) abort();
+    return () => res.off('close', abort);
+  }
+
+  async function handleSuggestion(req, res, json) {
+    const current = connection;
+    const source = current?.suggestion;
+    const {conversationId, turnId} = await readJson(req, 1024);
+    const valid = () => suggestionFor(conversationId) === source;
+    if (!source || source.used || conversationId !== current.conversationId || turnId !== source.turnId
+      || !valid()) return json(200, {});
+    // One sample per confirmed turn. Never take a prompt or native ID from the renderer.
+    source.used = true;
+    const detach = abortOnClose(res, source.controller);
+    try {
+      if (source.controller.signal.aborted) return;
+      const text = await current.agent.suggest(source.nativeId, source.controller.signal);
+      const allowed = text && valid() && await checkAccess(current) && valid();
+      if (!res.destroyed) return json(200, allowed ? {text} : {});
+    } catch {
+      if (!res.destroyed) return json(200, {});
+    } finally {
+      detach();
+    }
+  }
+
+  async function handleArtifactRequest(action, req, res, json) {
+    const account = login;
+    const value = await readJson(req, 2048);
+    if (account !== login) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+    // A removal followed by a restore can complete while a result
+    // verifies a different source. Check the epoch at response time.
+    const version = accessVersion;
+    const unavailable = () => account !== login || closing || version !== accessVersion ||
+      collectionChange || contextRemoval || conversationChange || connectionStatus().phase !== 'connected';
+    const controller = action === 'artifact-preview' ? new AbortController() : undefined;
+    const detach = controller && abortOnClose(res, controller);
+    try {
+      if (unavailable()) throw Error('Der Quellenzugriff wird geändert.');
+      const result = await handleArtifact(action, value, controller?.signal);
+      if (controller?.signal.aborted) return;
+      if (unavailable()) {
+        return json(409, {error: 'Der Quellenzugriff wurde geändert.'});
+      }
+      return json(200, result);
+    } catch (error) {
+      if (!controller?.signal.aborted) return json(409, {error: error.message});
+    } finally {
+      detach?.();
     }
   }
 
@@ -961,6 +1036,152 @@ export async function createLessonChatHost({
       conversations: recallConversations, collection: recallNeedsCollection}};
   }
 
+  function isCurrentAccount(account, status = connectionStatus()) {
+    return account === login && status.phase === 'connected' && !closing;
+  }
+
+  async function handleModel(req, json) {
+    if (!session) return json(404, {error: 'Seite nicht gefunden.'});
+    const account = login;
+    const body = await readJson(req, 2048).catch(() => undefined);
+    const {model} = body ?? {};
+    const status = connectionStatus();
+    if (!isCurrentAccount(account, status)) {
+      return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+    }
+    const option = status.models?.find(entry => entry.slug === model);
+    const effort = body?.effort === undefined ? option?.defaultEffort : body.effort;
+    if (!option || Object.keys(body).some(key => !['model', 'effort'].includes(key))
+      || (effort !== undefined && !option.efforts?.includes(effort))) {
+      return json(400, {error: 'Dieses Modell steht für das verbundene ChatGPT-Konto nicht zur Auswahl.'});
+    }
+    if (model === status.model && effort === status.effort) return json(200, {model, effort, chatVersion});
+    if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+    account.effort = effort;
+    if (model !== status.model) {
+      // Model context belongs to the thread. Service grants belong to the login.
+      retire(connection);
+      account.chatgpt = {...account.chatgpt, model};
+    }
+    return json(200, {model, effort, chatVersion: ++chatVersion});
+  }
+
+  async function handleAutomation(req, json) {
+    const grants = automation;
+    const body = await readJson(req, 2048);
+    if (!grants || grants !== automation || closing || connectionStatus().phase !== 'connected') {
+      return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+    }
+    const {kind, enabled, action: proof} = body ?? {};
+    const fields = ['kind', 'enabled', ...(enabled ? ['action'] : [])];
+    if ((!['media', 'search'].includes(kind) && !(enabled && kind === 'image'))
+      || typeof enabled !== 'boolean' || Object.keys(body).some(key => !fields.includes(key))) {
+      return json(400, {error: 'Ungültige Freigabe.'});
+    }
+    if (!enabled) {
+      grants.revoke(kind);
+      stopNativeCapability(kind);
+    } else {
+      if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+      enabling = grants;
+      try {
+        if (!await grants.enable({kind, action: proof}) || automation !== grants) {
+          return json(409, {error: 'Die Freigabe wurde nicht bestätigt.'});
+        }
+      } finally { if (enabling === grants) enabling = undefined; }
+    }
+    chatVersion++;
+    return json(200, grants.status());
+  }
+
+  async function handleMediaPreview(req, json) {
+    const current = connection;
+    const {id, conversationId} = await readJson(req, 2048);
+    if (media && current?.agent && current.conversationId === conversationId && typeof id === 'string'
+      && current.previews.has(id) && await checkAccess(current)) {
+      const preview = await previewMedia(current, id).catch(() => undefined);
+      if (preview && await checkAccess(current)) return json(200, preview);
+    }
+    return json(404, {error: 'Vorschau nicht verfügbar'});
+  }
+
+  async function handleWorkMode(req, json) {
+    if (!usesWorkModes) return json(404, {error: 'Seite nicht gefunden.'});
+    const account = login;
+    const body = await readJson(req, 2048).catch(() => undefined);
+    const {mode, expectedMode} = body ?? {};
+    if (!workModes.includes(mode) || !workModes.includes(expectedMode)
+      || Object.keys(body).some(key => !['mode', 'expectedMode'].includes(key))) {
+      return json(400, {error: 'Der Arbeitsmodus wurde nicht gültig ausgewählt.'});
+    }
+    if (workModeChange) return json(409, {error: 'Der Arbeitsmodus wird bereits geändert.'});
+    workModeChange = (async () => {
+      try {
+        if (!isCurrentAccount(account)) {
+          return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
+        }
+        await checkArchive();
+        const previous = await files.getWorkMode(account.recipient);
+        if (!isCurrentAccount(account)) {
+          return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
+        }
+        if (previous !== expectedMode) return {error: 'Der Arbeitsmodus wurde zwischenzeitlich geändert.'};
+        const difference = workModes.indexOf(mode) - workModes.indexOf(previous);
+        if (difference > 0 && busy) return {error: 'Der Auftrag läuft. Wähle den Arbeitsmodus nach Abschluss.'};
+        if (difference < 0) {
+          ++workModeVersion;
+          connection?.suggestion?.controller.abort();
+          if (busy) retire(connection);
+          blockedWorkModes.add(account.recipient);
+        }
+        const saved = await files.setWorkMode(account.recipient, mode, previous);
+        if (saved === false) return {error: 'Der Arbeitsmodus wurde zwischenzeitlich geändert.'};
+        blockedWorkModes.delete(account.recipient);
+        if (difference >= 0 && (account !== login || closing)) return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
+        return {workMode: saved};
+      } catch {
+        return {error: 'Der Arbeitsmodus konnte nicht sicher gelesen oder gespeichert werden.'};
+      } finally {
+        chatVersion++;
+      }
+    })();
+    try {
+      const result = await workModeChange;
+      return json(result.error ? 409 : 200, result);
+    } finally { workModeChange = undefined; }
+  }
+
+  async function handleCollection(req, json) {
+    const account = login;
+    const {granted} = await readJson(req, 2048);
+    if (typeof granted !== 'boolean') return json(400, {error: 'Ungültige Sammlungsfreigabe.'});
+    if (!isCurrentAccount(account) || !navigation) {
+      return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+    }
+    if (collectionChange) return json(409, {error: 'Die Sammlungsfreigabe wird geändert.'});
+    invalidateAccess();
+    collectionChange = (async () => {
+      // Revoke the live generation before waiting on archive persistence.
+      if (!granted && artifactAction?.dependencies.collection) artifactAction.controller.abort();
+      if (!granted && connection?.collection) retire(connection);
+      await checkArchive();
+      // Stopping an active native process expires the login. A revocation
+      // still belongs to the verified recipient that initiated it.
+      if (granted && (account !== login || closing)) return false;
+      if (granted && connection && !connection.collection) {
+        retire(connection);
+        if (account !== login || closing) return false;
+      }
+      await files.setCollectionGranted(account.recipient, granted);
+      chatVersion++;
+      return !granted || (account === login && !closing);
+    })();
+    try {
+      if (!await collectionChange) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      return json(200, {collection: granted});
+    } finally { collectionChange = undefined; }
+  }
+
   async function handle(req, res, url) {
     const json = (status, data) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -1038,195 +1259,15 @@ export async function createLessonChatHost({
           return json(200, {origins: origins.filter(origin => origin !== body?.forget)});
         } finally { busy = false; }
       }
-      if (action === 'suggest') {
-        const current = connection;
-        const source = current?.suggestion;
-        const {conversationId, turnId} = await readJson(req, 1024);
-        const valid = () => suggestionFor(conversationId) === source;
-        if (!source || source.used || conversationId !== current.conversationId || turnId !== source.turnId
-          || !valid()) return json(200, {});
-        // One sample per confirmed turn. Never take a prompt or native ID from the renderer.
-        source.used = true;
-        const cancel = () => source.controller.abort();
-        res.once('close', cancel);
-        try {
-          const text = await current.agent.suggest(source.nativeId, source.controller.signal);
-          if (!res.destroyed) return json(200, text && valid() && await checkAccess(current) && valid() ? {text} : {});
-        } catch {
-          if (!res.destroyed) return json(200, {});
-        } finally {
-          res.off('close', cancel);
-        }
-        return;
-      }
+      if (action === 'suggest') return await handleSuggestion(req, res, json);
       if (action === 'artifact-preview' || action === 'artifact-open' || action === 'artifact-adopt') {
-        const account = login;
-        const value = await readJson(req, 2048);
-        if (account !== login) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        // A removal followed by a restore can complete while a result
-        // verifies a different source. Check the epoch at response time.
-        const version = accessVersion;
-        const unavailable = () => account !== login || closing || version !== accessVersion ||
-          collectionChange || contextRemoval || conversationChange || connectionStatus().phase !== 'connected';
-        const controller = action === 'artifact-preview' ? new AbortController() : undefined;
-        const abortPreview = () => controller.abort();
-        if (controller) {
-          res.once('close', abortPreview);
-          if (res.destroyed) abortPreview();
-        }
-        try {
-          if (unavailable()) throw Error('Der Quellenzugriff wird geändert.');
-          const result = await handleArtifact(action, value, controller?.signal);
-          if (controller?.signal.aborted) return;
-          if (unavailable()) {
-            return json(409, {error: 'Der Quellenzugriff wurde geändert.'});
-          }
-          return json(200, result);
-        }
-        catch (error) {
-          if (!controller?.signal.aborted) return json(409, {error: error.message});
-        } finally {
-          if (controller) res.off('close', abortPreview);
-        }
-        return;
+        return await handleArtifactRequest(action, req, res, json);
       }
-      if (action === 'model') {
-        if (!session) return json(404, {error: 'Seite nicht gefunden.'});
-        const account = login;
-        const body = await readJson(req, 2048).catch(() => undefined);
-        const {model} = body ?? {};
-        const status = connectionStatus();
-        if (account !== login || status.phase !== 'connected' || closing) {
-          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        }
-        const option = status.models?.find(entry => entry.slug === model);
-        const effort = body?.effort === undefined ? option?.defaultEffort : body.effort;
-        if (!option || Object.keys(body).some(key => !['model', 'effort'].includes(key))
-          || (effort !== undefined && !option.efforts?.includes(effort))) {
-          return json(400, {error: 'Dieses Modell steht für das verbundene ChatGPT-Konto nicht zur Auswahl.'});
-        }
-        if (model === status.model && effort === status.effort) return json(200, {model, effort, chatVersion});
-        if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
-        account.effort = effort;
-        if (model !== status.model) {
-          // Model context belongs to the thread. Service grants belong to the login.
-          retire(connection);
-          account.chatgpt = {...account.chatgpt, model};
-        }
-        return json(200, {model, effort, chatVersion: ++chatVersion});
-      }
-      if (action === 'automation') {
-        const grants = automation;
-        const body = await readJson(req, 2048);
-        if (!grants || grants !== automation || closing || connectionStatus().phase !== 'connected') {
-          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        }
-        const {kind, enabled, action: proof} = body ?? {};
-        const fields = ['kind', 'enabled', ...(enabled ? ['action'] : [])];
-        if ((!['media', 'search'].includes(kind) && !(enabled && kind === 'image'))
-          || typeof enabled !== 'boolean' || Object.keys(body).some(key => !fields.includes(key))) {
-          return json(400, {error: 'Ungültige Freigabe.'});
-        }
-        if (!enabled) {
-          grants.revoke(kind);
-          stopNativeCapability(kind);
-        } else {
-          if (busy || enabling) return json(409, {error: 'Ein Vorgang läuft bereits.'});
-          enabling = grants;
-          try {
-            if (!await grants.enable({kind, action: proof}) || automation !== grants) {
-              return json(409, {error: 'Die Freigabe wurde nicht bestätigt.'});
-            }
-          } finally { if (enabling === grants) enabling = undefined; }
-        }
-        chatVersion++;
-        return json(200, grants.status());
-      }
-      if (action === 'media-preview') {
-        const current = connection;
-        const {id, conversationId} = await readJson(req, 2048);
-        if (media && current?.agent && current.conversationId === conversationId && typeof id === 'string'
-          && current.previews.has(id) && await checkAccess(current)) {
-          const preview = await previewMedia(current, id).catch(() => undefined);
-          if (preview && await checkAccess(current)) return json(200, preview);
-        }
-        return json(404, {error: 'Vorschau nicht verfügbar'});
-      }
-      if (action === 'work-mode') {
-        if (!usesWorkModes) return json(404, {error: 'Seite nicht gefunden.'});
-        const account = login;
-        const body = await readJson(req, 2048).catch(() => undefined);
-        const {mode, expectedMode} = body ?? {};
-        if (!workModes.includes(mode) || !workModes.includes(expectedMode)
-          || Object.keys(body).some(key => !['mode', 'expectedMode'].includes(key))) {
-          return json(400, {error: 'Der Arbeitsmodus wurde nicht gültig ausgewählt.'});
-        }
-        if (workModeChange) return json(409, {error: 'Der Arbeitsmodus wird bereits geändert.'});
-        workModeChange = (async () => {
-          try {
-            if (account !== login || connectionStatus().phase !== 'connected' || closing) {
-              return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
-            }
-            await checkArchive();
-            const previous = await files.getWorkMode(account.recipient);
-            if (account !== login || connectionStatus().phase !== 'connected' || closing) {
-              return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
-            }
-            if (previous !== expectedMode) return {error: 'Der Arbeitsmodus wurde zwischenzeitlich geändert.'};
-            const difference = workModes.indexOf(mode) - workModes.indexOf(previous);
-            if (difference > 0 && busy) return {error: 'Der Auftrag läuft. Wähle den Arbeitsmodus nach Abschluss.'};
-            if (difference < 0) {
-              ++workModeVersion;
-              connection?.suggestion?.controller.abort();
-              if (busy) retire(connection);
-              blockedWorkModes.add(account.recipient);
-            }
-            const saved = await files.setWorkMode(account.recipient, mode, previous);
-            if (saved === false) return {error: 'Der Arbeitsmodus wurde zwischenzeitlich geändert.'};
-            blockedWorkModes.delete(account.recipient);
-            if (difference >= 0 && (account !== login || closing)) return {error: 'Die ChatGPT-Verbindung wurde geändert.'};
-            return {workMode: saved};
-          } catch {
-            return {error: 'Der Arbeitsmodus konnte nicht sicher gelesen oder gespeichert werden.'};
-          } finally {
-            chatVersion++;
-          }
-        })();
-        try {
-          const result = await workModeChange;
-          return json(result.error ? 409 : 200, result);
-        } finally { workModeChange = undefined; }
-      }
-      if (action === 'collection') {
-        const account = login;
-        const {granted} = await readJson(req, 2048);
-        if (typeof granted !== 'boolean') return json(400, {error: 'Ungültige Sammlungsfreigabe.'});
-        if (account !== login || connectionStatus().phase !== 'connected' || closing || !navigation) {
-          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        }
-        if (collectionChange) return json(409, {error: 'Die Sammlungsfreigabe wird geändert.'});
-        invalidateAccess();
-        collectionChange = (async () => {
-          // Revoke the live generation before waiting on archive persistence.
-          if (!granted && artifactAction?.dependencies.collection) artifactAction.controller.abort();
-          if (!granted && connection?.collection) retire(connection);
-          await checkArchive();
-          // Stopping an active native process expires the login. A revocation
-          // still belongs to the verified recipient that initiated it.
-          if (granted && (account !== login || closing)) return false;
-          if (granted && connection && !connection.collection) {
-            retire(connection);
-            if (account !== login || closing) return false;
-          }
-          await files.setCollectionGranted(account.recipient, granted);
-          chatVersion++;
-          return !granted || (account === login && !closing);
-        })();
-        try {
-          if (!await collectionChange) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-          return json(200, {collection: granted});
-        } finally { collectionChange = undefined; }
-      }
+      if (action === 'model') return await handleModel(req, json);
+      if (action === 'automation') return await handleAutomation(req, json);
+      if (action === 'media-preview') return await handleMediaPreview(req, json);
+      if (action === 'work-mode') return await handleWorkMode(req, json);
+      if (action === 'collection') return await handleCollection(req, json);
       if (action === 'steer' || action === 'interrupt' || action === 'answer') {
         return await handleTurnControl(action, req, json);
       }
@@ -1234,26 +1275,7 @@ export async function createLessonChatHost({
         return await handleLessonContext(action, req, json);
       }
       if (action === 'login' || action === 'login-cancel' || action === 'logout') {
-        if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
-        try {
-          if (action === 'login-cancel') {
-            const body = await readJson(req, 2048);
-            await session.cancel(body?.attemptId);
-            return json(200, {ok: true});
-          }
-          if (action === 'login') {
-            const body = await readJson(req, 2048);
-            const device = personal && body?.type === 'chatgptDeviceCode';
-            if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== (device ? 1 : 0)) {
-              return json(400, {error: 'Wähle das Konto im ChatGPT-Anmeldefenster.'});
-            }
-            if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
-            return json(200, {authorizationUrl: await session.begin(device ? 'chatgptDeviceCode' : 'chatgpt')});
-          }
-          return json(200, await session.disconnect(stopChatgptLogin));
-        } catch (error) {
-          return json(409, {error: error.message});
-        }
+        return await handleLogin(action, req, json);
       }
       if (action === 'lesson') {
         if (personal) return json(404, {error: 'Seite nicht gefunden.'});
