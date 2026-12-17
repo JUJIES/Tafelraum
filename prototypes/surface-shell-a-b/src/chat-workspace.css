@@ -46,6 +46,7 @@
 }
 .chat-zoom { position: relative; }
 .chat-zoom > .action-button { font-size: 16px; padding: 0; justify-content: center; }
+.chat-zoom-controls [aria-disabled="true"] { opacity: .38; cursor: default; }
 .chat-zoom-controls {
   position: absolute;
   inset: 100% -30px auto auto;

@@ -14,6 +14,7 @@ export function useChatZoom() {
   });
   function change(step: number) {
     const next = step ? Math.min(max, Math.max(min, size + step)) : defaultSize;
+    if (next === size) return;
     setSize(next);
     writeBrowserCache(sizeKey, String(next));
   }
@@ -53,10 +54,11 @@ export function ChatZoom({size, change}: ReturnType<typeof useChatZoom>) {
   }}>
     <button className="action-button" type="button" aria-expanded={open} aria-label={t('Chat-Schriftgröße')}
       title={t('Chat-Schriftgröße')} onClick={() => setOpen(!open)}>Aa</button>
+    {/* Keep focus at either limit so Escape still reaches the zoom menu. */}
     {open && <div className="chat-zoom-controls">
-      <button className="action-button icon-only" type="button" disabled={size === min} aria-label={t('Schrift verkleinern')} onClick={() => change(-1)}><Minus size={17}/></button>
+      <button className="action-button icon-only" type="button" aria-disabled={size === min} aria-label={t('Schrift verkleinern')} onClick={() => change(-1)}><Minus size={17}/></button>
       <output>{size} px</output>
-      <button className="action-button icon-only" type="button" disabled={size === max} aria-label={t('Schrift vergrößern')} onClick={() => change(1)}><Plus size={17}/></button>
+      <button className="action-button icon-only" type="button" aria-disabled={size === max} aria-label={t('Schrift vergrößern')} onClick={() => change(1)}><Plus size={17}/></button>
       <button className="action-button icon-only" type="button" aria-label={t('Zurücksetzen')} title={t('Zurücksetzen')} onClick={() => change(0)}><RotateCcw size={16}/></button>
     </div>}
   </div>;
