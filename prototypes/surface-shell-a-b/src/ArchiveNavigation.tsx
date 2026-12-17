@@ -298,6 +298,11 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     }
   }, [contextMenu]);
 
+  function dismissMenu() {
+    setContextMenu(null);
+    menuTrigger.current?.focus();
+  }
+
   useEffect(() => {
     if (!contextMenu && !clipboardItem && selectedSubjectIds.length === 0) return;
     const closeOnPointer = (event: PointerEvent) => {
@@ -309,10 +314,12 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
       if (contextMenu) {
         event.preventDefault();
         event.stopPropagation();
-        setContextMenu(null);
-        menuTrigger.current?.focus();
+        dismissMenu();
         return;
       }
+      // Nested editors and the open class picker own their Escape before the archive.
+      if (event.target instanceof Element && (event.target.closest("input, textarea, dialog[open]")
+        || event.target.closest(".class-picker")?.querySelector(".class-picker-popover"))) return;
       setSelectedSubjectIds([]);
       subjectSelectionAnchorRef.current = null;
       setClipboardItem(null);
@@ -430,13 +437,13 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     if (!item) return;
     setClipboardItem(item);
     setCopyModeError(null);
-    setContextMenu(null);
+    dismissMenu();
   };
 
   const pasteContextItem = async (context: ArchiveMutableTarget) => {
     const target = pasteTargetForContext(context);
     if (!clipboardItem || !target || !canPasteArchiveItem(clipboardItem, target) || isPasting) return;
-    setContextMenu(null);
+    dismissMenu();
     setCopyModeError(null);
     setIsPasting(true);
     try {
@@ -453,7 +460,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     const item = clipboardItemForContext(context);
     const placement = duplicatePlacementForContext(context);
     if (!item || !placement || isPasting) return;
-    setContextMenu(null);
+    dismissMenu();
     setCopyModeError(null);
     setIsPasting(true);
     try {
@@ -903,7 +910,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
               if (contextIsClipboardSource) {
                 setClipboardItem(null);
                 setCopyModeError(null);
-                setContextMenu(null);
+                dismissMenu();
                 return;
               }
               copyContextItem(contextMenu);
