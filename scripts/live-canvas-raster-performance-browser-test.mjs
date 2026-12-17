@@ -86,6 +86,16 @@ try {
   console.log('Room reveal, camera movement and re-cover passed');
   await page.goto(origin+'/src/live/quality.browser.html');
   await page.waitForFunction(()=>window.qualityFixture);
+  // A truncated download can be retried in the same lesson. Its PDF worker
+  // must be released even when opening the document fails before page one.
+  const workerClosed=page.waitForEvent('worker',{predicate:worker=>worker.url().includes('/pdfjs-worker/')})
+    .then(worker=>worker.waitForEvent('close',{timeout:3000}));
+  await Promise.all([workerClosed,assert.rejects(page.evaluate(async()=>{
+    const {materialFilesToCanvasImages}=await import('/src/material-import.ts');
+    const broken=new File(['%PDF-1.7\n1 0 obj\n'], 'incomplete.pdf', {type:'application/pdf'});
+    await materialFilesToCanvasImages([broken]);
+  }),/InvalidPDFException/)]);
+
   for(const mode of ['free','free-cover','clip','clip-cover','clip-edge','free-pdf','clip-cover-pdf']){
     await page.evaluate(mode=>{window.sample=null;window.qualityFixture.prepare(mode).then(
       result=>window.sample=result,error=>window.sample={error:error.stack});},mode);
