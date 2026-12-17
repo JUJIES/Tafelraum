@@ -222,11 +222,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
             if (entry.mode === 'newTab') {
               const href = await navigationLink(await checkedItem(entry.ref, tab), site.origin);
               if (!href || webURL(tab.url())?.origin !== site.origin || await protectedPage(tab)) throw Error();
-              await active();
-              tab = await site.context.newPage();
-              tab.setDefaultTimeout(4000);
-              signal.throwIfAborted();
-              await tab.goto(href, {waitUntil:'domcontentloaded', timeout:20000});
+              tab = await openLinkTab(href);
             }
             const result = await present(tab, entry, signal, active);
             result[0].text = 'Tab ' + tabId(tab) + ' · ' + result[0].text;
@@ -258,6 +254,21 @@ export function createWebBrowser(start = launch, store, retrieve) {
         signal.throwIfAborted();
         if (stopped || finished || denied || liveTurn.revoked || !await checkAccess()
           || stopped || finished || liveTurn.signal.aborted || signal.aborted) throw new BrowserError('Browserzugriff beendet.');
+      }
+      async function openLinkTab(href) {
+        await active();
+        const tab = await site.context.newPage();
+        try {
+          tab.setDefaultTimeout(4000);
+          await active();
+          await tab.goto(href, {waitUntil:'domcontentloaded', timeout:20000});
+          await active();
+          return tab;
+        } catch (error) {
+          await tab.close().catch(() => {});
+          if (error instanceof BrowserError || signal.aborted) throw error;
+          throw new BrowserError('Link konnte nicht im neuen Tab geöffnet werden.');
+        }
       }
       async function approve(message, website, waiting = signal) {
         await active();
@@ -575,9 +586,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
         if (!href) return [text('Neuer Tab benötigt einen normalen Link derselben Website.')];
         if (!site.research && !navigation.has(site.origin)) await approve('In neuem Tab öffnen? ' + href);
         if (!originOK() || await protectedPage(page) || await navigationLink(await checkedItem(args.ref), site.origin) !== href) throw Error();
-        page = await site.context.newPage();
-        page.setDefaultTimeout(4000);
-        await page.goto(href, {waitUntil:'domcontentloaded', timeout:20000});
+        page = await openLinkTab(href);
       }
       if (mode === 'scroll') {
         if (args.ref) await (await checkedItem(args.ref)).scrollIntoViewIfNeeded();

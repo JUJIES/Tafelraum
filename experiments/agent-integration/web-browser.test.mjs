@@ -45,6 +45,7 @@ async function fixture(t, retrieve, store) {
         const page = await newPage();
         await page.route('**/*', route => {
           const path = route.request().url();
+          if (path === state.failedURL) return route.abort('connectionfailed');
           const body = path === url ? '<label>Query <input></label><a href="/detail">Details</a>'
             : path === url + 'login' ? '<input type=password value="private-password"><p>Private account</p>'
             : '<h1>Test Sheet</h1><a href="/">Return</a><a href="/file" download>File</a>';
@@ -447,6 +448,21 @@ test('account research needs both grants and leaves unknown and sensitive action
   await limited.run({actions:[{type:'fill',ref:ref(await limited.run({}),'searchbox'),value:'test'}]});
   assert.equal(state.requests.length,7);
 });
+
+for (const batch of [false, true]) {
+  test(`failed newTab navigation keeps the source selected and closes the failed tab (batch=${batch})`, async t => {
+    const state = await fixture(t);
+    state.approved = {approved:true,navigation:true};
+    const {run} = state.start(false,await researchGrant());
+    const home = await run({mode:'account',url});
+    const open = {mode:'newTab',ref:ref(home,'Details')};
+    state.failedURL = url + 'detail';
+    const result = await run(batch ? {batch:[open]} : open);
+    assert.match(result[0].text,batch ? /nicht verfügbar/ : /nicht im neuen Tab/);
+    assert.equal(state.context.pages().length,1);
+    assert.match((await run({mode:'link',ref:open.ref}))[1].text,/detail/);
+  });
+}
 
 test('parallel tab reads preserve references across switches and reject stale or protected targets', async t => {
   const state = await fixture(t);
