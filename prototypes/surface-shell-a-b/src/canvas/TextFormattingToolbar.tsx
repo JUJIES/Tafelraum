@@ -3,6 +3,7 @@ import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Check, GripVertical, Italic, List, Move, Strikethrough, Underline } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 import { t } from "../i18n";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { contextFormattingToolbarHeight, contextFormattingToolbarViewportInset, textFormattingToolbarHeight, type TextFormattingContext } from "./canvas-formatting-context";
 import { defaultTextSize } from "./canvas-initial-data";
 import { foregroundColor } from "./canvas-scene-theme";
@@ -78,7 +79,7 @@ export function TextFormattingToolbar({
     keepTextEditorFocused();
   };
   const textToolbarRef = useRef<HTMLDivElement>(null);
-  const textToolbarDrag = useRef<{ pointerId: number; startX: number; startY: number; x: number; y: number } | null>(null);
+  const textToolbarDrag = useRef<{ pointerId: number; startX: number; startY: number; x: number; y: number; previous: ToolbarPosition | null } | null>(null);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -97,7 +98,7 @@ export function TextFormattingToolbar({
   }, [rootRef, setTextToolbarPosition]);
 
   const startTextToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!rootRef.current) return;
+    if (!rootRef.current || textToolbarDrag.current || event.button !== 0) return;
     const toolbar = textToolbarRef.current;
     const rootBounds = rootRef.current.getBoundingClientRect();
     const toolbarBounds = toolbar?.getBoundingClientRect();
@@ -106,29 +107,39 @@ export function TextFormattingToolbar({
     event.stopPropagation();
     const x = textToolbarPosition?.x ?? toolbarBounds.left - rootBounds.left;
     const y = textToolbarPosition?.y ?? toolbarBounds.top - rootBounds.top;
-    textToolbarDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x, y };
+    textToolbarDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x, y, previous: textToolbarPosition };
     event.currentTarget.setPointerCapture(event.pointerId);
     setTextToolbarPosition({ x, y });
   }, [rootRef, textToolbarPosition, setTextToolbarPosition]);
 
-  const continueTextToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = textToolbarDrag.current;
-    const root = rootRef.current;
-    if (!drag || !root || drag.pointerId !== event.pointerId) return;
-    const toolbar = textToolbarRef.current;
-    if (!toolbar) return;
-    setTextToolbarPosition(clampTextToolbarPosition({
-      x: drag.x + event.clientX - drag.startX,
-      y: drag.y + event.clientY - drag.startY,
-    }, root, toolbar));
-  }, [rootRef, setTextToolbarPosition]);
-
-  const finishTextToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (textToolbarDrag.current?.pointerId !== event.pointerId) return;
-    textToolbarDrag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    window.requestAnimationFrame(() => rootRef.current?.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg")?.focus());
-  }, [rootRef]);
+  useLayoutEffect(() => {
+    const move = (event: PointerEvent) => {
+      const drag = textToolbarDrag.current;
+      const root = rootRef.current;
+      const toolbar = textToolbarRef.current;
+      if (!drag || !root || !toolbar || !acceptCanvasDragEvent(event, drag.pointerId)) return;
+      setTextToolbarPosition(clampTextToolbarPosition({
+        x: drag.x + event.clientX - drag.startX,
+        y: drag.y + event.clientY - drag.startY,
+      }, root, toolbar));
+    };
+    const finish = (event: PointerEvent) => {
+      const drag = textToolbarDrag.current;
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
+      textToolbarDrag.current = null;
+      keepTextEditorFocused();
+    };
+    const cancel = (event: PointerEvent | FocusEvent) => {
+      const drag = textToolbarDrag.current;
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
+      textToolbarDrag.current = null;
+      const root = rootRef.current;
+      const toolbar = textToolbarRef.current;
+      setTextToolbarPosition(drag.previous && root && toolbar
+        ? clampTextToolbarPosition(drag.previous, root, toolbar) : drag.previous);
+    };
+    return listenCanvasDrag(move, finish, cancel);
+  }, [rootRef, setTextToolbarPosition, keepTextEditorFocused]);
 
   return (
     <div
@@ -159,9 +170,6 @@ export function TextFormattingToolbar({
         aria-label={t("Formatleiste verschieben")}
         title={t("Formatleiste verschieben")}
         onPointerDown={startTextToolbarDrag}
-        onPointerMove={continueTextToolbarDrag}
-        onPointerUp={finishTextToolbarDrag}
-        onPointerCancel={finishTextToolbarDrag}
       >
         <GripVertical aria-hidden="true" strokeWidth={2}/>
       </button>

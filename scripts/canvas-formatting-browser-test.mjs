@@ -871,10 +871,6 @@ async function checkTextToolbarResize(page) {
     await document.fonts.ready;
     await Promise.all(element.closest('[role="toolbar"]').getAnimations().map(animation => animation.finished));
   });
-  await grip.hover();
-  await page.mouse.down();
-  await page.mouse.move(1550, 400, {steps:10});
-  await page.mouse.up();
   const palette = page.getByRole('toolbar', {name:'Textgestaltung'});
   // Resizing can move the canvas in the viewport. Its palette remains positioned within it.
   const placement = () => palette.evaluate(toolbar => {
@@ -882,9 +878,32 @@ async function checkTextToolbarResize(page) {
     const canvas = toolbar.offsetParent.getBoundingClientRect();
     return {x: box.x - canvas.x, y: box.y - canvas.y, width: box.width, height: box.height};
   });
+  const interrupt = async reason => {
+    const before = await placement();
+    await grip.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.pointer = String(e.pointerId); }, {once:true}));
+    await grip.hover();
+    await page.mouse.down();
+    await page.mouse.move(750, 570, {steps:5});
+    assert.notDeepEqual(await placement(), before);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else if (reason === 'lostpointercapture') await grip.evaluate(el => el.releasePointerCapture(Number(el.dataset.pointer)));
+    else await grip.dispatchEvent('pointercancel', {pointerId:Number(await grip.getAttribute('data-pointer'))});
+    await page.mouse.move(740, 560);
+    await page.mouse.up();
+    await settle();
+    assert.deepEqual(await placement(), before, reason);
+  };
+  await interrupt('pointercancel');
+  assert.equal(await palette.and(page.locator('.is-detached')).count(), 0);
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(1550, 400, {steps:10});
+  await page.mouse.up();
   await palette.and(page.locator('.is-detached')).waitFor();
   const detached = await placement();
   assert.ok(detached.x > 850);
+  await interrupt('blur');
+  await interrupt('lostpointercapture');
   await page.setViewportSize({width:1700, height:950});
   await settle();
   assert.deepEqual(await placement(), detached, 'Keep a manually placed palette when it still fits');
