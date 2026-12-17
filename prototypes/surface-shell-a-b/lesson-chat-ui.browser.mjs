@@ -1116,14 +1116,25 @@ try {
       assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
       const partialAnswer = requestCard.locator('input[name="dauer"]');
       await partialAnswer.fill('Zehn Minuten.');
+      const heldAnswer = Promise.withResolvers();
+      await page.route('**/_agent-experiment/answer', route => heldAnswer.resolve(route), {times: 1});
+      await requestCard.locator('button[type="submit"]').click();
+      const answerRoute = await heldAnswer.promise;
+      assert.deepEqual(answerRoute.request().postDataJSON().value, {dauer: 'Zehn Minuten.'});
       await button('Gespräche öffnen', 'Open conversations').click();
       await page.locator('.lesson-chat-overview').getByRole('button', {name: /Testgespräch ohne Auftrag/}).click();
       await page.getByRole('heading', {name: 'Testgespräch ohne Auftrag', exact: true}).waitFor();
       assert.equal(await partialAnswer.count(), 0);
       await needsReply.click();
       assert.equal(await partialAnswer.inputValue(), 'Zehn Minuten.');
+      assert.ok(await partialAnswer.isDisabled(), 'Switching back must not allow a duplicate answer while submission is pending');
+      await answerRoute.fulfill({status: 409, json: {error: 'Synthetischer Antwortfehler'}});
+      await requestCard.getByRole('alert').waitFor();
+      assert.ok(await partialAnswer.isEnabled());
+      assert.equal(await partialAnswer.inputValue(), 'Zehn Minuten.');
       fixture.askQuestion('next-clarification', 'Wie lange dauert die Auswertung?');
       await requestCard.getByText('Wie lange dauert die Auswertung?').waitFor();
+      assert.equal(await page.getByText('Synthetischer Antwortfehler').count(), 0);
       assert.equal(await partialAnswer.inputValue(), '', 'another question must not inherit the previous answer');
       fixture.askMedia({kind: 'speech', dialogue: true, voice: 'marin', direction: 'Surprised', segments: [
         'Six?', {voice: 'cedar', direction: 'Reassuring', text: 'Yes, six.'},
