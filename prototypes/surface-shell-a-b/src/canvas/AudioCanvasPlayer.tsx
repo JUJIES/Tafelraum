@@ -77,6 +77,8 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
     const audio = audioRef.current;
     if (!audio) return;
     audio.volume = volume;
+    // A media reload resets playbackRate to defaultPlaybackRate.
+    audio.defaultPlaybackRate = speed;
     audio.playbackRate = speed;
   }, [speed, volume]);
 

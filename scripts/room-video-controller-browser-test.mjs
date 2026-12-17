@@ -96,6 +96,24 @@ try {
   }, {kind,id});
   await host.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&theme=dark');
   await host.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
+  await button(host,'Testaudio').click();
+  const audio = host.locator('.audio-canvas-player');
+  await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio')?.readyState >= 1);
+  await button(audio,'Wiedergabe einstellen').click();
+  const rate = audio.getByRole('combobox');
+  await rate.selectOption('0.75');
+  await host.waitForFunction(()=>document.querySelector('.audio-canvas-player audio').playbackRate===.75);
+  await host.evaluate(()=>{
+    const {api}=window.clipFixture;
+    api.updateScene({elements:api.getSceneElements().map(e => e.customData?.materialKind==='audio'
+      ? {...e,version:e.version+1,versionNonce:e.versionNonce+1,customData:{...e.customData,sourceMaterialPath:'audio/next.mp3'}} : e)});
+  });
+  await host.waitForFunction(()=>{
+    const player=document.querySelector('.audio-canvas-player audio');
+    return player.currentSrc.includes('next.mp3') && player.readyState>=1;
+  });
+  assert.equal(await audio.locator('audio').evaluate(a=>a.playbackRate),Number(await rate.inputValue()));
+  record('Audio player speed matches the selected rate after changing sources');
   await button(host,'Testinhalt').click();
   await button(host,'Testvideo').click();
   const local = host.locator('.local-video-canvas-player');
@@ -237,6 +255,7 @@ try {
   await host.evaluate(() => { window.clipFixture.room.channel.postMessage = window.originalPost; });
   record('An expired host lease pauses the output before the video ends');
 
+  const pausedPosition = await video.evaluate(v=>v.currentTime);
   await button(host,'Test-YouTube').click();
   const yt = host.locator('.room-video-controller').filter({hasText:'Test YouTube'});
   await yt.waitFor();
@@ -302,7 +321,12 @@ try {
   await host.locator('.room-video-controller').waitFor({state:'detached'});
   await local.locator('video').waitFor();
   assert.ok(await local.locator('video').evaluate(v => v.paused));
+  await host.waitForFunction(()=>document.querySelector('.local-video-canvas-player video').readyState >= 1);
+  const resumed = await local.locator('video').evaluate(v=>({position:v.currentTime,volume:v.volume}));
+  assert.ok(Math.abs(resumed.position-pausedPosition)<.5,JSON.stringify({resumed,pausedPosition}));
+  assert.ok(Math.abs(resumed.volume-.35)<.01);
   record('Room end restores paused local playback');
+
   assert.deepEqual(errors,[]);
   await writeFile(out+'video-checks.json',JSON.stringify({checks,errors},null,2));
 } catch (error) {

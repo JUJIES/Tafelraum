@@ -236,6 +236,16 @@ function getYouTubePlayerFrame(
   };
 }
 
+type MediaBounds = Pick<AudioCanvasPlayerFrame, "angle" | "centerX" | "centerY" | "height" | "width">;
+
+function sameMediaBounds(frame: MediaBounds, nextFrame: MediaBounds) {
+  return Math.abs(frame.angle - nextFrame.angle) < 0.001
+    && Math.abs(frame.centerX - nextFrame.centerX) < 0.1
+    && Math.abs(frame.centerY - nextFrame.centerY) < 0.1
+    && Math.abs(frame.height - nextFrame.height) < 0.1
+    && Math.abs(frame.width - nextFrame.width) < 0.1;
+}
+
 export function sameAudioPlayerFrames(previous: readonly AudioCanvasPlayerFrame[], next: readonly AudioCanvasPlayerFrame[]) {
   if (previous === next) return true;
   if (previous.length !== next.length) return false;
@@ -244,11 +254,7 @@ export function sameAudioPlayerFrames(previous: readonly AudioCanvasPlayerFrame[
     return frame.elementId === nextFrame.elementId
       && frame.fileName === nextFrame.fileName
       && frame.sourceUrl === nextFrame.sourceUrl
-      && Math.abs(frame.angle - nextFrame.angle) < 0.001
-      && Math.abs(frame.centerX - nextFrame.centerX) < 0.1
-      && Math.abs(frame.centerY - nextFrame.centerY) < 0.1
-      && Math.abs(frame.height - nextFrame.height) < 0.1
-      && Math.abs(frame.width - nextFrame.width) < 0.1;
+      && sameMediaBounds(frame, nextFrame);
   });
 }
 
@@ -261,11 +267,7 @@ export function sameVideoPlayerFrames(previous: readonly VideoCanvasPlayerFrame[
       && frame.fileName === nextFrame.fileName
       && frame.sourceUrl === nextFrame.sourceUrl
       && frame.covered === nextFrame.covered
-      && Math.abs(frame.angle - nextFrame.angle) < 0.001
-      && Math.abs(frame.centerX - nextFrame.centerX) < 0.1
-      && Math.abs(frame.centerY - nextFrame.centerY) < 0.1
-      && Math.abs(frame.height - nextFrame.height) < 0.1
-      && Math.abs(frame.width - nextFrame.width) < 0.1;
+      && sameMediaBounds(frame, nextFrame);
   });
 }
 
@@ -295,11 +297,7 @@ export function sameInteractiveHtmlFrames(
       && frame.title === nextFrame.title
       && sameCoverRect
       && Math.abs(frame.contentZoom - nextFrame.contentZoom) < 0.001
-      && Math.abs(frame.angle - nextFrame.angle) < 0.001
-      && Math.abs(frame.centerX - nextFrame.centerX) < 0.1
-      && Math.abs(frame.centerY - nextFrame.centerY) < 0.1
-      && Math.abs(frame.height - nextFrame.height) < 0.1
-      && Math.abs(frame.width - nextFrame.width) < 0.1
+      && sameMediaBounds(frame, nextFrame)
       && Math.abs(frame.zoom - nextFrame.zoom) < 0.001;
   });
 }
@@ -313,16 +311,12 @@ export function sameYouTubePlayerFrames(previous: readonly YouTubeCanvasPlayerFr
       && frame.covered === nextFrame.covered
       && frame.title === nextFrame.title
       && frame.videoId === nextFrame.videoId
-      && Math.abs(frame.angle - nextFrame.angle) < 0.001
-      && Math.abs(frame.centerX - nextFrame.centerX) < 0.1
-      && Math.abs(frame.centerY - nextFrame.centerY) < 0.1
-      && Math.abs(frame.height - nextFrame.height) < 0.1
+      && sameMediaBounds(frame, nextFrame)
       && Math.abs(frame.providerControlsHeight - nextFrame.providerControlsHeight) < 0.1
       && Math.abs(frame.providerTopControlsHeight - nextFrame.providerTopControlsHeight) < 0.1
       && Math.abs(frame.surfaceHeight - nextFrame.surfaceHeight) < 0.1
       && Math.abs(frame.surfaceScale - nextFrame.surfaceScale) < 0.001
-      && Math.abs(frame.surfaceWidth - nextFrame.surfaceWidth) < 0.1
-      && Math.abs(frame.width - nextFrame.width) < 0.1;
+      && Math.abs(frame.surfaceWidth - nextFrame.surfaceWidth) < 0.1;
   });
 }
 
