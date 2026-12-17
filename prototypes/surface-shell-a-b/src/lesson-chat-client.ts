@@ -44,8 +44,12 @@ export function chatWebSources(value: unknown) {
       if (!title || !/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(source.url) || /[\u0000-\u0020\u007f\\]/.test(source.url)) continue;
       try {
         const url = new URL(source.url);
-        if (url.protocol !== 'https:' || url.username || url.password || sources.has(url.href)) continue;
-        sources.set(url.href, {title, url, artifactId: typeof source.artifactId === 'string' ? source.artifactId : undefined});
+        if (url.protocol !== 'https:' || url.username || url.password) continue;
+        const artifactId = typeof source.artifactId === 'string' ? source.artifactId : undefined;
+        // A search result and a screenshot can normalize to the same URL.
+        const existing = sources.get(url.href);
+        if (existing && (existing.artifactId || !artifactId)) continue;
+        sources.set(url.href, {title, url, artifactId});
       } catch {
         // Ignore invalid source URLs from the response.
       }

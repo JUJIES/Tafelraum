@@ -286,7 +286,8 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
           ? artifacts.map(item => item.status === 'confirmed' ? {...item, status:'ready', references:undefined, lessonId:undefined} : item)
           : includeMixed ? artifacts : artifacts.slice(0, offerCount),
         webSources: browserPreviews
-          ? [...stations.map(({id, title}, index) => ({title, url: 'https://school.invalid/' + id, artifactId: index ? id : undefined})),
+          ? [{title:'Suchtreffer', url:'https://SCHOOL.invalid/station-1'},
+            ...stations.map(({id, title}, index) => ({title, url: 'https://school.invalid/' + id, artifactId: index ? id : undefined})),
             {title:'Hilfe', url:'https://school.invalid/help'}, {title:'Übersicht',url:'https://example.org/'},
             {title:'Zusatz',url:'https://school.invalid/extra'}, {title:'Duplikat',url:'https://school.invalid/extra'}]
           : [{title: 'Übersicht zur Kondensation', url: 'https://example.org/kondensation'}],
