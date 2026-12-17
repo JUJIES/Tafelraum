@@ -28,6 +28,12 @@ The build includes the app typecheck. Use `npm run typecheck` for faster iterati
 and `npm run typecheck:live` for presentation types. [CI](docs/CI.md) retains
 the full platform checks. Node tests belong at the app root, under `src/` or
 in the repository's `scripts/` as `*.test.{js,mjs,cjs,ts}`.
+The full suite includes the files selected by `test:live` and `test:html-playback`.
+Use these shorter runs during iteration.
+
+When changing direct npm packages, update the [notices](THIRD_PARTY_NOTICES.md)
+with the locked versions, licences and dependency groups. Check the inventory
+from the repository root with `node --test scripts/distribution-notices.test.mjs`.
 
 Before adding a dependency, check existing capabilities and weigh the user
 benefit against shipped size, platform support, security updates, licences and

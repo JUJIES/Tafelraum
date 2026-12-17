@@ -132,3 +132,23 @@ test('teacher build must contain the complete local runtime font set, not only C
  await rm(path.join(f.root,'dist/fonts/Assistant/regular.woff2'));
  await assert.rejects(checkWebLicenseNotices(f.root,{built:'app'}),{code:'ENOENT'});
 });
+
+test('third-party notices match the direct app packages in the npm lockfile',async()=>{
+ const lock=JSON.parse(await readFile(new URL('../prototypes/surface-shell-a-b/package-lock.json',import.meta.url),'utf8'));
+ const notices=await readFile(new URL('../THIRD_PARTY_NOTICES.md',import.meta.url),'utf8');
+ const expected=[];
+ for(const group of ['dependencies','devDependencies']){
+  for(const name of Object.keys(lock.packages[''][group])){
+   const {version,license}=lock.packages['node_modules/'+name];
+   expected.push([name,version,license,group]);
+  }
+ }
+ const recorded=[];
+ for(const line of notices.split('\n')){
+  const [,label,version,license,use]=line.split('|').map(cell=>cell.trim());
+  if(!use?.startsWith('App, ')) continue;
+  const name=label.replace(/^\[([^\]]+)\]\(.+\)$/, '$1').replace(/^`(.+)`$/, '$1');
+  recorded.push([name,version,license,use.split(', ')[1]]);
+ }
+ assert.deepEqual(recorded.sort(),expected.sort());
+});

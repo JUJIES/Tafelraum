@@ -6,15 +6,16 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | --- | --- | --- | --- |
 | [@excalidraw/excalidraw](https://github.com/excalidraw/excalidraw) | 0.18.1 | MIT | App, dependencies |
 | [@fluentui/svg-icons](https://github.com/microsoft/fluentui-system-icons) | 1.1.339 | MIT | App, dependencies |
-| [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.11.1 | Apache-2.0 OR MIT | App, dependencies |
+| [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.12.5 | Apache-2.0 OR MIT | App, dependencies |
 | [lucide-react](https://github.com/lucide-icons/lucide) | 1.37.0 | ISC | App, dependencies |
+| `marked` | 16.4.2 | MIT | App, dependencies |
 | [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.3.289 | Apache-2.0 | App, dependencies |
 | `polygon-clipping` | 0.15.7 | MIT | App, dependencies |
 | `qrcode` | 1.5.4 | MIT | App, dependencies |
 | [react](https://github.com/react/react) | 19.2.8 | MIT | App, dependencies |
 | [react-dom](https://github.com/react/react) | 19.2.8 | MIT | App, dependencies |
 | `rrweb` | 2.2.0 | MIT | App, dependencies |
-| [@tauri-apps/cli](https://github.com/tauri-apps/tauri) | 2.11.4 | Apache-2.0 OR MIT | App, devDependencies |
+| [@tauri-apps/cli](https://github.com/tauri-apps/tauri) | 2.12.6 | Apache-2.0 OR MIT | App, devDependencies |
 | [@types/qrcode](https://github.com/DefinitelyTyped/DefinitelyTyped) | 1.5.6 | MIT | App, devDependencies |
 | [@types/react](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.18 | MIT | App, devDependencies |
 | [@types/react-dom](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.5 | MIT | App, devDependencies |
