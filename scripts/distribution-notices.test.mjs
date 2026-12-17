@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,cp,rm,copyFile,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,cp,rm,copyFile,symlink,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -101,7 +101,10 @@ async function runtimeFixture(t) {
  await f.file('runtime-licenses/node/LICENSE','complete original Node license');
  await f.file('runtime-licenses/node/provenance.json',{version:process.version,sha256:hash('complete original Node license')});
  await mkdir(path.join(resources,'runtime'),{recursive:true});
- await copyFile(process.execPath,path.join(resources,'runtime',process.platform==='win32'?'node.exe':'node'));
+ // The fixture only runs --version. Windows symlinks may require elevated privileges.
+ const runtime=path.join(resources,'runtime');
+ if(process.platform==='win32') await copyFile(process.execPath,path.join(runtime,'node.exe'));
+ else await symlink(process.execPath,path.join(runtime,'node'));
  return {...f,resources};
 }
 
