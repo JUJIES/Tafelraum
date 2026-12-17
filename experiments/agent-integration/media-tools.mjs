@@ -3,9 +3,8 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
-import {voices, spokenLine, speechIssue, dialogueLimit} from './media-approval.mjs';
+import {voices, spokenLine, speechIssue, dialogueLimit, imageSizes, visibleText} from './media-approval.mjs';
 
-const sizes = ['1024x1024', '1536x1024', '1024x1536'];
 const voice = {type: 'string', enum: voices};
 const direction = {type: 'string', maxLength: 500};
 const tool = (name, description, properties, required = Object.keys(properties)) => ({
@@ -13,7 +12,7 @@ const tool = (name, description, properties, required = Object.keys(properties))
 });
 export const mediaTools = [
   tool('generate_image', 'Generate or edit a PNG through native ChatGPT. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
-    prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: sizes},
+    prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: imageSizes},
     references: {type: 'array', maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
@@ -44,23 +43,18 @@ export const mediaTools = [
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
 
-function validText(value, limit) {
-  return typeof value === 'string' && value.trim() && value.length <= limit && value.isWellFormed()
-    && !/[\p{Cc}\p{Cf}]/u.test(value.replaceAll('\n', ''));
-}
-
 function validate(name, args) {
   function invalid(reason) {
     throw Error('Formatfehler. ' + reason + ' Nichts gesendet.');
   }
   if (name === 'generate_image' && args) {
-    if (!sizes.includes(args.size)) invalid('Bildgröße muss ' + sizes.join(', ') + ' sein.');
-    if (!validText(args.prompt, 1800)) invalid('Bildbeschreibung benötigt 1–1800 sichtbare Zeichen.');
+    if (!imageSizes.includes(args.size)) invalid('Bildgröße muss ' + imageSizes.join(', ') + ' sein.');
+    if (!visibleText(args.prompt, 1800)) invalid('Bildbeschreibung benötigt 1–1800 sichtbare Zeichen.');
     if (!Object.keys(args).every(key => ['prompt', 'size', 'background', 'references'].includes(key))) invalid('Prüfe die erlaubten Bildfelder.');
     if (args.references !== undefined) {
       if (!Array.isArray(args.references)) invalid('references erwartet eine Liste.');
       if (args.references.length > 4) invalid(args.references.length + ' Bildvorlagen, maximal 4.');
-      const index = args.references.findIndex(path => !validText(path, 512) || path.includes('\n'));
+      const index = args.references.findIndex(path => !visibleText(path, 512) || path.includes('\n'));
       if (index >= 0) invalid('Bildvorlage ' + (index + 1) + ' benötigt einen einzeiligen Pfad mit 1–512 Zeichen.');
     }
     if (![undefined, 'auto', 'transparent'].includes(args.background)) invalid('Prüfe background, erlaubt sind auto oder transparent.');
@@ -119,7 +113,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
   const originals = new Map();
   async function retake(args, signal) {
     const source = originals.get(args?.path);
-    if (!source || !validText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction'].includes(key))) {
+    if (!source || !visibleText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction'].includes(key))) {
       throw Error('Wähle die Originaldatei aus diesem Dialog und eine neue Sprechregie.');
     }
     const {batch, index, previous} = source;

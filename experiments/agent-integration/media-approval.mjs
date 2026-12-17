@@ -1,7 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const sizes = ['1024x1024', '1536x1024', '1024x1536'];
+export const imageSizes = Object.freeze(['1024x1024', '1536x1024', '1024x1536']);
 // Local reservation estimates, never provider-enforced dollar limits.
 // Up to 1536 output tokens at $64/M plus the bounded script and delivery notes.
 const speechSegmentCents = 13;
@@ -10,7 +10,7 @@ const dialogueSegmentCents = 25;
 export const dialogueLimit = 8;
 export const voices = Object.freeze(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
 
-function visibleText(value, limit) {
+export function visibleText(value, limit) {
   return typeof value === 'string' && value.length <= limit && value.trim().length > 0
     && value.isWellFormed() && !/[\p{Cc}\p{Cf}]/u.test(value.replaceAll("\n", ""));
 }
@@ -69,7 +69,7 @@ export function validSpeech(request) {
 
 function describe(request, previousUncertainCents, previousUncertain) {
   const risk = previousUncertainCents > 0 ? {previousUncertainCents} : previousUncertain ? {previousUncertain: true} : {};
-  if (request?.kind === 'image' && sizes.includes(request.size)
+  if (request?.kind === 'image' && imageSizes.includes(request.size)
     && [undefined, 'transparent'].includes(request.background) && visibleText(request.prompt, 1800)) {
     return {scopeId: randomUUID(), kind: 'image', size: request.size, prompt: request.prompt,
       ...(request.background && {background: request.background}), ...(request.references && {references: request.references}), ...risk};
@@ -101,7 +101,7 @@ export async function approveMedia({approval, liveTurn, signal, turnId, checkAcc
   const current = async () => !signal?.aborted && !liveTurn.signal?.aborted && !liveTurn.revoked
     && await checkAccess() === true && !signal?.aborted && !liveTurn.signal?.aborted && !liveTurn.revoked;
   if (!await current()) throw Error('Der Medienzugang ist abgelaufen.');
-  const result = await liveTurn.ask({kind: 'approval', text: 'Medien an OpenAI senden?', media});
+  const result = await liveTurn.ask({kind: 'approval', text: 'Medien an OpenAI senden?', media}, {signal});
   if (typeof result?.mediaAction !== 'string' || !uuid.test(result.mediaAction)) {
     throw Error('Der Medienauftrag wurde nicht freigegeben.');
   }

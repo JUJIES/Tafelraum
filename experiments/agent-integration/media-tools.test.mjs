@@ -238,6 +238,29 @@ test('automatic personal image keeps a rejected delivery charged and out of late
   assert.doesNotMatch(JSON.stringify(f.events), /sk-/);
 });
 
+test('locking media dismisses only its open approval and releases the turn for another question', async t => {
+  const native = new AbortController();
+  const confirm = t.mock.fn(() => true);
+  const provider = t.mock.fn();
+  const f = await fixture(t, {media: personalMedia({confirm, mediaSignal: () => native.signal}, provider)});
+  t.after(() => f.liveTurn.stop());
+  const rejected = assert.rejects(f.call(image), /Nichts gesendet/);
+  const snapshot = () => f.liveTurn.snapshot(f.liveTurn.conversationId);
+  for (let i = 0; i < 100 && !snapshot().pending; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  const pending = snapshot().pending;
+  assert.equal(pending.media.kind, 'image');
+  native.abort();
+  assert.equal(snapshot().pending, undefined);
+  await rejected;
+  const next = f.liveTurn.ask({kind: 'approval', text: 'Speichern?'});
+  assert.equal(f.liveTurn.answer(pending.id, {mediaAction: randomUUID()}), false);
+  assert.equal(f.liveTurn.answer(snapshot().pending.id, true), true);
+  assert.equal(await next, true);
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.equal(provider.mock.callCount(), 0);
+  assert.deepEqual(f.events, []);
+});
+
 test('revoking between the pending receipt and send prevents provider access', async t => {
   const key = 'sk-' + randomUUID();
   const approval = {confirm: () => key};
