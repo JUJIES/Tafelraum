@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 import { createArchiveBackup } from "./create-archive-backup.mjs";
 import { pruneArchiveBackups } from "./prune-archive-backups.mjs";
-
-const run = promisify(execFile);
-const scripts = path.dirname(fileURLToPath(import.meta.url));
 
 async function fixture(t, count = 6, sources = 1) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tafelraum retention test-")));
@@ -24,9 +18,10 @@ async function fixture(t, count = 6, sources = 1) {
     await writeFile(path.join(archive, "lesson.txt"), "Unterricht erhalten");
     const group = [];
     for (let i = 0; i < count; i += 1) {
-      const { stdout } = await run(process.execPath, [path.join(scripts, "create-archive-backup.mjs"),
-        "--archive-root", archive, "--output-dir", output, "--label", `test-${i}`]);
-      const metadata = JSON.parse(stdout);
+      // The shipped CLI is covered in agent-kit.test.mjs. Use its implementation for fixture setup.
+      const metadata = await createArchiveBackup({
+        archiveRoot: archive, outputDirectory: output, label: `test-${i}`,
+      });
       metadata.createdAt = new Date(Date.UTC(2026, 0, i + 1)).toISOString();
       await writeFile(`${metadata.backupPath}.json`, JSON.stringify(metadata));
       group.push(metadata.backupPath);
