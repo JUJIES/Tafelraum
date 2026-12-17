@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Chat actions across view changes
+
+A pending answer belongs to its question, even while the teacher reads
+another chat. Keep placement errors with the target lesson and follow only
+the latest reference. Reconcile a newer draft observed during a local save
+once the save acknowledgement arrives.
+
 ## 2026-12-17 · Turn receipts and material access
 
 Keep the request fingerprint compatible across retries. Scope reopened

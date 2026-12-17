@@ -230,7 +230,9 @@ while disconnected. Each `_private/lesson-agent/conversations/<id>.json`
 record uses schema 2 and holds an independent ID, title, status, creation and
 activity times, ordered exchanges and a draft. The draft can contain uploaded
 bytes and lesson-qualified references. A separate draft version prevents a
-delayed save from replacing a newer draft. `selection.json` remembers the last
+delayed save from replacing a newer draft. When a poll sees a newer draft
+during a local write, request a full snapshot if the acknowledged version
+still trails the observed version. `selection.json` remembers the last
 choice. The UI orders conversations by activity within each status.
 
 When retrying a failed draft save, accept an identical stored copy without
@@ -245,8 +247,8 @@ file reads to finish. A transcript can only be attached once per submission.
 Discard late preview results when the selection, source file, lesson or
 connection changes.
 
-Keep unfinished question answers in memory for the same connection,
-conversation, turn and request. Never restore an approval from this state.
+Keep unfinished question answers, pending submissions and response errors
+in memory for the same connection, conversation, turn and request. Never restore an approval from this state.
 
 Before native exit or update, wait for queued attachment reads and draft
 writes across conversations. Unconfirmed edits require explicit discard.
@@ -552,7 +554,9 @@ contains only a local identifier. `App.tsx` checks the current lesson and
 conversation. The material button, open material panel and temporary
 archive target use archive-only adoption. The canvas and the temporary
 fullscreen Canvas target resolve the same entry before placement.
-A repeated placement uses the regular canvas duplicate dialog.
+A repeated placement uses the regular canvas duplicate dialog. Show placement
+errors only for their target lesson. A newer reference click cancels the
+previous lookup and any pending focus on the canvas.
 A worksheet offer adopts both roles and places the student copy.
 Confirmed references can be dragged separately. Each private result keeps
 confirmed receipts per lesson. The current lesson selects the receipt.
