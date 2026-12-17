@@ -8,6 +8,14 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Keep material controls consistent across source changes
+
+Resolve HTML package capabilities independently of the encoded entry name.
+Use one pending print action for images and worksheets. Keep worksheet
+styles off the teacher screen during top-level printing. Audio reloads
+inherit the selected speed. Interrupted crop gestures discard their preview.
+The stored scene and package formats are unchanged.
+
 ## 2026-12-17 · Recover Room input and hide drafts while waiting
 
 Treat waiting as a separate presentation target even when it shares the
