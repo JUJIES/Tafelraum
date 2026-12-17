@@ -84,6 +84,23 @@ try {
 
   await page.goto(origin);
   await current(a);
+  // A protected last lesson must still be operable without reaching for the mouse.
+  await row(a).press("Shift+F10");
+  const menu = page.getByRole("menu", {name: "Aktionen für " + a});
+  await menu.waitFor();
+  const focused = () => menu.locator("button:focus").allTextContents();
+  assert.deepEqual(await focused(), ["Kopieren"]);
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await focused(), ["Umbenennen"], "Skip disabled delete when wrapping");
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await focused(), ["Kopieren"]);
+  await page.keyboard.press("End");
+  assert.deepEqual(await focused(), ["Umbenennen"]);
+  await page.keyboard.press("Home");
+  assert.deepEqual(await focused(), ["Kopieren"]);
+  await page.keyboard.press("Escape");
+  await menu.waitFor({state:"hidden"});
+  assert.ok(await row(a).evaluate(element => document.activeElement === element));
   const aId = "lesson-start";
   const originalA = await draw(aId, 400);
   await row(a).click({button: "right"});

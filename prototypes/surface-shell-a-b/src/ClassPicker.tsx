@@ -1,3 +1,4 @@
+import { navigateMenu } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Check, ChevronDown, Pencil, Plus, Trash2, Users } from "lucide-react";
@@ -72,14 +73,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
         if (editor && !saving) { setEditor(null); setError(""); }
         else close(true);
       }
-      if (!editor && open && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-        event.preventDefault();
-        const buttons = Array.from(root.current?.querySelectorAll<HTMLButtonElement>(".class-picker-popover button:not(:disabled)") ?? []);
-        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-          : (current + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
-        buttons[index]?.focus();
-      }
+      if (!editor && open) navigateMenu(event, ".class-picker-popover button:not(:disabled)");
     }} onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
     }}>

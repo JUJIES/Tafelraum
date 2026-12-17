@@ -1,5 +1,6 @@
+import { navigateMenu } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Check, ClipboardPaste, Copy, CopyPlus, Folder, FolderOpen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { ClassPicker } from "./ClassPicker";
 import { canPasteArchiveItem, archiveTrashDecision, type ArchiveMutableTarget, reorderSiblingGroupIds, reorderSiblingIds, type ArchiveClipboardItem, type ArchivePasteTarget, type ArchiveTrashItem, type CatalogDropPosition, type CatalogOrderLevel, type LessonClass, type LessonSeries, type LessonSubject, type TestLesson } from "./lesson-catalog";
@@ -254,6 +255,8 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
   const [createTarget, setCreateTarget] = useState<ArchiveCreateTarget | null>(null);
   const [renamingLessonId, setRenamingLessonId] = useState<string | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<ArchiveFolderRename | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLElement | null>(null);
   const [contextMenu, setContextMenu] = useState<ArchiveContextMenu | null>(null);
   const [clipboardItem, setClipboardItem] = useState<ArchiveClipboardItem | null>(null);
   const [copyModeError, setCopyModeError] = useState<string | null>(null);
@@ -289,6 +292,12 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     }, 360));
   };
 
+  useLayoutEffect(() => {
+    if (contextMenu && menuTrigger.current) {
+      menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    }
+  }, [contextMenu]);
+
   useEffect(() => {
     if (!contextMenu && !clipboardItem && selectedSubjectIds.length === 0) return;
     const closeOnPointer = (event: PointerEvent) => {
@@ -298,7 +307,10 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (contextMenu) {
+        event.preventDefault();
+        event.stopPropagation();
         setContextMenu(null);
+        menuTrigger.current?.focus();
         return;
       }
       setSelectedSubjectIds([]);
@@ -464,6 +476,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
   const openContextMenuFromPointer = (event: ReactMouseEvent<HTMLElement>, target: ArchiveMutableTarget) => {
     event.preventDefault();
     event.stopPropagation();
+    menuTrigger.current = null;
     openArchiveMenu(target, event.clientX, event.clientY);
   };
 
@@ -472,6 +485,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     event.preventDefault();
     event.stopPropagation();
     const bounds = event.currentTarget.getBoundingClientRect();
+    menuTrigger.current = event.currentTarget;
     openArchiveMenu(target, bounds.right - 8, bounds.top + 8);
   };
 
@@ -859,7 +873,12 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     </aside>
     {contextMenu && (
       <div
+        ref={menuRef}
         className="archive-context-menu"
+        onKeyDown={navigateMenu}
+        onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setContextMenu(null);
+        }}
         role="menu"
         aria-label={t("Aktionen für {0}", contextLabel(contextMenu))}
         style={{ left: contextMenu.x, top: contextMenu.y }}
