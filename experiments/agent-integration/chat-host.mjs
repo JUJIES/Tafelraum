@@ -509,7 +509,7 @@ export async function createLessonChatHost({
     })};
   }
 
-  async function handleLogin(action, req, json) {
+  async function handleLogin({action, req, json}) {
     if (!session) return json(404, {error: 'Die Testvorschau hat keinen ChatGPT-Login.'});
     try {
       if (action === 'logout') return json(200, await session.disconnect(stopChatgptLogin));
@@ -713,7 +713,7 @@ export async function createLessonChatHost({
     return () => res.off('close', abort);
   }
 
-  async function handleSuggestion(req, res, json) {
+  async function handleSuggestion({req, res, json}) {
     const current = connection;
     const source = current?.suggestion;
     const {conversationId, turnId} = await readJson(req, 1024);
@@ -735,7 +735,7 @@ export async function createLessonChatHost({
     }
   }
 
-  async function handleArtifactRequest(action, req, res, json) {
+  async function handleArtifactRequest({action, req, res, json}) {
     const account = login;
     const value = await readJson(req, 2048);
     if (account !== login) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
@@ -761,7 +761,7 @@ export async function createLessonChatHost({
     }
   }
 
-  async function handleTurnControl(action, req, json) {
+  async function handleTurnControl({action, req, json}) {
     // Capture the intended turn before reading the body. A replacement must
     // never receive a late stop, answer or correction.
     const current = connection;
@@ -866,7 +866,7 @@ export async function createLessonChatHost({
         messages, draft: detail?.draft, context: disclose ? context : undefined} : {})});
   }
 
-  async function handleLessonContext(action, req, json) {
+  async function handleLessonContext({action, req, json}) {
     if (connectionStatus().phase !== 'connected') return json(403, {error: 'Verbinde zuerst den Stundenchat.'});
     const startLogin = login;
     const value = await readJson(req, 12 * 1024);
@@ -1040,7 +1040,7 @@ export async function createLessonChatHost({
     return account === login && status.phase === 'connected' && !closing;
   }
 
-  async function handleModel(req, json) {
+  async function handleModel({req, json}) {
     if (!session) return json(404, {error: 'Seite nicht gefunden.'});
     const account = login;
     const body = await readJson(req, 2048).catch(() => undefined);
@@ -1066,7 +1066,7 @@ export async function createLessonChatHost({
     return json(200, {model, effort, chatVersion: ++chatVersion});
   }
 
-  async function handleAutomation(req, json) {
+  async function handleAutomation({req, json}) {
     const grants = automation;
     const body = await readJson(req, 2048);
     if (!grants || grants !== automation || closing || connectionStatus().phase !== 'connected') {
@@ -1094,7 +1094,7 @@ export async function createLessonChatHost({
     return json(200, grants.status());
   }
 
-  async function handleMediaPreview(req, json) {
+  async function handleMediaPreview({req, json}) {
     const current = connection;
     const {id, conversationId} = await readJson(req, 2048);
     if (media && current?.agent && current.conversationId === conversationId && typeof id === 'string'
@@ -1105,7 +1105,7 @@ export async function createLessonChatHost({
     return json(404, {error: 'Vorschau nicht verfügbar'});
   }
 
-  async function handleWorkMode(req, json) {
+  async function handleWorkMode({req, json}) {
     if (!usesWorkModes) return json(404, {error: 'Seite nicht gefunden.'});
     const account = login;
     const body = await readJson(req, 2048).catch(() => undefined);
@@ -1151,7 +1151,7 @@ export async function createLessonChatHost({
     } finally { workModeChange = undefined; }
   }
 
-  async function handleCollection(req, json) {
+  async function handleCollection({req, json}) {
     const account = login;
     const {granted} = await readJson(req, 2048);
     if (typeof granted !== 'boolean') return json(400, {error: 'Ungültige Sammlungsfreigabe.'});
@@ -1182,6 +1182,799 @@ export async function createLessonChatHost({
     } finally { collectionChange = undefined; }
   }
 
+  async function handleConversation({req, json}) {
+    const change = await readJson(req, 12 * 1024 * 1024);
+    const {op, conversationId} = change;
+    await checkArchive();
+    if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
+    const removesSource = op === 'trash' || op === 'purge';
+    const changesStatus = removesSource || op === 'archive' || op === 'restore';
+    if (conversationChange || (changesStatus && (artifactAction || conversationId === turnReservation?.conversationId))) {
+      return json(409, {error: 'Dieses Gespräch wird gerade bearbeitet.'});
+    }
+    if (removesSource) invalidateAccess();
+    else if (changesStatus || op === 'select' || op === 'create') connection?.suggestion?.controller.abort();
+    conversationChange = (async () => {
+      const previous = chats.get(conversationId);
+      if (removesSource && previous && previous.revision === change.revision
+        && (op === 'trash' || (previous.status === 'trash' && change.confirmed === true))
+        && (connection?.conversationId === conversationId || connection?.chatSources.has(conversationId))) retire(connection);
+      try {
+        await chats.change(change);
+        chatVersion++;
+        if (op === 'purge') {
+          await Promise.all([...retired].filter(([, id]) => id === conversationId).map(([done]) => done));
+          await nativeHistory?.prune(conversationId);
+          await materialResults?.purge(conversationId);
+        }
+        const detail = chats.get(op === 'create' || op === 'purge' ? chats.selectedId : conversationId);
+        return json(200, {conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion});
+      } catch (error) {
+        return json(409, {error: error.message});
+      }
+    })();
+    try { return await conversationChange; }
+    finally { conversationChange = undefined; }
+  }
+
+  async function handleWebsiteAccess({req, json}) {
+    const owner = login;
+    const body = await readJson(req, 2048);
+    if (!owner?.browser || owner !== login || closing || !personal || !owner.recipient) {
+      return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+    }
+    if (busy || turnReservation) return json(409, {error: 'Ein Vorgang läuft bereits.'});
+    busy = true;
+    try {
+      await owner.chatgpt.verifyAccount();
+      const origins = await owner.browser.list();
+      if (owner !== login || closing) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      if (body?.forget !== undefined) {
+        if (!origins.includes(body.forget)) return json(404, {error: 'Website-Zugang nicht gefunden.'});
+        await owner.browser.forget(body.forget);
+      }
+      return json(200, {origins: origins.filter(origin => origin !== body?.forget)});
+    } finally { busy = false; }
+  }
+
+  async function handleLesson({json}) {
+    if (personal) return json(404, {error: 'Seite nicht gefunden.'});
+    try {
+      const active = await lessons.context({open: !busy && needsInitialLesson});
+      if (active.ready && active.id !== 'lesson-start') needsInitialLesson = false;
+      return json(200, {...active, chatVersion});
+    } catch {
+      return json(200, {ready: false});
+    }
+  }
+
+  async function handleTurn({action, req, json}) {
+    if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
+    const startingLogin = login;
+    const {
+      conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
+      test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
+    } = await readJson(req, 12 * 1024 * 1024);
+    if (canvasRevision !== undefined) return json(400, {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'});
+    if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
+      return json(400, {error: 'Ungültige Stunde.'});
+    }
+    if (typeof clientTurnId !== 'string' || !uuid.test(clientTurnId) || typeof conversationId !== 'string' || !conversationId) {
+      return json(400, {error: 'Gespräch und Auftrags-ID werden benötigt.'});
+    }
+    if (typeof text !== 'string' || !text.trim() || text.length > 2000) return json(400, {error: 'Gib einen Auftrag mit bis zu 2000 Zeichen ein.'});
+    if (!Array.isArray(attachments) || !Array.isArray(saved) || attachments.length + saved.length > 4
+      || saved.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) || typeof keep !== 'boolean') {
+      return json(400, {error: 'Wähle bis zu vier Kontextdateien pro Nachricht.'});
+    }
+    if (!Array.isArray(recall) || new Set(recall).size !== recall.length
+      || recall.some(index => !Number.isSafeInteger(index) || index < 0)) {
+      return json(400, {error: 'Die Auswahl früherer Gesprächsbeiträge ist ungültig.'});
+    }
+    let uploads;
+    try { uploads = attachments.map(attachment); }
+    catch (error) { return json(400, {error: error.message}); }
+    if (!startingLogin || startingLogin !== login || connectionStatus().phase !== 'connected' || closing) {
+      return json(409, {error: 'Verbinde zuerst den Stundenchat.'});
+    }
+    if (!await checkArchive().then(() => true, () => false)) {
+      retire(connection);
+      return json(409, {error: 'Die Archivwurzel wurde ausgetauscht.'});
+    }
+    const conversation = chats.get(conversationId);
+    if (!conversation || conversation.status === 'trash') return json(409, {error: 'Dieses Gespräch ist nicht verfügbar.'});
+    const turnId = clientTurnId.toLowerCase();
+    const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
+      saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
+      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort])]);
+    const previous = conversation.messages.find(message => message.turnId === turnId);
+    if (previous) {
+      if (startingLogin !== login || previous.recipient !== startingLogin.recipient) {
+        return json(409, {error: 'Dieser Auftrag gehört zu einer anderen Verbindung.'});
+      }
+      if (previous.requestHash !== requestHash) return json(409, {error: 'Diese Auftrags-ID wurde bereits für einen anderen Inhalt verwendet.'});
+      return json(200, turnResponse(conversationId, previous, chatVersion));
+    }
+    const pending = turnReservation;
+    if (pending?.conversationId === conversationId && pending.turnId === turnId) {
+      if (pending.requestHash !== requestHash) return json(409, {error: 'Diese Auftrags-ID wurde bereits für einen anderen Inhalt verwendet.'});
+      const entry = await pending.accepted;
+      if (!entry || startingLogin !== login) return json(409, {error: 'Der Auftrag konnte nicht angenommen werden.'});
+      return json(200, turnResponse(conversationId, entry, chatVersion));
+    }
+    if (busy || enabling || contextRemoval || collectionChange || workModeChange || conversationChange || startingLogin !== login || closing) {
+      return json(409, {error: 'Ein Vorgang läuft bereits oder der Agent startet.'});
+    }
+    if ((selectedModel !== undefined && selectedModel !== startingLogin.chatgpt?.model)
+      || (selectedEffort !== undefined && selectedEffort !== connectionStatus().effort)) {
+      return json(409, {error: 'Das ChatGPT-Modell wurde geändert. Prüfe die Auswahl und sende erneut.'});
+    }
+    connection?.suggestion?.controller.abort();
+    busy = true;
+    const assignedWorkModeVersion = workModeVersion;
+    // Retries wait for the first durable receipt. Shutdown and cleanup must
+    // wait for the final write, even if the request was never accepted.
+    const acceptance = Promise.withResolvers();
+    const completion = Promise.withResolvers();
+    turnReservation = {conversationId, turnId, requestHash, accepted: acceptance.promise, finished: completion.promise};
+    let current;
+    let watch;
+    let exchange, diagnostics;
+    let phase = 'prepare';
+    let failure;
+    let accepted = false;
+    let turnWritten = Promise.resolve();
+    let activeTurn;
+    let response;
+    const respond = (status, data) => { response = {status, data}; };
+    const effects = new Map();
+    const progress = [];
+    let logWarning;
+    const steeringFields = () => {
+      const steering = activeTurn?.steeringEntries();
+      return steering?.length ? {steering} : {};
+    };
+    const writeTurnUpdate = update => {
+      turnWritten = turnWritten.then(async () => {
+        const patch = update();
+        if (patch === false) return;
+        const next = {...exchange, ...patch, effects: [...effects.values()], ...steeringFields(),
+          ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
+        await chats.putTurn(conversationId, next);
+        exchange = next;
+        chatVersion++;
+      });
+      return turnWritten;
+    };
+    const recordEffect = effect => canvasUndo.record(startingLogin.id, conversationId, effect,
+      receipt => writeTurnUpdate(() => {
+        effects.set(receipt.id, receipt);
+        diagnostics?.effect(receipt);
+        return {dependencies: sourceDependencies(current)};
+      }));
+    try {
+      let workMode;
+      if (usesWorkModes) {
+        workMode = await files.getWorkMode(startingLogin.recipient).catch(() => undefined);
+        if (!workMode || blockedWorkModes.has(startingLogin.recipient)) {
+          return respond(409, {error: 'Prüfe den Arbeitsmodus in den Agentenrechten und sende erneut.'});
+        }
+      }
+      const active = lessonId ? await lessons.context().catch(() => ({ready: false})) : {ready: false};
+      if (lessonId && (!active.ready || active.id !== lessonId)) {
+        return respond(409, {error: 'Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.'});
+      }
+      if ((saved.length || keep) && (!contextLessonId || contextLessonId !== active.id)) {
+        return respond(409, {error: 'Wähle die Kontextdateien für die aktuelle Stunde erneut aus.'});
+      }
+      const selection = await prepareRecall(conversation, startingLogin, {recall, revision, legacyRecallConfirmed});
+      if (selection.error) return respond(selection.status, {error: selection.error});
+      const {recalled} = selection;
+      let attached, inputs;
+      try {
+        const inputFiles = [...uploads, ...await Promise.all(saved.map(id => files.readContext(contextLessonId, id)))];
+        attached = [...new Map(inputFiles.map(file => [file.id, file])).values()];
+        if (attached.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) throw Error('Die Anhänge dürfen zusammen höchstens 8 MB belegen.');
+        inputs = (await Promise.all(attached.map(file => {
+          const lesson = saved.includes(file.id) ? contextLessonId : undefined;
+          return attachmentInput(file, {lesson});
+        }))).flat();
+      } catch (error) { return respond(400, {error: error.message}); }
+      if (assignedWorkModeVersion !== workModeVersion) {
+        return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
+      }
+      if (startingLogin !== login || contextRemoval || collectionChange || closing
+        || (recall.length && chats.get(conversationId)?.revision !== revision)) {
+        return respond(409, {error: 'Verbindung oder Gespräch wurden geändert. Prüfe deine Auswahl.'});
+      }
+      if (recall.length) retire(connection);
+      const durable = Boolean(nativeHistory && action === 'turn' && !recall.length);
+      current = await connectAgent(conversationId, durable);
+      current.turnFinished = completion.promise;
+      if (assignedWorkModeVersion !== workModeVersion) {
+        retire(current);
+        return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
+      }
+      if (startingLogin !== current.login) return respond(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
+      if (selection.dependencies.collection && !current.collection) {
+        return respond(409, {error: 'Die Sammlungsfreigabe dieses Beitrags fehlt.'});
+      }
+      current.temporaryRights ||= recall.length > 0;
+      current.chatAttachments ||= uploads.length > 0 && !keep;
+      const {trackLesson, trackChatSource, trackContext, trackMaterial, trackDependencies, trackCanvasMaterials} =
+        createSourceTracker(current);
+      if (navigation && active.id) trackLesson(active.id);
+      if (recall.length) trackDependencies(selection.dependencies);
+      // A warm native thread already has its authorized history. Rebuild
+      // only on a fresh generation and verify each older exchange separately.
+      if (navigation && !recall.length && !current.hasHistory && action === 'turn') {
+        const [[, persisted] = []] = await files.readConversations([conversationId]);
+        if (persisted?.revision !== conversation.revision || persisted?.status !== conversation.status) {
+          return respond(409, {error: 'Das Gespräch wurde inzwischen geändert. Lade es erneut.'});
+        }
+        const verified = new Map();
+        let visible;
+        const automatic = await selectAutomaticRecall(conversation,
+          {collection: current.collection}, async dependencies => {
+            const key = JSON.stringify(dependencies);
+            if (!verified.has(key)) {
+              visible ??= await visibleCatalog();
+              verified.set(key, await verifyRecallSources(dependencies, visible));
+            }
+            return verified.get(key);
+          });
+        await conversationChange;
+        if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+        for (const {question, answer, dependencies} of automatic) {
+          trackDependencies(dependencies);
+          recalled.push({question, answer});
+        }
+      }
+      if (navigation && saved.length) trackContext(contextLessonId, saved);
+      if (current !== connection || (navigation && !await checkAccess(current))) {
+        return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+      }
+      if (personal) {
+        const continuation = current.hasHistory ? (current.resumedNative ? 'resumed' : 'warm')
+          : recall.length ? 'explicit-text-recall' : recalled.length ? 'automatic-text-recall' : 'fresh';
+        diagnostics = startTurnDiagnostics({...diagnosticRelease, kitRevision: lessons.kit?.revision,
+          model: current.login.chatgpt?.model, mode: workMode, collection: current.collection,
+          nativeGeneration: current.native?.generation, continuation, recalledExchanges: recalled.length});
+        current.resumedNative = false;
+      }
+      exchange = {turnId, requestHash, status: 'running', question: text, answer: '',
+        attachments: attached.map(file => file.name), recipient: current.login.recipient, destination: active.id,
+        ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
+      await chats.putTurn(conversationId, exchange);
+      current.nativeSaved = false;
+      accepted = true;
+      acceptance.resolve(exchange);
+      chatVersion++;
+      activeTurn = liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId, sendSteering);
+      async function checkWorkMode(signal) {
+        signal?.throwIfAborted();
+        activeTurn.signal.throwIfAborted();
+        if (!usesWorkModes) return;
+        const saved = await files.getWorkMode(startingLogin.recipient).catch(() => undefined);
+        if (current !== connection || startingLogin !== login || current.turn !== activeTurn || closing
+          || assignedWorkModeVersion !== workModeVersion || blockedWorkModes.has(startingLogin.recipient) || workMode !== saved) {
+          if (current.turn === activeTurn) retire(current);
+          throw Error('Der Arbeitsmodus wurde geändert oder konnte nicht geprüft werden.');
+        }
+        signal?.throwIfAborted();
+        activeTurn.signal.throwIfAborted();
+      }
+      if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+      async function sendSteering(id, text) {
+        const entry = {id, text, status: 'pending'};
+        const remember = record => writeTurnUpdate(() => { activeTurn.recordSteering(id, record); });
+        try {
+          await checkWorkMode(activeTurn.signal);
+          const allowed = navigation ? await checkAccess(current) : await checkArchive().then(() => true, () => false);
+          if (!allowed || current !== connection || !activeTurn.steerable) return {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'};
+          await remember(entry);
+          try {
+            await checkWorkMode(activeTurn.signal);
+            await activeTurn.steer(entry);
+          } catch (error) {
+            await remember(error.steeringUncertain ? {...entry, status: 'uncertain'} : undefined);
+            return {error: error.steeringUncertain ? 'Der Eingang dieses Hinweises konnte nicht bestätigt werden.'
+              : 'Dieser Auftrag konnte den Hinweis nicht annehmen.'};
+          }
+          await remember({...entry, status: 'accepted'});
+          return {ok: true};
+        } catch {
+          if (current === connection && activeTurn.steerable) activeTurn.stop();
+          return {error: 'Der Hinweis konnte nicht sicher gespeichert oder gesendet werden.'};
+        }
+      }
+      if (materialResults && uploads.length) {
+        const snapshots = [];
+        for (const [index, file] of attached.entries()) {
+          if (!uploads.includes(file) || file.type === 'text/plain') continue;
+          const result = await materialResults.preserveUpload(conversationId, file, activeTurn.signal).catch(() => {
+            activeTurn.signal.throwIfAborted();
+            logWarning = 'Ein Anhang konnte nicht zur späteren Übernahme im Chat gespeichert werden.';
+          });
+          if (result) snapshots.push({...result, index, dependencies: {
+            contexts: [], materials: [], conversations: [], collection: false, shareable: false, chatAttachments: true,
+          }});
+        }
+        if (snapshots.length) await writeTurnUpdate(() => ({uploads: snapshots}));
+      }
+      if (keep && attached.length) {
+        for (const file of attached) {
+          const effect = {id: randomUUID(), kind: 'context', lessonId: contextLessonId, title: file.name};
+          await recordEffect({...effect, status: 'pending'});
+          if (current !== connection || liveTurn.signal.aborted || (navigation && !await checkAccess(current))) {
+            return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+          }
+          await files.saveContext(contextLessonId, file);
+          await recordEffect({...effect, status: 'confirmed'});
+          if (navigation && current === connection) trackContext(contextLessonId, [file.id]);
+        }
+      }
+      const reportProgress = text => {
+        if (current === connection) { progress.push(text); liveTurn.report(text); }
+      };
+      const scopedLessons = lessons.withWorkspace?.(navigation || live ? current.staging : undefined, {recordEffect}) ?? lessons;
+      const target = navigation ? bindLesson(scopedLessons, active.id) : scopedLessons;
+      async function searchSavedChats(query, ownConversation, options = {}) {
+        if ((!ownConversation && !current.collection) || !await checkAccess(current)) {
+          throw Error('Der Zugriff auf gespeicherte Gespräche fehlt.');
+        }
+        const visible = await visibleCatalog();
+        const verified = new Map();
+        function readEffects(message, offset) {
+          if (!Number.isSafeInteger(offset) || offset < 0) throw Error('Ungültiger Wirkungsbeleg-Offset.');
+          const allowed = message.effects.filter(item => ['confirmed', 'uncertain', 'pending'].includes(item.status)
+            && (!item.lessonId || (visible.has(item.lessonId) && (current.collection || item.lessonId === active.id))));
+          const effects = allowed.slice(offset, offset + 12).map(item => {
+            const {kind, lessonId, path, revision, materialVersion: version} = item;
+            return {kind, lessonId, status: item.status === 'confirmed' ? 'confirmed' : 'uncertain',
+              ...(lessonId && typeof path === 'string' && !/[\\:]/.test(path)
+                && path.split('/').every(part => part && part !== '..' && part !== '.') && {path}),
+              ...(revision && {revision}),
+              ...(typeof version === 'string' && proofVersion.test(version) && {versionAtReceipt: version})};
+          });
+          return {effects, totalEffects: allowed.length, ...(offset + effects.length < allowed.length
+            && {nextEffectOffset: offset + effects.length})};
+        }
+        const result = await chats.searchCollection(query, async (source, message, index) => {
+          const dependencies = message.dependencies;
+          if (options.receipts) {
+            if (message.recipient !== startingLogin.recipient || dependencies?.shareable !== true
+              || !validCollectionDependencies(dependencies) || (!current.collection
+                && (dependencies.collection || dependencies.conversations.length
+                  || dependencies.contexts.some(([id, ids]) => ids.length && id !== active.id)
+                  || dependencies.materials.some(([id]) => id !== active.id)))) return false;
+          } else if (ownConversation
+            ? !eligibleRecall(message, {collection: current.collection})
+            : message.recipient !== current.login.recipient || dependencies?.shareable !== true
+              || !validCollectionDependencies(dependencies)) return false;
+          if (!await verifyRecallSources(dependencies, visible)) return false;
+          verified.set(JSON.stringify([source.id, index]), dependencies);
+          return true;
+        }, ownConversation ? conversationId : undefined, {...options, readEffects});
+        await conversationChange;
+        if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+        for (const {id, revision, excerpts} of result.matches) {
+          if (chats.version(id)?.revision !== revision) throw Error('Eine Gesprächsquelle wurde geändert.');
+          if (!ownConversation) {
+            current.usedCollection = true;
+            trackChatSource(id);
+          }
+          for (const {index, effects} of excerpts) {
+            const dependencies = verified.get(JSON.stringify([id, index]));
+            if (!dependencies) throw Error('Die Gesprächsquelle konnte nicht geprüft werden.');
+            trackDependencies(dependencies);
+            for (const effect of effects ?? []) {
+              if (effect.lessonId) trackLesson(effect.lessonId);
+            }
+          }
+        }
+        if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
+        return result;
+      }
+      const scopedChats = {
+        searchCurrent: (query, options) => searchSavedChats(query, true, options),
+        searchCollection: (query, options) => searchSavedChats(query, false, options),
+      };
+      const web = searchAvailable && !current.nativeSearch
+        ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
+          checkAccess: () => checkAccess(current)}) : undefined;
+      const reopened = new Map();
+      const resultUnavailable = 'Dieses Materialergebnis ist im aktuellen Auftrag nicht zur Weiterbearbeitung verfügbar.';
+      function resultTurnActive(signal, version) {
+        return !signal.aborted && current === connection && current.turn === activeTurn
+          && startingLogin === login && version === accessVersion && !closing
+          && !collectionChange && !contextRemoval && !conversationChange;
+      }
+      async function verifyResultTurn(signal, version) {
+        signal.throwIfAborted();
+        if (!resultTurnActive(signal, version) || !await checkAccess(current) || !resultTurnActive(signal, version)) {
+          throw Error('Der Quellenzugriff wurde widerrufen.');
+        }
+      }
+      function privateResultCandidates() {
+        const saved = chats.get(conversationId);
+        if (!['active', 'archived'].includes(saved?.status)) return [];
+        return saved.messages.reverse().flatMap(message => {
+          if (message.recipient !== startingLogin.recipient || !['completed', 'interrupted'].includes(message.status)
+            || !Array.isArray(message.artifacts)) return [];
+          return message.artifacts.filter(artifact => artifact.kind !== 'link' && artifact.files?.length
+            && typeof artifact.id === 'string' && uuid.test(artifact.id)).map(artifact =>
+            ({artifact, dependencies: resultDependencies(artifact, message.dependencies), destination: message.destination}));
+        });
+      }
+      function mayReopen({dependencies}) {
+        if (dependencies?.shareable !== true || !validCollectionDependencies(dependencies)) return false;
+        return current.collection || (!dependencies.collection && dependencies.conversations.length === 0);
+      }
+      async function listResults(cancellation, {query = '', after} = {}) {
+        const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+        const version = accessVersion;
+        await verifyResultTurn(signal, version);
+        const titleKey = text => text.normalize('NFC').toLowerCase();
+        const needle = titleKey(query.trim());
+        const candidates = privateResultCandidates().filter(candidate =>
+          (!needle || (typeof candidate.artifact.title === 'string'
+            && titleKey(candidate.artifact.title).includes(needle))) && mayReopen(candidate));
+        async function copyIsAvailable({artifact, dependencies}) {
+          try {
+            await verifyResultSources(conversationId, startingLogin, dependencies);
+            await materialResults.checkWorkingCopy(conversationId, artifact, signal);
+            await verifyResultSources(conversationId, startingLogin, dependencies);
+            return true;
+          } catch {
+            if (!resultTurnActive(signal, version)) throw Error('Der Quellenzugriff wurde widerrufen.');
+            return false;
+          }
+        }
+        let start = 0;
+        if (after !== undefined) {
+          const index = candidates.findIndex(({artifact}) => artifact.id === after);
+          if (index < 0 || !await copyIsAvailable(candidates[index])) throw Error(resultUnavailable);
+          start = index + 1;
+        }
+        const results = [];
+        for (let index = start; index < candidates.length; index++) {
+          const candidate = candidates[index];
+          if (!await copyIsAvailable(candidate)) continue;
+          results.push(candidate);
+          if (results.length === 20) break;
+        }
+        for (const {dependencies} of results) trackDependencies(dependencies);
+        await verifyResultTurn(signal, version);
+        return results.map(({artifact: {id, title, kind}}) => ({id, title, kind}));
+      }
+      async function reopenResult(id, cancellation) {
+        const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+        const version = accessVersion;
+        await verifyResultTurn(signal, version);
+        const candidate = privateResultCandidates().find(({artifact}) => artifact.id === id);
+        if (!candidate || !mayReopen(candidate)) throw Error(resultUnavailable);
+        const {artifact, dependencies} = candidate;
+        try {
+          await verifyResultSources(conversationId, startingLogin, dependencies);
+        } catch {
+          throw Error(resultUnavailable);
+        }
+        trackDependencies(dependencies);
+        await verifyResultTurn(signal, version);
+        const result = await materialResults.workingCopy(conversationId, artifact, current.agent.workspace, signal);
+        try {
+          await verifyResultSources(conversationId, startingLogin, dependencies);
+          await verifyResultTurn(signal, version);
+        } catch (error) {
+          // An untrusted runtime may already have seen the scratch path.
+          retire(current);
+          throw error;
+        }
+        reopened.set(id, candidate);
+        if (artifact.kind === 'worksheet') {
+          provider?.rememberWorksheetCopy?.(result, artifact, (directory, signal) =>
+            materialResults.restoreWorksheetProofs(conversationId, artifact, directory, signal));
+        }
+        return result;
+      }
+      // Internal checkpoints never consume the five explicit teacher-facing offers.
+      const offerCount = () => exchange.artifacts?.filter(item => !item.recovery).length ?? 0;
+      async function saveResult(request, cancellation, recovery) {
+        if (!recovery && offerCount() >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
+        const {revisionOf} = request;
+        if (revisionOf !== undefined && !reopened.has(revisionOf)) {
+          throw Error('Öffne die Ausgangsfassung zuerst in diesem Auftrag.');
+        }
+        const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+        const version = accessVersion;
+        await verifyResultTurn(signal, version);
+        const artifact = await materialResults.offer(conversationId, request, signal, effects);
+        let writing = false;
+        let replaced;
+        try {
+          if (recovery && artifact.mediaEffectId !== recovery.id) throw Error('Die erzeugte Datei wurde verändert.');
+          await verifyResultTurn(signal, version);
+          const rights = current.rightsVersion;
+          await writeTurnUpdate(() => {
+            if (!resultTurnActive(signal, version) || rights !== current.rightsVersion
+                || exchange.status !== 'running' || (!recovery && offerCount() >= 5)) return false;
+            const dependencies = sourceDependencies(current);
+            const saved = {...artifact, ...(recovery && {recovery: true}), ...(revisionOf !== undefined && {revisionOf}), dependencies};
+            writing = true;
+            diagnostics?.offer(artifact.id);
+            const artifacts = exchange.artifacts ?? [];
+            // An explicit offer of the verified bytes takes over the checkpoint's slot.
+            if (!recovery && artifact.mediaEffectId) {
+              replaced = artifacts.find(item => item.recovery && item.mediaEffectId === artifact.mediaEffectId);
+            }
+            return {artifacts: replaced ? artifacts.map(item => item === replaced ? saved : item)
+              : [...artifacts, saved], dependencies};
+          });
+          if (!writing) throw Error('Das Materialergebnis konnte im laufenden Auftrag nicht gesichert werden.');
+          if (replaced) await materialResults.discard(conversationId, replaced).catch(() => {});
+          await verifyResultTurn(signal, version);
+          return artifact;
+        } catch (error) {
+          // If the writer lost its acknowledgement, confirm the record
+          // before removing potentially referenced material.
+          const persisted = writing && (await files.readConversations([conversationId]).catch(() => []))[0]?.[1];
+          if (!writing || (persisted && !persisted.messages?.some(message => message.artifacts?.some(item => item.id === artifact.id)))) {
+            await materialResults.discard(conversationId, artifact).catch(() => {});
+          }
+          throw error;
+        }
+      }
+      const browserSources = new Map();
+      const contextFiles = {
+        videoStaging: current.imageInput ? current.staging : undefined,
+        audioStaging: current.audioInput ? current.staging : undefined,
+        attachmentStaging: navigation && authoring ? current.staging : undefined,
+        workMode, checkWorkMode,
+        async readReopenedProof(args, cancellation) {
+          const candidate = [...reopened.values()].find(item => item.artifact.proofs?.id === args.proofId);
+          if (!candidate) return;
+          const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+          const version = accessVersion;
+          await verifyResultTurn(signal, version);
+          await verifyResultSources(conversationId, startingLogin, candidate.dependencies);
+          const block = await materialResults.readProof(conversationId, candidate.artifact, args, signal);
+          await verifyResultSources(conversationId, startingLogin, candidate.dependencies);
+          await verifyResultTurn(signal, version);
+          return block;
+        },
+        listResults: materialResults ? listResults : undefined,
+        reopenResult: materialResults ? reopenResult : undefined,
+        lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
+          ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
+        offerMaterial: materialResults ? (request, signal) => saveResult(request, signal) : undefined,
+        searchWeb: web?.search,
+        generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
+        media: media && navigation && authoring ? createMediaTurn({automation, media, chatgpt: current.login.chatgpt, liveTurn, workspace: current.agent.workspace,
+          prior: conversation.messages.filter(item => item.recipient === startingLogin.recipient).flatMap(item => item.effects ?? []),
+          checkpoint: (effect, file, signal) => saveResult({kind: 'file', title: effect.title,
+            files: [{root: current.agent.workspace, path: file.path, packageFolder: false}]}, signal, effect),
+          staging: current.staging, previews: current.previews, recordEffect, checkAccess: () => checkAccess(current)}) : undefined,
+        files: {
+          async listContext(id) {
+            const list = await files.listContext(id);
+            trackContext(id, list.map(file => file.id));
+            return list;
+          },
+          async readContext(id, fileId) {
+            const file = await files.readContext(id, fileId);
+            trackContext(id, [fileId]);
+            return file;
+          },
+          async saveContext(id, file) {
+            const savedFile = await files.saveContext(id, file);
+            if (current.sources.has(id)) trackContext(id, [savedFile.id]);
+            return savedFile;
+          },
+        },
+        discardPending: id => writeTurnUpdate(() => {
+          if (effects.get(id)?.status !== 'pending') return false;
+          effects.delete(id);
+          return {};
+        }),
+        attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
+        accountSession: live,
+        async trackMaterial(id, path) {
+          const observed = current.materials.get(id);
+          if (observed) return trackMaterial(id, observed.archivePath, path);
+          // Confirmed write targets can be observed without gaining read rights.
+          const lesson = current.visible?.get(id) ?? (await visibleCatalog()).get(id);
+          if (!lesson) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
+          trackMaterial(id, resolveLessonMaterialBasis(lesson).archivePath, path);
+        },
+        trackCatalog: trackLesson,
+        authorizeSource(id) {
+          if (!current.collection) throw Error('Die Sammlungsfreigabe fehlt.');
+          current.usedCollection = true;
+          trackLesson(id);
+        },
+        captureCanvas,
+        trackCanvasMaterials,
+        restrictCanvasObservation() { current.temporaryRights = true; },
+        checkAccess: () => checkAccess(current),
+      };
+      if (navigation) {
+        let checking = false;
+        watch = setInterval(async () => {
+          if (checking) return;
+          checking = true;
+          try { await checkAccess(current); }
+          finally { checking = false; }
+        }, 1000);
+      }
+      const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace: current.staging, sourceWorkspace: navigation ? current.agent.workspace : undefined, lessons: target,
+        worksheetHistory: current.worksheetHistory, navigation, trackMaterial: contextFiles.trackMaterial, allowPrivateDraft: Boolean(materialResults)}) : undefined;
+      const author = navigation ? withStudioTools(provider, target, scopedChats, current.agent.workspace, lab?.page, contextFiles) : provider;
+      const earlier = active.ready ? await lessons.previousMaterial?.() : undefined;
+      const {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} = active;
+      const activeContext = personal && ready
+        ? {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} : active;
+      const permissions = personal ? automation?.status() : undefined;
+      const context = {active: activeContext,
+        ...(current.login.browser ? {connectedApps: connectedApps(browserApps)} : {}), collection: current.collection, workMode, automation: permissions,
+        ...(navigation ? {originLessonId: target.originId ?? null, writeTargetId: target.targetId ?? null} : {}), earlier, ...(recalled.length ? {recall: recalled} : {})};
+      const log = startLog(record, {model: current.login.chatgpt?.model ?? 'fixture', lessonId: active.id,
+        test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
+      let result;
+      phase = 'agent';
+      try {
+        // Register browser listeners only after preparation has succeeded.
+        contextFiles.webBrowser = current.login.browser?.turn({automation: searchAvailable ? automation : undefined, workspace: current.agent.workspace, sources: browserSources, images: current.imageInput, liveTurn, draft: workMode === 'draft',
+          checkAccess: () => checkAccess(current)});
+        result = action === 'external-check'
+        ? {text: 'Externe Gegenprobe archiviert und platziert.', applied: await scopedLessons.place({
+          external,
+          progress: text => progress.push(text),
+        })}
+        : await current.agent.turn({
+          effort: connectionStatus().effort, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
+          place: (revision, signal) => scopedLessons.place({revision, signal, progress: reportProgress}),
+        });
+      } catch (error) {
+        if (current === connection) throw error;
+      } finally {
+        try { await contextFiles.webBrowser?.finish(); }
+        finally { await activeTurn.finishSteering(); }
+        if (current === connection) await log.finish(author, result, active.id).catch(() => { logWarning = 'Laufprotokoll konnte nicht gespeichert werden.'; });
+      }
+      if (current !== connection || (navigation && !await checkAccess(current))) {
+        return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+      }
+      phase = 'finalize';
+      const destination = active.id;
+      const sources = [...(author?.sources?.values() ?? [])];
+      const references = [...(author?.references ?? []), ...await installedReferences(lessons, result.applied)];
+      const unique = [...new Map(references.map(reference => [
+        JSON.stringify([reference.kind, reference.lessonId, reference.path ?? reference.clipId]), reference,
+      ])).values()];
+      await turnWritten;
+      if (current !== connection || (navigation && !await checkAccess(current))) {
+        return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+      }
+      const interrupted = Boolean(result.interrupted || activeTurn.signal.aborted);
+      const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
+        sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
+        effects: finalEffects(effects), dependencies: sourceDependencies(current)};
+      if (current.native && completeExchange(completed)
+        && validCollectionDependencies(completed.dependencies) && completed.dependencies.shareable
+        && uuid.test(current.agent.persistentThreadId)) {
+        // A failed snapshot must never turn a completed edit into a retry.
+        // Keep the checked transcript and omit the incompatible checkpoint.
+        const saved = !current.agent.save || await current.agent.save().then(() => true, () => false);
+        if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+        // An interrupt can arrive while the native rollout is being copied.
+        if (activeTurn.signal.aborted) {
+          completed.interrupted = true;
+          completed.status = 'interrupted';
+        } else if (saved) completed.nativeThread = {id: current.agent.persistentThreadId, generation: current.native.generation,
+          binding: current.native.binding};
+      }
+      if (diagnostics) completed.diagnostics = diagnostics.snapshot(completed.status);
+      if (!completed.interrupted) {
+        for (const source of result.webSources ?? []) {
+          if (!browserSources.has(source.url)) browserSources.set(source.url, source);
+        }
+        if (web?.sources.size || browserSources.size) {
+          completed.webSources = [...new Map([...(web?.sources ?? []), ...browserSources]).values()];
+        }
+      }
+      const {artifacts, discard} = planTurnArtifacts(completed);
+      if (artifacts?.length) completed.artifacts = artifacts;
+      else delete completed.artifacts;
+      await chats.putTurn(conversationId, completed);
+      current.nativeSaved = Boolean(completed.nativeThread);
+      if (completed.nativeThread) await nativeHistory.prune(conversationId, current.native.generation).catch(() => {});
+      exchange = completed;
+      // Never delete before the completed turn is durably acknowledged.
+      for (const item of discard) {
+        await materialResults.discard(conversationId, item).catch(() => {});
+      }
+      if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+      try {
+        if (record) await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination,
+          conversationId, turnId, sources, toolCalls: author?.toolCalls.map(call => ['browser', 'import_package'].includes(call.name) ? {...call, args: {}} : call)}, null, 2));
+      } catch {
+        progress.push('Prüfprotokoll konnte nicht geschrieben werden.');
+      }
+      if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
+      const responseData = turnResponse(conversationId, exchange, chatVersion + 1);
+      if (completed.nativeThread && result.turnId && current.agent.suggest && !current.temporaryRights) {
+        current.suggestion = {turnId, nativeId: result.turnId, version: accessVersion,
+          mode: assignedWorkModeVersion, controller: new AbortController()};
+        responseData.canSuggest = true;
+      }
+      return respond(200, responseData);
+    } catch (error) {
+      // Never persist raw error text, provider payloads, arguments or file paths.
+      const code = ['ENOSPC', 'EACCES', 'EIO', 'ECONNRESET', 'ETIMEDOUT',
+        'AGENT_TURN_FAILED', 'AGENT_EMPTY_REPLY'].includes(error?.code)
+        ? error.code : ['AbortError', 'TimeoutError'].includes(error?.name) ? error.name : 'unexpected';
+      failure = {phase, code};
+      throw error;
+    } finally {
+      clearInterval(watch);
+      try {
+        if (accepted && exchange.status === 'running') {
+          await activeTurn.finishSteering();
+          await turnWritten.catch(() => {});
+          const interrupted = {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true, ...(failure && {failure}),
+            ...(diagnostics && {diagnostics: diagnostics.snapshot(failure && !liveTurn?.signal.aborted ? 'failed' : 'interrupted')}),
+            effects: finalEffects(effects)};
+          await chats.putTurn(conversationId, interrupted);
+          exchange = interrupted;
+        }
+      } finally {
+        if (current) {
+          current.turn = undefined;
+          if (current.temporaryRights || current.agent.stopped
+            || !completeExchange(exchange)) retire(current);
+          else if (action === 'turn') current.hasHistory = true;
+        }
+        liveTurn = undefined;
+        if (!accepted) acceptance.resolve();
+        completion.resolve();
+        turnReservation = undefined;
+        chatVersion++;
+        busy = false;
+      }
+      if (response) json(response.status, response.data);
+    }
+  }
+
+  // The host chooses its session mode once. Offline fixtures can use some
+  // actions without a connection header. Always check the current login at dispatch.
+  const hasSession = Boolean(session);
+  const postActions = {
+    conversation: {run: handleConversation, bound: false},
+    lesson: {run: handleLesson, bound: false},
+    turn: {run: handleTurn, bound: hasSession},
+    'external-check': {run: handleTurn, bound: false},
+    login: {run: handleLogin, bound: false},
+    'login-cancel': {run: handleLogin, bound: false},
+    logout: {run: handleLogin, bound: hasSession},
+    interrupt: {run: handleTurnControl, bound: hasSession},
+    answer: {run: handleTurnControl, bound: hasSession},
+    steer: {run: handleTurnControl, bound: true},
+    reference: {run: handleLessonContext, bound: hasSession},
+    'context-read': {run: handleLessonContext, bound: hasSession},
+    'context-remove': {run: handleLessonContext, bound: hasSession},
+    collection: {run: handleCollection, bound: true},
+    'work-mode': {run: handleWorkMode, bound: true},
+    automation: {run: handleAutomation, bound: true},
+    model: {run: handleModel, bound: true},
+    'media-preview': {run: handleMediaPreview, bound: true},
+    'artifact-preview': {run: handleArtifactRequest, bound: true},
+    'artifact-open': {run: handleArtifactRequest, bound: true},
+    'artifact-adopt': {run: handleArtifactRequest, bound: true},
+    suggest: {run: handleSuggestion, bound: true},
+    'website-access': {run: handleWebsiteAccess, bound: true},
+  };
+
   async function handle(req, res, url) {
     const json = (status, data) => {
       res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
@@ -1196,793 +1989,18 @@ export async function createLessonChatHost({
       if (req.method === 'GET' && action === 'state' && req.headers['x-tafelraum-agent'] === '1') {
         return await readChatState(url, json);
       }
-      if (req.method !== 'POST' || !['conversation', 'lesson', 'turn', 'external-check', 'login', 'login-cancel', 'logout', 'interrupt', 'answer', 'steer', 'reference', 'context-read', 'context-remove', 'collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'suggest', 'website-access'].includes(action)) return json(404, {error: 'Seite nicht gefunden.'});
+      if (req.method !== 'POST' || !Object.hasOwn(postActions, action)) return json(404, {error: 'Seite nicht gefunden.'});
       if (req.headers.origin !== previewOrigin || req.headers['content-type'] !== 'application/json') {
         return json(403, {error: 'Diese Aktion ist nur aus der lokalen Vorschau möglich.'});
       }
       if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
-      if (action === 'conversation') {
-        const change = await readJson(req, 12 * 1024 * 1024);
-        const {op, conversationId} = change;
-        await checkArchive();
-        if (closing) return json(409, {error: 'Die Vorschau wird beendet.'});
-        const removesSource = op === 'trash' || op === 'purge';
-        const changesStatus = removesSource || op === 'archive' || op === 'restore';
-        if (conversationChange || (changesStatus && (artifactAction || conversationId === turnReservation?.conversationId))) {
-          return json(409, {error: 'Dieses Gespräch wird gerade bearbeitet.'});
-        }
-        if (removesSource) invalidateAccess();
-        else if (changesStatus || op === 'select' || op === 'create') connection?.suggestion?.controller.abort();
-        conversationChange = (async () => {
-          const previous = chats.get(conversationId);
-          if (removesSource && previous && previous.revision === change.revision
-            && (op === 'trash' || (previous.status === 'trash' && change.confirmed === true))
-            && (connection?.conversationId === conversationId || connection?.chatSources.has(conversationId))) retire(connection);
-          try {
-            await chats.change(change);
-            chatVersion++;
-            if (op === 'purge') {
-              await Promise.all([...retired].filter(([, id]) => id === conversationId).map(([done]) => done));
-              await nativeHistory?.prune(conversationId);
-              await materialResults?.purge(conversationId);
-            }
-            const detail = chats.get(op === 'create' || op === 'purge' ? chats.selectedId : conversationId);
-            return json(200, {conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion});
-          } catch (error) {
-            return json(409, {error: error.message});
-          }
-        })();
-        try { return await conversationChange; }
-        finally { conversationChange = undefined; }
-      }
-      if ((['collection', 'work-mode', 'automation', 'model', 'media-preview', 'artifact-preview', 'artifact-open', 'artifact-adopt', 'steer', 'suggest', 'website-access'].includes(action) || (session && ['turn', 'logout', 'interrupt', 'answer', 'reference', 'context-read', 'context-remove'].includes(action)))
-        && !(action === 'logout' && !login && session?.status().canDisconnect && !req.headers['x-tafelraum-chat-connection'])
-        && (!login || req.headers['x-tafelraum-chat-connection'] !== login.id)) {
+      const {run, bound} = postActions[action];
+      const connectionId = req.headers['x-tafelraum-chat-connection'];
+      const disconnectPending = action === 'logout' && !login && session?.status().canDisconnect && !connectionId;
+      if (bound && !disconnectPending && (!login || connectionId !== login.id)) {
         return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
       }
-      if (action === 'website-access') {
-        const owner = login;
-        const body = await readJson(req, 2048);
-        if (!owner?.browser || owner !== login || closing || !personal || !owner.recipient) {
-          return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        }
-        if (busy || turnReservation) return json(409, {error: 'Ein Vorgang läuft bereits.'});
-        busy = true;
-        try {
-          await owner.chatgpt.verifyAccount();
-          const origins = await owner.browser.list();
-          if (owner !== login || closing) return json(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-          if (body?.forget !== undefined) {
-            if (!origins.includes(body.forget)) return json(404, {error: 'Website-Zugang nicht gefunden.'});
-            await owner.browser.forget(body.forget);
-          }
-          return json(200, {origins: origins.filter(origin => origin !== body?.forget)});
-        } finally { busy = false; }
-      }
-      if (action === 'suggest') return await handleSuggestion(req, res, json);
-      if (action === 'artifact-preview' || action === 'artifact-open' || action === 'artifact-adopt') {
-        return await handleArtifactRequest(action, req, res, json);
-      }
-      if (action === 'model') return await handleModel(req, json);
-      if (action === 'automation') return await handleAutomation(req, json);
-      if (action === 'media-preview') return await handleMediaPreview(req, json);
-      if (action === 'work-mode') return await handleWorkMode(req, json);
-      if (action === 'collection') return await handleCollection(req, json);
-      if (action === 'steer' || action === 'interrupt' || action === 'answer') {
-        return await handleTurnControl(action, req, json);
-      }
-      if (['reference', 'context-read', 'context-remove'].includes(action)) {
-        return await handleLessonContext(action, req, json);
-      }
-      if (action === 'login' || action === 'login-cancel' || action === 'logout') {
-        return await handleLogin(action, req, json);
-      }
-      if (action === 'lesson') {
-        if (personal) return json(404, {error: 'Seite nicht gefunden.'});
-        try {
-          const active = await lessons.context({open: !busy && needsInitialLesson});
-          if (active.ready && active.id !== 'lesson-start') needsInitialLesson = false;
-          return json(200, {...active, chatVersion});
-        } catch {
-          return json(200, {ready: false});
-        }
-      }
-      if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
-      const startingLogin = login;
-      const {
-        conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
-        test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
-      } = await readJson(req, 12 * 1024 * 1024);
-      if (canvasRevision !== undefined) return json(400, {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'});
-      if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
-        return json(400, {error: 'Ungültige Stunde.'});
-      }
-      if (typeof clientTurnId !== 'string' || !uuid.test(clientTurnId) || typeof conversationId !== 'string' || !conversationId) {
-        return json(400, {error: 'Gespräch und Auftrags-ID werden benötigt.'});
-      }
-      if (typeof text !== 'string' || !text.trim() || text.length > 2000) return json(400, {error: 'Gib einen Auftrag mit bis zu 2000 Zeichen ein.'});
-      if (!Array.isArray(attachments) || !Array.isArray(saved) || attachments.length + saved.length > 4
-        || saved.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) || typeof keep !== 'boolean') {
-        return json(400, {error: 'Wähle bis zu vier Kontextdateien pro Nachricht.'});
-      }
-      if (!Array.isArray(recall) || new Set(recall).size !== recall.length
-        || recall.some(index => !Number.isSafeInteger(index) || index < 0)) {
-        return json(400, {error: 'Die Auswahl früherer Gesprächsbeiträge ist ungültig.'});
-      }
-      let uploads;
-      try { uploads = attachments.map(attachment); }
-      catch (error) { return json(400, {error: error.message}); }
-      if (!startingLogin || startingLogin !== login || connectionStatus().phase !== 'connected' || closing) {
-        return json(409, {error: 'Verbinde zuerst den Stundenchat.'});
-      }
-      if (!await checkArchive().then(() => true, () => false)) {
-        retire(connection);
-        return json(409, {error: 'Die Archivwurzel wurde ausgetauscht.'});
-      }
-      const conversation = chats.get(conversationId);
-      if (!conversation || conversation.status === 'trash') return json(409, {error: 'Dieses Gespräch ist nicht verfügbar.'});
-      const turnId = clientTurnId.toLowerCase();
-      const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
-        saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
-        ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort])]);
-      const previous = conversation.messages.find(message => message.turnId === turnId);
-      if (previous) {
-        if (startingLogin !== login || previous.recipient !== startingLogin.recipient) {
-          return json(409, {error: 'Dieser Auftrag gehört zu einer anderen Verbindung.'});
-        }
-        if (previous.requestHash !== requestHash) return json(409, {error: 'Diese Auftrags-ID wurde bereits für einen anderen Inhalt verwendet.'});
-        return json(200, turnResponse(conversationId, previous, chatVersion));
-      }
-      const pending = turnReservation;
-      if (pending?.conversationId === conversationId && pending.turnId === turnId) {
-        if (pending.requestHash !== requestHash) return json(409, {error: 'Diese Auftrags-ID wurde bereits für einen anderen Inhalt verwendet.'});
-        const entry = await pending.accepted;
-        if (!entry || startingLogin !== login) return json(409, {error: 'Der Auftrag konnte nicht angenommen werden.'});
-        return json(200, turnResponse(conversationId, entry, chatVersion));
-      }
-      if (busy || enabling || contextRemoval || collectionChange || workModeChange || conversationChange || startingLogin !== login || closing) {
-        return json(409, {error: 'Ein Vorgang läuft bereits oder der Agent startet.'});
-      }
-      if ((selectedModel !== undefined && selectedModel !== startingLogin.chatgpt?.model)
-        || (selectedEffort !== undefined && selectedEffort !== connectionStatus().effort)) {
-        return json(409, {error: 'Das ChatGPT-Modell wurde geändert. Prüfe die Auswahl und sende erneut.'});
-      }
-      connection?.suggestion?.controller.abort();
-      busy = true;
-      const assignedWorkModeVersion = workModeVersion;
-      // Retries wait for the first durable receipt. Shutdown and cleanup must
-      // wait for the final write, even if the request was never accepted.
-      const acceptance = Promise.withResolvers();
-      const completion = Promise.withResolvers();
-      turnReservation = {conversationId, turnId, requestHash, accepted: acceptance.promise, finished: completion.promise};
-      let current;
-      let watch;
-      let exchange, diagnostics;
-      let phase = 'prepare';
-      let failure;
-      let accepted = false;
-      let turnWritten = Promise.resolve();
-      let activeTurn;
-      let response;
-      const respond = (status, data) => { response = {status, data}; };
-      const effects = new Map();
-      const progress = [];
-      let logWarning;
-      const steeringFields = () => {
-        const steering = activeTurn?.steeringEntries();
-        return steering?.length ? {steering} : {};
-      };
-      const writeTurnUpdate = update => {
-        turnWritten = turnWritten.then(async () => {
-          const patch = update();
-          if (patch === false) return;
-          const next = {...exchange, ...patch, effects: [...effects.values()], ...steeringFields(),
-            ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
-          await chats.putTurn(conversationId, next);
-          exchange = next;
-          chatVersion++;
-        });
-        return turnWritten;
-      };
-      const recordEffect = effect => canvasUndo.record(startingLogin.id, conversationId, effect,
-        receipt => writeTurnUpdate(() => {
-          effects.set(receipt.id, receipt);
-          diagnostics?.effect(receipt);
-          return {dependencies: sourceDependencies(current)};
-        }));
-      try {
-        let workMode;
-        if (usesWorkModes) {
-          workMode = await files.getWorkMode(startingLogin.recipient).catch(() => undefined);
-          if (!workMode || blockedWorkModes.has(startingLogin.recipient)) {
-            return respond(409, {error: 'Prüfe den Arbeitsmodus in den Agentenrechten und sende erneut.'});
-          }
-        }
-        const active = lessonId ? await lessons.context().catch(() => ({ready: false})) : {ready: false};
-        if (lessonId && (!active.ready || active.id !== lessonId)) {
-          return respond(409, {error: 'Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.'});
-        }
-        if ((saved.length || keep) && (!contextLessonId || contextLessonId !== active.id)) {
-          return respond(409, {error: 'Wähle die Kontextdateien für die aktuelle Stunde erneut aus.'});
-        }
-        const selection = await prepareRecall(conversation, startingLogin, {recall, revision, legacyRecallConfirmed});
-        if (selection.error) return respond(selection.status, {error: selection.error});
-        const {recalled} = selection;
-        let attached, inputs;
-        try {
-          const inputFiles = [...uploads, ...await Promise.all(saved.map(id => files.readContext(contextLessonId, id)))];
-          attached = [...new Map(inputFiles.map(file => [file.id, file])).values()];
-          if (attached.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) throw Error('Die Anhänge dürfen zusammen höchstens 8 MB belegen.');
-          inputs = (await Promise.all(attached.map(file => {
-            const lesson = saved.includes(file.id) ? contextLessonId : undefined;
-            return attachmentInput(file, {lesson});
-          }))).flat();
-        } catch (error) { return respond(400, {error: error.message}); }
-        if (assignedWorkModeVersion !== workModeVersion) {
-          return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
-        }
-        if (startingLogin !== login || contextRemoval || collectionChange || closing
-          || (recall.length && chats.get(conversationId)?.revision !== revision)) {
-          return respond(409, {error: 'Verbindung oder Gespräch wurden geändert. Prüfe deine Auswahl.'});
-        }
-        if (recall.length) retire(connection);
-        const durable = Boolean(nativeHistory && action === 'turn' && !recall.length);
-        current = await connectAgent(conversationId, durable);
-        current.turnFinished = completion.promise;
-        if (assignedWorkModeVersion !== workModeVersion) {
-          retire(current);
-          return respond(409, {error: 'Der Arbeitsmodus wurde geändert.'});
-        }
-        if (startingLogin !== current.login) return respond(409, {error: 'Die ChatGPT-Verbindung wurde geändert.'});
-        if (selection.dependencies.collection && !current.collection) {
-          return respond(409, {error: 'Die Sammlungsfreigabe dieses Beitrags fehlt.'});
-        }
-        current.temporaryRights ||= recall.length > 0;
-        current.chatAttachments ||= uploads.length > 0 && !keep;
-        const {trackLesson, trackChatSource, trackContext, trackMaterial, trackDependencies, trackCanvasMaterials} =
-          createSourceTracker(current);
-        if (navigation && active.id) trackLesson(active.id);
-        if (recall.length) trackDependencies(selection.dependencies);
-        // A warm native thread already has its authorized history. Rebuild
-        // only on a fresh generation and verify each older exchange separately.
-        if (navigation && !recall.length && !current.hasHistory && action === 'turn') {
-          const [[, persisted] = []] = await files.readConversations([conversationId]);
-          if (persisted?.revision !== conversation.revision || persisted?.status !== conversation.status) {
-            return respond(409, {error: 'Das Gespräch wurde inzwischen geändert. Lade es erneut.'});
-          }
-          const verified = new Map();
-          let visible;
-          const automatic = await selectAutomaticRecall(conversation,
-            {collection: current.collection}, async dependencies => {
-              const key = JSON.stringify(dependencies);
-              if (!verified.has(key)) {
-                visible ??= await visibleCatalog();
-                verified.set(key, await verifyRecallSources(dependencies, visible));
-              }
-              return verified.get(key);
-            });
-          await conversationChange;
-          if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-          for (const {question, answer, dependencies} of automatic) {
-            trackDependencies(dependencies);
-            recalled.push({question, answer});
-          }
-        }
-        if (navigation && saved.length) trackContext(contextLessonId, saved);
-        if (current !== connection || (navigation && !await checkAccess(current))) {
-          return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        }
-        if (personal) {
-          const continuation = current.hasHistory ? (current.resumedNative ? 'resumed' : 'warm')
-            : recall.length ? 'explicit-text-recall' : recalled.length ? 'automatic-text-recall' : 'fresh';
-          diagnostics = startTurnDiagnostics({...diagnosticRelease, kitRevision: lessons.kit?.revision,
-            model: current.login.chatgpt?.model, mode: workMode, collection: current.collection,
-            nativeGeneration: current.native?.generation, continuation, recalledExchanges: recalled.length});
-          current.resumedNative = false;
-        }
-        exchange = {turnId, requestHash, status: 'running', question: text, answer: '',
-          attachments: attached.map(file => file.name), recipient: current.login.recipient, destination: active.id,
-          ...(diagnostics && {diagnostics: diagnostics.snapshot('running')})};
-        await chats.putTurn(conversationId, exchange);
-        current.nativeSaved = false;
-        accepted = true;
-        acceptance.resolve(exchange);
-        chatVersion++;
-        activeTurn = liveTurn = current.turn = createLiveTurn(conversationId, text, exchange.attachments, turnId, sendSteering);
-        async function checkWorkMode(signal) {
-          signal?.throwIfAborted();
-          activeTurn.signal.throwIfAborted();
-          if (!usesWorkModes) return;
-          const saved = await files.getWorkMode(startingLogin.recipient).catch(() => undefined);
-          if (current !== connection || startingLogin !== login || current.turn !== activeTurn || closing
-            || assignedWorkModeVersion !== workModeVersion || blockedWorkModes.has(startingLogin.recipient) || workMode !== saved) {
-            if (current.turn === activeTurn) retire(current);
-            throw Error('Der Arbeitsmodus wurde geändert oder konnte nicht geprüft werden.');
-          }
-          signal?.throwIfAborted();
-          activeTurn.signal.throwIfAborted();
-        }
-        if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        async function sendSteering(id, text) {
-          const entry = {id, text, status: 'pending'};
-          const remember = record => writeTurnUpdate(() => { activeTurn.recordSteering(id, record); });
-          try {
-            await checkWorkMode(activeTurn.signal);
-            const allowed = navigation ? await checkAccess(current) : await checkArchive().then(() => true, () => false);
-            if (!allowed || current !== connection || !activeTurn.steerable) return {error: 'Dieser Auftrag nimmt keine Hinweise mehr an.'};
-            await remember(entry);
-            try {
-              await checkWorkMode(activeTurn.signal);
-              await activeTurn.steer(entry);
-            } catch (error) {
-              await remember(error.steeringUncertain ? {...entry, status: 'uncertain'} : undefined);
-              return {error: error.steeringUncertain ? 'Der Eingang dieses Hinweises konnte nicht bestätigt werden.'
-                : 'Dieser Auftrag konnte den Hinweis nicht annehmen.'};
-            }
-            await remember({...entry, status: 'accepted'});
-            return {ok: true};
-          } catch {
-            if (current === connection && activeTurn.steerable) activeTurn.stop();
-            return {error: 'Der Hinweis konnte nicht sicher gespeichert oder gesendet werden.'};
-          }
-        }
-        if (materialResults && uploads.length) {
-          const snapshots = [];
-          for (const [index, file] of attached.entries()) {
-            if (!uploads.includes(file) || file.type === 'text/plain') continue;
-            const result = await materialResults.preserveUpload(conversationId, file, activeTurn.signal).catch(() => {
-              activeTurn.signal.throwIfAborted();
-              logWarning = 'Ein Anhang konnte nicht zur späteren Übernahme im Chat gespeichert werden.';
-            });
-            if (result) snapshots.push({...result, index, dependencies: {
-              contexts: [], materials: [], conversations: [], collection: false, shareable: false, chatAttachments: true,
-            }});
-          }
-          if (snapshots.length) await writeTurnUpdate(() => ({uploads: snapshots}));
-        }
-        if (keep && attached.length) {
-          for (const file of attached) {
-            const effect = {id: randomUUID(), kind: 'context', lessonId: contextLessonId, title: file.name};
-            await recordEffect({...effect, status: 'pending'});
-            if (current !== connection || liveTurn.signal.aborted || (navigation && !await checkAccess(current))) {
-              return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-            }
-            await files.saveContext(contextLessonId, file);
-            await recordEffect({...effect, status: 'confirmed'});
-            if (navigation && current === connection) trackContext(contextLessonId, [file.id]);
-          }
-        }
-        const reportProgress = text => {
-          if (current === connection) { progress.push(text); liveTurn.report(text); }
-        };
-        const scopedLessons = lessons.withWorkspace?.(navigation || live ? current.staging : undefined, {recordEffect}) ?? lessons;
-        const target = navigation ? bindLesson(scopedLessons, active.id) : scopedLessons;
-        async function searchSavedChats(query, ownConversation, options = {}) {
-          if ((!ownConversation && !current.collection) || !await checkAccess(current)) {
-            throw Error('Der Zugriff auf gespeicherte Gespräche fehlt.');
-          }
-          const visible = await visibleCatalog();
-          const verified = new Map();
-          function readEffects(message, offset) {
-            if (!Number.isSafeInteger(offset) || offset < 0) throw Error('Ungültiger Wirkungsbeleg-Offset.');
-            const allowed = message.effects.filter(item => ['confirmed', 'uncertain', 'pending'].includes(item.status)
-              && (!item.lessonId || (visible.has(item.lessonId) && (current.collection || item.lessonId === active.id))));
-            const effects = allowed.slice(offset, offset + 12).map(item => {
-              const {kind, lessonId, path, revision, materialVersion: version} = item;
-              return {kind, lessonId, status: item.status === 'confirmed' ? 'confirmed' : 'uncertain',
-                ...(lessonId && typeof path === 'string' && !/[\\:]/.test(path)
-                  && path.split('/').every(part => part && part !== '..' && part !== '.') && {path}),
-                ...(revision && {revision}),
-                ...(typeof version === 'string' && proofVersion.test(version) && {versionAtReceipt: version})};
-            });
-            return {effects, totalEffects: allowed.length, ...(offset + effects.length < allowed.length
-              && {nextEffectOffset: offset + effects.length})};
-          }
-          const result = await chats.searchCollection(query, async (source, message, index) => {
-            const dependencies = message.dependencies;
-            if (options.receipts) {
-              if (message.recipient !== startingLogin.recipient || dependencies?.shareable !== true
-                || !validCollectionDependencies(dependencies) || (!current.collection
-                  && (dependencies.collection || dependencies.conversations.length
-                    || dependencies.contexts.some(([id, ids]) => ids.length && id !== active.id)
-                    || dependencies.materials.some(([id]) => id !== active.id)))) return false;
-            } else if (ownConversation
-              ? !eligibleRecall(message, {collection: current.collection})
-              : message.recipient !== current.login.recipient || dependencies?.shareable !== true
-                || !validCollectionDependencies(dependencies)) return false;
-            if (!await verifyRecallSources(dependencies, visible)) return false;
-            verified.set(JSON.stringify([source.id, index]), dependencies);
-            return true;
-          }, ownConversation ? conversationId : undefined, {...options, readEffects});
-          await conversationChange;
-          if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-          for (const {id, revision, excerpts} of result.matches) {
-            if (chats.version(id)?.revision !== revision) throw Error('Eine Gesprächsquelle wurde geändert.');
-            if (!ownConversation) {
-              current.usedCollection = true;
-              trackChatSource(id);
-            }
-            for (const {index, effects} of excerpts) {
-              const dependencies = verified.get(JSON.stringify([id, index]));
-              if (!dependencies) throw Error('Die Gesprächsquelle konnte nicht geprüft werden.');
-              trackDependencies(dependencies);
-              for (const effect of effects ?? []) {
-                if (effect.lessonId) trackLesson(effect.lessonId);
-              }
-            }
-          }
-          if (!await checkAccess(current)) throw Error('Der Quellenzugriff wurde widerrufen.');
-          return result;
-        }
-        const scopedChats = {
-          searchCurrent: (query, options) => searchSavedChats(query, true, options),
-          searchCollection: (query, options) => searchSavedChats(query, false, options),
-        };
-        const web = searchAvailable && !current.nativeSearch
-          ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
-            checkAccess: () => checkAccess(current)}) : undefined;
-        const reopened = new Map();
-        const resultUnavailable = 'Dieses Materialergebnis ist im aktuellen Auftrag nicht zur Weiterbearbeitung verfügbar.';
-        function resultTurnActive(signal, version) {
-          return !signal.aborted && current === connection && current.turn === activeTurn
-            && startingLogin === login && version === accessVersion && !closing
-            && !collectionChange && !contextRemoval && !conversationChange;
-        }
-        async function verifyResultTurn(signal, version) {
-          signal.throwIfAborted();
-          if (!resultTurnActive(signal, version) || !await checkAccess(current) || !resultTurnActive(signal, version)) {
-            throw Error('Der Quellenzugriff wurde widerrufen.');
-          }
-        }
-        function privateResultCandidates() {
-          const saved = chats.get(conversationId);
-          if (!['active', 'archived'].includes(saved?.status)) return [];
-          return saved.messages.reverse().flatMap(message => {
-            if (message.recipient !== startingLogin.recipient || !['completed', 'interrupted'].includes(message.status)
-              || !Array.isArray(message.artifacts)) return [];
-            return message.artifacts.filter(artifact => artifact.kind !== 'link' && artifact.files?.length
-              && typeof artifact.id === 'string' && uuid.test(artifact.id)).map(artifact =>
-              ({artifact, dependencies: resultDependencies(artifact, message.dependencies), destination: message.destination}));
-          });
-        }
-        function mayReopen({dependencies}) {
-          if (dependencies?.shareable !== true || !validCollectionDependencies(dependencies)) return false;
-          return current.collection || (!dependencies.collection && dependencies.conversations.length === 0);
-        }
-        async function listResults(cancellation, {query = '', after} = {}) {
-          const signal = AbortSignal.any([cancellation, activeTurn.signal]);
-          const version = accessVersion;
-          await verifyResultTurn(signal, version);
-          const titleKey = text => text.normalize('NFC').toLowerCase();
-          const needle = titleKey(query.trim());
-          const candidates = privateResultCandidates().filter(candidate =>
-            (!needle || (typeof candidate.artifact.title === 'string'
-              && titleKey(candidate.artifact.title).includes(needle))) && mayReopen(candidate));
-          async function copyIsAvailable({artifact, dependencies}) {
-            try {
-              await verifyResultSources(conversationId, startingLogin, dependencies);
-              await materialResults.checkWorkingCopy(conversationId, artifact, signal);
-              await verifyResultSources(conversationId, startingLogin, dependencies);
-              return true;
-            } catch {
-              if (!resultTurnActive(signal, version)) throw Error('Der Quellenzugriff wurde widerrufen.');
-              return false;
-            }
-          }
-          let start = 0;
-          if (after !== undefined) {
-            const index = candidates.findIndex(({artifact}) => artifact.id === after);
-            if (index < 0 || !await copyIsAvailable(candidates[index])) throw Error(resultUnavailable);
-            start = index + 1;
-          }
-          const results = [];
-          for (let index = start; index < candidates.length; index++) {
-            const candidate = candidates[index];
-            if (!await copyIsAvailable(candidate)) continue;
-            results.push(candidate);
-            if (results.length === 20) break;
-          }
-          for (const {dependencies} of results) trackDependencies(dependencies);
-          await verifyResultTurn(signal, version);
-          return results.map(({artifact: {id, title, kind}}) => ({id, title, kind}));
-        }
-        async function reopenResult(id, cancellation) {
-          const signal = AbortSignal.any([cancellation, activeTurn.signal]);
-          const version = accessVersion;
-          await verifyResultTurn(signal, version);
-          const candidate = privateResultCandidates().find(({artifact}) => artifact.id === id);
-          if (!candidate || !mayReopen(candidate)) throw Error(resultUnavailable);
-          const {artifact, dependencies} = candidate;
-          try {
-            await verifyResultSources(conversationId, startingLogin, dependencies);
-          } catch {
-            throw Error(resultUnavailable);
-          }
-          trackDependencies(dependencies);
-          await verifyResultTurn(signal, version);
-          const result = await materialResults.workingCopy(conversationId, artifact, current.agent.workspace, signal);
-          try {
-            await verifyResultSources(conversationId, startingLogin, dependencies);
-            await verifyResultTurn(signal, version);
-          } catch (error) {
-            // An untrusted runtime may already have seen the scratch path.
-            retire(current);
-            throw error;
-          }
-          reopened.set(id, candidate);
-          if (artifact.kind === 'worksheet') {
-            provider?.rememberWorksheetCopy?.(result, artifact, (directory, signal) =>
-              materialResults.restoreWorksheetProofs(conversationId, artifact, directory, signal));
-          }
-          return result;
-        }
-        // Internal checkpoints never consume the five explicit teacher-facing offers.
-        const offerCount = () => exchange.artifacts?.filter(item => !item.recovery).length ?? 0;
-        async function saveResult(request, cancellation, recovery) {
-          if (!recovery && offerCount() >= 5) throw Error('Pro Auftrag sind bis zu fünf Materialergebnisse möglich.');
-          const {revisionOf} = request;
-          if (revisionOf !== undefined && !reopened.has(revisionOf)) {
-            throw Error('Öffne die Ausgangsfassung zuerst in diesem Auftrag.');
-          }
-          const signal = AbortSignal.any([cancellation, activeTurn.signal]);
-          const version = accessVersion;
-          await verifyResultTurn(signal, version);
-          const artifact = await materialResults.offer(conversationId, request, signal, effects);
-          let writing = false;
-          let replaced;
-          try {
-            if (recovery && artifact.mediaEffectId !== recovery.id) throw Error('Die erzeugte Datei wurde verändert.');
-            await verifyResultTurn(signal, version);
-            const rights = current.rightsVersion;
-            await writeTurnUpdate(() => {
-              if (!resultTurnActive(signal, version) || rights !== current.rightsVersion
-                  || exchange.status !== 'running' || (!recovery && offerCount() >= 5)) return false;
-              const dependencies = sourceDependencies(current);
-              const saved = {...artifact, ...(recovery && {recovery: true}), ...(revisionOf !== undefined && {revisionOf}), dependencies};
-              writing = true;
-              diagnostics?.offer(artifact.id);
-              const artifacts = exchange.artifacts ?? [];
-              // An explicit offer of the verified bytes takes over the checkpoint's slot.
-              if (!recovery && artifact.mediaEffectId) {
-                replaced = artifacts.find(item => item.recovery && item.mediaEffectId === artifact.mediaEffectId);
-              }
-              return {artifacts: replaced ? artifacts.map(item => item === replaced ? saved : item)
-                : [...artifacts, saved], dependencies};
-            });
-            if (!writing) throw Error('Das Materialergebnis konnte im laufenden Auftrag nicht gesichert werden.');
-            if (replaced) await materialResults.discard(conversationId, replaced).catch(() => {});
-            await verifyResultTurn(signal, version);
-            return artifact;
-          } catch (error) {
-            // If the writer lost its acknowledgement, confirm the record
-            // before removing potentially referenced material.
-            const persisted = writing && (await files.readConversations([conversationId]).catch(() => []))[0]?.[1];
-            if (!writing || (persisted && !persisted.messages?.some(message => message.artifacts?.some(item => item.id === artifact.id)))) {
-              await materialResults.discard(conversationId, artifact).catch(() => {});
-            }
-            throw error;
-          }
-        }
-        const browserSources = new Map();
-        const contextFiles = {
-          videoStaging: current.imageInput ? current.staging : undefined,
-          audioStaging: current.audioInput ? current.staging : undefined,
-          attachmentStaging: navigation && authoring ? current.staging : undefined,
-          workMode, checkWorkMode,
-          async readReopenedProof(args, cancellation) {
-            const candidate = [...reopened.values()].find(item => item.artifact.proofs?.id === args.proofId);
-            if (!candidate) return;
-            const signal = AbortSignal.any([cancellation, activeTurn.signal]);
-            const version = accessVersion;
-            await verifyResultTurn(signal, version);
-            await verifyResultSources(conversationId, startingLogin, candidate.dependencies);
-            const block = await materialResults.readProof(conversationId, candidate.artifact, args, signal);
-            await verifyResultSources(conversationId, startingLogin, candidate.dependencies);
-            await verifyResultTurn(signal, version);
-            return block;
-          },
-          listResults: materialResults ? listResults : undefined,
-          reopenResult: materialResults ? reopenResult : undefined,
-          lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
-            ? canvasUndo.get(startingLogin.id, conversationId) : undefined,
-          offerMaterial: materialResults ? (request, signal) => saveResult(request, signal) : undefined,
-          searchWeb: web?.search,
-          generatedMedia: media ? path => generatedMediaFile(current, path) : undefined,
-          media: media && navigation && authoring ? createMediaTurn({automation, media, chatgpt: current.login.chatgpt, liveTurn, workspace: current.agent.workspace,
-            prior: conversation.messages.filter(item => item.recipient === startingLogin.recipient).flatMap(item => item.effects ?? []),
-            checkpoint: (effect, file, signal) => saveResult({kind: 'file', title: effect.title,
-              files: [{root: current.agent.workspace, path: file.path, packageFolder: false}]}, signal, effect),
-            staging: current.staging, previews: current.previews, recordEffect, checkAccess: () => checkAccess(current)}) : undefined,
-          files: {
-            async listContext(id) {
-              const list = await files.listContext(id);
-              trackContext(id, list.map(file => file.id));
-              return list;
-            },
-            async readContext(id, fileId) {
-              const file = await files.readContext(id, fileId);
-              trackContext(id, [fileId]);
-              return file;
-            },
-            async saveContext(id, file) {
-              const savedFile = await files.saveContext(id, file);
-              if (current.sources.has(id)) trackContext(id, [savedFile.id]);
-              return savedFile;
-            },
-          },
-          discardPending: id => writeTurnUpdate(() => {
-            if (effects.get(id)?.status !== 'pending') return false;
-            effects.delete(id);
-            return {};
-          }),
-          attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
-          accountSession: live,
-          async trackMaterial(id, path) {
-            const observed = current.materials.get(id);
-            if (observed) return trackMaterial(id, observed.archivePath, path);
-            // Confirmed write targets can be observed without gaining read rights.
-            const lesson = current.visible?.get(id) ?? (await visibleCatalog()).get(id);
-            if (!lesson) throw Error('Die Materialquelle ist nicht mehr sichtbar.');
-            trackMaterial(id, resolveLessonMaterialBasis(lesson).archivePath, path);
-          },
-          trackCatalog: trackLesson,
-          authorizeSource(id) {
-            if (!current.collection) throw Error('Die Sammlungsfreigabe fehlt.');
-            current.usedCollection = true;
-            trackLesson(id);
-          },
-          captureCanvas,
-          trackCanvasMaterials,
-          restrictCanvasObservation() { current.temporaryRights = true; },
-          checkAccess: () => checkAccess(current),
-        };
-        if (navigation) {
-          let checking = false;
-          watch = setInterval(async () => {
-            if (checking) return;
-            checking = true;
-            try { await checkAccess(current); }
-            finally { checking = false; }
-          }, 1000);
-        }
-        const provider = authoring ? await createKitAuthoring({kit: lessons.kit, workspace: current.staging, sourceWorkspace: navigation ? current.agent.workspace : undefined, lessons: target,
-          worksheetHistory: current.worksheetHistory, navigation, trackMaterial: contextFiles.trackMaterial, allowPrivateDraft: Boolean(materialResults)}) : undefined;
-        const author = navigation ? withStudioTools(provider, target, scopedChats, current.agent.workspace, lab?.page, contextFiles) : provider;
-        const earlier = active.ready ? await lessons.previousMaterial?.() : undefined;
-        const {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} = active;
-        const activeContext = personal && ready
-          ? {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} : active;
-        const permissions = personal ? automation?.status() : undefined;
-        const context = {active: activeContext,
-          ...(current.login.browser ? {connectedApps: connectedApps(browserApps)} : {}), collection: current.collection, workMode, automation: permissions,
-          ...(navigation ? {originLessonId: target.originId ?? null, writeTargetId: target.targetId ?? null} : {}), earlier, ...(recalled.length ? {recall: recalled} : {})};
-        const log = startLog(record, {model: current.login.chatgpt?.model ?? 'fixture', lessonId: active.id,
-          test: ['archive', 'worksheet', 'revision', 'context'].includes(test) ? test : 'interactive'});
-        let result;
-        phase = 'agent';
-        try {
-          // Register browser listeners only after preparation has succeeded.
-          contextFiles.webBrowser = current.login.browser?.turn({automation: searchAvailable ? automation : undefined, workspace: current.agent.workspace, sources: browserSources, images: current.imageInput, liveTurn, draft: workMode === 'draft',
-            checkAccess: () => checkAccess(current)});
-          result = action === 'external-check'
-          ? {text: 'Externe Gegenprobe archiviert und platziert.', applied: await scopedLessons.place({
-            external,
-            progress: text => progress.push(text),
-          })}
-          : await current.agent.turn({
-            effort: connectionStatus().effort, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
-            place: (revision, signal) => scopedLessons.place({revision, signal, progress: reportProgress}),
-          });
-        } catch (error) {
-          if (current === connection) throw error;
-        } finally {
-          try { await contextFiles.webBrowser?.finish(); }
-          finally { await activeTurn.finishSteering(); }
-          if (current === connection) await log.finish(author, result, active.id).catch(() => { logWarning = 'Laufprotokoll konnte nicht gespeichert werden.'; });
-        }
-        if (current !== connection || (navigation && !await checkAccess(current))) {
-          return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        }
-        phase = 'finalize';
-        const destination = active.id;
-        const sources = [...(author?.sources?.values() ?? [])];
-        const references = [...(author?.references ?? []), ...await installedReferences(lessons, result.applied)];
-        const unique = [...new Map(references.map(reference => [
-          JSON.stringify([reference.kind, reference.lessonId, reference.path ?? reference.clipId]), reference,
-        ])).values()];
-        await turnWritten;
-        if (current !== connection || (navigation && !await checkAccess(current))) {
-          return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        }
-        const interrupted = Boolean(result.interrupted || activeTurn.signal.aborted);
-        const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
-          sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
-          effects: finalEffects(effects), dependencies: sourceDependencies(current)};
-        if (current.native && completeExchange(completed)
-          && validCollectionDependencies(completed.dependencies) && completed.dependencies.shareable
-          && uuid.test(current.agent.persistentThreadId)) {
-          // A failed snapshot must never turn a completed edit into a retry.
-          // Keep the checked transcript and omit the incompatible checkpoint.
-          const saved = !current.agent.save || await current.agent.save().then(() => true, () => false);
-          if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-          // An interrupt can arrive while the native rollout is being copied.
-          if (activeTurn.signal.aborted) {
-            completed.interrupted = true;
-            completed.status = 'interrupted';
-          } else if (saved) completed.nativeThread = {id: current.agent.persistentThreadId, generation: current.native.generation,
-            binding: current.native.binding};
-        }
-        if (diagnostics) completed.diagnostics = diagnostics.snapshot(completed.status);
-        if (!completed.interrupted) {
-          for (const source of result.webSources ?? []) {
-            if (!browserSources.has(source.url)) browserSources.set(source.url, source);
-          }
-          if (web?.sources.size || browserSources.size) {
-            completed.webSources = [...new Map([...(web?.sources ?? []), ...browserSources]).values()];
-          }
-        }
-        const {artifacts, discard} = planTurnArtifacts(completed);
-        if (artifacts?.length) completed.artifacts = artifacts;
-        else delete completed.artifacts;
-        await chats.putTurn(conversationId, completed);
-        current.nativeSaved = Boolean(completed.nativeThread);
-        if (completed.nativeThread) await nativeHistory.prune(conversationId, current.native.generation).catch(() => {});
-        exchange = completed;
-        // Never delete before the completed turn is durably acknowledged.
-        for (const item of discard) {
-          await materialResults.discard(conversationId, item).catch(() => {});
-        }
-        if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        try {
-          if (record) await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination,
-            conversationId, turnId, sources, toolCalls: author?.toolCalls.map(call => ['browser', 'import_package'].includes(call.name) ? {...call, args: {}} : call)}, null, 2));
-        } catch {
-          progress.push('Prüfprotokoll konnte nicht geschrieben werden.');
-        }
-        if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        const responseData = turnResponse(conversationId, exchange, chatVersion + 1);
-        if (completed.nativeThread && result.turnId && current.agent.suggest && !current.temporaryRights) {
-          current.suggestion = {turnId, nativeId: result.turnId, version: accessVersion,
-            mode: assignedWorkModeVersion, controller: new AbortController()};
-          responseData.canSuggest = true;
-        }
-        return respond(200, responseData);
-      } catch (error) {
-        // Never persist raw error text, provider payloads, arguments or file paths.
-        const code = ['ENOSPC', 'EACCES', 'EIO', 'ECONNRESET', 'ETIMEDOUT',
-          'AGENT_TURN_FAILED', 'AGENT_EMPTY_REPLY'].includes(error?.code)
-          ? error.code : ['AbortError', 'TimeoutError'].includes(error?.name) ? error.name : 'unexpected';
-        failure = {phase, code};
-        throw error;
-      } finally {
-        clearInterval(watch);
-        try {
-          if (accepted && exchange.status === 'running') {
-            await activeTurn.finishSteering();
-            await turnWritten.catch(() => {});
-            const interrupted = {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true, ...(failure && {failure}),
-              ...(diagnostics && {diagnostics: diagnostics.snapshot(failure && !liveTurn?.signal.aborted ? 'failed' : 'interrupted')}),
-              effects: finalEffects(effects)};
-            await chats.putTurn(conversationId, interrupted);
-            exchange = interrupted;
-          }
-        } finally {
-          if (current) {
-            current.turn = undefined;
-            if (current.temporaryRights || current.agent.stopped
-              || !completeExchange(exchange)) retire(current);
-            else if (action === 'turn') current.hasHistory = true;
-          }
-          liveTurn = undefined;
-          if (!accepted) acceptance.resolve();
-          completion.resolve();
-          turnReservation = undefined;
-          chatVersion++;
-          busy = false;
-        }
-        if (response) json(response.status, response.data);
-      }
-
+      return await run({action, req, res, json});
     } catch (error) {
       const status = session?.status();
       if (!res.headersSent && status?.phase === 'error' && !login && status.detail) return json(409, {error: status.detail});

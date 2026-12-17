@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {once} from 'node:events';
+import {EventEmitter, once} from 'node:events';
 import {mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
@@ -204,6 +204,21 @@ async function managedTeacher(t, persistent) {
     assert.equal((await state()).status.phase, 'disconnected');
     return;
   }
+  // The renderer closes while the last chunk of the suggestion request is read.
+  assert.equal(receipt.canSuggest, true);
+  const closed = new EventEmitter();
+  await host.handle({
+    method: 'POST',
+    headers: {origin, 'content-type': 'application/json', 'x-tafelraum-chat-connection': first.connectionId},
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from(JSON.stringify({conversationId, turnId: receipt.turnId}));
+      closed.destroyed = true;
+      closed.emit('close');
+    },
+  }, closed, new URL(lessonChatPrefix + 'suggest', origin));
+  assert.equal(calls.includes('thread/sample'), false);
+  assert.equal(closed.listenerCount('close'), 0);
+  assert.equal((await state()).suggestionTurnId, undefined);
   assert.equal((await post('logout', {}, first.connectionId)).status, 200);
   assert.ok(calls.includes('account/logout'));
   assert.ok(rpc.stopped);

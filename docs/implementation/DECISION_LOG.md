@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Chat request dispatch
+
+Register POST handlers and connection requirements together. Offline fixtures
+can omit the connection header for session-bound actions. Reject unknown actions
+before reading the body. A closed response cancels a suggestion or preview.
+Opening and adopting material keep their existing completion rules.
+
 ## 2026-12-17 · Tool cancellation and browser sources
 
 Bind pending approvals to both the conversation turn and the individual

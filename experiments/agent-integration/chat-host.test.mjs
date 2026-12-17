@@ -1185,8 +1185,17 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
   assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
   assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
-  for (const action of ['turn', 'answer', 'interrupt', 'logout', 'context-read', 'context-remove', 'reference', 'collection', 'automation', 'media-preview']) {
-    assert.equal((await post(action, staleQuestion, first.connectionId)).status, 409, action);
+  for (const action of [
+    'turn', 'answer', 'interrupt', 'steer', 'logout', 'context-read', 'context-remove', 'reference',
+    'collection', 'work-mode', 'automation', 'media-preview', 'model', 'suggest', 'website-access',
+    'artifact-open', 'artifact-preview', 'artifact-adopt',
+  ]) {
+    const rejected = await post(action, staleQuestion, first.connectionId);
+    assert.equal(rejected.status, 409, action);
+    assert.equal((await rejected.json()).error, 'Die ChatGPT-Verbindung wurde geändert.', action);
+  }
+  for (const action of ['unknown', 'constructor', 'toString', '__proto__']) {
+    assert.equal((await post(action, {}, second.connectionId)).status, 404, action);
   }
   assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
   const searchB = turn(second.connectionId, 'search B');
