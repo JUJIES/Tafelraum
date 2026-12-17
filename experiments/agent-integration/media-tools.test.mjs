@@ -50,6 +50,28 @@ test('validation, denial and a missing pending receipt prevent dispatch', async 
   assert.deepEqual(denied.events, []);
 });
 
+test('a failed next receipt still reports the completed speech segment without sending another', async t => {
+  const send = t.mock.fn(async () => audio);
+  const receipts = [];
+  const f = await fixture(t, {
+    media: {async approve() { return {maximumUsd: 0.33, send}; }},
+    recordEffect: async effect => {
+      if (effect.index === 1 && effect.status === 'pending') throw Error('private storage path');
+      receipts.push(effect);
+    },
+  });
+  await assert.rejects(f.call(), error => {
+    const file = f.previews.get(receipts[0].id);
+    assert.match(error.message, /1 von 3 Dateien bestätigt/);
+    assert.ok(error.message.includes('1=' + file.path));
+    assert.doesNotMatch(error.message, /private storage path|Kosten.*unklar/);
+    return true;
+  });
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(receipts.map(effect => effect.status), ['pending', 'confirmed']);
+  assert.deepEqual(await readFile(join(f.workspace, f.previews.get(receipts[0].id).path)), wav);
+});
+
 test('one failure ends the batch, preserves confirmed output and cannot replay or leak a provider error', async t => {
   const sends = [];
   const f = await fixture(t, {media: {async approve() {

@@ -205,11 +205,13 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
           ...(!reservation && !image && {estimatedCents: Math.ceil(Math.round(grant.maximumUsd * 100) / count),
             ...(index === 0 && {reservedUsd: grant.maximumUsd})}),
           title: image ? 'Bild' : 'Sprache ' + (index + 1) + '/' + count};
-        await recordEffect({...effect, status: 'pending'});
-        const start = performance.now();
+        let pending = false;
         let confirmed = false;
         let sending = false;
         try {
+          await recordEffect({...effect, status: 'pending'});
+          pending = true;
+          const start = performance.now();
           await verify();
           sending = true;
           if (!reservation) automation?.markMediaSent(units[index]);
@@ -238,9 +240,11 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
           await verify();
           previews.set(id, file);
           files.push(file);
-        } catch {
+        } catch (error) {
+          // A later receipt failure must still describe the usable files from this batch.
+          if (!pending && !files.length) throw error;
           uncertain = !confirmed && (reservation?.started(index) ?? sending);
-          if (!confirmed) await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
+          if (pending && !confirmed) await recordEffect({...effect, status: 'uncertain'}).catch(() => {});
           const completed = files.length + Number(confirmed);
           const available = files.map((file, i) => (i + 1) + '=' + file.path);
           if (available.length) await verify();
