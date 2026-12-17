@@ -1,6 +1,7 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
+import {navigateMenu} from './menu-navigation';
 import {chatAction, chatWebSources, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, type ChatRequest, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
 import {transcriptName, youtubeLink} from '../youtube-link.mjs';
 import {ChatTranscript, draftVideo} from './ChatTranscript';
@@ -851,15 +852,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           {conversation && <div ref={menu} className="lesson-chat-management" onBlur={event => {
             if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
           }} onKeyDown={event => {
-            if (!menuOpen || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.lesson-chat-menu button:not(:disabled)'));
-            if (!buttons.length) return;
-            event.preventDefault();
-            const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            const step = event.key === 'ArrowUp' ? -1 : 1;
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-              : (current + step + buttons.length) % buttons.length;
-            buttons[next]?.focus();
+            if (menuOpen) navigateMenu(event, '.lesson-chat-menu button:not(:disabled)');
           }}>
             <h3 ref={conversationTitle} className="lesson-chat-title" tabIndex={-1} aria-label={conversation.title}>
               <button ref={menuButton} className="action-button" type="button" aria-label={t('Gespräch verwalten')}

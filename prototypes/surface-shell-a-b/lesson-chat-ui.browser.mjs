@@ -761,6 +761,12 @@ try {
       assert(bounds && bounds.height >= 48 && bounds.width >= 48);
       assert(bounds.x + bounds.width <= page.viewportSize().width);
       assert.equal(await rename.evaluate(el => document.activeElement === el), true);
+      await page.keyboard.press(engine === webkit ? 'Alt+Shift+Tab' : 'Shift+Tab');
+      assert.equal(await menu.evaluate(el => document.activeElement === el), true);
+      await page.keyboard.press('ArrowUp');
+      assert.equal(await trash.evaluate(el => document.activeElement === el), true);
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await rename.evaluate(el => document.activeElement === el), true);
       await page.keyboard.press('End');
       assert.equal(await trash.evaluate(el => document.activeElement === el), true);
       await page.keyboard.press('Escape');
