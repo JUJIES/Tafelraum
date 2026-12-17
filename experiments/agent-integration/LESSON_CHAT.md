@@ -802,7 +802,9 @@ addresses or observed anchor refs. Outside automatic research each transfer need
 navigation grant, and draft mode blocks transfers. No cookies,
 redirects, query strings, fragments or private network destinations.
 File URLs with only UTM source, medium, campaign, term or content tags are
-normalized before approval, transfer and citation. The public file request
+normalized before approval, transfer and citation. Compare the same normalized
+address when reusing the last approved PDF. A URL with functional parameters
+cannot select this cached copy. The public file request
 identifies Tafelraum by its project URL without user or lesson details.
 `browser-files.mjs` pins the checked IPv4 address, checks MIME and file
 signatures and limits transfers to 16 MiB. Supported files are PDF, PNG,
@@ -863,7 +865,10 @@ waits up to six seconds for text in a snapshot. `tab` targets a page without
 selecting it. `batch` accepts up to eight independent reads, screenshots or
 new tabs from checked link references. It never submits forms or grants
 access. If navigation fails, close the newly created tab and preserve the
-original tab and its references. Element captures scroll to the target and wait briefly for image
+original tab and its references. Direct opens also close their failed tab.
+A switch changes the selected tab only after successful activation and
+an origin check. If the requested tab has closed, the current references
+remain usable. Element captures scroll to the target and wait briefly for image
 decoding before rechecking the page.
 `cite` attaches a source independently. `website-page.mjs` strips navigation
 parameters from eligible document paths or uses a same-origin canonical URL.
@@ -1094,7 +1099,9 @@ An interrupted turn keeps these results for preview and `reopen_material_result`
 under the same recipient and source checks as other offers. A matching
 explicit offer replaces its checkpoint. With no offer or import, a single
 generation becomes a regular private result. If a batch stops partway,
-the tool identifies already available workspace files by segment. A normal
+the tool identifies already available workspace files by segment. This includes
+a failure to record the next pending receipt. Stop before sending that segment
+and keep earlier confirmed files available. A normal
 chat reply still retains private copies of the incomplete batch. Reopen
 these via the saved result after restart. Never replay an uncertain send.
 An interrupt received while saving the native thread keeps the turn
