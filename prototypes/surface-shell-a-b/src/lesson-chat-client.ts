@@ -327,18 +327,33 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     edits.current.set(id, {version, value, saved: value});
   }
 
+  function acknowledgeSend(id: string, turnId: string, submitted?: DraftEdit) {
+    attempts.current.delete(turnId);
+    const item = edits.current.get(id);
+    if (item?.value.clientTurnId !== turnId || (submitted && submitted !== item)) return;
+    updateDraft(id, emptyDraft);
+    return item.writing;
+  }
+
   function observeConversation(id: string, fresh: ChatState) {
     const item = edits.current.get(id);
-    if (fresh.draftVersion !== undefined && (!item ||
-      (item.saved === item.value && !item.writing && fresh.draftVersion > item.version))) {
-      adoptDraft(id, fresh.draftVersion, restoredDraft(fresh.draft));
+    const version = fresh.draftVersion;
+    if (version !== undefined && (!item || version > item.version)) {
+      if (item?.writing) {
+        // The next poll omits unchanged drafts. If another window saved after
+        // this write, request a full snapshot once our own version is known.
+        void item.writing.then(() => {
+          if (edits.current.get(id) === item && version > item.version) refresh();
+        }, () => { /* Keep the local edit for explicit conflict recovery. */ });
+      } else if (!item || item.saved === item.value) {
+        adoptDraft(id, version, restoredDraft(fresh.draft));
+      }
     }
     // A recorded turn acknowledges the submitted draft, even while running.
     // Only its final state can release a send waiting on the HTTP response.
     const turnId = edits.current.get(id)?.value.clientTurnId;
     if (turnId && fresh.messages?.some(message => message.turnId === turnId)) {
-      attempts.current.delete(turnId);
-      updateDraft(id, emptyDraft);
+      acknowledgeSend(id, turnId);
     }
     const pending = pendingReply.current;
     if (!fresh.busy && pending?.conversationId === id && fresh.messages?.some(message =>
@@ -504,11 +519,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       refresh();
       const result = await Promise.race([request, polled]);
       if (result.conversationId !== id || result.turnId !== clientTurnId) throw Error('Die Antwort konnte dem Auftrag nicht zugeordnet werden.');
-      attempts.current.delete(clientTurnId);
-      if (edits.current.get(id) === edit && edit.value.clientTurnId === clientTurnId) {
-        updateDraft(id, emptyDraft);
-        await flushDraft(id, edit);
-      }
+      await acknowledgeSend(id, clientTurnId, edit);
       setRecallSelection(current => current?.conversationId === id && current.indices === recall ? undefined : current);
       if (result.canSuggest && suggestions) return clientTurnId;
     } finally {

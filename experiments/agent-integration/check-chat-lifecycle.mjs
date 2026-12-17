@@ -202,6 +202,33 @@ browserCheck: try {
     await overwrite.waitFor({state: 'hidden'});
     assert.equal((await state()).draft.text, 'Lokale Änderung');
 
+    // A poll sees the second window's newer draft before the first
+    // window receives its own, already outdated save acknowledgement.
+    const releaseSave = Promise.withResolvers();
+    const newerSaved = Promise.withResolvers();
+    await page.route(changeURL, async route => {
+      const first = await route.fetch();
+      const {draftVersion} = await first.json();
+      const second = await page.request.post(changeURL, {headers: {Origin: origin},
+        data: {...route.request().postDataJSON(), draftVersion,
+          draft: {text: 'Neuer Entwurf', attachments: [], saved: [], keep: false}}});
+      assert.equal(second.status(), 200);
+      newerSaved.resolve((await second.json()).draftVersion);
+      await releaseSave.promise;
+      await route.fulfill({response: first});
+    }, {times: 1});
+    await prompt.fill('Verzögerte Bestätigung');
+    const remoteVersion = await newerSaved.promise;
+    try {
+      await page.waitForResponse(async response => response.url().startsWith(origin + '/_agent-experiment/state?')
+        && (await response.json()).draftVersion === remoteVersion);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await prompt.inputValue(), 'Verzögerte Bestätigung');
+    } finally { releaseSave.resolve(); }
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Neuer Entwurf',
+      undefined, {timeout: 7500});
+    assert.equal((await state()).draftVersion, remoteVersion);
+
     // Drop the reply after a successful write. A retry must not create another version.
     await page.route(changeURL, async route => {
       assert.equal((await route.fetch()).status(), 200);
