@@ -36,13 +36,14 @@ await writeFile(path.join(pkg,'index.html'),`<!doctype html><button>0</button><s
     notify()};
 </script>`);
 // Two identically named fields exercise the form bridge's occurrence keys.
+const worksheetEntry='Übung 1.html';
 const worksheetSource=path.join(temporary,'two-pages');
 await mkdir(worksheetSource);
 await writeFile(path.join(worksheetSource,'manifest.json'),JSON.stringify({
-  format:'tafelraum-interactive-html',schemaVersion:1,id:'two-pages',title:'Zwei Seiten',entry:'index.html',
-  print:{entry:'index.html',page:'A4',orientation:'portrait',mode:'template',layout:'shared-pages'},
+  format:'tafelraum-interactive-html',schemaVersion:1,id:'two-pages',title:'Zwei Seiten',entry:worksheetEntry,
+  print:{entry:worksheetEntry,page:'A4',orientation:'portrait',mode:'template',layout:'shared-pages'},
 }));
-await writeFile(path.join(worksheetSource,'index.html'),`<!doctype html><meta charset="utf-8">
+await writeFile(path.join(worksheetSource,worksheetEntry),`<!doctype html><meta charset="utf-8">
   <style>body{margin:0}section{min-height:297mm;break-after:page}@page{size:A4;margin:10mm 13mm}
   @media print{section{min-height:0}section:last-child{break-after:auto}}</style>
   <section data-tafelraum-page><label>Seite 1<textarea name="answer"></textarea></label>
@@ -103,6 +104,9 @@ try {
     const anonymous=form({'textarea:textarea:textarea-textarea-1':value('A')});
     check(!plan('<textarea></textarea>','<textarea style="color:red"></textarea>',anonymous).risk,'Anonymous CSS change');
   });
+  // The frame URL encodes the entry name. The descriptor still belongs to the package root.
+  const descriptor=page.waitForResponse(response=>response.request().resourceType()==='fetch'
+    &&response.url().includes('/materials/interactive/two-pages'));
   const worksheetId=await page.evaluate(async material=>{
     const {api,port}=window.clipFixture;
     await port.placeInteractiveHtml({...material,lessonId:'lesson-next',archiveMaterialPath:'next-material/interaktiv/two-pages'},
@@ -110,6 +114,9 @@ try {
     await port.flushPersistence();
     return api.getSceneElements().find(e=>e.customData?.interactiveHtmlId===material.id).id;
   },worksheet);
+  const response=await descriptor;
+  assert.equal(response.status(),200,response.url());
+  assert.equal((await response.json()).print.entry,worksheetEntry);
   await openFixture('lesson-start');
   const place=x=>page.evaluate(async ({asset,x})=>{
     const {api,port}=window.clipFixture;

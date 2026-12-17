@@ -171,9 +171,13 @@ export function lessonMaterialFileUrl(lessonId: string, materialPath: string) {
   return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/file?${query}`;
 }
 
+export function lessonInteractivePackageUrl(lessonId: string, materialId: string) {
+  return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/interactive/${encodeURIComponent(materialId)}`;
+}
+
 export function lessonInteractiveMaterialUrl(lessonId: string, materialId: string, resourcePath: string) {
   const resource = resourcePath.split("/").map(encodeURIComponent).join("/");
-  return `/api/archive/lessons/${encodeURIComponent(lessonId)}/materials/interactive/${encodeURIComponent(materialId)}/${resource}`;
+  return `${lessonInteractivePackageUrl(lessonId, materialId)}/${resource}`;
 }
 
 export async function loadLessonMaterials(lessonId: string, signal?: AbortSignal) {

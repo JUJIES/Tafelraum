@@ -1,3 +1,4 @@
+import { lessonInteractivePackageUrl } from "../lesson-materials";
 import {appMirrorDescriptor} from "./embedded-app-mirror";
 import {canMirrorEmbeddedApp} from "../embedded-apps";
 import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive-html-pages";
@@ -10,7 +11,7 @@ import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from "./interactive-html-focus";
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
-type FrameDescriptor = { lessonId:string; materialId:string; entry:string; sourceUrl:string; title:string };
+type FrameDescriptor = { lessonId:string; materialId:string; sourceUrl:string; title:string };
 type FrameEntry = FrameDescriptor & { instance: symbol; iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
 export type InteractiveHtmlPrintCapability = {
   entry:string;
@@ -100,15 +101,11 @@ const printCapabilityListeners = new Set<(elementId:string) => void>();
 const scrollListeners = new Set<(elementId:string,offset:{x:number;y:number}) => void>();
 const scrollOffsets = new Map<string,{x:number;y:number}>();
 
-function packageDescriptorUrl(entry:FrameDescriptor) {
-  return entry.sourceUrl.slice(0, entry.sourceUrl.length - entry.entry.length).replace(/\/$/,"");
-}
-
 function loadPackageDescriptor(entry:FrameDescriptor) {
-  const key = `${entry.lessonId}:${entry.materialId}`;
+  const key = lessonInteractivePackageUrl(entry.lessonId, entry.materialId);
   let promise = packageDescriptors.get(key);
   if (!promise) {
-    promise = fetch(packageDescriptorUrl(entry)).then(async response => {
+    promise = fetch(key).then(async response => {
       if (!response.ok) throw new Error("HTML-Paket konnte nicht gelesen werden.");
       return await response.json() as PackageDescriptor;
     });

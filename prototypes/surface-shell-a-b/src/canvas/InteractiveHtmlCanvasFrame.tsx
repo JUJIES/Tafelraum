@@ -57,7 +57,6 @@ export type InteractiveHtmlCanvasFrameData = {
   sourceUrl: string;
   lessonId: string;
   materialId: string;
-  entry: string;
   title: string;
   width: number;
   zoom: number;
@@ -172,9 +171,9 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     if (frame.embeddedApp) return;
     const iframe = iframeRef.current;
     if (iframe) return registerInteractiveHtmlFrame(frame.elementId, iframe, {
-      lessonId:frame.lessonId, materialId:frame.materialId, entry:frame.entry, sourceUrl:frame.sourceUrl, title:frame.title,
+      lessonId:frame.lessonId, materialId:frame.materialId, sourceUrl:frame.sourceUrl, title:frame.title,
     });
-  }, [frame.elementId, frame.embeddedApp, frame.entry, frame.lessonId, frame.materialId, frame.sourceUrl, frame.title,sourceUrl]);
+  }, [frame.elementId, frame.embeddedApp, frame.lessonId, frame.materialId, frame.sourceUrl, frame.title,sourceUrl]);
   useLayoutEffect(()=>{
     if(frame.embeddedApp&&iframeRef.current)return registerAppMirrorFrame(frame.elementId,frame.embeddedApp.id,iframeRef.current);
   },[frame.elementId,frame.embeddedApp,sourceUrl,appAllowed]);
