@@ -5126,6 +5126,7 @@ button {
 .lesson-material-remove:disabled { opacity: .45; cursor: default; }
 /* Native WebKit must size the modal to its content rather than stretch its grid. */
 .lesson-material-remove-dialog {
+  overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: max-content max-content;
   align-content: start;

@@ -28,6 +28,8 @@ import {CanvasRecoveryDialog} from '/src/canvas/CanvasRecoveryDialog.tsx';
 import * as persistence from '/src/canvas/canvas-persistence.ts';
 import * as archive from '/src/archive-file-persistence.ts';
 import '/src/styles.css';
+import {setUiLocale} from '/src/i18n/index.ts';
+window.setUiLocale=setUiLocale;
 document.documentElement.dataset.theme='light';
 const root=createRoot(document.getElementById('root'));
 const usage={archivePaths:[],legacyFileNames:[]};
@@ -59,7 +61,8 @@ const server = await createServer({
 let browser;
 const checks = [], errors = [];
 const record = label => {checks.push(label);console.log(label);};
-const material = lesson => ({kind:'audio',mimeType:'audio/mpeg',path:'shared.mp3',name:`${lesson} material`,folder:null,size:1,modifiedAt:'2026-10-29'});
+const longName='Hoerverstehen_Englisch_Jahrgangsstufe_08_Uebungsmaterial_TheLondonUnderground_Aufgabe_03';
+const material = lesson => ({kind:'audio',mimeType:'audio/mpeg',path:'shared.mp3',name:lesson==='long'?longName:`${lesson} material`,folder:null,size:1,modifiedAt:'2026-10-29'});
 const collection = lesson => ({lessonId:lesson,basis:{archiveSeriesId:'series',archivePath:`lessons/${lesson}/material`,label:`Stunde ${lesson}`,scope:lesson==='legacy'?'series':'lesson'},materials:[material(lesson)]});
 const reply = (route, body, status=200) => route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
 const held = new Map();
@@ -125,6 +128,22 @@ try {
   await page.getByRole('button',{name:'B material auf die Fläche',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>window.actions),[{lessonId:'B',path:'shared.mp3',archivePath:'lessons/B/material/shared.mp3'}]);
   record('Slow lesson switch hides old rows and inserts only the new lesson material');
+
+  await page.setViewportSize({width:640,height:360});
+  await mount('long');
+  for (const locale of ['en','de']) {
+    await page.evaluate(locale=>window.setUiLocale(locale),locale);
+    await page.locator('.lesson-material-remove').click();
+    const confirmation=page.locator('.lesson-material-remove-dialog[open]');
+    assert.ok((await confirmation.innerText()).includes(longName));
+    await page.screenshot({path:path.join(output,'lesson-remove-'+locale+'.png')});
+    const {content,width}=await confirmation.evaluate(el=>({content:el.scrollWidth,width:el.clientWidth}));
+    assert.equal(content,width,locale+' removal confirmation must show the full material name without horizontal scrolling');
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({state:'hidden'});
+  }
+  await page.setViewportSize({width:1100,height:800});
+  record('Long material names wrap in the removal confirmation in English and German');
 
   await mount('legacy');
   await page.getByRole('button',{name:'legacy material aus dem Materialarchiv entfernen',exact:true}).click();
