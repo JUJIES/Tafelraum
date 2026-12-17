@@ -400,9 +400,10 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   useLayoutEffect(() => {
     setTranscript(undefined);
     setContextView(undefined);
-    setRename(undefined);
     setMenuOpen(false);
   }, [conversationId, chat.connectionId]);
+  // A status change supersedes the revision captured by the rename form.
+  useLayoutEffect(() => setRename(undefined), [conversationId, chat.connectionId, conversation?.status]);
   useLayoutEffect(() => {
     if (menuOpen) menu.current?.querySelector<HTMLButtonElement>('.lesson-chat-menu button:not(:disabled)')?.focus();
   }, [menuOpen]);
@@ -791,7 +792,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             event.stopPropagation();
             closeRename();
           }}>
-            <input aria-label={t('Gesprächstitel')} value={rename.title} required autoFocus
+            <input aria-label={t('Gesprächstitel')} value={rename.title} required autoFocus readOnly={chat.changing}
               onChange={event => setRename({...rename, title: event.target.value})}/>
             <button type="submit" className="action-button" disabled={!canManage || !rename.title.trim()}>{t('Speichern')}</button>
             <button type="button" className="action-button icon-only" aria-label={t('Abbrechen')} title={t('Abbrechen')}

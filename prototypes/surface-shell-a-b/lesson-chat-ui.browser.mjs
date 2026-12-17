@@ -784,8 +784,25 @@ try {
       await rename.click();
       const title = page.getByRole('textbox', {name: de ? 'Gesprächstitel' : 'Conversation title'});
       assert.equal(await title.evaluate(el => document.activeElement === el), true);
+      // A status change supersedes the revision captured by the rename form.
+      await menu.click();
+      await button('Archivieren', 'Archive').click();
+      await menu.click();
+      await restore.waitFor();
+      assert.equal(await title.count(), 0, 'An obsolete rename form must not survive archiving');
+      await restore.click();
+      await menu.click();
+      await button('Archivieren', 'Archive').waitFor();
+      await rename.click();
       await title.fill('Taupunkt am Glas');
-      await button('Speichern', 'Save').click();
+      const heldRename = Promise.withResolvers();
+      await page.route('**/_agent-experiment/conversation', route => heldRename.resolve(route), {times: 1});
+      await title.press('Enter');
+      const saving = await heldRename.promise;
+      assert.equal(saving.request().postDataJSON().op, 'rename');
+      await page.keyboard.type('!');
+      assert.equal(await title.inputValue(), 'Taupunkt am Glas', 'Do not accept edits that the pending save will discard');
+      await saving.fallback();
       await page.getByRole('heading', {name: 'Taupunkt am Glas', exact: true}).waitFor();
       assert.equal(await menu.evaluate(el => document.activeElement === el), true);
 
