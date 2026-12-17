@@ -366,7 +366,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const editing = draftReady && !draft.clientTurnId;
   const videoUrl = useMemo(() => draftVideo(draft.text), [draft.text]);
   const fileCount = draft.attachments.length + draft.saved.length;
-  const files = useChatFiles(chat, lessonId, editing, clearError, fail);
+  const files = useChatFiles(chat, lessonId, editing, showConversation && contextView === 'files', clearError, fail);
   const {reading, addFiles} = files;
   const contextBound = draft.saved.length > 0;
   const legacyExchanges = editing && chat.connected
@@ -872,7 +872,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button type="button" className="action-button icon-only" ref={contextClose} aria-label={t('Schließen')}
               onClick={() => { setContextView(undefined); menuButton.current?.focus(); }}><X size={18}/></button></header>
           <ul>{saved.map(file => <li key={file.id}>
-            <button className="action-button" type="button" onClick={() => void files.viewContext(file.id)}>{file.name}</button>
+            <button className="action-button" type="button" onClick={() => void files.viewContext(file.id, 'list')}>{file.name}</button>
             <button className="action-button icon-only" type="button" disabled={!editing || draft.saved.includes(file.id) || (contextBound && draft.contextLessonId !== lessonId)}
               aria-label={t('{0} anhängen', file.name)} title={t('{0} anhängen', file.name)} onClick={() => attachSaved(file)}><Plus size={18}/></button>
             <button className="action-button icon-only" type="button" aria-label={t('{0} aus dem Stundenkontext entfernen', file.name)}

@@ -4,12 +4,12 @@ import {t} from './i18n';
 import {chatAction, previewFile, type DraftFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {fileOffer, useChatTransfer, TransferButtons, type ChatMaterialActions} from './chat-material-transfer';
 
-export function useChatFiles(chat: LessonChat, lessonId: string | undefined, editing: boolean,
+export function useChatFiles(chat: LessonChat, lessonId: string | undefined, editing: boolean, contextListVisible: boolean,
   clearError: () => void, fail: (reason: unknown) => void) {
   const {draft, context} = chat;
   const conversationId = chat.conversation?.id;
   const isReading = () => !!conversationId && chat.readingFiles(conversationId);
-  const request = useRef<{id: string; controller: AbortController}>(undefined);
+  const request = useRef<{id: string; source: 'list' | 'draft'; controller: AbortController}>(undefined);
   const [preview, setPreview] = useState<DraftFile>();
 
   function close() {
@@ -30,15 +30,19 @@ export function useChatFiles(chat: LessonChat, lessonId: string | undefined, edi
   }, [conversationId, chat.connectionId, lessonId]);
   useLayoutEffect(() => {
     const current = request.current;
-    if (current ? !context.some(file => file.id === current.id) : preview && !draft.attachments.includes(preview)) close();
-  }, [context, preview, draft.attachments]);
+    if (current) {
+      // Dismissing the context list cancels only its pending preview.
+      if ((!contextListVisible && current.source === 'list' && !preview)
+        || !context.some(file => file.id === current.id)) close();
+    } else if (preview && !draft.attachments.includes(preview)) close();
+  }, [contextListVisible, context, preview, draft.attachments]);
 
-  async function viewContext(id: string) {
+  async function viewContext(id: string, source: 'list' | 'draft') {
     if (!conversationId || !lessonId || !context.some(file => file.id === id)) return;
     clearError();
     close();
     const controller = new AbortController();
-    request.current = {id, controller};
+    request.current = {id, source, controller};
     try {
       const file = await chatAction<PreviewFile>('context-read', {lessonId, id}, chat.connectionId, controller.signal);
       if (!controller.signal.aborted && chat.isCurrent(conversationId, chat.connectionId, lessonId)) setPreview(file);
@@ -156,7 +160,7 @@ export function DraftFiles({chat, lessonId, actions, editing, files, focusInput}
           const drag = editing && source ? transfer(fileOffer(name, {savedId: id})) : undefined;
           return <li key={id} {...drag?.props}>
             <button type="button" className="action-button" disabled={!chat.connected || !source}
-              onClick={() => void files.viewContext(id)}><AttachmentName name={name}/></button>
+              onClick={() => void files.viewContext(id, 'draft')}><AttachmentName name={name}/></button>
             <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', name)}
               onClick={() => { files.detachSaved(id); afterDetach(); }}><X size={16}/></button>
             {drag && <TransferButtons name={name} offer={drag.offer}/>}

@@ -513,7 +513,7 @@ try {
       const contextPanel = page.locator('.lesson-chat-context');
       const previewTitle = page.locator('.lesson-chat-preview strong');
       // Hold an already delivered response so even cancelling the network request cannot retract its bytes.
-      for (const remove of [false, true]) {
+      for (const selection of ['replace', 'close', 'escape', 'remove']) {
         await page.evaluate(() => {
           const original = window.fetch;
           window.fetch = async (...args) => {
@@ -527,7 +527,11 @@ try {
         });
         await button('A.txt', 'A.txt').click();
         await page.waitForFunction(() => !!window.releaseContextRead);
-        if (remove) {
+        if (selection === 'close' || selection === 'escape') {
+          if (selection === 'close') await contextPanel.getByRole('button', {name: de ? 'Schließen' : 'Close'}).click();
+          else await button('A.txt', 'A.txt').press('Escape');
+          await contextPanel.waitFor({state: 'hidden'});
+        } else if (selection === 'remove') {
           page.once('dialog', dialog => dialog.accept());
           await button('A.txt aus dem Stundenkontext entfernen', 'Remove A.txt from lesson context').click();
           await button('A.txt', 'A.txt').waitFor({state: 'hidden'});
@@ -540,8 +544,11 @@ try {
           delete window.releaseContextRead;
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         });
-        assert.deepEqual(await previewTitle.allTextContents(), remove ? [] : ['B.txt']);
-        if (!remove) await button('Dateivorschau schließen', 'Close file preview').click();
+        assert.deepEqual(await previewTitle.allTextContents(), selection === 'replace' ? ['B.txt'] : [], selection);
+        if (selection === 'close' || selection === 'escape') {
+          await menu.click();
+          await button('Gespeicherte Kontextdateien', 'Saved context files').click();
+        } else if (selection === 'replace') await button('Dateivorschau schließen', 'Close file preview').click();
       }
       await contextPanel.getByRole('button', {name: de ? 'Schließen' : 'Close'}).click();
 
