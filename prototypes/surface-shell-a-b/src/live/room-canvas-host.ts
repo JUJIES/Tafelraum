@@ -49,12 +49,13 @@ function displayTransition(channel:string, action:DisplayAction,selection?:[stri
 }
 
 export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; error:string|null; screen:{width:number;height:number}|null };
+type RoomSceneCommand = RoomInkCommand|RoomHistoryCommand|RoomObjectCommand|RoomTimerCommand;
 type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'media-status';channel:string;generation:number;revision:number;id:string;sequence:number;status:unknown}
   | {type:'size';channel:string;width:number;height:number}
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
   | {type:'media-error';channel:string;generation:number;id:string;message:string}
-  | {type:'shown'; channel:string; generation:number; revision:number} | RoomInkCommand | RoomHistoryCommand | RoomObjectCommand | RoomMaterialStateCommand | RoomTimerCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
+  | {type:'shown'; channel:string; generation:number; revision:number} | RoomSceneCommand | RoomMaterialStateCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
 type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
 
 const waitingTarget:RoomTarget={kind:'waiting'};
@@ -124,7 +125,7 @@ export class RoomCanvasHost {
   private sharedViewport:Viewport|null = null;
   private mediaPlayback = new Map<string,RoomMediaPlayback>();
   private mediaAttempt = 0;
-  private pendingActions:{command:RoomInkCommand|RoomHistoryCommand|RoomObjectCommand|RoomTimerCommand;receivedAt:number}[]=[];
+  private pendingActions:{command:RoomSceneCommand;receivedAt:number}[]=[];
   private actionFlushTimer:ReturnType<typeof setTimeout>|undefined;
   private roomHistory=new RoomActionHistory();
   private roomHistoryState='';
@@ -386,41 +387,12 @@ export class RoomCanvasHost {
       if (message.type==='media-error' && message.generation===this.generation
         && this.state.mediaId===message.id)
         this.update({ready:false,error:message.message});
-      if (message.type==='ink-commit' && validRoomInkCommand(message)) {
-        if(this.pendingActions.length>=32){
-          this.channel?.postMessage({type:'ink-result',channel:this.channelId,generation:message.generation,
-            id:message.id,accepted:false,error:'Zu viele Striche warten auf die Übernahme.',afterRevision:this.revision});
-          return;
-        }
-        this.pendingActions.push({command:message,receivedAt:Date.now()});
-        this.flushRoomActions();
-      }
-      if (message.type==='history' && validRoomHistoryCommand(message)) {
-        if(this.pendingActions.length>=32){
-          this.channel?.postMessage({type:'history-error',channel:this.channelId,generation:message.generation,
-            error:'Zu viele Schritte warten. Bitte kurz warten.'});
-          return;
-        }
-        this.pendingActions.push({command:message,receivedAt:Date.now()});
-        this.flushRoomActions();
-      }
-      if(message.type==='object-edit'&&validRoomObjectCommand(message)){
-        if(this.pendingActions.length>=32){
-          this.channel?.postMessage({type:'object-error',channel:this.channelId,generation:message.generation,
-            error:'Zu viele Raumaktionen warten. Bitte kurz warten.'});
-          return;
-        }
-        this.pendingActions.push({command:message,receivedAt:Date.now()});
-        this.flushRoomActions();
-      }
+      if(message.type==='ink-commit'&&validRoomInkCommand(message))this.queueRoomAction(message);
+      if(message.type==='history'&&validRoomHistoryCommand(message))this.queueRoomAction(message);
+      if(message.type==='object-edit'&&validRoomObjectCommand(message))this.queueRoomAction(message);
       if(message.type==='timer-action'&&validRoomTimerCommand(message)){
-        if(message.action.type==='duration'||message.action.type==='sound'){
-          if(this.pendingActions.length>=32){
-            this.channel?.postMessage({type:'timer-error',channel:this.channelId,generation:this.generation,error:'Zu viele Raumaktionen warten. Bitte kurz warten.'});
-            return;
-          }
-          this.pendingActions.push({command:message,receivedAt:Date.now()});this.flushRoomActions();
-        }else this.applyTimerCommand(message);
+        if(message.action.type==='duration'||message.action.type==='sound')this.queueRoomAction(message);
+        else this.applyTimerCommand(message);
       }
       if(message.type==='material-state'&&validRoomMaterialStateCommand(message))void this.applyMaterialEdit(message);
     };
@@ -613,27 +585,40 @@ export class RoomCanvasHost {
   private engineScene(elements:readonly ExcalidrawElement[]){
     return this.api?.getAppState().activeTool?.type==='eraser'?withTemporaryEraserState(elements):elements;
   }
+  private rejectRoomAction(command:RoomSceneCommand,error:string){
+    const reply={channel:this.channelId,generation:command.generation,error};
+    if(command.type==='ink-commit'){
+      this.channel?.postMessage({...reply,type:'ink-result',id:command.id,accepted:false,afterRevision:this.revision});
+    }else{
+      const type=command.type==='object-edit'?'object-error':command.type==='timer-action'?'timer-error':'history-error';
+      this.channel?.postMessage({...reply,type});
+    }
+  }
+  private queueRoomAction(command:RoomSceneCommand){
+    if(this.pendingActions.length>=32){
+      this.rejectRoomAction(command,command.type==='ink-commit'?'Zu viele Striche warten auf die Übernahme.'
+        :command.type==='history'?'Zu viele Schritte warten. Bitte kurz warten.':'Zu viele Raumaktionen warten. Bitte kurz warten.');
+      return;
+    }
+    this.pendingActions.push({command,receivedAt:Date.now()});
+    this.flushRoomActions();
+  }
   private flushRoomActions() {
     if(this.actionFlushTimer!==undefined)return;
+    // Pointer-up may run before a delayed retry. Check the deadline even
+    // when the teacher is no longer editing, using one cutoff for the batch.
+    const cutoff=Date.now()-5_000;
+    while(this.pendingActions.length&&this.pendingActions[0].receivedAt<cutoff){
+      const {command}=this.pendingActions.shift()!;
+      this.rejectRoomAction(command,command.type==='ink-commit'
+        ?'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut zeichnen.'
+        :'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut versuchen.');
+    }
+    if(!this.pendingActions.length)return;
     const api=this.api;
-    if(api&&this.pendingActions.length){
-      const state=api.getAppState();
-      if(this.inkPreviewId||this.timerRuntime?.isConfigurationBusy()||hasActiveCanvasEdit(state)){
-        const expired=this.pendingActions.filter(entry=>Date.now()-entry.receivedAt>5_000);
-        if(expired.length){
-          this.pendingActions=this.pendingActions.filter(entry=>Date.now()-entry.receivedAt<=5_000);
-          for(const {command} of expired){
-            if(command.type==='ink-commit')this.channel?.postMessage({type:'ink-result',channel:this.channelId,
-              generation:command.generation,id:command.id,accepted:false,
-              error:'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut zeichnen.',afterRevision:this.revision});
-            else this.channel?.postMessage({type:command.type==='object-edit'?'object-error':command.type==='timer-action'?'timer-error':'history-error',channel:this.channelId,generation:command.generation,
-              error:'Die Lehrkraft bearbeitet gerade die Fläche. Bitte erneut versuchen.'});
-          }
-        }
-        if(!this.pendingActions.length)return;
-        this.actionFlushTimer=setTimeout(()=>{this.actionFlushTimer=undefined;this.flushRoomActions();},32);
-        return;
-      }
+    if(api&&(this.inkPreviewId||this.timerRuntime?.isConfigurationBusy()||hasActiveCanvasEdit(api.getAppState()))){
+      this.actionFlushTimer=setTimeout(()=>{this.actionFlushTimer=undefined;this.flushRoomActions();},32);
+      return;
     }
     while(this.pendingActions.length){
       const {command}=this.pendingActions.shift()!;

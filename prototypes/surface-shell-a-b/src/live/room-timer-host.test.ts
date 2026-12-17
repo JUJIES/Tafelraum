@@ -121,3 +121,20 @@ test('Room configuration waits for teacher ink and uses its own history without 
     assert.equal(f.runtime.get('private-native-timer')!.status, 'ready');
   } finally { f.cleanup(); }
 });
+test('a delayed queue wakeup rejects expired edits even after the teacher releases the pen', async t => {
+  const f = await fixture();
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    f.host.setInkPreview('teacher-stroke');
+    f.action({ type: 'sound', enabled: true });
+    // The host resumes after a stall with pointer-up ahead of the next flush.
+    t.mock.timers.tick(11_000);
+    f.host.setInkPreview(null);
+    await until(() => f.origins.length > 0 || f.channel.sent.some(message => message.type === 'timer-error'));
+    assert.equal(f.runtime.get('private-native-timer')!.soundEnabled, false);
+    assert.deepEqual(f.captures, []);
+    assert.equal(f.channel.sent.filter(message => message.type === 'timer-error').length, 1);
+    f.action({ type: 'sound', enabled: true });
+    assert.equal(f.runtime.get('private-native-timer')!.soundEnabled, true);
+  } finally { f.cleanup(); }
+});
