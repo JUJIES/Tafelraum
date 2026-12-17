@@ -74,6 +74,29 @@ try {
     await page.pdf({path:pdf,preferCSSPageSize:true});
     await assert.rejects(check(starter,1),reason);
   }
+  // A package can separate screen layout and print layout. Neither a screen
+  // rule nor a responsive rule should leak into the live teacher document.
+  const isolation = path.join(temporary,'screen-styles');
+  await mkdir(isolation);
+  await writeFile(path.join(isolation,'index.html'),`<!doctype html><head>
+    <style media="screen">body { visibility:hidden }</style>
+    <link rel="stylesheet" media="(min-width: 1px)" href="sheet.css">
+    </head><body><section class="page">Worksheet</section>
+    <style>body { padding-left: 35px }</style></body>`);
+  await writeFile(path.join(isolation,'sheet.css'),'body { margin-left:41px }');
+  const layout = () => host.page.evaluate(()=>{
+    const {visibility,marginLeft,paddingLeft} = getComputedStyle(document.body);
+    return [visibility,marginLeft,paddingLeft];
+  });
+  const originalLayout = await layout();
+  await host.mount(isolation,{print:{entry:'index.html',orientation:'portrait'}});
+  assert.deepEqual(await layout(),originalLayout,'Worksheet CSS changed the teacher view');
+  await host.page.emulateMedia({media:'print'});
+  assert.deepEqual(await layout(),['visible','41px','35px']);
+  await host.page.emulateMedia({media:null});
+  await host.page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  await host.cleaned();
+
   const fixture = path.join(temporary,'proof-sheet');
   await mkdir(fixture);
   const manifest = {...await json(path.join(starter,'manifest.json')),id:'proof-sheet'};
