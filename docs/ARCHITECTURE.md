@@ -30,7 +30,7 @@ These are starting points. Add a case for the changed behaviour.
 
 | Change | Follow the existing path | First checks |
 | --- | --- | --- |
-| Keyboard navigation in archive menus | `src/ArchiveNavigation.tsx` and `src/ClassPicker.tsx` share `src/menu-navigation.ts` for enabled actions. Each menu owns opening, dismissal and focus return. | `test:archive-trash-browser` |
+| Keyboard navigation in archive and chat menus | `src/ArchiveNavigation.tsx`, `src/ClassPicker.tsx` and `src/LessonChatPanel.tsx` share `src/menu-navigation.ts` for enabled actions. Each menu owns opening, dismissal and focus return. | `test:archive-trash-browser`, `lesson-chat-ui.browser.mjs` |
 | Toolbar docking and material actions | `src/App.tsx` owns dock gestures. Check `src/button-states.css` together with `src/styles.css` for selected actions. | `test:ui-language`, `test:button-states` |
 | Settings or button copy | `src/App.tsx` → `SettingsMenu` or its child. Keep German source, accessible name and `src/i18n/en.json` aligned. Check the [settings brief (German)](design/01_SURFACE_LAB_UI_BRIEF.md#geordnetes-einstellungsmenü-30102026). | `test:ui-settings`, `test:ui-language` |
 | Material overlays and annotations | `CanvasSurface.tsx` indexes live covers once per scene change. `canvas-media-frames.ts` assigns pending strokes and notes to the topmost target. Covered moves use `material-bundle-drag.ts` with the pasted and current annotation groups. Include covers by owner ID even when only their note belongs to the group. | `image-annotation-groups.test.ts`, `image-cover.test.ts`, `test:canvas-formatting-browser` |
