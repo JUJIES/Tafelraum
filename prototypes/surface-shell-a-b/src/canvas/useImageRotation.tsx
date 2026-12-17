@@ -2,6 +2,7 @@ import { CaptureUpdateAction, newElementWith, sceneCoordsToViewportCoords } from
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { getImageAnnotationBundle } from "./image-annotation-groups";
 import { rotateAroundCenter } from "./image-rotation-handle";
 import { snapImageRotation } from "./rotation-snap";
@@ -127,39 +128,26 @@ export function useImageRotation(
   useEffect(() => {
     const continueImageTransform = (event: PointerEvent) => {
       const drag = imageTransformDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       updateImagePreview(drag, event.clientX, event.clientY, event.shiftKey);
     };
 
     const finishImageTransform = (event: PointerEvent) => {
       const drag = imageTransformDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       commitImageTransform(drag, event.clientX, event.clientY, event.shiftKey);
       imageTransformDrag.current = null;
       setImageTransformPreview(null);
     };
 
-    const cancelImageTransform = (event: PointerEvent) => {
+    const cancelImageTransform = (event: PointerEvent | FocusEvent) => {
       const drag = imageTransformDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       imageTransformDrag.current = null;
       setImageTransformPreview(null);
     };
 
-    window.addEventListener("pointermove", continueImageTransform, true);
-    window.addEventListener("pointerup", finishImageTransform, true);
-    window.addEventListener("pointercancel", cancelImageTransform, true);
-    return () => {
-      window.removeEventListener("pointermove", continueImageTransform, true);
-      window.removeEventListener("pointerup", finishImageTransform, true);
-      window.removeEventListener("pointercancel", cancelImageTransform, true);
-    };
+    return listenCanvasDrag(continueImageTransform, finishImageTransform, cancelImageTransform);
   }, [commitImageTransform, updateImagePreview]);
 
   useEffect(() => {

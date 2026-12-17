@@ -7,6 +7,7 @@ import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry
 import { getImageCoverEdge, isCoverTarget, shapedCoverElement, type CoverTarget, type ImageCoverFrame } from "./canvas-cover-scene";
 import { canvasCoverStrokeWidth } from "./canvas-cover-target";
 import { imageCoverRectToScene, imagePointToNormalized, transformImageCoverRect, type ImageCoverHandle, type ImageCoverRect } from "./image-cover";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 
 type ImageCoverDrag = {
@@ -81,7 +82,7 @@ export function useImageCoverGrips(
   }, [api]);
 
   const startImageCoverDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>, handle: ImageCoverHandle) => {
-    if (!api || !imageCoverFrame || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (!api || imageCoverDrag.current || !imageCoverFrame || (event.pointerType === "mouse" && event.button !== 0)) return;
     const elements = api.getSceneElements();
     const image = elements.find((element) => element.id === imageCoverFrame.imageId);
     const cover = elements.find((element) => element.id === imageCoverFrame.coverId && !element.isDeleted);
@@ -107,9 +108,7 @@ export function useImageCoverGrips(
   useEffect(() => {
     const continueImageCoverDrag = (event: PointerEvent) => {
       const drag = imageCoverDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       drag.moved ||= Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) >= transformDragThreshold;
       if (!drag.moved) return;
       updateImageCoverDrag(drag, event.clientX, event.clientY, "preview");
@@ -117,18 +116,14 @@ export function useImageCoverGrips(
 
     const finishImageCoverDrag = (event: PointerEvent) => {
       const drag = imageCoverDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       if (drag.moved) updateImageCoverDrag(drag, event.clientX, event.clientY, "commit");
       imageCoverDrag.current = null;
     };
 
-    const cancelImageCoverDrag = (event: PointerEvent) => {
+    const cancelImageCoverDrag = (event: PointerEvent | FocusEvent) => {
       const drag = imageCoverDrag.current;
-      if (!api || !drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!api || !drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       if (drag.moved) {
         api.updateScene({
           elements: api.getSceneElements().map((element) => element.id === drag.coverId ? drag.startCover : element),
@@ -138,14 +133,7 @@ export function useImageCoverGrips(
       imageCoverDrag.current = null;
     };
 
-    window.addEventListener("pointermove", continueImageCoverDrag, true);
-    window.addEventListener("pointerup", finishImageCoverDrag, true);
-    window.addEventListener("pointercancel", cancelImageCoverDrag, true);
-    return () => {
-      window.removeEventListener("pointermove", continueImageCoverDrag, true);
-      window.removeEventListener("pointerup", finishImageCoverDrag, true);
-      window.removeEventListener("pointercancel", cancelImageCoverDrag, true);
-    };
+    return listenCanvasDrag(continueImageCoverDrag, finishImageCoverDrag, cancelImageCoverDrag);
   }, [api, updateImageCoverDrag, transformDragThreshold]);
 
   return { startImageCoverDrag, isCoverDragging };

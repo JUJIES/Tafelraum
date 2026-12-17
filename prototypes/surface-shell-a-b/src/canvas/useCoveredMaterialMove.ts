@@ -4,6 +4,7 @@ import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/ex
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { coverBundleGroupId, isCoverTarget, type CoverTarget, type ImageCoverFrame } from "./canvas-cover-scene";
 import { applyMaterialBundleMove, type MaterialBundleMoveDrag, type MaterialMovePhase } from "./apply-material-bundle-move";
 
@@ -71,28 +72,20 @@ export function useCoveredMaterialMove(
   }, [api, imageCoverFrame, startCoveredMaterialDrag]);
 
   useEffect(() => {
-    const route = (phase: MaterialMovePhase, event: PointerEvent) => {
+    const route = (phase: MaterialMovePhase, event: PointerEvent | FocusEvent) => {
       const drag = materialBundleMoveDrag.current;
-      if (!api || !drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!api || !drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
+      const pointer = "pointerId" in event ? event : { clientX: drag.startClientX, clientY: drag.startClientY };
       if (phase === "move") {
-        drag.moved ||= Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) >= transformDragThreshold;
+        drag.moved ||= Math.hypot(pointer.clientX - drag.startClientX, pointer.clientY - drag.startClientY) >= transformDragThreshold;
       }
-      if (drag.moved) applyMaterialBundleMove(api, drag, phase, event);
+      if (drag.moved) applyMaterialBundleMove(api, drag, phase, pointer);
       if (phase !== "move") materialBundleMoveDrag.current = null;
     };
     const continueMaterialBundleMove = (event: PointerEvent) => route("move", event);
     const finishMaterialBundleMove = (event: PointerEvent) => route("end", event);
-    const cancelMaterialBundleMove = (event: PointerEvent) => route("cancel", event);
-    window.addEventListener("pointermove", continueMaterialBundleMove, true);
-    window.addEventListener("pointerup", finishMaterialBundleMove, true);
-    window.addEventListener("pointercancel", cancelMaterialBundleMove, true);
-    return () => {
-      window.removeEventListener("pointermove", continueMaterialBundleMove, true);
-      window.removeEventListener("pointerup", finishMaterialBundleMove, true);
-      window.removeEventListener("pointercancel", cancelMaterialBundleMove, true);
-    };
+    const cancelMaterialBundleMove = (event: PointerEvent | FocusEvent) => route("cancel", event);
+    return listenCanvasDrag(continueMaterialBundleMove, finishMaterialBundleMove, cancelMaterialBundleMove);
   }, [api, transformDragThreshold]);
 
   return { startCoveredMaterialDrag, startCoveredMaterialDragFromFrame, isCoveredMaterialMoving };

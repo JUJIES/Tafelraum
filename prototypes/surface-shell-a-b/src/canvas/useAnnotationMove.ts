@@ -3,6 +3,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { annotationAfterIndependentMove, annotationScrollProjection, independentAnnotationMovePatch } from "./annotation-move";
 import { getCanvasAnnotationEditingGroupId } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
@@ -115,11 +116,9 @@ export function useAnnotationMove(
       if (!drag.moved) api.updateScene({appState:{selectedElementIds:{...api.getAppState().selectedElementIds}},captureUpdate:CaptureUpdateAction.NEVER});
     };
 
-    const cancelAnnotationMove = (event: PointerEvent) => {
+    const cancelAnnotationMove = (event: PointerEvent | FocusEvent) => {
       const drag = annotationMoveDrag.current;
-      if (!api || !drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (!api || !drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
       annotationMoveDrag.current = null;
       setProjectedAnnotationDragId(null);
       api.updateScene({
@@ -129,14 +128,7 @@ export function useAnnotationMove(
       });
     };
 
-    window.addEventListener("pointermove", continueAnnotationMove, true);
-    window.addEventListener("pointerup", finishAnnotationMove, true);
-    window.addEventListener("pointercancel", cancelAnnotationMove, true);
-    return () => {
-      window.removeEventListener("pointermove", continueAnnotationMove, true);
-      window.removeEventListener("pointerup", finishAnnotationMove, true);
-      window.removeEventListener("pointercancel", cancelAnnotationMove, true);
-    };
+    return listenCanvasDrag(continueAnnotationMove, finishAnnotationMove, cancelAnnotationMove);
   }, [api, interactiveHtmlScrollOffsets, transformDragThreshold]);
 
   return { beginAnnotationMove, getMovingAnnotationId, projectedAnnotationDragId };

@@ -4,6 +4,7 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/excalidraw/element/types";
 import { Crop, Scan } from "lucide-react";
 import { t } from "../i18n";
+import { listenCanvasDrag } from "./canvas-drag-events";
 import type { ImageQuickActions } from "./canvas-quick-actions";
 import { imagePointToNormalized } from "./image-cover";
 import { getImageCropSelectionFrame, getImageCropTrimHandleStyle, sameImageCropSelectionFrame, type ImageCropSelectionFrame } from "./image-selection-geometry";
@@ -254,18 +255,7 @@ export function useImageCropEditor(
       }
     };
 
-    window.addEventListener("pointermove", continueSelection, true);
-    window.addEventListener("pointerup", finishSelection, true);
-    window.addEventListener("pointercancel", cancelSelection, true);
-    window.addEventListener("lostpointercapture", cancelSelection, true);
-    window.addEventListener("blur", cancelSelection);
-    return () => {
-      window.removeEventListener("pointermove", continueSelection, true);
-      window.removeEventListener("pointerup", finishSelection, true);
-      window.removeEventListener("pointercancel", cancelSelection, true);
-      window.removeEventListener("lostpointercapture", cancelSelection, true);
-      window.removeEventListener("blur", cancelSelection);
-    };
+    return listenCanvasDrag(continueSelection, finishSelection, cancelSelection);
   }, [api, clearImageCropSelection, transformDragThreshold]);
 
   useEffect(() => {

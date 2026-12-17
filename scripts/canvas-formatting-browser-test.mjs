@@ -958,13 +958,24 @@ async function checkImageRotation(page) {
     await paint();
     assert.equal(await angleDegrees(), 105);
   };
-  await turn();
-  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', {pointerId: window.rotationPointerId})));
-  await page.mouse.up();
-  await preview.waitFor({state:'hidden'});
-  assert.deepEqual(await snapshot(), [image, note]);
+  for (const reason of ['pointercancel', 'lostpointercapture', 'blur']) {
+    await turn();
+    await page.evaluate(reason => {
+      const pointerId = window.rotationPointerId;
+      if (reason === 'lostpointercapture') document.querySelector('.canvas-engine').releasePointerCapture(pointerId);
+      else if (reason === 'blur') window.dispatchEvent(new FocusEvent('blur'));
+      else window.dispatchEvent(new PointerEvent('pointercancel', {pointerId}));
+    }, reason);
+    // Browsers deliver lostpointercapture before the next pointer event.
+    await page.mouse.move(controls.x + 30, controls.y + 20);
+    await paint();
+    assert.equal(await preview.count(), 0, reason);
+    await page.mouse.up();
+    assert.deepEqual(await snapshot(), [image, note], reason);
+  }
 
   await turn();
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('lostpointercapture', {pointerId: window.rotationPointerId + 1})));
   await page.mouse.up();
   await page.keyboard.up('Shift');
   await preview.waitFor({state:'hidden'});
@@ -1071,7 +1082,7 @@ async function checkTextMoveHistory(page) {
     return text ? { id: text.id, x: text.x, y: text.y, width: text.width,
       text: text.originalText, richText: text.customData.richText } : null;
   });
-  const drag = async (dx, dy, cancel = false) => {
+  const drag = async (dx, dy, cancel) => {
     const box = await grip.boundingBox();
     const x = Math.round(box.x + box.width / 2);
     const y = Math.round(box.y + box.height / 2);
@@ -1083,7 +1094,8 @@ async function checkTextMoveHistory(page) {
     await page.mouse.move(x + dx, y + dy);
     await paint();
     const preview = await snapshot();
-    if (cancel) await grip.dispatchEvent('pointercancel', { pointerId: Number(await grip.getAttribute('data-test-pointer-id')) });
+    if (cancel === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else if (cancel) await grip.dispatchEvent('pointercancel', { pointerId: Number(await grip.getAttribute('data-test-pointer-id')) });
     await page.mouse.up();
     await paint();
     return preview;
@@ -1091,7 +1103,11 @@ async function checkTextMoveHistory(page) {
   const initial = await snapshot();
   const tinyPreview = await drag(1, 0);
   const afterTap = await snapshot();
-  const cancelPreview = await drag(24, 12, true);
+  for (const reason of ['pointercancel', 'blur']) {
+    const preview = await drag(24, 12, reason);
+    assert.deepEqual(preview, { ...afterTap, x: afterTap.x + 24, y: afterTap.y + 12 });
+    assert.deepEqual(await snapshot(), afterTap, reason + ' must restore the text at the start of this drag');
+  }
   const afterCancel = await snapshot();
   await drag(40, 24);
   const moved = await snapshot();
@@ -1100,8 +1116,6 @@ async function checkTextMoveHistory(page) {
   await applyHistory(page, 'redo');
   const redone = await snapshot();
   const target = { ...afterCancel, x: afterCancel.x + 40, y: afterCancel.y + 24 };
-  assert.deepEqual(cancelPreview, { ...afterTap, x: afterTap.x + 24, y: afterTap.y + 12 });
-  assert.deepEqual(afterCancel, afterTap, 'Cancelling must restore the text at the start of this drag');
   assert.deepEqual({ tinyPreview, afterTap, moved, undone, redone },
     { tinyPreview: initial, afterTap: initial, moved: target, undone: afterCancel, redone: target },
     'A subthreshold gesture must leave the note still and one real move must have one history step');
@@ -1149,6 +1163,11 @@ async function checkCoverGripHistory(page) {
   }, ids);
   const full = await snapshot();
   assert.equal(full.cover.rect.width, 1);
+  await drag(button('Rechte Kante der Abdeckung ziehen'), -32, async () => {
+    assert.ok((await snapshot()).cover.rect.width < 1);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  });
+  assert.deepEqual(await snapshot(), full, 'Window blur must discard a cover resize even after a late pointerup');
   await drag(button('Rechte Kante der Abdeckung ziehen'), -64);
   const partial = await snapshot();
   assert.ok(Math.abs(partial.cover.rect.width - 0.9) < 1e-8);
@@ -1221,16 +1240,19 @@ async function checkCoveredImageMoveHistory(page) {
   const box = await surface.boundingBox();
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
-  await surface.evaluate(el => el.addEventListener('pointerdown', event => {
-    el.dataset.testPointerId = String(event.pointerId);
-  }, { once: true }));
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 24, y + 12, { steps: 3 });
-  assert.notDeepEqual(await snapshot(), before, 'The interrupted drag must have produced a preview');
-  await surface.dispatchEvent('pointercancel', { pointerId: Number(await surface.getAttribute('data-test-pointer-id')) });
-  await page.mouse.up();
-  assert.deepEqual(await snapshot(), before, 'Cancelling the preview must restore both original positions');
+  for (const reason of ['pointercancel', 'blur']) {
+    await surface.evaluate(el => el.addEventListener('pointerdown', event => {
+      el.dataset.testPointerId = String(event.pointerId);
+    }, { once: true }));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 24, y + 12, { steps: 3 });
+    assert.notDeepEqual(await snapshot(), before, 'The interrupted drag must have produced a preview');
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else await surface.dispatchEvent('pointercancel', { pointerId: Number(await surface.getAttribute('data-test-pointer-id')) });
+    await page.mouse.up();
+    assert.deepEqual(await snapshot(), before, reason + ' must restore both original positions');
+  }
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y + 30, { steps: 5 });
@@ -2010,8 +2032,7 @@ try {
     assert.equal(await secondNote.getAttribute('data-test-captured'), null, 'The second contact must not capture');
     assert.deepEqual(await visiblePositions(), positions, 'Only the first contact may change note positions');
   };
-  const measured = [];
-  for (const [zoom, distance] of [[0.5, 1], [2, 3]]) {
+  for (const [zoom, distance, reason] of [[0.5, 1], [2, 3, 'pointercancel'], [2, 3, 'lostpointercapture'], [2, 3, 'blur']]) {
     await page.evaluate(([id, zoom]) => {
       const {api} = window.clipFixture;
       const sheet = api.getSceneElements().find(e => e.id === id);
@@ -2030,20 +2051,22 @@ try {
     await page.mouse.down();
     await page.mouse.move(x + distance, y);
     await paint();
-    measured.push(offsets(before, await visiblePositions()));
-    if (zoom === 2) {
+    const expected = [[0,0],[0,0],[0,0], zoom === 2 ? [3,0] : [0,0]];
+    assert.deepEqual(offsets(before, await visiblePositions()), expected, 'Only the three-pixel drag moves the copied note');
+    if (reason === 'pointercancel') {
       await secondContact('pointercancel');
       await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', {pointerId:window.noteTestPointerId})));
+    } else if (reason === 'lostpointercapture') {
+      await copiedNote.evaluate(el => el.ownerSVGElement.releasePointerCapture(window.noteTestPointerId));
+      await page.mouse.move(x + distance + 1, y);
+    } else if (reason === 'blur') {
+      await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
     }
     await page.mouse.up();
     await paint();
-    measured.push(offsets(before, await visiblePositions()));
-    if (zoom === 2) assert.deepEqual(await noteState(), initial, 'Cancel restores the scene position, group, scroll anchor and owning sheet');
+    assert.deepEqual(await visiblePositions(), before);
+    assert.deepEqual(await noteState(), initial, (reason ?? 'Tap') + ' must preserve position, group, scroll anchor and owning sheet');
   }
-  assert.deepEqual(measured, [
-    [[0,0],[0,0],[0,0],[0,0]], [[0,0],[0,0],[0,0],[0,0]],
-    [[0,0],[0,0],[0,0],[3,0]], [[0,0],[0,0],[0,0],[0,0]],
-  ], 'Only a three-pixel drag at 200% moves the copied note; one pixel at 50% is a tap');
   await page.evaluate(camera => window.clipFixture.api.updateScene({appState:camera}), camera);
   await paint();
   const startPositions = await visiblePositions();

@@ -2,6 +2,7 @@ import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 
 type TextMoveDrag = {
@@ -72,38 +73,30 @@ export function useCanvasTextMove(
   }, [api, activeTextId]);
 
   useEffect(() => {
-    const handleDrag = (event: PointerEvent, phase: "preview" | "cancel" | "commit") => {
+    const handleDrag = (event: PointerEvent | FocusEvent, phase: "preview" | "cancel" | "commit") => {
       const drag = textMoveDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const distance = Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY);
+      if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
+      const pointer = "pointerId" in event ? event : { clientX: drag.startClientX, clientY: drag.startClientY };
+      const distance = Math.hypot(pointer.clientX - drag.startClientX, pointer.clientY - drag.startClientY);
       if (phase === "preview") {
         drag.moved ||= distance >= transformDragThreshold;
-        if (drag.moved) moveActiveText(drag, event.clientX, event.clientY, phase);
+        if (drag.moved) moveActiveText(drag, pointer.clientX, pointer.clientY, phase);
         return;
       }
       if (phase === "commit" && distance >= transformDragThreshold) {
-        moveActiveText(drag, event.clientX, event.clientY, phase);
+        moveActiveText(drag, pointer.clientX, pointer.clientY, phase);
       } else if (drag.moved) {
-        moveActiveText(drag, event.clientX, event.clientY, "cancel");
+        moveActiveText(drag, pointer.clientX, pointer.clientY, "cancel");
       }
       textMoveDrag.current = null;
       setMovingTextId(null);
-      keepTextEditorFocused();
+      if ("pointerId" in event) keepTextEditorFocused();
     };
     const continueTextMove = (event: PointerEvent) => handleDrag(event, "preview");
     const finishTextMove = (event: PointerEvent) => handleDrag(event, "commit");
-    const cancelTextMove = (event: PointerEvent) => handleDrag(event, "cancel");
+    const cancelTextMove = (event: PointerEvent | FocusEvent) => handleDrag(event, "cancel");
 
-    window.addEventListener("pointermove", continueTextMove, true);
-    window.addEventListener("pointerup", finishTextMove, true);
-    window.addEventListener("pointercancel", cancelTextMove, true);
-    return () => {
-      window.removeEventListener("pointermove", continueTextMove, true);
-      window.removeEventListener("pointerup", finishTextMove, true);
-      window.removeEventListener("pointercancel", cancelTextMove, true);
-    };
+    return listenCanvasDrag(continueTextMove, finishTextMove, cancelTextMove);
   }, [keepTextEditorFocused, moveActiveText, transformDragThreshold]);
 
   useEffect(() => {
