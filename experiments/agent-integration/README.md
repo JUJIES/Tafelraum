@@ -61,6 +61,29 @@ variant uses the studio fixture and checks a real local App Server tool call. Th
 `test:agent-onboarding` and `test:agent-switch-browser` app checks remain the
 baseline for the canonical product workflow. [Audit and limits (German)](AUDIT.de.md)
 
+## Offline integration tests
+
+Run the following command from the repository root on Apple Silicon macOS.
+Use the [preview setup](#run-the-preview) through the pinned Codex install,
+with a current web build and Agent Kit. Leave the preview stopped. The suite
+uses synthetic archives and local model fixtures without a ChatGPT login.
+It also needs Playwright Chromium and WebKit and local Poppler tools.
+
+For full media coverage, set `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` to an
+absolute staged runtime directory containing `media/ffmpeg` and
+`media/ffprobe`. Without it, some tests skip media assertions. The Codex
+binary still comes from `local-data/agent-experiment/runtime`.
+
+```sh
+node --test --test-concurrency=1 "experiments/agent-integration/*.test.mjs"
+```
+
+Keep the test files sequential. Concurrent browser and worksheet jobs can
+exhaust the time budgets of the archive and material tests. Finish the web
+build before starting the suite and keep its output in place throughout.
+This suite runs separately from the app's `npm test`. The browser preview
+checks above exercise additional UI workflows.
+
 ## Live ChatGPT preview
 
 After the setup above, run the following command on a personal, unmanaged

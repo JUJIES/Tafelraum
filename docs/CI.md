@@ -27,6 +27,12 @@ Chromium. It exercises sentence approval, native settings invocation and sandbox
 document changes in Chromium and WebKit. It uses a simulated native bridge, a
 synthetic credential on the private pipe and a stub provider. The Node suite
 continues to cover the provider and approval contracts.
+The startup group uses its clean build to start the staged desktop server on
+loopback and check both HTML entries. It compares PDF decoder bytes in the
+staged app, development server and production preview against the installed package.
+The [offline agent integration suite](../experiments/agent-integration/README.md#offline-integration-tests)
+uses a separately provisioned Mac runtime and runs outside the public CI jobs.
+
 For local commands, see [Browser tests](../scripts/BROWSER_TESTS.md).
 
 To start a Windows installer candidate, select **Actions → Windows release
