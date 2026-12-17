@@ -1504,6 +1504,8 @@ button {
   box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
+.archive-add-button,
+.archive-trash-item > button,
 .archive-folder-edit-action {
   display: grid;
   width: 48px;
@@ -1518,10 +1520,10 @@ button {
   cursor: pointer;
 }
 
-.archive-folder-edit-action:hover:not(:disabled),
-.archive-folder-edit-action:focus-visible {
+.archive-folder-edit-action:is(:hover, :focus-visible):not(:disabled),
+.archive-add-button:is(:hover, :focus-visible):not(:disabled),
+.archive-trash-item > button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 56%, transparent);
 }
 
 .archive-folder-edit-action:disabled {
@@ -1530,24 +1532,7 @@ button {
 }
 
 .archive-add-button {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
   margin-left: auto;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text-muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.archive-add-button:hover,
-.archive-add-button:focus-visible {
-  color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 56%, transparent);
 }
 
 .archive-add-button svg {
@@ -1779,26 +1764,6 @@ button {
 .archive-trash-copy small {
   color: var(--text-muted);
   font-size: 11px;
-}
-
-.archive-trash-item > button {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  color: var(--text-muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.archive-trash-item > button:hover,
-.archive-trash-item > button:focus-visible {
-  color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 56%, transparent);
 }
 
 .archive-trash-item > button svg {
@@ -4489,6 +4454,7 @@ button {
   mask-size: contain;
 }
 
+.fluent-shape-icon,
 .tool-ink-icon {
   position: relative;
   display: block;
@@ -4558,14 +4524,6 @@ button {
   fill: #111111;
   stroke: #8f98a3;
   stroke-width: 0.65px;
-}
-
-.fluent-shape-icon {
-  position: relative;
-  display: block;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
 }
 
 .fluent-shape-icon > span {

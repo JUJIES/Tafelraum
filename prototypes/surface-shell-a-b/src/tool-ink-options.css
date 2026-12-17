@@ -63,7 +63,8 @@
   margin: 3px 0;
 }
 
-.tool-color-option {
+.tool-color-option,
+.tool-stroke-option {
   position: relative;
   display: grid;
   width: 48px;
@@ -87,11 +88,13 @@
   transition: transform 130ms ease, box-shadow 130ms ease;
 }
 
-.tool-color-option:hover {
-  background: var(--toolbar-strong);
+.tool-color-option:is(:hover, :focus-visible),
+.tool-stroke-option:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--button-hover-bg);
 }
 
-.tool-color-option:hover::before {
+.tool-color-option:is(:hover, :focus-visible)::before {
   transform: scale(1.08);
 }
 
@@ -109,27 +112,18 @@
 }
 
 .tool-stroke-option {
-  position: relative;
-  display: grid;
-  width: 48px;
-  height: 48px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
   color: var(--text);
-  background: transparent;
-  cursor: pointer;
-}
-
-.tool-stroke-option:hover {
-  background: var(--toolbar-strong);
 }
 
 .tool-stroke-option[aria-checked="true"] {
   color: var(--accent-strong);
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.tool-stroke-option[aria-checked="true"]:is(:hover, :focus-visible) {
+  color: var(--on-accent);
+  background: var(--accent);
 }
 
 .tool-stroke-option-sample {
@@ -147,7 +141,6 @@
   right: 4px;
   width: 14px;
   height: 14px;
-  color: var(--accent-strong);
 }
 
 

@@ -128,6 +128,20 @@ try{
   await tip.waitFor({state:'hidden'});
   await page.getByRole('dialog',{name:'Adjust Pen',exact:true}).waitFor();
   await page.getByRole('listbox',{name:'Pen colour',exact:true}).waitFor();
+  const selectedStroke=page.getByRole('radio',{checked:true}).and(page.locator('.tool-stroke-option'));
+  const strokeStyle=()=>selectedStroke.evaluate(el=>{
+    const {backgroundColor,color}=getComputedStyle(el);
+    return {backgroundColor,color};
+  });
+  await page.mouse.move(0,0);
+  const restingStroke=await strokeStyle();
+  await page.keyboard.press('Tab');
+  await selectedStroke.focus();
+  const focusedStroke=await strokeStyle();
+  assert.notEqual(focusedStroke.backgroundColor,restingStroke.backgroundColor,'Keyboard focus must remain visible on the selected stroke');
+  await selectedStroke.evaluate(el=>el.blur());
+  await selectedStroke.hover();
+  assert.deepEqual(await strokeStyle(),focusedStroke);
   await page.getByRole('option',{name:'Pen: Black',exact:true}).click();
   const saved=page.waitForResponse(r=>r.url().endsWith('/lesson-start/board')&&r.request().method()==='PUT'&&r.status()===200);
   await page.mouse.move(620,400);await page.mouse.down();await page.mouse.move(740,450,{steps:10});await page.mouse.up();await saved;
