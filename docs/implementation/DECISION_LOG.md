@@ -8,6 +8,15 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Preserve Room edit boundaries
+
+Build Room hit targets and rendered objects from the same snapshot. Carry
+versions across undo and redo only where consecutive Room changes to that
+object share a version. On gesture cancellation discard the local preview.
+If macOS rejects a close and the window stays open, accept HTML player
+commands and registrations again without resuming paused media.
+See [Room input checks (German)](23_ROOM_CANVAS_INPUT_TEST.md).
+
 ## 2026-12-16 · Keep copy retries readable and publish complete uploads
 
 Hold new lesson queues until catalogue publication. On failure, reverse this

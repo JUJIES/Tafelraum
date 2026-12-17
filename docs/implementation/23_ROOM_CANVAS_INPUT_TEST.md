@@ -411,3 +411,10 @@ abweichende UUID und Schließen mit ausstehender Wiederverbindung.
 Am Board zusätzlich die Regie aus dem Vollbild holen, minimieren und vor
 sowie nach dem Wiederherstellen je einen Strich prüfen. Die bestehende
 Room-Sitzung muss beide Striche übernehmen, der Zeiger bleibt am Pult.
+
+## 17. Dezember 2026 · Unterbrochene Eingaben und laufende Änderungen
+
+- `room-ink-input-browser-test.mjs` prüft das Radieren auf HTML-Material. Bei Fokusverlust des Fensters, Escape oder verlorenem Pointer Capture erscheint der Strich sofort wieder. Erst eine neue, abgeschlossene Geste löscht ihn. Room kann sie rückgängig machen.
+- `room-history.test.ts` prüft eine Lehreränderung zwischen zwei Room-Bewegungen desselben Objekts. Auch wenn ein anderer Strich dazwischen liegt, endet Room-Undo für dieses Objekt an der Lehreränderung.
+- `public-projection.browser.html` verschiebt und sperrt ein Bild während des Exports. Position, Trefferfläche, Version und Sperre wechseln zusammen mit der nächsten Projektion.
+- `room-display-probe/host-regression.mjs` simuliert einen abgelehnten Fensterschluss. Der HTML-Player kann sich im offenen Room wieder anmelden. Die Wiedergabe bleibt bis zum nächsten bewussten Start pausiert.
