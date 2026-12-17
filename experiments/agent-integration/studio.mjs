@@ -350,7 +350,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
   async function approve(text, signal) {
     await checkAccess(signal);
     if (!contextFiles?.liveTurn) throw Error('Für diese Aktion ist eine Bestätigung der Lehrkraft erforderlich.');
-    const accepted = await contextFiles.liveTurn.ask({kind: 'approval', text});
+    const accepted = await contextFiles.liveTurn.ask({kind: 'approval', text}, {signal});
     await checkAccess(signal);
     if (accepted !== true) throw new Declined('Die Lehrkraft hat nicht zugestimmt.');
   }

@@ -11,6 +11,7 @@ import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-se
 import {connectLessons} from './lesson.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
+import {createLiveTurn} from './live-turn.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 import {findTeachingLessons, resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
@@ -134,6 +135,23 @@ test('archive_file binds approval to frozen bytes and records lesson files witho
   for (const path of ['alias.pdf', 'fake.mp3', '../Karte.pdf', '/outside.pdf', 'file.html']) {
     await assert.rejects(save(prepare, {path}));
   }
+  // Cancelling just the file transfer must leave the ongoing turn available for questions.
+  const liveTurn = createLiveTurn('test', 'archive', []);
+  const transfer = new AbortController();
+  const ask = liveTurn.ask;
+  liveTurn.ask = (...args) => {
+    const answer = ask(...args);
+    const {pending} = liveTurn.snapshot('test');
+    transfer.abort();
+    assert.equal(liveTurn.answer(pending.id, true), false);
+    return answer;
+  };
+  const cancelled = withStudioTools({}, target, undefined, scratch, undefined, {
+    personal: true, workMode: 'confirm', attachmentStaging: workspace, liveTurn,
+  });
+  await assert.rejects(cancelled.call('archive_file', {lesson, ...request}, transfer.signal), {name: 'AbortError'});
+  assert.equal(liveTurn.snapshot('test').pending, undefined);
+  assert.equal(effects.length, 0);
   assert.match(await save(confirm, request), /nicht zugestimmt/);
   assert.equal(effects.length, 0);
   approved = true;
