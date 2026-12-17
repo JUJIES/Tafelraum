@@ -168,7 +168,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const [snapshot, setSnapshot] = useState<ChatState>();
   const [selection, setSelection] = useState<string>();
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [switchingModel, setSwitchingModel] = useState(false);
+  const [modelChangeConnection, setModelChangeConnection] = useState<string>();
+  const switchingModel = !!modelChangeConnection && modelChangeConnection === snapshot?.connectionId;
   const [changing, setChanging] = useState(false);
   const changingRef = useRef(false);
   const [pending, setPending] = useState<string>();
@@ -461,15 +462,15 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     if (switchingModel || pendingRef.current || snapshot?.busy || !snapshot?.connectionId ||
         snapshot.status.phase !== 'connected' || !snapshot.status.models?.some(item => item.slug === model)) throw Error();
     const {connectionId} = snapshot;
-    setSwitchingModel(true);
+    setModelChangeConnection(connectionId);
     try {
       const result = await chatAction<{model: string; effort?: string}>('model', {model, effort}, connectionId);
       if (result.model !== model) throw Error();
       setSnapshot(current => current?.connectionId === connectionId
         ? {...current, status: {...current.status, model, effort: result.effort}} : current);
     } finally {
-      setSwitchingModel(false);
-      refresh();
+      setModelChangeConnection(current => current === connectionId ? undefined : current);
+      if (recipient.current?.connectionId === connectionId) refresh();
     }
   }
 

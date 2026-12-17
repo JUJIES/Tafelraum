@@ -32,12 +32,14 @@ export function ChatModelChoice({chat, disabled}: {chat: LessonChat; disabled: b
   useEffect(() => { setOpen(false); setError(false); }, [chat.connectionId, model, chat.conversation?.id]);
   if (!chat.connected || !label) return null;
   async function choose(slug: string, level?: string) {
+    const currentView = () => chat.isCurrent(chat.conversation?.id, chat.connectionId);
     setError(false);
     try {
       if (model !== slug || (level && effort !== level)) await chat.changeModel(slug, level);
+      if (!currentView()) return;
       setOpen(false);
       trigger.current?.focus();
-    } catch { setError(true); }
+    } catch { if (currentView()) setError(true); }
   }
   if (!current || (models.length < 2 && !current.efforts?.length)) return <span className="chat-model-name" title={label}>{compact}</span>;
   return <div ref={root} className="chat-model-choice" onKeyDown={event => {

@@ -126,6 +126,31 @@ async function checkDraftExit(browser, origin, lang) {
   await page.close();
 }
 
+async function checkModelReconnect(browser, origin, lang) {
+  const page = await browser.newPage({viewport: {width: 860, height: 800}});
+  page.setDefaultTimeout(7500);
+  const fixture = await connectedFixture(page, origin);
+  await page.goto(origin + '/?lang=' + lang);
+  const picker = page.locator('.chat-model-trigger');
+  const menu = page.locator('.chat-model-list');
+  const delayed = Promise.withResolvers();
+  await page.route('**/_agent-experiment/model', route => delayed.resolve(route), {times: 1});
+  await picker.click();
+  await menu.getByRole('button', {name:'GPT-6.1 Sol'}).click();
+  const previous = await delayed.promise;
+  assert.equal(await picker.isEnabled(), false);
+  fixture.connectOtherAccount();
+  await menu.waitFor({state:'hidden'});
+  assert.equal(await picker.isEnabled(), true, 'An old model change must not block a new connection');
+  await picker.click();
+  await previous.fulfill({status:409, json:{error:'Previous connection ended'}});
+  await (await previous.request().response()).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await menu.isVisible());
+  assert.equal(await menu.getByRole('alert').count(), 0, 'A stale model error belongs to the old connection');
+  await page.close();
+}
+
 async function connectedFixture(page, origin) {
   let selected = 'current';
   let suggestionTurnId;
@@ -453,6 +478,7 @@ try {
       }
       console.log(engine.name(), lang, 'website choices and removal passed');
       await sites.close();
+      await checkModelReconnect(browser, origin, lang);
       await checkDraftExit(browser, origin, lang);
       const page = await browser.newPage({viewport: {width: workspace ? 1190 : 800, height: 760}});
       page.setDefaultTimeout(7500);
