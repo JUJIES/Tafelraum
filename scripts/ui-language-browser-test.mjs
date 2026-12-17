@@ -81,6 +81,44 @@ try{
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   // A language change must not remount the canvas or save a scene.
   const pen = page.getByRole('button',{name:'Pen',exact:true});
+  const grip=page.locator('.toolbar .drag-handle');
+  const dock=()=>page.evaluate(()=>document.documentElement.dataset.toolbar);
+  const dockKeys={left:'ArrowLeft',right:'ArrowRight',top:'ArrowUp',bottom:'ArrowDown'};
+  await page.setViewportSize({width:800,height:600});
+  await grip.press('ArrowLeft');
+  await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='left');
+  const dragAcross=async()=>{
+    const rect=await grip.boundingBox();
+    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+    await page.mouse.down();
+    await page.mouse.move(790,300,{steps:4});
+    await page.locator('.dock-preview[data-side="right"]').waitFor();
+  };
+  await dragAcross();
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  await page.waitForFunction(()=>!document.querySelector('.dock-preview'));
+  assert.equal(await dock(),'left','Interrupted drag must not move the toolbar');
+  await dragAcross();
+  await page.mouse.up();
+  await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='right');
+  for (const [side,key] of Object.entries(dockKeys)) {
+    await grip.press(key);
+    await page.waitForFunction(edge=>document.documentElement.dataset.toolbar===edge,side);
+    await pen.click();
+    const palette=page.getByRole('dialog',{name:'Adjust Pen',exact:true});
+    await palette.waitFor({timeout:3000});
+    const missed=await palette.locator('button').evaluateAll(buttons=>buttons.filter(button=>{
+      const {x,y,width,height}=button.getBoundingClientRect();
+      return width<48 || height<48 || !button.contains(document.elementFromPoint(x+width/2,y+height/2));
+    }).map(button=>button.getAttribute('aria-label')));
+    assert.deepEqual(missed,[],name+' '+side+' pen palette');
+    await page.keyboard.press('Escape');
+    await palette.waitFor({state:'hidden'});
+  }
+  await page.mouse.move(400,300);
+  await page.setViewportSize({width:1440,height:1000});
+  await page.locator('.toolbar-overflow-button').first().waitFor({state:'detached'});
   await pen.hover();
   const tip = page.getByRole('tooltip');
   await tip.waitFor({timeout:2000});

@@ -1078,6 +1078,14 @@ export function App() {
       setDragPoint(nextPoint);
     };
 
+    const finishDrag = () => {
+      const currentDrag = dragPointRef.current;
+      if (!currentDrag) return;
+      dragPointRef.current = null;
+      setDragPoint(null);
+      const grip = toolbarDragHandleRef.current;
+      if (grip?.hasPointerCapture(currentDrag.pointerId)) grip.releasePointerCapture(currentDrag.pointerId);
+    };
     const handlePointerUp = (event: PointerEvent) => {
       const currentDrag = dragPointRef.current;
       if (currentDrag?.pointerId !== event.pointerId) return;
@@ -1087,24 +1095,20 @@ export function App() {
           ? nearestDock(event.clientX, event.clientY, workspaceBounds)
           : currentDrag.dock);
       }
-      dragPointRef.current = null;
-      setDragPoint(null);
+      finishDrag();
     };
-
     const handlePointerCancel = (event: PointerEvent) => {
-      if (dragPointRef.current?.pointerId !== event.pointerId) return;
-      dragPointRef.current = null;
-      setDragPoint(null);
+      if (dragPointRef.current?.pointerId === event.pointerId) finishDrag();
     };
 
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerCancel);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerCancel);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener("pointermove", handlePointerMove, { signal });
+    window.addEventListener("pointerup", handlePointerUp, { signal });
+    window.addEventListener("pointercancel", handlePointerCancel, { signal });
+    window.addEventListener("lostpointercapture", handlePointerCancel, { signal });
+    window.addEventListener("blur", finishDrag, { signal });
+    return () => controller.abort();
   }, []);
 
   const startToolbarDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
