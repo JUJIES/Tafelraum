@@ -149,7 +149,9 @@ input need their own hardware check.
 - A blocking native question stays open until a valid answer, native
   resolution or turn cancellation. Time spent waiting does not consume the
   turn deadline. Nonblocking questions appear in chat. Native questions
-  and product approvals have independent lifetimes.
+  and product approvals have independent lifetimes. Search, media and archive
+  confirmations follow the individual tool request. Cancelling it dismisses
+  its pending question immediately. A late answer cannot authorize the next request.
 - Codex owns transport and retries. The host checks access before model work,
   steering, tool dispatch and returning results. A source removal revokes
   affected work. Retiring a running managed turn stops the entire process.
@@ -860,13 +862,16 @@ expire on navigation. Revalidate the target before interaction. `waitFor`
 waits up to six seconds for text in a snapshot. `tab` targets a page without
 selecting it. `batch` accepts up to eight independent reads, screenshots or
 new tabs from checked link references. It never submits forms or grants
-access. Element captures scroll to the target and wait briefly for image
+access. If navigation fails, close the newly created tab and preserve the
+original tab and its references. Element captures scroll to the target and wait briefly for image
 decoding before rechecking the page.
 `cite` attaches a source independently. `website-page.mjs` strips navigation
 parameters from eligible document paths or uses a same-origin canonical URL.
 Query-only results can lack a reusable link. Image-capable models can save
 a viewport or element PNG in scratch. Offering that path in the same turn
-also records its eligible source with the offer ID. The chat binds each
+also records its eligible source with the offer ID. A later citation of the
+same page preserves that ID. When a search result and an offer resolve to the
+same normalized URL, keep the explicit offer association. The chat binds each
 validated HTTPS destination once, preferring the visual offer, then a
 matching inline citation, then the remaining source list. Older messages
 can match by unique title when the source has no offer ID. Ambiguous
