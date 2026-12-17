@@ -1,4 +1,4 @@
-import type { RichTextLayout, RichTextLayoutLine } from "./rich-text";
+import { bulletPrefixPattern, type RichTextLayout, type RichTextLayoutLine } from "./rich-text.ts";
 
 export type TextSelectionRect = { x: number; y: number; width: number; height: number };
 
@@ -73,12 +73,11 @@ export function transformBulletedLines(value: string, selectionStart: number, se
   const lastOffset = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
   const blockEnd = richTextParagraphRange(value, lastOffset).end;
   const lines = value.slice(blockStart, blockEnd).split("\n");
-  const bullet = /^(\s*)•\s/;
   const nonEmptyLines = lines.filter(line => line.trim().length > 0);
-  const remove = nonEmptyLines.length > 0 && nonEmptyLines.every(line => bullet.test(line));
+  const remove = nonEmptyLines.length > 0 && nonEmptyLines.every(line => bulletPrefixPattern.test(line));
   const replacement = lines.map(line => {
-    if (remove) return line.replace(bullet, "$1");
-    if (!line.trim() || bullet.test(line)) return line;
+    if (remove) return line.replace(bulletPrefixPattern, "$1");
+    if (!line.trim() || bulletPrefixPattern.test(line)) return line;
     return line.replace(/^(\s*)/, "$1• ");
   }).join("\n");
 

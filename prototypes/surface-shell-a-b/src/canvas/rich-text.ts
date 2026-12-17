@@ -37,8 +37,12 @@ export function themeRichText(document: RichText, color: string): RichText {
   return changed ? { ...document, runs } : document;
 }
 
+// Pasted lists often use a nonbreaking space after the bullet. Layout,
+// selection and style mapping must agree on the prefix, including indentation.
+export const bulletPrefixPattern = /^([^\S\n]*)•[^\S\n]/u;
+
 function bulletedParagraphPrefix(paragraph: string): string {
-  return paragraph.match(/^[^\S\n]*•[ \t]/u)?.[0] ?? "";
+  return paragraph.match(bulletPrefixPattern)?.[0] ?? "";
 }
 
 export function hasBulletedParagraph(text: string): boolean {
@@ -156,6 +160,57 @@ export function alignRichText(document: RichText, start: number, end: number, al
   }) };
 }
 
+// A list toggle is one textarea event but edits several disjoint prefixes.
+// Map each surviving character back to its own style, including blank lines.
+function bulletOffsets(previous: string, next: string): number[] | null {
+  if (previous.length === next.length || (previous.length - next.length) % 2 !== 0) return null;
+  if (!previous.includes("•") && !next.includes("•")) return null;
+  const before = previous.split("\n"), after = next.split("\n");
+  if (before.length !== after.length) return null;
+  const offsets: number[] = [];
+  let source = 0;
+  for (const [index, line] of after.entries()) {
+    const old = before[index];
+    const delta = line.length - old.length;
+    let marker = line.length;
+    if (line !== old) {
+      const longer = delta > 0 ? line : old;
+      const prefix = longer.match(bulletPrefixPattern);
+      if (!prefix) return null;
+      marker = prefix[1].length;
+      const shorter = delta > 0 ? old : line;
+      if (longer.slice(0, marker) + longer.slice(prefix[0].length) !== shorter) return null;
+    }
+    for (let i = 0; i < line.length; i++) {
+      // New bullet and space inherit the first marked character of the item.
+      offsets.push(source + (i < marker ? i : Math.max(marker, i - delta)));
+    }
+    source += old.length;
+    if (index + 1 < after.length) offsets.push(source++);
+  }
+  return offsets;
+}
+
+// Both list toggles and removal of visual line breaks retain source order.
+function remapRichText(document: RichText, text: string, offsets: number[]): RichText {
+  const runs: RichTextRun[] = [], paragraphs: RichTextParagraph[] = [];
+  let run = 0, paragraph = 0;
+  for (let start = 0; start <= text.length; start++) {
+    const source = offsets[start] ?? document.text.length;
+    if (start === 0 || text[start - 1] === "\n") {
+      while (document.paragraphs[paragraph + 1]?.start <= source) paragraph++;
+      paragraphs.push({ start, align: document.paragraphs[paragraph].align });
+    }
+    if (start === text.length) break;
+    while (document.runs[run + 1]?.start <= source) run++;
+    const style = document.runs[run]?.style ?? styleAt(document, source);
+    const last = runs.at(-1);
+    if (last?.style === style) last.end++;
+    else runs.push({ start, end: start + 1, style });
+  }
+  return { version: 1, text, runs: normalizeRuns(runs), paragraphs };
+}
+
 /** Keep spans anchored to the edited plain text; inserted characters inherit the adjacent mark. */
 export function rebaseRichText(document: RichText, nextText: string): RichText {
   if (document.text === nextText) return document;
@@ -171,18 +226,10 @@ export function rebaseRichText(document: RichText, nextText: string): RichText {
       oldOffsets.push(oldOffset);
       oldOffset += 1;
     }
-    if (oldOffsets.length === nextText.length) {
-      const runs = normalizeRuns(oldOffsets.map((source, start) => ({ start, end: start + 1, style: styleAt(document, source) })));
-      const paragraphs: RichTextParagraph[] = [];
-      for (let start = 0; start <= nextText.length; start += 1) {
-        if (start !== 0 && nextText[start - 1] !== "\n") continue;
-        const source = oldOffsets[start] ?? document.text.length;
-        const align = [...document.paragraphs].reverse().find(paragraph => paragraph.start <= source)?.align ?? "left";
-        paragraphs.push({ start, align });
-      }
-      return { version: 1, text: nextText, runs, paragraphs };
-    }
+    if (oldOffsets.length === nextText.length) return remapRichText(document, nextText, oldOffsets);
   }
+  const offsets = bulletOffsets(document.text, nextText);
+  if (offsets) return remapRichText(document, nextText, offsets);
   let start = 0;
   while (start < document.text.length && start < nextText.length && document.text[start] === nextText[start]) start += 1;
   let oldEnd = document.text.length, newEnd = nextText.length;

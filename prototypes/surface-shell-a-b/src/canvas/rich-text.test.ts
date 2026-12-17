@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import { adaptiveTextColors, themeRichText, alignRichText, richTextAlignment, hasBulletedParagraph, layoutRichText, readRichText, rebaseRichText, richTextFromNative, scaleRichText, styleRichText } from "./rich-text.ts";
-import { richTextOffsetAtPoint } from "./rich-text-selection.ts";
+import { richTextOffsetAtPoint, transformBulletedLines } from "./rich-text-selection.ts";
 
 const source = { text: "Alpha\nBeta", strokeColor: "#111111", fontFamily: 6, fontSize: 28, textAlign: "left" } as ExcalidrawTextElement;
 
@@ -146,4 +146,26 @@ test("corner scaling preserves mixed span proportions, marks and authored text",
   assert.equal(large.runs[1].style.fontSize,256);
   assert.ok(Math.abs(large.runs[0].style.fontSize/large.runs[1].style.fontSize-28/42)<1e-10);
   assert.ok(readRichText(large));
+});
+
+test("toggling a multiline list preserves individual marks and paragraph alignment", () => {
+  const text = "Alpha\n  Beta\n\nGamma";
+  const plain = richTextFromNative({ ...source, text });
+  const marked = styleRichText(plain, 1, 4, { underline: true });
+  const original = alignRichText(styleRichText(marked, 8, 12, { fontSize: 42 }), 8, 12, "right");
+  const toggle = (value: string) => transformBulletedLines(value, 0, value.length).replacement;
+  const listed = rebaseRichText(original, toggle(text));
+  assert.equal(listed.text, "• Alpha\n  • Beta\n\n• Gamma");
+  assert.deepEqual(listed.paragraphs.map(p => p.align), ["left", "right", "left", "left"]);
+  assert.equal(listed.runs.find(run => run.style.underline)?.start, 3);
+  assert.deepEqual(readRichText(JSON.parse(JSON.stringify(listed))), listed);
+  assert.deepEqual(rebaseRichText(listed, toggle(listed.text)), original);
+});
+
+test("removing pasted bullets with nonbreaking spaces preserves each item's formatting", () => {
+  const text = "•\u00a0Alpha\n•\u00a0Beta";
+  const marked = styleRichText(richTextFromNative({ ...source, text }), 3, 5, { underline: true });
+  const result = rebaseRichText(marked, transformBulletedLines(text, 0, text.length).replacement);
+  assert.equal(result.text, "Alpha\nBeta");
+  assert.equal(result.runs.find(run => run.style.underline)?.start, 1);
 });
