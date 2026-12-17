@@ -27,15 +27,12 @@ function viewerPadding(state: Pick<Viewport, "width" | "height">, roomClip: bool
 function fit(api: ExcalidrawImperativeAPI, viewport: Viewport) {
   const state = api.getAppState();
   if (!state.width || !state.height) return;
-  const padding = viewerPadding(state, false);
-  const zoom = Math.max(0.1, Math.min(30, (state.width - padding) / viewport.width, (state.height - padding) / viewport.height));
-  const scrollX = -viewport.x + (state.width / zoom - viewport.width) / 2;
-  const scrollY = -viewport.y + (state.height / zoom - viewport.height) / 2;
-  if (Math.abs(scrollX-state.scrollX)<.001 && Math.abs(scrollY-state.scrollY)<.001 && Math.abs(zoom-state.zoom.value)<.00001) return;
-  api.updateScene({ appState: {
-    zoom: { value: zoom as typeof state.zoom.value },
-    scrollX, scrollY,
-  }, captureUpdate: CaptureUpdateAction.NEVER });
+  // The receiver may need a smaller scale than the teacher's minimum zoom.
+  const next = boundedCamera(state, viewport, true, viewerPadding(state, false));
+  if (Math.abs(next.scrollX-state.scrollX)<.001 && Math.abs(next.scrollY-state.scrollY)<.001 &&
+    Math.abs(next.zoom.value-state.zoom.value)<.00001) return;
+  api.updateScene({ appState: next as Pick<typeof state, "scrollX" | "scrollY" | "zoom">,
+    captureUpdate: CaptureUpdateAction.NEVER });
 }
 
 const viewerInitial = { appState: { activeTool: { type: "hand" as const, customType: null, lastActiveTool: null, locked: false } } };

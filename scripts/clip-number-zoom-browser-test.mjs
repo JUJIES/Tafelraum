@@ -459,6 +459,30 @@ try {
       }, pdf.id);
       await page.getByRole('button',{name:'Raumansicht starten',exact:true}).click();
       await page.waitForFunction(() => window.clipFixture.room.state.ready);
+      await page.evaluate(()=>window.clipFixture.room.setCanvas());
+      await page.waitForFunction(()=>window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==="canvas");
+      // A teacher at 10% zoom can still see the entire sheet near the left
+      // edge. A smaller Room display needs to fit below 10% to show it too.
+      const sharedCamera = await page.evaluate(() => {
+        const {api}=window.clipFixture;
+        const {zoom,scrollX,scrollY}=api.getAppState();
+        api.updateScene({appState:{zoom:{value:.1},scrollX:0,scrollY:0}});
+        return {zoom,scrollX,scrollY};
+      });
+      await page.waitForFunction(() => {
+        const {room,api}=window.clipFixture;
+        return room.getPreviewSnapshot()?.scene.viewport.width === api.getAppState().width * 10;
+      });
+      await page.waitForFunction(() => {
+        const doc=document.querySelector('#clip-fixture-room').contentDocument;
+        const sheet=doc.querySelector('[data-room-material-id]')?.getBoundingClientRect();
+        const {viewport,materials}=window.clipFixture.room.getPreviewSnapshot().scene;
+        const maxWidth=materials[0].width * doc.documentElement.clientWidth / viewport.width;
+        return sheet && sheet.width > 0 && sheet.width <= maxWidth + 1 &&
+          sheet.left >= 0 && sheet.top >= 0 && sheet.right <= doc.documentElement.clientWidth &&
+          sheet.bottom <= doc.documentElement.clientHeight;
+      },undefined,{timeout:3000});
+      await page.evaluate(appState=>window.clipFixture.api.updateScene({appState}),sharedCamera);
       await page.keyboard.press('1');
       await page.waitForFunction(() => window.clipFixture.room.state.target.clip?.number === 1);
       await page.getByRole('button',{name:'Stift',exact:true}).click();
