@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Keyboard dismissal and interrupted toolbar drags
+
+Escape returns focus to the trigger when leaving settings or a keyboard-opened
+archive menu. Nested dialogs handle Escape first. Only the matching pointer
+release commits a dock change. Window blur, pointer cancellation and loss of
+capture discard the preview.
+
 ## 2026-12-17 · Preserve edits across canvas actions
 
 List toggles keep each paragraph’s alignment and inline marks, including

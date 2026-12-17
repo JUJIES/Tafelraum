@@ -57,3 +57,5 @@ Review the change using the real task. Confirm that the action is discoverable, 
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. On neutral shell, toolbar, settings and dialog buttons, hover and keyboard focus use the same internal `--button-hover-bg` surface. It mixes `--toolbar-strong` with 12% text colour, including on buttons with existing backgrounds. Do not add an external blue ring or focus offset, including on an automatically focused close button. Keyboard focus must stay visible. Active selections, destructive actions, inputs and canvas handles retain their distinct states.
+
+Selected material quick actions use `--on-accent` on `--accent`. Hover and keyboard focus change the background to `--accent-strong` while keeping the icon legible. Disabled actions keep their resting appearance on hover.
