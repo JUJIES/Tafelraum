@@ -1529,6 +1529,41 @@ try {
   await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.type === 'image' && e.customData?.sourceFileName === 'Testbild.png'));
   await button('Auswahl').click();
   await page.mouse.click(330,310);
+  // The untrimmed photo permits perspective corrections before the fixed crop tests below.
+  await page.route('**/api/document-image/status', route => route.fulfill({ json: { configured: true } }), { times: 1 });
+  const photo = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 427;
+    return canvas.toDataURL();
+  });
+  await page.route('**/api/document-image/process', route => route.fulfill({ json: {
+    dataURL: photo, width: 640, height: 427, rect: {x:.1,y:.1,width:.8,height:.8}, uncertain:false,
+  } }), { times: 1 });
+  await button('Bild verbessern').click();
+  const corner = page.locator('.document-image-handle').first();
+  const position = () => corner.evaluate(el => [el.style.left, el.style.top]);
+  await expect.poll(position).toEqual(['10%', '10%']);
+  for (const reason of ['blur', 'pointercancel', 'lostpointercapture', 'release']) {
+    const box = await corner.boundingBox();
+    const before = await position();
+    await corner.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.pointer = e.pointerId; }, {once:true}));
+    await page.mouse.move(box.x + box.width/2, box.y + box.height/2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y + 60, {steps:4});
+    const moved = await position();
+    assert.notDeepEqual(moved, before);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    if (reason === 'pointercancel') await corner.dispatchEvent('pointercancel', {pointerId:Number(await corner.getAttribute('data-pointer'))});
+    if (reason === 'lostpointercapture') {
+      await corner.evaluate(el => el.releasePointerCapture(Number(el.dataset.pointer)));
+      await page.mouse.move(box.x + 61, box.y + 61);
+    }
+    await page.mouse.up();
+    await expect.poll(position, {message:reason}).toEqual(reason === 'release' ? moved : before);
+  }
+  await button('Abbrechen').click();
+  await corner.waitFor({state:'hidden'});
   const cropFrame = page.locator('.image-crop-selection-frame');
   const startCrop = async mode => {
     await button('Bild zuschneiden').click();

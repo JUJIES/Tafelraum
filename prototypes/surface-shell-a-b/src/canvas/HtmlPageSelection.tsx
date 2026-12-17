@@ -54,7 +54,8 @@ export function HtmlPageSelection({api,frame,onBusy}:{api:ExcalidrawImperativeAP
     event.currentTarget.closest("[data-page-selection]")?.querySelector<HTMLElement>(".excalidraw")?.focus();
   };
   const cancel=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    const active=drag.current;drag.current=null;if(active)restore(active);onBusy(false);
+    const active=drag.current;if(!active||active.pointerId!==event.pointerId)return;
+    drag.current=null;restore(active);onBusy(false);
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
   };
   return <div className="html-page-selection" style={{left:frame.centerX,top:frame.centerY,width:frame.width,height:frame.height,transform:`translate(-50%,-50%) rotate(${frame.angle}rad)`}}>
@@ -69,7 +70,7 @@ export function HtmlPageSelection({api,frame,onBusy}:{api:ExcalidrawImperativeAP
         const next=handle==='rotate'?{...base,angle:base.angle+(positive?1:-1)*Math.PI/12}:{...base,x:base.x+(base.width-width)/2,y:base.y+(base.height-height)/2,width,height};
         const replacements=new Map(transformMaterialBundle(base,api.getSceneElements(),next).map(item=>[item.original.id,item.updated]));
         api.updateScene({elements:api.getSceneElements().map(item=>replacements.get(item.id)??item),captureUpdate:CaptureUpdateAction.IMMEDIATELY});
-      }} onPointerDown={event=>down(event,handle)} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={event=>{if(drag.current)cancel(event);}}/>)}
+      }} onPointerDown={event=>down(event,handle)} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}/>)}
   </div>;
 }
 type CaptureUpdateActionType = typeof CaptureUpdateAction[keyof typeof CaptureUpdateAction];

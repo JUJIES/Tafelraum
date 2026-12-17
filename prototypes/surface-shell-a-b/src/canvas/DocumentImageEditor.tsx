@@ -1,5 +1,5 @@
 import { t, useUiLocale } from "../i18n";
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle } from 'lucide-react';
 import type { DataURL } from '@excalidraw/excalidraw/types';
@@ -67,7 +67,18 @@ export function DocumentImageEditor({ source, result, fixedRect, angle, mirrorX,
   const [warping, setWarping] = useState(false);
   const [warpError, setWarpError] = useState<string | null>(null);
   const warpJob = useRef<AbortController | null>(null);
-  const drag = useRef<number | null>(null);
+  const drag = useRef<{ pointerId: number; index: number; quad: DocumentQuad; pair: PerspectivePair | null } | null>(null);
+  const cancelCorner = useCallback((event: { pointerId: number } | FocusEvent) => {
+    const active = drag.current;
+    if (!active || ("pointerId" in event && active.pointerId !== event.pointerId)) return;
+    drag.current = null;
+    setQuad(active.quad);
+    setPair(active.pair);
+  }, []);
+  useEffect(() => {
+    window.addEventListener("blur", cancelCorner);
+    return () => window.removeEventListener("blur", cancelCorner);
+  }, [cancelCorner]);
   useEffect(() => { if (result) { setQuad(documentQuadFromRect(fixedRect ?? result.rect)); setPair(null); setPreview(false); } }, [result, fixedRect]);
   useEffect(() => {
     const element = dialog.current; const previous = document.activeElement;
@@ -139,14 +150,21 @@ export function DocumentImageEditor({ source, result, fixedRect, angle, mirrorX,
                 className="document-image-handle" aria-label={t("Zuschnitt: {0}", cornerNames[index])} aria-pressed={activeCorner===index}
                 style={{ left: `${(displayedPoint.x-bounds.x)/bounds.width * 100}%`, top: `${(displayedPoint.y-bounds.y)/bounds.height * 100}%` }}
                 onFocus={()=>setActiveCorner(index)}
-                onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); drag.current=index; setActiveCorner(index); }}
+                onPointerDown={event => {
+                  if (drag.current || !event.isPrimary || event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  drag.current = {pointerId: event.pointerId, index, quad, pair};
+                  setActiveCorner(index);
+                }}
                 onPointerMove={event => {
-                  if (drag.current!==index || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  if (drag.current?.index !== index || drag.current.pointerId !== event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
                   const bounds=stage.current?.getBoundingClientRect(); if (!bounds) return;
                   const sourcePoint=geometry.toSource({x:geometry.bounds.x+(event.clientX-bounds.left)/bounds.width*geometry.bounds.width,
                     y:geometry.bounds.y+(event.clientY-bounds.top)/bounds.height*geometry.bounds.height});
                   changeCorner(index,sourcePoint.x/width,sourcePoint.y/height);
-                }} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
+                }}
+                onPointerUp={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null; }}
+                onPointerCancel={cancelCorner} onLostPointerCapture={cancelCorner}
                 onKeyDown={event => {
                   if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
                   event.preventDefault(); const step=event.shiftKey?10:1;
