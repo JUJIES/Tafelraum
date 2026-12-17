@@ -227,15 +227,7 @@ export class RoomCanvasHost {
       this.roomHistory.clear();this.roomHistoryState='';
       this.roomTimerGeometry=[];this.roomObjects=[];
       this.update({target:waitingTarget,mediaId:null,mediaFullscreenId:null,ready:false,error:null});this.setPreview(null);
-      if(this.state.active&&this.receiverReady) {
-        const revision=++this.revision;
-        this.neutralRevision=revision;
-        this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene:{
-          generation:this.generation,revision,elements:[],assetIds:[],materials:[],
-          viewport:{x:0,y:0,width:1,height:1},background:canvasBackgrounds.light[defaultThemeVariants.light],
-          presentation:{mode:'free',clip:null,revision,reset:revision},
-        },assets:[],objects:[]} satisfies RoomFrame);
-      }
+      if(this.state.active&&this.receiverReady)this.publishWaiting('lesson-switch');
     }
     clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
     this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.lastInspectionAt=null;
@@ -1027,12 +1019,15 @@ export class RoomCanvasHost {
     if(this.timer!==undefined)return;
     this.timer=setTimeout(()=>{this.timer=undefined;void this.publish();},delay);
   }
-  private publishWaiting(){
+  private publishWaiting(reason:'lesson-switch'|'presentation'='presentation'){
     const revision=++this.revision;
     const scene:Scene={generation:this.generation,revision,elements:[],assetIds:[],materials:[],
-    viewport:{x:0,y:0,width:1,height:1},background:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
+    viewport:{x:0,y:0,width:1,height:1},background:reason==='lesson-switch'?canvasBackgrounds.light[defaultThemeVariants.light]:'#182126',presentation:{mode:'free',clip:null,revision,reset:revision}};
     this.roomObjects=[];this.roomObjectsRevision=revision;this.roomTimerGeometry=[];
-    this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
+    // The neutral frame hides the previous lesson before the next API attaches.
+    // Its acknowledgement must never mark the new lesson ready.
+    if(reason==='lesson-switch')this.neutralRevision=revision;
+    else this.pendingPreview={revision,value:{roomWaiting:true,scene,assets:[],renderVersion:revision}};
     // The waiting screen can unmount the receiver's viewer before the next frame.
     this.sentAssets.clear();
     this.channel?.postMessage({type:'frame',roomWaiting:true,channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);

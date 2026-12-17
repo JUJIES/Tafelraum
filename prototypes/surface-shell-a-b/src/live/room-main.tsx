@@ -334,7 +334,19 @@ function RoomView() {
     if(!/^[0-9a-f-]{36}$/i.test(channelId))return;
     const channel=new BroadcastChannel(`tafelraum-room-${channelId}`);channelRef.current=channel;
     const playback=installRoomHtmlPlaybackReceiver(channel,channelId,()=>sceneRef.current);
-    let received=false;
+    let received=false,wasWaiting=false;
+    const clearPendingInk=()=>{
+      for(const entry of pendingInk.current.values())clearTimeout(entry.timer);
+      pendingInk.current.clear();setPendingInkIds([]);
+    };
+    const resetPresentation=()=>{
+      runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
+      objectPreview.current=null;clearTimeout(transformTimeout.current);
+      scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();
+      inkPreviews.current.clear();clearErase();dismissNote();lastNoteTap.current=null;
+      teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
+      setRoomReady(false);setHtmlInputReady(false);setTool('hand');setInkError(null);
+    };
     channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
       const message=event.data;if(!message||message.channel!==channelId)return;
       if(message.type==='media-lease'){if(message.generation===sceneRef.current?.generation&&message.id===mediaRef.current?.id)mediaLease.current=Date.now();return;}
@@ -354,38 +366,33 @@ function RoomView() {
         const previous=sceneRef.current;
         if(previous&&(message.scene.generation<previous.generation
           ||message.scene.generation===previous.generation&&message.scene.revision<=previous.revision))return;
-        if(previous&&message.scene.generation!==previous.generation){
-          runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
-          setHistoryState({undo:false,redo:false});
+        const lessonChanged=previous&&previous.generation!==message.scene.generation;
+        const waitingChanged=wasWaiting!==(message.roomWaiting===true);
+        const targetChanged=previous&&!lessonChanged&&(waitingChanged
+          ||previous.presentation?.mode!==message.scene.presentation?.mode
+          ||previous.presentation?.clip?.id!==message.scene.presentation?.clip?.id);
+        if(lessonChanged){
           releaseRasterUrls(assets.current);
-          scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();locallyScrolled.current.clear();inkPreviews.current.clear();
-          setRoomReady(false);setHtmlInputReady(false);setTool('hand');
-          for(const entry of pendingInk.current.values())clearTimeout(entry.timer);
-          pendingInk.current.clear();setPendingInkIds([]);
+          setHistoryState({undo:false,redo:false});
+          noteDrafts.current.clear();
+          clearPendingInk();
         }
-        const targetChanged=Boolean(previous&&previous.generation===message.scene.generation
-          &&(previous.presentation?.mode!==message.scene.presentation?.mode
-          ||previous.presentation?.clip?.id!==message.scene.presentation?.clip?.id));
-        if(previous&&(targetChanged||previous.generation!==message.scene.generation)){
-          if(previous.generation!==message.scene.generation)noteDrafts.current.clear();
-          dismissNote();clearErase();teacherFocus.current=null;showTeacherFocus();sendRoomFocus(null);
-        }
-        if(targetChanged){
-          runningTargetMotion.current?.cancel();runningTargetMotion.current=null;
+        // Both the waiting screen and the live board use a free viewport.
+        // Hide local editors on either transition, retaining this lesson's drafts.
+        if(lessonChanged||targetChanged)resetPresentation();
+        if(targetChanged&&!message.roomWaiting){
           const from=previous?.presentation?.clip,to=message.scene.presentation?.clip;
           const deltaX=from&&to?(from.x+from.width/2)-(to.x+to.width/2):0;
           const deltaY=from&&to?(from.y+from.height/2)-(to.y+to.height/2):0;
           targetMotion.current={generation:message.scene.generation,revision:message.scene.revision,
             dx:Math.sign(deltaX)*Math.min(26,Math.abs(deltaX)/20),
             dy:Math.sign(deltaY)*Math.min(18,Math.abs(deltaY)/20)};
-          objectPreview.current=null;clearTimeout(transformTimeout.current);setRoomReady(false);setHtmlInputReady(false);setTool('hand');locallyScrolled.current.clear();scroll.current.clear();roomScroll.current.clear();innerScroll.current.clear();
         }
         for(const asset of message.assets)if(!assets.current.has(asset.id))assets.current.set(asset.id,URL.createObjectURL(asset.blob));
         const nextUrls=Object.fromEntries(message.scene.assetIds.flatMap(id=>assets.current.has(id)?[[id,assets.current.get(id)!]]:[]));
         if(message.scene.assetIds.some(id=>!nextUrls[id]))return;
-        if(targetChanged)inkPreviews.current.clear();
         discardCommittedInkPreviews(inkPreviews.current,message.scene.elements);
-        const nextScene=message.scene;setWaiting(message.roomWaiting===true);
+        const nextScene=message.scene;wasWaiting=message.roomWaiting===true;setWaiting(wasWaiting);
         const materialIds=new Set((nextScene.materials as RoomInteractiveMaterial[]|undefined)?.map(material=>material.roomLocalId));
         for(const cache of [scroll.current,roomScroll.current,innerScroll.current,locallyScrolled.current])
           for(const id of cache.keys())if(!materialIds.has(id))cache.delete(id);
@@ -507,7 +514,7 @@ function RoomView() {
       runningTargetMotion.current?.cancel();runningTargetMotion.current=null;targetMotion.current=null;
       releaseRasterUrls(assets.current);inkPreviews.current.clear();
       clearErase();
-      for(const pending of pendingInk.current.values())clearTimeout(pending.timer);pendingInk.current.clear();};
+      clearTimeout(transformTimeout.current);clearPendingInk();};
   },[showTeacherFocus,sendRoomFocus]);
   useEffect(()=>{
     if(!isTauri())return;

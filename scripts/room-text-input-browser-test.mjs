@@ -67,7 +67,8 @@ try {
     room.on('pageerror',e=>errors.push(e.message));
     const teacher=await (await page.locator('.interactive-html-canvas-frame iframe').elementHandle()).contentFrame();
     const sheet=room.locator('[data-room-material-id]');await sheet.waitFor();
-    const front=await (await sheet.locator('iframe').elementHandle()).contentFrame();
+    const roomFrame=async()=> (await sheet.locator('iframe').elementHandle()).contentFrame();
+    let front=await roomFrame();
     const field=front.locator('#answer');await field.waitFor();
     const tool=async name=>room.getByRole('button',{name,exact:true}).click();
     const toggle=room.getByRole('button',{name:'Werkzeugleiste einblenden'});if(await toggle.isVisible())await toggle.click();
@@ -177,6 +178,16 @@ try {
     await room.bringToFront();
     await tool('Hand');
     await room.locator('[data-room-text-note]').dblclick();
+    await editor(room).fill('Entwurf vor dem Ausblenden');
+    await page.evaluate(()=>window.clipFixture.room.waitForClip());
+    await room.getByText('Gleich geht’s weiter',{exact:true}).waitFor();
+    assert.equal(await editor(room).isVisible(),false,'Das Wartebild muss auch den offenen Notizentwurf ausblenden');
+    await saved('Lehrer korrigiert');
+    await page.evaluate(()=>window.clipFixture.room.setCanvas());
+    await room.locator('[data-room-text-note]').dblclick();
+    assert.equal(await editor(room).inputValue(),'Entwurf vor dem Ausblenden');
+    assert.ok(front.isDetached());
+    front=await roomFrame();
     await editor(room).fill('Entwurf vor dem Clipwechsel');
     await page.evaluate(()=>{
       const s=window.clipFixture.api.getSceneElements().find(e=>e.customData?.materialKind==='interactive-html');
