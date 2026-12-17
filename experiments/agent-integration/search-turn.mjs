@@ -12,7 +12,7 @@ export function createSearchTurn({chatgpt, liveTurn, checkAccess, approval, auto
     const search = {scopeId: randomUUID(), query};
     const digest = createHash('sha256').update(JSON.stringify(['search-v1', liveTurn.id, search])).digest('hex');
     const answer = await liveTurn.ask({kind: 'approval', search,
-      text: 'Diese Frage zur Websuche an OpenAI senden? Die Suche nutzt deinen ChatGPT-Plan.'});
+      text: 'Diese Frage zur Websuche an OpenAI senden? Die Suche nutzt deinen ChatGPT-Plan.'}, {signal});
     const action = answer?.searchAction;
     if (typeof action !== 'string' || !await current()
       || await approval?.confirm(action, digest, signal, 'search-v1') !== true || !await current()) {
