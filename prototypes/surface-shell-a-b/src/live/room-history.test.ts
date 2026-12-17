@@ -77,3 +77,27 @@ test('several Room transformations on the same object can all be undone and redo
   const forwardTwo=history.apply('redo',forwardOne)!;
   assert.equal(forwardTwo[0].x,40);
 });
+
+test('undoing a later Room move cannot revive an earlier move across a teacher edit', () => {
+  const history = new RoomActionHistory();
+  const first = { ...ink('shape'), x: 0 };
+  const moved = { ...first, x: 20, version: 2 };
+  history.recordChanges([{ before: first, after: moved }]);
+  // Another stroke keeps the earlier move below the top of the undo stack.
+  const stroke = ink('stroke');
+  history.record(stroke);
+  const teacher = { ...moved, x: 50, version: 3 };
+  assert.equal(history.state([teacher, stroke]).undo, true);
+  const last = { ...teacher, x: 70, version: 4 };
+  history.recordChanges([{ before: teacher, after: last }]);
+
+  const restored = history.apply('undo', [last, stroke])!;
+  assert.equal(restored[0].x, 50);
+  const withoutStroke = history.apply('undo', restored)!;
+  assert.equal(withoutStroke[1].isDeleted, true);
+  assert.equal(history.apply('undo', withoutStroke), null);
+  const withStroke = history.apply('redo', withoutStroke)!;
+  const replayed = history.apply('redo', withStroke)!;
+  assert.equal(replayed[0].x, 70);
+  assert.equal(history.apply('undo', replayed)![0].x, 50);
+});
