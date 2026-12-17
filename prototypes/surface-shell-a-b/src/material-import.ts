@@ -1,3 +1,4 @@
+import { pdfJsWasmDirectory } from "./pdfjs-assets.ts";
 import { t } from "./i18n/translate.ts";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { CanvasImageAsset } from "./canvas/canvas-port";
@@ -80,7 +81,7 @@ async function withPdfDocument<T>(
   signal?.throwIfAborted();
   const task = getDocument({
     data: new Uint8Array(data),
-    wasmUrl: new URL(`${import.meta.env.BASE_URL}pdfjs-wasm/`, window.location.origin).href,
+    wasmUrl: new URL(import.meta.env.BASE_URL + pdfJsWasmDirectory, window.location.origin).href,
   });
   let destruction: Promise<void> | undefined;
   const destroy = () => destruction ??= task.destroy();

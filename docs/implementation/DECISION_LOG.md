@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Desktop entry points and PDF decoder caching
+
+Serve both teacher and Room HTML with `no-store` so they reference the current
+build. PDF.js requests fixed decoder filenames. Include the installed PDF.js
+version in their directory in development and production so an update bypasses
+older immutable responses.
+
 ## 2026-12-17 · Keyboard dismissal and interrupted toolbar drags
 
 Escape returns focus to the trigger when leaving settings or a keyboard-opened

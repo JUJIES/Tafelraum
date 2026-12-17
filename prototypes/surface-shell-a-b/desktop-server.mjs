@@ -144,7 +144,7 @@ async function serveStatic(webRoot, request, response, teacherMarker) {
   response.writeHead(200, {
     "Content-Type": mimeTypes.get(path.extname(filePath).toLowerCase()) ?? "application/octet-stream",
     "Content-Length": fileStat.size,
-    "Cache-Control": path.basename(filePath) === "index.html" ? "no-store" : "public, max-age=31536000, immutable",
+    "Cache-Control": path.extname(filePath).toLowerCase() === ".html" ? "no-store" : "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",
   });
   if (request.method === "HEAD") response.end();

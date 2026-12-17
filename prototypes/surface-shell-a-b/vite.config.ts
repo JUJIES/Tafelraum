@@ -1,3 +1,4 @@
+import { pdfJsWasmDirectory } from "./src/pdfjs-assets.ts";
 import {agentKitPlugin} from './agent-kit-plugin.mjs';
 import {localExcalidrawFonts} from "./excalidraw-fonts-plugin.ts";
 import {canvasAgentPlugin,teachingAgentPlugin} from './canvas-agent-server.mjs';
@@ -24,7 +25,7 @@ function pdfJsWasmAssetsPlugin() {
   const assetForRequest = (requestUrl: string | undefined) => {
     if (!requestUrl) return null;
     const pathname = new URL(requestUrl, "http://tafelraum.local").pathname;
-    const prefix = "/pdfjs-wasm/";
+    const prefix = "/" + pdfJsWasmDirectory;
     if (!pathname.startsWith(prefix)) return null;
     const name = decodeURIComponent(pathname.slice(prefix.length));
     return pdfJsWasmAssetNames.find((candidate) => candidate === name) ?? null;
@@ -58,7 +59,7 @@ function pdfJsWasmAssetsPlugin() {
       for (const name of pdfJsWasmAssetNames) {
         this.emitFile({
           type: "asset",
-          fileName: `pdfjs-wasm/${name}`,
+          fileName: pdfJsWasmDirectory + name,
           source: readFileSync(new URL(name, pdfJsWasmRoot)),
         });
       }

@@ -26,6 +26,7 @@ const originalCwd = process.cwd();
 const environment = {...process.env};
 // This test must never inherit an archive or private provisioning from the shell.
 for (const key of Object.keys(process.env)) if (key.startsWith('TAFELRAUM_')) delete process.env[key];
+delete process.env.TAURI_CONFIG;
 const checks = [], errors = [];
 let browser, webkitBrowser, server;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -56,6 +57,32 @@ try {
     : await run('npm', ['run','build'], {cwd:app, timeout:120000, maxBuffer:4*1024*1024});
   await writeFile(path.join(output,'checkout-build.log'),build.stdout+build.stderr);
   checks.push('Source-only production build without test-materials/');
+  const pdfVersion = require('pdfjs-dist/package.json').version;
+  async function checkPdfAssets(origin) {
+    for (const name of ['openjpeg.wasm', 'openjpeg_nowasm_fallback.js']) {
+      const expected = await readFile(path.join(app,'node_modules/pdfjs-dist/wasm',name));
+      const response = await fetch(origin + '/pdfjs-wasm/' + pdfVersion + '/' + name);
+      assert.equal(response.status, 200, response.url);
+      assert.equal(hash(Buffer.from(await response.arrayBuffer())), hash(expected), response.url);
+    }
+  }
+  // Start the staged server outside the source tree's module layout.
+  const resources = path.join(source,'desktop-resources');
+  await run(process.execPath,[path.join(source,'scripts/stage-desktop-common.mjs'),resources],{cwd:source});
+  const {createDesktopServer} = await import(pathToFileURL(path.join(resources,'server/desktop-server.mjs')).href);
+  const staged = await createDesktopServer({archiveRoot:path.join(source,'desktop-archive'),webRoot:path.join(resources,'web')});
+  try {
+    const origin = 'http://127.0.0.1:' + staged.address().port;
+    for (const entry of ['index.html','room.html']) {
+      const response = await fetch(origin + '/' + entry);
+      assert.equal(response.headers.get('cache-control'),'no-store',entry);
+      assert.equal(await response.text(),await readFile(path.join(app,'dist',entry),'utf8'));
+    }
+    await checkPdfAssets(origin);
+  } finally {
+    await new Promise(resolve=>staged.close(resolve));
+  }
+  checks.push('Staged desktop server serves both HTML entries and the pinned PDF decoders');
   const image = await readFile(path.join(app,'src/assets/demo/transport-set.png'));
   assert.equal(image.readUInt32BE(16),1536);
   assert.equal(image.readUInt32BE(20),1024);
@@ -67,10 +94,14 @@ try {
     // discovering it later intentionally makes Vite reload the current page.
     const config = {root:app, configFile:path.join(app,'vite.config.ts'), logLevel:'warn',
       optimizeDeps:{include:['@excalidraw/mermaid-to-excalidraw','dompurify','mermaid','katex']},
-      cacheDir:path.join(source,'.vite-cache'), server:{host:'127.0.0.1',port:0}, preview:{host:'127.0.0.1',port:0}};
+      cacheDir:path.join(source,'.vite-cache'), preview:{host:'127.0.0.1',port:0},
+      // The snapshot links node_modules. Vite resolves the dev font URLs to their real paths.
+      server:{host:'127.0.0.1',port:0,fs:{allow:[app,path.join(repository,
+        'prototypes/surface-shell-a-b/node_modules/@excalidraw/excalidraw/dist/dev/fonts')]}}};
     server = mode === 'dev' ? await createServer(config) : await preview(config);
     if (mode === 'dev') await server.listen();
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    await checkPdfAssets(origin);
     const status = await (await fetch(origin+'/api/archive/status')).json();
     assert.equal(status.archiveRoot,archive);
     const context = await browser.newContext({viewport:{width:1280,height:900}});
@@ -79,6 +110,7 @@ try {
     page.on('pageerror', error => errors.push(`${mode}: ${error.message}`));
     const observedDemoImages = [];
     page.on('response', response => {
+      if (/\.woff2(?:\?|$)/.test(response.url()) && !response.ok()) errors.push(`${mode} font ${response.status()}: ${response.url()}`);
       if (/transport-set.*\.png(?:\?|$)/.test(response.url()) && response.headers()['content-type']?.startsWith('image/png')) observedDemoImages.push(response.url());
     });
     await page.goto(origin);
