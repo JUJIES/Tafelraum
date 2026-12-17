@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { flushSync } from "react-dom";
 import { isEmbeddedAppElement } from "../embedded-apps";
 import { applyMaterialBundleMove, type MaterialBundleMoveDrag, type MaterialMovePhase } from "./apply-material-bundle-move";
+import { listenCanvasDrag } from "./canvas-drag-events";
 import type { CanvasTool } from "./canvas-port";
 import { isInteractiveHtmlMaterialElement, type InteractiveHtmlMaterialMoveMessage } from "./interactive-html-embed";
 import { extendMaterialDragSelection, getMaterialMoveSelection, movesWithMaterialAnnotations } from "./material-bundle-drag";
@@ -125,21 +126,12 @@ export function useProjectedMediaMove(
     };
     const move = (event: PointerEvent) => route("move", event);
     const end = (event: PointerEvent) => route("end", event);
-    const cancel = (event: PointerEvent) => route("cancel", event);
-    const blur = () => {
+    const cancel = (event: PointerEvent | FocusEvent) => {
+      if ("pointerId" in event) return route("cancel", event);
       const drag = projectedMediaMoveDrag.current;
       if (drag) updateProjectedMediaMove("cancel", {pointerId:drag.pointerId,clientX:drag.startClientX,clientY:drag.startClientY}, drag.htmlSource ? "html" : "native");
     };
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("pointerup", end, true);
-    window.addEventListener("pointercancel", cancel, true);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("pointerup", end, true);
-      window.removeEventListener("pointercancel", cancel, true);
-      window.removeEventListener("blur", blur);
-    };
+    return listenCanvasDrag(move, end, cancel);
   }, [updateProjectedMediaMove]);
 
   const routeInteractiveHtmlMaterialMove = useCallback((elementId: string, message: InteractiveHtmlMaterialMoveMessage, viewportPoint: {x: number; y: number}) => {

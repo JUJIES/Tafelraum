@@ -553,6 +553,20 @@ async function checkYouTubeNudgeHistory(page) {
   const start = await positions();
   const offset = (dx, dy) => start.map(([x, y]) => [x + dx, y + dy]);
   const box = await surface.boundingBox();
+  for (const reason of ['lostpointercapture', 'blur']) {
+    await surface.evaluate(button => button.addEventListener('pointerdown', event => {
+      button.dataset.pointerId = String(event.pointerId);
+    }, {once:true}));
+    await page.mouse.move(box.x + 390, box.y + 190);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 410, box.y + 200, {steps:3});
+    assert.deepEqual(await positions(), offset(20, 10));
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+    else await surface.evaluate(button => button.releasePointerCapture(Number(button.dataset.pointerId)));
+    await page.mouse.move(box.x + 411, box.y + 200);
+    await page.mouse.up();
+    assert.deepEqual(await positions(), start, reason + ' must restore the player and its note');
+  }
   await page.mouse.move(box.x + 390, box.y + 190);
   await page.mouse.down();
   await page.mouse.move(box.x + 430, box.y + 210, {steps:5});
