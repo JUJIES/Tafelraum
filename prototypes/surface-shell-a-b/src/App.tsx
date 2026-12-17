@@ -349,8 +349,14 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
         && !document.querySelector(".agent-rights-dialog[open]")) setOpen(false);
     };
     const closeWithEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !rootRef.current?.querySelector("dialog[open]")
-        && !document.querySelector(".agent-rights-dialog[open]")) setOpen(false);
+      const root = rootRef.current;
+      if (event.key !== "Escape" || root?.querySelector("dialog[open]")
+        || document.querySelector(".agent-rights-dialog[open]")) return;
+      if (root?.contains(document.activeElement)) {
+        event.stopPropagation();
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+      setOpen(false);
     };
     window.addEventListener("pointerdown", closeOutside, true);
     window.addEventListener("keydown", closeWithEscape, true);

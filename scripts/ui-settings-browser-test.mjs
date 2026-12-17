@@ -70,6 +70,20 @@ try {
   await page.reload();await settings.waitFor();await shadow.waitFor();
   assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none','old off preference must not disable restored image shadows');
   const versionLabel=distribution.officialUpdates?'Version und Updates':'Version';
+  // Escape returns through the two layers, preserving a usable keyboard path.
+  await settings.focus();
+  await page.keyboard.press('Enter');
+  const help=page.getByRole('button',{name:'Tastenkürzel',exact:true});
+  await help.press('Enter');
+  const shortcuts=page.getByRole('dialog',{name:'Tastenkürzel',exact:true});
+  await shortcuts.waitFor();
+  await page.keyboard.press('Escape');
+  await shortcuts.waitFor({state:'hidden'});
+  assert.equal(await help.evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Escape');
+  await page.locator('.settings-popover').waitFor({state:'hidden'});
+  assert.equal(await settings.evaluate(el=>el===document.activeElement),true,'Escape returns keyboard focus to Settings');
+
   for(const [theme,width,height] of [['light',1440,1000],['dark',800,1000],['dark',800,320],['light',320,700]]) {
    await page.setViewportSize({width,height});await settings.click();
    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.getByRole('switch',{name:theme==='dark'?'Dunkles Design aktivieren':'Helles Design aktivieren',exact:true}).click();
