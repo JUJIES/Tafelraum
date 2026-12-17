@@ -112,6 +112,33 @@ try {
     const first=await drawn.first().boundingBox();
     assert.ok(first.width>50 && Math.abs(first.y+first.height/2-y)<2);
     assert.equal(await count(),1);
+    await choose('Radierer');
+    const eraser=room.locator('.room-object-input.is-eraser');
+    await eraser.waitFor();
+    for(const interruption of ['blur','Escape','lostcapture']){
+      await room.mouse.move(x+30,y);
+      if(interruption==='lostcapture'){
+        await eraser.evaluate(element=>element.addEventListener('gotpointercapture',
+          event=>element.releasePointerCapture(event.pointerId),{once:true}));
+      }
+      await room.mouse.down();
+      await drawn.first().waitFor({state:'hidden',timeout:2000});
+      if(interruption==='blur')await room.evaluate(()=>window.dispatchEvent(new Event('blur')));
+      else if(interruption==='Escape')await room.keyboard.press('Escape');
+      else {
+        await room.mouse.move(x+30.5,y);
+        await room.mouse.move(x+31,y);
+      }
+      await drawn.first().waitFor({timeout:2000});
+      await room.mouse.up();
+      assert.equal(await count(),1,interruption);
+    }
+    await room.mouse.click(x+30,y);
+    await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements().some(e=>e.type==='freedraw'));
+    await choose('Rückgängig');
+    await drawn.first().waitFor();
+    assert.equal(await count(),1);
+    await choose('Stift');
     await touch('touchStart',x,y+25);await touch('touchMove',x+55,y+25);await touch('touchEnd');
     await drawn.nth(1).waitFor();assert.ok((await drawn.nth(1).boundingBox()).width>45);assert.equal(await count(),2);
     await input('mousePressed',x,y-25);
