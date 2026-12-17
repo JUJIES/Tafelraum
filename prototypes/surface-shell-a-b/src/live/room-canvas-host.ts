@@ -568,6 +568,7 @@ export class RoomCanvasHost {
         const open=this.nativeClosedChannel!==this.channelId &&
           await displayTransition(this.channelId,'isOpen').catch(()=>true);
         if(open && this.nativeClosedChannel!==this.channelId){
+          this.htmlPlayback?.cancelHandoff();
           this.failedClose=action;
           this.update({error:closeError});
           return;

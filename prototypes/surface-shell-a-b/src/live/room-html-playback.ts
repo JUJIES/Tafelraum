@@ -107,6 +107,8 @@ export class RoomHtmlPlaybackHost {
       this.send({instanceId,action:'command',token:lease.token,sequence:++lease.sequence,command:{type:'pause'}});
     })));
   }
+  // Re-enable explicit commands and new leases without restarting paused media.
+  cancelHandoff(){this.draining=false;}
   clear(){
     for(const [id,lease] of this.leases){this.send({instanceId:id,action:'release'});reportHtmlPlayback(lease.localId,null);}
     this.leases.clear();
