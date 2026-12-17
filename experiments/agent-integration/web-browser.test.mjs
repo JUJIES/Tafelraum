@@ -367,6 +367,17 @@ async function researchGrant() {
   return grant;
 }
 
+test('failed direct navigation leaves no error tab and a fresh open still works', async t => {
+  const state = await fixture(t);
+  const {run} = state.start(false, await researchGrant());
+  state.failedURL = url + 'unreachable';
+  await run({url:state.failedURL});
+  assert.equal(state.context.pages().length, 0);
+  const home = await run({url});
+  assert.match(home.at(-1).text, /Query/);
+  assert.equal(state.context.pages().length, 1);
+});
+
 test('automatic search covers public research and downloads in draft, with fresh contexts and no credentials', async t => {
   const grant = await researchGrant();
   let reads = 0;
