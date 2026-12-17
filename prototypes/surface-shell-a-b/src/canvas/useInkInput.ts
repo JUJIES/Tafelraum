@@ -182,6 +182,10 @@ export function useInkInput(
       finish(true);
     };
     const blur = () => finish();
+    const boardDisconnected = () => {
+      if (gesture.current?.pointerType === "mouse") finish(true);
+    };
+    if (onExternalCommit) window.addEventListener("tafelraum-board-disconnect", boardDisconnected);
     window.addEventListener("pointermove", move, { capture: true, passive: false });
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
@@ -194,6 +198,7 @@ export function useInkInput(
       window.removeEventListener("pointercancel", up, true);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("blur", blur);
+      window.removeEventListener("tafelraum-board-disconnect", boardDisconnected);
     };
   }, [api, enabled, tool, finish, onExternalCommit, render]);
 

@@ -112,10 +112,16 @@ try {
     const first=await drawn.first().boundingBox();
     assert.ok(first.width>50 && Math.abs(first.y+first.height/2-y)<2);
     assert.equal(await count(),1);
+    // AppKit sends a mouse contact to the Room view. Device loss has no pointerup.
+    await room.mouse.move(x,y+30);
+    await room.mouse.down();
+    await room.mouse.move(x+60,y+30);
+    await room.evaluate(()=>window.dispatchEvent(new Event('tafelraum-board-disconnect')));
+    await room.mouse.up();
     await choose('Radierer');
     const eraser=room.locator('.room-object-input.is-eraser');
     await eraser.waitFor();
-    for(const interruption of ['blur','Escape','lostcapture']){
+    for(const interruption of ['tafelraum-board-disconnect','blur','Escape','lostcapture']){
       await room.mouse.move(x+30,y);
       if(interruption==='lostcapture'){
         await eraser.evaluate(element=>element.addEventListener('gotpointercapture',
@@ -123,7 +129,7 @@ try {
       }
       await room.mouse.down();
       await drawn.first().waitFor({state:'hidden',timeout:2000});
-      if(interruption==='blur')await room.evaluate(()=>window.dispatchEvent(new Event('blur')));
+      if(interruption==='blur'||interruption==='tafelraum-board-disconnect')await room.evaluate(name=>window.dispatchEvent(new Event(name)),interruption);
       else if(interruption==='Escape')await room.keyboard.press('Escape');
       else {
         await room.mouse.move(x+30.5,y);

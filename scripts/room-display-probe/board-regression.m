@@ -10,9 +10,11 @@ static void boardChanged(void) { permissionChanges++; }
 @property(nonatomic) BOOL available;
 @property(nonatomic) BOOL attached;
 @property(nonatomic) unsigned opens;
+@property(nonatomic) BOOL watching;
 @property(nonatomic) unsigned closes;
 @end
 @implementation TestBoard
+- (void)watchForReturn { self.watching = YES; }
 - (BOOL)ready { return self.available; }
 - (BOOL)connected { return self.attached; }
 - (void)connect {
@@ -27,9 +29,14 @@ static void boardChanged(void) { permissionChanges++; }
 @end
 
 @interface TestView : NSView
+@property(nonatomic) unsigned cancellations;
 @property(nonatomic) NSMutableArray<NSEvent *> *events;
 @end
 @implementation TestView
+- (void)evaluateJavaScript:(NSString *)script completionHandler:(id)unused {
+    assert([script containsString:@"tafelraum-board-disconnect"]);
+    self.cancellations++;
+}
 - (BOOL)isFlipped { return YES; }
 - (void)mouseDown:(NSEvent *)event { [self.events addObject:event]; }
 - (void)mouseDragged:(NSEvent *)event { [self.events addObject:event]; }
@@ -133,7 +140,21 @@ int main(void) {
         assert(view.events[2].type == NSEventTypeLeftMouseUp);
         assert(NSEqualPoints([view convertPoint:view.events[0].locationInWindow fromView:nil], NSMakePoint(799,0)));
         assert(NSEqualPoints([view convertPoint:view.events[2].locationInWindow fromView:nil], NSMakePoint(0,599)));
+        t3k[1] = 1;
+        input(context, 0, NULL, kIOHIDReportTypeInput, 8, t3k, 7);
+        removed(context, 0, NULL);
+        assert(!board.attached && view.events.count == 4 && view.cancellations == 1);
+        assert(board.watching);
+        matched(context, kIOReturnSuccess, NULL, NULL);
+        assert(board.attached);
+        input(context, 0, NULL, kIOHIDReportTypeInput, 8, t3k, 7);
+        assert(view.events[4].type == NSEventTypeLeftMouseDown);
+        input(context, kIOReturnNoDevice, NULL, kIOHIDReportTypeInput, 8, t3k, 7);
+        assert(!board.attached && view.cancellations == 2);
         [board stop];
+        matched(context, kIOReturnSuccess, NULL, NULL);
+        assert(!board.attached);
+        puts("Room board: disconnect cancels contact, rematch reconnects only while observing.");
         puts("Room board: fixed and automatic display selection, iSolution and Habilience reports passed.");
         puts("Room board: teacher minimize, transient display change, recovery, wrong display and close passed.");
     }

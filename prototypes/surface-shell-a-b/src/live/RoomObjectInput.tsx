@@ -59,8 +59,11 @@ export function RoomObjectInput({api,mode,objects,onTransform,onErase,onErasePre
         event.preventDefault();cancelGesture();
       }
     };
+    const boardDisconnected=()=>{if(activePointer()!==undefined)cancelGesture();};
+    window.addEventListener('tafelraum-board-disconnect',boardDisconnected);
     window.addEventListener('blur',cancelGesture);window.addEventListener('keydown',escape,true);
     return()=>{
+      window.removeEventListener('tafelraum-board-disconnect',boardDisconnected);
       window.removeEventListener('blur',cancelGesture);window.removeEventListener('keydown',escape,true);
       cancelGesture();
     };
