@@ -22,6 +22,13 @@ build. PDF.js requests fixed decoder filenames. Include the installed PDF.js
 version in their directory in development and production so an update bypasses
 older immutable responses.
 
+## 2026-12-17 · Archive copy and canvas gesture ownership
+
+Closing settings or a dialog with Escape leaves a pending archive copy intact
+even when focus has moved outside the popover. For rotation, cover grips,
+text, covered material and annotation moves, discard interrupted previews
+using the same window events as crop. A late release cannot commit the edit.
+
 ## 2026-12-17 · Keyboard dismissal and interrupted toolbar drags
 
 Escape returns focus to the trigger when leaving settings or a keyboard-opened
