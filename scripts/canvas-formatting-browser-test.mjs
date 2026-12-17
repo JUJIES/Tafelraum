@@ -1460,6 +1460,15 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const button = name => page.getByRole('button', {name, exact: true});
+  // Hold the dialog boundary so both browsers can inspect the pending action.
+  await page.route('**/src/canvas/image-print.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      export * from '/src/canvas/image-print.ts?real';
+      export function openImagePrintDialog() {
+        return new Promise(resolve => { window.finishPrint = resolve; });
+      }`,
+  }));
   await page.route('**/src/canvas/image-dimensions.ts', route => route.fulfill({
     contentType: 'application/javascript',
     body: `
@@ -1485,6 +1494,15 @@ try {
     await page.getByRole('menuitem', {name:mode, exact:true}).click();
   };
   await button('Bild zuschneiden').waitFor();
+  await button('Material drucken').click();
+  const preparing = button('Druck wird vorbereitet');
+  await preparing.waitFor();
+  assert.equal(await preparing.isDisabled(), true);
+  assert.equal(await preparing.getAttribute('aria-busy'), 'true');
+  await page.waitForFunction(() => typeof window.finishPrint === 'function');
+  await page.evaluate(() => window.finishPrint());
+  await button('Material drucken').waitFor();
+  assert.equal(await button('Material drucken').isEnabled(), true);
   await page.evaluate(() => { window.delayCropMeasurement = true; });
   await startCrop('Ausschnitt wählen');
   await page.waitForFunction(() => typeof window.finishCropMeasurement === 'function');

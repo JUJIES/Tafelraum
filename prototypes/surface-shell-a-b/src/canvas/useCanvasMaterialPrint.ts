@@ -31,9 +31,8 @@ function getImagePrintTitle(image: ExcalidrawImageElement) {
 
 export function useCanvasMaterialPrint(api: ExcalidrawImperativeAPI | null) {
   const materialPrintPending = useRef(false);
-  const [imagePrintError, setImagePrintError] = useState<string | null>(null);
-  const [printingImageId, setPrintingImageId] = useState<ExcalidrawImageElement["id"] | null>(null);
-  const [printingInteractiveHtmlId, setPrintingInteractiveHtmlId] = useState<ExcalidrawElement["id"] | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
+  const [printingId, setPrintingId] = useState<ExcalidrawElement["id"] | null>(null);
 
   const printImage = useCallback(async (imageId: ExcalidrawImageElement["id"]) => {
     if (!api || materialPrintPending.current) return;
@@ -41,13 +40,13 @@ export function useCanvasMaterialPrint(api: ExcalidrawImperativeAPI | null) {
     if (!image || image.type !== "image" || image.isDeleted || !image.fileId) return;
     const file = api.getFiles()[image.fileId];
     if (!file) {
-      setImagePrintError("Material konnte nicht zum Drucken vorbereitet werden.");
+      setPrintError("Material konnte nicht zum Drucken vorbereitet werden.");
       return;
     }
 
     materialPrintPending.current = true;
-    setPrintingImageId(image.id);
-    setImagePrintError(null);
+    setPrintingId(image.id);
+    setPrintError(null);
     try {
       if (!("__TAURI_INTERNALS__" in window)) {
         await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
@@ -80,10 +79,10 @@ export function useCanvasMaterialPrint(api: ExcalidrawImperativeAPI | null) {
       await openImagePrintDialog(blob, getImagePrintTitle(image));
     } catch (error: unknown) {
       console.error(t("Material konnte nicht gedruckt werden."), error);
-      setImagePrintError("Druckdialog konnte nicht geöffnet werden.");
+      setPrintError("Druckdialog konnte nicht geöffnet werden.");
     } finally {
       materialPrintPending.current = false;
-      setPrintingImageId(null);
+      setPrintingId(null);
     }
   }, [api]);
 
@@ -104,8 +103,8 @@ export function useCanvasMaterialPrint(api: ExcalidrawImperativeAPI | null) {
     ) return;
 
     materialPrintPending.current = true;
-    setPrintingInteractiveHtmlId(elementId);
-    setImagePrintError(null);
+    setPrintingId(elementId);
+    setPrintError(null);
     try {
       await openInteractiveHtmlPrintDialog(
         lessonInteractiveMaterialUrl(sourceLessonId, materialId, print.entry),
@@ -114,18 +113,18 @@ export function useCanvasMaterialPrint(api: ExcalidrawImperativeAPI | null) {
       );
     } catch (error: unknown) {
       console.error(t("HTML-Material konnte nicht gedruckt werden."), error);
-      setImagePrintError("Druckdialog konnte nicht geöffnet werden.");
+      setPrintError("Druckdialog konnte nicht geöffnet werden.");
     } finally {
       materialPrintPending.current = false;
-      setPrintingInteractiveHtmlId(null);
+      setPrintingId(null);
     }
   }, [api]);
 
   useEffect(() => {
-    if (!imagePrintError) return;
-    const timer = window.setTimeout(() => setImagePrintError(null), 5_000);
+    if (!printError) return;
+    const timer = window.setTimeout(() => setPrintError(null), 5_000);
     return () => window.clearTimeout(timer);
-  }, [imagePrintError]);
+  }, [printError]);
 
-  return { imagePrintError, printingImageId, printingInteractiveHtmlId, printImage, printInteractiveHtml };
+  return { printError, printingId, printImage, printInteractiveHtml };
 }

@@ -308,6 +308,36 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
+function MaterialPrintButton({elementId, position, printingId, onPrint}: {
+  elementId: string;
+  position: {x: number; y: number};
+  printingId: string | null;
+  onPrint(id: string): Promise<void>;
+}) {
+  const busy = printingId === elementId;
+  const label = busy ? t("Druck wird vorbereitet") : t("Material drucken");
+  return (
+    <button
+      className="image-quick-action image-print-button"
+      type="button"
+      aria-busy={busy}
+      aria-label={label}
+      title={label}
+      disabled={printingId !== null}
+      style={{ left: position.x, top: position.y }}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClick={() => void onPrint(elementId)}
+    >
+      {busy
+        ? <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
+        : <Printer aria-hidden="true" strokeWidth={1.9}/>}
+    </button>
+  );
+}
+
 export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
@@ -1192,7 +1222,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, [clearImageFocus, focusMaterial]);
 
   const {
-    imagePrintError, printingImageId, printingInteractiveHtmlId, printImage, printInteractiveHtml,
+    printError, printingId, printImage, printInteractiveHtml,
   } = useCanvasMaterialPrint(api);
 
   useEffect(() => {
@@ -2524,9 +2554,9 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       {contextMenu}
       {rotationPreview}
       {cropFrame}
-      {imagePrintError && (
+      {printError && (
         <div className="image-print-error" role="alert">
-          {t(imagePrintError)}
+          {t(printError)}
         </div>
       )}
       {canvasActionError && (
@@ -2534,7 +2564,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
           {t(canvasActionError)}
         </div>
       )}
-      {(printingImageId || printingInteractiveHtmlId) && (
+      {printingId && (
         <div className="image-print-status" role="status" aria-live="polite">
           <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
           <span>{t("Druck wird geöffnet")}</span>
@@ -2640,28 +2670,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
             <RotateCcw aria-hidden="true" strokeWidth={1.9}/>
           </button>
           {interactiveHtmlQuickActions.print && (
-            <button
-              className="image-quick-action image-print-button"
-              type="button"
-              aria-busy={printingInteractiveHtmlId === interactiveHtmlQuickActions.elementId}
-              aria-label={printingInteractiveHtmlId === interactiveHtmlQuickActions.elementId
-                ? t("Druck wird vorbereitet")
-                : t("Material drucken")}
-              title={printingInteractiveHtmlId === interactiveHtmlQuickActions.elementId
-                ? t("Druck wird vorbereitet")
-                : t("Material drucken")}
-              disabled={printingImageId !== null || printingInteractiveHtmlId !== null}
-              style={{ left: interactiveHtmlQuickActions.print.x, top: interactiveHtmlQuickActions.print.y }}
-              onPointerDown={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-              }}
-              onClick={() => void printInteractiveHtml(interactiveHtmlQuickActions.elementId)}
-            >
-              {printingInteractiveHtmlId === interactiveHtmlQuickActions.elementId
-                ? <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
-                : <Printer aria-hidden="true" strokeWidth={1.9}/>} 
-            </button>
+            <MaterialPrintButton elementId={interactiveHtmlQuickActions.elementId} position={interactiveHtmlQuickActions.print}
+              printingId={printingId} onPrint={printInteractiveHtml}/>
           )}
           <button
             className="image-quick-action image-center-button"
@@ -2805,25 +2815,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       {enhancementDialog}
       {imageQuickActions && (
         <div className="image-quick-actions image-material-quick-actions" aria-label={t("Bildaktionen")}>
-          <button
-            className="image-quick-action image-print-button"
-            type="button"
-            aria-busy={printingImageId === imageQuickActions.imageId}
-            aria-label={printingImageId === imageQuickActions.imageId ? t("Druck wird vorbereitet") : t("Material drucken")}
-            title={printingImageId === imageQuickActions.imageId ? t("Druck wird vorbereitet") : t("Material drucken")}
-            disabled={printingImageId !== null || printingInteractiveHtmlId !== null}
-            style={{ left: imageQuickActions.print.x, top: imageQuickActions.print.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => void printImage(imageQuickActions.imageId)}
-          >
-            {printingImageId === imageQuickActions.imageId
-              ? <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
-              : <Printer aria-hidden="true" strokeWidth={1.9}/>
-            }
-          </button>
+          <MaterialPrintButton elementId={imageQuickActions.imageId} position={imageQuickActions.print}
+            printingId={printingId} onPrint={printImage}/>
           <button
             className="image-quick-action image-enhance-button"
             type="button"
