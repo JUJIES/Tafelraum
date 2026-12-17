@@ -418,3 +418,10 @@ Room-Sitzung muss beide Striche übernehmen, der Zeiger bleibt am Pult.
 - `room-history.test.ts` prüft eine Lehreränderung zwischen zwei Room-Bewegungen desselben Objekts. Auch wenn ein anderer Strich dazwischen liegt, endet Room-Undo für dieses Objekt an der Lehreränderung.
 - `public-projection.browser.html` verschiebt und sperrt ein Bild während des Exports. Position, Trefferfläche, Version und Sperre wechseln zusammen mit der nächsten Projektion.
 - `room-display-probe/host-regression.mjs` simuliert einen abgelehnten Fensterschluss. Der HTML-Player kann sich im offenen Room wieder anmelden. Die Wiedergabe bleibt bis zum nächsten bewussten Start pausiert.
+
+## 17. Dezember 2026 · Wartebild, Kamera und Wiederverbindung
+
+- Freie Tafel mit offenem Notizentwurf ausblenden. Das Wartebild verdeckt auch den Editor. Beim erneuten Öffnen derselben Notiz bleibt der Entwurf erhalten. Beim Stundenwechsel werden Entwürfe verworfen.
+- Bei 10 % Regiezoom muss auch eine kleine Raumansicht den gesamten geteilten Ausschnitt zeigen. Die laufende Kameraführung verwendet dieselbe Einpassung wie beim Start.
+- Während einer Lehrergeste angeforderte Szenenänderungen verfallen nach fünf Sekunden. Der Test verzögert die Verarbeitung um elf Sekunden und lässt die Lehrkraft vor der nächsten Prüfung loslassen.
+- Am Mac bei laufendem Strich oder Radieren USB trennen und später wieder verbinden. Die Vorschau muss verschwinden, der Stundenstand unverändert bleiben und die nächste Geste neu beginnen. Nach einem Geräteverlust prüft Room nach 600 ms und bei passender Geräteanmeldung erneut das bestätigte Display. Die automatische Probe simuliert die Meldungen und die Browsergeste getrennt. Der Test am echten Board steht aus.

@@ -8,6 +8,14 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Recover Room input and hide drafts while waiting
+
+Treat waiting as a separate presentation target even when it shares the
+free viewport with the board. Keep unsaved notes within the same lesson.
+Expire queued edits before applying them after a delay. A lost native
+board contact cancels the gesture without synthesizing a release.
+The Mac checks the original display again when a matching board returns.
+
 ## 2026-12-17 · Preserve Room edit boundaries
 
 Build Room hit targets and rendered objects from the same snapshot. Carry
