@@ -1,3 +1,4 @@
+import { QuickActionButton, CoverButton, MaterialFocusButton, MaterialPrintButton, ShowMaterialButton } from "./CanvasQuickActionButtons";
 import { useCanvasTextMove } from "./useCanvasTextMove";
 import { ImageCoverControls, useImageCoverGrips } from "./ImageCoverControls";
 import {
@@ -78,7 +79,7 @@ import {
   sceneCoordsToViewportCoords,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import { ALargeSmall, ChevronDown, ChevronUp, Crop, Eye, EyeOff, LoaderCircle, LocateFixed, MonitorUp, Printer, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
+import { ALargeSmall, ChevronDown, ChevronUp, Crop, LoaderCircle, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
 import type {
   AppState,
   BinaryFileData,
@@ -306,36 +307,6 @@ function nativeTextDoubleClickRange(
 
 function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): element is ExcalidrawElement {
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
-}
-
-function MaterialPrintButton({elementId, position, printingId, onPrint}: {
-  elementId: string;
-  position: {x: number; y: number};
-  printingId: string | null;
-  onPrint(id: string): Promise<void>;
-}) {
-  const busy = printingId === elementId;
-  const label = busy ? t("Druck wird vorbereitet") : t("Material drucken");
-  return (
-    <button
-      className="image-quick-action image-print-button"
-      type="button"
-      aria-busy={busy}
-      aria-label={label}
-      title={label}
-      disabled={printingId !== null}
-      style={{ left: position.x, top: position.y }}
-      onPointerDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      onClick={() => void onPrint(elementId)}
-    >
-      {busy
-        ? <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
-        : <Printer aria-hidden="true" strokeWidth={1.9}/>}
-    </button>
-  );
 }
 
 export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
@@ -2572,63 +2543,33 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       )}
       {textQuickActions?.edit && textQuickActions.format && textFormattingContext && (
         <div className="image-quick-actions text-quick-actions" aria-label={t("Textaktionen")}>
-          <button
-            className="image-quick-action"
-            type="button"
-            aria-label={t("Text bearbeiten")}
-            title={t("Text bearbeiten")}
-            style={{ left: textQuickActions.edit.x, top: textQuickActions.edit.y }}
-            onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
+          <QuickActionButton
+            label={t("Text bearbeiten")}
+            position={textQuickActions.edit}
             onClick={editActiveText}
           >
             <TextCursorInput aria-hidden="true" strokeWidth={1.9}/>
-          </button>
-          <button
-            className="image-quick-action text-formatting-toggle"
-            type="button"
-            aria-label={textFormattingExpanded ? t("Textgestaltung schließen") : t("Textgestaltung öffnen")}
+          </QuickActionButton>
+          <QuickActionButton
+            className="text-formatting-toggle"
+            label={textFormattingExpanded ? t("Textgestaltung schließen") : t("Textgestaltung öffnen")}
             aria-expanded={textFormattingExpanded}
-            title={textFormattingExpanded ? t("Textgestaltung schließen") : t("Textgestaltung öffnen")}
-            style={{ left: textQuickActions.format.x, top: textQuickActions.format.y }}
-            onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
+            position={textQuickActions.format}
             onClick={toggleTextFormatting}
           >
             <ALargeSmall aria-hidden="true" strokeWidth={1.9}/>
             {textFormattingExpanded
               ? <ChevronUp className="text-formatting-toggle-chevron" aria-hidden="true" strokeWidth={2.2}/>
               : <ChevronDown className="text-formatting-toggle-chevron" aria-hidden="true" strokeWidth={2.2}/>}
-          </button>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={textQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={textQuickActions.hasCover}
-            title={textQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: textQuickActions.cover.x, top: textQuickActions.cover.y }}
-            onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
-            onClick={() => toggleCanvasCover(textQuickActions.targetId)}
-          >
-            {textQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
+          </QuickActionButton>
+          <CoverButton position={textQuickActions.cover} covered={textQuickActions.hasCover}
+            onClick={() => toggleCanvasCover(textQuickActions.targetId)}/>
         </div>
       )}
       {canvasCoverQuickAction && !textQuickActions && !shapeFormattingContext && (
         <div className="image-quick-actions canvas-object-quick-actions" aria-label={t("Abdeckung für Canvasobjekt")}>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={canvasCoverQuickAction.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={canvasCoverQuickAction.hasCover}
-            title={canvasCoverQuickAction.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: canvasCoverQuickAction.cover.x, top: canvasCoverQuickAction.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(canvasCoverQuickAction.targetId)}
-          >
-            {canvasCoverQuickAction.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
+          <CoverButton position={canvasCoverQuickAction.cover} covered={canvasCoverQuickAction.hasCover}
+            onClick={() => toggleCanvasCover(canvasCoverQuickAction.targetId)}/>
         </div>
       )}
       {interactiveHtmlQuickActions && (
@@ -2641,85 +2582,42 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
                 ? t("Inhalte werden beim Wiederöffnen behalten")
                 : t("Inhalte beim Wiederöffnen behalten")
               : t("Inhalte werden vorbereitet");
-            return <button
-              className="image-quick-action interactive-persist-button"
-              type="button"
-              aria-label={t(label)}
+            return <QuickActionButton
+              className="interactive-persist-button"
+              label={label}
               aria-pressed={persisted}
               disabled={!ready}
-              title={t(label)}
-              style={{left:interactiveHtmlQuickActions.persist.x,top:interactiveHtmlQuickActions.persist.y}}
-              onPointerDown={event => {event.preventDefault();event.stopPropagation();}}
+              position={interactiveHtmlQuickActions.persist}
               onClick={() => toggleInteractiveHtmlPersistence(interactiveHtmlQuickActions.elementId)}
             >
               <Save aria-hidden="true" strokeWidth={1.9}/>
-            </button>;
+            </QuickActionButton>;
           })()}
-          <button
-            className="image-quick-action interactive-reset-button"
-            type="button"
-            aria-label={t("Inhalte zurücksetzen")}
+          <QuickActionButton
+            className="interactive-reset-button"
+            label={t("Inhalte zurücksetzen")}
             disabled={!isHtmlReady(interactiveHtmlQuickActions.elementId)}
             title={isHtmlReady(interactiveHtmlQuickActions.elementId)
               ? t("Inhalte zurücksetzen")
               : t("Inhalte werden vorbereitet")}
-            style={{left:interactiveHtmlQuickActions.reset.x,top:interactiveHtmlQuickActions.reset.y}}
-            onPointerDown={event => {event.preventDefault();event.stopPropagation();}}
+            position={interactiveHtmlQuickActions.reset}
             onClick={() => setInteractiveHtmlResetTarget(interactiveHtmlQuickActions.elementId)}
           >
             <RotateCcw aria-hidden="true" strokeWidth={1.9}/>
-          </button>
+          </QuickActionButton>
           {interactiveHtmlQuickActions.print && (
             <MaterialPrintButton elementId={interactiveHtmlQuickActions.elementId} position={interactiveHtmlQuickActions.print}
               printingId={printingId} onPrint={printInteractiveHtml}/>
           )}
-          <button
-            className="image-quick-action image-center-button"
-            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
-            type="button"
-            aria-label={elementFocusFrames.some(frame => frame.elementId === interactiveHtmlQuickActions.elementId) ? t("Fokus beenden") : t("Interaktives Material fokussieren")}
-            title={elementFocusFrames.some(frame => frame.elementId === interactiveHtmlQuickActions.elementId) ? t("Fokus beenden") : t("Interaktives Material fokussieren")}
-            style={{ left: interactiveHtmlQuickActions.center.x, top: interactiveHtmlQuickActions.center.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            aria-pressed={elementFocusFrames.some(frame => frame.elementId === interactiveHtmlQuickActions.elementId)}
-            onClick={() => toggleMaterialFocus(interactiveHtmlQuickActions.elementId)}
-          >
-            <LocateFixed aria-hidden="true" strokeWidth={1.9}/>
-          </button>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={interactiveHtmlQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={interactiveHtmlQuickActions.hasCover}
-            title={interactiveHtmlQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: interactiveHtmlQuickActions.cover.x, top: interactiveHtmlQuickActions.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(interactiveHtmlQuickActions.elementId)}
-          >
-            {interactiveHtmlQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
-          {materialControls?.active && <button
-            className="image-quick-action image-focus-button"
-            type="button"
-            aria-label={materialControls.activeId===interactiveHtmlQuickActions.elementId?t("Material wird gezeigt"):t("Material zeigen")}
-            aria-pressed={materialControls.activeId===interactiveHtmlQuickActions.elementId}
-            disabled={materialControls.activeId===interactiveHtmlQuickActions.elementId}
-            title={materialControls.activeId===interactiveHtmlQuickActions.elementId?t("Material wird gezeigt"):t("Material zeigen")}
-            style={{ left: interactiveHtmlQuickActions.focus.x, top: interactiveHtmlQuickActions.focus.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => materialControls.show(interactiveHtmlQuickActions.elementId)}
-          >
-            <MonitorUp aria-hidden="true" strokeWidth={1.9}/>
-          </button>}
+          <MaterialFocusButton position={interactiveHtmlQuickActions.center} label={t("Interaktives Material fokussieren")}
+            focused={elementFocusFrames.some(frame => frame.elementId === interactiveHtmlQuickActions.elementId)}
+            onClick={() => toggleMaterialFocus(interactiveHtmlQuickActions.elementId)}/>
+          <CoverButton position={interactiveHtmlQuickActions.cover} covered={interactiveHtmlQuickActions.hasCover}
+            onClick={() => toggleCanvasCover(interactiveHtmlQuickActions.elementId)}/>
+          {materialControls?.active && (
+            <ShowMaterialButton position={interactiveHtmlQuickActions.focus} showing={materialControls.activeId === interactiveHtmlQuickActions.elementId}
+              onClick={() => materialControls.show(interactiveHtmlQuickActions.elementId)}/>
+          )}
         </div>
       )}
       {lossPrompt && (
@@ -2771,45 +2669,15 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       )}
       {videoQuickActions && (
         <div className="image-quick-actions video-material-quick-actions" aria-label={videoQuickActions.kind === "app" ? t("App-Aktionen") : t("Videoaktionen")}>
-          <button
-            className="image-quick-action image-center-button"
-            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
-            type="button"
-            aria-label={elementFocusFrames.some(frame => frame.elementId === videoQuickActions.videoId) ? t("Fokus beenden") : videoQuickActions.kind === "app" ? t("App fokussieren") : t("Video fokussieren")}
-            title={elementFocusFrames.some(frame => frame.elementId === videoQuickActions.videoId) ? t("Fokus beenden") : videoQuickActions.kind === "app" ? t("App fokussieren") : t("Video fokussieren")}
-            style={{ left: videoQuickActions.center.x, top: videoQuickActions.center.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            aria-pressed={elementFocusFrames.some(frame => frame.elementId === videoQuickActions.videoId)}
-            onClick={() => toggleMaterialFocus(videoQuickActions.videoId)}
-          >
-            <LocateFixed aria-hidden="true" strokeWidth={1.9}/>
-          </button>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={videoQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={videoQuickActions.hasCover}
-            title={videoQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: videoQuickActions.cover.x, top: videoQuickActions.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(videoQuickActions.videoId)}
-          >
-            {videoQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
-          {videoQuickActions.kind==='app'&&materialControls?.active&&<button
-            className="image-quick-action image-focus-button" type="button"
-            aria-label={materialControls.activeId===videoQuickActions.videoId?t("Material wird gezeigt"):t("Material zeigen")}
-            aria-pressed={materialControls.activeId===videoQuickActions.videoId}
-            disabled={materialControls.activeId===videoQuickActions.videoId}
-            title={t("Material zeigen")} style={{left:videoQuickActions.focus.x,top:videoQuickActions.focus.y}}
-            onPointerDown={event=>{event.preventDefault();event.stopPropagation();}}
-            onClick={()=>materialControls.show(videoQuickActions.videoId)}><MonitorUp aria-hidden="true" strokeWidth={1.9}/></button>}
+          <MaterialFocusButton position={videoQuickActions.center} label={videoQuickActions.kind === "app" ? t("App fokussieren") : t("Video fokussieren")}
+            focused={elementFocusFrames.some(frame => frame.elementId === videoQuickActions.videoId)}
+            onClick={() => toggleMaterialFocus(videoQuickActions.videoId)}/>
+          <CoverButton position={videoQuickActions.cover} covered={videoQuickActions.hasCover}
+            onClick={() => toggleCanvasCover(videoQuickActions.videoId)}/>
+          {videoQuickActions.kind === "app" && materialControls?.active && (
+            <ShowMaterialButton position={videoQuickActions.focus} showing={materialControls.activeId === videoQuickActions.videoId}
+              onClick={() => materialControls.show(videoQuickActions.videoId)}/>
+          )}
         </div>
       )}
       {enhancementDialog}
@@ -2817,95 +2685,43 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         <div className="image-quick-actions image-material-quick-actions" aria-label={t("Bildaktionen")}>
           <MaterialPrintButton elementId={imageQuickActions.imageId} position={imageQuickActions.print}
             printingId={printingId} onPrint={printImage}/>
-          <button
-            className="image-quick-action image-enhance-button"
-            type="button"
+          <QuickActionButton
+            className="image-enhance-button"
             aria-busy={enhancingImageId === imageQuickActions.imageId}
-            aria-label={imageQuickActions.isEnhanced ? t("Originaldarstellung verwenden") : t("Bild verbessern")}
+            label={imageQuickActions.isEnhanced ? t("Originaldarstellung verwenden") : t("Bild verbessern")}
             aria-pressed={imageQuickActions.isEnhanced}
-            title={imageQuickActions.isEnhanced ? t("Originaldarstellung verwenden") : t("Bild verbessern")}
             disabled={enhancingImageId !== null}
-            style={{ left: imageQuickActions.enhance.x, top: imageQuickActions.enhance.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
+            position={imageQuickActions.enhance}
             onClick={() => void toggleScanEnhancement(imageQuickActions.imageId)}
           >
             {enhancingImageId === imageQuickActions.imageId
               ? <LoaderCircle className="image-print-spinner" aria-hidden="true" strokeWidth={2}/>
               : <WandSparkles aria-hidden="true" strokeWidth={1.9}/>
             }
-          </button>
-          <button
-            className="image-quick-action image-center-button"
-            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
-            type="button"
-            aria-label={elementFocusFrames.some(frame => frame.elementId === imageQuickActions.imageId) ? t("Fokus beenden") : t("Bild fokussieren")}
-            title={elementFocusFrames.some(frame => frame.elementId === imageQuickActions.imageId) ? t("Fokus beenden") : t("Bild fokussieren")}
-            style={{ left: imageQuickActions.center.x, top: imageQuickActions.center.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            aria-pressed={elementFocusFrames.some(frame => frame.elementId === imageQuickActions.imageId)}
-            onClick={() => toggleMaterialFocus(imageQuickActions.imageId)}
-          >
-            <LocateFixed aria-hidden="true" strokeWidth={1.9}/>
-          </button>
-          <button
-            className="image-quick-action image-crop-button"
-            type="button"
-            aria-label={imageQuickActions.isCropping || activeCropImageId === imageQuickActions.imageId
+          </QuickActionButton>
+          <MaterialFocusButton position={imageQuickActions.center} label={t("Bild fokussieren")}
+            focused={elementFocusFrames.some(frame => frame.elementId === imageQuickActions.imageId)}
+            onClick={() => toggleMaterialFocus(imageQuickActions.imageId)}/>
+          <QuickActionButton
+            className="image-crop-button"
+            label={imageQuickActions.isCropping || activeCropImageId === imageQuickActions.imageId
               ? t("Zuschneiden beenden")
               : t("Bild zuschneiden")}
             aria-pressed={imageQuickActions.isCropping || activeCropImageId === imageQuickActions.imageId}
             aria-expanded={imageCropMenuImageId === imageQuickActions.imageId}
             aria-haspopup="menu"
-            title={imageQuickActions.isCropping || activeCropImageId === imageQuickActions.imageId
-              ? t("Zuschneiden beenden")
-              : t("Bild zuschneiden")}
-            style={{ left: imageQuickActions.crop.x, top: imageQuickActions.crop.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
+            position={imageQuickActions.crop}
             onClick={() => toggleImageCropMenu(imageQuickActions.imageId)}
           >
             <Crop aria-hidden="true" strokeWidth={1.9}/>
-          </button>
+          </QuickActionButton>
           {cropMenu}
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={imageQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={imageQuickActions.hasCover}
-            title={imageQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: imageQuickActions.cover.x, top: imageQuickActions.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(imageQuickActions.imageId)}
-          >
-            {imageQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
-          {materialControls?.active && <button
-            className="image-quick-action image-focus-button"
-            type="button"
-            aria-label={materialControls.activeId===imageQuickActions.imageId?t("Material wird gezeigt"):t("Material zeigen")}
-            aria-pressed={materialControls.activeId===imageQuickActions.imageId}
-            disabled={materialControls.activeId===imageQuickActions.imageId}
-            title={materialControls.activeId===imageQuickActions.imageId?t("Material wird gezeigt"):t("Material zeigen")}
-            style={{ left: imageQuickActions.focus.x, top: imageQuickActions.focus.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => materialControls.show(imageQuickActions.imageId)}
-          >
-            <MonitorUp aria-hidden="true" strokeWidth={1.9}/>
-          </button>}
+          <CoverButton position={imageQuickActions.cover} covered={imageQuickActions.hasCover}
+            onClick={() => toggleCanvasCover(imageQuickActions.imageId)}/>
+          {materialControls?.active && (
+            <ShowMaterialButton position={imageQuickActions.focus} showing={materialControls.activeId === imageQuickActions.imageId}
+              onClick={() => materialControls.show(imageQuickActions.imageId)}/>
+          )}
         </div>
       )}
     </div></>

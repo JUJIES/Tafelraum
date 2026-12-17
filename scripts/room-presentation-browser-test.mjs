@@ -176,6 +176,16 @@ try {
   assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
   console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
 
+  const showMaterial = button(actions, 'Material zeigen');
+  await showMaterial.press('Space');
+  const showing = button(actions, 'Material wird gezeigt');
+  await expect(showing).toBeDisabled();
+  await expect(showing).toHaveAttribute('aria-pressed','true');
+  await expect(showing).toHaveAttribute('title','Material wird gezeigt');
+  await host.waitForFunction(()=>window.clipFixture.room.state.ready &&
+    window.clipFixture.room.state.target.kind==='material');
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+
   await room.evaluate(() => {
     const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
     window.roomRasterURLs = new Set();
