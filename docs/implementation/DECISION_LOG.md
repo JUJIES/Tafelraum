@@ -8,6 +8,13 @@ before switching methods. Both paths use the same user and workspace checks.
 On a model catalogue timeout, recheck the recipient before one retry.
 Report the packaged version to Codex. See [account continuity](../../experiments/agent-integration/LESSON_CHAT.md#chatgpt-account-continuity).
 
+## 2026-12-17 · Turn receipts and material access
+
+Keep the request fingerprint compatible across retries. Scope reopened
+material and proof access to the active turn. Settle pending effects and
+steering receipts in the conversation store for every terminal write,
+including recovery. Retain the original receipt IDs and confirmed outcomes.
+
 ## 2026-12-17 · Chat request dispatch
 
 Register POST handlers and connection requirements together. Offline fixtures

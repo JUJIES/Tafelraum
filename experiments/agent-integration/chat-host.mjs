@@ -65,10 +65,6 @@ function mergeMaterialPath(materials, id, archivePath, path, token) {
   return true;
 }
 
-function finalEffects(effects) {
-  return [...effects.values()].map(effect => effect.status === 'pending' ? {...effect, status: 'uncertain'} : effect);
-}
-
 // Plan cleanup without touching the stored files. Interrupted turns and
 // partial batches keep their recoverable media even after a normal reply.
 function planTurnArtifacts({artifacts, effects, interrupted}) {
@@ -1481,6 +1477,16 @@ export async function createLessonChatHost({
       legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep};
   }
 
+  async function saveTurnThread(current, completed) {
+    if (!current.native || !completeExchange(completed)
+      || !validCollectionDependencies(completed.dependencies) || !completed.dependencies.shareable
+      || !uuid.test(current.agent.persistentThreadId)) return;
+    // A failed snapshot must never turn a completed edit into a retry.
+    const saved = !current.agent.save || await current.agent.save().then(() => true, () => false);
+    if (saved) return {id: current.agent.persistentThreadId, generation: current.native.generation,
+      binding: current.native.binding};
+  }
+
   async function handleTurn({action, req, json}) {
     if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
     const startingLogin = login;
@@ -1887,21 +1893,14 @@ export async function createLessonChatHost({
       const interrupted = Boolean(result.interrupted || activeTurn.signal.aborted);
       const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
         sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
-        effects: finalEffects(effects), dependencies: sourceDependencies(current)};
-      if (current.native && completeExchange(completed)
-        && validCollectionDependencies(completed.dependencies) && completed.dependencies.shareable
-        && uuid.test(current.agent.persistentThreadId)) {
-        // A failed snapshot must never turn a completed edit into a retry.
-        // Keep the checked transcript and omit the incompatible checkpoint.
-        const saved = !current.agent.save || await current.agent.save().then(() => true, () => false);
-        if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
-        // An interrupt can arrive while the native rollout is being copied.
-        if (activeTurn.signal.aborted) {
-          completed.interrupted = true;
-          completed.status = 'interrupted';
-        } else if (saved) completed.nativeThread = {id: current.agent.persistentThreadId, generation: current.native.generation,
-          binding: current.native.binding};
-      }
+        effects: [...effects.values()], dependencies: sourceDependencies(current)};
+      const thread = await saveTurnThread(current, completed);
+      if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
+      // An interrupt can arrive while the native rollout is being copied.
+      if (activeTurn.signal.aborted) {
+        completed.interrupted = true;
+        completed.status = 'interrupted';
+      } else if (thread) completed.nativeThread = thread;
       if (diagnostics) completed.diagnostics = diagnostics.snapshot(completed.status);
       if (!completed.interrupted) {
         for (const source of result.webSources ?? []) {
@@ -1952,7 +1951,7 @@ export async function createLessonChatHost({
           await turnWritten.catch(() => {});
           const interrupted = {...exchange, ...steeringFields(), status: 'interrupted', interrupted: true, ...(failure && {failure}),
             ...(diagnostics && {diagnostics: diagnostics.snapshot(failure && !liveTurn?.signal.aborted ? 'failed' : 'interrupted')}),
-            effects: finalEffects(effects)};
+            effects: [...effects.values()]};
           await chats.putTurn(conversationId, interrupted);
           exchange = interrupted;
         }

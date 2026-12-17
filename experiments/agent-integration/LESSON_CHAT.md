@@ -280,8 +280,9 @@ The host accepts one assignment at a time. Record its conversation, client
 turn ID and request fingerprint before execution. Repeating the same request
 returns its recorded state. A conflicting body is rejected. Streaming,
 questions and answers belong to that assignment. Record separate receipts for
-material and canvas changes. On restart, unfinished turns become interrupted
-and unconfirmed effects remain uncertain. Inspect the canonical archive and
+material and canvas changes. Only running turns may keep pending effects or
+steering receipts. The conversation store marks unconfirmed entries uncertain
+on completion, interruption or recovery of an unfinished turn after restart. Inspect the canonical archive and
 board before deciding what still needs doing. Never replay an uncertain write.
 
 Studio validates archive arguments before requesting approval or writing a

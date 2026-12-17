@@ -167,15 +167,17 @@ function checkedDraft(draft) {
   ...(clientTurnId !== undefined ? {clientTurnId} : {})};
 }
 
-function interrupted(exchange) {
-  return {...exchange, status: 'interrupted', interrupted: true,
-    ...(exchange.effects && {effects: exchange.effects.map(effect => effect.status === 'pending'
-      ? {...effect, status: 'uncertain'} : effect)}),
-    ...(exchange.steering && {steering: finalizeSteering(exchange.steering)})};
+function settleReceipts(entries) {
+  return entries.map(entry => entry.status === 'pending' ? {...entry, status: 'uncertain'} : entry);
 }
 
-function finalizeSteering(steering) {
-  return steering.map(entry => entry.status === 'pending' ? {...entry, status: 'uncertain'} : entry);
+// Only a running turn can still receive confirmation. Use the same rule for
+// normal completion, explicit interruption and recovery after process loss.
+function settleTurn(exchange, status = exchange.status) {
+  if (status === 'running') return exchange;
+  return {...exchange, status, ...(status === 'interrupted' && {interrupted: true}),
+    ...(exchange.effects && {effects: settleReceipts(exchange.effects)}),
+    ...(exchange.steering && {steering: settleReceipts(exchange.steering)})};
 }
 
 export async function createConversations(files) {
@@ -229,7 +231,7 @@ export async function createConversations(files) {
         || ownerIsAlive(record.runningOwner, owner.storeId)) continue;
     const {runningOwner, ...recovered} = record;
     await write({...recovered, revision: record.revision + 1,
-      messages: record.messages.map(message => message.turnId && message.status === 'running' ? interrupted(message) : message)}, record);
+      messages: record.messages.map(message => message.turnId && message.status === 'running' ? settleTurn(message, 'interrupted') : message)}, record);
   }
 
   function get(id) {
@@ -340,8 +342,7 @@ export async function createConversations(files) {
     if (previous && (previous.requestHash !== exchange.requestHash
         || (previous.status !== 'running' && exchange.status === 'running'))) throw stale();
     const messages = [...record.messages];
-    const next = structuredClone(exchange.status === 'interrupted' ? interrupted(exchange) : exchange);
-    if (next.status === 'completed' && next.steering) next.steering = finalizeSteering(next.steering);
+    const next = structuredClone(settleTurn(exchange));
     if (index < 0) messages.push(next);
     else messages[index] = next;
     if (next.diagnostics && !previous) {

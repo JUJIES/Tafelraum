@@ -180,6 +180,22 @@ test('only the last 24 diagnostic summaries survive a reopen, without removing m
   assert.equal(messages.at(-1).diagnostics.durationMs, 24);
 });
 
+test('completed and interrupted turns settle outstanding receipts before reopening', async t => {
+  const {files, reopen} = await fixture(t);
+  const chats = await createConversations(files);
+  const id = chats.selectedId;
+  const effects = [{id: 'unknown', kind: 'place', status: 'pending', lessonId: 'lesson:B'}];
+  const steering = [{id: randomUUID(), text: 'Hinweis', status: 'pending'}];
+  for (const status of ['completed', 'interrupted']) {
+    await chats.putTurn(id, turn(status, {status: 'running', effects, steering}));
+    assert.equal(chats.get(id).messages.at(-1).effects[0].status, 'pending');
+    await chats.putTurn(id, turn(status, {status, effects, steering}));
+    const saved = (await reopen()).get(id).messages.at(-1);
+    assert.deepEqual(saved.effects, [{...effects[0], status: 'uncertain'}]);
+    assert.deepEqual(saved.steering, [{...steering[0], status: 'uncertain'}]);
+  }
+});
+
 test('turns keep their position and private metadata and recovery cannot interrupt a live owner', async t => {
   const {root, archive, files, reopen} = await fixture(t);
   const chats = await createConversations(files);
