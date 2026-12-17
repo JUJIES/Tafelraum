@@ -15,6 +15,10 @@ another chat. Keep placement errors with the target lesson and follow only
 the latest reference. Reconcile a newer draft observed during a local save
 once the save acknowledgement arrives.
 
+Scope model changes to their connection and pending file previews to the
+view that requested them. Retire a rename form on conversation status
+changes and prevent edits while its save is pending.
+
 ## 2026-12-17 · Turn receipts and material access
 
 Keep the request fingerprint compatible across retries. Scope reopened

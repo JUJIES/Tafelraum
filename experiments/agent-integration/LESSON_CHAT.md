@@ -40,7 +40,9 @@ clears transient workspaces and model context, including temporary media.
 Saved conversations, material offers, undo and connection-scoped media and
 search grants survive a model change. The picker shows an active search
 grant. Search availability comes from connection state, independently of
-the model selection response. Reconnecting
+the model selection response. A pending model change blocks sending only
+on the initiating connection. Its late reply must not move focus or report
+an error in another conversation or account. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
@@ -70,7 +72,8 @@ Opening a preview does not adopt it or join the live classroom session.
 The teacher can leave Room presenting while opening the assistant workspace.
 The same conversation and draft stay mounted. The workspace uses a 960 px
 column and 18 px text. **Aa** and Cmd/Ctrl with +, − or 0 adjust or reset
-the local 14–26 px preference. The sidebar stays at 14 px. Collapse the
+the local 14–26 px preference. At either limit the button stays focusable
+so Escape can close the zoom menu first. The sidebar stays at 14 px. Collapse the
 conversation list for more space.
 
 Click the material thumbnail to open an image, MP4 or interactive entry
@@ -234,6 +237,8 @@ delayed save from replacing a newer draft. When a poll sees a newer draft
 during a local write, request a full snapshot if the acknowledged version
 still trails the observed version. `selection.json` remembers the last
 choice. The UI orders conversations by activity within each status.
+A status change closes the previous rename form. Keep the title read-only
+while saving the change.
 
 When retrying a failed draft save, accept an identical stored copy without
 another write. If a newer draft differs, keep local edits visible and let the
@@ -245,7 +250,8 @@ write awaits acknowledgement.
 File batches are read in selection order per conversation. Sending waits for
 file reads to finish. A transcript can only be attached once per submission.
 Discard late preview results when the selection, source file, lesson or
-connection changes.
+connection changes. Closing the saved context list cancels previews still
+loading from that list. Draft attachment previews remain independent.
 
 Keep unfinished question answers, pending submissions and response errors
 in memory for the same connection, conversation, turn and request. Never restore an approval from this state.
