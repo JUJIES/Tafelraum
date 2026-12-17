@@ -57,7 +57,7 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function imageCoverTarget(element: { customData?: Record<string, unknown> }) {
+export function imageCoverTarget(element: { customData?: Record<string, unknown> }) {
   const data = element.customData;
   return data?.role === imageCoverRole && typeof data.imageId === "string" ? data.imageId : undefined;
 }

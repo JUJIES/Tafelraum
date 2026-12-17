@@ -3,6 +3,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { isEmbeddedAppElement } from "../embedded-apps.ts";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed.ts";
 import { isYouTubeMaterialElement } from "./youtube-embed.ts";
+import { imageCoverTarget } from "./image-cover.ts";
 import { materialAnnotationGroupIds } from "./image-annotation-selection.ts";
 
 type BundleElement = {
@@ -12,6 +13,13 @@ type BundleElement = {
   customData?: Record<string, unknown>;
 };
 
+// A covered note belongs to its sheet, but the cover references only the
+// note. Resolve owners before filtering so native paint order is preserved.
+function movesWithOwner(element: BundleElement, ids: ReadonlySet<string>) {
+  const owner = imageCoverTarget(element);
+  return ids.has(element.id) || (owner !== undefined && ids.has(owner));
+}
+
 export function getMaterialBundleElements<Element extends BundleElement>(
   elements: readonly Element[],
   materialId: string,
@@ -19,10 +27,14 @@ export function getMaterialBundleElements<Element extends BundleElement>(
   coverId?: string,
 ) {
   const groups = typeof groupId === "string" ? [groupId] : groupId;
-  return elements.filter((element) => (
-    !element.isDeleted
-    && (element.id === materialId || element.id === coverId || groups.some(id => element.groupIds.includes(id)))
-  ));
+  const ids = new Set<string>();
+  for (const element of elements) {
+    if (element.isDeleted) continue;
+    if (element.id === materialId || element.id === coverId || groups.some(id => element.groupIds.includes(id))) {
+      ids.add(element.id);
+    }
+  }
+  return elements.filter(element => !element.isDeleted && movesWithOwner(element, ids));
 }
 
 export function movesWithMaterialAnnotations(element: ExcalidrawElement) {
@@ -72,7 +84,7 @@ export function extendMaterialDragSelection(
       }
     }
   }
-  const members = elements.filter(element => !element.isDeleted && (ids.has(element.id)
+  const members = elements.filter(element => !element.isDeleted && (movesWithOwner(element, ids)
     || (element.type === "text" && element.containerId && ids.has(element.containerId))));
   return { members, selectedGroupIds };
 }

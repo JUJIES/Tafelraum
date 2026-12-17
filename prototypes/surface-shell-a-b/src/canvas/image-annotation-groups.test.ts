@@ -512,6 +512,23 @@ test("projects a text-owned cover above HTML in native paint order with the text
     { x: 220, y: 70 }, { x: 20, y: 70 }, { x: 20, y: 30 }]);
   assert.deepEqual(projectedCover.scrollAnchor, { x: 0, y: 120 });
   assert.deepEqual(project(JSON.parse(JSON.stringify([text, cover]))), projection, "reload derives the same cover");
+  // The cover has the note's own group, not the HTML sheet's group.
+  const sheet = { ...material, groupIds: [groupId], customData: { materialKind: "interactive-html" } };
+  const unrelated = { ...cover, id: "other", customData: { role: "image-cover", imageId: "another-note" } };
+  const scene = [sheet, text, cover, unrelated];
+  const bundle = getMaterialMoveSelection(scene, sheet);
+  const moved = translateMaterialBundleElements(scene, bundle.members, 180, -70,
+    (element, x, y) => ({ ...element, x, y }));
+  assert.deepEqual(moved.map(e => [e.x, e.y]), [[280, 130], [300, 160], [300, 160], [120, 230]]);
+  const restored = JSON.parse(JSON.stringify(moved));
+  assert.deepEqual(projectInteractiveHtmlAnnotations(restored[0], restored, groupId, {}), projection);
+
+  const otherSheet = { ...sheet, id: "another-sheet", groupIds: [] };
+  const selection = extendMaterialDragSelection([otherSheet, ...scene], otherSheet,
+    {members: [otherSheet], selectedGroupIds: {}},
+    {selectedElementIds: {[otherSheet.id]: true, [sheet.id]: true}, selectedGroupIds: {}});
+  assert.deepEqual(selection.members.map(member => member.id), [otherSheet.id, sheet.id, text.id, cover.id]);
+
   assert.deepEqual(project([text, { ...cover, isDeleted: true }]).annotations.map(a => a.id), ["text"]);
   assert.equal(project([{ ...text, isDeleted: true }, cover]).annotations.length, 0);
   assert.equal(project([{ ...text, groupIds: [] }, cover]).annotations.length, 0, "other materials and free text stay outside this projection");
