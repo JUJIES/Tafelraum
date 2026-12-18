@@ -177,21 +177,13 @@ browserCheck: try {
     await retry.click();
     // A state poll during replacement must not dismiss the conflict before
     // the archive acknowledges the new version.
-    let releaseReplacement;
-    const heldReplacement = new Promise(resolve => { releaseReplacement = resolve; });
-    await page.route(changeURL, async route => {
-      await heldReplacement;
-      await route.continue();
-    }, {times: 1});
-    const replacing = page.waitForRequest(changeURL);
-    await replace.click();
-    await replacing;
+    const replacement = await holdChatRoute(page, 'conversation', () => replace.click(), 10_000);
     try {
       await page.waitForResponse(item => item.url().startsWith(origin + '/_agent-experiment/state?'));
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.ok(await replace.isVisible(), 'A pending replacement must stay visible');
       assert.ok(await replace.isDisabled());
-    } finally { releaseReplacement(); }
+    } finally { await replacement.continue(); }
     await replace.waitFor({state: 'hidden'});
     assert.equal((await state()).draft, null);
 
@@ -229,31 +221,29 @@ browserCheck: try {
     assert.equal((await state()).draftVersion, remoteVersion);
 
     // Drop the reply after a successful write. A retry must not create another version.
-    await page.route(changeURL, async route => {
-      assert.equal((await route.fetch()).status(), 200);
-      await route.abort();
-    }, {times: 1});
-    await prompt.fill('Gespeichert ohne Antwort');
+    const lostSave = await holdChatRoute(page, 'conversation', () => prompt.fill('Gespeichert ohne Antwort'), 10_000);
+    try {
+      assert.equal((await lostSave.fetch()).status(), 200);
+    } finally { await lostSave.abort(); }
     await retry.waitFor();
     const saved = await state();
+    assert.equal(saved.draft.text, 'Gespeichert ohne Antwort');
     await retry.click();
     await retry.waitFor({state: 'hidden'});
     assert.equal((await state()).draftVersion, saved.draftVersion);
 
-    let release;
-    const held = new Promise(resolve => { release = resolve; });
-    const lost = page.waitForEvent('requestfailed', request => request.url() === turnURL);
-    await page.route(turnURL, async route => {
-      assert.equal((await route.fetch()).status(), 200);
-      await held;
-      await route.abort();
-    }, {times: 1});
     await prompt.fill(streamPrompt);
-    await sent.click();
-    await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
-    await prompt.fill('Nächster Entwurf');
-    release();
-    await lost;
+    const lostTurn = await holdChatRoute(page, 'turn', () => sent.click(), 10_000);
+    try {
+      assert.equal((await lostTurn.fetch()).status(), 200);
+      await panel.getByRole('columnheader', {name: 'Zweck'}).waitFor();
+      await prompt.fill('Nächster Entwurf');
+    } finally {
+      await Promise.all([
+        page.waitForEvent('requestfailed', request => request === lostTurn.request()),
+        lostTurn.abort(),
+      ]);
+    }
     await prompt.blur();
     assert.equal(await prompt.inputValue(), 'Nächster Entwurf');
     assert.equal(await panel.locator('[role=alert]').count(), 0);
