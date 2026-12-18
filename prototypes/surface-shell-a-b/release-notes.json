@@ -1,4 +1,9 @@
 {
+  "0.2.0": [
+    "Der optionale Unterrichtsassistent auf dem Mac ist enger mit der Tafel und dem Stundenarchiv verbunden. Gesprächswechsel und verspätete Antworten sind besser abgesichert.",
+    "Beim Stundenwechsel wartet Tafelraum auf laufende Materialimporte und das Einfügen bearbeitbarer Bildkopien. Markierungen und Abdeckungen lassen sich zuverlässiger bearbeiten.",
+    "In der Raumansicht schützt das Rückgängigmachen zwischenzeitliche Änderungen auf der Lehrertafel. Unterbrochene Gesten werden verworfen."
+  ],
   "0.1.154": [
     "Unter Einstellungen → Unterrichtsassistent kannst du ChatGPT jetzt auch mit einem Gerätecode auf deinem Smartphone verbinden. Die Anmeldung per Gerätecode muss in ChatGPT erlaubt sein.",
     "Du kannst eine laufende Anmeldung abbrechen. Wenn die Modellliste nicht rechtzeitig lädt, versucht Tafelraum den Abruf einmal erneut."
