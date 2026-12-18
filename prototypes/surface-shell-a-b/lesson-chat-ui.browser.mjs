@@ -1,4 +1,4 @@
-import {holdChatRoute} from './lesson-chat-test-helpers.mjs';
+import {holdChatRoute, newChatPage} from './lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -73,9 +73,7 @@ function holdFileRead(page) {
 }
 
 async function checkDraftExit(browser, origin, lang) {
-  const page = await browser.newPage();
-  page.setDefaultTimeout(7500);
-  await connectedFixture(page, origin);
+  const {page, issues} = await newConnectedPage(browser, origin);
   await page.addInitScript(() => {
     window.isTauri = true;
     window.handlers = {};
@@ -117,13 +115,12 @@ async function checkDraftExit(browser, origin, lang) {
   page.once('dialog', dialog => dialog.accept());
   await page.evaluate(() => window.handlers['tafelraum-flush-before-exit']({payload: 2}));
   assert.deepEqual(await page.evaluate(() => window.acks[1]), {id: 2, saved: true});
+  assert.deepEqual(issues, []);
   await page.close();
 }
 
 async function checkModelReconnect(browser, origin, lang) {
-  const page = await browser.newPage({viewport: {width: 860, height: 800}});
-  page.setDefaultTimeout(7500);
-  const fixture = await connectedFixture(page, origin);
+  const {page, issues, fixture} = await newConnectedPage(browser, origin, {width: 860, height: 800});
   await page.goto(origin + '/?lang=' + lang);
   const picker = page.locator('.chat-model-trigger');
   const menu = page.locator('.chat-model-list');
@@ -141,7 +138,14 @@ async function checkModelReconnect(browser, origin, lang) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.ok(await menu.isVisible());
   assert.equal(await menu.getByRole('alert').count(), 0, 'A stale model error belongs to the old connection');
+  assert.deepEqual(issues, []);
   await page.close();
+}
+
+async function newConnectedPage(browser, origin, viewport) {
+  const {page, issues} = await newChatPage(browser, {viewport});
+  const fixture = await connectedFixture(page, origin);
+  return {page, issues, fixture};
 }
 
 async function connectedFixture(page, origin) {
@@ -427,9 +431,8 @@ try {
     const browser = await engine.launch();
     try {
       const de = lang === 'de';
-      const sites = await browser.newPage({viewport: {width: 860, height: 800}});
-      sites.setDefaultTimeout(7500);
-      const siteFixture = await connectedFixture(sites, origin);
+      const {page: sites, issues: siteIssues, fixture: siteFixture} =
+        await newConnectedPage(browser, origin, {width: 860, height: 800});
       await sites.goto(origin + '/?website&lang=' + lang);
       await sites.getByRole('button', {name: de ? 'Website-Zugänge' : 'Website logins'}).click();
       await sites.getByRole('button', {name: /school.invalid/}).click();
@@ -469,15 +472,14 @@ try {
         await box.waitFor({state:'hidden'});
         assert.equal(siteFixture.websiteAnswers.at(-1), true);
       }
+      assert.deepEqual(siteIssues, []);
       console.log(engine.name(), lang, 'website choices and removal passed');
       await sites.close();
       await checkModelReconnect(browser, origin, lang);
       await checkDraftExit(browser, origin, lang);
-      const page = await browser.newPage({viewport: {width: workspace ? 1190 : 800, height: 760}});
-      page.setDefaultTimeout(7500);
-      const issues = [];
-      page.on('pageerror', error => issues.push(error.message));
-      const fixture = await connectedFixture(page, origin);
+      const {page, issues, fixture} = await newConnectedPage(browser, origin, {
+        width: workspace ? 1190 : 800, height: 760,
+      });
       await page.goto(origin + '/?lang=' + lang + (workspace ? '&workspace' : ''));
       const button = (german, english) => page.getByRole('button', {name: de ? german : english, exact: true});
       const menu = button('Gespräch verwalten', 'Manage conversation');

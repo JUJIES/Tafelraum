@@ -1,6 +1,19 @@
+const chatTimeout = 7500;
+
+export async function newChatPage(browser, options) {
+  const page = await browser.newPage(options);
+  page.setDefaultTimeout(chatTimeout);
+  const issues = [];
+  page.on('pageerror', error => {
+    issues.push(error.message);
+    console.error(error.stack);
+  });
+  return {page, issues};
+}
+
 // Install the route before triggering the action. Playwright's page timeout
 // does not cover a plain promise waiting for an intercepted request.
-export async function holdChatRoute(page, action, trigger, timeout = 7500) {
+export async function holdChatRoute(page, action, trigger, timeout = chatTimeout) {
   const pattern = '**/_agent-experiment/' + action;
   const held = Promise.withResolvers();
   const capture = route => held.resolve(route);

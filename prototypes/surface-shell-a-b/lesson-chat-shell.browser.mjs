@@ -1,5 +1,5 @@
 // Run after the web build. The archive, teacher access and ChatGPT replies are synthetic.
-import {holdChatRoute} from './lesson-chat-test-helpers.mjs';
+import {holdChatRoute, newChatPage} from './lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -16,10 +16,9 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
-      const page = await browser.newPage({viewport: {width: 1360, height: 850}, colorScheme: 'dark', locale: 'de-DE'});
-      page.setDefaultTimeout(7500);
-      const issues = [];
-      page.on('pageerror', error => { issues.push(error.message); console.error(error.stack); });
+      const {page, issues} = await newChatPage(browser, {
+        viewport: {width: 1360, height: 850}, colorScheme: 'dark', locale: 'de-DE',
+      });
       let phase = 'disabled';
       const file = {type:'image/png', name: engine.name() + '-Vorlage.png',
         data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQD6sFAAGKAPP3WdHFAAAAAElFTkSuQmCC'};
