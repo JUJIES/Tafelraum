@@ -87,6 +87,11 @@ build before starting the suite and keep its output in place throughout.
 This suite runs separately from the app's `npm test`. The browser preview
 checks above exercise additional UI workflows.
 
+Studio and material tests use `test-support/lesson-fixture.mjs` to open a
+fresh synthetic archive, desktop server and teacher page per test. Register
+dependent resources with the fixture's `cleanup` function. It runs callbacks
+in reverse order before removing the archive, even if a close fails.
+
 For host polling, use `test-support/poll.mjs` with the suite's existing attempt
 count and interval. Label the expected event without including request data.
 For one-shot browser requests, use `holdChatRoute` in the shell's

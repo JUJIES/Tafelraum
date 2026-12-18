@@ -4,18 +4,15 @@ import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
-import {resolve, join} from 'node:path';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createKitAuthoring} from './kit-authoring.mjs';
-import {openLabTeacher} from './canvas-browser.mjs';
-import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
-import {connectLessons} from './lesson.mjs';
+import {lessonFixture} from './test-support/lesson-fixture.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
 import {findTeachingLessons, resolveTeachingLesson} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
-import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 
 async function migrateHistory(t, history) {
   const archive = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-history-')));
@@ -43,23 +40,9 @@ async function openTeacherKit(t, currentSession, archive) {
   return {appUrl: 'http://127.0.0.1:' + server.address().port};
 }
 
-async function openStudio(t) {
-  const folder = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-studio-')));
-  t.after(() => rm(folder, {recursive: true, force: true}));
-  const archive = join(folder, 'synthetic-archive');
-  const workspace = join(folder, 'workspace');
-  const webRoot = join(folder, 'web');
-  await mkdir(workspace);
-  await symlink(resolve(process.env.TAFELRAUM_STUDIO_TEST_WEB_ROOT ?? 'prototypes/surface-shell-a-b/dist'), webRoot, 'dir');
-  await prepareAgentKit(resolve('.'), join(folder, 'agent-kit'));
-  const server = await createDesktopServer({archiveRoot: archive, webRoot});
-  t.after(() => { server.close(); server.closeAllConnections(); });
-  const origin = 'http://127.0.0.1:' + server.address().port;
-  const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
-  const lab = await openLabTeacher(origin);
-  t.after(() => lab.close());
-  const {page} = lab;
-  return {folder, workspace, origin, lessons, page};
+function openStudio(t) {
+  return lessonFixture(t, {prefix: 'tafelraum-studio-', archiveName: 'synthetic-archive', webName: 'web',
+    webSource: process.env.TAFELRAUM_STUDIO_TEST_WEB_ROOT});
 }
 
 test('adding a link twice preserves its existing archive title and path', async t => {
@@ -188,7 +171,7 @@ test('archive_file binds approval to frozen bytes and records lesson files witho
 });
 
 test('archive checked pairs independently of a populated board and place one later', async t => {
-  const {workspace, origin, lessons, page} = await openStudio(t);
+  const {cleanup, workspace, origin, lessons, page} = await openStudio(t);
   const {id: lesson} = await lessons.context({open: true});
   const inspect = async () => (await lessons.inspectCanvas(lesson)).state;
   await lessons.editCanvas(lesson, {type: 'apply', expectedRevision: (await inspect()).revision,
@@ -200,7 +183,7 @@ test('archive checked pairs independently of a populated board and place one lat
   const worksheetHistory = new Map();
   const provider = await createKitAuthoring({kit: lessons.kit, workspace, lessons: target,
     navigation: true, allowPrivateDraft: true, worksheetHistory});
-  t.after(() => provider.close());
+  cleanup(() => provider.close());
   let approved = false;
   const studio = mode => withStudioTools(provider, target, undefined, workspace, page, {
     personal: true, workMode: mode, worksheetHistory, async checkWorkMode() {},
@@ -263,13 +246,13 @@ test('archive checked pairs independently of a populated board and place one lat
 });
 
 test('studio finds material, opens another lesson, saves a canvas and rejects stale writes', async t => {
-  const {folder, workspace, origin, lessons, page} = await openStudio(t);
+  const {cleanup, folder, workspace, origin, lessons, page} = await openStudio(t);
   const bound = bindLesson(lessons, undefined);
   const scratch = join(folder, 'scratch');
   await mkdir(scratch);
   const receipts = [];
   const author = await createKitAuthoring({kit: lessons.kit, workspace, lessons: bound, navigation: true});
-  t.after(() => author.close());
+  cleanup(() => author.close());
   const adapter = withStudioTools(author, bound, undefined, scratch, page, {
     async recordEffect(effect) { receipts.push(effect); },
   });

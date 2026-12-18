@@ -8,11 +8,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import test from 'node:test';
 import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
-import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
-import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
-import {openLabTeacher} from './canvas-browser.mjs';
-import {connectLessons} from './lesson.mjs';
-
+import {closeServer, fixtureCleanup, lessonFixture} from './test-support/lesson-fixture.mjs';
 import {createConversations} from './lesson-chats.mjs';
 import {openLessonFiles} from './lesson-files.mjs';
 import {copyMaterialSource, materialVersion} from './workspace-material.mjs';
@@ -203,26 +199,6 @@ test('working copies are independent and clean up a partial pair on failure', as
   assert.deepEqual(Object.keys(reopened).sort(), ['id', 'kind', 'path', 'title']);
 });
 
-function fixtureCleanup(t, root) {
-  // Node runs after hooks in registration order. Release dependants before their archive.
-  const tasks = [() => rm(root, {recursive: true, force: true})];
-  t.after(async () => {
-    const errors = [];
-    for (const task of tasks.reverse()) {
-      try { await task(); } catch (error) { errors.push(error); }
-    }
-    if (errors.length) throw new AggregateError(errors, 'Material fixture cleanup failed');
-  });
-  return task => tasks.push(task);
-}
-
-async function closeServer(server) {
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-}
-
 async function serveChat(cleanup, getHost, handler) {
   const server = createServer(handler ?? ((req, res) =>
     getHost().handle(req, res, new URL(req.url, origin)))).listen(0, '127.0.0.1');
@@ -231,25 +207,6 @@ async function serveChat(cleanup, getHost, handler) {
   cleanup(() => getHost()?.close());
   const origin = 'http://127.0.0.1:' + server.address().port;
   return origin;
-}
-
-async function lessonFixture(t) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-material-results-test-')));
-  const cleanup = fixtureCleanup(t, root);
-  const archive = join(root, 'archive');
-  const workspace = join(root, 'workspace');
-  const webRoot = join(root, 'dist');
-  await Promise.all([
-    mkdir(workspace), symlink(resolve('prototypes/surface-shell-a-b/dist'), webRoot),
-    prepareAgentKit(resolve('.'), join(root, 'agent-kit')),
-  ]);
-  const desktop = await createDesktopServer({archiveRoot: archive, webRoot});
-  cleanup(() => closeServer(desktop));
-  const origin = 'http://127.0.0.1:' + desktop.address().port;
-  const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
-  const lab = await openLabTeacher(origin);
-  cleanup(() => lab.close());
-  return {cleanup, archive, workspace, lessons, origin, destination: lessons.seed.targetID};
 }
 
 test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
