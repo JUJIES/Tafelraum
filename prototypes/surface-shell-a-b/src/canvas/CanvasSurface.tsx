@@ -1,3 +1,4 @@
+import { acceptImagePaste, anchorImagePaste } from "./editable-image-paste";
 import { QuickActionButton, CoverButton, MaterialFocusButton, MaterialPrintButton, ShowMaterialButton } from "./CanvasQuickActionButtons";
 import { useCanvasTextMove } from "./useCanvasTextMove";
 import { ImageCoverControls, useImageCoverGrips } from "./ImageCoverControls";
@@ -2379,7 +2380,10 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         langCode={uiLanguageTag()}
         name="Means of transport"
         onChange={handleChange}
-        onPaste={data => {
+        onDuplicate={(next, previous) => anchorImagePaste(api, next, previous)}
+        onPaste={(data, event) => {
+          const accepted = acceptImagePaste(event, api, data);
+          if (accepted !== undefined) return accepted;
           // The engine reads its tool state immediately after this callback.
           // Commit text defaults before creation, retaining native paste/undo.
           if (api && isExternalTextPaste(data)) flushSync(() => api.updateScene({

@@ -393,13 +393,14 @@ try {
   const sourceRow = materialRow.filter({hasText: "Importprobe.png"});
   await sourceRow.locator(".lesson-material-used").waitFor();
   const read = responseGate();
-  await page.route("**/materials/file?*", async route => {
-    if (route.request().resourceType() !== "fetch") return route.fallback();
+  const holdRead = async route => {
+    if (route.request().method() !== "GET" || route.request().resourceType() !== "fetch") return route.fallback();
     const response = await route.fetch();
     read.ready.resolve(response.status());
     await read.release.promise;
     await route.fulfill({response});
-  });
+  };
+  await page.route("**/materials/file?*", holdRead);
   try {
     await sourceRow.locator(".lesson-material-insert").click();
     assert.equal(await heldStatus(read), 200);
@@ -410,6 +411,53 @@ try {
   assert.equal((await storedImages(a.id)).length, expectedFiles.size + 1, "archive insertion must persist in A");
   assert.equal((await storedImages("lesson-B")).length, 1);
   assert.equal(uploads.length, 4 + cases.length, "existing material must not upload again");
+  await page.unroute("**/materials/file?*", holdRead);
+
+  // An editable image copied from A must be archived and placed in B before C opens.
+  await materialRow.filter({hasText: "Ohne Wechsel.png"}).locator(".lesson-material-used").waitFor();
+  const canvas = page.locator(".canvas-engine .excalidraw");
+  await canvas.click({position: {x: 405, y: 310}});
+  holdUpload();
+  try {
+    await canvas.evaluate((element, scene) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", JSON.stringify(scene));
+      element.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData: data}));
+    }, {
+      type: "excalidraw/clipboard",
+      elements: [control, {...control, id: "second-copy", x: control.x + 212, index: null}],
+      files: {[control.fileId]: {id: control.fileId, mimeType: "image/png", created: Date.now(),
+        dataURL: "data:image/png;base64," + png.toString("base64")}},
+    });
+    assert.equal(await heldStatus(), 201);
+    await button("Import C").click();
+  } finally { releaseUpload(); }
+  await current("Import C").waitFor();
+  await page.getByText("Noch kein Material", {exact: true}).waitFor();
+  const target = await (await fetch(resource("lesson-B", "materials"))).json();
+  const copied = target.materials.find(item => item.name === "Importprobe.png");
+  assert.ok(copied);
+  const targetImages = await storedImages("lesson-B");
+  assert.equal(targetImages.length, 3, "B must persist both editable copies before opening C");
+  const pasted = targetImages.filter(image => image.customData?.sourceFileName === copied.name);
+  assert.equal(pasted.length, 2);
+  assert.notEqual(pasted[0].id, pasted[1].id);
+  for (const image of pasted) {
+    assert.equal(image.customData.archiveMaterialPath, path.posix.join(target.basis.archivePath, copied.path));
+    assert.equal(image.fileId, control.fileId);
+  }
+  assert.equal(pasted[1].x - pasted[0].x, 212);
+  const {viewport} = await (await fetch(resource("lesson-B", "board"))).json();
+  const centerX = (pasted[0].x + pasted[1].x + control.width) / 2;
+  const centerY = pasted[0].y + control.height / 2;
+  assert.ok(Math.abs((centerX + viewport.scrollX) * viewport.zoom.value - 405) < 3, "paste X follows the original cursor");
+  assert.ok(Math.abs((centerY + viewport.scrollY) * viewport.zoom.value - 310) < 3, "paste Y follows the original cursor");
+  assert.equal(uploads.length, 5 + cases.length);
+  await button("Import B").click();
+  await current("Import B").waitFor();
+  await sourceRow.locator(".lesson-material-used").waitFor();
+  assert.deepEqual(await materials("lesson-C"), []);
+  assert.deepEqual(await storedImages("lesson-C"), []);
   console.log(engine, "– Geräteimport, ausstehender Stundenwechsel, zweiter Klick und Fehlerfreigabe bestanden.");
 } finally {
   gate?.release.resolve();

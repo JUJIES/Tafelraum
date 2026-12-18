@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-18 · Editable image paste during lesson changes
+
+A lesson switch waits for the entire accepted paste, including the PNG
+fingerprint check and native scene insertion, before saving the board.
+Keep the original pointer location and native group, selection and undo
+semantics. A failed asset write vetoes insertion and the waiting switch.
+An unmatched PNG follows the regular file import path.
+
 ## 2026-12-16 · Device code sign-in for the Mac teacher assistant
 
 Keep browser sign-in as the default. Offer Codex-managed device authorization

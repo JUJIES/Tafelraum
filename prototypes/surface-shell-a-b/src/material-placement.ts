@@ -1,3 +1,6 @@
+import { archiveImagePaste, readImageClipboardScene, type ImageClipboardScene } from "./canvas/archive-image-paste";
+import { internalSceneForPastedImage } from "./canvas/internal-image-clipboard";
+import { pasteEditableScene } from "./canvas/editable-image-paste";
 import type { CanvasImageAsset, CanvasPort, CanvasViewportPoint } from "./canvas/canvas-port";
 import { t } from "./i18n/translate";
 import { lessonMaterialToFile, loadMaterialRemovals, saveLessonMaterialLink, uploadLessonMaterial, type LessonMaterial } from "./lesson-materials";
@@ -9,11 +12,28 @@ type ArchivePlacement = {
   archiveMaterialPath?: string;
 };
 
-export type PlacementInput = { files: readonly File[] } | { url: string; label?: string } | ArchivePlacement;
+export type PlacementInput = { files: readonly File[] } | { url: string; label?: string } | ArchivePlacement
+  | {target: Element; image: File | ImageClipboardScene};
 
 // Keep both the archive write and the placement on the original lesson and port.
 export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: string, input: PlacementInput,
   point: CanvasViewportPoint | undefined, signal: AbortSignal) {
+  if ("image" in input) {
+    // Register the entire paste before fingerprinting, including the ordinary file fallback.
+    const {target, image} = input;
+    const prepare = async () => {
+      const copy = image instanceof File ? await internalSceneForPastedImage(image) : null;
+      signal.throwIfAborted();
+      const scene = image instanceof File ? copy && readImageClipboardScene(copy.sceneText) : image;
+      if (!scene || copy?.lessonId === lessonId) return scene;
+      const archived = await archiveImagePaste(scene, lessonId, copy?.lessonId, signal);
+      await applyRemovals(canvasPort, signal);
+      return archived;
+    };
+    if (await pasteEditableScene(target, prepare(), point, signal)) return;
+    if (!(image instanceof File)) throw new Error(t("Die Bilddaten sind nicht verfügbar."));
+    return placeFiles(canvasPort, lessonId, [image], undefined, signal);
+  }
   // A drop targets the scene under the pointer, even if the camera moves during upload.
   const anchor = point && canvasPort.anchorMaterialDrop(point);
   if ("material" in input) return placeArchivedMaterial(canvasPort, input, anchor, signal);
@@ -24,9 +44,14 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     return;
   }
 
+  return placeFiles(canvasPort, lessonId, input.files, anchor, signal);
+}
+
+async function placeFiles(canvasPort: CanvasPort, lessonId: string, files: readonly File[],
+  anchor: (() => CanvasViewportPoint) | undefined, signal: AbortSignal) {
   const visualAssets: CanvasImageAsset[] = [];
   let mediaIndex = 0;
-  for (const file of input.files) {
+  for (const file of files) {
     signal.throwIfAborted();
     const uploaded = await uploadLessonMaterial(lessonId, file, signal);
     await applyRemovals(canvasPort, signal);

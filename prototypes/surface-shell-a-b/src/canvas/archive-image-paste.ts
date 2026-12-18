@@ -5,7 +5,7 @@ import { lessonMaterialArchivePath, lessonMaterialToFile, loadLessonMaterials, u
 import { saveCanvasFiles } from "./canvas-persistence";
 import { docResPerspectiveKind, readScanEnhancement, referencedImageFileIds } from "./scan-enhancement";
 
-type ImageClipboardScene = {
+export type ImageClipboardScene = {
   elements: ExcalidrawElement[];
   files?: BinaryFiles;
 };
@@ -20,7 +20,7 @@ export function readImageClipboardScene(sceneText: string): ImageClipboardScene 
 }
 
 /** Commit the material and canvas renditions before handing the editable scene to native paste. */
-export async function archiveImagePaste(scene: ImageClipboardScene, targetLessonId: string, sourceLessonId?: string) {
+export async function archiveImagePaste(scene: ImageClipboardScene, targetLessonId: string, sourceLessonId: string | undefined, signal: AbortSignal) {
   const images = scene.elements.filter(isClipboardImage);
   const unavailable = () => new Error(t("Die Bilddaten sind nicht verfügbar."));
   const files = new Map([...new Set(images.flatMap(referencedImageFileIds))].map(id => {
@@ -32,7 +32,7 @@ export async function archiveImagePaste(scene: ImageClipboardScene, targetLesson
 
   const lookupLessonId = sourceLessonId ?? targetLessonId;
   const source = images.some(image => typeof image.customData?.archiveMaterialPath === "string")
-    ? await loadLessonMaterials(lookupLessonId)
+    ? await loadLessonMaterials(lookupLessonId, signal)
     : null;
   const originals = new Map(source?.materials
     .filter(material => material.kind === "image" || material.kind === "pdf")
@@ -52,18 +52,18 @@ export async function archiveImagePaste(scene: ImageClipboardScene, targetLesson
     if (!saved) {
       let material: File;
       if (original) {
-        material = await lessonMaterialToFile(lookupLessonId, original);
+        material = await lessonMaterialToFile(lookupLessonId, original, signal);
       } else {
         const rendition = files.get(renditionId);
         if (!rendition) throw unavailable();
-        const blob = await (await fetch(rendition.dataURL)).blob();
+        const blob = await (await fetch(rendition.dataURL, { signal })).blob();
         const extension = blob.type === "image/png" ? "png" : blob.type === "image/jpeg" ? "jpg" : blob.type === "image/webp" ? "webp" : null;
         if (!extension) throw unavailable();
         const name = image.customData?.sourceFileName;
         const base = typeof name === "string" ? name.replace(/\.[^.]+$/, "") : "image";
         material = new File([blob], `${base}.${extension}`, { type: blob.type });
       }
-      saved = await uploadLessonMaterial(targetLessonId, material);
+      saved = await uploadLessonMaterial(targetLessonId, material, signal);
       archived.set(key, saved);
     }
     rebound.set(image.id, {
@@ -78,6 +78,7 @@ export async function archiveImagePaste(scene: ImageClipboardScene, targetLesson
     });
   }
 
+  signal.throwIfAborted();
   await saveCanvasFiles(targetLessonId, [...files.values()]);
-  return JSON.stringify({ ...scene, elements: scene.elements.map(element => rebound.get(element.id) ?? element) });
+  return { ...scene, elements: scene.elements.map(element => rebound.get(element.id) ?? element) };
 }

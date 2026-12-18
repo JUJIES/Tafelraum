@@ -76,8 +76,7 @@ import {
 import { emptyCanvasMaterialUsage, type CanvasMaterialUsage } from "./canvas/material-usage";
 import { shapeColorOptions, type ShapeColorId, type ShapeColorOption } from "./canvas/shape-colors";
 import { hasCanvasClipboardData, imageFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import";
-import { internalSceneForPastedImage } from "./canvas/internal-image-clipboard";
-import { archiveImagePaste, readImageClipboardScene } from "./canvas/archive-image-paste";
+import { readImageClipboardScene, type ImageClipboardScene } from "./canvas/archive-image-paste";
 import { LessonMaterialPanel } from "./LessonMaterialPanel";
 import { useMaterialPosition } from "./useMaterialPosition";
 import { MobileCaptureControls, useMobileCapture } from "./MobileCaptureControls";
@@ -115,7 +114,6 @@ import {
   type ArchiveFileState,
 } from "./archive-file-persistence";
 import {
-  loadMaterialRemovals,
   loadLessonMaterials,
   removeLessonMaterial,
   lessonMaterialDisplayName,
@@ -693,7 +691,6 @@ export function App() {
   const materialDragDepth = useRef(0);
   const placingChatMaterial = useRef(false);
   const forwardedCanvasPastes = useRef(new WeakSet<ClipboardEvent>());
-  const archivingImagePaste = useRef(false);
   const showDevControls = useMemo(() => new URLSearchParams(window.location.search).get("dev") === "1", []);
   const currentPenColors = penColors[theme];
   const themeVariant = themeVariants[theme];
@@ -1827,31 +1824,8 @@ export function App() {
     target.dispatchEvent(event);
   };
 
-  const pasteEditableImages = async (
-    target: Element,
-    scene: NonNullable<ReturnType<typeof readImageClipboardScene>>,
-    sourceLessonId?: string,
-  ) => {
-    if (!canvasPort || isImportingMaterial || archivingImagePaste.current) return;
-    const targetIsCurrent = () => target.isConnected && teachingStateRef.current.lessonId === activeLesson.id;
-    if (!targetIsCurrent()) return;
-    archivingImagePaste.current = true;
-    setIsImportingMaterial(true);
-    setMaterialImportError(null);
-    try {
-      const sceneText = await archiveImagePaste(scene, activeLesson.id, sourceLessonId);
-      if (!targetIsCurrent()) return;
-      await canvasPort.applyArchiveMaterialRemovals(await loadMaterialRemovals());
-      if (targetIsCurrent()) forwardCanvasPaste(target, sceneText);
-    } catch (error) {
-      console.error(t("Material konnte nicht importiert werden."), error);
-      setMaterialImportError(error instanceof Error ? error.message : t("Material konnte nicht importiert werden."));
-    } finally {
-      setMaterialRefreshRevision(revision => revision + 1);
-      setIsImportingMaterial(false);
-      archivingImagePaste.current = false;
-    }
-  };
+  const pasteImage = (target: Element, image: File | ImageClipboardScene) =>
+    void startMaterialPlacement({target, image}, lastCanvasPointerRef.current ?? undefined).catch(() => undefined);
 
   const handleMaterialPaste = (event: ReactClipboardEvent<HTMLElement>) => {
     if (forwardedCanvasPastes.current.has(event.nativeEvent)) return;
@@ -1866,7 +1840,7 @@ export function App() {
       if (!scene && event.clipboardData.files.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
-      if (scene) void pasteEditableImages(canvasTarget, scene);
+      if (scene) pasteImage(canvasTarget, scene);
       else forwardCanvasPaste(canvasTarget, sceneText);
       return;
     }
@@ -1876,22 +1850,8 @@ export function App() {
       // its image tool stays hidden while Tafelraum owns asset persistence.
       event.preventDefault();
       event.stopPropagation();
-      void (async () => {
-        if (files.length === 1 && canvasTarget) {
-          const copy = await internalSceneForPastedImage(files[0]);
-          if (!canvasTarget.isConnected || teachingStateRef.current.lessonId !== activeLesson.id) return;
-          if (copy?.lessonId === activeLesson.id) {
-            forwardCanvasPaste(canvasTarget, copy.sceneText);
-            return;
-          }
-          const scene = copy && readImageClipboardScene(copy.sceneText);
-          if (scene) {
-            await pasteEditableImages(canvasTarget, scene, copy.lessonId);
-            return;
-          }
-        }
-        startFilePlacement(files);
-      })();
+      if (files.length === 1 && canvasTarget) pasteImage(canvasTarget, files[0]);
+      else startFilePlacement(files);
       return;
     }
 
