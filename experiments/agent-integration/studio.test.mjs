@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash, randomUUID} from 'node:crypto';
+import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {rename, realpath, readFile, writeFile, mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
@@ -26,6 +27,20 @@ async function migrateHistory(t, history) {
     await writeFile(join(folder, 'chat.json'), JSON.stringify({schemaVersion: 1, lessonId, messages, updatedAt}));
   }
   return createConversations(files);
+}
+
+async function openTeacherKit(t, currentSession, archive) {
+  const server = createServer((request, response) => {
+    const data = archive && request.url === '/api/archive' ? archive : {sessions: [currentSession()]};
+    response.end(JSON.stringify(data));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return {appUrl: 'http://127.0.0.1:' + server.address().port};
 }
 
 async function openStudio(t) {
@@ -810,15 +825,11 @@ test('archive mutations require the bound lesson and cannot be redirected by tit
 
 test('canvas approval names positions, dimensions, transformations and the starting view', async t => {
   const lesson = {id: 'room', title: 'Probe A'};
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: 'teacher', lessonId: lesson.id}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: 'teacher', lessonId: lesson.id}));
   const approvals = [];
   const committed = [];
   const bound = bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({ready: true, id: lesson.id}),
     archiveCommand: async () => ({lesson}),
     inspectCanvas: async () => ({state: {revision: 'r1', objects: [
@@ -859,18 +870,14 @@ test('global confirm mode ignores legacy grants and rechecks the teacher session
   let revision = 'r1';
   let access = true;
   let nextInspect;
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: session, lessonId: active}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: session, lessonId: active}));
 
   const approvals = [];
   let approvalsLeft = 0;
   const dispatched = [];
   const progress = [];
   const adapter = (id = lesson.id, options = {}) => withStudioTools({}, bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({ready: true, id: active}),
     archiveCommand: async action => {
       const target = active === lesson.id ? lesson : other;
@@ -966,13 +973,9 @@ test('a fresh approval rebinds the checked worksheet to the replacement teacher 
   let session = 'teacher-original';
   let revision = 'r1';
   const oldPhase = {lesson: lesson.id, session, async close(cancel) { actions.push(['close', this.session, cancel]); }};
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: session, lessonId: active}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: session, lessonId: active}));
   const bound = bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({ready: true, id: active}),
     archiveCommand: async () => ({lesson}),
     inspectCanvas: async () => ({state: {revision}}),
@@ -1200,14 +1203,9 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   let creationIsNew = false;
   const effects = [];
   const approvals = [];
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify(request.url === '/api/archive' ? archive :
-      {sessions: [{id: 'teacher', lessonId: active?.id}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: 'teacher', lessonId: active?.id}), archive);
   const lessons = {
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => active ? {id: active.id, ready: true} : {ready: false},
     async archiveCommand(action, options) {
       switch (action) {
@@ -1350,13 +1348,9 @@ test('studio undo uses the exact host-owned canvas proof and conceals its ID', a
   let previous = {...proof, session: 'other-teacher'};
   let revoked = false;
   const committed = [];
-  const server = createServer((request, response) => {
-    response.end(JSON.stringify({sessions: [{id: 'teacher', lessonId: lesson.id}]}));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  const kit = await openTeacherKit(t, () => ({id: 'teacher', lessonId: lesson.id}));
   const lessons = bindLesson({
-    kit: {appUrl: 'http://127.0.0.1:' + server.address().port},
+    kit,
     context: async () => ({id: lesson.id, ready: true}),
     archiveCommand: async () => ({lesson}),
     inspectCanvas: async () => ({state: {revision}}),
