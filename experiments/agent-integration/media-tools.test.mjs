@@ -4,6 +4,7 @@ import {mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile} from
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {createPoll} from './test-support/poll.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
 import {createMediaTurn, generatedMediaFile, mediaTools, previewMedia} from './media-tools.mjs';
@@ -16,6 +17,10 @@ const speech = {voice: 'cedar', segments: ['Eins', 'Zwei', 'Drei']};
 const image = {size: '1024x1024', prompt: 'Ein Blatt'};
 const wav = Buffer.alloc(480, 1);
 const audio = {wav, durationMs: 10, transcriptCheck: 'match'};
+
+// Check immediately, then keep the original 100 intervals for the approval.
+const until = createPoll({attempts: 101, intervalMs: 10});
+const waitForApproval = turn => until('media approval', () => turn.snapshot(turn.conversationId).pending);
 
 async function fixture(t, overrides = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'media-turn-')));
@@ -199,11 +204,7 @@ test('personal provider keeps the native secret out of receipts, previews, tool 
   })});
   const pending = f.call(image);
   t.after(() => f.liveTurn.stop());
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.prompt, image.prompt);
   assert.equal(sent, 0);
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
@@ -268,8 +269,7 @@ test('locking media dismisses only its open approval and releases the turn for a
   t.after(() => f.liveTurn.stop());
   const rejected = assert.rejects(f.call(image), /Nichts gesendet/);
   const snapshot = () => f.liveTurn.snapshot(f.liveTurn.conversationId);
-  for (let i = 0; i < 100 && !snapshot().pending; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  const pending = snapshot().pending;
+  const pending = await waitForApproval(f.liveTurn);
   assert.equal(pending.media.kind, 'image');
   native.abort();
   assert.equal(snapshot().pending, undefined);
@@ -304,11 +304,7 @@ test('native key management revokes a manually approved credential before provid
     recordEffect: async effect => { if (effect.status === 'pending') native.abort(); }});
   const pending = f.call(speech);
   t.after(() => f.liveTurn.stop());
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert(proposal);
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
   await assert.rejects(pending, /Kein weiterer Versand/);
@@ -325,11 +321,7 @@ test('cutout option reaches approval and provider, and an opaque file remains a 
   await assert.rejects(f.call({...image, background: 'white'}), /Prüfe/);
   await assert.rejects(f.call({...image, background: 'transparent', quality: 'high'}), /Prüfe/);
   const pending = f.call({...image, background: 'transparent'});
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.background, 'transparent');
   assert.equal(sent, undefined);
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
@@ -388,11 +380,7 @@ test('image approval binds reference bytes before editing and never requests a k
   await writeFile(path, bytes);
   await assert.rejects(f.call({...image, references: ['../outside.png']}));
   const pending = f.call({...image, references: ['source.png']});
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.references[0].path, 'source.png');
   assert.equal(proposal.media.estimatedCents, undefined);
   await writeFile(path, 'changed');
@@ -532,11 +520,7 @@ test('image-only automation sends a native image without a key and leaves speech
   await assert.rejects(f.call(image), /bereits/);
   const pending = f.call();
   const rejected = assert.rejects(pending, /nicht freigegeben/);
-  let proposal;
-  for (let i = 0; i < 100 && !proposal; i++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    proposal = f.liveTurn.snapshot(f.liveTurn.conversationId).pending;
-  }
+  const proposal = await waitForApproval(f.liveTurn);
   assert.equal(proposal.media.kind, 'speech');
   f.liveTurn.answer(proposal.id, {mediaAction: randomUUID()});
   await rejected;

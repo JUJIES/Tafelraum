@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID} from 'node:crypto';
 import {createLiveTurn} from './live-turn.mjs';
 import {createAutomationGrants} from './automation-grants.mjs';
@@ -854,7 +855,8 @@ test('closing the verification tab dismisses the live request and rejects a late
   const {run} = state.start(false, await researchGrant(), turn);
   await run({url});
   const pending = run({mode:'verifyDownload'});
-  while (!turn.snapshot('chat').pending) await new Promise(resolve => setTimeout(resolve,10));
+  // Stop polling when the test times out, even if verification never opens.
+  while (!turn.snapshot('chat').pending) await delay(10, undefined, {signal: t.signal});
   const request = turn.snapshot('chat').pending;
   assert.equal(request.website.kind, 'verifyDownload');
   await state.context.pages()[0].close();

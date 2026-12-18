@@ -4,8 +4,8 @@ import {EventEmitter} from 'node:events';
 import {mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile, lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {setTimeout as delay} from 'node:timers/promises';
 import {setImmediate as flush} from 'node:timers/promises';
+import {createPoll} from './test-support/poll.mjs';
 import {createCodexSession} from './codex-session.mjs';
 
 const login = {type: 'chatgpt', authUrl: 'https://auth.openai.com/oauth/authorize?state=synthetic', loginId: 'attempt'};
@@ -253,8 +253,9 @@ async function isolated(t) {
     t.after(() => f.session.close());
     return f;
   }
+  const until = createPoll({attempts: 201, intervalMs: 5});
   async function phase(f, expected) {
-    for (let n = 0; n < 200 && f.session.status().phase !== expected; n++) await delay(5);
+    await until('session phase ' + expected, () => f.session.status().phase === expected);
     assert.equal(f.session.status().phase, expected);
   }
   async function loginOnce() {
