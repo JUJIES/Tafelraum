@@ -50,6 +50,7 @@ With a fresh preview running, use:
 node experiments/agent-integration/check.mjs chromium --external
 node experiments/agent-integration/check-chat-lifecycle.mjs chromium
 node experiments/agent-integration/check-chat-lifecycle.mjs chromium --approval
+node experiments/agent-integration/check-chat-lifecycle.mjs chromium --drafts
 ```
 
 The first command uses the running preview. Repeat it with `webkit` and a
@@ -57,8 +58,10 @@ fresh preview to check worksheet placement and revision, material references,
 reload and Room isolation. The lifecycle command starts its own fixture, checks
 native streamed Markdown, switches lessons with an open turn, interrupts a
 second turn, restarts the server and checks the restored context. The approval
-variant uses the studio fixture and checks a real local App Server tool call. The existing
-`test:agent-onboarding` and `test:agent-switch-browser` app checks remain the
+variant uses the studio fixture and checks a real local App Server tool call. Run
+`--drafts` in Chromium and WebKit for concurrent edits and lost or delayed
+save acknowledgements. The existing `test:agent-onboarding` and
+`test:agent-switch-browser` app checks remain the
 baseline for the canonical product workflow. [Audit and limits (German)](AUDIT.de.md)
 
 ## Offline integration tests
@@ -83,6 +86,12 @@ exhaust the time budgets of the archive and material tests. Finish the web
 build before starting the suite and keep its output in place throughout.
 This suite runs separately from the app's `npm test`. The browser preview
 checks above exercise additional UI workflows.
+
+For host polling, use `test-support/poll.mjs` with the suite's existing attempt
+count and interval. Label the expected event without including request data.
+For one-shot browser requests, use `holdChatRoute` in the shell's
+`lesson-chat-test-helpers.mjs` and release the returned route in the test.
+Register response listeners before releasing a request or triggering a competing write.
 
 ## Live ChatGPT preview
 

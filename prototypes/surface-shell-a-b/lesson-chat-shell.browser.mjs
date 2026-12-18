@@ -1,4 +1,5 @@
 // Run after the web build. The archive, teacher access and ChatGPT replies are synthetic.
+import {holdChatRoute} from './lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -499,10 +500,7 @@ try {
       await page.getByText('Im Materialarchiv gespeichert',{exact:true}).waitFor();
       const locate = page.locator('.lesson-chat-references .chat-locate');
       // A slow first lookup must not reopen a preview the teacher already dismissed.
-      const firstLookup = Promise.withResolvers();
-      await page.route('**/_agent-experiment/reference', route => firstLookup.resolve(route), {times:1});
-      await locate.press('Enter');
-      const delayed = await firstLookup.promise;
+      const delayed = await holdChatRoute(page, 'reference', () => locate.press('Enter'));
       await locate.press('Enter');
       await panel.locator('.lesson-material-hover-preview').waitFor();
       await panel.getByLabel('Material schließen').click();

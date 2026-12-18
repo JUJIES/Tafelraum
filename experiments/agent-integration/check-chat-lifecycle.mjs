@@ -1,3 +1,4 @@
+import {holdChatRoute} from '../../prototypes/surface-shell-a-b/lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {attachment, openLessonFiles} from './lesson-files.mjs';
 import {readFile} from 'node:fs/promises';
@@ -204,27 +205,25 @@ browserCheck: try {
 
     // A poll sees the second window's newer draft before the first
     // window receives its own, already outdated save acknowledgement.
-    const releaseSave = Promise.withResolvers();
-    const newerSaved = Promise.withResolvers();
-    await page.route(changeURL, async route => {
-      const first = await route.fetch();
-      const {draftVersion} = await first.json();
-      const second = await page.request.post(changeURL, {headers: {Origin: origin},
-        data: {...route.request().postDataJSON(), draftVersion,
-          draft: {text: 'Neuer Entwurf', attachments: [], saved: [], keep: false}}});
-      assert.equal(second.status(), 200);
-      newerSaved.resolve((await second.json()).draftVersion);
-      await releaseSave.promise;
-      await route.fulfill({response: first});
-    }, {times: 1});
-    await prompt.fill('Verzögerte Bestätigung');
-    const remoteVersion = await newerSaved.promise;
+    const heldSave = await holdChatRoute(page, 'conversation', () => prompt.fill('Verzögerte Bestätigung'), 10_000);
+    const firstSave = await heldSave.fetch();
+    assert.equal(firstSave.status(), 200);
+    const {draftVersion} = await firstSave.json();
+    let remoteVersion;
     try {
-      await page.waitForResponse(async response => response.url().startsWith(origin + '/_agent-experiment/state?')
-        && (await response.json()).draftVersion === remoteVersion);
+      const [poll, second] = await Promise.all([
+        page.waitForResponse(async response => response.url().startsWith(origin + '/_agent-experiment/state?')
+          && (await response.json()).draftVersion > draftVersion),
+        page.request.post(changeURL, {headers: {Origin: origin},
+          data: {...heldSave.request().postDataJSON(), draftVersion,
+            draft: {text: 'Neuer Entwurf', attachments: [], saved: [], keep: false}}}),
+      ]);
+      assert.equal(second.status(), 200);
+      remoteVersion = (await second.json()).draftVersion;
+      assert.equal((await poll.json()).draftVersion, remoteVersion);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await prompt.inputValue(), 'Verzögerte Bestätigung');
-    } finally { releaseSave.resolve(); }
+    } finally { await heldSave.fulfill({response: firstSave}); }
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Neuer Entwurf',
       undefined, {timeout: 7500});
     assert.equal((await state()).draftVersion, remoteVersion);
@@ -397,27 +396,18 @@ browserCheck: try {
     assert.equal(await selectedId(), original);
     assert.equal(await streamQuestion.count(), 1);
     const second = await create();
-    let releaseDraft;
-    const draftHeld = new Promise(resolve => { releaseDraft = resolve; });
-    const conversationURL = origin + '/_agent-experiment/conversation';
-    let draftStarted;
-    const draftInFlight = new Promise(resolve => { draftStarted = resolve; });
-    const holdDraft = async route => {
-      if (route.request().postDataJSON().op !== 'draft') return route.continue();
-      draftStarted();
-      await draftHeld;
-      await route.continue();
-    };
-    await page.route(conversationURL, holdDraft);
-    const draftResponse = page.waitForResponse(response => response.url() === conversationURL
-      && response.request().postDataJSON().op === 'draft');
-    await prompt.fill('Dieser Entwurf bleibt im zweiten Gespräch.');
+    const heldDraft = await holdChatRoute(page, 'conversation',
+      () => prompt.fill('Dieser Entwurf bleibt im zweiten Gespräch.'), 10_000);
     try {
-      await draftInFlight;
+      assert.equal(heldDraft.request().postDataJSON().op, 'draft');
       assert.equal(await panel.getByText('Entwurf wird gespeichert …').count(), 0);
-    } finally { releaseDraft(); }
-    assert.equal((await draftResponse).status(), 200);
-    await page.unroute(conversationURL, holdDraft);
+    } finally {
+      const [draftResponse] = await Promise.all([
+        page.waitForResponse(response => response.request() === heldDraft.request()),
+        heldDraft.continue(),
+      ]);
+      assert.equal(draftResponse.status(), 200);
+    }
     await attach();
     await expectDraftFile();
     // The completed turn in the first conversation must not block sending in this one.

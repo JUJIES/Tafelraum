@@ -1,3 +1,4 @@
+import {holdChatRoute} from './lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -86,10 +87,7 @@ async function checkDraftExit(browser, origin, lang) {
   });
   await page.goto(origin + '/?exit&lang=' + lang);
   const field = page.locator('form.lesson-chat-composer textarea');
-  const held = Promise.withResolvers();
-  await page.route('**/_agent-experiment/conversation', route => held.resolve(route), {times: 1});
-  await field.fill('A');
-  const first = await held.promise;
+  const first = await holdChatRoute(page, 'conversation', () => field.fill('A'));
   await field.fill('AB');
   await holdFileRead(page);
   await page.locator('form.lesson-chat-composer input[type="file"]').setInputFiles({
@@ -98,18 +96,14 @@ async function checkDraftExit(browser, origin, lang) {
   await page.evaluate(() => { void window.handlers['tafelraum-flush-before-exit']({payload: 1}); });
   await page.waitForFunction(() => window.flushed);
   assert.deepEqual(await page.evaluate(() => window.acks), []);
-  const followup = Promise.withResolvers();
-  await page.route('**/_agent-experiment/conversation', route => followup.resolve(route), {times: 1});
-  await first.fallback();
-  const second = await followup.promise;
+  const second = await holdChatRoute(page, 'conversation', () => first.fallback());
   assert.equal(second.request().postDataJSON().draft.text, 'AB');
   assert.deepEqual(await page.evaluate(() => window.acks), []);
-  const attachment = Promise.withResolvers();
-  await page.route('**/_agent-experiment/conversation', route => attachment.resolve(route), {times: 1});
-  await second.fallback();
-  await page.waitForFunction(() => window.finishFirstFile);
-  await page.evaluate(() => window.finishFirstFile());
-  const third = await attachment.promise;
+  const third = await holdChatRoute(page, 'conversation', async () => {
+    await second.fallback();
+    await page.waitForFunction(() => window.finishFirstFile);
+    await page.evaluate(() => window.finishFirstFile());
+  });
   assert.equal(third.request().postDataJSON().draft.attachments[0].name, 'Probe.txt');
   assert.deepEqual(await page.evaluate(() => window.acks), []);
   const dialog = page.waitForEvent('dialog');
@@ -133,11 +127,10 @@ async function checkModelReconnect(browser, origin, lang) {
   await page.goto(origin + '/?lang=' + lang);
   const picker = page.locator('.chat-model-trigger');
   const menu = page.locator('.chat-model-list');
-  const delayed = Promise.withResolvers();
-  await page.route('**/_agent-experiment/model', route => delayed.resolve(route), {times: 1});
-  await picker.click();
-  await menu.getByRole('button', {name:'GPT-6.1 Sol'}).click();
-  const previous = await delayed.promise;
+  const previous = await holdChatRoute(page, 'model', async () => {
+    await picker.click();
+    await menu.getByRole('button', {name:'GPT-6.1 Sol'}).click();
+  });
   assert.equal(await picker.isEnabled(), false);
   fixture.connectOtherAccount();
   await menu.waitFor({state:'hidden'});
@@ -828,10 +821,7 @@ try {
       await button('Archivieren', 'Archive').waitFor();
       await rename.click();
       await title.fill('Taupunkt am Glas');
-      const heldRename = Promise.withResolvers();
-      await page.route('**/_agent-experiment/conversation', route => heldRename.resolve(route), {times: 1});
-      await title.press('Enter');
-      const saving = await heldRename.promise;
+      const saving = await holdChatRoute(page, 'conversation', () => title.press('Enter'));
       assert.equal(saving.request().postDataJSON().op, 'rename');
       await page.keyboard.type('!');
       assert.equal(await title.inputValue(), 'Taupunkt am Glas', 'Do not accept edits that the pending save will discard');
@@ -1166,10 +1156,7 @@ try {
       assert.equal(await requestCard.evaluate(node => document.activeElement === node), true);
       const partialAnswer = requestCard.locator('input[name="dauer"]');
       await partialAnswer.fill('Zehn Minuten.');
-      const heldAnswer = Promise.withResolvers();
-      await page.route('**/_agent-experiment/answer', route => heldAnswer.resolve(route), {times: 1});
-      await requestCard.locator('button[type="submit"]').click();
-      const answerRoute = await heldAnswer.promise;
+      const answerRoute = await holdChatRoute(page, 'answer', () => requestCard.locator('button[type="submit"]').click());
       assert.deepEqual(answerRoute.request().postDataJSON().value, {dauer: 'Zehn Minuten.'});
       await button('Gespräche öffnen', 'Open conversations').click();
       await page.locator('.lesson-chat-overview').getByRole('button', {name: /Testgespräch ohne Auftrag/}).click();
