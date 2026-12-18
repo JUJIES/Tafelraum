@@ -4,7 +4,7 @@ import {mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:f
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
+import {createPoll} from './test-support/poll.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createLessonChatHost, lessonChatPrefix} from './chat-host.mjs';
@@ -15,14 +15,7 @@ import {readJson} from './read-json.mjs';
 const nativeMac = process.platform === 'darwin' && process.arch === 'arm64';
 const runtime = vendor('node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex');
 
-async function until(get) {
-  for (let count = 0; count < 100; count++) {
-    const value = await get();
-    if (value) return value;
-    await delay(50);
-  }
-  assert.fail('Expected host state did not arrive');
-}
+const until = createPoll({attempts: 100, intervalMs: 50});
 
 // Keep the real process, sandbox, turn routing and rollout persistence.
 // Only account RPCs and the loopback model are synthetic.
@@ -128,7 +121,7 @@ async function managedTeacher(t, persistent) {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {authorizationUrl: 'https://auth.openai.com/synthetic'});
     rpc.events.emit('rpc:account/login/completed', {loginId: 'login', success: true});
-    return until(async () => {
+    return until('verified login', async () => {
       const view = await state();
       return view.status.phase === 'connected' && view;
     });
@@ -240,7 +233,7 @@ async function managedTeacher(t, persistent) {
 
   workspaceId = 'SYNTHETIC_B';
   rpc.events.emit('rpc:account/updated', {authMode: 'chatgpt'});
-  await until(async () => (await state()).status.phase === 'error');
+  await until('workspace mismatch', async () => (await state()).status.phase === 'error');
   assert.equal((await turn(second.connectionId, 'OLD_WORKSPACE')).status, 409);
   const third = await login();
   assert.equal(third.workMode, 'confirm');
@@ -248,31 +241,31 @@ async function managedTeacher(t, persistent) {
   assert.equal((await post('collection', {granted: true}, third.connectionId)).status, 200);
   const interruptedId = randomUUID();
   const interrupted = turn(third.connectionId, 'HOLD_REQUEST', interruptedId);
-  await until(() => held);
+  await until('stream before interrupt', () => held);
   assert.equal((await post('interrupt', {conversationId, turnId: interruptedId}, third.connectionId)).status, 200);
   assert.equal((await (await interrupted).json()).interrupted, true);
-  await until(() => held.destroyed);
+  await until('stream closure after interrupt', () => held.destroyed);
   assert.equal((await state()).connectionId, third.connectionId);
   held = undefined;
   const running = turn(third.connectionId, 'HOLD_REQUEST');
-  await until(() => held);
+  await until('stream before revocation', () => held);
   const revocation = await post('collection', {granted: false}, third.connectionId);
-  await until(() => held.destroyed);
+  await until('stream closure after revocation', () => held.destroyed);
   assert.equal((await running).status, 409);
   assert.equal(prompts.length, 4);
-  await until(async () => (await state()).status.phase === 'error');
+  await until('revoked connection', async () => (await state()).status.phase === 'error');
   const fourth = await login();
   assert.equal(fourth.collection, false);
   assert.equal(revocation.status, 200);
 
   held = undefined;
   const preparing = turn(fourth.connectionId, 'HOLD_REQUEST');
-  await until(() => held);
+  await until('stream before mode change', () => held);
   const reduced = await post('work-mode', {mode: 'draft', expectedMode: 'confirm'}, fourth.connectionId);
   assert.equal(reduced.status, 200);
   assert.equal((await preparing).status, 409);
-  await until(() => held.destroyed);
-  await until(async () => (await state()).status.phase === 'error');
+  await until('stream closure after mode change', () => held.destroyed);
+  await until('connection reset after mode change', async () => (await state()).status.phase === 'error');
   assert.equal((await login()).workMode, 'draft');
 }
 

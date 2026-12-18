@@ -5,6 +5,7 @@ import {mkdir, mkdtemp, realpath, rm, symlink, writeFile} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {createPoll} from './test-support/poll.mjs';
 import {test} from 'node:test';
 import {connectAppServer, toolDiagnostic} from './app-server.mjs';
 import {createLiveTurn} from './live-turn.mjs';
@@ -89,14 +90,7 @@ for await (const line of createInterface({input: process.stdin})) {
   }
 }`;
 
-async function until(get) {
-  for (let i = 0; i < 200; i++) {
-    const value = get();
-    if (value) return value;
-    await delay(10);
-  }
-  assert.fail('Kein erwarteter Zustand vom synthetischen App Server');
-}
+const until = createPoll({attempts: 200, intervalMs: 10});
 
 async function fixture(t, resumeThread) {
   const root = await mkdtemp(join(tmpdir(), 'tafelraum-app-server-'));
@@ -122,7 +116,7 @@ test('native questions and steering stay in one turn, with the proper final answ
   const liveTurn = createLiveTurn('conversation', 'Anfang', []);
   const author = {evidence() {}, close() {}};
   const turn = agent.turn({conversationId: 'conversation', text: 'Anfang', author, liveTurn, context: {}});
-  const pending = await until(() => liveTurn.snapshot('conversation').pending);
+  const pending = await until('native question', () => liveTurn.snapshot('conversation').pending);
   assert.deepEqual(pending.questions.map(item => item.id), ['topic']);
   assert.match(liveTurn.snapshot('conversation').answer, /Nebenfrage zum Arbeitsblatt.*Welches Thema/s);
   assert.doesNotMatch(liveTurn.snapshot('conversation').answer, /Keine Anzeige/);
@@ -130,7 +124,7 @@ test('native questions and steering stay in one turn, with the proper final answ
   assert.equal(liveTurn.snapshot('conversation').pending.id, pending.id);
   assert.equal(liveTurn.answer(pending.id, {topic: 'Wasser'}), true);
   assert.equal(liveTurn.answer(pending.id, 'Zu spät'), false);
-  await until(() => liveTurn.snapshot('conversation').answer.includes('Bearbeitung läuft'));
+  await until('progress after answering', () => liveTurn.snapshot('conversation').answer.includes('Bearbeitung läuft'));
   await assert.rejects(liveTurn.steer({id: randomUUID(), text: 'Ablehnen'}), {steeringUncertain: false});
   await liveTurn.steer({id: randomUUID(), text: 'Aufgabe kürzen'});
   assert.equal((await turn).text, 'Aufgabe gekürzt');
@@ -237,7 +231,7 @@ test('native stream retries survive local reads but stop after a potential effec
           events.emit('rpc:turn/started', {threadId, turn: {id: turnId}});
           for (const tool of tools) await rpc.activeTurn({id: tool, method: 'item/tool/call',
             params: {threadId, turnId, tool, arguments: args}});
-          await delay(0);
+          await until('all native tool replies', () => replies.length === tools.length);
           assert.deepEqual(replies, tools);
           for (let i = 0; i < 3; i++) events.emit('rpc:error', {threadId, turnId, willRetry: true});
           if (!interrupts) {

@@ -6,7 +6,7 @@ import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, w
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
+import {createPoll} from './test-support/poll.mjs';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -58,14 +58,7 @@ function modelReply(response, item) {
   response.end();
 }
 
-async function until(get) {
-  for (let count = 0; count < 150; count++) {
-    const value = await get();
-    if (value) return value;
-    await delay(50);
-  }
-  assert.fail('Expected host state did not arrive');
-}
+const until = createPoll({attempts: 150, intervalMs: 50});
 
 test('bundled model/list reports Astra effort and distinct input and service capabilities', {skip: !nativeMac}, async () => {
   const models = await listNativeModels(await realpath(runtime));
@@ -315,7 +308,7 @@ test('native model requests follow the host connection and current source rights
   });
   let conversationId;
   const turn = (text, data = {}) => post('turn', {conversationId, clientTurnId: randomUUID(), lessonId: active?.id, text, ...data});
-  const approval = async () => until(async () => {
+  const approval = async () => until('approval request', async () => {
     const {running} = await get(a.id, conversationId);
     return running?.pending && {conversationId: running.conversationId, turnId: running.id, requestId: running.pending.id, value: true};
   });
@@ -425,7 +418,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('new generation')).status, 200);
     assert.notEqual(staged.at(-1), oldStage);
     assert.ok(!requests.find(item => item.prompt === 'new generation').body.includes(sourceMarker));
-    await until(async () => stat(oldStage).then(() => false, error => error.code === 'ENOENT'));
+    await until('old staging cleanup', async () => stat(oldStage).then(() => false, error => error.code === 'ENOENT'));
 
     let releaseTool;
     holdTool = new Promise(resolve => { releaseTool = resolve; });
@@ -444,12 +437,12 @@ test('native model requests follow the host connection and current source rights
 
     await setArchive(false);
     const streaming = turn('stream until revoked', {saved: [file.id], contextLessonId: a.id});
-    await Promise.race([until(() => heldResponse), streaming.then(async response => {
+    await Promise.race([until('stream before context removal', () => heldResponse), streaming.then(async response => {
       assert.fail('Streaming ended early: ' + response.status + ' ' + await response.clone().text());
     })]);
     assert.equal((await post('context-remove', {lessonId: a.id, id: file.id})).status, 200);
     assert.equal((await streaming).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after context removal', () => heldResponse.destroyed);
     assert.ok(requests.find(item => item.prompt === 'stream until revoked').body.includes(attachmentMarker));
     assert.equal((await turn('after removal')).status, 200);
     assert.ok(!requests.find(item => item.prompt === 'after removal').body.includes(attachmentMarker));
@@ -475,10 +468,10 @@ test('native model requests follow the host connection and current source rights
     assert.match(requests.find(item => item.prompt === 'collection continues in B').body, /collection starts in A/);
     heldResponse = undefined;
     const revokedCollection = turn('stream until collection revoked');
-    await until(() => heldResponse);
+    await until('stream before collection revocation', () => heldResponse);
     assert.equal((await post('collection', {granted: false}, fixture.connectionId)).status, 200);
     assert.equal((await revokedCollection).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after collection revocation', () => heldResponse.destroyed);
     assert.equal((await get(a.id, conversationId)).collection, false);
     assert.equal((await turn('collection no longer present')).status, 200);
     assert.notEqual(staged.at(-1), collectionStage);
@@ -486,10 +479,10 @@ test('native model requests follow the host connection and current source rights
     active = a;
     heldResponse = undefined;
     const replaced = turn('stream until reconnect');
-    await until(() => heldResponse);
+    await until('stream before reconnect', () => heldResponse);
     await chat.startFixture(origin + '/model');
     assert.equal((await replaced).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after reconnect', () => heldResponse.destroyed);
     assert.equal((await turn('after reconnect')).status, 200);
     const reconnected = requests.find(item => item.prompt === 'after reconnect').body;
     assert.ok(!reconnected.includes('stream until reconnect'));
@@ -501,12 +494,12 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('SYNTHETIC_OTHER_CHAT', {conversationId: foreignId})).status, 200);
     heldResponse = undefined;
     const searchBeforeTrash = turn('search collection then trash');
-    await until(() => heldResponse);
+    await until('stream before source removal', () => heldResponse);
     assert.ok(requests.some(item => item.prompt === 'search collection then trash' && item.body.includes('SYNTHETIC_OTHER_CHAT')));
     const otherSource = await get('', foreignId);
     assert.equal((await post('conversation', {op: 'trash', conversationId: foreignId, revision: otherSource.revision})).status, 200);
     assert.equal((await searchBeforeTrash).status, 409);
-    await until(() => heldResponse.destroyed);
+    await until('stream closure after source removal', () => heldResponse.destroyed);
     const trashed = await get('', foreignId);
     assert.equal((await post('conversation', {op: 'restore', conversationId: foreignId, revision: trashed.revision})).status, 200);
     assert.equal((await post('collection', {granted: false}, reconnectedId)).status, 200);
@@ -530,7 +523,7 @@ test('native model requests follow the host connection and current source rights
     assert.ok(afterRemoval[1].body.includes('scratch empty'));
     assert.ok(!afterRemoval.some(item => item.body.includes(exportedMarker)));
     assert.notEqual(staged.at(-1), exportStage);
-    await until(async () => stat(exportScratch).then(() => false, error => error.code === 'ENOENT'));
+    await until('export cleanup', async () => stat(exportScratch).then(() => false, error => error.code === 'ENOENT'));
     assert.equal((await turn('read retained material')).status, 200);
     assert.ok(requests.some(item => item.prompt === 'read retained material' && item.body.includes(retainedMarker)));
 
@@ -877,13 +870,13 @@ test('Native account replacement drains the old connection and isolates archive 
     peer.user = user;
     peer.events.emit('rpc:account/login/completed', {loginId: 'attempt', success});
   }
-  const waitForPhase = phase => until(async () => {
+  const waitForPhase = phase => until('requested account phase', async () => {
     const value = await state();
     return value.status.phase === phase ? value : undefined;
   });
   let conversationId;
   const turn = (connectionId, text, data) => post('turn', {conversationId, clientTurnId: randomUUID(), lessonId: a.id, text, ...data}, connectionId);
-  const nextQuestion = async () => until(async () => {
+  const nextQuestion = async () => until('native question', async () => {
     const {running} = await state();
     if (!running?.pending) return;
     assert.equal(running.pending.kind, 'questions');
@@ -1070,7 +1063,7 @@ test('Native account replacement drains the old connection and isolates archive 
   const mediaApproval = await post('automation', {kind: 'media', enabled: true, action: randomUUID()}, first.connectionId);
   assert.equal(mediaApproval.status, 200);
   const pendingSearchApproval = post('automation', {kind: 'search', enabled: true, action: randomUUID()}, first.connectionId);
-  const finishSearchApproval = await until(() => releaseSearch);
+  const finishSearchApproval = await until('search approval', () => releaseSearch);
   try {
     assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
   } finally { finishSearchApproval(true); }
@@ -1133,7 +1126,7 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.equal((await post('login')).status, 409);
   assert.equal((await active).status, 409);
   assert.doesNotMatch(JSON.stringify(results.get('context awaiting revocation') ?? []), new RegExp(attachmentMarker));
-  await until(() => revoked.includes('Account A'));
+  await until('old account revocation', () => revoked.includes('Account A'));
   assert.equal((await state()).status.phase, 'disconnecting');
   assert.equal((await post('login')).status, 409);
   releaseClose();
@@ -1499,7 +1492,7 @@ test('authorized material revisions remain available across recall, collection s
   const approveRename = async text => {
     const turnId = randomUUID();
     const response = send(renameId, text, {lessonId: a.id, clientTurnId: turnId});
-    const pending = await until(async () => (await state(renameId)).running?.pending);
+    const pending = await until('rename approval', async () => (await state(renameId)).running?.pending);
     assert.equal(pending.kind, 'approval');
     assert.equal((await post('answer', {conversationId: renameId, turnId, requestId: pending.id, value: true})).status, 200);
     return response;
@@ -1683,7 +1676,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
   const body = {conversationId, clientTurnId, text: 'Synthetische Änderung'};
   const lost = original.send(body);
   const closedRequest = assert.rejects(lost);
-  const id = await until(() => readFile(join(workspace, 'offer-acknowledged'), 'utf8').catch(() => undefined));
+  const id = await until('private offer receipt', () => readFile(join(workspace, 'offer-acknowledged'), 'utf8').catch(() => undefined));
   const [[, persisted]] = await (await openLessonFiles(archive, workspace)).readConversations([conversationId]);
   const [running] = persisted.messages;
   assert.equal(running.status, 'running');
@@ -1733,7 +1726,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
   assert.equal((await originalPreview.json()).data, png);
   const interruptedId = randomUUID();
   const interruption = reopened.send({...body, clientTurnId: interruptedId, text: 'Interrupt after private offer'});
-  const acknowledged = await until(() => readFile(join(workspace, 'interrupt-acknowledged'), 'utf8').catch(() => undefined));
+  const acknowledged = await until('offer receipt before interrupt', () => readFile(join(workspace, 'interrupt-acknowledged'), 'utf8').catch(() => undefined));
   assert.equal((await reopened.post('interrupt', {conversationId, turnId: interruptedId})).status, 200);
   assert.equal((await (await interruption).json()).status, 'interrupted');
   const stopped = (await reopened.get(conversationId)).messages.at(-1);
@@ -1841,7 +1834,7 @@ for (const partial of [false, true]) test(partial
   const {conversationId, connectionId} = await start();
   const payload = {conversationId, text: 'Erzeuge eine Hörprobe.', clientTurnId: randomUUID()};
   const response = post('turn', payload, connectionId);
-  const running = await until(async () => {
+  const running = await until('speech approval', async () => {
     const {running} = await state();
     return running?.pending && running;
   });
@@ -2029,7 +2022,7 @@ test('interrupted speech survives host restart, reopens privately and never repl
   // A native exit during a paid request must not send the remaining segments.
   pendingSpeech = {};
   const request = post('turn', {...payload, clientTurnId: randomUUID()}, restarted.connectionId);
-  await until(() => pendingSpeech.signal);
+  await until('speech request', () => pendingSpeech.signal);
   await host.close();
   assert.equal(pendingSpeech.signal.aborted, true);
   assert.equal((await request).status, 409);
@@ -2094,7 +2087,7 @@ test('steering binds hints to the running conversation and persists native accep
   const other = await (await post('conversation', {op: 'create'})).json();
   const turnId = randomUUID();
   const turn = post('turn', {conversationId, clientTurnId: turnId, text: 'Synthetischer Auftrag'});
-  await until(async () => (await state(conversationId)).running?.steerable);
+  await until('steering availability', async () => (await state(conversationId)).running?.steerable);
   const input = {conversationId, turnId, clientMessageId: randomUUID(), text: 'Aufgabe kürzen'};
   const steer = (change = {}, connection) => post('steer', {...input, ...change}, connection);
   assert.equal((await steer({}, 'wrong-connection')).status, 409);
@@ -2102,7 +2095,7 @@ test('steering binds hints to the running conversation and persists native accep
   assert.equal((await steer({turnId: randomUUID()})).status, 409);
   assert.equal((await steer({text: '   '})).status, 400);
   const pending = steer();
-  await until(() => calls.length === 1);
+  await until('first hint delivery', () => calls.length === 1);
   assert.deepEqual((await state(conversationId)).running.steering, [{id: input.clientMessageId, text: input.text, status: 'pending'}]);
   assert.equal((await state(other.conversationId)).running.steering, undefined);
   const duplicate = steer();
@@ -2121,9 +2114,9 @@ test('steering binds hints to the running conversation and persists native accep
   assert.equal(calls.length, 2);
   const late = {clientMessageId: randomUUID(), text: 'Letzter Hinweis'};
   const lateRequest = steer(late);
-  await until(() => calls.length === 3);
+  await until('last hint delivery', () => calls.length === 3);
   finish.resolve();
-  await until(async () => (await state(conversationId)).running?.steerable === false);
+  await until('steering shutdown', async () => (await state(conversationId)).running?.steerable === false);
   assert.equal((await steer({clientMessageId: randomUUID()})).status, 409);
   lateConfirmation.resolve();
   assert.equal((await lateRequest).status, 200);
