@@ -203,9 +203,39 @@ test('working copies are independent and clean up a partial pair on failure', as
   assert.deepEqual(Object.keys(reopened).sort(), ['id', 'kind', 'path', 'title']);
 });
 
+function fixtureCleanup(t, root) {
+  // Node runs after hooks in registration order. Release dependants before their archive.
+  const tasks = [() => rm(root, {recursive: true, force: true})];
+  t.after(async () => {
+    const errors = [];
+    for (const task of tasks.reverse()) {
+      try { await task(); } catch (error) { errors.push(error); }
+    }
+    if (errors.length) throw new AggregateError(errors, 'Material fixture cleanup failed');
+  });
+  return task => tasks.push(task);
+}
+
+async function closeServer(server) {
+  const closed = once(server, 'close');
+  server.close();
+  server.closeAllConnections();
+  await closed;
+}
+
+async function serveChat(cleanup, getHost, handler) {
+  const server = createServer(handler ?? ((req, res) =>
+    getHost().handle(req, res, new URL(req.url, origin)))).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  cleanup(() => closeServer(server));
+  cleanup(() => getHost()?.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  return origin;
+}
+
 async function lessonFixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-material-results-test-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  const cleanup = fixtureCleanup(t, root);
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
   const webRoot = join(root, 'dist');
@@ -214,26 +244,23 @@ async function lessonFixture(t) {
     prepareAgentKit(resolve('.'), join(root, 'agent-kit')),
   ]);
   const desktop = await createDesktopServer({archiveRoot: archive, webRoot});
-  t.after(() => { desktop.close(); desktop.closeAllConnections(); });
+  cleanup(() => closeServer(desktop));
   const origin = 'http://127.0.0.1:' + desktop.address().port;
   const lessons = await connectLessons({origin, archive, workspace, navigation: true, synthetic: true});
   const lab = await openLabTeacher(origin);
-  t.after(() => lab.close());
-  return {archive, workspace, lessons, origin, destination: lessons.seed.targetID};
+  cleanup(() => lab.close());
+  return {cleanup, archive, workspace, lessons, origin, destination: lessons.seed.targetID};
 }
 
 test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
   const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
-  const {archive, workspace, lessons, destination} = await lessonFixture(t);
+  const {cleanup, archive, workspace, lessons, destination} = await lessonFixture(t);
   let host;
-  const api = createServer((req, res) => {
+  const apiOrigin = await serveChat(cleanup, () => host, (req, res) => {
     const url = new URL(req.url, apiOrigin);
     if (url.pathname.startsWith('/__chat_material/')) return void host.serveMaterial(req, res, url);
     void host.handle(req, res, url);
-  }).listen(0, '127.0.0.1');
-  await once(api, 'listening');
-  const apiOrigin = 'http://127.0.0.1:' + api.address().port;
-  t.after(async () => { await host.close(); api.closeAllConnections(); api.close(); });
+  });
   let revisionSource, savedProof, canvasScratch, beforeImageOffer, afterImageOffer, protectedOffer;
   const options = {previewOrigin: apiOrigin, archive, workspace, lessons, navigation: true, authoring: true, personal: true,
     captureCanvas: async (lesson, elementId) => {
@@ -634,7 +661,7 @@ test('private results survive generation and host replacement and adopt via the 
 
 test('private uploads and generated files retain independent lesson receipts across removal and restart', {timeout: 45_000}, async t => {
   const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
-  const {archive, workspace, lessons, destination, origin} = await lessonFixture(t);
+  const {cleanup, archive, workspace, lessons, destination, origin} = await lessonFixture(t);
   const conversations = await createConversations(await openLessonFiles(archive, workspace));
   const conversationId = conversations.selectedId;
   const results = await createMaterialResults({archive, checkArchive: async () => {}});
@@ -645,10 +672,7 @@ test('private uploads and generated files retain independent lesson receipts acr
   const upload = await results.preserveUpload(conversationId,
     {name: 'Eigenes Bild.png', type: 'image/png', data: png.toString('base64')}, signal);
   let host, connectionId;
-  const server = createServer((req, res) => host.handle(req, res, new URL(req.url, apiOrigin))).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const apiOrigin = 'http://127.0.0.1:' + server.address().port;
-  t.after(async () => { await host?.close(); server.closeAllConnections(); server.close(); });
+  const apiOrigin = await serveChat(cleanup, () => host);
   const recipient = createHash('sha256').update(JSON.stringify(['fixture', apiOrigin])).digest('hex');
   await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
     question: 'Bild?', answer: 'Fertig.', recipient, artifacts: [image], uploads: [{...upload, index: 0}],
@@ -708,7 +732,7 @@ test('private uploads and generated files retain independent lesson receipts acr
 
 test('audio recovery checks the target before importing and reconciles lost acknowledgements', {timeout: 45_000}, async t => {
   const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
-  const {archive, workspace, lessons, destination} = await lessonFixture(t);
+  const {cleanup, archive, workspace, lessons, destination} = await lessonFixture(t);
   const conversations = await createConversations(await openLessonFiles(archive, workspace));
   const conversationId = conversations.selectedId;
   const results = await createMaterialResults({archive, checkArchive: async () => {}});
@@ -716,10 +740,7 @@ test('audio recovery checks the target before importing and reconciles lost ackn
   const audio = await results.offer(conversationId, {kind: 'file', title: 'Ton',
     files: [{root: workspace, path: 'Ton.wav', packageFolder: false}]}, new AbortController().signal);
   let host;
-  const server = createServer((req, res) => host.handle(req, res, new URL(req.url, origin))).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const origin = 'http://127.0.0.1:' + server.address().port;
-  t.after(async () => { await host?.close(); server.closeAllConnections(); server.close(); });
+  const origin = await serveChat(cleanup, () => host);
   const recipient = createHash('sha256').update(JSON.stringify(['fixture', origin])).digest('hex');
   // Older chats can have an uncertain receipt without the original archive path.
   await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
@@ -834,6 +855,7 @@ test('direct placement rejects changed roles and retries a partial archive with 
 test('revocation during the last source check blocks in-flight and subsequent previews', async t => {
   const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-preview-revoke-')));
+  const cleanup = fixtureCleanup(t, root);
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
   await Promise.all([mkdir(archive), mkdir(workspace)]);
@@ -857,7 +879,7 @@ test('revocation during the last source check blocks in-flight and subsequent pr
   let listings = 0;
   const incoming = Promise.withResolvers();
   const gate = Promise.withResolvers();
-  const server = createServer(async (req, res) => {
+  const origin = await serveChat(cleanup, () => host, async (req, res) => {
     const url = new URL(req.url, origin);
     const json = body => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(body));
     if (url.pathname === '/api/archive/status') return json({available: true, archiveRoot: archive});
@@ -870,9 +892,8 @@ test('revocation during the last source check blocks in-flight and subsequent pr
       return json({basis, lessonId: 'target', materials: [source]});
     }
     await host.handle(req, res, url);
-  }).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  });
+  cleanup(() => gate.resolve());
   const recipient = createHash('sha256').update(JSON.stringify(['fixture', origin])).digest('hex');
   await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
     question: 'Prüfdatei?', answer: 'Liegt vor.', recipient, artifacts: [
@@ -886,13 +907,6 @@ test('revocation during the last source check blocks in-flight and subsequent pr
   await host.startFixture(origin);
   const get = () => fetch(origin + lessonChatPrefix + 'state?conversationId=' + conversationId,
     {headers: {'X-Tafelraum-Agent': '1'}});
-  t.after(async () => {
-    gate.resolve();
-    await host.close();
-    server.closeAllConnections();
-    server.close();
-    await rm(root, {recursive: true, force: true});
-  });
   const {connectionId} = await (await get()).json();
   const post = (action, data) => fetch(origin + lessonChatPrefix + action, {method: 'POST',
     signal: AbortSignal.timeout(8000), headers: {'Content-Type': 'application/json', Origin: origin,
