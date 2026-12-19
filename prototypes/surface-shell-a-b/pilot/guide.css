@@ -125,9 +125,7 @@ button[data-guide-icon] {
   left: -7px;
   top: -6px;
   opacity: 0;
-  transition:
-    opacity 0.32s,
-    transform 1.12s cubic-bezier(0.37, 0.06, 0.24, 1);
+  transition: opacity 0.24s;
   filter: drop-shadow(0 3px 4px #001c2966);
   z-index: 3;
 }
@@ -381,9 +379,6 @@ button[data-guide-icon] {
   .guide-target {
     display: none;
   }
-}
-.pil.drag .guide-pointer {
-  transition-duration: 0.32s, 2.4s;
 }
 .guide-message,
 .pil .guide-free {

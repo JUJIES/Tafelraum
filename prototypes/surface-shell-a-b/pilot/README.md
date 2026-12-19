@@ -20,6 +20,10 @@ Keep the picker visible while the isolated frame loads. After image decoding set
 
 The confirmation uses the shell dialog layout with lesson colours. **Weiter üben** resumes the previous state. **Übung beenden** discards the exercise.
 
+## Demonstration pointer
+
+The guide positions the pointer before showing it, then eases toward the live material button or thumbnail. The held drag starts at the same thumbnail and travels more slowly. Reduced motion skips travel. For new or changed demonstrations run `node pilot/check-motion.mjs` against the preview and review timing at normal speed. It samples visible movement in Chromium and WebKit and reports elapsed movement time, path length, direct distance and endpoint error in CSS pixels.
+
 ## Voice
 
 The sixteen local MP3 clips use the OpenAI Marin AI voice. They were generated once with the project's Realtime speech helper from the German sentences in `narration.json`. The captions use those sentences. Update a changed sentence and its matching recording together. Playback needs no API key or online service. The speaker button silences the guide. Automatic steps leave a reading interval and wait for the recording to end. A separate timeout covers loading. A user action can interrupt a spoken hint.

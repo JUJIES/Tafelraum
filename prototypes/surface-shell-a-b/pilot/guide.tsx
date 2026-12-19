@@ -256,8 +256,44 @@ function Guide() {
       } while (line !== player.finished());
     }
     const pointer = cursor.current!;
-    function move(at: { x: number; y: number }) {
-      pointer.style.transform = 'translate3d(' + at.x + 'px,' + at.y + 'px,0)';
+    type Point = ReturnType<typeof middle>;
+    const move = ({ x, y }: Point) => {
+      pointer.style.transform = `translate3d(${x}px,${y}px,0)`;
+    };
+    // Place the hidden pointer first. Only the deliberate, target-bound stroke is visible.
+    async function glide(to: () => Point, pickup?: Point) {
+      const end = to();
+      const center = middle(board()!);
+      const dx = center.x - end.x,
+        dy = center.y - end.y;
+      const fraction = Math.min(0.65, 260 / (Math.hypot(dx, dy) || 1));
+      const origin = pickup ?? { x: end.x + dx * fraction, y: end.y + dy * fraction };
+      const distance = Math.hypot(end.x - origin.x, end.y - origin.y);
+      const duration = pickup ? Math.min(2100, 950 + distance) : 480 + distance * 1.6;
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!pickup) {
+        move(reduced ? end : origin);
+        pointer.style.opacity = '1';
+        await sleep(220);
+      }
+      let elapsed = 0,
+        previous = performance.now();
+      while (!reduced && elapsed < duration) {
+        const now = await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+        check();
+        if (!stopped.current) elapsed += Math.min(50, Math.max(0, now - previous));
+        previous = now;
+        if (stopped.current) continue;
+        // Minimum-jerk easing starts and ends with zero speed and acceleration.
+        const t = Math.min(elapsed / duration, 1);
+        const progress = t ** 3 * (10 + t * (-15 + 6 * t));
+        const target = to();
+        move({
+          x: origin.x + (target.x - origin.x) * progress,
+          y: origin.y + (target.y - origin.y) * progress,
+        });
+      }
+      move(to());
     }
     async function run() {
       const trigger = await until(() => (button()?.disabled === false ? button() : null));
@@ -268,12 +304,7 @@ function Guide() {
       await present('canvas');
       await present('tools');
       trigger.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      await present('open', async () => {
-        move({ x: innerWidth * 0.77, y: innerHeight * 0.62 });
-        pointer.style.opacity = '1';
-        await sleep(780);
-        move(middle(trigger));
-      });
+      await present('open', () => glide(() => middle(trigger)));
       if (from <= chapterOf('open')) {
         move(middle(trigger));
         pointer.classList.add('tap');
@@ -289,11 +320,11 @@ function Guide() {
       await present('panel');
       await present('compare');
       await present('purpose');
+      const thumbnail = image.querySelector<HTMLElement>('.lesson-material-thumb') ?? image;
+      const pickup = () => middle(thumbnail);
       await present('pick', async () => {
-        move({ ...middle(image), x: rect(image).left + 28 });
-        await sleep(950);
-        pointer.style.opacity = '1';
-        await sleep(850);
+        await glide(pickup);
+        await sleep(300);
         pointer.classList.add('tap');
       });
       pointer.classList.remove('tap');
@@ -308,19 +339,19 @@ function Guide() {
             clientY: at.y,
           }),
         );
-      if (!drag('dragstart', image, middle(image))) throw Error('Drag unavailable');
+      const startPoint = pickup();
+      if (!drag('dragstart', image, startPoint)) throw Error('Drag unavailable');
       try {
         await present('drag', async () => {
           await sleep(750);
-          move(targets().first);
-          await sleep(2700);
-          move(targets().first);
+          await glide(() => targets().first, startPoint);
         });
         const placeMorning = async () => {
           if (from <= chapterOf('pick')) await sleep(1050);
           const { first, second } = targets();
           if (!anchorDrop) throw Error('Canvas unavailable');
           nightCenter = anchorDrop({ clientX: second.x, clientY: second.y });
+          move(first);
           drag('drop', board()!, first);
           pointer.style.opacity = '0';
           await until(() => used('Morgen'));

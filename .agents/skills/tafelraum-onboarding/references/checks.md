@@ -10,12 +10,31 @@ lesson before widening scope. Keep normal app checks independent.
 | Single caption or pronunciation | Review only the affected take, with adjacent context if needed. Verify fingerprints and play the transition. |
 | Interaction, timing or progression | Exercise the affected route, handoff, completion and exit with synthetic data. Check both engines for shared behaviour. |
 | Step navigation | Jump ahead, back and to the same step during playback. Verify entry state, current label, collapsed controls, no stale effects and no duplicate external calls. |
-| New lesson | Accept that lesson end to end, including recordings, restart, cancellation and return. |
+| New lesson | Accept that lesson end to end, including pointer motion, recordings, restart, cancellation and return. |
 | Explicit full tutorial acceptance | Run all available lesson routes separately from app acceptance. Reuse unchanged audio approvals unless a fresh listening audit is requested or evidence warrants it. |
 
 Escalate only for a demonstrated dependency or failure. No automatic suite hook
 in app builds. The existing browser script runs the entire single pilot. It has
 no per-step flag. For a narrow visual review navigate directly through the preview.
+
+## Pointer motion
+
+For each new lesson or revised motion, list the demonstrated approaches,
+presses, drags and releases. Watch each at normal speed with the narration.
+Check that the tip arrives before the click, holds at pickup and releases at
+the intended spot. Look for unexplained turns, apparent jumps from a previous
+cue, overshoot, long idle waits and distracting movement during explanations.
+
+Run `node pilot/check-motion.mjs` against the running preview for the current
+lesson. Extend the cue and target mapping for new demonstrations. Sample the
+visible tip on animation frames, including fade-in. Compare travelled length
+with the start-to-end distance and measure the final error against live controls
+or the drop event. Check acceleration and braking, not just endpoint accuracy.
+The pilot's direct strokes allow 4% extra path plus 2 CSS pixels and less than
+2 pixels of endpoint error. These are regression tolerances for this lesson.
+Review intentional detours individually. Compare compact and wide layouts,
+pause mid-drag, jump away and check reduced motion. Keep this separate from
+ordinary app builds. Judge naturalness visually as well as numerically.
 
 ## One recording
 

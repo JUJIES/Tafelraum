@@ -15,6 +15,8 @@ working tree or copy a private archive into the pilot.
 - For a discussion, capture recommendations and tradeoffs without building features.
 - For lesson changes, start with the affected cue and its observable outcome.
   Use [product decisions](references/product.md) for authoring, control, isolation or AI.
+- For every new guided lesson or changed demonstration, review visible pointer
+  paths with the [motion checks](references/checks.md#pointer-motion).
 - For audio, maintenance or acceptance, use [targeted checks](references/checks.md).
   Ordinary builds and cosmetic app edits do not trigger tutorial acceptance or listening.
 - For classroom explanations shown to students, use the [HTML workflow](../../../docs/agent-video/README.md).
@@ -29,7 +31,8 @@ browser pilot **Materialien platzieren** (sample lesson **Tag und Nacht**). Chec
 | Hat, lesson choice, frame and return | `lessons.tsx`, `lessons.css` |
 | Sample archive, loopback isolation and lifetime | `start.mjs` |
 | Cues, demonstration, handoff and completion | `guide.tsx` |
-| Highlights, pointer, motion and dialogs | `guide.css` |
+| Pointer movement and path checks | `guide.tsx` (glide), `check-motion.mjs` |
+| Highlights, pointer styling and dialogs | `guide.css` |
 | Caption, sound and playback | `narration.json`, `audio/`, `voice.ts` |
 | Floating bar, menu and captions | `controls.tsx`, `controls.css` |
 | Recording acceptance and browser regression | `recordings.mjs`, `recordings.json`, `check.mjs`, `check-jumps.mjs` |

@@ -18,6 +18,12 @@ Use these as planning questions, without introducing a second runtime schema.
   Prefer stable action names over translated text, coordinates and positional
   narration. Check overflow menus when docking changes. Adapt a changed flow
   directly instead of adding runtime computer use.
+- Position the hidden pointer before fading it in. Approach the real control or
+  thumbnail in one readable stroke. Ease in and brake before pressing. Avoid
+  arbitrary screen waypoints, random jitter and decorative loops. Use a longer
+  movement for a held drag. Match the visual pickup, drop and actual event
+  coordinates. Pause and cancel movement with the lesson. With reduced motion,
+  indicate the destination without sweeping across the screen.
 - Pulse the actual icon or check. For larger surfaces match bounds and corner
   radius. Paint the pulse below floating panels and dim those panels when the
   underlying canvas is the target. Use a fine inner line and a soft light pulse with no scaling. Respect
