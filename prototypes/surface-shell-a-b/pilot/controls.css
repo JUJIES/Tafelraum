@@ -1,6 +1,8 @@
-.lesson-controls {
+:is(.lesson-controls, .lesson-confirm) {
   --lesson-controls-ink: #146652;
   --lesson-controls-tint: #e7f2eb;
+}
+.lesson-controls {
   position: fixed;
   z-index: 100001;
   top: 82px;
@@ -16,7 +18,7 @@
   align-items: center;
   gap: 12px;
 }
-:root[data-theme='dark'] .lesson-controls {
+:root[data-theme='dark'] :is(.lesson-controls, .lesson-confirm) {
   --lesson-controls-ink: #98deca;
   --lesson-controls-tint: #263d36;
 }

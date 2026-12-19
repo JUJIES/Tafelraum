@@ -4,7 +4,7 @@ From the shell project run `node pilot/start.mjs` with the project Node runtime 
 
 ## Interaction brief
 
-In the German browser preview, choose the graduation cap (**Lektionen**) between Settings and Fullscreen, select **Tag und Nacht** and start. The guide introduces the canvas and toolbar, then contrasts the two stored resources with the still empty board. Both canvas cues highlight the entire workspace, including the area behind the floating material panel. Watch the sunrise illustration move onto the board and check its in-use indicator. When the pointer disappears, drag the night image or use its plus button. The target is anchored to the scene when the sunrise is dropped. Pan or zoom to see it follow that point. Drag the night image into the target for a glow and **Loslassen** prompt. Release to snap to its centre. Outside the target normal placement applies. The guide pulses the actual material button icon and the sunrise’s in-use check during their cues. Reduced motion keeps a static glow. Larger areas use their actual bounds and corner radius, a one-pixel inner line and a gentle light pulse without scaling.
+In the German browser preview, choose the graduation cap (**Lektionen**) between Settings and Fullscreen, select **Materialien platzieren** and start. **Tag und Nacht** is the sample classroom lesson. Keep the two landscape previews on the welcome card and audio controls in the floating bar. The guide introduces the canvas and toolbar, then contrasts the two stored resources with the still empty board. Both canvas cues highlight the entire workspace, including the area behind the floating material panel. The pulse is painted inside the workspace below the panel. During the empty-board comparison the panel stays visible and dimmed. Watch the sunrise illustration move onto the board and check its in-use indicator. When the pointer disappears, drag the night image or use its plus button. The target is anchored to the scene when the sunrise is dropped. Pan or zoom to see it follow that point. Drag the night image into the target for a glow and **Loslassen** prompt. Release to snap to its centre. Outside the target normal placement applies. The guide pulses the actual material button icon and the sunrise’s in-use check during their cues. Reduced motion keeps a static glow. Larger areas use their actual bounds and corner radius, a one-pixel inner line and a gentle light pulse without scaling.
 
 Success follows both rows' in-use state. This confirms placement, independently of the precise drop position or a durable save.
 
@@ -13,6 +13,12 @@ The floating bar stays centred across the entire canvas even with the material p
 Selecting any step, including the current one, discards practice edits. The child frame unmounts its shell, requests a new synthetic lesson via `/seek`, clears its own cached session selection and restores the required scene. Steps six and seven prepare the morning image on the board. **Selbst ausprobieren** includes the handoff and completion.
 
 Confirming exit returns to the original practice board. After free practice use the back arrow in the top bar. Replay starts with a new lesson. Escape gives open dialogs priority. The prototype targets desktop windows and respects reduced motion.
+
+## Entering and leaving
+
+Keep the picker visible while the isolated frame loads. After image decoding settles, the guide waits for the canvas connection and material button, closes the practice sidebar and signals readiness to its parent. Only the active frame at its expected origin can trigger the fade. A frame that fails to become ready within 15 seconds returns to the picker with a retry message. Reduced motion skips the transition.
+
+The confirmation uses the shell dialog layout with lesson colours. **Weiter üben** resumes the previous state. **Übung beenden** discards the exercise.
 
 ## Voice
 

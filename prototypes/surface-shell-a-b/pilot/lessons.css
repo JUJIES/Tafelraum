@@ -23,8 +23,8 @@
   border: 0;
   border-radius: 22px;
   color: #172f30;
-  background: #fffdf8;
-  box-shadow: 0 20px 65px #10242833;
+  background: transparent;
+  overflow: visible;
   font:
     16px/1.45 -apple-system,
     BlinkMacSystemFont,
@@ -35,21 +35,38 @@
   background: #12262870;
   backdrop-filter: blur(3px);
 }
-.lesson-dialog.running {
+.lesson-dialog iframe {
+  position: fixed;
+  inset: 0;
   width: 100vw;
   height: 100dvh;
-  max-width: none;
-  max-height: none;
-  overflow: hidden;
-  border-radius: 0;
-}
-.lesson-dialog iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
   border: 0;
+  opacity: 0;
+  transition: opacity 380ms ease;
+}
+.lesson-dialog.running iframe {
+  opacity: 1;
+}
+.lesson-dialog.running .lesson-list {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 220ms ease,
+    visibility 0s 220ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lesson-dialog iframe,
+  .lesson-dialog.running .lesson-list {
+    transition: none;
+  }
 }
 .lesson-list {
+  position: relative;
+  background: #fffdf8;
+  border-radius: inherit;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-shadow: 0 20px 65px #10242833;
   padding: 16px 24px 24px;
 }
 .lesson-list header {
@@ -63,8 +80,7 @@
   font-size: 25px;
   letter-spacing: -0.7px;
 }
-.lesson-list p,
-.lesson-dialog [role='status'] {
+.lesson-list p {
   margin: 0 0 20px;
   color: #475c59;
   font-size: 15px;
@@ -139,9 +155,7 @@
   font-weight: 500;
   color: #47605a;
 }
-.lesson-dialog [role='status'] {
-  margin: 0 24px 16px;
-}
+
 @media (max-width: 480px) {
   .lesson-thumb {
     width: 64px;

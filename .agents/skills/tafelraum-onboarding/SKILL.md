@@ -22,7 +22,7 @@ working tree or copy a private archive into the pilot.
 ## Find the owner
 
 Work from `prototypes/surface-shell-a-b/`. The current reference is the German
-browser pilot **Tag und Nacht**. Check these files before assuming a capability exists.
+browser pilot **Materialien platzieren** (sample lesson **Tag und Nacht**). Check these files before assuming a capability exists.
 
 | Change | Entry point under `pilot/` |
 |---|---|

@@ -1,3 +1,4 @@
+import { lessonTitle } from './lessons';
 import { useEffect, useRef } from 'react';
 import {
   Captions,
@@ -79,7 +80,7 @@ export default function Controls({
       {open && (
         <nav aria-label="Schritte" className="lesson-controls-list">
           <header>
-            Materialien platzieren <button onClick={reset}>Von vorne</button>
+            {lessonTitle} <button onClick={reset}>Von vorne</button>
           </header>
           <div>
             {steps.map((title, i) => (
@@ -107,7 +108,7 @@ export default function Controls({
         <div className="lesson-controls-id">
           <GraduationCap aria-hidden="true" />
           <span>
-            Lektion: <strong>Materialien platzieren</strong>
+            Lektion: <strong>{lessonTitle}</strong>
           </span>
         </div>
         <button

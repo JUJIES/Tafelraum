@@ -19,7 +19,8 @@ Use these as planning questions, without introducing a second runtime schema.
   narration. Check overflow menus when docking changes. Adapt a changed flow
   directly instead of adding runtime computer use.
 - Pulse the actual icon or check. For larger surfaces match bounds and corner
-  radius, use a fine inner line and a soft light pulse with no scaling. Respect
+  radius. Paint the pulse below floating panels and dim those panels when the
+  underlying canvas is the target. Use a fine inner line and a soft light pulse with no scaling. Respect
   reduced motion and both themes. Anchor drop hints to scene coordinates,
   show hover feedback and snap on release. Clear effects and input restrictions
   on step change, restart and exit.
@@ -27,7 +28,7 @@ Use these as planning questions, without introducing a second runtime schema.
 ## Current pilot and intended desktop behaviour
 
 The pilot uses temporary synthetic archives in separate loopback frames.
-The parent stays mounted. The seven-step menu pauses playback and lets teachers
+The parent stays mounted and keeps the picker visible until the child signals readiness. The seven-step menu pauses playback and lets teachers
 rebuild any step from a fresh synthetic lesson, discarding practice edits. The demo locks input, then the practice step permits
 interaction. Escape respects dialogs. The pilot has no live assistant or native
 services. Verify implementation before treating the following targets as shipped.
@@ -44,7 +45,7 @@ services. Verify implementation before treating the following targets as shipped
 - Demonstration owns control. Hand over only at defined steps. In guided practice
   keep context visible, dim unrelated items and restrict actions across buttons,
   shortcuts, menus and drag routes. Keep exit reachable. Pause for exit confirmation
-  with “Weiter üben” and “Übungsmodus beenden”. Resume safely on cancellation.
+  with “Weiter üben” and “Übung beenden”. Resume safely on cancellation.
   Free practice belongs at an explicit endpoint. Later challenges can allow
   different solutions and check real outcomes. Prefer local checks over AI grading.
 

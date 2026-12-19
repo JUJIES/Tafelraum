@@ -19,10 +19,11 @@ async function check(engine, drag) {
     page.setDefaultTimeout(6000);
     await page.goto('http://127.0.0.1:51985/');
     const trigger = page.getByRole('button', { name: 'Lektionen', exact: true });
-    const frame = page.frameLocator('iframe[title="Tag und Nacht"]');
+    const frame = page.frameLocator('iframe[title="Materialien platzieren"]');
     const open = async () => {
       await trigger.click();
       await page.locator('.lesson-choice').click();
+      await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
       await frame.locator('.pil.welcome').waitFor();
     };
     const clips = new Set();
@@ -93,7 +94,22 @@ async function check(engine, drag) {
         const area = await frame.locator(surfaces[name]).boundingBox();
         for (const key of ['x', 'y', 'width', 'height'])
           assert.ok(Math.abs(ring[key] - area[key]) < 1, 'Misaligned highlight at ' + name + ': ' + key);
-        assert.equal(await spot.evaluate(el => getComputedStyle(el, '::after').animationName), 'guide-light');
+        if (surfaces[name] === '.workspace') {
+          assert.equal(await spot.evaluate(el => getComputedStyle(el, '::after').content), 'none');
+          assert.equal(await frame.locator('.workspace').evaluate(el =>
+            getComputedStyle(el, '::before').animationName), 'guide-light');
+        } else {
+          assert.equal(await spot.evaluate(el => getComputedStyle(el, '::after').animationName), 'guide-light');
+        }
+        if (['panel', 'compare', 'purpose'].includes(name)) {
+          const shaded = await frame.locator('.lesson-material-panel').evaluate(el => {
+            const shade = getComputedStyle(el, '::after');
+            const pulse = getComputedStyle(el.closest('.workspace'), '::before');
+            return shade.content !== 'none' && shade.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+              Number(pulse.zIndex) < Number(getComputedStyle(el).zIndex);
+          });
+          assert.equal(shaded, name === 'compare', 'Panel shading at ' + name);
+        }
       }
       if (process.env.PILOT_SCREEN) {
         await page.waitForTimeout(1250);
@@ -155,12 +171,15 @@ async function check(engine, drag) {
     }
     await frame.locator('.pil.welcome').waitFor();
     assert.notEqual(await page.locator('iframe[title]').getAttribute('src'), old);
-    await frame.getByRole('button', { name: 'Vorlesen' }).click();
+    await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
+    assert.equal(await frame.locator('.guide-card button').count(), 2);
     await start();
+    await frame.getByRole('button', { name: 'Ton ausschalten' }).click();
+    await frame.getByRole('button', { name: 'Ton einschalten' }).waitFor();
     await frame.locator('.pil.canvas').waitFor({ timeout: 15000 });
     assert.equal(await frame.locator('[data-used=true]').count(), 0);
     await page.keyboard.press('Escape');
-    await frame.locator('dialog[open]').getByText('Übung beenden').click();
+    await frame.locator('dialog[open]').getByRole('button', { name: 'Übung beenden', exact: true }).click();
     await page.locator('iframe[title]').waitFor({ state: 'detached' });
     await trigger.waitFor();
     assert.equal(await page.locator('#root').getAttribute('inert'), null);

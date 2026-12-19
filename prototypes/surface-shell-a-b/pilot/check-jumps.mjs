@@ -18,8 +18,23 @@ async function verify(engine) {
     page.setDefaultTimeout(7500);
     await page.goto('http://127.0.0.1:51985/');
     await page.getByRole('button', { name: 'Lektionen' }).click();
+    // Hold the child navigation to verify that no blank frame replaces the picker.
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/*', async (route) => {
+      if (route.request().isNavigationRequest()) await pending;
+      await route.continue();
+    });
     await page.locator('.lesson-choice').click();
-    const f = page.frameLocator('iframe[title="Tag und Nacht"]');
+    const loading = page.locator('.lesson-dialog iframe[inert]');
+    await loading.waitFor({ state: 'attached' });
+    assert.equal(await loading.evaluate((el) => getComputedStyle(el).opacity), '0');
+    assert.ok(await page.getByText('Übung wird vorbereitet …').isVisible());
+    release();
+    const f = page.frameLocator('iframe[title="Materialien platzieren"]');
+    await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
     await f.getByRole('button', { name: /Übung starten/ }).click();
     const toggle = f.locator('.lesson-controls-switch');
     const menu = f.locator('.lesson-controls-list');
@@ -69,10 +84,16 @@ async function verify(engine) {
     await jump(1, 'goal');
     await jump(7, 'try');
     await jump(7, 'try');
-    await f.getByLabel('Übung beenden').click();
-    await f.getByText('Weiter üben').click();
+    await f.getByRole('button', { name: 'Übung beenden', exact: true }).click();
+    const confirm = f.getByRole('dialog', { name: 'Übung beenden?' });
+    await confirm.waitFor();
+    if (process.env.PILOT_SCREEN) {
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: process.env.PILOT_SCREEN + engine.name() + '-exit.png' });
+    }
+    await confirm.getByText('Weiter üben').click();
     await page.keyboard.press('Escape');
-    await f.locator('dialog[open]').getByText('Übung beenden').click();
+    await f.locator('dialog[open]').getByRole('button', { name: 'Übung beenden', exact: true }).click();
     await page.locator('iframe[title]').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'passed');

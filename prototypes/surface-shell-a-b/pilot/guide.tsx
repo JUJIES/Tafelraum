@@ -3,13 +3,13 @@ import { writeBrowserCache } from '../src/browser-cache';
 import { App } from '../src/App';
 import '@excalidraw/excalidraw/index.css';
 import '../src/styles.css';
-import { LessonButton, host, leaveLesson } from './lessons';
+import { LessonButton, host, leaveLesson, lessonTitle } from './lessons';
 import lines from './narration.json';
 import Controls from './controls';
 import { Narrator } from './voice';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowRight, Check, MousePointer2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowRight, Check, GraduationCap, MousePointer2, Play, X } from 'lucide-react';
 import morning from './Morgen.png';
 import night from './Nacht.png';
 import './guide.css';
@@ -19,6 +19,8 @@ const panel = '.lesson-material-panel[data-state="open"]';
 const row = (name: string) => find(panel + ' [data-material-path="' + name + '.png"]');
 const button = () => document.querySelector<HTMLButtonElement>('button[data-chat-archive]');
 const board = () => find('.workspace');
+const closeSidebar = () =>
+  document.querySelector<HTMLButtonElement>('.archive-toggle[aria-label="Unterricht schließen"]')?.click();
 const used = (name: string) => row(name)?.dataset.used === 'true';
 const rect = (el: HTMLElement) => el.getBoundingClientRect();
 const middle = (el: HTMLElement) => {
@@ -63,8 +65,8 @@ const dropGuide = {
 
 const cues = {
   welcome: [
-    'Tag und Nacht',
-    'Ich zeige dir, wie du ein Bild auf die Tafel ziehst. Beim zweiten übernimmst du.',
+    lessonTitle,
+    'Ich zeige dir, wie du ein Bild aus der Materialablage auf die Tafel ziehst. Beim zweiten Bild bist du dran.',
   ],
   error: [
     'Die Vorführung hat angehalten',
@@ -137,6 +139,24 @@ function Guide() {
   const focus = useRef<HTMLDivElement>(null),
     cursor = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const origin = host;
+    if (!origin) return;
+    let frame = 0;
+    const ready = () => {
+      if (!anchorDrop || button()?.disabled !== false) {
+        frame = requestAnimationFrame(ready);
+        return;
+      }
+      closeSidebar();
+      frame = requestAnimationFrame(() => window.parent.postMessage('ready', origin));
+    };
+    const images = Array.from(card.current?.querySelectorAll('img') ?? []);
+    void Promise.allSettled(images.map((image) => image.decode())).then(() => {
+      frame = requestAnimationFrame(ready);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const practice = ['try', 'reopen', 'missing'].includes(step);
   const intro = step === 'welcome';
   const reset = () => {
@@ -241,9 +261,7 @@ function Guide() {
     }
     async function run() {
       const trigger = await until(() => (button()?.disabled === false ? button() : null));
-      document
-        .querySelector<HTMLButtonElement>('.archive-toggle[aria-label="Unterricht schließen"]')
-        ?.click();
+      closeSidebar();
       await until(() => anchorDrop);
       if (from > 0) await sleep(250);
       await present('goal');
@@ -482,14 +500,27 @@ function Guide() {
           exit={exit}
         />
       )}
-      <dialog className="lesson-confirm" ref={confirmExit} onClose={() => ask(false)}>
-        <strong>Übungsmodus beenden?</strong>
-        <p>Deine Übungsdaten werden verworfen. Du kehrst zu deiner Tafel zurück.</p>
-        <button onClick={() => confirmExit.current?.close()}>Weiter üben</button>
-        <button onClick={leave}>Übung beenden</button>
+      <dialog
+        className="interactive-reset-dialog lesson-confirm"
+        ref={confirmExit}
+        onClose={() => ask(false)}
+        aria-labelledby="lesson-exit-title"
+        aria-describedby="lesson-exit-description"
+      >
+        <GraduationCap className="lesson-confirm-icon" size={22} aria-hidden="true" />
+        <div className="interactive-reset-dialog__copy">
+          <h2 id="lesson-exit-title">Übung beenden?</h2>
+          <p id="lesson-exit-description">
+            Du kehrst zu deiner Tafel zurück. Änderungen aus der Übung werden verworfen.
+          </p>
+        </div>
+        <div className="interactive-reset-dialog__actions">
+          <button onClick={() => confirmExit.current?.close()}>Weiter üben</button>
+          <button onClick={leave}>Übung beenden</button>
+        </div>
       </dialog>
       <div className={'pil ' + step} data-practice={practice}>
-        {intro && <div className="veil" />}
+        {(intro || step === 'goal') && <div className="veil" />}
         <div ref={focus} className="guide-spot" />
         {step === 'try' && (
           <div className="guide-board">
@@ -527,7 +558,7 @@ function Guide() {
           </button>
         )}
         {(intro || step === 'error') && (
-          <div className="guide-card" ref={card} role="region" aria-label="Tafelraum kennenlernen">
+          <div className="guide-card" ref={card} role="region" aria-labelledby="guide-card-title">
             {intro && (
               <div className="duo">
                 <img src={morning} alt="Sonnenaufgang am See" />
@@ -536,26 +567,14 @@ function Guide() {
             )}
             <div className="guide-content">
               <div className="guide-row">
-                <span>Tafelraum kennenlernen</span>
-                <button
-                  title="KI-Stimme von OpenAI · Marin"
-                  aria-label="Vorlesen"
-                  aria-pressed={audio}
-                  onClick={toggleAudio}
-                >
-                  {audio ? <Volume2 /> : <VolumeX />}
-                </button>
+                <span>Lektion 1 · ca. 2 Min.</span>
                 <button title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
                   <X />
                 </button>
               </div>
               <div aria-live="polite">
-                <h2>{cues[step][0]}</h2>
+                <h2 id="guide-card-title">{cues[step][0]}</h2>
                 <p>{cues[step][1]}</p>
-                {intro && (
-                  <div className="narration-note">{audio ? 'Mit KI-Stimme · OpenAI Marin' : 'Ohne Ton'}</div>
-                )}
-                {problem && <div role="status">Ton pausiert. Tippe auf den Lautsprecher.</div>}
               </div>
               {intro && (
                 <button
@@ -567,7 +586,7 @@ function Guide() {
                   }}
                 >
                   <Play size={18} fill="currentColor" />
-                  Übung starten <small>ca. 2 Min.</small>
+                  Übung starten
                 </button>
               )}
               {step === 'error' && (
