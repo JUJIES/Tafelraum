@@ -47,6 +47,30 @@ services. Verify implementation before treating the following targets as shipped
   Free practice belongs at an explicit endpoint. Later challenges can allow
   different solutions and check real outcomes. Prefer local checks over AI grading.
 
+## Desktop targets for practice and navigation
+
+- Grow one sample archive as lessons need real examples. Avoid filler and
+  unlocks. Let teachers discover material used in other lessons. Dim unrelated
+  items during guided steps when needed. Each lesson starts independently,
+  even if earlier lessons were skipped or their contents deleted. Keep edits
+  within the session as the teacher proceeds normally.
+- Reuse the app's archive format, storage and trash behaviour. Limit imports
+  to lessons that need them and exports to explicit user actions. Disable archive
+  switching, backup, restore, mobile capture and Room initially. Never resume
+  practice after app restart. Return to the personal archive.
+- Use a compact, low-contrast surface with readable text in the app's visual
+  style. Keep “Übungsmodus”, the lesson title and “Übung beenden” visible.
+  Show the current step number and short title in a stable position. Activating
+  that control reveals a collapsible list with the current step marked.
+  Every step is reachable at any time, including future steps. Navigation
+  keeps the current guidance rules for the destination.
+- Give each selectable step a known entry state. For example, jumping to
+  “Nachtbild platzieren” needs the morning image on the canvas, the panel
+  open and the night image available. Stop the previous narration and motion,
+  ignore stale callbacks and restore the required practice state before
+  starting the destination cue. Never reissue live AI or external actions
+  to reconstruct state. Visiting a step alone does not prove task completion.
+
 ## Assistant lessons
 
 Separate ordinary offline lessons, clearly labelled recorded demonstrations
