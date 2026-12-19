@@ -1,3 +1,4 @@
+import type { CanvasPort, CanvasViewportPoint } from '../src/canvas/canvas-port';
 import { App } from '../src/App';
 import '@excalidraw/excalidraw/index.css';
 import '../src/styles.css';
@@ -32,6 +33,24 @@ function targets() {
     second: { x: area.left + Math.min(span - 82, Math.max(406, span * 0.75)), y },
   };
 }
+
+// One guide per isolated lesson frame. Keep the scene anchor across panel close/reopen.
+let anchorDrop: CanvasPort['anchorMaterialDrop'] | undefined;
+let nightCenter: (() => CanvasViewportPoint) | undefined;
+const dropGuide = {
+  connect(anchor: CanvasPort['anchorMaterialDrop']) {
+    anchorDrop = anchor;
+    return () => { anchorDrop = undefined; };
+  },
+  snap(path: string, point: CanvasViewportPoint) {
+    if (path !== 'Nacht.png') return;
+    const target = find('.guide-target');
+    if (!target || !target.offsetWidth) return;
+    const b = rect(target);
+    if (point.clientX >= b.left && point.clientX <= b.right &&
+        point.clientY >= b.top && point.clientY <= b.bottom) return nightCenter?.();
+  },
+};
 
 const cues = {
   welcome: [
@@ -209,7 +228,10 @@ function Guide() {
         });
         await present('drop', async () => {
           await sleep(1050);
-          drag('drop', board()!, targets().first);
+          const { first, second } = targets();
+          if (!anchorDrop) throw Error('Canvas unavailable');
+          nightCenter = anchorDrop({ clientX: second.x, clientY: second.y });
+          drag('drop', board()!, first);
           pointer.style.opacity = '0';
           await until(() => used('Morgen'));
         });
@@ -286,20 +308,32 @@ function Guide() {
       }
       const bounds = board() && targets();
       if (bounds) {
-        const { x, y } = bounds.second;
+        const center = step === 'try' && nightCenter ? nightCenter() : null;
+        const x = center?.clientX ?? bounds.second.x;
+        const y = center?.clientY ?? bounds.second.y;
         const pos = [r?.x, r?.y, r?.width, r?.height, x, y, innerWidth, innerHeight].join('/');
         if (pos !== previous) {
           previous = pos;
-          if (r)
+          if (r) {
+            // Reserve the outer 7px ring plus a small gap at flush window edges.
+            const edge = 9;
+            const left = Math.max(edge, r.left - 4);
+            const top = Math.max(edge, r.top - 4);
             Object.assign(spot.style, {
-              left: r.left - 4 + 'px',
-              top: r.top - 4 + 'px',
-              width: r.width + 8 + 'px',
-              height: r.height + 8 + 'px',
+              left: left + 'px',
+              top: top + 'px',
+              width: Math.max(0, Math.min(innerWidth - edge, r.right + 4) - left) + 'px',
+              height: Math.max(0, Math.min(innerHeight - edge, r.bottom + 4) - top) + 'px',
             });
-          const target = find('.guide-target');
-          if (target) Object.assign(target.style, { left: x + 'px', top: y + 'px' });
+          }
           const end = find(panel)?.getBoundingClientRect().left ?? innerWidth;
+          const target = find('.guide-target');
+          if (target) {
+            const area = rect(board()!);
+            Object.assign(target.style, { left: x + 'px', top: y + 'px' });
+            target.parentElement!.style.clipPath =
+              `inset(${area.top}px ${innerWidth - end}px ${innerHeight - area.bottom}px ${area.left}px)`;
+          }
           card.current!.style.left = Math.max(302, end) / 2 + 'px';
           card.current!.style.maxWidth = Math.max(280, end - 24) + 'px';
         }
@@ -310,13 +344,48 @@ function Guide() {
     update();
     return () => cancelAnimationFrame(frame);
   }, [step, visible, intro]);
+  useEffect(() => {
+    if (!visible || step !== 'try') return;
+    const target = find('.guide-target')!;
+    let dragging = false;
+    const clear = () => target.classList.remove('ready');
+    const start = (e: DragEvent) => {
+      dragging = e.target instanceof Node && !!row('Nacht')?.contains(e.target);
+    };
+    const over = (e: DragEvent) => {
+      if (!dragging) return;
+      const onBoard = e.target instanceof Element && e.target.closest('.workspace') && !e.target.closest(panel);
+      target.classList.toggle('ready', Boolean(onBoard && dropGuide.snap('Nacht.png', e)));
+    };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) clear(); };
+    const end = () => { dragging = false; clear(); };
+    document.addEventListener('dragstart', start, true);
+    document.addEventListener('dragover', over, true);
+    document.addEventListener('dragleave', leave, true);
+    document.addEventListener('drop', end, true);
+    document.addEventListener('dragend', end, true);
+    return () => {
+      document.removeEventListener('dragstart', start, true);
+      document.removeEventListener('dragover', over, true);
+      document.removeEventListener('dragleave', leave, true);
+      document.removeEventListener('drop', end, true);
+      document.removeEventListener('dragend', end, true);
+    };
+  }, [visible, step]);
   if (!visible) return null;
   const num = intro ? 0 : orientation ? 1 : explain ? 2 : demo ? 3 : practice ? 4 : 5;
   return (
     <div className={'pil ' + step} data-demo={demo} data-practice={practice}>
       {intro && <div className="veil" />}
       <div ref={focus} className="guide-spot" />
-      {step === 'try' && <div className="guide-target">Hier ablegen</div>}
+      {step === 'try' && (
+        <div className="guide-board">
+          <div className="guide-target">
+            <span>Hier ablegen</span>
+            <strong><Check size={20} /> Loslassen</strong>
+          </div>
+        </div>
+      )}
       <div className="guide-pointer" ref={cursor}>
         {(step === 'drag' || step === 'drop') && <img src={morning} alt="" />}
         <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
@@ -419,5 +488,5 @@ function Guide() {
     </div>
   );
 }
-createRoot(document.getElementById('root')!).render(<App topbarExtra={<LessonButton />} />);
+createRoot(document.getElementById('root')!).render(<App materialDropGuide={host ? dropGuide : undefined} topbarExtra={<LessonButton />} />);
 if (host) createRoot(document.getElementById('guide')!).render(<Guide />);

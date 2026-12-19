@@ -553,7 +553,13 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
-export function App({ topbarExtra }: { topbarExtra?: React.ReactNode }) {
+export function App({ topbarExtra, materialDropGuide }: {
+  topbarExtra?: React.ReactNode;
+  materialDropGuide?: {
+    connect(anchor: CanvasPort["anchorMaterialDrop"]): () => void;
+    snap(path: string, point: CanvasViewportPoint): CanvasViewportPoint | undefined;
+  };
+}) {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
   const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
@@ -595,6 +601,9 @@ export function App({ topbarExtra }: { topbarExtra?: React.ReactNode }) {
   const [openColorTool, setOpenColorTool] = useState<InkTool | null>(null);
   const [toolColorAnchor, setToolColorAnchor] = useState<ToolColorAnchor | null>(null);
   const [canvasPort, setCanvasPort] = useState<CanvasPort | null>(null);
+  useEffect(() => {
+    if (canvasPort && materialDropGuide) return materialDropGuide.connect(canvasPort.anchorMaterialDrop);
+  }, [canvasPort, materialDropGuide]);
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
   const agentTarget = agentStatus && lessonClasses
@@ -1808,7 +1817,7 @@ export function App({ topbarExtra }: { topbarExtra?: React.ReactNode }) {
       void importLessonMaterial(
         materialPayload.lessonId,
         materialPayload.material,
-        point,
+        materialDropGuide?.snap(materialPayload.material.path, point) ?? point,
         materialPayload.archiveMaterialPath,
       );
       return;

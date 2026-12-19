@@ -67,6 +67,13 @@ async function check(engine, drag) {
     for (const [index, name] of steps.entries()) {
       await frame.locator('.pil.' + name).waitFor({ timeout: 22000 });
       assert.equal(ended, index, 'Playback before ' + name);
+      if (['canvas', 'tools', 'panel'].includes(name)) {
+        await page.waitForTimeout(700);
+        const ring = await frame.locator('.guide-spot').boundingBox();
+        const { width, height } = page.viewportSize();
+        assert.ok(ring.x >= 7 && ring.y >= 7 && ring.x + ring.width <= width - 7 &&
+          ring.y + ring.height <= height - 7, 'Clipped guide ring at ' + name);
+      }
       if (process.env.PILOT_SCREEN) {
         await page.waitForTimeout(1250);
         await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '-' + name + '.png' });
@@ -76,10 +83,31 @@ async function check(engine, drag) {
     assert.equal(await night.getAttribute('data-used'), null);
     if (drag) {
       const from = await night.boundingBox();
-      const to = await frame.locator('.guide-target').boundingBox();
+      const target = frame.locator('.guide-target');
+      const before = await target.boundingBox();
+      await page.mouse.move(380, 240);
+      await page.mouse.wheel(0, 76);
+      await page.waitForTimeout(400);
+      const moved = await target.boundingBox();
+      assert.ok(Math.abs(moved.y - before.y) > 30, JSON.stringify({before, moved}));
+      await page.keyboard.down('Control');
+      await page.mouse.wheel(0, -60);
+      await page.keyboard.up('Control');
+      await page.waitForTimeout(400);
+      const to = await target.boundingBox();
+      assert.ok(Math.hypot(moved.x - to.x, moved.y - to.y) > 2, JSON.stringify({moved, to}));
       await page.mouse.move(from.x + 28, from.y + 28);
       await page.mouse.down();
       await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 32 });
+      const ready = frame.locator('.guide-target.ready');
+      await ready.waitFor();
+      await page.mouse.move(to.x - 50, to.y + 30, { steps: 6 });
+      await ready.waitFor({ state: 'detached' });
+      await page.mouse.move(to.x + 30, to.y + 30, { steps: 6 });
+      await ready.waitFor();
+      await page.waitForTimeout(180);
+      if (process.env.PILOT_SCREEN)
+        await page.screenshot({ path: process.env.PILOT_SCREEN + '-glow.png' });
       await page.mouse.up();
     } else {
       await frame.getByLabel('Material schließen', { exact: true }).click();
