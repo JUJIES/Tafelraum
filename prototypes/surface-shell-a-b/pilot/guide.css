@@ -99,6 +99,7 @@
   animation: fade-in 0.7s both;
 }
 .guide-card {
+  z-index: 4;
   position: absolute;
   bottom: 94px;
   left: 50%;
@@ -301,11 +302,42 @@
   }
 }
 @media (max-width: 846px) {
-  .guide-target { display: none; }
+  .guide-target {
+    display: none;
+  }
 }
 @media (max-height: 740px) {
-  .pil.done .guide-card { width: 518px; }
-  .pil.done .guide-content { padding-right: 190px; }
-  .pil.done .guide-main { position: absolute; right: 12px; bottom: 14px; width: 165px; padding: 0 8px; }
-  .pil.done .guide-main svg:last-child { display: none; }
+  .pil.done .guide-card {
+    width: 518px;
+  }
+  .pil.done .guide-content {
+    padding-right: 190px;
+  }
+  .pil.done .guide-main {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    width: 165px;
+    padding: 0 8px;
+  }
+  .pil.done .guide-main svg:last-child {
+    display: none;
+  }
+}
+.narration-note {
+  font-size: 13px;
+  font-weight: 550;
+  margin-top: 12px;
+  color: #186d5b;
+}
+@media (max-height: 740px) {
+  .pil.done .guide-card {
+    width: 604px;
+  }
+  .pil.done .guide-content {
+    padding-right: 216px;
+  }
+  .pil.done .guide-main {
+    width: 186px;
+  }
 }

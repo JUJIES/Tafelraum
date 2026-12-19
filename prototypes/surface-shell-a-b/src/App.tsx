@@ -553,7 +553,7 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
-export function App() {
+export function App({ topbarExtra }: { topbarExtra?: React.ReactNode }) {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
   const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
@@ -1987,6 +1987,7 @@ export function App() {
               theme={theme}
               themeVariant={themeVariant}
             />
+            {topbarExtra}
             <ActionButton icon="fullscreen" label={isFullscreen ? t("Vollbild verlassen") : t("Vollbild")} shortcut={{ aria: "V", display: "V" }} onClick={toggleFullscreen}/>
           </div>
         </div>

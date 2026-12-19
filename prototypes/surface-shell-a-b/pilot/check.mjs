@@ -17,45 +17,75 @@ async function check(engine, drag) {
       return route.abort();
     });
     page.setDefaultTimeout(6000);
-    await page.goto('http://127.0.0.1:51983/');
-    const start = () => page.getByRole('button', { name: /Übung starten/ }).click();
+    await page.goto('http://127.0.0.1:51984/');
+    const trigger = page.getByRole('button', { name: 'Lektionen', exact: true });
+    const frame = page.frameLocator('iframe[title="Tag und Nacht"]');
+    const open = async () => {
+      await trigger.click();
+      await page.locator('.lesson-choice').click();
+      await frame.locator('.pil.welcome').waitFor();
+    };
+    const clips = new Set();
+    page.on('response', (r) => {
+      if (r.url().includes('.mp3') && r.ok()) clips.add(r.url().split('/').pop());
+    });
+    await page.addInitScript(() => {
+      const create = AudioContext.prototype.createBufferSource;
+      AudioContext.prototype.createBufferSource = function () {
+        const source = create.call(this);
+        source.addEventListener('ended', () => console.info('ended ' + source.buffer.duration));
+        return source;
+      };
+    });
+    let ended = 0;
+    page.on('console', (msg) => {
+      if (msg.text().startsWith('ended ')) ended++;
+    });
+    await open();
+    const start = () => frame.getByRole('button', { name: /Übung starten/ }).click();
     await start();
-    await page.locator('.pil.try').waitFor({ timeout: 26000 });
-    const night = page.locator('[data-material-path="Nacht.png"]');
+    await frame.locator('.pil.try').waitFor({ timeout: 36000 });
+    const night = frame.locator('[data-material-path="Nacht.png"]');
     assert.equal(await night.getAttribute('data-used'), null);
     if (drag) {
       const from = await night.boundingBox();
-      const to = await page.locator('.guide-target').boundingBox();
+      const to = await frame.locator('.guide-target').boundingBox();
       await page.mouse.move(from.x + 28, from.y + 28);
       await page.mouse.down();
       await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 32 });
       await page.mouse.up();
     } else {
-      await page.getByLabel('Material schließen', { exact: true }).click();
-      await page.locator('.pil.reopen').waitFor();
-      await page.locator('button[data-chat-archive]').click();
+      await frame.getByLabel('Material schließen', { exact: true }).click();
+      await frame.locator('.pil.reopen').waitFor();
+      await frame.locator('button[data-chat-archive]').click();
       await night.locator('.lesson-material-insert').click();
     }
-    await page.locator('.pil.done').waitFor();
+    await frame.locator('.pil.done').waitFor();
     await page.waitForTimeout(700);
-    assert.ok(await page.locator('.pil.done').isVisible());
+    assert.ok(await frame.locator('.pil.done').isVisible());
     if (process.env.PILOT_SCREEN)
       await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '.png' });
-    const old = page.url();
+    assert.ok(clips.size >= 5, 'Expected recorded speech requests');
+    assert.ok(ended >= 4, 'Expected completed voice lines: ' + ended);
+    const old = await page.locator('iframe[title]').getAttribute('src');
     if (drag) {
-      await page.getByText('Frei ausprobieren').click();
-      await page.reload();
-    } else await page.getByLabel('Von vorne').click();
-    await page.locator('.pil.welcome').waitFor();
-    assert.notEqual(page.url(), old);
+      await frame.getByText('Frei ausprobieren').click();
+      await frame.locator('.topbar [aria-label="Zurück zur Tafel"]').click();
+      await page.locator('iframe[title]').waitFor({ state: 'detached' });
+      await open();
+    } else await frame.getByLabel('Von vorne').click();
+    await frame.locator('.pil.welcome').waitFor();
+    assert.notEqual(await page.locator('iframe[title]').getAttribute('src'), old);
+    await frame.getByRole('button', { name: 'Vorlesen' }).click();
     await start();
-    await page.locator('.pil.pick').waitFor();
-    assert.equal(await page.locator('[data-used=true]').count(), 0);
+    await frame.locator('.pil.pick').waitFor();
+    assert.equal(await frame.locator('[data-used=true]').count(), 0);
     await page.keyboard.press('Escape');
-    await page.locator('.pil').waitFor({ state: 'detached' });
+    await page.locator('iframe[title]').waitFor({ state: 'detached' });
+    await trigger.waitFor();
     assert.equal(await page.locator('#root').getAttribute('inert'), null);
-    await page.waitForTimeout(3600);
-    assert.equal(await page.locator('[data-used=true]').count(), 0);
+    await page.locator('button[data-chat-archive]').click();
+    await page.getByText('Noch kein Material').waitFor();
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'passed');
   } finally {

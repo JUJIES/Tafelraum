@@ -1,0 +1,61 @@
+import lines from './narration.json';
+
+const clips = import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?url', import: 'default' });
+
+// A single user-activated context keeps all narration on the same playback clock.
+export class Narrator {
+  private context?: AudioContext;
+  private source?: AudioBufferSourceNode;
+  private generation = 0;
+  private end: Promise<void> = Promise.resolve();
+  private cancel?: () => void;
+
+  stop() {
+    this.generation++;
+    this.cancel?.();
+    this.cancel = undefined;
+    this.source?.stop();
+    this.source?.disconnect();
+    this.source = undefined;
+  }
+  play(name: string, onProblem: (error: boolean) => void) {
+    this.stop();
+    if (!Object.hasOwn(lines, name)) return;
+    const generation = this.generation;
+    const current = () => this.generation === generation;
+    const context = (this.context ??= new AudioContext());
+    const ready = context.resume();
+    this.end = new Promise<void>((done) => {
+      const timer = window.setTimeout(() => {
+        if (current()) {
+          this.stop();
+          onProblem(true);
+        }
+      }, 10000);
+      const finish = () => {
+        clearTimeout(timer);
+        done();
+      };
+      this.cancel = finish;
+      void (async () => {
+        const reply = await fetch(clips['./audio/' + name + '.mp3']);
+        if (!reply.ok) throw Error();
+        const buffer = await context.decodeAudioData(await reply.arrayBuffer());
+        await ready;
+        if (!current()) return;
+        const source = (this.source = context.createBufferSource());
+        source.buffer = buffer;
+        source.connect(context.destination);
+        source.onended = finish;
+        source.start();
+        onProblem(false);
+      })().catch(() => {
+        finish();
+        if (current()) onProblem(true);
+      });
+    });
+  }
+  finished() {
+    return this.end;
+  }
+}

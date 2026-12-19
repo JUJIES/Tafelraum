@@ -1,4 +1,9 @@
-import '../src/main';
+import { App } from '../src/App';
+import '@excalidraw/excalidraw/index.css';
+import '../src/styles.css';
+import { LessonButton, host, leaveLesson } from './lessons';
+import lines from './narration.json';
+import { Narrator } from './voice';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, Check, MousePointer2, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
@@ -33,14 +38,14 @@ const cues = {
     'Tag und Nacht',
     'Ich zeige dir, wie du ein Bild auf die Tafel ziehst. Beim zweiten übernimmst du.',
   ],
-  open: ['Die Materialablage', 'Hier öffnest du das Material deiner Stunde.'],
-  pick: ['Vom Material zur Tafel', 'Ich ziehe das Morgenbild auf die Tafel.'],
-  drag: ['Ziehen und loslassen', 'Dort, wo du loslässt, landet das Bild.'],
-  placed: ['Der Morgen ist da', 'Das Häkchen zeigt dir, welches Bild auf der Tafel liegt.'],
-  try: ['Jetzt bist du dran', 'Ziehe das Nachtbild auf die Tafel oder nutze das Plus daneben.'],
-  reopen: ['Öffne die Ablage wieder', 'Wähle den markierten Knopf, um weiterzumachen.'],
-  missing: ['Ein Bild fehlt noch', 'Leg auch das Morgenbild wieder auf die Tafel.'],
-  done: ['Beide Bilder sind da', 'Jetzt kannst du beide Bilder verschieben.'],
+  open: ['Die Materialablage', lines.open],
+  pick: ['Vom Material zur Tafel', lines.pick],
+  drag: ['Ziehen und loslassen', lines.drag],
+  placed: ['Der Morgen ist da', lines.placed],
+  try: ['Jetzt bist du dran', lines.try],
+  reopen: ['Öffne die Ablage wieder', lines.reopen],
+  missing: ['Ein Bild fehlt noch', lines.missing],
+  done: ['Beide Bilder sind da', lines.done],
   error: [
     'Die Vorführung hat angehalten',
     'Die Materialablage war noch nicht bereit. Starte die Übung erneut.',
@@ -50,8 +55,10 @@ type Step = keyof typeof cues;
 function Guide() {
   const [step, setStep] = useState<Step>('welcome');
   const [visible, setVisible] = useState(true);
-  const [audio, setAudio] = useState(false);
-  const [voice, setVoice] = useState<SpeechSynthesisVoice>();
+  const [audio, setAudio] = useState(true);
+  const [player] = useState(() => new Narrator());
+  const [problem, setProblem] = useState(false);
+  const play = (name: Step) => player.play(name, setProblem);
   const [active, setActive] = useState(false);
   const focus = useRef<HTMLDivElement>(null),
     cursor = useRef<HTMLDivElement>(null);
@@ -59,30 +66,29 @@ function Guide() {
   const demo = ['open', 'pick', 'drag', 'placed'].includes(step);
   const practice = ['try', 'reopen', 'missing'].includes(step);
   const intro = step === 'welcome';
-  const reset = () => location.replace('/restart');
+  const reset = () => {
+    player.stop();
+    if (host) window.parent.postMessage('restart', host);
+  };
   const exit = () => {
-    setVisible(false);
-    setActive(false);
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLButtonElement>('.archive-toggle')?.focus({ preventScroll: true }),
-    );
+    player.stop();
+    leaveLesson();
   };
   useEffect(() => {
-    if (!('speechSynthesis' in window)) return;
-    const update = () =>
-      setVoice(speechSynthesis.getVoices().find((v) => v.localService && /^de[-_]/i.test(v.lang)));
-    update();
-    speechSynthesis.addEventListener('voiceschanged', update);
-    return () => speechSynthesis.removeEventListener('voiceschanged', update);
-  }, []);
-  useEffect(() => {
-    if (!visible || !audio || !voice || intro) return;
-    const line = new SpeechSynthesisUtterance(cues[step][1]);
-    line.voice = voice;
-    line.lang = voice.lang;
-    speechSynthesis.speak(line);
-    return () => speechSynthesis.cancel();
-  }, [step, audio, voice, visible]);
+    if (visible && audio && step !== 'open') play(step);
+    return () => {
+      if (step !== 'welcome') player.stop();
+    };
+  }, [step, visible]);
+  const toggleAudio = () => {
+    if (audio && !problem) {
+      player.stop();
+      setAudio(false);
+    } else {
+      setAudio(true);
+      play(step);
+    }
+  };
   useEffect(() => {
     if (!visible) return;
     const key = (e: KeyboardEvent) => {
@@ -121,6 +127,10 @@ function Guide() {
       }
       throw Error('Material unavailable');
     }
+    async function finishLine() {
+      await player.finished();
+      check();
+    }
     const pointer = cursor.current!;
     function move(at: { x: number; y: number }) {
       pointer.style.transform = 'translate3d(' + at.x + 'px,' + at.y + 'px,0)';
@@ -136,6 +146,7 @@ function Guide() {
       await sleep(400);
       move(middle(trigger));
       await sleep(2300);
+      await finishLine();
       pointer.classList.add('tap');
       await sleep(250);
       if (!find(panel)) trigger.click();
@@ -146,6 +157,7 @@ function Guide() {
       await sleep(550);
       move({ ...middle(image), x: rect(image).left + 28 });
       await sleep(2450);
+      await finishLine();
       const dataTransfer = new DataTransfer();
       const drag = (type: string, el: HTMLElement, at: { x: number; y: number }) =>
         el.dispatchEvent(
@@ -171,8 +183,10 @@ function Guide() {
       }
       pointer.style.opacity = '0';
       await until(() => used('Morgen'));
+      await finishLine();
       setStep('placed');
-      await sleep(4400);
+      await sleep(3650);
+      await finishLine();
       setStep('try');
       await sleep(100);
       if (card.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
@@ -289,33 +303,38 @@ function Guide() {
                 ))}
               </div>
             )}
-            {voice && (
+            {
               <button
-                title="Vorlesen"
+                title="KI-Stimme von OpenAI · Marin"
                 aria-label="Vorlesen"
                 aria-pressed={audio}
-                onClick={() => setAudio(!audio)}
+                onClick={toggleAudio}
               >
                 {audio ? <Volume2 /> : <VolumeX />}
               </button>
-            )}
+            }
             {!intro && (
               <button title="Von vorne" aria-label="Von vorne" onClick={reset}>
                 <RotateCcw />
               </button>
             )}
-            <button title="Einführung schließen" aria-label="Einführung schließen" onClick={exit}>
+            <button title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
               <X />
             </button>
           </div>
           <div aria-live="polite">
             <h2>{cues[step][0]}</h2>
             <p>{cues[step][1]}</p>
+            {intro && (
+              <div className="narration-note">{audio ? 'Mit KI-Stimme · OpenAI Marin' : 'Ohne Ton'}</div>
+            )}
+            {problem && <div role="status">Ton pausiert. Tippe auf den Lautsprecher.</div>}
           </div>
           {intro && (
             <button
               className="guide-main"
               onClick={() => {
+                if (audio) play('open');
                 setStep('open');
                 setActive(true);
               }}
@@ -325,7 +344,14 @@ function Guide() {
             </button>
           )}
           {step === 'done' && (
-            <button className="guide-main" onClick={exit}>
+            <button
+              className="guide-main"
+              onClick={() => {
+                setVisible(false);
+                setActive(false);
+                player.stop();
+              }}
+            >
               <Check />
               Frei ausprobieren
               <ArrowRight />
@@ -341,4 +367,5 @@ function Guide() {
     </div>
   );
 }
-createRoot(document.getElementById('guide')!).render(<Guide />);
+createRoot(document.getElementById('root')!).render(<App topbarExtra={<LessonButton />} />);
+if (host) createRoot(document.getElementById('guide')!).render(<Guide />);

@@ -1,0 +1,155 @@
+.topbar .action-button.lesson-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+@media (max-width: 1100px) {
+  .topbar .action-button.lesson-picker span {
+    display: none;
+  }
+}
+.lesson-dialog {
+  margin: auto;
+  position: fixed;
+  inset: 0;
+  max-width: calc(100vw - 32px);
+  width: 456px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  color: #172f30;
+  background: #fffdf8;
+  box-shadow: 0 20px 65px #10242833;
+  font:
+    16px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+.lesson-dialog::backdrop {
+  background: #12262870;
+  backdrop-filter: blur(3px);
+}
+.lesson-dialog.running {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border-radius: 0;
+}
+.lesson-dialog iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.lesson-list {
+  padding: 16px 24px 24px;
+}
+.lesson-list header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: -10px;
+}
+.lesson-list h2 {
+  margin: 0;
+  font-size: 25px;
+  letter-spacing: -0.7px;
+}
+.lesson-list p,
+.lesson-dialog [role='status'] {
+  margin: 0 0 20px;
+  color: #475c59;
+  font-size: 15px;
+}
+.lesson-list button {
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: inherit;
+}
+.lesson-list header button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+.lesson-list button.lesson-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid #d6dfd8;
+  background: #faf9f2;
+}
+.lesson-list button:hover,
+.lesson-list button:focus-visible {
+  background: #e5f1e9;
+  border-color: #509080;
+  outline: none;
+}
+.lesson-list button:focus-visible {
+  box-shadow: inset 0 0 0 2px #147763;
+}
+.lesson-choice > svg {
+  margin-left: auto;
+}
+.lesson-thumb {
+  display: flex;
+  width: 112px;
+  height: 108px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.lesson-thumb img {
+  width: 50%;
+  height: 100%;
+  object-fit: cover;
+}
+.lesson-choice strong {
+  display: block;
+  font-size: 19px;
+  letter-spacing: -0.3px;
+}
+.lesson-choice span span {
+  font-size: 14px;
+}
+.lesson-choice small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #186d5b;
+  font-weight: 600;
+  font-size: 13px;
+}
+.lesson-choice small:last-child {
+  margin-top: 7px;
+  font-weight: 500;
+  color: #47605a;
+}
+.lesson-dialog [role='status'] {
+  margin: 0 24px 16px;
+}
+@media (max-width: 480px) {
+  .lesson-thumb {
+    width: 64px;
+  }
+  .lesson-list {
+    padding: 10px 14px 18px;
+  }
+  .lesson-list button.lesson-choice {
+    gap: 9px;
+  }
+}
