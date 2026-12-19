@@ -1,0 +1,60 @@
+# Product decisions for guided lessons
+
+## Authoring
+
+Teach one useful classroom outcome per short lesson. Write down its starting
+state, goal, cue sequence, allowed actions, completion evidence and exit path.
+Use these as planning questions, without introducing a second runtime schema.
+
+- Start with the goal and orient the teacher. Explain what an object means and
+  why to use it before showing the gesture. Give one instruction at a time in
+  friendly German. Leave time to look, listen, try and see the result.
+- Example — The material panel floats above the whole canvas. Stored images
+  become visible on the board through placement. Show pressing, holding,
+  dragging and releasing. Point out the in-use check, then hand over the night
+  image. Both items in use count as success, including the plus-button route.
+  A precise drop is optional here.
+- Use the live UI and semantic targets. Read current geometry after layout changes.
+  Prefer stable action names over translated text, coordinates and positional
+  narration. Check overflow menus when docking changes. Adapt a changed flow
+  directly instead of adding runtime computer use.
+- Pulse the actual icon or check. For larger surfaces match bounds and corner
+  radius, use a fine inner line and a soft light pulse with no scaling. Respect
+  reduced motion and both themes. Anchor drop hints to scene coordinates,
+  show hover feedback and snap on release. Clear effects and input restrictions
+  on step change, restart and exit.
+
+## Current pilot and intended desktop behaviour
+
+The pilot uses temporary synthetic archives in separate loopback frames.
+The parent stays mounted. The demo locks input, then the practice step permits
+interaction. Escape respects dialogs. The pilot has no live assistant or native
+services. Verify implementation before treating the following targets as shipped.
+
+- Open from the hat. Protect pending personal work and handle active presentation
+  or agent work before entering. Use a fresh writable copy of an immutable sample
+  archive with a defined entry state per lesson. Keep it out of normal archive
+  selection. Use normal archive operations, including deletion, within the copy.
+- Isolate files, settings changes, chat history, conversation IDs, tools, jobs and
+  search scope. Keep personal preferences intact. Preserve theme and compatible
+  layouts. Discard practice changes on restart or exit, cancel outstanding jobs
+  and clean up abandoned sessions safely. Restore the personal workspace.
+  Track completion separately if implemented.
+- Demonstration owns control. Hand over only at defined steps. In guided practice
+  keep context visible, dim unrelated items and restrict actions across buttons,
+  shortcuts, menus and drag routes. Keep exit reachable. Pause for exit confirmation
+  with “Weiter üben” and “Übungsmodus beenden”. Resume safely on cancellation.
+  Free practice belongs at an explicit endpoint. Later challenges can allow
+  different solutions and check real outcomes. Prefer local checks over AI grading.
+
+## Assistant lessons
+
+Separate ordinary offline lessons, clearly labelled recorded demonstrations
+and live exercises. Recordings use reviewed authentic examples with synthetic
+data, sanitised events and bundled results rendered in current UI. Never replay
+external calls. Live exercises require a working existing connection and new
+practice-only context. Explain usage costs before submission. A restart must
+never resubmit a paid request. Wait for actual job and artifact states, handle
+failure and cancellation, and avoid depending on exact generated prose.
+Local cleanup gives no guarantee about provider retention. Use synthetic
+counterparts for automated tests. Keep credentials outside lesson assets.

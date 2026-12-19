@@ -1,0 +1,41 @@
+---
+name: tafelraum-onboarding
+description: Plan, author, revise or specifically test Tafelraum’s interactive product onboarding (Doktorhut, Lektionen, Übungsmodus, Tutorial-Videos, narration and guided demos). Excludes classroom HTML materials, ordinary app builds and unrelated UI reviews.
+---
+
+# Tafelraum onboarding
+
+Resolve this skill’s real directory if linked. The [project instructions](../../../AGENTS.md)
+and [pilot guide](../../../prototypes/surface-shell-a-b/pilot/README.md) belong to
+that checkout. Confirm the target branch, commit and current implementation before
+editing. If the current checkout lacks the pilot, locate the onboarding worktree
+with `git worktree list` in the shared product repo. Never switch an unrelated
+working tree or copy a private archive into the pilot.
+
+- For a discussion, capture recommendations and tradeoffs without building features.
+- For lesson changes, start with the affected cue and its observable outcome.
+  Use [product decisions](references/product.md) for authoring, control, isolation or AI.
+- For audio, maintenance or acceptance, use [targeted checks](references/checks.md).
+  Ordinary builds and cosmetic app edits do not trigger tutorial acceptance or listening.
+- For classroom explanations shown to students, use the [HTML workflow](../../../docs/agent-video/README.md).
+
+## Find the owner
+
+Work from `prototypes/surface-shell-a-b/`. The current reference is the German
+browser pilot **Tag und Nacht**. Check these files before assuming a capability exists.
+
+| Change | Entry point under `pilot/` |
+|---|---|
+| Hat, lesson choice, frame and return | `lessons.tsx`, `lessons.css` |
+| Sample archive, loopback isolation and lifetime | `start.mjs` |
+| Cues, demonstration, handoff and completion | `guide.tsx` |
+| Highlights, pointer, motion and card | `guide.css` |
+| Caption, sound and playback | `narration.json`, `audio/`, `voice.ts` |
+| Recording acceptance and browser regression | `recordings.mjs`, `recordings.json`, `check.mjs` |
+
+Keep UI and placement behaviour in the app’s actual owners. For code use
+[development](../tafelraum-entwicklung/SKILL.md), for visible changes use
+[UI review](../tafelraum-ui-review/SKILL.md). Prefer the smallest working change.
+Update the pilot guide and affected reference when a decision or capability changes.
+Report changed cues, checks actually run and limits briefly. Distinguish browser
+preview, desktop integration and installation. This skill grants no delivery permission.
