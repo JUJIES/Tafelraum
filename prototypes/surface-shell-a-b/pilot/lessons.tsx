@@ -1,72 +1,135 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GraduationCap, ChevronRight, X, Clock3, ChevronLeft } from 'lucide-react';
-import morning from './Morgen.png';
-import night from './Nacht.png';
+import { activeLesson, tutorials } from './registry';
+import type { Tutorial } from './tutorial';
 import './lessons.css';
 
-export const lessonTitle = 'Materialien platzieren';
-export const host = window.parent !== window && new URLSearchParams(location.search).get('host');
+const params = new URLSearchParams(location.search);
+export const host = window.parent !== window && params.get('host');
+export const initialAudio = params.get('audio') !== '0';
+export const initialCaption = params.get('caption') !== '0';
+export const initialStep = params.has('chapter')
+  ? activeLesson.chapters.findIndex((c) => c.id === params.get('chapter'))
+  : null;
+if (initialStep === -1) throw Error('Unknown lesson chapter');
+
 export function leaveLesson() {
   if (host) window.parent.postMessage('exit', host);
+}
+export function readyLesson() {
+  if (host) window.parent.postMessage('ready', host);
+}
+export function restartLesson() {
+  if (host) window.parent.postMessage('restart', host);
+}
+export function seekLesson(index: number, audio: boolean, caption: boolean) {
+  if (host)
+    window.parent.postMessage(
+      { type: 'seek', chapter: activeLesson.chapters[index].id, audio, caption },
+      host,
+    );
+}
+
+type Entry = { chapter: string; audio: boolean; caption: boolean };
+type Session = { id: string; lesson: Tutorial; url: string };
+function retire(id: string) {
+  void fetch('/end-lesson?id=' + id, { method: 'POST', keepalive: true }).catch(() => {});
 }
 
 export function LessonButton() {
   const [open, setOpen] = useState(false);
-  const [url, setUrl] = useState('');
-  const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState<'loading' | 'error' | null>(null);
-  const request = useRef<AbortController | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [status, setStatus] = useState<'loading' | 'switching' | 'error' | null>(null);
+  const request = useRef<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const ready = !!session && !status;
+  const dispose = () => {
+    if (request.current) retire(request.current);
+    request.current = null;
+    setSession(null);
+  };
   const close = () => {
-    request.current?.abort();
+    dispose();
     setOpen(false);
-    setReady(false);
-    setUrl('');
     setStatus(null);
     dialog.current?.close();
     requestAnimationFrame(() => trigger.current?.focus());
   };
-  const launch = async () => {
-    request.current?.abort();
-    const controller = (request.current = new AbortController());
-    setStatus('loading');
+  const fail = () => {
+    dispose();
+    setStatus('error');
+  };
+  const launch = async (lesson: Tutorial, entry?: Entry) => {
+    dispose();
+    const id = (request.current = crypto.randomUUID());
+    setStatus(session ? 'switching' : 'loading');
     try {
-      const reply = await fetch('/new-lesson', { method: 'POST', signal: controller.signal });
+      const reply = await fetch('/new-lesson?id=' + id, { method: 'POST' });
       if (!reply.ok) throw Error();
       const data = await reply.json();
-      if (controller.signal.aborted) return;
-      setReady(false);
-      setUrl(data.url);
+      if (request.current !== id) return retire(id);
+      const url = new URL(data.url);
+      if (
+        data.id !== id ||
+        url.searchParams.get('host') !== location.origin ||
+        url.hostname !== location.hostname ||
+        url.protocol !== location.protocol ||
+        url.origin === location.origin
+      )
+        throw Error('Invalid exercise');
+      url.searchParams.set('lesson', lesson.id);
+      if (entry) {
+        url.searchParams.set('chapter', entry.chapter);
+        url.searchParams.set('audio', entry.audio ? '1' : '0');
+        url.searchParams.set('caption', entry.caption ? '1' : '0');
+      }
+      setSession({ id, url: url.href, lesson });
     } catch {
-      if (!controller.signal.aborted) setStatus('error');
+      if (request.current === id) fail();
     }
   };
   useEffect(() => {
+    if (host) return;
+    const shutdown = () => navigator.sendBeacon('/end-preview');
+    window.addEventListener('pagehide', shutdown);
+    return () => {
+      window.removeEventListener('pagehide', shutdown);
+      if (request.current) retire(request.current);
+      request.current = null;
+    };
+  }, []);
+  useEffect(() => {
     if (ready) frame.current?.focus();
-    if (!url || ready) return;
+    if (status !== 'loading' && status !== 'switching') return;
+    const id = request.current;
     const timeout = window.setTimeout(() => {
-      setUrl('');
-      setStatus('error');
+      if (request.current === id) fail();
     }, 15000);
     return () => clearTimeout(timeout);
-  }, [url, ready]);
+  }, [session, status, ready]);
   useLayoutEffect(() => {
-    if (!url) return;
+    if (!session) return;
     const listen = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.origin !== new URL(url).origin) return;
-      if (e.data === 'ready') {
-        setReady(true);
-        setStatus(null);
-      }
+      if (
+        request.current !== session.id ||
+        e.source !== frame.current?.contentWindow ||
+        e.origin !== new URL(session.url).origin
+      )
+        return;
+      if (e.data === 'ready') setStatus(null);
+      if (e.data === 'failed') fail();
       if (e.data === 'exit') close();
-      if (e.data === 'restart') void launch();
+      if (e.data === 'restart') void launch(session.lesson);
+      if (e.data?.type === 'seek' && session.lesson.chapters.some((c) => c.id === e.data.chapter)) {
+        void launch(session.lesson, e.data);
+      }
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [url]);
+  }, [session]);
   if (host)
     return (
       <button
@@ -97,7 +160,7 @@ export function LessonButton() {
       </button>
       {createPortal(
         <dialog
-          className={'lesson-dialog' + (ready ? ' running' : '')}
+          className={'lesson-dialog' + (ready ? ' running' : status === 'switching' ? ' switching' : '')}
           aria-label="Lektionen"
           data-owns-escape={open || undefined}
           ref={dialog}
@@ -109,8 +172,17 @@ export function LessonButton() {
             if (e.target === e.currentTarget) close();
           }}
         >
-          {url && <iframe aria-label={lessonTitle} key={url} src={url} ref={frame} inert={!ready} />}
-          <div className="lesson-picker-card" inert={ready}>
+          {session && (
+            <iframe
+              allow="autoplay"
+              aria-label={session.lesson.title}
+              key={session.id}
+              src={session.url}
+              ref={frame}
+              inert={!ready}
+            />
+          )}
+          <div className="lesson-picker-card" inert={ready || status === 'switching'}>
             <header>
               <h2>Lektionen</h2>
               <button aria-label="Lektionen schließen" onClick={close}>
@@ -124,22 +196,37 @@ export function LessonButton() {
                   ? 'Die Übung konnte nicht starten. Versuche es erneut.'
                   : 'Übe mit Beispielen. Deine Tafel bleibt, wie sie ist.'}
             </p>
-            <button className="lesson-choice" disabled={status === 'loading'} onClick={() => void launch()}>
-              <span className="lesson-thumb">
-                <img src={morning} alt="" />
-                <img src={night} alt="" />
-              </span>
-              <span>
-                <small>Lektion 1</small>
-                <strong>{lessonTitle}</strong>
-                <span>Bilder aus der Ablage auf die Tafel ziehen</span>
-                <small>
-                  <Clock3 size={14} /> ca. 2 Min.
-                </small>
-              </span>
-              <ChevronRight size={20} />
-            </button>
+            {tutorials.map((lesson, index) => (
+              <button
+                key={lesson.id}
+                className="lesson-choice"
+                disabled={status === 'loading'}
+                onClick={() => void launch(lesson)}
+              >
+                {lesson.images.length > 0 && (
+                  <span className="lesson-thumb">
+                    {lesson.images.map(({ src }) => (
+                      <img key={src} src={src} alt="" />
+                    ))}
+                  </span>
+                )}
+                <span>
+                  <small>Lektion {index + 1}</small>
+                  <strong>{lesson.title}</strong>
+                  <span>{lesson.summary}</span>
+                  <small>
+                    <Clock3 size={14} /> {lesson.duration}
+                  </small>
+                </span>
+                <ChevronRight size={20} />
+              </button>
+            ))}
           </div>
+          {status === 'switching' && (
+            <div role="status" className="lesson-transition">
+              Schritt wird vorbereitet … <button onClick={close}>Abbrechen</button>
+            </div>
+          )}
         </dialog>,
         document.body,
       )}

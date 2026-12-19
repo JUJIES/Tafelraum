@@ -65,7 +65,7 @@ ordinary app builds. Judge naturalness visually as well as numerically.
 
 ## One recording
 
-From `prototypes/surface-shell-a-b/`, keep the ID in `pilot/narration.json`.
+From `prototypes/surface-shell-a-b/`, keep the ID in `pilot/tutorials/<id>/narration.json`.
 For pronunciation only, preserve its text. For changed wording, update text
 and take together. Use an authorised speech workflow outside the browser.
 The pilot uses German speech with OpenAI Marin. Listen for accent, vowels,
@@ -73,7 +73,7 @@ endings, pace, pauses, clipping and consistent tone. Accept only a reviewed
 take. Example for the cue `open` with FFmpeg and ffprobe available:
 
 ```sh
-node pilot/recordings.mjs --accept open /path/to/reviewed.wav
+node pilot/recordings.mjs --lesson materials --accept open /path/to/reviewed.wav
 node pilot/recordings.mjs
 ```
 
@@ -83,6 +83,7 @@ without listening or using a model. It cannot certify pronunciation or UI accura
 
 ## Pilot verification
 
+- For session or discovery changes run `node --test pilot/practice-server.test.mjs pilot/registry.test.mjs` and `node pilot/check-isolation.mjs` against a running preview for the browser part.
 - Type check changed pilot code with `node_modules/.bin/tsc -p pilot/tsconfig.json`.
 - Start `node pilot/start.mjs` from the shell directory. It builds once and
   checks fingerprints. Use the printed URL. Restart your own preview after edits.

@@ -2,7 +2,7 @@
 // dispatched events on the actual audio clock, independent of the guide timers.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-const timing = JSON.parse(readFileSync(new URL('./timing.json', import.meta.url)));
+const timing = JSON.parse(readFileSync(new URL('./tutorials/materials/timing.json', import.meta.url)));
 
 export async function watchSync(page) {
   await page.addInitScript(() => {

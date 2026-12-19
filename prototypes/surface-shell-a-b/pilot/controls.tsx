@@ -1,4 +1,3 @@
-import { lessonTitle } from './lessons';
 import { useEffect, useRef } from 'react';
 import {
   Captions,
@@ -12,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 type Props = {
+  title: string;
+  hasAudio: boolean;
   busy: boolean;
   caption: boolean;
   read: (value: boolean) => void;
@@ -31,6 +32,8 @@ type Props = {
 import './controls.css';
 
 export default function Controls({
+  title,
+  hasAudio,
   busy,
   caption,
   read,
@@ -80,7 +83,7 @@ export default function Controls({
       {open && (
         <nav aria-label="Schritte" className="lesson-controls-list">
           <header>
-            {lessonTitle} <button onClick={reset}>Von vorne</button>
+            {title} <button onClick={reset}>Von vorne</button>
           </header>
           <div>
             {steps.map((title, i) => (
@@ -108,7 +111,7 @@ export default function Controls({
         <div className="lesson-controls-id">
           <GraduationCap aria-hidden="true" />
           <span>
-            Lektion: <strong>{lessonTitle}</strong>
+            Lektion: <strong>{title}</strong>
           </span>
         </div>
         <button
@@ -133,14 +136,16 @@ export default function Controls({
         >
           {paused ? <Play /> : <Pause />}
         </button>
-        <button
-          disabled={busy}
-          title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-          aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-          onClick={toggleMute}
-        >
-          {muted ? <VolumeX /> : <Volume2 />}
-        </button>
+        {hasAudio && (
+          <button
+            disabled={busy}
+            title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+            aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+            onClick={toggleMute}
+          >
+            {muted ? <VolumeX /> : <Volume2 />}
+          </button>
+        )}
         <button
           title="Erklärtext"
           aria-label="Erklärtext"

@@ -2,6 +2,8 @@
 
 Use a synthetic archive. See [working states](WORKING_STATES.md) for build and delivery scope.
 
+The [onboarding preview](../prototypes/surface-shell-a-b/pilot/PRACTICE.md) runs separate synthetic archive sessions outside the desktop entry. See [tutorial authoring](../prototypes/surface-shell-a-b/pilot/README.md#adding-a-tutorial).
+
 ## Runtime and ownership
 
 ```mermaid

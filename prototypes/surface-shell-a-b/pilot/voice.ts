@@ -1,9 +1,18 @@
-import lines from './narration.json';
-
-const clips = import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?url', import: 'default' });
-
 // A single user-activated context keeps all narration on the same playback clock.
 export class Narrator {
+  private readonly lines: Record<string, string>;
+  private readonly clips: Record<string, string>;
+  private muted: boolean;
+  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false) {
+    this.lines = lines;
+    this.clips = clips;
+    this.muted = muted;
+  }
+  unlock() {
+    if (!Object.keys(this.clips).length) return;
+    const context = (this.context ??= new AudioContext());
+    void context.resume().catch(() => {});
+  }
   private context?: AudioContext;
   private source?: AudioBufferSourceNode;
   private output?: GainNode;
@@ -16,6 +25,7 @@ export class Narrator {
   private paused = false;
   // Keep the clip clock running when muted. Pausing suspends the entire clock.
   mute(value: boolean) {
+    this.muted = value;
     if (this.output) this.output.gain.value = value ? 0 : 1;
   }
   elapsed() {
@@ -39,7 +49,12 @@ export class Narrator {
   }
   play(name: string, onProblem: (error: boolean) => void) {
     this.stop();
-    if (!Object.hasOwn(lines, name)) return;
+    const url = this.clips['./audio/' + name + '.mp3'];
+    if (!Object.hasOwn(this.lines, name) || !url) {
+      this.failed = true;
+      onProblem(false);
+      return;
+    }
     this.started = undefined;
     this.failed = false;
     const generation = this.generation;
@@ -47,6 +62,7 @@ export class Narrator {
     const context = (this.context ??= new AudioContext());
     if (!this.output) {
       this.output = context.createGain();
+      this.output.gain.value = this.muted ? 0 : 1;
       this.output.connect(context.destination);
     }
     const output = this.output;
@@ -65,7 +81,7 @@ export class Narrator {
       };
       this.cancel = finish;
       void (async () => {
-        const reply = await fetch(clips['./audio/' + name + '.mp3']);
+        const reply = await fetch(url);
         if (!reply.ok) throw Error();
         const buffer = await context.decodeAudioData(await reply.arrayBuffer());
         await ready;

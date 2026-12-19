@@ -1,3 +1,4 @@
+import { previewUrl, chooseMaterials, waitForReplacement } from './check-preview.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 async function verify(engine) {
@@ -16,7 +17,7 @@ async function verify(engine) {
       if (m.type() === 'warning') console.log(m.text().slice(0, 100));
     });
     page.setDefaultTimeout(7500);
-    await page.goto('http://127.0.0.1:51985/');
+    await page.goto(previewUrl);
     await page.getByRole('button', { name: 'Meine Tafel', exact: true }).waitFor();
     const archiveList = page.locator('.archive-series .lesson-list').first();
     await archiveList.waitFor();
@@ -31,7 +32,7 @@ async function verify(engine) {
       if (route.request().isNavigationRequest()) await pending;
       await route.continue();
     });
-    await page.locator('.lesson-choice').click();
+    await chooseMaterials(page);
     const loading = page.locator('.lesson-dialog iframe[inert]');
     await loading.waitFor({ state: 'attached' });
     assert.equal(await loading.evaluate((el) => getComputedStyle(el).opacity), '0');
@@ -43,12 +44,14 @@ async function verify(engine) {
     const toggle = f.locator('.lesson-controls-switch');
     const menu = f.locator('.lesson-controls-list');
     const jump = async (i, cue) => {
+      const previous = await page.locator('.lesson-dialog iframe').getAttribute('src');
       await toggle.click();
       await menu.locator('button[aria-current]').waitFor();
       await menu
         .locator('div button')
         .nth(i - 1)
         .click();
+      await waitForReplacement(page, previous);
       await f.locator('.pil.' + cue).waitFor();
       assert.ok((await toggle.innerText()).includes(i + ' von 7'));
       const gap = await toggle.evaluate((button) => {

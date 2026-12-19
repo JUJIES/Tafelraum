@@ -1,36 +1,24 @@
 # Practice sessions for Tafelraum
 
-Proposed implementation sequence. The [pilot](README.md) is the accepted interaction reference. Desktop integration and the services below remain proposals.
+The [browser preview](README.md) runs two copies of the normal teacher UI with synthetic data. The desktop entry remains unchanged. Never supply a personal archive to this launcher.
 
-## One archive format, three distinct lifetimes
+## Implemented ownership
 
-- **Personal archive.** The teacher host retains its archive, selection and pending work. Enter only after the normal persistence guard succeeds. If writing fails or a presentation or assistant job cannot safely continue, stay in the teacher view. Never redirect its live server or save queues to practice.
-- **Sample archive.** Maintain one immutable collection of synthetic classes, subjects, series, lessons and assets. Grow it only as lessons require. Build it with normal archive tools and validate links. Stable sample identifiers resolve to actual entries within a copy. Avoid positional lookups or global text replacements. Never offer the sample in the archive picker.
-- **Practice session.** Create a writable, disposable instance in a dedicated temporary directory. Give it its own archive middleware, browser storage and request lifetime. Use ordinary catalogue, board, material and trash operations. Even deleting everything affects only this instance. Start small with the current example. Consider optimising copies only after measurement.
+- `start.mjs` verifies local recordings, builds the preview once and starts a loopback launcher. The outer board **Meine Tafel** stays mounted while a child frame runs. Reloading the preview starts over.
+- `practice-archive.mjs` prepares one read-only source by convention under a private temporary run directory. It uses the normal empty archive, validates the starting hierarchy and adds the two images to **Tag und Nacht**. Only writable copies are served through the normal archive middleware. The archive ID `lesson-start` and the tutorial ID `materials` have independent lifetimes.
+- `practice-server.mjs` owns the ports and files. Each session has a unique generation, origin and middleware. The parent requests a child through `/new-lesson` and releases it through `/end-lesson`. Closing drains requests before disposal. The preview retires idle sessions after an hour. At startup only verified run directories belonging to dead processes are reclaimed.
+- `bootstrap.ts` installs per-document memory storage before importing the shell and maps the canvas to a dedicated practice IndexedDB database. Reset precedes startup and cleanup is requested on page hide. A blocked reset fails startup.
+- `lessons.tsx` controls launch, readiness, cancellation, replacement and return. Ordinary progression preserves edits. Explicit jumps, repeats and restarts use fresh copies. The destination reconstructs prerequisites locally. Confirmed exit discards changes. Free exploration after completion remains inside the copy.
+- `registry.ts` discovers typed modules. `guide.tsx`, `timeline.ts`, `controls.tsx` and `voice.ts` share interaction and playback. The tutorial owns targets, chapter entry, permitted learner actions and observable success. Input guards provide guidance. Service isolation comes from the separate host and storage.
 
-## Ownership
+See [checks and boundaries](README.md#checks-and-boundaries) for regression coverage.
 
-| Owner | Responsibility |
-|---|---|
-| Teacher host | Protect pending work, open practice, retain return context, recover on failure. Pass only approved display preferences and the selected tutorial ID. |
-| Practice session service | Prepare the copy and bind its storage, limit services, report readiness, retire requests and jobs, dispose and recover abandoned copies. Never accept an archive path from lesson content. |
-| Shared lesson player | Own the bar, audio clock, pointer, highlights, pauses, input policy, handoff and completion checks. Reuse the teacher UI and its actions. |
-| Individual tutorial | Declare the learning goal, sample references, starting selection, chapter entry conditions, cues, allowed actions and observable success. Keep example-specific selectors, narration, timings and assets here. |
+## Desktop and assistant boundaries
 
-Tutorial IDs and chapter IDs are independent of archive IDs and list order. Use ordinary typed lesson modules first. Extract shared operations when a second real lesson needs them. Avoid a new scripting language, duplicate catalogue or separate mock editor.
+The following work remains outside this browser implementation.
 
-## Session rules
-
-1. Keep the parent visible until a usable practice workspace is ready. A failed or cancelled launch disposes any partial copy. When advancing normally, keep edits. An explicit jump or restart rebuilds the destination from the sample and deterministic local actions. Never replay a paid or external request. A jump is not completion.
+1. Protect pending teacher saves, presentations and assistant jobs before entering. Stay in the teacher view if the transition is unsafe. Keep the parent visible until a usable practice workspace is ready. A failed or cancelled launch disposes any partial copy. When advancing normally, keep edits. An explicit jump or restart rebuilds the destination from the sample and deterministic local actions. Never replay a paid or external request. A jump is not completion.
 2. Scope each generation to its own files, requests and browser state. Retire the old generation before accepting new work. Late saves must still belong to the old copy or be rejected. Check local storage, IndexedDB, draft recovery and caches even when an origin or sample ID is reused. Keep preferences local to practice. Do not clear the teacher's storage.
 3. On confirmed exit stop playback, revoke access, cancel jobs and drain writes against their original copy. Remove the owned temporary data, release the host and restore the previous teacher context. Cleanup is idempotent. Retry abandoned instances on startup only under the dedicated practice root with verified ownership and no active session. Never reopen practice after a crash.
 4. Start offline with the minimum required operations. Keep archive switching, backup, restore, Room, mobile capture, native file access and agent services unavailable at their service boundaries. Scope permitted input per step including shortcuts, menus and drops. Do not rely on dimming for isolation.
 5. Later, recorded examples render reviewed synthetic results locally. Live exercises reuse an authorised connection only through a scoped service with separate history, threads, tools, jobs and output paths. Require availability and disclose usage before submitting. Local disposal cannot guarantee provider deletion.
-
-## First implementation slice
-
-Keep the browser pilot and its single lesson. Separate sample creation and session lifetime from `start.mjs`. Replace the current string substitution, three-key reset in `guide.tsx` and idle-only exit cleanup with explicit ownership. Reuse `initializeEmptyArchive` and `createArchiveMiddleware`. Do not launch the full desktop service set for a practice copy.
-
-Acceptance uses two synthetic archives. Save a distinct parent board. In practice create a class, subject, series and lesson, place material, delete entries and empty the trash. Verify normal progression preserves edits, while seek and restart recover the expected sample. Exercise late writes, repeated exits, cancelled startup, recovery after interruption and reuse of the same sample IDs. Check parent files, drafts, settings, active lesson and sample integrity. Require a working first lesson and no remaining active practice service after exit.
-
-Next, prove reuse with one small archive tutorial. Then verify desktop hosting, storage isolation and native permissions in a dedicated integration slice. Choose the desktop rendering boundary only after verifying these properties. No desktop installation or archive migration follows from this proposal.

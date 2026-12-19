@@ -1,10 +1,19 @@
-# Material placement pilot
+# Onboarding preview and tutorial authoring
 
 From the shell project run `node pilot/start.mjs` with the project Node runtime and dependencies. Open the printed loopback link. The normal desktop entry leaves the optional topbar slot empty.
 
 ## Reference and scope
 
-**Materialien platzieren** at `8f56e39adc528c94d3871c38a95a4c0b18022701` is the first accepted interaction reference for new lessons. Carry forward the compact centred controls, content-sized step selector, optional captions, target-specific light pulses, deliberate pointer paths, speech-timed actions, handoff, restart and confirmed exit. Keep these shared and adjustable. The sample subject, seven steps, timings and browser launch mechanism belong to this example. See the [practice architecture proposal](PRACTICE.md) before extending storage or adding another lesson.
+**Materialien platzieren** at `8f56e39adc528c94d3871c38a95a4c0b18022701` is the first accepted interaction reference for new lessons. Carry forward the compact centred controls, content-sized step selector, optional captions, target-specific light pulses, deliberate pointer paths, speech-timed actions, handoff, restart and confirmed exit. Keep these shared and adjustable. The sample subject, seven steps, timings and browser launch mechanism belong to this example. See the [practice architecture](PRACTICE.md) before extending storage or adding another lesson.
+
+## Adding a tutorial
+
+1. Create `pilot/tutorials/<id>/index.ts` with a default export using `satisfies Tutorial`. Read [the contract](tutorial.ts) and [the reference module](tutorials/materials/index.ts). The folder name must match the ID. The picker discovers modules at build time and sorts by optional order, then ID. Keep the teaching goal in the title and sample content in the introduction.
+2. Declare chapters and their cue IDs. Use stable IDs starting with a letter, followed by letters, digits, underscores or hyphens. Reserve welcome, preparing and error for the player. Import a sibling `narration.json` keyed by cue ID. Start silently with `audio: {}` and no audio folder, or use the reference MP3 glob and approve all lines. Keep timings beside the module.
+3. Return a fresh session from `create()`. Check real UI availability in `ready`. Prepare local selection and scene state for every direct entry using `from` and `chapterOf`. The [timeline](timeline.ts) skips earlier presentations. Reconstruct only required local effects. Never repeat an external action on seek. Extend [the shared sample](practice-archive.mjs) only for missing data.
+4. Use `present` for spoken cues, `at` for reviewed offsets, `mark` for changes within a cue and `glide` for live targets. Resolve highlights from step and beat. Keep controls, pause, abort and narration in the player. Scope lesson CSS to its own elements.
+5. For a demo, finish the run without a practice phase. For a handoff, define permitted inputs in `practice.allow` and derive success from workspace state in `evaluate`. Include observed attributes and cleanup when needed. Test a wrong action, a successful action and every direct entry.
+6. Restart the preview after edits. The checks below exercise the materials route. Add targeted browser assertions for the new route, including spoken anchors and movement where relevant. Keep tutorial acceptance separate from ordinary builds.
 
 ## Interaction brief
 
@@ -14,9 +23,9 @@ Success follows both rows' in-use state. This confirms placement, independently 
 
 The floating bar stays centred across the entire canvas even with the material panel open. The bar fits the active step, independently of caption and menu width. At 690 CSS pixels or less the lesson title gives way to the step and controls. Its step menu groups 16 cues into seven selectable steps. Opening the menu or exit confirmation pauses narration and motion. Escape closes the menu first. Toggle captions separately from sound. Use **Von vorne** to restart.
 
-Selecting any step, including the current one, discards practice edits. The child frame unmounts its shell, requests a new synthetic lesson via `/seek`, clears its own cached session selection and restores the required scene. Steps six and seven prepare the morning image on the board. **Selbst ausprobieren** includes the handoff and completion.
+Selecting any step, including the current one, discards practice edits. The parent replaces the frame and its entire archive copy. The new tutorial session restores the required scene. Steps six and seven prepare the morning image on the board. **Selbst ausprobieren** includes the handoff and completion.
 
-Confirming exit returns to the original practice board. After free practice use the back arrow in the top bar. Replay starts with a new lesson. Escape gives open dialogs priority. The prototype targets desktop windows and respects reduced motion.
+Confirming exit returns to the original preview board. After free practice use the back arrow in the top bar. Replay starts with a new lesson. Escape gives open dialogs priority. The prototype targets desktop windows and respects reduced motion.
 
 ## Entering and leaving
 
@@ -40,12 +49,14 @@ The sixteen local MP3 clips use the OpenAI Marin AI voice. They were generated o
 
 ### Replacing a single line
 
-1. Edit the corresponding sentence in `pilot/narration.json` if needed. Keep its ID. For an accent correction keep the original text.
+1. Edit the corresponding sentence in `pilot/tutorials/materials/narration.json` if needed. Keep its ID. For an accent correction keep the original text.
 2. Generate only that line outside the web application. Listen to the take in German, checking vowels, word endings, pauses and consistency with its neighbours. Reject an awkward delivery even when the transcript matches.
-3. From the shell project run e.g. `node pilot/recordings.mjs --accept open /path/to/reviewed.wav` with FFmpeg and ffprobe available. This converts the reviewed take to a mono MP3 and updates only its caption/audio fingerprint.
+3. From the shell project run e.g. `node pilot/recordings.mjs --lesson materials --accept open /path/to/reviewed.wav` with FFmpeg and ffprobe available. This converts the reviewed take to a mono MP3 and updates only its caption/audio fingerprint.
 4. Run `node pilot/recordings.mjs`, restart the preview and run the checks below. Startup flags missing files and changed text or audio since review. Fingerprints cannot judge pronunciation.
 
 ## Checks and boundaries
+
+Run `node --test pilot/practice-server.test.mjs pilot/registry.test.mjs` for lifecycle and module validation. Run `node pilot/check-isolation.mjs` against the preview for a saved parent board, guided restrictions, editable practice catalogue and fresh re-entry. Use the same `PILOT_PORT` for launcher and browser checks when overriding 51985.
 
 With the preview running, use `node pilot/check.mjs` for the full run, `node pilot/check-jumps.mjs` for step navigation and pause, and `node_modules/.bin/tsc -p pilot/tsconfig.json`. Check the first handoff in Chromium and the plus button in WebKit. Confirm playback, cancel, repeat and return to the empty parent board. Physical touch input remains untested.
 

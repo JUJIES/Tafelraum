@@ -29,8 +29,8 @@ working tree or copy a private archive into the pilot.
 Use [Materialien platzieren](../../../prototypes/surface-shell-a-b/pilot/README.md#reference-and-scope)
 as the evolving interaction reference. Keep lesson-specific examples separate
 from shared behaviour. For storage, session lifecycle or a second lesson read
-the [practice proposal](../../../prototypes/surface-shell-a-b/pilot/PRACTICE.md).
-Treat its implementation sequence as a proposal until verified in code.
+the [practice architecture](../../../prototypes/surface-shell-a-b/pilot/PRACTICE.md).
+Follow [tutorial authoring](../../../prototypes/surface-shell-a-b/pilot/README.md#adding-a-tutorial). Keep new content in one automatically discovered module.
 
 ## Find the owner
 
@@ -40,14 +40,15 @@ browser pilot **Materialien platzieren** (sample lesson **Tag und Nacht**). Chec
 | Change | Entry point under `pilot/` |
 |---|---|
 | Hat, lesson choice, frame and return | `lessons.tsx`, `lessons.css` |
-| Sample archive, loopback isolation and lifetime | `start.mjs` |
-| Cues, demonstration, handoff and completion | `guide.tsx` |
-| Speech clock, reviewed offsets and browser observations | `voice.ts`, `timing.json`, `check-sync.mjs` via `check.mjs` |
-| Pointer movement and path checks | `guide.tsx` (glide), `check-motion.mjs` |
+| Sample archive, loopback isolation and lifetime | `practice-archive.mjs`, `practice-server.mjs`, `bootstrap.ts` |
+| Contract and discovery | `tutorial.ts`, `registry.ts`, `validate-tutorials.ts` |
+| Cues, demonstration, handoff and completion | `tutorials/<id>/index.ts`, shared `guide.tsx` |
+| Speech clock, reviewed offsets and browser observations | `voice.ts`, `tutorials/<id>/timing.json`, `check-sync.mjs` via `check.mjs` |
+| Pointer movement and path checks | `timeline.ts` (glide), `check-motion.mjs` |
 | Highlights, pointer styling and dialogs | `guide.css` |
-| Caption, sound and playback | `narration.json`, `audio/`, `voice.ts` |
+| Caption, sound and playback | `tutorials/<id>/narration.json`, sibling `audio/`, `voice.ts` |
 | Floating bar, menu and captions | `controls.tsx`, `controls.css` |
-| Recording acceptance and browser regression | `recordings.mjs`, `recordings.json`, `check.mjs`, `check-jumps.mjs` |
+| Recording acceptance and browser regression | `recordings.mjs`, `tutorials/<id>/recordings.json`, `check.mjs`, `check-jumps.mjs` |
 
 Keep UI and placement behaviour in the app’s actual owners. For code use
 [development](../tafelraum-entwicklung/SKILL.md), for visible changes use

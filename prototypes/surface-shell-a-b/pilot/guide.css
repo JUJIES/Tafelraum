@@ -16,9 +16,11 @@
   inset: 0;
   background: #112629ad;
   backdrop-filter: blur(4px);
-  transition: opacity 360ms ease, visibility 0s 360ms;
+  transition:
+    opacity 360ms ease,
+    visibility 0s 360ms;
 }
-.pil.goal .veil {
+.pil:not(.welcome) .veil {
   opacity: 0;
   visibility: hidden;
 }
@@ -39,32 +41,20 @@ body:has(.pil) {
   --guide-line: #88f6d79e;
   --guide-wash: #97ffe2;
 }
-.pil:is(.purpose, [data-practice='true']) .guide-spot {
+.pil:is([data-no-dim], [data-practice='true']) .guide-spot {
   --guide-shade: transparent;
 }
 /* The guide shades the surroundings. Paint the canvas itself below floating panels. */
-.pil:is(.canvas, .compare[data-beat='canvas']) .guide-spot {
+.pil[data-canvas] .guide-spot {
   box-shadow: 0 0 0 200vmax var(--guide-shade);
 }
-body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace::before {
+body:has(.pil[data-canvas]) .workspace::before {
   z-index: 18;
   pointer-events: none;
   box-shadow: inset 0 0 0 1px var(--guide-line);
 }
-body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace .lesson-material-panel {
-  background: var(--surface);
-}
-body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace .lesson-material-panel::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  background: var(--guide-shade);
-  pointer-events: none;
-  z-index: 1;
-}
-.pil:not(.canvas, .compare[data-beat='canvas']) .guide-spot::after,
-body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace::before {
+.pil:not([data-canvas]) .guide-spot::after,
+body:has(.pil[data-canvas]) .workspace::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -95,15 +85,6 @@ body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-
 :root[data-theme='dark'] [data-guide-icon] {
   --guide-ink: #afffe5;
   --guide-light: #28ecb5;
-}
-.lesson-material-item-copy .lesson-material-item-meta:has([data-guide-icon]),
-.lesson-material-item-meta .lesson-material-used[data-guide-icon] {
-  overflow: visible;
-}
-.lesson-material-used[data-guide-icon] svg {
-  --guide-size: 1.85;
-  stroke-width: 3;
-  transform-origin: 32% 50%;
 }
 [data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
   color: var(--guide-ink);
@@ -158,54 +139,6 @@ button[data-guide-icon] {
   background: #21d79c;
   animation: guide-click 0.55s both;
 }
-.guide-board {
-  position: absolute;
-  inset: 0;
-}
-.guide-target {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  border: 1px dashed #237463bb;
-  border-radius: 20px;
-  display: grid;
-  place-items: center;
-  min-width: 145px;
-  width: min(23vw, 300px);
-  height: min(22vh, 192px);
-  color: #185448;
-  background: #77ccac16;
-  font-weight: 600;
-  animation: fade-in 0.7s both;
-  transition:
-    box-shadow 140ms,
-    background-color 140ms,
-    border-color 140ms;
-}
-:root[data-theme='dark'] .guide-target:not(.ready) {
-  color: #baf7e0;
-  border-color: #72d9ba;
-  background-color: #16493e99;
-}
-.guide-target strong,
-.guide-target.ready span {
-  display: none;
-}
-.guide-target.ready {
-  border: 1px solid #08795c;
-  background-color: #b6f5d9db;
-  box-shadow:
-    inset 0 0 32px #3ad99699,
-    0 0 18px #1ccf9066;
-}
-.guide-target.ready strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #07503c;
-  background: #f4fff9;
-  border-radius: 24px;
-  padding: 7px 12px;
-}
 .guide-card {
   z-index: 4;
   position: absolute;
@@ -243,7 +176,8 @@ button[data-guide-icon] {
 }
 .duo img {
   object-fit: cover;
-  width: 50%;
+  min-width: 0;
+  flex: 1;
   height: 100%;
   animation: land 1.4s ease-out;
 }
@@ -365,24 +299,15 @@ button[data-guide-icon] {
   .guide-card {
     bottom: 82px;
   }
-  .guide-target {
-    width: 150px;
-    height: 124px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-guide-icon] > :is(svg, .fluent-toolbar-icon),
   .pil *,
   .pil *::after,
   .pil *::before,
-  body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace::before {
+  body:has(.pil[data-canvas]) .workspace::before {
     animation: none !important;
     transition: none !important;
-  }
-}
-@media (max-width: 846px) {
-  .guide-target {
-    display: none;
   }
 }
 .guide-message,

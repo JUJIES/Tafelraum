@@ -83,6 +83,7 @@
   stroke-width: 1.8;
 }
 .lesson-controls-id {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -248,4 +249,8 @@
   width: auto;
   font-size: 13px;
   color: var(--lesson-controls-ink);
+}
+.lesson-controls-id span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

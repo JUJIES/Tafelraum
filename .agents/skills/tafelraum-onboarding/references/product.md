@@ -40,7 +40,7 @@ Use these as planning questions, without introducing a second runtime schema.
 The pilot uses temporary synthetic archives in separate loopback frames.
 The parent stays mounted and keeps the picker visible until the child signals readiness. The seven-step menu pauses playback and lets teachers
 rebuild any step from a fresh synthetic lesson, discarding practice edits. The demo locks input, then the practice step permits
-interaction. Escape respects dialogs. The pilot has no live assistant or native
+only the permitted actions. Free practice after success stays in the disposable archive. Escape respects dialogs. The pilot has no live assistant or native
 services. Verify implementation before treating the following targets as shipped.
 
 - Open from the hat. Protect pending personal work and handle active presentation

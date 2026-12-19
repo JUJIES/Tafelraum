@@ -1,3 +1,4 @@
+import { previewUrl, chooseMaterials, waitForReplacement } from './check-preview.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 
@@ -8,9 +9,9 @@ async function verify(engine, width, height) {
   try {
     const page = await browser.newPage({ viewport: { width, height } });
     page.setDefaultTimeout(10000);
-    await page.goto('http://127.0.0.1:51985/');
+    await page.goto(previewUrl);
     await page.getByRole('button', { name: 'Lektionen' }).click();
-    await page.locator('.lesson-choice').click();
+    await chooseMaterials(page);
     await page.locator('.lesson-dialog.running iframe').waitFor();
     const f = page.frameLocator('.lesson-dialog iframe');
     await f.getByRole('button', { name: /Übung starten/ }).click();
@@ -19,11 +20,13 @@ async function verify(engine, width, height) {
       [3, 'library'],
       [5, 'placed'],
     ]) {
+      const previous = await page.locator('.lesson-dialog iframe').getAttribute('src');
       await f.locator('.lesson-controls-switch').click();
       await f
         .locator('.lesson-controls-list div button')
         .nth(chapter - 1)
         .click();
+      await waitForReplacement(page, previous);
       const { traces, drop } = await f.locator('.guide-pointer').evaluate(
         (pointer, end) =>
           new Promise((resolve, reject) => {

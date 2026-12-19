@@ -1,3 +1,4 @@
+import { previewUrl, chooseMaterials } from './check-preview.mjs';
 import { watchSync, checkSync } from './check-sync.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
@@ -19,12 +20,12 @@ async function check(engine, drag) {
     });
     page.setDefaultTimeout(6000);
     await watchSync(page);
-    await page.goto('http://127.0.0.1:51985/');
+    await page.goto(previewUrl);
     const trigger = page.getByRole('button', { name: 'Lektionen', exact: true });
     const frame = page.frameLocator('.lesson-dialog iframe[aria-label="Materialien platzieren"]');
     const open = async () => {
       await trigger.click();
-      await page.locator('.lesson-choice').click();
+      await chooseMaterials(page);
       await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
       await frame.locator('.pil.welcome').waitFor();
     };
