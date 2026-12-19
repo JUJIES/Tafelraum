@@ -24,6 +24,14 @@ working tree or copy a private archive into the pilot.
   Ordinary builds and cosmetic app edits do not trigger tutorial acceptance or listening.
 - For classroom explanations shown to students, use the [HTML workflow](../../../docs/agent-video/README.md).
 
+## Reference standard
+
+Use [Materialien platzieren](../../../prototypes/surface-shell-a-b/pilot/README.md#reference-and-scope)
+as the evolving interaction reference. Keep lesson-specific examples separate
+from shared behaviour. For storage, session lifecycle or a second lesson read
+the [practice proposal](../../../prototypes/surface-shell-a-b/pilot/PRACTICE.md).
+Treat its implementation sequence as a proposal until verified in code.
+
 ## Find the owner
 
 Work from `prototypes/surface-shell-a-b/`. The current reference is the German
