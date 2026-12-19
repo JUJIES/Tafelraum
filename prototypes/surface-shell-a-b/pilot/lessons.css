@@ -47,7 +47,7 @@
 .lesson-dialog.running iframe {
   opacity: 1;
 }
-.lesson-dialog.running .lesson-list {
+.lesson-dialog.running .lesson-picker-card {
   opacity: 0;
   visibility: hidden;
   transition:
@@ -56,11 +56,11 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .lesson-dialog iframe,
-  .lesson-dialog.running .lesson-list {
+  .lesson-dialog.running .lesson-picker-card {
     transition: none;
   }
 }
-.lesson-list {
+.lesson-picker-card {
   position: relative;
   background: #fffdf8;
   border-radius: inherit;
@@ -69,37 +69,37 @@
   box-shadow: 0 20px 65px #10242833;
   padding: 16px 24px 24px;
 }
-.lesson-list header {
+.lesson-picker-card header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-right: -10px;
 }
-.lesson-list h2 {
+.lesson-picker-card h2 {
   margin: 0;
   font-size: 25px;
   letter-spacing: -0.7px;
 }
-.lesson-list p {
+.lesson-picker-card p {
   margin: 0 0 20px;
   color: #475c59;
   font-size: 15px;
 }
-.lesson-list button {
+.lesson-picker-card button {
   cursor: pointer;
   background: transparent;
   color: inherit;
   border: 0;
   font: inherit;
 }
-.lesson-list header button {
+.lesson-picker-card header button {
   display: grid;
   place-items: center;
   width: 48px;
   height: 48px;
   border-radius: 50%;
 }
-.lesson-list button.lesson-choice {
+.lesson-picker-card button.lesson-choice {
   display: flex;
   width: 100%;
   align-items: center;
@@ -110,13 +110,13 @@
   border: 1px solid #d6dfd8;
   background: #faf9f2;
 }
-.lesson-list button:hover,
-.lesson-list button:focus-visible {
+.lesson-picker-card button:hover,
+.lesson-picker-card button:focus-visible {
   background: #e5f1e9;
   border-color: #509080;
   outline: none;
 }
-.lesson-list button:focus-visible {
+.lesson-picker-card button:focus-visible {
   box-shadow: inset 0 0 0 2px #147763;
 }
 .lesson-choice > svg {
@@ -160,10 +160,10 @@
   .lesson-thumb {
     width: 64px;
   }
-  .lesson-list {
+  .lesson-picker-card {
     padding: 10px 14px 18px;
   }
-  .lesson-list button.lesson-choice {
+  .lesson-picker-card button.lesson-choice {
     gap: 9px;
   }
 }

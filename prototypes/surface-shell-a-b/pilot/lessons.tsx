@@ -109,8 +109,8 @@ export function LessonButton() {
             if (e.target === e.currentTarget) close();
           }}
         >
-          {url && <iframe title={lessonTitle} key={url} src={url} ref={frame} inert={!ready} />}
-          <div className="lesson-list" inert={ready}>
+          {url && <iframe aria-label={lessonTitle} key={url} src={url} ref={frame} inert={!ready} />}
+          <div className="lesson-picker-card" inert={ready}>
             <header>
               <h2>Lektionen</h2>
               <button aria-label="Lektionen schließen" onClick={close}>

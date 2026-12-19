@@ -42,7 +42,8 @@
   text-shadow: 0 1px 3px var(--canvas);
 }
 .lesson-controls-bar {
-  width: 100%;
+  width: max-content;
+  max-width: 100%;
   display: flex;
   align-items: center;
   padding: 0 5px 0 16px;
@@ -101,16 +102,18 @@
   color: var(--text);
 }
 .lesson-controls .lesson-controls-switch {
-  flex: 1;
   padding-inline: 15px;
   margin-right: 5px;
+}
+.lesson-controls-switch strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .lesson-controls-switch span {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .lesson-controls-switch svg {
-  margin-left: auto;
   width: 16px;
 }
 .lesson-controls .lesson-controls-switch::before,
@@ -213,6 +216,14 @@
   }
   .lesson-controls-list {
     max-width: 320px;
+  }
+}
+@media (max-width: 690px) {
+  .lesson-controls-id {
+    display: none;
+  }
+  .lesson-controls-bar {
+    padding-left: 5px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

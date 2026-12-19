@@ -403,6 +403,11 @@ button[data-guide-icon] {
   display: none;
 }
 .lesson-confirm {
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  grid-template-rows: max-content max-content;
+  align-content: start;
   padding: 24px;
   border-color: var(--line);
   border-radius: 22px;

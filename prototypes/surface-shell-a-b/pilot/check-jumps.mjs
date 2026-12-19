@@ -17,6 +17,10 @@ async function verify(engine) {
     });
     page.setDefaultTimeout(7500);
     await page.goto('http://127.0.0.1:51985/');
+    await page.getByRole('button', { name: 'Meine Tafel', exact: true }).waitFor();
+    const archiveList = page.locator('.archive-series .lesson-list').first();
+    await archiveList.waitFor();
+    assert.equal(await archiveList.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
     await page.getByRole('button', { name: 'Lektionen' }).click();
     // Hold the child navigation to verify that no blank frame replaces the picker.
     let release;
@@ -33,7 +37,7 @@ async function verify(engine) {
     assert.equal(await loading.evaluate((el) => getComputedStyle(el).opacity), '0');
     assert.ok(await page.getByText('Übung wird vorbereitet …').isVisible());
     release();
-    const f = page.frameLocator('iframe[title="Materialien platzieren"]');
+    const f = page.frameLocator('.lesson-dialog iframe[aria-label="Materialien platzieren"]');
     await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
     await f.getByRole('button', { name: /Übung starten/ }).click();
     const toggle = f.locator('.lesson-controls-switch');
@@ -47,7 +51,15 @@ async function verify(engine) {
         .click();
       await f.locator('.pil.' + cue).waitFor();
       assert.ok((await toggle.innerText()).includes(i + ' von 7'));
-      console.log(engine.name(), cue);
+      const gap = await toggle.evaluate((button) => {
+        const counter = button.querySelector('span').getBoundingClientRect();
+        const arrow = button.querySelector('svg').getBoundingClientRect();
+        return arrow.left - counter.right;
+      });
+      assert.ok(gap >= 0 && gap <= 10, 'Unexpected space before step arrow at ' + cue);
+      const bar = await f.locator('.lesson-controls-bar').boundingBox();
+      assert.ok(Math.abs(bar.x + bar.width / 2 - page.viewportSize().width / 2) < 1);
+      console.log(engine.name(), cue, bar.width);
     };
     await f.getByLabel('Pause', { exact: true }).click();
     await toggle.click();
@@ -87,6 +99,18 @@ async function verify(engine) {
     await f.getByRole('button', { name: 'Übung beenden', exact: true }).click();
     const confirm = f.getByRole('dialog', { name: 'Übung beenden?' });
     await confirm.waitFor();
+    // Exercise engines where a modal defaults to auto height with both insets set.
+    await confirm.evaluate((el) => {
+      const defaults = document.createElement('style');
+      defaults.textContent = ':where(dialog:modal) { height: auto; inset: 0 }';
+      el.ownerDocument.head.prepend(defaults);
+    });
+    const dimensions = await confirm.evaluate((el) => ({
+      height: el.offsetHeight,
+      actions: [...el.querySelectorAll('button')].map((button) => button.offsetHeight),
+    }));
+    assert.ok(dimensions.height < 300, 'Exit dialog should fit its content');
+    assert.deepEqual(dimensions.actions, [48, 48]);
     if (process.env.PILOT_SCREEN) {
       await page.waitForTimeout(300);
       await page.screenshot({ path: process.env.PILOT_SCREEN + engine.name() + '-exit.png' });
@@ -94,7 +118,7 @@ async function verify(engine) {
     await confirm.getByText('Weiter üben').click();
     await page.keyboard.press('Escape');
     await f.locator('dialog[open]').getByRole('button', { name: 'Übung beenden', exact: true }).click();
-    await page.locator('iframe[title]').waitFor({ state: 'detached' });
+    await page.locator('.lesson-dialog iframe').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'passed');
   } finally {

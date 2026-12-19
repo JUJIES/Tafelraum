@@ -8,7 +8,7 @@ In the German browser preview, choose the graduation cap (**Lektionen**) between
 
 Success follows both rows' in-use state. This confirms placement, independently of the precise drop position or a durable save.
 
-The floating bar stays centred across the entire canvas even with the material panel open. Its step menu groups 16 cues into seven selectable steps. Opening the menu or exit confirmation pauses narration and motion. Escape closes the menu first. Toggle captions separately from sound. Use **Von vorne** to restart.
+The floating bar stays centred across the entire canvas even with the material panel open. The bar fits the active step, independently of caption and menu width. At 690 CSS pixels or less the lesson title gives way to the step and controls. Its step menu groups 16 cues into seven selectable steps. Opening the menu or exit confirmation pauses narration and motion. Escape closes the menu first. Toggle captions separately from sound. Use **Von vorne** to restart.
 
 Selecting any step, including the current one, discards practice edits. The child frame unmounts its shell, requests a new synthetic lesson via `/seek`, clears its own cached session selection and restores the required scene. Steps six and seven prepare the morning image on the board. **Selbst ausprobieren** includes the handoff and completion.
 

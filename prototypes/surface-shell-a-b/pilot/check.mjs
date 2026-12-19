@@ -19,7 +19,7 @@ async function check(engine, drag) {
     page.setDefaultTimeout(6000);
     await page.goto('http://127.0.0.1:51985/');
     const trigger = page.getByRole('button', { name: 'Lektionen', exact: true });
-    const frame = page.frameLocator('iframe[title="Materialien platzieren"]');
+    const frame = page.frameLocator('.lesson-dialog iframe[aria-label="Materialien platzieren"]');
     const open = async () => {
       await trigger.click();
       await page.locator('.lesson-choice').click();
@@ -159,18 +159,18 @@ async function check(engine, drag) {
       await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '.png' });
     assert.ok(clips.size >= steps.length, 'Expected recorded speech requests');
     assert.ok(ended >= steps.length - 1, 'Expected completed voice lines: ' + ended);
-    const old = await page.locator('iframe[title]').getAttribute('src');
+    const old = await page.locator('.lesson-dialog iframe').getAttribute('src');
     if (drag) {
       await frame.getByText('Frei ausprobieren').click();
       await frame.locator('.topbar [aria-label="Zurück zur Tafel"]').click();
-      await page.locator('iframe[title]').waitFor({ state: 'detached' });
+      await page.locator('.lesson-dialog iframe').waitFor({ state: 'detached' });
       await open();
     } else {
       await frame.locator('.lesson-controls-switch').click();
       await frame.getByRole('button',{name:'Von vorne'}).click();
     }
     await frame.locator('.pil.welcome').waitFor();
-    assert.notEqual(await page.locator('iframe[title]').getAttribute('src'), old);
+    assert.notEqual(await page.locator('.lesson-dialog iframe').getAttribute('src'), old);
     await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
     assert.equal(await frame.locator('.guide-card button').count(), 2);
     await start();
@@ -180,7 +180,7 @@ async function check(engine, drag) {
     assert.equal(await frame.locator('[data-used=true]').count(), 0);
     await page.keyboard.press('Escape');
     await frame.locator('dialog[open]').getByRole('button', { name: 'Übung beenden', exact: true }).click();
-    await page.locator('iframe[title]').waitFor({ state: 'detached' });
+    await page.locator('.lesson-dialog iframe').waitFor({ state: 'detached' });
     await trigger.waitFor();
     assert.equal(await page.locator('#root').getAttribute('inert'), null);
     await page.locator('button[data-chat-archive]').click();
