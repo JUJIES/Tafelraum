@@ -1,0 +1,311 @@
+.pil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100000;
+  font:
+    16px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: #142f30;
+  isolation: isolate;
+}
+.pil .veil {
+  position: absolute;
+  inset: 0;
+  background: #112629ad;
+  backdrop-filter: blur(4px);
+  animation: fade-in 0.45s both;
+}
+.guide-spot {
+  position: absolute;
+  opacity: 0;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 3px #98ffde,
+    0 0 0 6px #0e6564,
+    0 0 0 200vmax rgb(12 29 34/0.65);
+  transition:
+    opacity 0.4s,
+    left 0.55s cubic-bezier(0.27, 0.75, 0.22, 1),
+    top 0.55s cubic-bezier(0.27, 0.75, 0.22, 1),
+    width 0.55s,
+    height 0.55s,
+    box-shadow 0.45s;
+}
+.guide-spot:after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 2px solid #6affca;
+  border-radius: inherit;
+  animation: guide-pulse 1.8s ease-out 3;
+}
+.pil[data-practice='true'] .guide-spot,
+.pil.placed .guide-spot {
+  box-shadow:
+    0 0 0 3px #167564,
+    0 0 0 7px #38d7a648;
+}
+.guide-pointer {
+  position: absolute;
+  left: -7px;
+  top: -6px;
+  opacity: 0;
+  transition:
+    opacity 0.32s,
+    transform 1.12s cubic-bezier(0.37, 0.06, 0.24, 1);
+  filter: drop-shadow(0 3px 4px #001c2966);
+  z-index: 3;
+}
+.guide-pointer svg {
+  position: relative;
+}
+.guide-pointer img {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 210px;
+  border-radius: 12px;
+  border: 3px solid white;
+  transform: translate(-50%, -50%) rotate(-5deg);
+  animation: guide-lift 0.35s both;
+}
+.guide-pointer.tap:before {
+  content: '';
+  position: absolute;
+  top: -16px;
+  left: -16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 100%;
+  background: #21d79c;
+  animation: guide-click 0.55s both;
+}
+.guide-target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 2px dashed #23746399;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  min-width: 145px;
+  width: min(23vw, 300px);
+  height: min(22vh, 192px);
+  color: #185448;
+  background: #77ccac16;
+  font-weight: 600;
+  animation: fade-in 0.7s both;
+}
+.guide-card {
+  position: absolute;
+  bottom: 94px;
+  left: 50%;
+  width: 422px;
+  max-width: calc(100vw - 28px);
+  transform: translateX(-50%);
+  pointer-events: auto;
+  background: #fffdf8;
+  color: #142f30;
+  border-radius: 23px;
+  box-shadow:
+    0 18px 48px #0b21242b,
+    0 2px 6px #0b212415;
+  overflow: hidden;
+  transition:
+    left 0.44s,
+    bottom 0.44s;
+  animation: fade-in 0.4s both;
+}
+.pil.welcome .guide-card {
+  width: 464px;
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  max-height: 96vh;
+  overflow: auto;
+  animation: guide-enter 0.66s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.duo {
+  height: clamp(90px, 24vh, 200px);
+  display: flex;
+  overflow: hidden;
+}
+.duo img {
+  object-fit: cover;
+  width: 50%;
+  height: 100%;
+  animation: land 1.4s ease-out;
+}
+.guide-content {
+  padding: 9px 24px 21px;
+}
+.guide-row {
+  display: flex;
+  align-items: center;
+  margin-right: -13px;
+  gap: 2px;
+}
+.guide-row span {
+  font-size: 14px;
+  font-weight: 650;
+  color: #13725e;
+  margin-right: auto;
+}
+.pil button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  min-width: 48px;
+  height: 48px;
+  outline: 0;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  transition: background 0.18s;
+}
+.pil button svg {
+  width: 19px;
+  height: 19px;
+}
+.pil button:hover,
+.pil button:focus-visible,
+.pil button[aria-pressed='true'] {
+  background: #e2eee8;
+}
+.pil button:focus-visible {
+  box-shadow: inset 0 0 0 2px #147763;
+}
+.pil h2 {
+  color: #152f30;
+  margin: 1px 0 5px;
+  font-size: 23px;
+  letter-spacing: -0.6px;
+  line-height: 1.15;
+}
+.pil.welcome h2 {
+  font-size: 32px;
+  letter-spacing: -1px;
+}
+.pil p {
+  font-size: 16px;
+  line-height: 1.45;
+  color: #455659;
+  margin: 0;
+}
+.pil .guide-main {
+  width: 100%;
+  background: #126353;
+  color: white;
+  gap: 10px;
+  font-weight: 600;
+  margin-top: 18px;
+  padding: 0 18px;
+  height: 52px;
+}
+.pil .guide-main:hover,
+.pil .guide-main:focus-visible {
+  background: #08483f;
+}
+.pil .guide-main small,
+.pil.done .guide-main svg:last-child {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 400;
+  color: #d9f6ec;
+}
+.segments {
+  display: flex;
+  gap: 4px;
+  margin: 0 9px;
+}
+.segments i {
+  width: 13px;
+  height: 4px;
+  border-radius: 9px;
+  background: #d7dfdb;
+  transition: background 0.35s;
+}
+.segments i[data-lit='true'] {
+  background: #147561;
+}
+@keyframes guide-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -43%) scale(0.97);
+  }
+}
+@keyframes land {
+  from {
+    transform: scale(1.09);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes guide-click {
+  from {
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2);
+  }
+}
+@keyframes guide-lift {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+}
+@keyframes guide-pulse {
+  to {
+    inset: -16px;
+    opacity: 0;
+  }
+}
+@media (max-width: 1050px), (max-height: 700px) {
+  .guide-content {
+    padding: 4px 16px 14px;
+  }
+  .pil p {
+    font-size: 15px;
+  }
+  .pil h2 {
+    font-size: 20px;
+  }
+  .guide-card {
+    bottom: 82px;
+  }
+  .segments {
+    display: none;
+  }
+  .guide-target {
+    width: 150px;
+    height: 124px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pil *,
+  .pil *::after,
+  .pil *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (max-width: 846px) {
+  .guide-target { display: none; }
+}
+@media (max-height: 740px) {
+  .pil.done .guide-card { width: 518px; }
+  .pil.done .guide-content { padding-right: 190px; }
+  .pil.done .guide-main { position: absolute; right: 12px; bottom: 14px; width: 165px; padding: 0 8px; }
+  .pil.done .guide-main svg:last-child { display: none; }
+}
