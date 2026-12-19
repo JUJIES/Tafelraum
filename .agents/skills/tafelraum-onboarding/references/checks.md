@@ -10,12 +10,39 @@ lesson before widening scope. Keep normal app checks independent.
 | Single caption or pronunciation | Review only the affected take, with adjacent context if needed. Verify fingerprints and play the transition. |
 | Interaction, timing or progression | Exercise the affected route, handoff, completion and exit with synthetic data. Check both engines for shared behaviour. |
 | Step navigation | Jump ahead, back and to the same step during playback. Verify entry state, current label, collapsed controls, no stale effects and no duplicate external calls. |
-| New lesson | Accept that lesson end to end, including pointer motion, recordings, restart, cancellation and return. |
+| New lesson | Accept that lesson end to end, including speech/action timing, pointer motion, recordings, restart, cancellation and return. |
 | Explicit full tutorial acceptance | Run all available lesson routes separately from app acceptance. Reuse unchanged audio approvals unless a fresh listening audit is requested or evidence warrants it. |
 
 Escalate only for a demonstrated dependency or failure. No automatic suite hook
 in app builds. The existing browser script runs the entire single pilot. It has
 no per-step flag. For a narrow visual review navigate directly through the preview.
+
+## Speech and action timing
+
+Apply this by default to every new onboarding lesson, including demos and
+guided practice. The author handles the timing, without asking the teacher
+for timecodes. Ordinary product builds stay separate.
+
+1. Listen to the accepted local recording. For a cue with one subject, use
+   clip-level focus by default. For changes within a line, identify the spoken
+   nouns and verbs and listen around each boundary. Save only needed offsets
+   in milliseconds from decoded audio start. Avoid estimating from word count.
+2. Trace the full sequence. Reveal the relevant target when it is named.
+   Allow a short pointer approach before a click. Align press, hold, drag,
+   release, opening and closing to the verbs. Verify the visible result before
+   its explanation. Keep the prior focus until a change of attention is spoken.
+   At handoff make the controls usable and the target clear. Never schedule
+   a learner's own action or wait for speech before accepting success.
+3. Use the shared narration clock, including pause, mute and fallback. Extend
+   the integrated browser probe with observable effects for new actions.
+   Measure rendered bounds, icons, movement, actual events and resulting state
+   against audio start. Report missing, early or late actions. The pilot allows
+   350 ms for frame sampling, easing and rendering. This tolerance does not
+   validate incorrect authoring marks. Inspect the result at normal speed.
+4. Check pause/resume, mute, a direct chapter jump and a slower load. Verify
+   no duplicate actions. For an edited take review only its marks, affected
+   outcomes and adjacent transition. A fingerprint is not timing evidence.
+   If a take is unavailable, state the gap rather than certifying synchrony.
 
 ## Pointer motion
 

@@ -1,3 +1,4 @@
+import { watchSync, checkSync } from './check-sync.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 
@@ -17,6 +18,7 @@ async function check(engine, drag) {
       return route.abort();
     });
     page.setDefaultTimeout(6000);
+    await watchSync(page);
     await page.goto('http://127.0.0.1:51985/');
     const trigger = page.getByRole('button', { name: 'Lektionen', exact: true });
     const frame = page.frameLocator('.lesson-dialog iframe[aria-label="Materialien platzieren"]');
@@ -87,8 +89,11 @@ async function check(engine, drag) {
       }
       if (surfaces[name]) {
         await page.waitForTimeout(700);
-        if (name === 'compare')
+        if (name === 'compare') {
           assert.ok(await frame.locator('.lesson-material-panel[data-state="open"]').isVisible());
+          await frame.locator('.pil.compare[data-beat="canvas"]').waitFor();
+          await page.waitForTimeout(100);
+        }
         const spot = frame.locator('.guide-spot');
         const ring = await spot.boundingBox();
         const area = await frame.locator(surfaces[name]).boundingBox();
@@ -116,6 +121,7 @@ async function check(engine, drag) {
         await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '-' + name + '.png' });
       }
     }
+    await checkSync(frame, engine);
     const night = frame.locator('[data-material-path="Nacht.png"]');
     assert.equal(await night.getAttribute('data-used'), null);
     if (drag) {

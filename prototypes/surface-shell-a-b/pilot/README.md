@@ -24,6 +24,12 @@ The confirmation uses the shell dialog layout with lesson colours. **Weiter übe
 
 The guide positions the pointer before showing it, then eases toward the live material button or thumbnail. The held drag starts at the same thumbnail and travels more slowly. Reduced motion skips travel. For new or changed demonstrations run `node pilot/check-motion.mjs` against the preview and review timing at normal speed. It samples visible movement in Chromium and WebKit and reports elapsed movement time, path length, direct distance and endpoint error in CSS pixels.
 
+## Speech and action timing
+
+Use the active clip as the default focus interval. Within a clip, `timing.json` holds reviewed millisecond offsets for focus shifts and actions. The guide waits on the Web Audio clock after decoding. Muting silences the output without restarting the cue. Pausing suspends the clock and a failed recording falls back to silent timing. The pickup approach precedes the spoken click. Practice actions remain user-driven.
+
+The integrated `node pilot/check.mjs` run uses `check-sync.mjs` to compare observed UI changes and events against playback. Review the spoken anchors when replacing a take. The browser check measures implementation drift, not word recognition.
+
 ## Voice
 
 The sixteen local MP3 clips use the OpenAI Marin AI voice. They were generated once with the project's Realtime speech helper from the German sentences in `narration.json`. The captions use those sentences. Update a changed sentence and its matching recording together. Playback needs no API key or online service. The speaker button silences the guide. Automatic steps leave a reading interval and wait for the recording to end. A separate timeout covers loading. A user action can interrupt a spoken hint.

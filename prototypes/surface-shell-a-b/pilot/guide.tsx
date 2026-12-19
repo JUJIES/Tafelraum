@@ -5,6 +5,7 @@ import '@excalidraw/excalidraw/index.css';
 import '../src/styles.css';
 import { LessonButton, host, leaveLesson, lessonTitle } from './lessons';
 import lines from './narration.json';
+import timing from './timing.json';
 import Controls from './controls';
 import { Narrator } from './voice';
 import { useEffect, useRef, useState } from 'react';
@@ -95,6 +96,7 @@ let app = mountBoard();
 
 function Guide() {
   const [step, setStep] = useState<Step>('welcome');
+  const [beat, mark] = useState('');
   const [visible, setVisible] = useState(true);
   const [audio, setAudio] = useState(true);
   const [player] = useState(() => new Narrator());
@@ -116,6 +118,7 @@ function Guide() {
     player.stop();
     start(null);
     seek(index);
+    mark('');
     setStep('preparing');
     app.unmount();
     nightCenter = undefined;
@@ -174,11 +177,9 @@ function Guide() {
     leaveLesson();
   };
   useEffect(() => {
-    if (visible && audio && step !== 'goal' && step in lines) play(step);
-    return () => {
-      if (step !== 'welcome' && step !== 'preparing') player.stop();
-    };
+    if (visible && (practice || step === 'done')) play(step);
   }, [step, visible]);
+  useEffect(() => () => player.stop(), [player]);
   useEffect(() => {
     stopped.current = frozen;
     player.pause(frozen);
@@ -189,13 +190,10 @@ function Guide() {
     };
   }, [frozen, player]);
   const toggleAudio = () => {
-    if (audio && !problem) {
-      player.stop();
-      setAudio(false);
-    } else {
-      setAudio(true);
-      play(step);
-    }
+    const enabled = !audio || problem;
+    player.mute(!enabled);
+    setAudio(enabled);
+    if (problem) play(step);
   };
   useEffect(() => {
     if (!visible) return;
@@ -240,12 +238,31 @@ function Guide() {
       }
       throw Error('Material unavailable');
     }
-    // Motion and reading can overlap. A clip may be longer than either.
-    async function present(name: keyof typeof lines, motion?: () => Promise<void>) {
+    // Marks are relative to decoded speech, never to the start of a fetch.
+    // If playback fails, continue on a pausable silent timeline.
+    let silentTime = 0;
+    async function at(ms: number) {
+      while (true) {
+        check();
+        const elapsed = player.elapsed();
+        if (!stopped.current && (elapsed === null ? silentTime : (elapsed ?? -1)) >= ms) return;
+        await sleep(16);
+        if (elapsed === null) silentTime += 16;
+      }
+    }
+    async function present(
+      name: keyof typeof lines,
+      motion?: () => Promise<void>,
+      before?: () => Promise<void>,
+    ) {
       check();
       if (chapterOf(name) < from) return;
-      if (name === 'goal' && step === 'preparing' && audio) play('goal');
+      mark('');
       setStep(name);
+      if (before) await before();
+      check();
+      silentTime = 0;
+      if (name !== 'goal' || step === 'preparing') play(name);
       const readingTime = Math.max(3000, lines[name].split(/\s+/).length * 350);
       await Promise.all([sleep(readingTime), motion?.()]);
       let line;
@@ -269,7 +286,7 @@ function Guide() {
       const fraction = Math.min(0.65, 260 / (Math.hypot(dx, dy) || 1));
       const origin = pickup ?? { x: end.x + dx * fraction, y: end.y + dy * fraction };
       const distance = Math.hypot(end.x - origin.x, end.y - origin.y);
-      const duration = pickup ? Math.min(2100, 950 + distance) : 480 + distance * 1.6;
+      const duration = pickup ? timing.drag.arrive - timing.drag.move : 480 + distance * 1.6;
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!pickup) {
         move(reduced ? end : origin);
@@ -281,7 +298,13 @@ function Guide() {
       while (!reduced && elapsed < duration) {
         const now = await new Promise<number>((resolve) => requestAnimationFrame(resolve));
         check();
-        if (!stopped.current) elapsed += Math.min(50, Math.max(0, now - previous));
+        if (!stopped.current) {
+          const clock = pickup ? player.elapsed() : null;
+          elapsed =
+            clock == null
+              ? elapsed + Math.min(50, Math.max(0, now - previous))
+              : Math.max(0, clock - timing.drag.move);
+        }
         previous = now;
         if (stopped.current) continue;
         // Minimum-jerk easing starts and ends with zero speed and acceleration.
@@ -304,30 +327,40 @@ function Guide() {
       await present('canvas');
       await present('tools');
       trigger.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      await present('open', () => glide(() => middle(trigger)));
-      if (from <= chapterOf('open')) {
+      const openPanel = () => {
+        if (!find(panel)) trigger.click();
+      };
+      await present('open', async () => {
+        await at(timing.open.approach);
+        await Promise.all([glide(() => middle(trigger)), at(timing.open.button).then(() => mark('button'))]);
+        await at(timing.open.tap);
         move(middle(trigger));
         pointer.classList.add('tap');
-        await sleep(250);
-      }
-      if (!find(panel)) trigger.click();
+        await at(timing.open.expand);
+        openPanel();
+        mark('expanded');
+        await sleep(280);
+        pointer.classList.remove('tap');
+        pointer.style.opacity = '0';
+      });
+      if (from > chapterOf('open')) openPanel();
       const image = await until(() => (row('Morgen')?.draggable ? row('Morgen') : null));
       await until(() => row('Nacht'));
-      pointer.classList.remove('tap');
-      pointer.style.opacity = '0';
       if (from >= chapterOf('pick')) await sleep(300);
       await present('library');
-      await present('panel');
-      await present('compare');
+      await present('panel', async () => {
+        await at(timing.panel.morning);
+        mark('morning');
+        await at(timing.panel.night);
+        mark('night');
+      });
+      await present('compare', async () => {
+        await at(timing.compare.canvas);
+        mark('canvas');
+      });
       await present('purpose');
       const thumbnail = image.querySelector<HTMLElement>('.lesson-material-thumb') ?? image;
       const pickup = () => middle(thumbnail);
-      await present('pick', async () => {
-        await glide(pickup);
-        await sleep(300);
-        pointer.classList.add('tap');
-      });
-      pointer.classList.remove('tap');
       const dataTransfer = new DataTransfer();
       const drag = (type: string, el: HTMLElement, at: { x: number; y: number }) =>
         el.dispatchEvent(
@@ -339,29 +372,53 @@ function Guide() {
             clientY: at.y,
           }),
         );
-      const startPoint = pickup();
-      if (!drag('dragstart', image, startPoint)) throw Error('Drag unavailable');
+      let startPoint: Point | undefined;
+      const hold = () => {
+        const point = pickup();
+        if (!drag('dragstart', image, point)) throw Error('Drag unavailable');
+        startPoint = point;
+      };
       try {
+        await present(
+          'pick',
+          async () => {
+            await at(timing.pick.press);
+            pointer.classList.add('tap');
+            await at(timing.pick.hold);
+            hold();
+            mark('held');
+            pointer.classList.remove('tap');
+          },
+          () => glide(pickup),
+        );
+        if (from > chapterOf('pick')) hold();
         await present('drag', async () => {
-          await sleep(750);
+          await at(timing.drag.move);
           await glide(() => targets().first, startPoint);
         });
         const placeMorning = async () => {
-          if (from <= chapterOf('pick')) await sleep(1050);
+          if (from <= chapterOf('pick')) await at(timing.drop.release);
           const { first, second } = targets();
           if (!anchorDrop) throw Error('Canvas unavailable');
           nightCenter = anchorDrop({ clientX: second.x, clientY: second.y });
           move(first);
           drag('drop', board()!, first);
+          drag('dragend', image, first);
+          startPoint = undefined;
           pointer.style.opacity = '0';
+          mark('released');
           await until(() => used('Morgen'));
         };
         if (from > chapterOf('pick')) await placeMorning();
         else await present('drop', placeMorning);
       } finally {
-        drag('dragend', image, middle(image));
+        if (startPoint) drag('dragend', image, startPoint);
       }
-      await present('placed');
+      await present('placed', async () => {
+        await at(timing.placed.check);
+        mark('check');
+      });
+      mark('');
       setStep('try');
       await sleep(100);
       if (card.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
@@ -409,9 +466,9 @@ function Guide() {
     let highlighted: HTMLElement | null = null;
     const update = () => {
       const iconHost =
-        step === 'placed'
+        step === 'placed' && beat === 'check'
           ? row('Morgen')?.querySelector<HTMLElement>('.lesson-material-used')
-          : step === 'open' || step === 'reopen'
+          : (step === 'open' && beat === 'button') || step === 'reopen'
             ? button()
             : null;
       if (highlighted !== iconHost) {
@@ -421,18 +478,32 @@ function Guide() {
       }
       const spot = focus.current;
       if (!spot) return;
-      const anchor =
-        step === 'canvas' || step === 'compare'
-          ? board()
-          : step === 'tools'
-            ? find('nav.toolbar')
-            : step === 'library' || step === 'panel'
-              ? find(panel)
-              : ['purpose', 'pick', 'missing'].includes(step)
-                ? row('Morgen')
-                : step === 'try'
-                  ? row('Nacht')
-                  : null;
+      const anchor = (() => {
+        switch (step) {
+          case 'canvas':
+            return board();
+          case 'tools':
+            return find('nav.toolbar');
+          case 'open':
+            return beat === 'expanded' ? find(panel) : null;
+          case 'library':
+            return find(panel);
+          case 'panel':
+            if (beat === 'morning') return row('Morgen');
+            if (beat === 'night') return row('Nacht');
+            return find(panel);
+          case 'compare':
+            return beat === 'canvas' ? board() : find(panel);
+          case 'purpose':
+          case 'pick':
+          case 'missing':
+            return row('Morgen');
+          case 'try':
+            return row('Nacht');
+          default:
+            return null;
+        }
+      })();
       const r = anchor?.getBoundingClientRect();
       const bounds = board() && targets();
       if (bounds) {
@@ -468,7 +539,7 @@ function Guide() {
       cancelAnimationFrame(frame);
       highlighted?.removeAttribute('data-guide-icon');
     };
-  }, [step, visible, intro]);
+  }, [step, visible, intro, beat]);
   useEffect(() => {
     if (!visible || step !== 'try') return;
     const target = find('.guide-target')!;
@@ -550,7 +621,7 @@ function Guide() {
           <button onClick={leave}>Übung beenden</button>
         </div>
       </dialog>
-      <div className={'pil ' + step} data-practice={practice}>
+      <div className={'pil ' + step} data-practice={practice} data-beat={beat} data-paused={frozen}>
         {(intro || step === 'goal') && <div className="veil" />}
         <div ref={focus} className="guide-spot" />
         {step === 'try' && (
@@ -564,7 +635,9 @@ function Guide() {
           </div>
         )}
         <div className="guide-pointer" ref={cursor}>
-          {(step === 'drag' || step === 'drop') && <img src={morning} alt="" />}
+          {(beat === 'held' || step === 'drag' || (step === 'drop' && beat !== 'released')) && (
+            <img src={morning} alt="" />
+          )}
           <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
         </div>
 

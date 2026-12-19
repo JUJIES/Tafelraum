@@ -43,18 +43,18 @@ body:has(.pil) {
   --guide-shade: transparent;
 }
 /* The guide shades the surroundings. Paint the canvas itself below floating panels. */
-.pil:is(.canvas, .compare) .guide-spot {
+.pil:is(.canvas, .compare[data-beat='canvas']) .guide-spot {
   box-shadow: 0 0 0 200vmax var(--guide-shade);
 }
-body:has(.pil:is(.canvas, .compare)) .workspace::before {
+body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace::before {
   z-index: 18;
   pointer-events: none;
   box-shadow: inset 0 0 0 1px var(--guide-line);
 }
-body:has(.pil:is(.canvas, .compare)) .workspace .lesson-material-panel {
+body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace .lesson-material-panel {
   background: var(--surface);
 }
-body:has(.pil:is(.canvas, .compare)) .workspace .lesson-material-panel::after {
+body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace .lesson-material-panel::after {
   content: '';
   position: absolute;
   inset: -1px;
@@ -63,15 +63,20 @@ body:has(.pil:is(.canvas, .compare)) .workspace .lesson-material-panel::after {
   pointer-events: none;
   z-index: 1;
 }
-.pil:not(.canvas, .compare) .guide-spot::after,
-body:has(.pil:is(.canvas, .compare)) .workspace::before {
+.pil:not(.canvas, .compare[data-beat='canvas']) .guide-spot::after,
+body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--guide-wash);
   opacity: 0.1;
-  animation: guide-light 2.4s ease-in-out 3;
+  animation: guide-light 2.4s ease-in-out infinite;
+}
+.pil[data-paused='true'] .guide-spot::after,
+body:has(.pil[data-paused='true']) .workspace::before,
+body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
+  animation-play-state: paused;
 }
 @keyframes guide-light {
   0%,
@@ -370,7 +375,7 @@ button[data-guide-icon] {
   .pil *,
   .pil *::after,
   .pil *::before,
-  body:has(.pil:is(.canvas, .compare)) .workspace::before {
+  body:has(.pil:is(.canvas, .compare[data-beat='canvas'])) .workspace::before {
     animation: none !important;
     transition: none !important;
   }

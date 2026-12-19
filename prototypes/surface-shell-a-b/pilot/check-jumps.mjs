@@ -85,7 +85,7 @@ async function verify(engine) {
     await jump(3, 'open');
     await jump(5, 'pick');
     await f.locator('.pil.drag').waitFor({ timeout: 15000 });
-    await page.waitForTimeout(1300);
+    await page.waitForTimeout(2400);
     await toggle.click();
     const pointer = f.locator('.guide-pointer');
     await page.waitForTimeout(120);

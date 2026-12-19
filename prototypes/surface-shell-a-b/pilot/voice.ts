@@ -6,11 +6,23 @@ const clips = import.meta.glob<string>('./audio/*.mp3', { eager: true, query: '?
 export class Narrator {
   private context?: AudioContext;
   private source?: AudioBufferSourceNode;
+  private output?: GainNode;
+  private started?: number;
+  private failed = false;
   private generation = 0;
   private end: Promise<void> = Promise.resolve();
   private cancel?: () => void;
 
   private paused = false;
+  // Keep the clip clock running when muted. Pausing suspends the entire clock.
+  mute(value: boolean) {
+    if (this.output) this.output.gain.value = value ? 0 : 1;
+  }
+  elapsed() {
+    if (this.failed) return null;
+    if (this.started === undefined || !this.context) return undefined;
+    return (this.context.currentTime - this.started) * 1000;
+  }
   pause(value: boolean) {
     this.paused = value;
     if (!this.context) return;
@@ -28,14 +40,22 @@ export class Narrator {
   play(name: string, onProblem: (error: boolean) => void) {
     this.stop();
     if (!Object.hasOwn(lines, name)) return;
+    this.started = undefined;
+    this.failed = false;
     const generation = this.generation;
     const current = () => this.generation === generation;
     const context = (this.context ??= new AudioContext());
+    if (!this.output) {
+      this.output = context.createGain();
+      this.output.connect(context.destination);
+    }
+    const output = this.output;
     const ready = this.paused ? context.suspend() : context.resume();
     this.end = new Promise<void>((done) => {
       const timer = window.setTimeout(() => {
         if (current()) {
           this.stop();
+          this.failed = true;
           onProblem(true);
         }
       }, 10000);
@@ -52,14 +72,18 @@ export class Narrator {
         if (!current()) return;
         const source = (this.source = context.createBufferSource());
         source.buffer = buffer;
-        source.connect(context.destination);
+        source.connect(output);
         clearTimeout(timer);
         source.onended = finish;
+        this.started = context.currentTime;
         source.start();
         onProblem(false);
       })().catch(() => {
         finish();
-        if (current()) onProblem(true);
+        if (current()) {
+          this.failed = true;
+          onProblem(true);
+        }
       });
     });
   }

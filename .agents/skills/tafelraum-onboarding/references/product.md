@@ -18,6 +18,10 @@ Use these as planning questions, without introducing a second runtime schema.
   Prefer stable action names over translated text, coordinates and positional
   narration. Check overflow menus when docking changes. Adapt a changed flow
   directly instead of adding runtime computer use.
+- Drive focus, movement, actions and visible results from the same speech
+  clock. A cue may have several targets. Muting preserves position, pausing
+  freezes the timeline, and seeking cancels pending actions. Keep user-driven
+  results responsive throughout handoff. See [timing checks](checks.md#speech-and-action-timing).
 - Position the hidden pointer before fading it in. Approach the real control or
   thumbnail in one readable stroke. Ease in and brake before pressing. Avoid
   arbitrary screen waypoints, random jitter and decorative loops. Use a longer
