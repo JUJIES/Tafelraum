@@ -279,7 +279,15 @@ function Guide() {
     if (!visible || intro) return;
     let frame = 0,
       previous = '';
+    let highlighted: HTMLElement | null = null;
     const update = () => {
+      const iconHost = step === 'placed' ? row('Morgen')?.querySelector<HTMLElement>('.lesson-material-used')
+        : step === 'open' || step === 'reopen' ? button() : null;
+      if (highlighted !== iconHost) {
+        highlighted?.removeAttribute('data-guide-icon');
+        highlighted = iconHost ?? null;
+        highlighted?.setAttribute('data-guide-icon', '');
+      }
       const spot = focus.current;
       if (!spot || !card.current) return;
       const anchor =
@@ -287,15 +295,13 @@ function Guide() {
           ? board()
           : step === 'tools'
             ? find('nav.toolbar')
-            : step === 'open' || step === 'reopen'
-              ? button()
-              : step === 'library' || step === 'panel'
-                ? find(panel)
-                : ['purpose', 'pick', 'placed', 'missing'].includes(step)
-                  ? row('Morgen')
-                  : step === 'try'
-                    ? row('Nacht')
-                    : null;
+            : step === 'library' || step === 'panel'
+              ? find(panel)
+              : ['purpose', 'pick', 'missing'].includes(step)
+                ? row('Morgen')
+                : step === 'try'
+                  ? row('Nacht')
+                  : null;
       let r = anchor?.getBoundingClientRect();
       if (step === 'compare' && board() && find(panel)) {
         const area = rect(board()!);
@@ -342,7 +348,10 @@ function Guide() {
       frame = requestAnimationFrame(update);
     };
     update();
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      highlighted?.removeAttribute('data-guide-icon');
+    };
   }, [step, visible, intro]);
   useEffect(() => {
     if (!visible || step !== 'try') return;

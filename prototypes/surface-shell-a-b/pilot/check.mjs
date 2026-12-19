@@ -67,6 +67,17 @@ async function check(engine, drag) {
     for (const [index, name] of steps.entries()) {
       await frame.locator('.pil.' + name).waitFor({ timeout: 22000 });
       assert.equal(ended, index, 'Playback before ' + name);
+      if (name === 'open' || name === 'placed') {
+        const icon = frame.locator(name === 'placed'
+          ? '[data-material-path="Morgen.png"] .lesson-material-used[data-guide-icon] svg'
+          : 'button[data-chat-archive][data-guide-icon] .fluent-toolbar-icon');
+        await icon.waitFor();
+        await page.waitForTimeout(600);
+        assert.equal(await icon.evaluate(el => getComputedStyle(el).animationName), 'guide-icon-pulse');
+        assert.equal(await frame.locator('.guide-spot').evaluate(el => getComputedStyle(el).opacity), '0');
+      } else {
+        await frame.locator('[data-guide-icon]').waitFor({ state: 'detached' });
+      }
       if (['canvas', 'tools', 'panel'].includes(name)) {
         await page.waitForTimeout(700);
         const ring = await frame.locator('.guide-spot').boundingBox();

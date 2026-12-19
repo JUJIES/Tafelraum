@@ -42,8 +42,38 @@
   border-radius: inherit;
   animation: guide-pulse 1.8s ease-out 3;
 }
-.pil[data-practice='true'] .guide-spot,
-.pil.placed .guide-spot {
+/* Glow on the live icon without moving its neighbours or changing the hit area. */
+[data-guide-icon] {
+  --guide-ink: #006955;
+  --guide-light: #00c893;
+}
+:root[data-theme="dark"] [data-guide-icon] {
+  --guide-ink: #afffe5;
+  --guide-light: #28ecb5;
+}
+.lesson-material-item-copy .lesson-material-item-meta:has([data-guide-icon]),
+.lesson-material-item-meta .lesson-material-used[data-guide-icon] {
+  overflow: visible;
+}
+.lesson-material-used[data-guide-icon] svg {
+  --guide-size: 1.85;
+  stroke-width: 3;
+  transform-origin: 32% 50%;
+}
+[data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
+  color: var(--guide-ink);
+  transform: scale(var(--guide-size, 1.24));
+  animation: guide-icon-pulse 1.45s ease-in-out infinite;
+}
+[data-guide-icon] > svg,
+button[data-guide-icon] {
+  filter: drop-shadow(0 0 3px var(--guide-light)) drop-shadow(0 0 7px var(--guide-light));
+}
+@keyframes guide-icon-pulse {
+  0%, 100% { scale: 0.88; opacity: 0.84; }
+  45% { scale: 1.1; opacity: 1; }
+}
+.pil[data-practice='true'] .guide-spot {
   box-shadow:
     0 0 0 3px #167564,
     0 0 0 7px #38d7a648;
@@ -322,6 +352,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  [data-guide-icon] > :is(svg, .fluent-toolbar-icon),
   .pil *,
   .pil *::after,
   .pil *::before {
