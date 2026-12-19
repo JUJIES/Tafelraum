@@ -1,3 +1,4 @@
+import './recordings.mjs';
 // A loopback-only launcher. Each visit uses a fresh origin, lesson and temporary archive.
 import { build } from 'vite';
 import { createServer } from 'node:http';
@@ -13,7 +14,7 @@ const dist = join(root, 'web');
 await build({ configFile: 'pilot/build.ts', logLevel: 'error', build: { outDir: dist } });
 const files = new Set(await readdir(dist, { recursive: true }));
 const host = '127.0.0.1';
-const launcher = 'http://' + host + ':51984/';
+const launcher = 'http://' + host + ':51985/';
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript',
@@ -107,7 +108,7 @@ async function exercise(parentOrigin) {
   return 'http://' + host + ':' + server.address().port + '/';
 }
 const entry = createServer(async (req, res) => {
-  if (req.headers.host !== host + ':51984' || req.url !== '/' || req.method !== 'GET') return fail(res);
+  if (req.headers.host !== host + ':51985' || req.url !== '/' || req.method !== 'GET') return fail(res);
   try {
     if (sessions.size >= 40) return fail(res, 503);
     res.writeHead(303, { 'Cache-Control': 'no-store', location: await exercise() });
@@ -117,7 +118,7 @@ const entry = createServer(async (req, res) => {
     fail(res, 500);
   }
 });
-entry.listen(51984, host, () => console.log(launcher));
+entry.listen(51985, host, () => console.log(launcher));
 async function stop() {
   for (const server of [entry, ...sessions]) {
     server.close();

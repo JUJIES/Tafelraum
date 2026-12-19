@@ -26,7 +26,7 @@ export class Narrator {
     const context = (this.context ??= new AudioContext());
     const ready = context.resume();
     this.end = new Promise<void>((done) => {
-      const timer = window.setTimeout(() => {
+      let timer = window.setTimeout(() => {
         if (current()) {
           this.stop();
           onProblem(true);
@@ -46,6 +46,16 @@ export class Narrator {
         const source = (this.source = context.createBufferSource());
         source.buffer = buffer;
         source.connect(context.destination);
+        clearTimeout(timer);
+        timer = window.setTimeout(
+          () => {
+            if (current()) {
+              this.stop();
+              onProblem(true);
+            }
+          },
+          buffer.duration * 1000 + 5000,
+        );
         source.onended = finish;
         source.start();
         onProblem(false);

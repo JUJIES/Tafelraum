@@ -4,13 +4,20 @@ From the shell project run `node pilot/start.mjs` with the project Node runtime 
 
 ## Interaction brief
 
-In the German browser preview, choose **Lektionen** between Settings and Fullscreen, select **Tag und Nacht** and start. Watch the sunrise illustration move onto the board. When the pointer disappears, drag the night image or use its plus button. Success follows both rows' in-use state. This confirms placement, independently of the precise drop position or a durable save.
+In the German browser preview, choose the graduation cap (**Lektionen**) between Settings and Fullscreen, select **Tag und Nacht** and start. The guide introduces the canvas and toolbar, then contrasts the two stored resources with the still empty board. Watch the sunrise illustration move onto the board and check its in-use indicator. When the pointer disappears, drag the night image or use its plus button. Success follows both rows' in-use state. This confirms placement, independently of the precise drop position or a durable save.
 
 The close control returns to the original practice board. After free practice use the back arrow in the top bar. Replay starts with a new lesson. Escape gives open dialogs priority. The prototype targets desktop windows and respects reduced motion.
 
 ## Voice
 
-The eight local MP3 clips use the OpenAI Marin AI voice. They were generated once with the project's Realtime speech helper from the German sentences in `narration.json`. The captions use those sentences. Update a changed sentence and its matching recording together. Playback needs no API key or online service. The speaker button silences the guide.
+The sixteen local MP3 clips use the OpenAI Marin AI voice. They were generated once with the project's Realtime speech helper from the German sentences in `narration.json`. The captions use those sentences. Update a changed sentence and its matching recording together. Playback needs no API key or online service. The speaker button silences the guide. Automatic steps leave a reading interval and wait for the recording to end. A separate timeout covers loading. A user action can interrupt a spoken hint.
+
+### Replacing a single line
+
+1. Edit the corresponding sentence in `pilot/narration.json` if needed. Keep its ID. For an accent correction keep the original text.
+2. Generate only that line outside the web application. Listen to the take in German, checking vowels, word endings, pauses and consistency with its neighbours. Reject an awkward delivery even when the transcript matches.
+3. From the shell project run e.g. `node pilot/recordings.mjs --accept open /path/to/reviewed.wav` with FFmpeg and ffprobe available. This converts the reviewed take to a mono MP3 and updates only its caption/audio fingerprint.
+4. Run `node pilot/recordings.mjs`, restart the preview and run the checks below. Startup flags missing files and changed text or audio since review. Fingerprints cannot judge pronunciation.
 
 ## Checks and boundaries
 

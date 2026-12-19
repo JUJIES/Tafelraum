@@ -17,7 +17,7 @@ async function check(engine, drag) {
       return route.abort();
     });
     page.setDefaultTimeout(6000);
-    await page.goto('http://127.0.0.1:51984/');
+    await page.goto('http://127.0.0.1:51985/');
     const trigger = page.getByRole('button', { name: 'Lektionen', exact: true });
     const frame = page.frameLocator('iframe[title="Tag und Nacht"]');
     const open = async () => {
@@ -33,7 +33,11 @@ async function check(engine, drag) {
       const create = AudioContext.prototype.createBufferSource;
       AudioContext.prototype.createBufferSource = function () {
         const source = create.call(this);
-        source.addEventListener('ended', () => console.info('ended ' + source.buffer.duration));
+        const began = source.context.currentTime;
+        source.addEventListener('ended', () => {
+          if (source.context.currentTime - began >= source.buffer.duration - 0.1)
+            console.info('ended ' + source.buffer.duration);
+        });
         return source;
       };
     });
@@ -41,10 +45,33 @@ async function check(engine, drag) {
     page.on('console', (msg) => {
       if (msg.text().startsWith('ended ')) ended++;
     });
+    assert.equal(await trigger.innerText(), '');
     await open();
     const start = () => frame.getByRole('button', { name: /Übung starten/ }).click();
     await start();
-    await frame.locator('.pil.try').waitFor({ timeout: 36000 });
+    const steps = [
+      'goal',
+      'canvas',
+      'tools',
+      'open',
+      'library',
+      'panel',
+      'compare',
+      'purpose',
+      'pick',
+      'drag',
+      'drop',
+      'placed',
+      'try',
+    ];
+    for (const [index, name] of steps.entries()) {
+      await frame.locator('.pil.' + name).waitFor({ timeout: 22000 });
+      assert.equal(ended, index, 'Playback before ' + name);
+      if (process.env.PILOT_SCREEN) {
+        await page.waitForTimeout(1250);
+        await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '-' + name + '.png' });
+      }
+    }
     const night = frame.locator('[data-material-path="Nacht.png"]');
     assert.equal(await night.getAttribute('data-used'), null);
     if (drag) {
@@ -65,8 +92,8 @@ async function check(engine, drag) {
     assert.ok(await frame.locator('.pil.done').isVisible());
     if (process.env.PILOT_SCREEN)
       await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '.png' });
-    assert.ok(clips.size >= 5, 'Expected recorded speech requests');
-    assert.ok(ended >= 4, 'Expected completed voice lines: ' + ended);
+    assert.ok(clips.size >= steps.length, 'Expected recorded speech requests');
+    assert.ok(ended >= steps.length - 1, 'Expected completed voice lines: ' + ended);
     const old = await page.locator('iframe[title]').getAttribute('src');
     if (drag) {
       await frame.getByText('Frei ausprobieren').click();
@@ -78,7 +105,7 @@ async function check(engine, drag) {
     assert.notEqual(await page.locator('iframe[title]').getAttribute('src'), old);
     await frame.getByRole('button', { name: 'Vorlesen' }).click();
     await start();
-    await frame.locator('.pil.pick').waitFor();
+    await frame.locator('.pil.canvas').waitFor({ timeout: 15000 });
     assert.equal(await frame.locator('[data-used=true]').count(), 0);
     await page.keyboard.press('Escape');
     await page.locator('iframe[title]').waitFor({ state: 'detached' });

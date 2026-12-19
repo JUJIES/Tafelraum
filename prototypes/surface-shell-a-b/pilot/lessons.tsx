@@ -66,7 +66,7 @@ export function LessonButton() {
   return (
     <>
       <button
-        className="action-button icon-only lesson-picker"
+        className="action-button icon-only"
         aria-label="Lektionen"
         title="Lektionen"
         aria-haspopup="dialog"
@@ -78,7 +78,6 @@ export function LessonButton() {
         }}
       >
         <GraduationCap size={22} />
-        <span>Lektionen</span>
       </button>
       {createPortal(
         <dialog
@@ -121,7 +120,7 @@ export function LessonButton() {
                   <strong>Tag und Nacht</strong>
                   <span>Bilder auf die Tafel ziehen</span>
                   <small>
-                    <Clock3 size={14} /> ca. 30 Sek.
+                    <Clock3 size={14} /> ca. 2 Min.
                   </small>
                 </span>
                 <ChevronRight size={20} />

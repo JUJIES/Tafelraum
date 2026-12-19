@@ -38,9 +38,17 @@ const cues = {
     'Tag und Nacht',
     'Ich zeige dir, wie du ein Bild auf die Tafel ziehst. Beim zweiten übernimmst du.',
   ],
-  open: ['Die Materialablage', lines.open],
-  pick: ['Vom Material zur Tafel', lines.pick],
-  drag: ['Ziehen und loslassen', lines.drag],
+  goal: ['Zwei Bilder auf deiner Tafel', lines.goal],
+  canvas: ['Deine Arbeitsfläche', lines.canvas],
+  tools: ['Die Werkzeugleiste', lines.tools],
+  open: ['Materialablage öffnen', lines.open],
+  library: ['Material für diese Stunde', lines.library],
+  panel: ['Zwei Bilder zur Auswahl', lines.panel],
+  compare: ['In der Ablage, noch nicht auf der Tafel', lines.compare],
+  purpose: ['Ein Bild zum Zeigen auswählen', lines.purpose],
+  pick: ['Anklicken und festhalten', lines.pick],
+  drag: ['Auf die Tafel ziehen', lines.drag],
+  drop: ['An der gewünschten Stelle loslassen', lines.drop],
   placed: ['Der Morgen ist da', lines.placed],
   try: ['Jetzt bist du dran', lines.try],
   reopen: ['Öffne die Ablage wieder', lines.reopen],
@@ -63,7 +71,9 @@ function Guide() {
   const focus = useRef<HTMLDivElement>(null),
     cursor = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const demo = ['open', 'pick', 'drag', 'placed'].includes(step);
+  const orientation = ['goal', 'canvas', 'tools', 'open'].includes(step);
+  const explain = ['library', 'panel', 'compare', 'purpose'].includes(step);
+  const demo = orientation || explain || ['pick', 'drag', 'drop', 'placed'].includes(step);
   const practice = ['try', 'reopen', 'missing'].includes(step);
   const intro = step === 'welcome';
   const reset = () => {
@@ -75,7 +85,7 @@ function Guide() {
     leaveLesson();
   };
   useEffect(() => {
-    if (visible && audio && step !== 'open') play(step);
+    if (visible && audio && step !== 'goal') play(step);
     return () => {
       if (step !== 'welcome') player.stop();
     };
@@ -127,9 +137,17 @@ function Guide() {
       }
       throw Error('Material unavailable');
     }
-    async function finishLine() {
-      await player.finished();
-      check();
+    // Motion and reading can overlap. A clip may be longer than either.
+    async function present(name: keyof typeof lines, motion?: () => Promise<void>) {
+      setStep(name);
+      const readingTime = Math.max(3000, lines[name].split(/\s+/).length * 350);
+      await Promise.all([sleep(readingTime), motion?.()]);
+      let line;
+      do {
+        line = player.finished();
+        await line;
+        await sleep(900);
+      } while (line !== player.finished());
     }
     const pointer = cursor.current!;
     function move(at: { x: number; y: number }) {
@@ -140,24 +158,36 @@ function Guide() {
       document
         .querySelector<HTMLButtonElement>('.archive-toggle[aria-label="Unterricht schließen"]')
         ?.click();
-      await sleep(420);
-      move({ x: innerWidth * 0.45, y: innerHeight * 0.45 });
-      pointer.style.opacity = '1';
-      await sleep(400);
+      await present('goal');
+      await present('canvas');
+      await present('tools');
+      trigger.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      await present('open', async () => {
+        move({ x: innerWidth * 0.77, y: innerHeight * 0.62 });
+        pointer.style.opacity = '1';
+        await sleep(780);
+        move(middle(trigger));
+      });
       move(middle(trigger));
-      await sleep(2300);
-      await finishLine();
       pointer.classList.add('tap');
       await sleep(250);
       if (!find(panel)) trigger.click();
       const image = await until(() => (row('Morgen')?.draggable ? row('Morgen') : null));
       await until(() => row('Nacht'));
       pointer.classList.remove('tap');
-      setStep('pick');
-      await sleep(550);
-      move({ ...middle(image), x: rect(image).left + 28 });
-      await sleep(2450);
-      await finishLine();
+      pointer.style.opacity = '0';
+      await present('library');
+      await present('panel');
+      await present('compare');
+      await present('purpose');
+      await present('pick', async () => {
+        move({ ...middle(image), x: rect(image).left + 28 });
+        await sleep(950);
+        pointer.style.opacity = '1';
+        await sleep(850);
+        pointer.classList.add('tap');
+      });
+      pointer.classList.remove('tap');
       const dataTransfer = new DataTransfer();
       const drag = (type: string, el: HTMLElement, at: { x: number; y: number }) =>
         el.dispatchEvent(
@@ -171,22 +201,22 @@ function Guide() {
         );
       if (!drag('dragstart', image, middle(image))) throw Error('Drag unavailable');
       try {
-        setStep('drag');
-        await sleep(380);
-        move(targets().first);
-        await sleep(1580);
-        move(targets().first);
-        await sleep(450);
-        drag('drop', board()!, targets().first);
+        await present('drag', async () => {
+          await sleep(750);
+          move(targets().first);
+          await sleep(2700);
+          move(targets().first);
+        });
+        await present('drop', async () => {
+          await sleep(1050);
+          drag('drop', board()!, targets().first);
+          pointer.style.opacity = '0';
+          await until(() => used('Morgen'));
+        });
       } finally {
         drag('dragend', image, middle(image));
       }
-      pointer.style.opacity = '0';
-      await until(() => used('Morgen'));
-      await finishLine();
-      setStep('placed');
-      await sleep(3650);
-      await finishLine();
+      await present('placed');
       setStep('try');
       await sleep(100);
       if (card.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
@@ -231,14 +261,29 @@ function Guide() {
       const spot = focus.current;
       if (!spot || !card.current) return;
       const anchor =
-        step === 'open' || step === 'reopen'
-          ? button()
-          : step === 'pick' || step === 'placed' || step === 'missing'
-            ? row('Morgen')
-            : step === 'try'
-              ? row('Nacht')
-              : null;
-      const r = anchor?.getBoundingClientRect();
+        step === 'canvas'
+          ? board()
+          : step === 'tools'
+            ? find('nav.toolbar')
+            : step === 'open' || step === 'reopen'
+              ? button()
+              : step === 'library' || step === 'panel'
+                ? find(panel)
+                : ['purpose', 'pick', 'placed', 'missing'].includes(step)
+                  ? row('Morgen')
+                  : step === 'try'
+                    ? row('Nacht')
+                    : null;
+      let r = anchor?.getBoundingClientRect();
+      if (step === 'compare' && board() && find(panel)) {
+        const area = rect(board()!);
+        r = new DOMRect(
+          area.left + 18,
+          area.top + 18,
+          Math.max(0, rect(find(panel)!).left - area.left - 36),
+          Math.max(0, area.height - 40),
+        );
+      }
       const bounds = board() && targets();
       if (bounds) {
         const { x, y } = bounds.second;
@@ -266,14 +311,14 @@ function Guide() {
     return () => cancelAnimationFrame(frame);
   }, [step, visible, intro]);
   if (!visible) return null;
-  const num = intro ? 0 : step === 'open' ? 1 : demo ? 2 : practice ? 3 : 4;
+  const num = intro ? 0 : orientation ? 1 : explain ? 2 : demo ? 3 : practice ? 4 : 5;
   return (
     <div className={'pil ' + step} data-demo={demo} data-practice={practice}>
       {intro && <div className="veil" />}
       <div ref={focus} className="guide-spot" />
       {step === 'try' && <div className="guide-target">Hier ablegen</div>}
       <div className="guide-pointer" ref={cursor}>
-        {step === 'drag' && <img src={morning} alt="" />}
+        {(step === 'drag' || step === 'drop') && <img src={morning} alt="" />}
         <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
       </div>
       <div className="guide-card" ref={card} role="region" aria-label="Tafelraum kennenlernen">
@@ -291,14 +336,18 @@ function Guide() {
                 : step === 'done'
                   ? 'Übung geschafft'
                   : demo
-                    ? 'Vormachen'
+                    ? orientation
+                      ? 'Orientierung'
+                      : explain
+                        ? 'Material verstehen'
+                        : 'Vormachen'
                     : practice
                       ? 'Ausprobieren'
                       : 'Übungsmodus'}
             </span>
             {!intro && (
               <div className="segments">
-                {[1, 2, 3, 4].map((i) => (
+                {[1, 2, 3, 4, 5].map((i) => (
                   <i key={i} data-lit={i <= num} />
                 ))}
               </div>
@@ -325,6 +374,9 @@ function Guide() {
           <div aria-live="polite">
             <h2>{cues[step][0]}</h2>
             <p>{cues[step][1]}</p>
+            {step === 'try' && (
+              <small className="guide-alternative">Alternativ geht’s mit dem Plus neben dem Bild.</small>
+            )}
             {intro && (
               <div className="narration-note">{audio ? 'Mit KI-Stimme · OpenAI Marin' : 'Ohne Ton'}</div>
             )}
@@ -334,13 +386,13 @@ function Guide() {
             <button
               className="guide-main"
               onClick={() => {
-                if (audio) play('open');
-                setStep('open');
+                if (audio) play('goal');
+                setStep('goal');
                 setActive(true);
               }}
             >
               <Play size={18} fill="currentColor" />
-              Übung starten <small>ca. 30 Sek.</small>
+              Übung starten <small>ca. 2 Min.</small>
             </button>
           )}
           {step === 'done' && (

@@ -341,3 +341,38 @@
     width: 186px;
   }
 }
+.pil.drag .guide-pointer {
+  transition-duration: 0.32s, 2.4s;
+}
+.pil:is(.goal, .canvas, .tools, .open) .guide-card {
+  width: 506px;
+}
+.pil.goal .guide-card {
+  bottom: 42%;
+}
+.pil:is(.library, .panel, .compare, .purpose, .pick, .drop, .placed, .try) .guide-card {
+  width: 500px;
+}
+.pil.compare .guide-spot,
+.pil.purpose .guide-spot {
+  box-shadow:
+    0 0 0 3px #187362,
+    0 0 0 7px #38d7a648;
+}
+.pil .guide-alternative {
+  display: block;
+  color: #176353;
+  margin-top: 8px;
+  font-size: 14px;
+}
+@media (max-height: 740px) {
+  .pil.try .guide-card {
+    width: 590px;
+  }
+  .pil.try p {
+    font-size: 14px;
+  }
+  .pil.try .guide-alternative {
+    margin-top: 4px;
+  }
+}
