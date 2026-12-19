@@ -8,7 +8,11 @@ In the German browser preview, choose the graduation cap (**Lektionen**) between
 
 Success follows both rows' in-use state. This confirms placement, independently of the precise drop position or a durable save.
 
-The close control returns to the original practice board. After free practice use the back arrow in the top bar. Replay starts with a new lesson. Escape gives open dialogs priority. The prototype targets desktop windows and respects reduced motion.
+The floating bar stays centred across the entire canvas even with the material panel open. Its step menu groups 16 cues into seven selectable steps. Opening the menu or exit confirmation pauses narration and motion. Escape closes the menu first. Toggle captions separately from sound. Use **Von vorne** to restart.
+
+Selecting any step, including the current one, discards practice edits. The child frame unmounts its shell, requests a new synthetic lesson via `/seek`, clears its own cached session selection and restores the required scene. Steps six and seven prepare the morning image on the board. **Selbst ausprobieren** includes the handoff and completion.
+
+Confirming exit returns to the original practice board. After free practice use the back arrow in the top bar. Replay starts with a new lesson. Escape gives open dialogs priority. The prototype targets desktop windows and respects reduced motion.
 
 ## Voice
 
@@ -23,6 +27,6 @@ The sixteen local MP3 clips use the OpenAI Marin AI voice. They were generated o
 
 ## Checks and boundaries
 
-With the preview running, use `node pilot/check.mjs` in a second terminal and `node_modules/.bin/tsc -p pilot/tsconfig.json`. Check the first handoff in Chromium and the plus button in WebKit. Confirm playback, cancel, repeat and return to the empty parent board. Physical touch input remains untested.
+With the preview running, use `node pilot/check.mjs` for the full run, `node pilot/check-jumps.mjs` for step navigation and pause, and `node_modules/.bin/tsc -p pilot/tsconfig.json`. Check the first handoff in Chromium and the plus button in WebKit. Confirm playback, cancel, repeat and return to the empty parent board. Physical touch input remains untested.
 
 The two local landscape PNGs were drawn for this exercise. Each lesson opens in a modal frame on its own loopback port with a new synthetic archive. The parent stays mounted. Reloading the outer page starts over. The launcher expires idle sessions after an hour and removes temporary files on normal shutdown. Use sample material only. Agent, mobile capture and native services are absent. This is a local study, not a packaged desktop mode.

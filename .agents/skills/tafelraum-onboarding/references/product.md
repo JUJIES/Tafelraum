@@ -27,7 +27,8 @@ Use these as planning questions, without introducing a second runtime schema.
 ## Current pilot and intended desktop behaviour
 
 The pilot uses temporary synthetic archives in separate loopback frames.
-The parent stays mounted. The demo locks input, then the practice step permits
+The parent stays mounted. The seven-step menu pauses playback and lets teachers
+rebuild any step from a fresh synthetic lesson, discarding practice edits. The demo locks input, then the practice step permits
 interaction. Escape respects dialogs. The pilot has no live assistant or native
 services. Verify implementation before treating the following targets as shipped.
 
@@ -59,13 +60,14 @@ services. Verify implementation before treating the following targets as shipped
   switching, backup, restore, mobile capture and Room initially. Never resume
   practice after app restart. Return to the personal archive.
 - Use a compact, low-contrast surface with readable text in the app's visual
-  style. Keep “Übungsmodus”, the lesson title and “Übung beenden” visible.
+  style. Centre the single-line “Lektion: Materialien platzieren” bar across the
+  full canvas below the top bar. Keep an exit control and optional unboxed captions.
   Show the current step number and short title in a stable position. Activating
   that control reveals a collapsible list with the current step marked.
   Every step is reachable at any time, including future steps. Navigation
   keeps the current guidance rules for the destination.
 - Give each selectable step a known entry state. For example, jumping to
-  “Nachtbild platzieren” needs the morning image on the canvas, the panel
+  “Selbst ausprobieren” needs the morning image on the canvas, the panel
   open and the night image available. Stop the previous narration and motion,
   ignore stale callbacks and restore the required practice state before
   starting the destination cue. Never reissue live AI or external actions

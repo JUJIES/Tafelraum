@@ -1,0 +1,169 @@
+import { useEffect, useRef } from 'react';
+import {
+  Captions,
+  ChevronDown,
+  ChevronUp,
+  GraduationCap,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+type Props = {
+  busy: boolean;
+  caption: boolean;
+  read: (value: boolean) => void;
+  step: number;
+  setStep: (index: number) => void;
+  steps: readonly string[];
+  muted: boolean;
+  toggleMute: () => void;
+  exit: () => void;
+  paused: boolean;
+  togglePause: () => void;
+  text: string;
+  open: boolean;
+  show: (value: boolean) => void;
+  reset: () => void;
+};
+import './controls.css';
+
+export default function Controls({
+  busy,
+  caption,
+  read,
+  open,
+  show,
+  text,
+  reset,
+  step,
+  setStep,
+  steps,
+  muted,
+  toggleMute,
+  exit,
+  paused,
+  togglePause,
+}: Props) {
+  const bar = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    show(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    if (!open) return;
+    const active = bar.current?.querySelector<HTMLButtonElement>('[aria-current=step]');
+    active?.focus({ preventScroll: true });
+    active?.scrollIntoView({ block: 'nearest' });
+    function outside(e: PointerEvent) {
+      if (!bar.current?.contains(e.target as Node)) show(false);
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        close();
+      }
+    }
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [open]);
+  return (
+    <section className="lesson-controls" aria-label="Übungssteuerung" ref={bar}>
+      {open && (
+        <nav aria-label="Schritte" className="lesson-controls-list">
+          <header>
+            Materialien platzieren <button onClick={reset}>Von vorne</button>
+          </header>
+          <div>
+            {steps.map((title, i) => (
+              <button
+                key={i}
+                aria-current={i === step ? 'step' : undefined}
+                onClick={() => {
+                  setStep(i);
+                  close();
+                }}
+              >
+                <span>{i + 1}</span>
+                {title}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+      {caption && !open && (
+        <p key={text} aria-live="polite">
+          {text}
+        </p>
+      )}
+      <div className="lesson-controls-bar" aria-busy={busy}>
+        <div className="lesson-controls-id">
+          <GraduationCap aria-hidden="true" />
+          <span>
+            Lektion: <strong>Materialien platzieren</strong>
+          </span>
+        </div>
+        <button
+          disabled={busy}
+          ref={trigger}
+          className="lesson-controls-switch"
+          aria-expanded={open}
+          onClick={() => show(!open)}
+          title="Schritte anzeigen"
+        >
+          <strong>{steps[step]}</strong>
+          <span>
+            ({step + 1} von {steps.length})
+          </span>
+          {open ? <ChevronUp /> : <ChevronDown />}
+        </button>
+        <button
+          disabled={busy}
+          title={paused ? 'Fortsetzen' : 'Pause'}
+          aria-label={paused ? 'Fortsetzen' : 'Pause'}
+          onClick={togglePause}
+        >
+          {paused ? <Play /> : <Pause />}
+        </button>
+        <button
+          disabled={busy}
+          title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+          aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+          onClick={toggleMute}
+        >
+          {muted ? <VolumeX /> : <Volume2 />}
+        </button>
+        <button
+          title="Erklärtext"
+          aria-label="Erklärtext"
+          aria-pressed={caption}
+          onClick={() => {
+            show(false);
+            read(!caption);
+          }}
+        >
+          <Captions />
+        </button>
+        <button
+          className="lesson-controls-exit"
+          title="Übung beenden"
+          aria-label="Übung beenden"
+          onClick={() => {
+            show(false);
+            exit();
+          }}
+        >
+          <X />
+          <span>Beenden</span>
+        </button>
+      </div>
+    </section>
+  );
+}

@@ -29,9 +29,10 @@ browser pilot **Tag und Nacht**. Check these files before assuming a capability 
 | Hat, lesson choice, frame and return | `lessons.tsx`, `lessons.css` |
 | Sample archive, loopback isolation and lifetime | `start.mjs` |
 | Cues, demonstration, handoff and completion | `guide.tsx` |
-| Highlights, pointer, motion and card | `guide.css` |
+| Highlights, pointer, motion and dialogs | `guide.css` |
 | Caption, sound and playback | `narration.json`, `audio/`, `voice.ts` |
-| Recording acceptance and browser regression | `recordings.mjs`, `recordings.json`, `check.mjs` |
+| Floating bar, menu and captions | `controls.tsx`, `controls.css` |
+| Recording acceptance and browser regression | `recordings.mjs`, `recordings.json`, `check.mjs`, `check-jumps.mjs` |
 
 Keep UI and placement behaviour in the app’s actual owners. For code use
 [development](../tafelraum-entwicklung/SKILL.md), for visible changes use

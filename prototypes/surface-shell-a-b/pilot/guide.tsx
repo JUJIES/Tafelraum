@@ -1,13 +1,15 @@
 import type { CanvasPort, CanvasViewportPoint } from '../src/canvas/canvas-port';
+import { writeBrowserCache } from '../src/browser-cache';
 import { App } from '../src/App';
 import '@excalidraw/excalidraw/index.css';
 import '../src/styles.css';
 import { LessonButton, host, leaveLesson } from './lessons';
 import lines from './narration.json';
+import Controls from './controls';
 import { Narrator } from './voice';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowRight, Check, MousePointer2, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowRight, Check, MousePointer2, Play, Volume2, VolumeX, X } from 'lucide-react';
 import morning from './Morgen.png';
 import night from './Nacht.png';
 import './guide.css';
@@ -27,7 +29,7 @@ function targets() {
   const area = rect(board()!);
   const end = find(panel)?.getBoundingClientRect().left ?? area.right;
   const span = end - area.left;
-  const y = area.top + Math.min(area.height * 0.4, (area.height - 132) / 2);
+  const y = area.top + area.height * 0.57;
   return {
     first: { x: area.left + Math.max(174, span * 0.265), y },
     second: { x: area.left + Math.min(span - 82, Math.max(406, span * 0.75)), y },
@@ -40,15 +42,22 @@ let nightCenter: (() => CanvasViewportPoint) | undefined;
 const dropGuide = {
   connect(anchor: CanvasPort['anchorMaterialDrop']) {
     anchorDrop = anchor;
-    return () => { anchorDrop = undefined; };
+    return () => {
+      anchorDrop = undefined;
+    };
   },
   snap(path: string, point: CanvasViewportPoint) {
     if (path !== 'Nacht.png') return;
     const target = find('.guide-target');
     if (!target || !target.offsetWidth) return;
     const b = rect(target);
-    if (point.clientX >= b.left && point.clientX <= b.right &&
-        point.clientY >= b.top && point.clientY <= b.bottom) return nightCenter?.();
+    if (
+      point.clientX >= b.left &&
+      point.clientX <= b.right &&
+      point.clientY >= b.top &&
+      point.clientY <= b.bottom
+    )
+      return nightCenter?.();
   },
 };
 
@@ -57,28 +66,31 @@ const cues = {
     'Tag und Nacht',
     'Ich zeige dir, wie du ein Bild auf die Tafel ziehst. Beim zweiten übernimmst du.',
   ],
-  goal: ['Zwei Bilder auf deiner Tafel', lines.goal],
-  canvas: ['Deine Arbeitsfläche', lines.canvas],
-  tools: ['Die Werkzeugleiste', lines.tools],
-  open: ['Materialablage öffnen', lines.open],
-  library: ['Material für diese Stunde', lines.library],
-  panel: ['Zwei Bilder zur Auswahl', lines.panel],
-  compare: ['Die Ablage schwebt über der Tafel', lines.compare],
-  purpose: ['Ein Bild zum Zeigen auswählen', lines.purpose],
-  pick: ['Anklicken und festhalten', lines.pick],
-  drag: ['Auf die Tafel ziehen', lines.drag],
-  drop: ['An der gewünschten Stelle loslassen', lines.drop],
-  placed: ['Der Morgen ist da', lines.placed],
-  try: ['Jetzt bist du dran', lines.try],
-  reopen: ['Öffne die Ablage wieder', lines.reopen],
-  missing: ['Ein Bild fehlt noch', lines.missing],
-  done: ['Beide Bilder sind da', lines.done],
   error: [
     'Die Vorführung hat angehalten',
     'Die Materialablage war noch nicht bereit. Starte die Übung erneut.',
   ],
 };
-type Step = keyof typeof cues;
+type Step = keyof typeof cues | keyof typeof lines | 'preparing';
+const chapters: [string, ...Step[]][] = [
+  ['Einführung', 'goal'],
+  ['Die Arbeitsfläche', 'canvas', 'tools'],
+  ['Materialablage öffnen', 'open'],
+  ['Material kennenlernen', 'library', 'panel', 'compare', 'purpose'],
+  ['Ein Bild platzieren', 'pick', 'drag', 'drop'],
+  ['Das Häkchen entdecken', 'placed'],
+  ['Selbst ausprobieren', 'try', 'reopen', 'missing', 'done'],
+];
+const chapterOf = (cue: Step) => chapters.findIndex(([, ...names]) => names.includes(cue));
+const titles = chapters.map(([title]) => title);
+const shell = document.getElementById('root')!;
+const mountBoard = () => {
+  const root = createRoot(shell);
+  root.render(<App materialDropGuide={host ? dropGuide : undefined} topbarExtra={<LessonButton />} />);
+  return root;
+};
+let app = mountBoard();
+
 function Guide() {
   const [step, setStep] = useState<Step>('welcome');
   const [visible, setVisible] = useState(true);
@@ -86,13 +98,45 @@ function Guide() {
   const [player] = useState(() => new Narrator());
   const [problem, setProblem] = useState(false);
   const play = (name: Step) => player.play(name, setProblem);
-  const [active, setActive] = useState(false);
+  const [runFrom, start] = useState<{ index: number } | null>(null);
+  const [paused, pause] = useState(false);
+  const [caption, read] = useState(true);
+  const [menu, show] = useState(false);
+  const [asking, ask] = useState(false);
+  const confirmExit = useRef<HTMLDialogElement>(null);
+  const frozen = paused || menu || asking;
+  const stopped = useRef(false);
+  const [destination, seek] = useState(0);
+  const chapter = step === 'preparing' ? destination : chapterOf(step);
+  const jump = async (index: number) => {
+    show(false);
+    pause(false);
+    player.stop();
+    start(null);
+    seek(index);
+    setStep('preparing');
+    app.unmount();
+    nightCenter = undefined;
+    try {
+      const result = await fetch('/seek', { method: 'POST' });
+      if (!result.ok) throw Error('Could not reset the exercise');
+      // This frame has its own loopback origin. Otherwise the normal startup
+      // reconciliation would merge the prior exercise back into the fresh one.
+      for (const key of [
+        'surface-lab-local-lesson-catalog-v1',
+        'surface-lab-active-lesson',
+        'surface-lab-local-archive-dirty-v1',
+      ])
+        writeBrowserCache(key, null);
+      app = mountBoard();
+      start({ index });
+    } catch {
+      setStep('error');
+    }
+  };
   const focus = useRef<HTMLDivElement>(null),
     cursor = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const orientation = ['goal', 'canvas', 'tools', 'open'].includes(step);
-  const explain = ['library', 'panel', 'compare', 'purpose'].includes(step);
-  const demo = orientation || explain || ['pick', 'drag', 'drop', 'placed'].includes(step);
   const practice = ['try', 'reopen', 'missing'].includes(step);
   const intro = step === 'welcome';
   const reset = () => {
@@ -100,15 +144,30 @@ function Guide() {
     if (host) window.parent.postMessage('restart', host);
   };
   const exit = () => {
+    if (intro) return leaveLesson();
+    show(false);
+    ask(true);
+    confirmExit.current?.showModal();
+  };
+  const leave = () => {
     player.stop();
     leaveLesson();
   };
   useEffect(() => {
-    if (visible && audio && step !== 'goal') play(step);
+    if (visible && audio && step !== 'goal' && step in lines) play(step);
     return () => {
-      if (step !== 'welcome') player.stop();
+      if (step !== 'welcome' && step !== 'preparing') player.stop();
     };
   }, [step, visible]);
+  useEffect(() => {
+    stopped.current = frozen;
+    player.pause(frozen);
+    const animations = cursor.current?.getAnimations({ subtree: true }) ?? [];
+    if (frozen) for (const animation of animations) animation.pause();
+    return () => {
+      if (frozen) for (const animation of animations) if (animation.playState === 'paused') animation.play();
+    };
+  }, [frozen, player]);
   const toggleAudio = () => {
     if (audio && !problem) {
       player.stop();
@@ -121,7 +180,7 @@ function Guide() {
   useEffect(() => {
     if (!visible) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('dialog[open],[data-owns-escape="true"]')) {
+      if (e.key === 'Escape' && !menu && !document.querySelector('dialog[open],[data-owns-escape="true"]')) {
         e.preventDefault();
         e.stopImmediatePropagation();
         exit();
@@ -129,22 +188,27 @@ function Guide() {
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [visible]);
+  }, [visible, menu, intro]);
   useEffect(() => {
-    const shell = document.getElementById('root')!;
-    if (!visible || (!intro && !demo)) return;
+    if (!visible || (practice && !frozen)) return;
     shell.inert = true;
     card.current?.querySelector<HTMLButtonElement>('.guide-main')?.focus();
     return () => {
       shell.inert = false;
     };
-  }, [intro, demo, visible]);
+  }, [intro, practice, frozen, visible]);
   useEffect(() => {
-    if (!active) return;
+    if (!runFrom) return;
+    const from = runFrom.index;
     const control = new AbortController();
     const check = () => control.signal.throwIfAborted();
     const sleep = async (ms: number) => {
-      await new Promise((r) => setTimeout(r, ms));
+      while (ms > 0 || stopped.current) {
+        check();
+        const delay = Math.min(60, Math.max(1, ms || 60));
+        await new Promise((r) => setTimeout(r, delay));
+        if (!stopped.current) ms -= delay;
+      }
       check();
     };
     async function until<T>(read: () => T) {
@@ -158,6 +222,9 @@ function Guide() {
     }
     // Motion and reading can overlap. A clip may be longer than either.
     async function present(name: keyof typeof lines, motion?: () => Promise<void>) {
+      check();
+      if (chapterOf(name) < from) return;
+      if (name === 'goal' && step === 'preparing' && audio) play('goal');
       setStep(name);
       const readingTime = Math.max(3000, lines[name].split(/\s+/).length * 350);
       await Promise.all([sleep(readingTime), motion?.()]);
@@ -177,6 +244,8 @@ function Guide() {
       document
         .querySelector<HTMLButtonElement>('.archive-toggle[aria-label="Unterricht schließen"]')
         ?.click();
+      await until(() => anchorDrop);
+      if (from > 0) await sleep(250);
       await present('goal');
       await present('canvas');
       await present('tools');
@@ -187,14 +256,17 @@ function Guide() {
         await sleep(780);
         move(middle(trigger));
       });
-      move(middle(trigger));
-      pointer.classList.add('tap');
-      await sleep(250);
+      if (from <= chapterOf('open')) {
+        move(middle(trigger));
+        pointer.classList.add('tap');
+        await sleep(250);
+      }
       if (!find(panel)) trigger.click();
       const image = await until(() => (row('Morgen')?.draggable ? row('Morgen') : null));
       await until(() => row('Nacht'));
       pointer.classList.remove('tap');
       pointer.style.opacity = '0';
+      if (from >= chapterOf('pick')) await sleep(300);
       await present('library');
       await present('panel');
       await present('compare');
@@ -226,15 +298,17 @@ function Guide() {
           await sleep(2700);
           move(targets().first);
         });
-        await present('drop', async () => {
-          await sleep(1050);
+        const placeMorning = async () => {
+          if (from <= chapterOf('pick')) await sleep(1050);
           const { first, second } = targets();
           if (!anchorDrop) throw Error('Canvas unavailable');
           nightCenter = anchorDrop({ clientX: second.x, clientY: second.y });
           drag('drop', board()!, first);
           pointer.style.opacity = '0';
           await until(() => used('Morgen'));
-        });
+        };
+        if (from > chapterOf('pick')) await placeMorning();
+        else await present('drop', placeMorning);
       } finally {
         drag('dragend', image, middle(image));
       }
@@ -249,8 +323,12 @@ function Guide() {
         setStep('error');
       }
     });
-    return () => control.abort();
-  }, [active]);
+    return () => {
+      control.abort();
+      pointer.classList.remove('tap');
+      pointer.style.opacity = '0';
+    };
+  }, [runFrom]);
   useEffect(() => {
     if (!visible || !practice) return;
     const watch = () => {
@@ -281,15 +359,19 @@ function Guide() {
       previous = '';
     let highlighted: HTMLElement | null = null;
     const update = () => {
-      const iconHost = step === 'placed' ? row('Morgen')?.querySelector<HTMLElement>('.lesson-material-used')
-        : step === 'open' || step === 'reopen' ? button() : null;
+      const iconHost =
+        step === 'placed'
+          ? row('Morgen')?.querySelector<HTMLElement>('.lesson-material-used')
+          : step === 'open' || step === 'reopen'
+            ? button()
+            : null;
       if (highlighted !== iconHost) {
         highlighted?.removeAttribute('data-guide-icon');
         highlighted = iconHost ?? null;
         highlighted?.setAttribute('data-guide-icon', '');
       }
       const spot = focus.current;
-      if (!spot || !card.current) return;
+      if (!spot) return;
       const anchor =
         step === 'canvas' || step === 'compare'
           ? board()
@@ -325,11 +407,8 @@ function Guide() {
           if (target) {
             const area = rect(board()!);
             Object.assign(target.style, { left: x + 'px', top: y + 'px' });
-            target.parentElement!.style.clipPath =
-              `inset(${area.top}px ${innerWidth - end}px ${innerHeight - area.bottom}px ${area.left}px)`;
+            target.parentElement!.style.clipPath = `inset(${area.top}px ${innerWidth - end}px ${innerHeight - area.bottom}px ${area.left}px)`;
           }
-          card.current!.style.left = Math.max(302, end) / 2 + 'px';
-          card.current!.style.maxWidth = Math.max(280, end - 24) + 'px';
         }
       }
       if (spot.style.opacity !== (r ? '1' : '0')) spot.style.opacity = r ? '1' : '0';
@@ -351,11 +430,17 @@ function Guide() {
     };
     const over = (e: DragEvent) => {
       if (!dragging) return;
-      const onBoard = e.target instanceof Element && e.target.closest('.workspace') && !e.target.closest(panel);
+      const onBoard =
+        e.target instanceof Element && e.target.closest('.workspace') && !e.target.closest(panel);
       target.classList.toggle('ready', Boolean(onBoard && dropGuide.snap('Nacht.png', e)));
     };
-    const leave = (e: DragEvent) => { if (!e.relatedTarget) clear(); };
-    const end = () => { dragging = false; clear(); };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) clear();
+    };
+    const end = () => {
+      dragging = false;
+      clear();
+    };
     document.addEventListener('dragstart', start, true);
     document.addEventListener('dragover', over, true);
     document.addEventListener('dragleave', leave, true);
@@ -370,120 +455,131 @@ function Guide() {
     };
   }, [visible, step]);
   if (!visible) return null;
-  const num = intro ? 0 : orientation ? 1 : explain ? 2 : demo ? 3 : practice ? 4 : 5;
   return (
-    <div className={'pil ' + step} data-demo={demo} data-practice={practice}>
-      {intro && <div className="veil" />}
-      <div ref={focus} className="guide-spot" />
-      {step === 'try' && (
-        <div className="guide-board">
-          <div className="guide-target">
-            <span>Hier ablegen</span>
-            <strong><Check size={20} /> Loslassen</strong>
-          </div>
-        </div>
+    <>
+      {chapter >= 0 && (
+        <Controls
+          caption={caption}
+          read={read}
+          step={chapter}
+          steps={titles}
+          busy={step === 'preparing'}
+          text={
+            step === 'preparing'
+              ? 'Schritt wird vorbereitet …'
+              : step === 'welcome' || step === 'error'
+                ? ''
+                : lines[step]
+          }
+          open={menu}
+          show={show}
+          setStep={jump}
+          reset={reset}
+          paused={paused}
+          togglePause={() => pause(!paused)}
+          muted={!audio || problem}
+          toggleMute={toggleAudio}
+          exit={exit}
+        />
       )}
-      <div className="guide-pointer" ref={cursor}>
-        {(step === 'drag' || step === 'drop') && <img src={morning} alt="" />}
-        <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
-      </div>
-      <div className="guide-card" ref={card} role="region" aria-label="Tafelraum kennenlernen">
-        {intro && (
-          <div className="duo">
-            <img src={morning} alt="Sonnenaufgang am See" />
-            <img src={night} alt="Mondnacht am See" />
+      <dialog className="lesson-confirm" ref={confirmExit} onClose={() => ask(false)}>
+        <strong>Übungsmodus beenden?</strong>
+        <p>Deine Übungsdaten werden verworfen. Du kehrst zu deiner Tafel zurück.</p>
+        <button onClick={() => confirmExit.current?.close()}>Weiter üben</button>
+        <button onClick={leave}>Übung beenden</button>
+      </dialog>
+      <div className={'pil ' + step} data-practice={practice}>
+        {intro && <div className="veil" />}
+        <div ref={focus} className="guide-spot" />
+        {step === 'try' && (
+          <div className="guide-board">
+            <div className="guide-target">
+              <span>Hier ablegen</span>
+              <strong>
+                <Check size={20} /> Loslassen
+              </strong>
+            </div>
           </div>
         )}
-        <div className="guide-content">
-          <div className="guide-row">
-            <span>
-              {intro
-                ? 'Tafelraum kennenlernen'
-                : step === 'done'
-                  ? 'Übung geschafft'
-                  : demo
-                    ? orientation
-                      ? 'Orientierung'
-                      : explain
-                        ? 'Material verstehen'
-                        : 'Vormachen'
-                    : practice
-                      ? 'Ausprobieren'
-                      : 'Übungsmodus'}
-            </span>
-            {!intro && (
-              <div className="segments">
-                {[1, 2, 3, 4, 5].map((i) => (
-                  <i key={i} data-lit={i <= num} />
-                ))}
+        <div className="guide-pointer" ref={cursor}>
+          {(step === 'drag' || step === 'drop') && <img src={morning} alt="" />}
+          <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
+        </div>
+
+        {problem && !intro && (
+          <div role="status" className="guide-message">
+            Ton pausiert. Tippe auf den Lautsprecher.
+          </div>
+        )}
+        {step === 'try' && caption && !menu && (
+          <small className="guide-message">Alternativ geht’s mit dem Plus neben dem Bild.</small>
+        )}
+        {step === 'done' && !menu && (
+          <button
+            className="guide-main guide-free"
+            onClick={() => {
+              setVisible(false);
+              start(null);
+              player.stop();
+            }}
+          >
+            <Check /> Frei ausprobieren <ArrowRight />
+          </button>
+        )}
+        {(intro || step === 'error') && (
+          <div className="guide-card" ref={card} role="region" aria-label="Tafelraum kennenlernen">
+            {intro && (
+              <div className="duo">
+                <img src={morning} alt="Sonnenaufgang am See" />
+                <img src={night} alt="Mondnacht am See" />
               </div>
             )}
-            {
-              <button
-                title="KI-Stimme von OpenAI · Marin"
-                aria-label="Vorlesen"
-                aria-pressed={audio}
-                onClick={toggleAudio}
-              >
-                {audio ? <Volume2 /> : <VolumeX />}
-              </button>
-            }
-            {!intro && (
-              <button title="Von vorne" aria-label="Von vorne" onClick={reset}>
-                <RotateCcw />
-              </button>
-            )}
-            <button title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
-              <X />
-            </button>
+            <div className="guide-content">
+              <div className="guide-row">
+                <span>Tafelraum kennenlernen</span>
+                <button
+                  title="KI-Stimme von OpenAI · Marin"
+                  aria-label="Vorlesen"
+                  aria-pressed={audio}
+                  onClick={toggleAudio}
+                >
+                  {audio ? <Volume2 /> : <VolumeX />}
+                </button>
+                <button title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
+                  <X />
+                </button>
+              </div>
+              <div aria-live="polite">
+                <h2>{cues[step][0]}</h2>
+                <p>{cues[step][1]}</p>
+                {intro && (
+                  <div className="narration-note">{audio ? 'Mit KI-Stimme · OpenAI Marin' : 'Ohne Ton'}</div>
+                )}
+                {problem && <div role="status">Ton pausiert. Tippe auf den Lautsprecher.</div>}
+              </div>
+              {intro && (
+                <button
+                  className="guide-main"
+                  onClick={() => {
+                    if (audio) play('goal');
+                    setStep('goal');
+                    start({ index: 0 });
+                  }}
+                >
+                  <Play size={18} fill="currentColor" />
+                  Übung starten <small>ca. 2 Min.</small>
+                </button>
+              )}
+              {step === 'error' && (
+                <button className="guide-main" onClick={reset}>
+                  Neu starten
+                </button>
+              )}
+            </div>
           </div>
-          <div aria-live="polite">
-            <h2>{cues[step][0]}</h2>
-            <p>{cues[step][1]}</p>
-            {step === 'try' && (
-              <small className="guide-alternative">Alternativ geht’s mit dem Plus neben dem Bild.</small>
-            )}
-            {intro && (
-              <div className="narration-note">{audio ? 'Mit KI-Stimme · OpenAI Marin' : 'Ohne Ton'}</div>
-            )}
-            {problem && <div role="status">Ton pausiert. Tippe auf den Lautsprecher.</div>}
-          </div>
-          {intro && (
-            <button
-              className="guide-main"
-              onClick={() => {
-                if (audio) play('goal');
-                setStep('goal');
-                setActive(true);
-              }}
-            >
-              <Play size={18} fill="currentColor" />
-              Übung starten <small>ca. 2 Min.</small>
-            </button>
-          )}
-          {step === 'done' && (
-            <button
-              className="guide-main"
-              onClick={() => {
-                setVisible(false);
-                setActive(false);
-                player.stop();
-              }}
-            >
-              <Check />
-              Frei ausprobieren
-              <ArrowRight />
-            </button>
-          )}
-          {step === 'error' && (
-            <button className="guide-main" onClick={reset}>
-              Neu starten
-            </button>
-          )}
-        </div>
+        )}
       </div>
-    </div>
+    </>
   );
 }
-createRoot(document.getElementById('root')!).render(<App materialDropGuide={host ? dropGuide : undefined} topbarExtra={<LessonButton />} />);
 if (host) createRoot(document.getElementById('guide')!).render(<Guide />);

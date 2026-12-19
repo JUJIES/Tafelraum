@@ -29,7 +29,7 @@ const fail = (res, status = 404) => {
   res.end();
 };
 const sessions = new Set();
-async function exercise(parentOrigin) {
+async function sample(parentOrigin) {
   const folder = await mkdtemp(join(root, 'session-'));
   const archive = join(folder, 'archive');
   await initializeEmptyArchive(archive);
@@ -46,7 +46,13 @@ async function exercise(parentOrigin) {
   await mkdir(materials, { recursive: true });
   if (parentOrigin)
     for (const name of ['Morgen.png', 'Nacht.png']) await copyFile('pilot/' + name, join(materials, name));
-  const middleware = createArchiveMiddleware(archive);
+  return {folder, middleware: createArchiveMiddleware(archive)};
+}
+async function exercise(parentOrigin) {
+  let current = await sample(parentOrigin);
+  let switching = false;
+  const retired = new Set();
+
   let last = Date.now(),
     opened = false;
   const server = createServer(async (req, res) => {
@@ -68,10 +74,33 @@ async function exercise(parentOrigin) {
         res.end(JSON.stringify({ url: child + '?host=' + encodeURIComponent(origin) }));
         return;
       }
+      // A seek gets a fresh synthetic lesson ID. In-flight requests retain
+      // their original middleware until the response is finished.
+      if (path === '/seek' && parentOrigin && req.method === 'POST' && req.headers.origin === origin) {
+        if (switching) return fail(res, 409);
+        switching = true;
+        try {
+          const next = await sample(parentOrigin);
+          const old = current;
+          current = next;
+          retired.add(old);
+          if (!old.pending) await discard(old);
+          res.writeHead(204);
+          return res.end();
+        } finally {
+          switching = false;
+        }
+      }
       if (path.startsWith('/api/archive')) {
         if (req.headers['sec-fetch-site'] !== 'same-origin' && req.headers.origin !== origin)
           return fail(res, 403);
-        await middleware(req, res, () => fail(res));
+        const owner = current;
+        owner.pending = (owner.pending ?? 0) + 1;
+        try {
+          await owner.middleware(req, res, () => fail(res));
+        } finally {
+          if (!--owner.pending && retired.has(owner)) await discard(owner);
+        }
         return;
       }
       if (path === '/' && opened && !parentOrigin) {
@@ -95,12 +124,16 @@ async function exercise(parentOrigin) {
       if (!res.headersSent) fail(res, 500);
     }
   });
+  async function discard(owner) {
+    retired.delete(owner);
+    await rm(owner.folder, { recursive: true, force: true });
+  }
   const timer = setInterval(() => {
     if (Date.now() - last < 3600000) return;
     clearInterval(timer);
     server.close(() => {
       sessions.delete(server);
-      void rm(folder, { recursive: true, force: true });
+      void discard(current);
     });
   }, 60000);
   sessions.add(server);

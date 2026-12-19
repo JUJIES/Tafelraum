@@ -9,7 +9,7 @@ lesson before widening scope. Keep normal app checks independent.
 | Icon, name or layout mentioned in a cue | Check the relevant wording and target. Inspect the affected step if meaning, geometry or visibility changed. |
 | Single caption or pronunciation | Review only the affected take, with adjacent context if needed. Verify fingerprints and play the transition. |
 | Interaction, timing or progression | Exercise the affected route, handoff, completion and exit with synthetic data. Check both engines for shared behaviour. |
-| Step navigation, once implemented | Jump ahead, back and to the same step during playback. Verify entry state, current label, collapsed controls, no stale effects and no duplicate external calls. |
+| Step navigation | Jump ahead, back and to the same step during playback. Verify entry state, current label, collapsed controls, no stale effects and no duplicate external calls. |
 | New lesson | Accept that lesson end to end, including recordings, restart, cancellation and return. |
 | Explicit full tutorial acceptance | Run all available lesson routes separately from app acceptance. Reuse unchanged audio approvals unless a fresh listening audit is requested or evidence warrants it. |
 
@@ -41,6 +41,7 @@ without listening or using a model. It cannot certify pronunciation or UI accura
 - Start `node pilot/start.mjs` from the shell directory. It builds once and
   checks fingerprints. Use the printed URL. Restart your own preview after edits.
   Avoid interrupting another session or relying on a stale build.
+- Run `node pilot/check-jumps.mjs` for all seven destinations, repeats and mid-drag pause.
 - For the integrated run use `node pilot/check.mjs` in a second terminal.
   Set `PILOT_SCREEN` to a temporary path prefix only when screenshots are useful.
   Check the real hat entry, target bounds, narration, handoff, drag and plus

@@ -10,6 +10,13 @@ export class Narrator {
   private end: Promise<void> = Promise.resolve();
   private cancel?: () => void;
 
+  private paused = false;
+  pause(value: boolean) {
+    this.paused = value;
+    if (!this.context) return;
+    if (value) void this.context.suspend();
+    else void this.context.resume();
+  }
   stop() {
     this.generation++;
     this.cancel?.();
@@ -24,9 +31,9 @@ export class Narrator {
     const generation = this.generation;
     const current = () => this.generation === generation;
     const context = (this.context ??= new AudioContext());
-    const ready = context.resume();
+    const ready = this.paused ? context.suspend() : context.resume();
     this.end = new Promise<void>((done) => {
-      let timer = window.setTimeout(() => {
+      const timer = window.setTimeout(() => {
         if (current()) {
           this.stop();
           onProblem(true);
@@ -47,15 +54,6 @@ export class Narrator {
         source.buffer = buffer;
         source.connect(context.destination);
         clearTimeout(timer);
-        timer = window.setTimeout(
-          () => {
-            if (current()) {
-              this.stop();
-              onProblem(true);
-            }
-          },
-          buffer.duration * 1000 + 5000,
-        );
         source.onended = finish;
         source.start();
         onProblem(false);

@@ -149,7 +149,10 @@ async function check(engine, drag) {
       await frame.locator('.topbar [aria-label="Zurück zur Tafel"]').click();
       await page.locator('iframe[title]').waitFor({ state: 'detached' });
       await open();
-    } else await frame.getByLabel('Von vorne').click();
+    } else {
+      await frame.locator('.lesson-controls-switch').click();
+      await frame.getByRole('button',{name:'Von vorne'}).click();
+    }
     await frame.locator('.pil.welcome').waitFor();
     assert.notEqual(await page.locator('iframe[title]').getAttribute('src'), old);
     await frame.getByRole('button', { name: 'Vorlesen' }).click();
@@ -157,6 +160,7 @@ async function check(engine, drag) {
     await frame.locator('.pil.canvas').waitFor({ timeout: 15000 });
     assert.equal(await frame.locator('[data-used=true]').count(), 0);
     await page.keyboard.press('Escape');
+    await frame.locator('dialog[open]').getByText('Übung beenden').click();
     await page.locator('iframe[title]').waitFor({ state: 'detached' });
     await trigger.waitFor();
     assert.equal(await page.locator('#root').getAttribute('inert'), null);

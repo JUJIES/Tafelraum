@@ -24,14 +24,16 @@
   --guide-line: #08785f99;
   --guide-wash: #47e9bc;
   --guide-shade: rgb(12 29 34 / 42%);
-  box-shadow: inset 0 0 0 1px var(--guide-line), 0 0 0 200vmax var(--guide-shade);
+  box-shadow:
+    inset 0 0 0 1px var(--guide-line),
+    0 0 0 200vmax var(--guide-shade);
   transition: opacity 240ms ease;
 }
-:root[data-theme="dark"] .guide-spot {
+:root[data-theme='dark'] .guide-spot {
   --guide-line: #88f6d79e;
   --guide-wash: #97ffe2;
 }
-.pil:is(.compare, .purpose, [data-practice="true"]) .guide-spot {
+.pil:is(.compare, .purpose, [data-practice='true']) .guide-spot {
   --guide-shade: transparent;
 }
 .guide-spot::after {
@@ -44,15 +46,20 @@
   animation: guide-light 2.4s ease-in-out 3;
 }
 @keyframes guide-light {
-  0%, 100% { opacity: 0.04; }
-  50% { opacity: 0.17; }
+  0%,
+  100% {
+    opacity: 0.04;
+  }
+  50% {
+    opacity: 0.17;
+  }
 }
 /* Glow on the live icon without moving its neighbours or changing the hit area. */
 [data-guide-icon] {
   --guide-ink: #006955;
   --guide-light: #00c893;
 }
-:root[data-theme="dark"] [data-guide-icon] {
+:root[data-theme='dark'] [data-guide-icon] {
   --guide-ink: #afffe5;
   --guide-light: #28ecb5;
 }
@@ -75,8 +82,15 @@ button[data-guide-icon] {
   filter: drop-shadow(0 0 3px var(--guide-light)) drop-shadow(0 0 7px var(--guide-light));
 }
 @keyframes guide-icon-pulse {
-  0%, 100% { scale: 0.88; opacity: 0.84; }
-  45% { scale: 1.1; opacity: 1; }
+  0%,
+  100% {
+    scale: 0.88;
+    opacity: 0.84;
+  }
+  45% {
+    scale: 1.1;
+    opacity: 1;
+  }
 }
 .guide-pointer {
   position: absolute;
@@ -131,9 +145,12 @@ button[data-guide-icon] {
   background: #77ccac16;
   font-weight: 600;
   animation: fade-in 0.7s both;
-  transition: box-shadow 140ms, background-color 140ms, border-color 140ms;
+  transition:
+    box-shadow 140ms,
+    background-color 140ms,
+    border-color 140ms;
 }
-:root[data-theme="dark"] .guide-target:not(.ready) {
+:root[data-theme='dark'] .guide-target:not(.ready) {
   color: #baf7e0;
   border-color: #72d9ba;
   background-color: #16493e99;
@@ -145,7 +162,9 @@ button[data-guide-icon] {
 .guide-target.ready {
   border: 1px solid #08795c;
   background-color: #b6f5d9db;
-  box-shadow: inset 0 0 32px #3ad99699, 0 0 18px #1ccf9066;
+  box-shadow:
+    inset 0 0 32px #3ad99699,
+    0 0 18px #1ccf9066;
 }
 .guide-target.ready strong {
   display: flex;
@@ -271,27 +290,11 @@ button[data-guide-icon] {
 .pil .guide-main:focus-visible {
   background: #08483f;
 }
-.pil .guide-main small,
-.pil.done .guide-main svg:last-child {
+.pil .guide-main small {
   margin-left: auto;
   font-size: 14px;
   font-weight: 400;
   color: #d9f6ec;
-}
-.segments {
-  display: flex;
-  gap: 4px;
-  margin: 0 9px;
-}
-.segments i {
-  width: 13px;
-  height: 4px;
-  border-radius: 9px;
-  background: #d7dfdb;
-  transition: background 0.35s;
-}
-.segments i[data-lit='true'] {
-  background: #147561;
 }
 @keyframes guide-enter {
   from {
@@ -337,9 +340,6 @@ button[data-guide-icon] {
   .guide-card {
     bottom: 82px;
   }
-  .segments {
-    display: none;
-  }
   .guide-target {
     width: 150px;
     height: 124px;
@@ -359,67 +359,58 @@ button[data-guide-icon] {
     display: none;
   }
 }
-@media (max-height: 740px) {
-  .pil.done .guide-card {
-    width: 518px;
-  }
-  .pil.done .guide-content {
-    padding-right: 190px;
-  }
-  .pil.done .guide-main {
-    position: absolute;
-    right: 12px;
-    bottom: 14px;
-    width: 165px;
-    padding: 0 8px;
-  }
-  .pil.done .guide-main svg:last-child {
-    display: none;
-  }
-}
 .narration-note {
   font-size: 13px;
   font-weight: 550;
   margin-top: 12px;
   color: #186d5b;
 }
-@media (max-height: 740px) {
-  .pil.done .guide-card {
-    width: 604px;
-  }
-  .pil.done .guide-content {
-    padding-right: 216px;
-  }
-  .pil.done .guide-main {
-    width: 186px;
-  }
-}
+
 .pil.drag .guide-pointer {
   transition-duration: 0.32s, 2.4s;
 }
-.pil:is(.goal, .canvas, .tools, .open) .guide-card {
-  width: 506px;
+.guide-message,
+.pil .guide-free {
+  position: absolute;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text);
+  text-align: center;
 }
-.pil.goal .guide-card {
-  bottom: 42%;
+.pil .guide-free {
+  pointer-events: auto;
+  width: auto;
+  color: white;
 }
-.pil:is(.library, .panel, .compare, .purpose, .pick, .drop, .placed, .try) .guide-card {
-  width: 500px;
+.lesson-confirm {
+  background: var(--surface);
+  color: var(--text);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  width: min(410px, 95vw);
 }
-.pil .guide-alternative {
-  display: block;
-  color: #176353;
-  margin-top: 8px;
-  font-size: 14px;
+.lesson-confirm::backdrop {
+  background: #121d2766;
 }
-@media (max-height: 740px) {
-  .pil.try .guide-card {
-    width: 590px;
-  }
-  .pil.try p {
-    font-size: 14px;
-  }
-  .pil.try .guide-alternative {
-    margin-top: 4px;
-  }
+.lesson-confirm p {
+  line-height: 1.5;
+}
+.lesson-confirm button {
+  border: 0;
+  border-radius: 12px;
+  padding: 0 12px;
+  min-height: 48px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.lesson-confirm button:hover {
+  background: var(--toolbar-strong);
+}
+.lesson-confirm button:last-child {
+  color: white;
+  background: #126353;
 }
