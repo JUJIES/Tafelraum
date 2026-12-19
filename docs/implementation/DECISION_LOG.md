@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-19 · Archive alignment at browser zoom
+
+Animate unitless `--archive-progress` and derive the archive offset and
+toggle position from it. Registering the offset as a length applied native
+WebKit page zoom twice. At 85% the 304px panel lost about 46px on its left.
+Check 85%, 100% and 115% native page zoom with the panel open. CSS zoom
+alone did not reproduce the fault.
+
 ## 2026-12-18 · Editable image paste during lesson changes
 
 A lesson switch waits for the entire accepted paste, including the PNG
@@ -493,7 +501,7 @@ open, paging, visibility and persistence in Chromium and WebKit.
 
 ## 2026-12-14 · Coordinated teacher side panels
 
-The teacher shell animates `--archive-offset` and `--lesson-chat-progress`
+The teacher shell animates `--archive-progress` and `--lesson-chat-progress`
 with the same 200 ms easing. The canvas and toolbar read the current offsets
 directly. Keep the conversation at its expanded width during the slide and
 make it inert immediately on collapse. Manual resizing stays direct and

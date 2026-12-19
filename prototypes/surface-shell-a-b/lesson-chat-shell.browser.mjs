@@ -130,12 +130,12 @@ try {
           return {before, during, after: geometry()};
         }, {control, property});
         const {before, during, after} = sample;
-        const side = property === '--archive-offset' ? 'left' : 'right';
+        const side = property === '--archive-progress' ? 'left' : 'right';
         assert.ok((during[side] - before[side]) * (after[side] - during[side]) > 0, JSON.stringify(sample));
         assert.ok(Math.abs(during.left - during.archive) < 1 && Math.abs(during.right - during.chat) < 1);
         assert.equal(during.content, after.content);
       };
-      for (let i = 0; i < 2; i++) await checkSlide('.archive-toggle', '--archive-offset');
+      for (let i = 0; i < 2; i++) await checkSlide('.archive-toggle', '--archive-progress');
       await checkSlide('.lesson-chat-edge', '--lesson-chat-progress');
       await checkSlide('[aria-label="Assistent einklappen"]', '--lesson-chat-progress');
       await edge.focus();
