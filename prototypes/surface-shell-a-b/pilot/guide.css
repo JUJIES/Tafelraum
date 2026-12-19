@@ -21,26 +21,31 @@
 .guide-spot {
   position: absolute;
   opacity: 0;
-  border-radius: 16px;
-  box-shadow:
-    0 0 0 3px #98ffde,
-    0 0 0 6px #0e6564,
-    0 0 0 200vmax rgb(12 29 34/0.65);
-  transition:
-    opacity 0.4s,
-    left 0.55s cubic-bezier(0.27, 0.75, 0.22, 1),
-    top 0.55s cubic-bezier(0.27, 0.75, 0.22, 1),
-    width 0.55s cubic-bezier(0.27, 0.75, 0.22, 1),
-    height 0.55s cubic-bezier(0.27, 0.75, 0.22, 1),
-    box-shadow 0.45s;
+  --guide-line: #08785f99;
+  --guide-wash: #47e9bc;
+  --guide-shade: rgb(12 29 34 / 42%);
+  box-shadow: inset 0 0 0 1px var(--guide-line), 0 0 0 200vmax var(--guide-shade);
+  transition: opacity 240ms ease;
 }
-.guide-spot:after {
+:root[data-theme="dark"] .guide-spot {
+  --guide-line: #88f6d79e;
+  --guide-wash: #97ffe2;
+}
+.pil:is(.compare, .purpose, [data-practice="true"]) .guide-spot {
+  --guide-shade: transparent;
+}
+.guide-spot::after {
   content: '';
   position: absolute;
-  inset: -4px;
-  border: 2px solid #6affca;
+  inset: 0;
   border-radius: inherit;
-  animation: guide-pulse 1.8s ease-out 3;
+  background: var(--guide-wash);
+  opacity: 0.1;
+  animation: guide-light 2.4s ease-in-out 3;
+}
+@keyframes guide-light {
+  0%, 100% { opacity: 0.04; }
+  50% { opacity: 0.17; }
 }
 /* Glow on the live icon without moving its neighbours or changing the hit area. */
 [data-guide-icon] {
@@ -72,11 +77,6 @@ button[data-guide-icon] {
 @keyframes guide-icon-pulse {
   0%, 100% { scale: 0.88; opacity: 0.84; }
   45% { scale: 1.1; opacity: 1; }
-}
-.pil[data-practice='true'] .guide-spot {
-  box-shadow:
-    0 0 0 3px #167564,
-    0 0 0 7px #38d7a648;
 }
 .guide-pointer {
   position: absolute;
@@ -120,7 +120,7 @@ button[data-guide-icon] {
 .guide-target {
   position: absolute;
   transform: translate(-50%, -50%);
-  border: 2px dashed #23746399;
+  border: 1px dashed #237463bb;
   border-radius: 20px;
   display: grid;
   place-items: center;
@@ -143,9 +143,9 @@ button[data-guide-icon] {
   display: none;
 }
 .guide-target.ready {
-  border: 2px solid #08795c;
+  border: 1px solid #08795c;
   background-color: #b6f5d9db;
-  box-shadow: inset 0 0 24px #3ad99666, 0 0 0 5px #5fe5b477, 0 0 32px #1ccf90aa;
+  box-shadow: inset 0 0 32px #3ad99699, 0 0 18px #1ccf9066;
 }
 .guide-target.ready strong {
   display: flex;
@@ -324,12 +324,6 @@ button[data-guide-icon] {
     transform: translate(-50%, -50%) scale(0.35);
   }
 }
-@keyframes guide-pulse {
-  to {
-    inset: -16px;
-    opacity: 0;
-  }
-}
 @media (max-width: 1050px), (max-height: 700px) {
   .guide-content {
     padding: 4px 16px 14px;
@@ -411,12 +405,6 @@ button[data-guide-icon] {
 }
 .pil:is(.library, .panel, .compare, .purpose, .pick, .drop, .placed, .try) .guide-card {
   width: 500px;
-}
-.pil.compare .guide-spot,
-.pil.purpose .guide-spot {
-  box-shadow:
-    0 0 0 3px #187362,
-    0 0 0 7px #38d7a648;
 }
 .pil .guide-alternative {
   display: block;

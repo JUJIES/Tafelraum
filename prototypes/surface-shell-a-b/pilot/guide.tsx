@@ -63,7 +63,7 @@ const cues = {
   open: ['Materialablage öffnen', lines.open],
   library: ['Material für diese Stunde', lines.library],
   panel: ['Zwei Bilder zur Auswahl', lines.panel],
-  compare: ['In der Ablage, noch nicht auf der Tafel', lines.compare],
+  compare: ['Die Ablage schwebt über der Tafel', lines.compare],
   purpose: ['Ein Bild zum Zeigen auswählen', lines.purpose],
   pick: ['Anklicken und festhalten', lines.pick],
   drag: ['Auf die Tafel ziehen', lines.drag],
@@ -291,7 +291,7 @@ function Guide() {
       const spot = focus.current;
       if (!spot || !card.current) return;
       const anchor =
-        step === 'canvas'
+        step === 'canvas' || step === 'compare'
           ? board()
           : step === 'tools'
             ? find('nav.toolbar')
@@ -302,16 +302,7 @@ function Guide() {
                 : step === 'try'
                   ? row('Nacht')
                   : null;
-      let r = anchor?.getBoundingClientRect();
-      if (step === 'compare' && board() && find(panel)) {
-        const area = rect(board()!);
-        r = new DOMRect(
-          area.left + 18,
-          area.top + 18,
-          Math.max(0, rect(find(panel)!).left - area.left - 36),
-          Math.max(0, area.height - 40),
-        );
-      }
+      const r = anchor?.getBoundingClientRect();
       const bounds = board() && targets();
       if (bounds) {
         const center = step === 'try' && nightCenter ? nightCenter() : null;
@@ -320,16 +311,13 @@ function Guide() {
         const pos = [r?.x, r?.y, r?.width, r?.height, x, y, innerWidth, innerHeight].join('/');
         if (pos !== previous) {
           previous = pos;
-          if (r) {
-            // Reserve the outer 7px ring plus a small gap at flush window edges.
-            const edge = 9;
-            const left = Math.max(edge, r.left - 4);
-            const top = Math.max(edge, r.top - 4);
+          if (anchor && r) {
             Object.assign(spot.style, {
-              left: left + 'px',
-              top: top + 'px',
-              width: Math.max(0, Math.min(innerWidth - edge, r.right + 4) - left) + 'px',
-              height: Math.max(0, Math.min(innerHeight - edge, r.bottom + 4) - top) + 'px',
+              left: r.left + 'px',
+              top: r.top + 'px',
+              width: r.width + 'px',
+              height: r.height + 'px',
+              borderRadius: getComputedStyle(anchor).borderRadius,
             });
           }
           const end = find(panel)?.getBoundingClientRect().left ?? innerWidth;

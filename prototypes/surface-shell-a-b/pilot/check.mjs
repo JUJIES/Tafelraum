@@ -64,6 +64,12 @@ async function check(engine, drag) {
       'placed',
       'try',
     ];
+    const surfaces = {
+      canvas: '.workspace', compare: '.workspace', tools: 'nav.toolbar',
+      library: '.lesson-material-panel', panel: '.lesson-material-panel',
+      purpose: '[data-material-path="Morgen.png"]', pick: '[data-material-path="Morgen.png"]',
+      try: '[data-material-path="Nacht.png"]',
+    };
     for (const [index, name] of steps.entries()) {
       await frame.locator('.pil.' + name).waitFor({ timeout: 22000 });
       assert.equal(ended, index, 'Playback before ' + name);
@@ -78,12 +84,16 @@ async function check(engine, drag) {
       } else {
         await frame.locator('[data-guide-icon]').waitFor({ state: 'detached' });
       }
-      if (['canvas', 'tools', 'panel'].includes(name)) {
+      if (surfaces[name]) {
         await page.waitForTimeout(700);
-        const ring = await frame.locator('.guide-spot').boundingBox();
-        const { width, height } = page.viewportSize();
-        assert.ok(ring.x >= 7 && ring.y >= 7 && ring.x + ring.width <= width - 7 &&
-          ring.y + ring.height <= height - 7, 'Clipped guide ring at ' + name);
+        if (name === 'compare')
+          assert.ok(await frame.locator('.lesson-material-panel[data-state="open"]').isVisible());
+        const spot = frame.locator('.guide-spot');
+        const ring = await spot.boundingBox();
+        const area = await frame.locator(surfaces[name]).boundingBox();
+        for (const key of ['x', 'y', 'width', 'height'])
+          assert.ok(Math.abs(ring[key] - area[key]) < 1, 'Misaligned highlight at ' + name + ': ' + key);
+        assert.equal(await spot.evaluate(el => getComputedStyle(el, '::after').animationName), 'guide-light');
       }
       if (process.env.PILOT_SCREEN) {
         await page.waitForTimeout(1250);
