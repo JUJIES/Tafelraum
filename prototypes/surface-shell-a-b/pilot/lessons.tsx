@@ -200,6 +200,7 @@ export function LessonButton() {
               <button
                 key={lesson.id}
                 className="lesson-choice"
+                data-tutorial={lesson.id}
                 disabled={status === 'loading'}
                 onClick={() => void launch(lesson)}
               >
@@ -211,7 +212,10 @@ export function LessonButton() {
                   </span>
                 )}
                 <span>
-                  <small>Lektion {index + 1}</small>
+                  <small>
+                    Lektion {index + 1}
+                    {lesson.format === 'demo' ? ' · Vorführung' : ''}
+                  </small>
                   <strong>{lesson.title}</strong>
                   <span>{lesson.summary}</span>
                   <small>

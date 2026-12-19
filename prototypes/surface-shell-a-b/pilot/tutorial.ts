@@ -4,6 +4,8 @@ import type { Timeline } from './timeline';
 
 export type Tutorial = {
   order?: number;
+  format?: 'demo' | 'practice';
+  initialLessonId?: string;
   id: string;
   title: string;
   summary: string;
@@ -28,6 +30,8 @@ export type Highlight = {
 export type TutorialSession = {
   ready: () => boolean;
   prepare?: () => void;
+  pause?: (frozen: boolean) => void;
+  onPracticeCanvas?: ComponentProps<typeof App>['onPracticeCanvas'];
   materialDropGuide?: ComponentProps<typeof App>['materialDropGuide'];
   run: (timeline: Timeline) => Promise<void>;
   highlight?: (state: CueState) => Highlight;

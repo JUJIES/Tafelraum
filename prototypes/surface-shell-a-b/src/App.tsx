@@ -553,7 +553,8 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
-export function App({ topbarExtra, materialDropGuide }: {
+export function App({ topbarExtra, materialDropGuide, onPracticeCanvas }: {
+  onPracticeCanvas?: (lessonId: string, port: CanvasPort, camera: Pick<ExcalidrawImperativeAPI, "getSceneElements" | "getAppState" | "updateScene">) => () => void;
   topbarExtra?: React.ReactNode;
   materialDropGuide?: {
     connect(anchor: CanvasPort["anchorMaterialDrop"]): () => void;
@@ -611,6 +612,9 @@ export function App({ topbarExtra, materialDropGuide }: {
     .find(lesson => lesson.id === agentStatus.lessonId);
   useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  useEffect(() => {
+    if (canvasPort && liveApi && onPracticeCanvas) return onPracticeCanvas(activeLesson.id, canvasPort, liveApi);
+  }, [activeLesson.id, canvasPort, liveApi, onPracticeCanvas]);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);

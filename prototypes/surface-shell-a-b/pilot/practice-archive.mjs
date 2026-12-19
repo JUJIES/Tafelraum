@@ -1,3 +1,4 @@
+import { addMechanics } from './tutorials/welcome/seed.mjs';
 import { copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { initializeEmptyArchive } from '../desktop-server.mjs';
 import { createArchiveMiddleware } from '../archive-server.mjs';
 
 // Seed IDs come from the normal empty archive. Keep them stable across disposable copies.
-async function seed(archive, practice) {
+async function seed(archive, practice, examples) {
   await initializeEmptyArchive(archive);
   const path = join(archive, 'archive.json');
   const data = JSON.parse(await readFile(path, 'utf8'));
@@ -27,6 +28,7 @@ async function seed(archive, practice) {
   subject.label = 'Kunst';
   series.label = 'Licht und Farbe';
   lesson.title = practice ? 'Tag und Nacht' : 'Meine Tafel';
+  if (practice) await addMechanics(archive, data, examples);
   await writeFile(path, JSON.stringify(data));
   if (practice) {
     const materials = join(archive, lesson.materialBasis.archivePath);
@@ -75,18 +77,20 @@ export async function createPracticeRun(
   const root = await mkdtemp(join(home, 'run-'));
   const remove = (path) => rm(path, { recursive: true, force: true, maxRetries: 3 });
   const sample = join(root, 'sample');
+  const examples = new Map();
   try {
     await writeFile(
       join(root, 'owner.json'),
       JSON.stringify({ type: 'tafelraum-practice-v1', name: basename(root), pid: process.pid }),
     );
-    await seed(sample, true);
+    await seed(sample, true, examples);
   } catch (error) {
     await remove(root);
     throw error;
   }
   return {
     web: join(root, 'web'),
+    examples,
     async open(practice) {
       const folder = await mkdtemp(join(root, 'session-'));
       const archive = join(folder, 'archive');

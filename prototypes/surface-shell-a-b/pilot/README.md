@@ -6,13 +6,22 @@ From the shell project run `node pilot/start.mjs` with the project Node runtime 
 
 **Materialien platzieren** at `8f56e39adc528c94d3871c38a95a4c0b18022701` is the first accepted interaction reference for new lessons. Carry forward the compact centred controls, content-sized step selector, optional captions, target-specific light pulses, deliberate pointer paths, speech-timed actions, handoff, restart and confirmed exit. Keep these shared and adjustable. The sample subject, seven steps, timings and browser launch mechanism belong to this example. See the [practice architecture](PRACTICE.md) before extending storage or adding another lesson.
 
+## Willkommen bei Tafelraum
+
+The first picker item is a draft overview for teachers. Open the graduation cap, select **Willkommen bei Tafelraum** and choose **Vorführung starten**. Playback uses the live teacher shell with input locked. The eleven steps show a synthetic 8b physics lesson. The last button returns to the original board. No completion record is written.
+
+- [The module](tutorials/welcome/index.ts) controls narration, pointer timing, highlights, menus and direct chapter entry. [The board adapter](tutorials/welcome/board.ts) follows real scene objects and uses the app’s material placement. The intro highlights are drawn inside the HTML illustration.
+- [The seed](tutorials/welcome/seed.mjs) installs the introductory illustration and four original assistant packages. The assistant created the silent explainer, solution film, worksheet and game in an isolated host session. [The German exchange](tutorials/welcome/chat.json) preserves the actual question and final response, including the original scratch lesson name. Use the reviewed exchange and matching assets together for later demonstrations. Never bundle raw host logs or authentication data.
+- The Room preview shows the same worksheet in a second sandboxed frame. The assistant preview shows an excerpt of the saved exchange. Neither opens a real external display nor calls a live service. The narration uses 22 local OpenAI Marin clips.
+- With the preview running, use `node pilot/check-welcome.mjs` for direct entry, pause, restart and return, or append `--full` for continuous playback in Chromium and WebKit. Set `PILOT_SCREEN` to a temporary output prefix for visual review. Keep personal acceptance separate from automated checks.
+
 ## Adding a tutorial
 
 1. Create `pilot/tutorials/<id>/index.ts` with a default export using `satisfies Tutorial`. Read [the contract](tutorial.ts) and [the reference module](tutorials/materials/index.ts). The folder name must match the ID. The picker discovers modules at build time and sorts by optional order, then ID. Keep the teaching goal in the title and sample content in the introduction.
 2. Declare chapters and their cue IDs. Use stable IDs starting with a letter, followed by letters, digits, underscores or hyphens. Reserve welcome, preparing and error for the player. Import a sibling `narration.json` keyed by cue ID. Start silently with `audio: {}` and no audio folder, or use the reference MP3 glob and approve all lines. Keep timings beside the module.
 3. Return a fresh session from `create()`. Check real UI availability in `ready`. Prepare local selection and scene state for every direct entry using `from` and `chapterOf`. The [timeline](timeline.ts) skips earlier presentations. Reconstruct only required local effects. Never repeat an external action on seek. Extend [the shared sample](practice-archive.mjs) only for missing data.
 4. Use `present` for spoken cues, `at` for reviewed offsets, `mark` for changes within a cue and `glide` for live targets. Resolve highlights from step and beat. Keep controls, pause, abort and narration in the player. Scope lesson CSS to its own elements.
-5. For a demo, finish the run without a practice phase. For a handoff, define permitted inputs in `practice.allow` and derive success from workspace state in `evaluate`. Include observed attributes and cleanup when needed. Test a wrong action, a successful action and every direct entry.
+5. For a demo, set `format` to `demo` and finish the run without a practice phase. Set `initialLessonId` to a stable sample ID when a specific board must open before the first cue. For a handoff, define permitted inputs in `practice.allow` and derive success from workspace state in `evaluate`. Include observed attributes and cleanup when needed. Test a wrong action, a successful action and every direct entry.
 6. Restart the preview after edits. The checks below exercise the materials route. Add targeted browser assertions for the new route, including spoken anchors and movement where relevant. Keep tutorial acceptance separate from ordinary builds.
 
 ## Interaction brief

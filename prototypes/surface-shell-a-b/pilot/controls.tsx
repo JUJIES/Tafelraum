@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 type Props = {
   title: string;
+  endTitle: string;
   hasAudio: boolean;
   busy: boolean;
   caption: boolean;
@@ -33,6 +34,7 @@ import './controls.css';
 
 export default function Controls({
   title,
+  endTitle,
   hasAudio,
   busy,
   caption,
@@ -159,8 +161,8 @@ export default function Controls({
         </button>
         <button
           className="lesson-controls-exit"
-          title="Übung beenden"
-          aria-label="Übung beenden"
+          title={endTitle}
+          aria-label={endTitle}
           onClick={() => {
             show(false);
             exit();

@@ -1,0 +1,18 @@
+{
+  "format": "tafelraum-interactive-html",
+  "schemaVersion": 1,
+  "id": "video",
+  "title": "video · Was bedeutet Geschwindigkeit?",
+  "entry": "index.html",
+  "defaultViewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "playback": {
+    "protocol": "room-v1",
+    "initialState": {
+      "version": 1,
+      "position": 0
+    }
+  }
+}

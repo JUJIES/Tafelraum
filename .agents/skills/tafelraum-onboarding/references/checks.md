@@ -14,8 +14,7 @@ lesson before widening scope. Keep normal app checks independent.
 | Explicit full tutorial acceptance | Run all available lesson routes separately from app acceptance. Reuse unchanged audio approvals unless a fresh listening audit is requested or evidence warrants it. |
 
 Escalate only for a demonstrated dependency or failure. No automatic suite hook
-in app builds. The existing browser script runs the entire single pilot. It has
-no per-step flag. For a narrow visual review navigate directly through the preview.
+in app builds. Use `node pilot/check-welcome.mjs` for the live overview, adding `--full` for all 22 cues. The separate `check.mjs` exercises material placement. For a narrow visual review navigate directly through the preview.
 
 ## Speech and action timing
 
@@ -68,7 +67,7 @@ ordinary app builds. Judge naturalness visually as well as numerically.
 From `prototypes/surface-shell-a-b/`, keep the ID in `pilot/tutorials/<id>/narration.json`.
 For pronunciation only, preserve its text. For changed wording, update text
 and take together. Use an authorised speech workflow outside the browser.
-The pilot uses German speech with OpenAI Marin. Listen for accent, vowels,
+Check the audible ending against the final words of the caption. Fingerprints alone cannot detect a truncated take. The pilot uses German speech with OpenAI Marin. Listen for accent, vowels,
 endings, pace, pauses, clipping and consistent tone. Accept only a reviewed
 take. Example for the cue `open` with FFmpeg and ffprobe available:
 

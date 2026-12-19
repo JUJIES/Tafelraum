@@ -205,3 +205,27 @@ test('retire a generation with a slow archive operation without deleting its act
   assert.equal((await retiring).status, 204);
   assert.equal((await folders()).length, 1);
 });
+
+test('welcome uses only bundled teaching materials in the disposable frame', async (t) => {
+  const { parent } = await setup(t);
+  const { url } = await json(parent, '/new-lesson', 'POST');
+  const base = '/api/archive/lessons/lesson-speed/';
+  const video = base + 'materials/interactive/video/index.html';
+  const get = (page, path) => fetch(new URL(path, page));
+  assert.equal((await get(parent, video)).status, 403);
+  assert.equal((await get(url, video)).status, 403);
+  assert.ok((await fetch(url)).ok);
+  const response = await get(url, video);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts/);
+  assert.match(await response.text(), /tafelraumPlayback/);
+  assert.equal((await get(url, base + 'board')).status, 403);
+  assert.equal((await get(url, video.replace('index.html', 'manifest.json'))).status, 403);
+  const snapshot = await json(url, base + 'board');
+  assert.deepEqual(
+    snapshot.elements.map((e) => e.customData.interactiveHtmlId),
+    ['intro', 'video', 'blatt', 'loesung'],
+  );
+  const list = await json(url, base + 'materials');
+  assert.deepEqual(list.materials.map((m) => m.id).sort(), ['blatt', 'duell', 'intro', 'loesung', 'video']);
+});

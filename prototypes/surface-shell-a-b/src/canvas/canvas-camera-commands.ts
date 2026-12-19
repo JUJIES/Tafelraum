@@ -5,7 +5,7 @@ import type { CanvasPort } from "./canvas-port";
 import { canvasZoomAtPoint, nextToolbarZoomPercent } from "./canvas-zoom";
 import { materialFocusCanvasOffsets } from "./element-focus";
 
-export function applyCanvasZoom(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>) {
+export function applyCanvasZoom(api: Pick<ExcalidrawImperativeAPI, "updateScene">, next: ReturnType<typeof canvasZoomAtPoint>) {
   api.updateScene({
     appState: {
       scrollX: next.scrollX,

@@ -31,8 +31,14 @@ const cues = {
 };
 const shell = document.getElementById('root')!;
 const session = host ? lesson.create() : undefined;
+// This is the disposable frame's memory storage, before the app reads it.
+if (host && lesson.initialLessonId) localStorage.setItem('surface-lab-active-lesson', lesson.initialLessonId);
 createRoot(shell).render(
-  <App materialDropGuide={session?.materialDropGuide} topbarExtra={<LessonButton />} />,
+  <App
+    onPracticeCanvas={session?.onPracticeCanvas}
+    materialDropGuide={session?.materialDropGuide}
+    topbarExtra={<LessonButton />}
+  />,
 );
 
 function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
@@ -52,6 +58,8 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const [asking, ask] = useState(false);
   const confirmExit = useRef<HTMLDialogElement>(null);
   const frozen = paused || menu || asking;
+  const demo = !session.practice;
+  const endTitle = demo ? 'Vorführung beenden' : 'Übung beenden';
   const stopped = useRef(false);
 
   const [destination, seek] = useState(initialStep ?? 0);
@@ -116,12 +124,13 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   useEffect(() => {
     stopped.current = frozen;
     player.pause(frozen);
+    session.pause?.(frozen);
     const animations = cursor.current?.getAnimations({ subtree: true }) ?? [];
     if (frozen) for (const animation of animations) animation.pause();
     return () => {
       if (frozen) for (const animation of animations) if (animation.playState === 'paused') animation.play();
     };
-  }, [frozen, player]);
+  }, [frozen, player, session]);
   const toggleAudio = () => {
     const enabled = !audio || problem;
     player.mute(!enabled);
@@ -323,6 +332,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
           muted={!audio || problem}
           toggleMute={toggleAudio}
           exit={exit}
+          endTitle={endTitle}
         />
       )}
       <dialog
@@ -334,17 +344,25 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       >
         <GraduationCap className="lesson-confirm-icon" size={22} aria-hidden="true" />
         <div className="interactive-reset-dialog__copy">
-          <h2 id="lesson-exit-title">Übung beenden?</h2>
+          <h2 id="lesson-exit-title">{endTitle}?</h2>
           <p id="lesson-exit-description">
             Du kehrst zu deiner Tafel zurück. Änderungen aus der Übung werden verworfen.
           </p>
         </div>
         <div className="interactive-reset-dialog__actions">
-          <button onClick={() => confirmExit.current?.close()}>Weiter üben</button>
-          <button onClick={leave}>Übung beenden</button>
+          <button onClick={() => confirmExit.current?.close()}>
+            {demo ? 'Weiter ansehen' : 'Weiter üben'}
+          </button>
+          <button onClick={leave}>{endTitle}</button>
         </div>
       </dialog>
-      <div className={'pil ' + step} data-practice={practice} data-beat={beat} data-paused={frozen}>
+      <div
+        className={'pil ' + step}
+        data-tutorial={lesson.id}
+        data-practice={practice}
+        data-beat={beat}
+        data-paused={frozen}
+      >
         {(intro || first) && <div className="veil" />}
         <div ref={focus} className="guide-spot" />
 
@@ -364,12 +382,13 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
           <button
             className="guide-main guide-free"
             onClick={() => {
+              if (demo) return leave();
               setVisible(false);
               start(null);
               player.stop();
             }}
           >
-            <Check /> Frei ausprobieren <ArrowRight />
+            <Check /> {demo ? 'Zurück zur Tafel' : 'Frei ausprobieren'} <ArrowRight />
           </button>
         )}
         {(intro || step === 'error') && (
@@ -404,7 +423,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
                   }}
                 >
                   <Play size={18} fill="currentColor" />
-                  Übung starten
+                  {demo ? 'Vorführung starten' : 'Übung starten'}
                 </button>
               )}
               {step === 'error' && (

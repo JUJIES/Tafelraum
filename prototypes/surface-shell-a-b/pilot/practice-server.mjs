@@ -91,7 +91,7 @@ export async function servePractice(run, port) {
       res.setHeader('Referrer-Policy', 'same-origin');
       res.setHeader(
         'Content-Security-Policy',
-        `default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-src ${parent ? "'none'" : 'http://127.0.0.1:*'}; frame-ancestors ${parent ?? "'none'"}; script-src 'self' 'unsafe-inline'`,
+        `default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-src ${parent ? "'self'" : 'http://127.0.0.1:*'}; frame-ancestors ${parent ?? "'none'"}; script-src 'self' 'unsafe-inline'`,
       );
       if (path === '/') {
         if (
@@ -104,6 +104,15 @@ export async function servePractice(run, port) {
       }
       if (leaving) return send(res, 410);
       if (opened) expire(3600000);
+      // Sandboxed HTML frames send no referrer. Only serve bundled, immutable
+      // examples here, never a path from the writable lesson or parent archive.
+      if (parent && opened && req.method === 'GET' && run.examples?.has(path)) {
+        res.setHeader(
+          'Content-Security-Policy',
+          `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self' ${parent}; sandbox allow-scripts`,
+        );
+        return send(res, 200, { 'Content-Type': types[extname(path)] }, run.examples.get(path));
+      }
       if (path.startsWith('/api/') || req.method === 'POST') {
         // A previous launch may have owned this port. Only the current
         // document may operate its archive. Never route a write by lesson ID.
