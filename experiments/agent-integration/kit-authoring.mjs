@@ -21,16 +21,29 @@ const roles = ['worksheet', 'solution'];
 const revisionTextLimit = 140_000;
 const draftLimits = {title: 100, solutionTitle: 100, worksheetHtml: 35_000, solutionHtml: 35_000, css: 25_000};
 
+const testAnswers = {
+  type: 'array', minItems: 1, maxItems: 24,
+  description: 'Optional synthetic worksheet answers for the filled screen proof. Use unique text field IDs. Never use student data. Rechecks restored pairs.',
+  items: {type: 'object', additionalProperties: false, required: ['id','value'],
+    properties: {id: {type: 'string', minLength: 1, maxLength: 100}, value: {type: 'string', minLength: 1, maxLength: 1000}}},
+};
+
 export const authoringTools = [
   tool('read_kit', `Read 1–6 verified MD, HTML, CSS or JSON files, up to ${kitReadLimit} bytes total. Split large groups. Use search_kit for script excerpts or sections of large files.`, {
     paths: {type: 'array', minItems: 1, maxItems: 6, items: textValue},
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
-  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild.', proofFields, ['page']),
+  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild. Add up to three more views for a grid in reading order or crop one image in original pixels.', {
+    ...proofFields,
+    additional: {type:'array', minItems:1, maxItems:3, items:{type:'object', additionalProperties:false, required:['page'],
+      properties:{page:proofFields.page, number:proofFields.number}}},
+    crop: {type:'object', additionalProperties:false, required:['x','y','width','height'],
+      properties:Object.fromEntries(['x','y','width','height'].map(key => [key, {type:'integer', minimum:['x','y'].includes(key) ? 0 : 1, maximum:8192}]))},
+  }, ['page']),
   tool('begin_worksheet', 'Start a live work phase if needed for an authorized handoff. The integrated assistant can draft and check without a work phase. archive_worksheet and place_worksheet start one as needed.'),
   tool('stage_worksheet', 'Check a NEW worksheet and solution from two complete HTML documents with a shared stylesheet (revision=false). To edit archived packages use export_material and stage_worksheet_pair or revise_worksheet. Returns rendered proofs. If you used a Kit layout reference, you may name its verified HTML or CSS path and describe what you adapted.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
-    revision: {type: 'boolean'},
+    revision: {type: 'boolean'}, testAnswers,
     references: {type: 'array', items: {
       type: 'object', properties: {
         path: {...textValue, description: 'Exact Kit path of an HTML or CSS file directly under docs/agent-references/<package>/.'},
@@ -39,8 +52,8 @@ export const authoringTools = [
     }},
   }, [...Object.keys(draftLimits), 'revision']),
   tool('stage_worksheet_pair', 'Stage two complete worksheet and solution package folders from the agent workspace. Use relative paths. Include local media in each package that uses them. New A4 packages require print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page on each page. A4 portrait has 184 × 277 mm inside 13 mm side and 10 mm vertical margins. The Kit example .agents/skills/tafelraum-interactive-html/shared-pages.css avoids double margins. Use revision=false for an unchanged reopened pair to reuse verified proofs. Changes need fresh checks. Prepares the pair for offer_material, archive_worksheet or place_worksheet.', {
-    worksheetPath: textValue, solutionPath: textValue, revision: {type: 'boolean'},
-  }),
+    worksheetPath: textValue, solutionPath: textValue, revision: {type: 'boolean'}, testAnswers,
+  }, ['worksheetPath','solutionPath','revision']),
   tool('read_worksheet_source', 'Read both full archived HTML documents from the active lesson for revise_worksheet. For local search and patching, export_material on each package avoids reading full HTML here. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
   tool('revise_worksheet', 'Check targeted replacements in the selected, version-bound worksheet pair. Match once in editable body text. Optional element selects the direct parent tag (e.g. h1). Replacement is plain text. Returns screen and A4 proofs for the new version.', {
     sourceId: textValue,
@@ -380,7 +393,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
     }
   }
 
-  async function checkPair({revision, references = [], source, prepare}, signal) {
+  async function checkPair({revision, testAnswers, references = [], source, prepare}, signal) {
     if (typeof revision !== 'boolean') throw Error('Die Arbeitsblattfassung ist nicht angegeben.');
     const stem = 'live-kit-' + randomUUID();
     const sources = [stem, stem + '-loesung'].map(name => join(workspace, name));
@@ -403,7 +416,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
         const reports = [];
         for (const [index, path] of sources.entries()) {
           reports.push(await checkWorksheet({browser, printScript, root, nodeBinary: kit.nodeBinary,
-            path, assets, role: roles[index], signal}));
+            path, assets, role: roles[index], testAnswers: index === 0 ? testAnswers : undefined, signal}));
         }
         await checkStaging();
         proofs = await bindWorksheetProofs({workspace, assets, sources, versions, reports, signal});
@@ -482,7 +495,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
             await requireDraftAccess();
             if (navigation && args.revision === true) throw Error('stage_worksheet benötigt revision=false für neue Entwürfe. Für Änderungen nutze export_material und stage_worksheet_pair oder revise_worksheet.');
             validateDraftText(args);
-            return checkPair({revision: args.revision, references: await draftReferences(args.references),
+            return checkPair({revision: args.revision, testAnswers: args.testAnswers, references: await draftReferences(args.references),
               prepare: sources => writeInlinePair(sources, args)}, signal);
           });
         case 'stage_worksheet_pair':
@@ -498,11 +511,11 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
               throw Error('Verwende relative Paketunterordner im Arbeitsbereich.');
             }
             await checkSource();
-            if (args.revision === false) {
+            if (args.revision === false && args.testAnswers === undefined) {
               const restored = await restorePair(paths, signal);
               if (restored) return restored;
             }
-            return checkPair({revision: args.revision, prepare: async sources => {
+            return checkPair({revision: args.revision, testAnswers: args.testAnswers, prepare: async sources => {
               const title = await copyPair(sources, sourceWorkspace, paths, signal);
               await checkSource();
               return title;

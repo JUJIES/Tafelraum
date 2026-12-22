@@ -21,7 +21,7 @@ export async function raster(images, options, signal, root, workspace) {
   }
 }
 
-async function processImages({images, options: o}) {
+export async function processImages({images, options: o}) {
   const fail = message => { throw Error('Bildwerkzeug: ' + message); };
   const integer = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
   const canvas = (w,h) => {

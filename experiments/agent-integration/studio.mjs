@@ -84,13 +84,17 @@ export const studioTools = [
   tool('browser', 'Use a fresh isolated session for a local workspace package (relative directory) or verified Kit example (path docs/agent-references/<package>). In the lab, canvas takes the listed path of an embedded material. Run up to 24 actions in order. Optional viewport and sceneCheckFrom apply to workspace or kit only. wait observes a visible target for up to 2.5 seconds. Select exact role with optional name, or one of label, text, placeholder, testId. read without a target reads the page. read returns text and form value with coverage and nextOffset, which can be passed back as offset. screenshot returns a workspace path for view_image. click, fill, check, select, press and drag report execution. load and individual steps can report scriptErrors, resourceErrors and missingFiles. These are observations, not proof of correct playback. executed=false stops the sequence and preserves prior observations. A read or screenshot in the same call can observe the result. A new workspace or Kit call starts fresh.', {
     target: {type: 'string', enum: ['workspace', 'kit', 'canvas']}, path: string,
     viewport: viewportSchema,
+    viewports: {type: 'array', minItems: 2, maxItems: 3, items: viewportSchema,
+      description: 'Instead of viewport or sceneCheckFrom, replay actions independently at 2–3 sizes (workspace/kit). Returns runs, layout hints and final overview path for view_image, in order. Scrolling may be intended.'},
     sceneCheckFrom: {type: 'integer', minimum: 1, maximum: 200,
       description: 'Optional standard explanation player check after actions. Start at scene 1 or a later number. Samples start/middle/end and reverse jumps for up to 12 scenes. See sceneCheck.issues and nextScene. actions may be empty.'},
     actions: {
       type: 'array', maxItems: 24, items: {
         type: 'object', additionalProperties: false, required: ['type'],
         properties: {
-          type: {type: 'string', enum: ['read', 'screenshot', 'wait', 'click', 'fill', 'check', 'select', 'press', 'drag']},
+          type: {type: 'string', enum: ['read', 'screenshot', 'wait', 'click', 'fill', 'check', 'select', 'press', 'drag', 'expect', 'layout']},
+          condition: {type: 'string', enum: ['visible','hidden','text','value','enabled','count'],
+            description: 'expect target within 2.5s. For exact trimmed text, field value or count supply value as string. layout without target reports scroll, clipping and covered control hints.'},
           target: browserLocator,
           to: {...browserLocator, description: 'Destination selector for drag.'},
           value: {description: 'Text for fill, an option value or array of option values for select.',
@@ -908,18 +912,19 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
   }
 
   async function inspectBrowser(args, signal, record) {
-    const {actions, viewport, sceneCheckFrom} = args;
+    const {actions, viewport, viewports, sceneCheckFrom} = args;
     const observed = report => {
-      record.browser = {target: args.target, actions: report.results.map(step => step.type)};
-      record.ok = report.results.at(-1)?.executed !== false;
+      const runs = report.runs ?? [report];
+      record.browser = {target: args.target, actions: runs.flatMap(run => run.results.map(step => step.type))};
+      record.ok = runs.every(run => run.results.at(-1)?.executed !== false);
       return input(report);
     };
     if (args.target === 'kit' || args.target === 'workspace') {
       const kit = args.target === 'kit' ? lessons.kit : undefined;
       if (args.target === 'kit' && !kit) throw Error('Kein Agent Kit verfügbar.');
-      return observed(await inspectMaterial({workspace, kit, directory: args.path, actions, signal, viewport, sceneCheckFrom}));
+      return observed(await inspectMaterial({workspace, kit, directory: args.path, actions, signal, viewport, viewports, sceneCheckFrom}));
     }
-    if (viewport !== undefined || sceneCheckFrom !== undefined) throw Error('Vorschaugröße und Szenenprüfung erfordern ein isoliertes Paket.');
+    if (viewports !== undefined || viewport !== undefined || sceneCheckFrom !== undefined) throw Error('Vorschaugröße und Szenenprüfung erfordern ein isoliertes Paket.');
     if (args.target !== 'canvas') throw Error('Ungültiges Browserziel.');
     const target = await targetLesson(lessons.targetId, signal);
     return observed(await readSource(target.id, 'canvas', signal, async id => {

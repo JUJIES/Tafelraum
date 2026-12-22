@@ -121,7 +121,11 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   assert.equal(await first.worksheetOffer(), undefined);
   const inlineTool = authoringTools.find(item => item.name === 'stage_worksheet');
   assert.ok(!inlineTool.inputSchema.required.includes('references'));
-  const initialProof = await first.call('stage_worksheet', {...initialDraft, references});
+  for (const name of ['stage_worksheet','stage_worksheet_pair']) {
+    assert.ok(!authoringTools.find(item => item.name === name).inputSchema.required.includes('testAnswers'));
+  }
+  const initialProof = await first.call('stage_worksheet', {...initialDraft, references,
+    testAnswers: [{id:'reason', value:'Der zweite Messwert ist größer.'}]});
   assert.deepEqual(first.evidence().references, references);
   assert.match(initialProof[0].text, /native Druckabnahme.*steht aus/);
   assert.deepEqual(first.evidence().filesRead, []);

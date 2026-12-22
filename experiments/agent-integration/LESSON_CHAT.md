@@ -202,6 +202,29 @@ up to six short relative `missingFiles` names per observation. Counts can
 overlap. Raw exceptions, external URLs and query strings stay private.
 In the lab only the authorized canvas frame is observed during actions.
 `wait` accepts a visible target with the usual 2.5 s step timeout.
+Use `expect` with a semantic target and a condition when the expected outcome
+is known. The conditions are visible, hidden (including absent), enabled,
+text (trimmed inner text), value and count. The last three take an exact
+string in `value`. A mismatch after 2.5 seconds stops that run and returns
+a bounded observation. For an isolated single size, the failed expectation
+also supplies a workspace screenshot via `failureScreenshot`. A successful click alone says nothing about feedback.
+For instance, try a wrong answer, expect the hint, correct the input, then
+check progress or reset within the same call.
+
+Use `layout` without a target for scroll distances in CSS pixels and up to
+ten hints from the first 400 candidate elements. A control's centre can be
+covered, an ancestor can clip content or text can sit below the fold. Review
+in context. Scrolling can be intentional and a clean report does not verify
+readability, canvas drawings or every text node.
+
+For an isolated workspace or Kit package, optional `viewports` takes two
+or three sizes instead of `viewport` or `sceneCheckFrom`. Up to 24 million
+pixels total. The same actions run in separate sandboxed pages in one
+offline browser session. Each entry in `runs` has the viewport, results
+and final layout. Open the `overview` path with `view_image` for a grid in
+reading order. Use a single viewport and screenshot for detail. The ordinary
+single-size call does no automatic layout scan or screenshot.
+
 The optional isolated `viewport` uses CSS pixels and defaults to the package
 size. For a standard player, `sceneCheckFrom` selects up to 12 scenes from
 a one-based index. Sampling runs after successful actions in that disposable
@@ -687,9 +710,27 @@ the numbered screen and print images of both roles for content, layout and
 usable writing space. A local warning can be intentional. The check cannot
 judge the teaching value or certify a visual review.
 
-Small previews accompany the report. Request a particular view with
+Small previews accompany the report. Within the same two-image budget per
+role, a flagged filled field or print page can take the corresponding first
+page's slot. The saved cover always remains the first blank print page. Request a particular view with
 `view_proof` using the returned proof ID, role and state in `page`, and the
 one-based `number`. Older images count towards the model request limit.
+To compare up to four existing images, append an `additional` list of
+`{page, number}` to the first selection. The grid uses reading order.
+Alternatively pass `crop` with x, y, width and height in original PNG pixels.
+Both paths verify all requested sources and image versions before returning
+one image. They reuse the isolated raster tool without rendering the HTML again.
+
+Both staging tools accept optional `testAnswers` (up to 24 synthetic text
+answers with unique field `id` and `value`, up to 1000 characters each).
+Use invented examples only. Filled proofs can remain in private results.
+Regular field checks still run first. Custom answers request fresh proofs
+even on a reopened pair. Notes can point to a crop of the filled view when
+input is shortened or needs scrolling. A print CSS check on the disposable
+screen page can flag invisible input. This is separate from the mandatory
+blank PDF and the native print dialog. A lower PDF margin below 11 mm
+gets a reminder to inspect the page. The existing hard margins are unchanged.
+
 A new failed attempt does not make the earlier draft eligible for handoff.
 
 If the last confirmed pair is incomplete, `read_worksheet_source` without

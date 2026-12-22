@@ -362,3 +362,94 @@ test('invalid audio reports a resource failure without exposing the media URL', 
   assert.ok(report.load?.resourceErrors || report.results[0].resourceErrors);
   assert.doesNotMatch(JSON.stringify(report), /PRIVATE_AUDIO/);
 });
+
+test('replays a correction and reset across sizes with local layout evidence', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <label>Antwort<input></label><button>Prüfen</button><button>Reset</button><div role="status">0</div>
+    <div style="overflow:hidden;height:12px"><p>Abgeschnitten</p></div>
+    <p style="position:absolute;top:735px">Vorhersage</p>
+    <style>button:last-of-type{position:absolute;left:300px;top:100px}</style>
+    <div style="position:absolute;left:300px;top:100px;width:100px;height:40px;z-index:2"></div>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      const statusNode = document.querySelector('[role=status]');
+      document.querySelector('button').onclick = () => setTimeout(() => {
+        statusNode.textContent = document.querySelector('input').value === '24' ? '1' : 'nochmal';
+      }, 50);
+      document.querySelector('input').onkeydown = event => {
+        if (event.key === 'Escape') statusNode.textContent = '0';
+      };
+    </script>`);
+  const viewports = [{width:1280,height:720},{width:1024,height:900},{width:1920,height:1080}];
+  const click = {type:'click',target:{role:'button',name:'Prüfen'}};
+  const expect = (condition, target, value) => ({type:'expect',condition,target,value});
+  const actions = [expect('count',{role:'button'},'2'),expect('visible',answer),expect('enabled',answer),
+    expect('hidden',{text:'Ende'}),{type:'fill',target:answer,value:'40'},click,expect('text',count,'nochmal'),
+    {type:'fill',target:answer,value:'24'},expect('value',answer,'24'),click,expect('text',count,'1'),
+    {type:'press',target:answer,key:'Escape'},expect('text',count,'0')];
+  const start = performance.now();
+  const author = withStudioTools({}, {}, {}, workspace, undefined, {checkAccess: () => true});
+  const [response] = await author.call('browser', {target:'workspace', path:directory, viewports, actions}, new AbortController().signal);
+  const report = JSON.parse(response.text);
+  assert.equal(author.toolCalls[0].ok, true);
+  t.diagnostic('Three sizes with overview: ' + Math.round(performance.now()-start) + ' ms');
+  assert.deepEqual(report.runs.map(r=>r.viewport),viewports);
+  for (const {results,layout} of report.runs) {
+    assert.equal(results.length,actions.length);
+    assert.ok(results.every(item=>item.executed), JSON.stringify(results));
+    assert.ok(layout.hints.some(h=>h.issues.includes('clipped')));
+    assert.ok(layout.hints.some(h=>h.issues.includes('coveredCenter')));
+  }
+  assert.ok(report.runs[0].layout.scrollY>0);
+  assert.equal(report.runs[1].layout.scrollY,0);
+  assert.equal((await readFile(join(workspace,report.overview))).readUInt32BE(16),1280);
+  if (process.env.MEASURE_VIEWPORTS) {
+    const before = performance.now();
+    for (const viewport of viewports) await inspectMaterial({workspace,directory,viewport,actions:[...actions,{type:'screenshot'}]});
+    t.diagnostic('Separate: ' + Math.round(performance.now()-before) + ' ms');
+  }
+});
+
+test('wrong feedback stops the sequence and preserves observed value', darwin, async t => {
+  const options = await fixture(t, '<p role="status">1/5</p><script>window.tafelraumLive={getState:()=>({}),applyState(){}}</script>');
+  const report = await inspectMaterial({...options,actions:[{type:'layout'},
+    {type:'expect',target:count,condition:'text',value:'2/5'}, {type:'read'}]});
+  assert.equal(report.results.length,2);
+  assert.equal(report.results[1].executed,false);
+  assert.equal(report.results[1].actual,'1/5');
+  assert.match(report.failureScreenshot, /^material-preview-.*\.png$/);
+});
+
+test('review options are bounded before launch', async () => {
+  const v={width:800,height:600};
+  for (const viewports of [[v],[v,v,v,v],[v,null],[v,{...v,height:1}]]) {
+    await assert.rejects(inspectMaterial({actions:[],viewports}),/viewport/);
+  }
+  await assert.rejects(inspectMaterial({actions:[],viewports:[v,v],viewport:v}),/viewports/);
+  await assert.rejects(inspectMaterial({actions:[{type:'expect',target:answer,condition:'count',value:'-2'}]}),/Erwartung/);
+});
+
+test('one failed expectation keeps the other size usable and separates missing assets', darwin, async t => {
+  const {workspace, directory} = await fixture(t, `
+    <div role="status">Bereit</div>
+    <p style="height:1400px">Lesetext mit beabsichtigtem Scrollen</p>
+    <script>
+      window.tafelraumLive = {getState: () => ({}), applyState() {}};
+      if (innerWidth < 700) {
+        document.querySelector('[role=status]').textContent = 'Warten';
+        new Image().src = 'missing.png';
+      }
+    </script>`);
+  const author = withStudioTools({}, {}, {}, workspace, undefined, {checkAccess: () => true});
+  const [response] = await author.call('browser', {target:'workspace', path:directory,
+    viewports:[{width:640,height:480},{width:1024,height:768}],
+    actions:[{type:'expect',condition:'text',target:count,value:'Bereit'},{type:'read'}]}, new AbortController().signal);
+  const {runs:[small, large]} = JSON.parse(response.text);
+  assert.equal(author.toolCalls[0].ok, false);
+  assert.equal(small.results.length, 1);
+  assert.equal(small.results[0].actual, 'Warten');
+  assert.match(JSON.stringify(small), /missing\.png/);
+  assert.doesNotMatch(JSON.stringify(large), /missing\.png/);
+  assert.ok(large.layout.scrollY > 0);
+  assert.equal(large.results[1].type, 'read');
+});

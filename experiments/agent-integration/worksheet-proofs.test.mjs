@@ -260,3 +260,32 @@ test('propagates cancellation of proof preservation', async t => {
   await assert.rejects(preserveWorksheetProofs({...request, signal: AbortSignal.abort()}), {name: 'AbortError'});
   assert.equal((await readdir(request.directory)).length, 2);
 });
+
+test('combines only verified pages and crops without re-rendering', {skip: process.platform !== 'darwin'}, async t => {
+  const options = await setup(t, [2,1]);
+  const proofs = await bindWorksheetProofs(options);
+  const args = {page:'worksheet-print',additional:[{page:'worksheet-filled',number:2},{page:'solution-screen'}]};
+  const [grid] = await viewWorksheetProof(proofs,args);
+  const bytes = Buffer.from(grid.imageUrl.split(',')[1],'base64');
+  assert.equal(bytes.readUInt32BE(16),1080);
+  assert.equal(bytes.readUInt32BE(20),1360);
+  const crop = {x:0,y:0,width:1,height:1};
+  const [detail] = await viewWorksheetProof(proofs,{page:'worksheet-print',crop});
+  assert.equal(Buffer.from(detail.imageUrl.split(',')[1],'base64').readUInt32BE(16),1);
+  await assert.rejects(viewWorksheetProof(proofs,{...args,crop}),/Ausschnitt/);
+  await writeFile(join(options.assets,'solution-screen-1.png'),green);
+  await assert.rejects(viewWorksheetProof(proofs,args),/verändert/);
+});
+
+test('flagged views use existing slots and leave the archive cover unchanged', async t => {
+  const options = await setup(t, [2,1]);
+  for (const image of options.reports[0].images) {
+    if (image.page === 2 && image.kind !== 'screen') image.attention = true;
+  }
+  const proofs = await bindWorksheetProofs(options);
+  const [summary, ...attached] = await worksheetProofReply(proofs);
+  assert.equal(attached.length, 4);
+  assert.deepEqual(attached[0], inputImage(green));
+  assert.match(summary.text, /Testantworten 2.*A4-Druck 2/);
+  assert.equal(worksheetPreview(proofs).path, 'proof/worksheet-print-1.png');
+});

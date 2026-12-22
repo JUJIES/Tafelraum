@@ -8,6 +8,14 @@ Keep the original pointer location and native group, selection and undo
 semantics. A failed asset write vetoes insertion and the waiting switch.
 An unmatched PNG follows the regular file import path.
 
+## 2026-12-22 · Optional material checks
+
+Keep the existing blank A4 and package gates. The lesson assistant can
+compare display sizes, test an expected outcome and inspect realistic answer
+space on demand. Reuse verified page images for grids and crops. Scrolling
+is an observation for the author. No additional review turn is mandatory.
+See [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md#worksheet-checks-and-handoff).
+
 ## 2026-12-16 · Device code sign-in for the Mac teacher assistant
 
 Keep browser sign-in as the default. Offer Codex-managed device authorization

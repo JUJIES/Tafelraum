@@ -138,6 +138,20 @@ test('worksheet check uses the real kit CLI, product print host and Poppler', as
     assert.ok(report.images.some(image => image.kind === 'print' && image.page === 2));
   });
 
+  await t.test('checks a realistic answer on screen separately from the blank print template', async () => {
+    const options = await fixture('worked-answer', section(task), {
+      style: 'textarea{height:30px}@media print{textarea{color:transparent}}',
+    });
+    const answer = {id:'observation',value:'6 km / 15 km/h = 0,4 h\n0,4 h = 24 min\n24 min + 5 min = 29 min'};
+    await assert.rejects(checkWorksheet({...options,testAnswers:[answer,answer]}), /eindeutige/);
+    const report = await checkWorksheet({...options,testAnswers:[answer]});
+    assert.equal(report.actualPages,1);
+    assert.ok(report.images.some(image => image.kind === 'filled' && image.attention));
+    assert.match(report.notes.join(' '), /Scrollraum.*Browserdruck.*crop/);
+    assert.doesNotMatch(report.notes.join(' '), /6 km/);
+    assert.doesNotMatch(await readFile(join(options.path,'pages/worksheet.html'),'utf8'), /6 km/);
+  });
+
   await t.test('operates optional native selection fields without carrying the test values to print', async () => {
     const options = await fixture('choices', section('<h1>Wähle passende Aussagen</h1>'
       + '<label><input type="checkbox">Erste Aussage</label>'

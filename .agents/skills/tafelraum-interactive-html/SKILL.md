@@ -80,6 +80,16 @@ the blank printout. Separate solutions inherit mode, orientation, task reference
 and corresponding layout. Preserve legacy instances and styles until deliberate
 migration on a compatible app. The sample CSS is optional.
 
+## Optional checks in the lesson assistant
+
+Choose a likely learner action or a risky layout for the intended display.
+When available, `browser` can replay a wrong answer, correction and reset
+with `expect` checks, or compare the same state across `viewports`.
+Review scrolling in context. For worksheets try synthetic `testAnswers`
+that need realistic writing space. Reuse existing images with `view_proof`
+and `additional` or `crop`. Check that the task is actually doable with the
+available controls. Use a custom check if the tools leave a question open.
+
 ## Validate and hand off
 
 Run the technical package check for the current version. A printable worksheet
