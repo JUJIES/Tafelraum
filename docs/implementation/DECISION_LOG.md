@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-22 · Optional teaching sources
+
+The lesson assistant points to the read-only Kit. The existing Markdown
+table drives both native browsing and compact reference search. Excerpts
+use verified files and preview paths use the existing Kit browser contract.
+Archive summaries project the authorised material listing for one lesson.
+No background indexing, automatic reference reads or new access grants.
+
 ## 2026-12-18 · Editable image paste during lesson changes
 
 A lesson switch waits for the entire accepted paste, including the PNG

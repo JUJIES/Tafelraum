@@ -273,6 +273,12 @@ test('image authoring only grants read access to bundled imagegen documents', {
         assert.equal(method, 'thread/start');
         settings = params.config.permissions.tafelraum_lesson;
         assert.equal(params.developerInstructions.includes('imagegen'), mediaEnabled);
+        assert.equal(settings.filesystem[kit.root], 'read');
+        assert.ok(params.developerInstructions.includes(JSON.stringify(kit.root)));
+        assert.match(params.developerInstructions, /overview=true/);
+        const search = params.dynamicTools.find(tool => tool.name === 'search_kit');
+        assert.equal(search.inputSchema.properties.paths.maxItems, 6);
+        assert.deepEqual(search.inputSchema.required, []);
         return {model, modelProvider: 'openai', cwd: params.cwd, thread: {id: 'demo'},
           activePermissionProfile: {id: 'tafelraum_lesson'}, sandbox: {type: 'workspaceWrite', networkAccess: false}};
       }};

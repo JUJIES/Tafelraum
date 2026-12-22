@@ -1494,3 +1494,46 @@ test('studio lists and reopens private results and passes the revision origin to
   assert.deepEqual(await call('offer_material', {kind: 'worksheet', title: 'Neu', revisionOf: id}),
     {id: 'neu', kind: 'worksheet', title: 'Neu', private: true});
 });
+
+test('compact material search respects source scope, provenance, paging and revocation', async () => {
+  const lesson = {id: 'older', breadcrumb: 'A → Science → Energy → Motion', scheduledFor: '2026-03-01'};
+  const materials = Array.from({length: 21}, (_, i) =>
+    ({path: 'docs/map-' + i + '.pdf', displayName: 'Map ' + i, kind: 'pdf', privateField: 'hidden'}));
+  let reads = 0, allowed = true;
+  const seen = [];
+  const bound = bindLesson({
+    async archiveCommand(action) {
+      if (action === 'resolve') return {lesson};
+      assert.equal(action, 'materials');
+      reads++;
+      return {lesson, lessonId: lesson.id, materials, basis: 'private', archiveRoot: '/private'};
+    },
+  }, 'current');
+  function search(collection, options = {}) {
+    const adapter = withStudioTools({}, bound, undefined, undefined, undefined, {
+      personal: true, collection, workMode: 'draft', checkAccess: () => allowed,
+      trackMaterial(id, path) { seen.push([id, path]); },
+    });
+    return adapter.call('archive_request', {action: 'materials',
+      optionsJson: JSON.stringify({lesson: lesson.id, compact: true, ...options})}, AbortSignal.timeout(5000));
+  }
+  assert.match((await search(false))[0].text, /ohne Rückfrage/);
+  await assert.rejects(search(true, {extra: 'invalid'}), /Archivoption/);
+  await assert.rejects(search(true, {offset: -1}), /Materialsuche/);
+  assert.equal(reads, 0);
+  const first = JSON.parse((await search(true, {query: 'PDF map'}))[0].text);
+  assert.equal(first.total, 21);
+  assert.equal(first.materials.length, 20);
+  assert.equal(first.nextOffset, 20);
+  assert.equal(first.source, lesson.breadcrumb);
+  assert.equal(first.scheduledFor, lesson.scheduledFor);
+  assert.doesNotMatch(JSON.stringify(first), /hidden|private/);
+  assert.deepEqual(seen, materials.map(({path}) => [lesson.id, path]));
+  const last = JSON.parse((await search(true, {offset: first.nextOffset}))[0].text);
+  assert.deepEqual(last.materials, [{path: materials[20].path, title: 'Map 20', kind: 'pdf'}]);
+  assert.equal(last.nextOffset, undefined);
+  assert.equal(JSON.parse((await search(true, {query: 'map audio'}))[0].text).total, 0);
+  allowed = false;
+  await assert.rejects(search(true), /widerrufen/);
+  assert.equal(reads, 3);
+});

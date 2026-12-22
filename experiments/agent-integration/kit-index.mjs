@@ -4,10 +4,23 @@ import {join, posix, sep} from 'node:path';
 
 const referenceIndex = 'docs/agent-references/README.md';
 
-function findReferences(markdown, needle, files) {
+// Preserve literal matches first, then accept all words in any order.
+export function rankedMatches(entries, query, describe) {
+  const phrase = query.trim().toLowerCase();
+  const words = phrase.split(/\s+/);
+  const exact = [], related = [];
+  for (const entry of entries) {
+    const text = describe(entry).toLowerCase();
+    if (text.includes(phrase)) exact.push(entry);
+    else if (words.every(word => text.includes(word))) related.push(entry);
+  }
+  return exact.concat(related);
+}
+
+function findReferences(markdown, query, files) {
   const matches = [];
-  for (const [index, row] of markdown.split('\n').entries()) {
-    if (!row.startsWith('|') || !row.toLowerCase().includes(needle)) continue;
+  const rows = [...markdown.split('\n').entries()].filter(([, row]) => row.startsWith('|'));
+  for (const [index, row] of rankedMatches(rows, query, ([, row]) => row)) {
     const paths = new Set();
     const text = row.replace(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]*)?\)/g, (_, label, link) => {
       if (/^(?:\w+:|\/)/.test(link)) return label;
@@ -17,7 +30,15 @@ function findReferences(markdown, needle, files) {
     });
     if (paths.size) {
       const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).join(' · ');
-      matches.push({line: index + 1, paths: [...paths], summary: summary.slice(0, 480)});
+      const packages = new Set();
+      for (const path of paths) {
+        const directory = posix.dirname(path);
+        if (posix.dirname(directory) === posix.dirname(referenceIndex) && files.has(directory + '/manifest.json')) {
+          packages.add(directory);
+        }
+      }
+      matches.push({line: index + 1, paths: [...paths], summary: summary.slice(0, 480),
+        ...(packages.size && {previewPaths: [...packages]})});
     }
   }
   return matches;
@@ -67,26 +88,47 @@ export async function kitIndex(kit) {
     const {bytes} = files.get(path);
     return {bytes, tool: fullKitText(path) && bytes <= kitReadLimit ? 'read_kit' : 'search_kit'};
   }
-  async function lookup({query = '', path = '', line = 1}) {
+  async function lookup({query = '', path = '', line = 1, overview = false, paths, offset = 0}) {
     if (typeof query !== 'string' || query.length > 120 || typeof path !== 'string'
-      || !Number.isSafeInteger(line) || line < 1) throw Error('Ungültige Suche im Agent Kit.');
+      || !Number.isSafeInteger(line) || line < 1 || typeof overview !== 'boolean'
+      || !Number.isSafeInteger(offset) || offset < 0 || (overview && path)) throw Error('Ungültige Suche im Agent Kit.');
     const needle = query.trim().toLowerCase();
+    if (paths !== undefined) {
+      if (path || overview || line !== 1 || !Array.isArray(paths) || !paths.length || paths.length > 6) {
+        throw Error('Wähle ein bis sechs Kit-Pfade für Ausschnitte.');
+      }
+      const sections = [];
+      for (const name of paths) {
+        const source = await read(name);
+        const start = needle ? source.toLowerCase().indexOf(needle, offset) : offset;
+        if (start < 0 || start >= source.length) {
+          sections.push({path: name, found: false});
+          continue;
+        }
+        const end = Math.min(start + 2400, source.length);
+        sections.push({path: name, start, text: source.slice(start, end),
+          ...(end < source.length && {nextOffset: end})});
+      }
+      return {sections};
+    }
+    if (offset) throw Error('offset benötigt paths.');
     if (!path) {
-      const matches = [...files.keys()].filter(key => key.toLowerCase().includes(needle));
-      const result = {total: matches.length, paths: matches.slice(line - 1, line + 29)};
-      result.reading = Object.fromEntries(result.paths.map(name => [name, reading(name)]));
+      const page = entries => entries.slice(line - 1, line + 29);
+      const result = {};
       if (files.has(referenceIndex)) {
         result.referenceIndex = referenceIndex;
-        if (needle) {
-          const references = findReferences(await read(referenceIndex), needle, files);
+        if (needle || overview) {
+          const references = findReferences(await read(referenceIndex), query, files);
           result.referenceTotal = references.length;
-          result.references = references.slice(line - 1, line + 29);
-          for (const reference of result.references) {
-            for (const name of reference.paths) result.reading[name] ??= reading(name);
-          }
+          result.references = page(references);
         }
       }
-      return result;
+      if (overview) return result.references ? result : {referenceTotal: 0, references: []};
+      const matches = rankedMatches(files.keys(), query, name => name);
+      const names = page(matches);
+      const listed = new Set([...names, ...(result.references ?? []).flatMap(entry => entry.paths)]);
+      return {...result, total: matches.length, paths: names,
+        reading: Object.fromEntries([...listed].map(name => [name, reading(name)]))};
     }
     const lines = (await read(path)).split('\n');
     const excerpts = [];

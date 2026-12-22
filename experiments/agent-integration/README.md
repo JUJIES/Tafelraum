@@ -207,8 +207,10 @@ and QA evidence remain on disk.
 ## Starting from a short request
 
 Each new lesson thread receives the active class, subject, series, lesson,
-local date and the four skill descriptions from the verified Kit. Full reads
-use `read_kit`. Use `search_kit` for path discovery and bounded excerpts of
+local date and the four skill descriptions from the verified Kit. The host
+points to the read-only Kit root and optional reference index. Native shell
+reads and `read_kit` are available. For [compact Kit and archive results](../../docs/AGENT_WORKFLOW.md#explore-sources-on-demand)
+use the existing Studio tools. Use `search_kit` for path discovery and bounded excerpts of
 contracts, examples and the bundled CLI or protocol source. It cannot inspect
 arbitrary checkout files. Opening a target returns navigation context only.
 Legacy search ranks authorized imported histories by recent activity.
