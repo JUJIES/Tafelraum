@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-23 · Teacher controls and chat draft updates
+
+Use shared interaction timings for control states, menus and previews.
+Keep geometry, keyboard focus and the canvas independent of feedback.
+Subscribe the chat panel to draft values with React useSyncExternalStore.
+The existing versioned write queue remains responsible for saving, retry,
+send and exit. Material previews share the identity lookup for one in-flight
+read. No new persisted state or dependencies.
+
 ## 2026-12-23 · Lesson chat · reading position and result controls
 
 Reuse unchanged text replies while editing. Keep live result actions and

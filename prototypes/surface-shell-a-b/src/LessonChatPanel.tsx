@@ -1,4 +1,4 @@
-import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag, useUiLocale} from './i18n';
 import {navigateMenu} from './menu-navigation';
@@ -368,7 +368,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const requestJump = useRef<{id: string; connectionId?: string}>(undefined);
   const stopAttempt = useRef<string>(undefined);
   const [stoppingKey, setStoppingKey] = useState<string>();
-  const {conversation, draft, running, activeTurn: active} = chat;
+  const {conversation, running, activeTurn: active} = chat;
+  const draft = useSyncExternalStore(chat.subscribeDraft, chat.readDraft);
   const conversationId = conversation?.id;
   const zoom = useChatZoom();
   const [collapsed, setCollapsed] = useState(false);
@@ -397,7 +398,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const editing = draftReady && !draft.clientTurnId;
   const videoUrl = useMemo(() => draftVideo(draft.text), [draft.text]);
   const fileCount = draft.attachments.length + draft.saved.length;
-  const files = useChatFiles(chat, lessonId, editing, showConversation && contextView === 'files', clearError, fail);
+  const files = useChatFiles(chat, draft, lessonId, editing, showConversation && contextView === 'files', clearError, fail);
   const {reading, addFiles} = files;
   const contextBound = draft.saved.length > 0;
   const legacyExchanges = editing && chat.connected
@@ -419,12 +420,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     && (!contextBound || (!!lessonId && draft.contextLessonId === lessonId));
   const undoHintEffectId = chat.workMode && chat.workMode !== 'draft' && !chat.workModeError
     ? chat.undoEffectId : undefined;
-  const mediaPreview = chat.connected && chat.connectionId && conversationId
-    ? {connectionId: chat.connectionId, conversationId} : undefined;
-  const replyActions: ReplyActions = {
-    materialActions, mediaPreview, chat, lessonId, lessonName, undoHintEffectId,
+  const transfers = useMemo(() => ({actions: materialActions, chat, lessonId}), [materialActions, chat, lessonId]);
+  const replyActions = useMemo<ReplyActions>(() => ({
+    materialActions, chat, lessonId, lessonName, undoHintEffectId,
+    mediaPreview: chat.connected && chat.connectionId && conversationId
+      ? {connectionId: chat.connectionId, conversationId} : undefined,
     onOpen: reference => void openReference(reference),
-  };
+  }), [materialActions, chat, lessonId, lessonName, undoHintEffectId, conversationId, onFollow, onWorkspaceChange]);
   const saved = chat.context;
   const canManage = Boolean(!draft.clientTurnId && conversation && !chat.changing && chat.running?.conversationId !== conversationId && chat.pending !== conversationId
     && !reading && !chat.draftError);
@@ -686,7 +688,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     <Plus size={21} aria-hidden="true"/>{compactHeader && t('Neues Gespräch')}
   </button>;
 
-  return <ChatTransfers.Provider value={{actions: materialActions, chat, lessonId}}><aside ref={panel} data-ui="assistant" className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
+  return <ChatTransfers.Provider value={transfers}><aside ref={panel} data-ui="assistant" className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
     style={workspace ? {'--chat-font-size': zoom.size + 'px'} as CSSProperties : undefined}
     data-workspace={workspace || undefined} role={workspace ? 'dialog' : undefined} aria-modal={workspace || undefined}
     data-dragging={dragging || undefined} onDragOver={event => {

@@ -1,12 +1,12 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import {ChevronDown, Paperclip, X} from 'lucide-react';
 import {t} from './i18n';
-import {chatAction, previewFile, type DraftFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
+import {chatAction, previewFile, type ChatDraft, type DraftFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
 import {fileOffer, useChatTransfer, AttachmentPlacement, type ChatMaterialActions} from './chat-material-transfer';
 
-export function useChatFiles(chat: LessonChat, lessonId: string | undefined, editing: boolean, contextListVisible: boolean,
+export function useChatFiles(chat: LessonChat, draft: ChatDraft, lessonId: string | undefined, editing: boolean, contextListVisible: boolean,
   clearError: () => void, fail: (reason: unknown) => void) {
-  const {draft, context} = chat;
+  const {context} = chat;
   const conversationId = chat.conversation?.id;
   const isReading = () => !!conversationId && chat.readingFiles(conversationId);
   const request = useRef<{id: string; source: 'list' | 'draft'; controller: AbortController}>(undefined);
@@ -82,7 +82,7 @@ export function useChatFiles(chat: LessonChat, lessonId: string | undefined, edi
     });
   }
 
-  return {reading: isReading(), isReading,
+  return {draft, reading: isReading(), isReading,
     addFiles, detachSaved, viewContext, preview, close, removed,
     showAttachment(file: DraftFile) { close(); setPreview(file); }};
 }
@@ -124,7 +124,8 @@ export function DraftFiles({chat, lessonId, actions, editing, files, focusInput}
 }) {
   const transfer = useChatTransfer({actions, chat, lessonId});
   const attachmentSummary = useRef<HTMLElement>(null);
-  const {draft, context: saved} = chat;
+  const {draft} = files;
+  const {context: saved} = chat;
   const conversationId = chat.conversation?.id;
   if (!conversationId) return null;
   const fileCount = draft.attachments.length + draft.saved.length;

@@ -72,6 +72,29 @@ function holdFileRead(page) {
   });
 }
 
+async function checkDraftRevert(browser, origin, lang) {
+  const {page, issues} = await newConnectedPage(browser, origin);
+  await page.goto(origin + '/?lang=' + lang);
+  const field = page.locator('form.lesson-chat-composer textarea');
+  const first = await holdChatRoute(page, 'conversation', () => field.fill('A'));
+  assert.equal(first.request().postDataJSON().draft.text, 'A');
+  await field.fill('AB');
+  await field.fill('');
+  const last = await holdChatRoute(page, 'conversation', () => first.fallback());
+  const change = last.request().postDataJSON();
+  assert.equal(change.draft.text, '');
+  assert.equal(change.draft.attachments[0].name, 'Probe.txt');
+  assert.equal(await field.inputValue(), '');
+  const saved = page.waitForResponse(response => response.url().endsWith('/conversation') && response.ok());
+  await last.fallback();
+  await saved;
+  await page.reload();
+  await page.locator('.chat-draft-files summary').waitFor();
+  assert.equal(await field.inputValue(), '');
+  assert.deepEqual(issues, []);
+  await page.close();
+}
+
 async function checkDraftExit(browser, origin, lang) {
   const {page, issues} = await newConnectedPage(browser, origin);
   await page.addInitScript(() => {
@@ -488,6 +511,7 @@ try {
       console.log(engine.name(), lang, 'website choices and removal passed');
       await sites.close();
       await checkModelReconnect(browser, origin, lang);
+      await checkDraftRevert(browser, origin, lang);
       await checkDraftExit(browser, origin, lang);
       const {page, issues, fixture} = await newConnectedPage(browser, origin, {
         width: workspace ? 1190 : 800, height: 760,

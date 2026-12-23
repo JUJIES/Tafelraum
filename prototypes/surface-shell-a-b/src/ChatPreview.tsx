@@ -10,10 +10,18 @@ import {renderPdfMaterialPreview} from './material-import';
 import {interactivePreviewSize, LessonMaterialThumbnail} from './LessonMaterialPreview';
 import {openExternalWebUrl} from './canvas/external-link';
 
-// A material refresh can wake every mounted preview. Share only concurrent reads.
+// A material refresh can wake every mounted preview. Resolve names and
+// equivalent copies once per concurrent read, never across archive revisions.
+function materialIndex(result: Awaited<ReturnType<typeof loadLessonMaterials>>) {
+  const materials = new Map(result.materials.map(item => [item.path, item]));
+  const identify = result.basis?.archivePath
+    ? lessonMaterialIdentities(result.materials, result.basis.archivePath) : undefined;
+  return {lessonId: result.lessonId, materials, identify};
+}
+
 export function chatMaterialLoader(lessonId: string) {
-  let pending: ReturnType<typeof loadLessonMaterials> | undefined;
-  return () => pending ??= loadLessonMaterials(lessonId).finally(() => { pending = undefined; });
+  let pending: Promise<ReturnType<typeof materialIndex>> | undefined;
+  return () => pending ??= loadLessonMaterials(lessonId).then(materialIndex).finally(() => { pending = undefined; });
 }
 
 export const ChatCanvas = createContext<{
@@ -145,11 +153,10 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   useEffect(() => {
     if (!near || !path) return;
     const controller = new AbortController();
-    void (load ? load() : loadLessonMaterials(lessonId, controller.signal)).then(result => {
+    void (load ? load() : loadLessonMaterials(lessonId, controller.signal).then(materialIndex)).then(result => {
       if (controller.signal.aborted) return;
-      const material = result.materials.find(item => item.path === path);
-      const identity = material && result.lessonId === lessonId && result.basis?.archivePath
-        ? lessonMaterialIdentities(result.materials, result.basis.archivePath)(material) : undefined;
+      const material = result.materials.get(path);
+      const identity = material && result.lessonId === lessonId ? result.identify?.(material) : undefined;
       setResolved({lessonId, material, identity});
     }).catch(() => {}); // The normal reference action still handles removed items.
     return () => controller.abort();

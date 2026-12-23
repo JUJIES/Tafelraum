@@ -167,6 +167,19 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
 export type PracticeChat = {lessonId: string; messages: Pick<ChatExchange, 'question' | 'answer'>[]};
 export const PracticeChatContext = createContext<PracticeChat | undefined>(undefined);
 
+// The edit map owns the immutable draft values. Only the composer needs
+// synchronous notifications for every keystroke, not the teacher window.
+function draftListeners() {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    notify() { for (const listener of listeners) listener(); },
+  };
+}
+
 export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const example = useContext(PracticeChatContext);
   const practiceMessages: ChatExchange[] | undefined = lessonChatMode === 'practice' && example && example.lessonId === viewLessonId
@@ -199,7 +212,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const changingRef = useRef(false);
   const [pending, setPending] = useState<string>();
   const pendingRef = useRef<string>(undefined);
-  const [, renderDraft] = useState(0);
+  const [draftChanges] = useState(draftListeners);
+  const [, renderDraftStatus] = useState(0);
   const fileReads = useRef(new Map<string, Promise<boolean | undefined>>());
   const edits = useRef(new Map<string, DraftEdit>());
   const pendingReply = useRef<{conversationId: string; turnId: string; finish: (canSuggest: boolean) => void}>(undefined);
@@ -207,7 +221,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const conversationWrites = useRef(Promise.resolve());
   const [recallSelection, setRecallSelection] = useState<{conversationId: string; connectionId?: string; revision?: number; indices: number[]}>();
   const refresh = () => setRefreshVersion(value => value + 1);
-  const notifyDraft = () => renderDraft(value => value + 1);
+  const notifyDraftStatus = () => renderDraftStatus(value => value + 1);
 
   useEffect(() => {
     if (!lessonChatMode || lessonChatMode === 'practice') return;
@@ -273,7 +287,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const recipient = useRef<{id?: string; connectionId?: string; lessonId?: string}>(undefined);
   recipient.current = {id: selected, connectionId: snapshot?.connectionId, lessonId: viewLessonId};
   const edit = selected ? edits.current.get(selected) : undefined;
-  const draft = edit?.value ?? emptyDraft;
+  const readDraft = () => edit?.value ?? emptyDraft;
   const recall = recallSelection && recallSelection.conversationId === selected
     && recallSelection.revision === snapshot?.revision && recallSelection.connectionId === snapshot?.connectionId
     && snapshot?.status.phase === 'connected' ? recallSelection.indices : [];
@@ -287,6 +301,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
 
   function flushDraft(id: string, item: DraftEdit): Promise<void> {
     if (item.writing) return item.writing;
+    const recovering = !!item.error;
     item.writing = (async () => {
       while (item.saved !== item.value) {
         const value = item.value;
@@ -305,7 +320,8 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     }).finally(() => {
       item.writing = undefined;
       item.conflictVersion = undefined;
-      notifyDraft();
+      // A successful ordinary write changes only the private receipt.
+      if (recovering || item.error) notifyDraftStatus();
     });
     return item.writing;
   }
@@ -316,12 +332,12 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       return undefined;
     });
     fileReads.current.set(id, batch);
-    notifyDraft();
+    notifyDraftStatus();
     try { return await batch; }
     finally {
       if (fileReads.current.get(id) === batch) {
         fileReads.current.delete(id);
-        notifyDraft();
+        notifyDraftStatus();
       }
     }
   }
@@ -343,7 +359,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const item = edits.current.get(id);
     if (!item) return;
     item.value = value;
-    notifyDraft();
+    draftChanges.notify();
     if (!item.error) void flushDraft(id, item).catch(() => undefined);
   }
 
@@ -412,20 +428,20 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       // already have been followed by another window's next draft.
       adoptDraft(id, latest, remote);
       observeConversation(id, fresh);
-      notifyDraft();
+      notifyDraftStatus();
       return;
     }
     if (latest !== version && (choice !== 'replace' || conflictVersion !== latest)) {
       // If the stored draft changed again, ask for a fresh decision.
       item.conflictVersion = choice === 'replace' ? undefined : latest;
-      notifyDraft();
+      notifyDraftStatus();
       return;
     }
     // A concurrent poll can render the editor while the replacement is still
     // pending. Keep the error and the choice visible until the write settles.
     item.version = latest;
     const writing = flushDraft(id, item);
-    notifyDraft();
+    notifyDraftStatus();
     await writing;
   }
 
@@ -464,8 +480,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
 
   async function resetSend() {
     const id = selected;
+    const draft = readDraft();
     const clientTurnId = draft.clientTurnId;
-    if (!id || !edit || !clientTurnId || pendingRef.current) return;
+    if (!id || !edit || edits.current.get(id) !== edit || !clientTurnId || pendingRef.current) return;
     pendingRef.current = id;
     setPending(id);
     try {
@@ -501,7 +518,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
 
   async function send() {
     const id = selected;
-    if (!id || !edit || switchingModel || pendingRef.current || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
+    const draft = readDraft();
+    if (!id || !edit || edits.current.get(id) !== edit || switchingModel || pendingRef.current
+      || !draft.text.trim() || snapshot?.busy || snapshot?.status.phase !== 'connected') return;
     const connectionId = snapshot.connectionId;
     const effort = snapshot.status.effort;
     const model = snapshot.status.models?.length ? snapshot.status.model : undefined;
@@ -588,7 +607,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     messages: practiceMessages ?? (selected ? snapshot?.messages ?? [] : []),
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
     queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),
-    draft, draftsSaved, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
+    readDraft, subscribeDraft: draftChanges.subscribe, draftsSaved, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
     draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {
       const item = edits.current.get(id);

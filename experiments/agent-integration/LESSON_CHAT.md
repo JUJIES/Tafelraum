@@ -88,8 +88,17 @@ changing conversations or losing the source removes the preview. Preview
 edits are temporary. Existing explicit board actions and authorized agent
 writes still affect the real lesson.
 
-Draft edits reuse unchanged text replies. Result controls still follow the
-current connection, archive and undo state. Completed exchanges without
+The chat panel subscribes to the selected draft in the controller's edit
+map. Each edit replaces the value. Read that value at send time. An ordinary
+save receipt advances the version without rerendering the teacher shell.
+Read errors, conflicts, retries and pending file reads still update status.
+Native textarea sizing follows wrapping and zoom where supported, with a
+measured fallback for older WebViews.
+
+Draft edits reuse unchanged replies. Result controls still follow the
+current connection, archive and undo state. Concurrent previews of the same
+lesson share one path and copy index per material read. Discard the index
+after that read. Completed exchanges without
 attachments or steering entries need no transfer subscription. Keep the
 message list in vertical reading order. Scroll restoration locates the first
 visible exchange by binary search and follows the end separately. Only the
