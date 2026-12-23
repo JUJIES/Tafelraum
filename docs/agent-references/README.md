@@ -1,6 +1,6 @@
 # Kuratierte Unterrichtsreferenzen
 
-Die Sammlung enthält 18 vollständige HTML-Pakete aus zwölf Unterrichtsfällen.
+Die Sammlung enthält vollständige HTML-Pakete aus verschiedenen Fächern.
 Zusammengehörige Teile stehen in einer Zeile. Die zwei
 [technischen Starter](../agent-examples/README.md) zeigen die minimale
 Integration. [Erklärbeispiele](../agent-video/FALLKARTEN.md) zeigen Entscheidungen
@@ -8,13 +8,24 @@ für Animation und Sprache.
 
 ![Historische Auswahl von 19 Referenzseiten ohne die späteren Ergänzungen](overview.png)
 
-Suche nach der Lernhandlung oder Gestaltungsfrage. Im Stundenchat findet
-`search_kit` mit leerem `path` sowohl Kit-Dateipfade als auch passende Zeilen
-dieser Tabelle. `referenceIndex` nennt die Übersicht. Jeder Treffer in
-`references` nennt Zeile, Kurzbeschreibung und freigegebene Kit-Pfade.
-`read_kit` öffnet die konkrete Textquelle. Außerhalb des Chats lässt sich
-die Tabelle direkt durchsuchen. Wähle eine passende Perspektive
-aus [LAYOUT](LAYOUT.md) oder entwirf frei.
+Suche nach Lernhandlung oder Gestaltungsfrage, auch in anderen Fächern.
+Die Beispiele zeigen mögliche Qualitätsmerkmale. Wähle frei, was zur
+Lerngruppe passt. Bei Bedarf hilft die [Layoutorientierung](LAYOUT.md).
+
+Die Tabelle lässt sich direkt durchsuchen. Im Stundenchat bietet
+`search_kit` zusätzlich folgende Zugriffe.
+
+- `{"overview":true}` zeigt die Fälle mit Kurzbeschreibung und Pfaden.
+  Mit `query` stehen zusammenhängende Treffer vor Zeilen, die alle Wörter
+  in anderer Anordnung enthalten. Ohne `overview` durchsucht das Werkzeug
+  auch Kit-Pfade. `line` zählt Ergebnisse ab 1, bis zu 30 pro Seite.
+- `paths` mit einem oder mehreren gefundenen Dateipfaden und etwa
+  `"query":"<body"` liefert je einen Ausschnitt ab der Zeichenfolge.
+  Zum Weiterlesen den einzelnen Pfad in `paths` und `nextOffset` als
+  `offset` ohne Suchbegriff verwenden. Für ganze Textdateien gibt es `read_kit`.
+- Für die gerenderte Ansicht einen Ordner aus `previewPaths` als `path`
+  an `browser` mit `target` gleich `kit` übergeben. Ein ausgegebener Pfad
+  allein belegt keine Betrachtung.
 
 ## Beispiele nach Lernhandlung
 

@@ -95,3 +95,49 @@ test('Kit lookup finds teaching purposes and links only to selected Kit files', 
   await writeFile(join(root, indexPath), '| [Changed](demo/worksheet.html) | Kurzvortrag |');
   await assert.rejects(search('kurzvortrag'), /verändert/);
 });
+
+test('browse verified cases, rank phrases and continue excerpts across long lines', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-cases-'));
+  t.after(() => rm(root, {force: true, recursive: true}));
+  const directory = 'docs/agent-references/demo';
+  const page = directory + '/map-reading.html';
+  const key = directory + '/answer.html';
+  const source = '<HEAD></HEAD><BODY>' + 'x'.repeat(2600) + 'End';
+  await mkdir(join(root, directory), {recursive: true});
+  const files = [];
+  for (const [path, content] of Object.entries({
+    'docs/agent-references/README.md': [
+      '| [Reading](demo/map-reading.html) | Map | Compare routes |',
+      '| [Map reading](demo/answer.html) | Solution |',
+      '| [Hidden](hidden/page.html) | Map reading |',
+    ].join('\n'),
+    [page]: source, [key]: '<body>key', [directory + '/manifest.json']: '{}',
+  })) {
+    await writeFile(join(root, path), content);
+    files.push({path, bytes: Buffer.byteLength(content), sha256: createHash('sha256').update(content).digest('hex')});
+  }
+  await writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision: 'demo', files}));
+  const {lookup} = await kitIndex({root, revision: 'demo'});
+  const overview = await lookup({overview: true});
+  assert.equal(overview.referenceTotal, 2);
+  assert.deepEqual(overview.references[0].previewPaths, [directory]);
+  assert.equal(overview.reading, undefined);
+  assert.ok(!JSON.stringify(overview).includes('xxxx'));
+  const search = await lookup({query: 'MAP reading'});
+  assert.deepEqual(search.paths, [page]);
+  assert.deepEqual(search.references.map(entry => entry.line), [2, 1]);
+  assert.deepEqual((await lookup({overview: true, query: 'reading routes'})).references, [overview.references[0]]);
+  assert.deepEqual((await lookup({overview: true, line: 2})).references, [overview.references[1]]);
+  assert.equal((await lookup({overview: true, query: 'reading missing'})).referenceTotal, 0);
+  const {sections: [start, answer]} = await lookup({paths: [page, key], query: '<body'});
+  assert.equal(answer.text, '<body>key');
+  assert.equal(start.text.length, 2400);
+  const rest = await lookup({paths: [page], offset: start.nextOffset});
+  assert.equal(start.text + rest.sections[0].text, source.slice(source.indexOf('<BODY>')));
+  assert.equal((await lookup({paths: [key], query: 'missing'})).sections[0].found, false);
+  await assert.rejects(lookup({paths: [page, '../secret']}), /Auswahl/);
+  await assert.rejects(lookup({paths: Array(7).fill(key)}), /sechs/);
+  await assert.rejects(lookup({paths: [page], offset: -1}), /Ungültig/);
+  await writeFile(join(root, page), 'changed');
+  await assert.rejects(lookup({paths: [key, page]}), /verändert/);
+});

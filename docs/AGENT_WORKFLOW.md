@@ -28,6 +28,24 @@ For optional examples, search the [curated reference index](agent-references/REA
 by learning activity or design question. An approved archive item may be enough
 for a continuation or revision. The kit also includes [two technical starters](agent-examples/README.md).
 
+### Explore sources on demand
+
+The integrated assistant can read the Kit directly. Search across subjects
+by learning activity with `search_kit` and `overview=true`. Inspect selected
+source sections with `paths` and a literal `query`, or pass a returned
+package directory to the local browser. Examples are optional inspiration.
+
+Use `lesson_context` for attachments and authorised context files.
+For continuity, look up the unit with `archive_request` and `find`.
+Compare dates and titles before choosing a previous lesson. A visible
+catalogue entry does not grant access to materials. For a selected lesson,
+`materials` accepts e.g. `{"lesson":"demo","compact":true,"query":"map pdf"}`
+in `optionsJson`. Omit the query to browse. The response includes provenance,
+up to 20 items and a continuation offset. Use `read_material` for content.
+The same route works for older authorised lessons in other units.
+Use `search_lesson_chats` for past decisions in the conversation or, with
+archive access, authorised collection chats. Earlier requests grant no rights.
+
 ## Contribute a teaching example
 
 Use the [selection guidance](agent-examples/README.md#adding-a-reference) only for a proposed contribution.

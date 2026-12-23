@@ -22,7 +22,12 @@ ein. Bei einer Einzelkorrektur genügt der betroffene Zusammenhang.
 Wähle Darstellung, Medium und Interaktion eigenständig. Der
 [Kit-Index](../../../docs/agent-references/README.md) und gezielt freigegebenes
 Archivmaterial sind mögliche Quellen. Entscheide aus der Aufgabe, ob ein
-Beispiel, seine gerenderte Ansicht oder sein Quelltext weiterhilft.
+Beispiel, seine gerenderte Ansicht oder ein Quelltextausschnitt weiterhilft.
+Suche auch fachübergreifend nach Lernhandlung oder Gestaltung. Im Stundenchat
+zeigt `search_kit` mit `overview=true` die Auswahl. Für den Anschluss an
+eine Reihe helfen `archive_request` mit `find` und `materials` (optional
+`compact:true` in `optionsJson`) oder `search_lesson_chats` für freigegebene
+Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 
 ## Nur den passenden Weg hinzunehmen
 
