@@ -17,10 +17,62 @@ export function rankedMatches(entries, query, describe) {
   return exact.concat(related);
 }
 
-function findReferences(markdown, query, files) {
+// Concepts expand only curated rows. Keep paths, archive queries and excerpts literal.
+const concepts = [
+  ['rechnen', 'berechn', 'rechenweg', 'sachaufgab', 'fahrzeit', 'rechenfeld', 'rechnung'],
+  ['hilf', 'scaffold', 'gestuft', 'unterstuetz', 'schrittweis'],
+  ['abbildung', 'illustr', 'skizz', 'bild', 'visuell'],
+  ['tastatur', 'pfeilnavigation', 'keyboard'],
+  ['kreuzwort', 'raetsel', 'loesungswort', 'buchstaben'],
+  ['zuordn', 'matching', 'verbinden'],
+  ['vortrag', 'sprechen', 'speaking', 'praesentier'],
+  ['leseverstehen', 'lesetext', 'reading'],
+  ['hoerverstehen', 'listening', 'zuhoeren'],
+  ['uebersetz', 'sprachmittlung', 'translation'],
+  ['schreibraum', 'notizflaech', 'antwortfeld', 'schreibflaech'],
+  ['beschrift', 'benennen', 'labeling'],
+];
+const normalize = text => text.toLowerCase().replaceAll('ä','ae').replaceAll('ö','oe')
+  .replaceAll('ü','ue').replaceAll('ß','ss');
+const filler = new Set('ein eine einem einer die der das den mit und fuer zum zur von im in am an auf bei aus zu durch nach ohne wie dem'.split(' '));
+
+function relatedCase(query, row) {
+  const words = [...new Set(normalize(query).match(/[a-z0-9]+/g))].filter(w => !filler.has(w));
+  const terms = words.filter(w => !/^(arbeitsblatt|arbeitsblaetter|worksheet)$/.test(w));
+  const text = normalize(row);
+  const reasons = [];
+  let score = 0;
+  for (const word of terms) {
+    if (text.includes(word)) {
+      score += 3;
+      reasons.push(word);
+      continue;
+    }
+    const group = concepts.find(g => g.some(stem => word.includes(stem)));
+    const match = group?.find(stem => text.includes(stem));
+    if (match) {
+      score++;
+      reasons.push(word + ' ≈ ' + match);
+    }
+  }
+  // One hit in an unrelated phrase is insufficient.
+  if (!score || reasons.length * 2 <= terms.length) return;
+  return {score, reasons};
+}
+
+function findReferences(markdown, query, files, compact = false) {
   const matches = [];
   const rows = [...markdown.split('\n').entries()].filter(([, row]) => row.startsWith('|'));
-  for (const [index, row] of rankedMatches(rows, query, ([, row]) => row)) {
+  const literal = rankedMatches(rows, query, ([, row]) => row);
+  const related = new Map();
+  if (query.trim()) for (const entry of rows) {
+    if (literal.includes(entry)) continue;
+    const hit = relatedCase(query, entry[1]);
+    if (hit) related.set(entry, hit);
+  }
+  const ranked = [...literal, ...[...related.keys()].sort((a,b) => related.get(b).score - related.get(a).score)];
+  for (const entry of ranked) {
+    const [index, row] = entry;
     const paths = new Set();
     const text = row.replace(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]*)?\)/g, (_, label, link) => {
       if (/^(?:\w+:|\/)/.test(link)) return label;
@@ -29,7 +81,7 @@ function findReferences(markdown, query, files) {
       return label;
     });
     if (paths.size) {
-      const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).join(' · ');
+      const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).slice(0, compact ? 2 : undefined).join(' · ');
       const packages = new Set();
       for (const path of paths) {
         const directory = posix.dirname(path);
@@ -38,6 +90,7 @@ function findReferences(markdown, query, files) {
         }
       }
       matches.push({line: index + 1, paths: [...paths], summary: summary.slice(0, 480),
+        ...(related.has(entry) && {relatedBy: related.get(entry).reasons}),
         ...(packages.size && {previewPaths: [...packages]})});
     }
   }
@@ -53,14 +106,41 @@ export async function kitIndex(kit) {
   if (manifest.revision !== kit.revision) throw Error('Das Agent Kit passt nicht zur geöffneten Vorschau.');
   const files = new Map(manifest.files.filter(file => /\.(md|html|css|json|mjs)$/i.test(file.path))
     .map(file => [file.path, file]));
-  async function read(path) {
-    const file = files.get(path);
+  async function verifiedBytes(path, file) {
     if (!file) throw Error('Die Textdatei gehört nicht zur freigegebenen Auswahl: ' + path);
     const source = await realpath(join(root, path));
     if (!source.startsWith(root + sep)) throw Error('Unerwarteter Kit-Pfad.');
     const bytes = await readFile(source);
     if (createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw Error('Die Kit-Datei wurde seit dem Start verändert.');
-    return bytes.toString('utf8');
+    return bytes;
+  }
+  async function read(path) {
+    return (await verifiedBytes(path, files.get(path))).toString('utf8');
+  }
+  async function cases(compact = false) {
+    return files.has(referenceIndex) ? findReferences(await read(referenceIndex), '', files, compact) : [];
+  }
+  async function orientation() {
+    const lines = [];
+    for (const {summary: title} of await cases(true)) {
+      const label = title.length > 105 ? title.slice(0, 102).replace(/ [^ ]*$/, '') + '…' : title;
+      if (lines.join('\n').length + label.length + 1 > 1500) break;
+      lines.push(label);
+    }
+    return lines.join('\n');
+  }
+  async function previews(paths) {
+    if (!Array.isArray(paths) || !paths.length || paths.length > 4 || new Set(paths).size !== paths.length)
+      throw Error('Wähle ein bis vier verschiedene Referenzen.');
+    const allowed = new Set((await cases()).flatMap(item => item.previewPaths ?? []));
+    return Promise.all(paths.map(async path => {
+      if (!allowed.has(path)) throw Error('Unbekannte Referenz.');
+      const name = 'docs/agent-references/previews/' + posix.basename(path) + '.png';
+      const file = manifest.files.find(f => f.path === name);
+      if (!file || file.bytes > 240000) throw Error('Keine Kurzvorschau. Nutze browser mit target kit.');
+      const bytes = await verifiedBytes(name, file);
+      return 'data:image/png;base64,' + bytes.toString('base64');
+    }));
   }
   async function verifiedSkillRoot() {
     const prefix = '.agents/skills';
@@ -151,5 +231,5 @@ export async function kitIndex(kit) {
       }
     }
   }
-  return {files, read, verifiedSkillRoot, lookup, verifyReference};
+  return {files, read, verifiedSkillRoot, lookup, orientation, previews, verifyReference};
 }

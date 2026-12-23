@@ -17,12 +17,16 @@ Die Tabelle lässt sich direkt durchsuchen. Im Stundenchat bietet
 
 - `{"overview":true}` zeigt die Fälle mit Kurzbeschreibung und Pfaden.
   Mit `query` stehen zusammenhängende Treffer vor Zeilen, die alle Wörter
-  in anderer Anordnung enthalten. Ohne `overview` durchsucht das Werkzeug
+  in anderer Anordnung enthalten. Verwandte Treffer folgen mit Hinweisen in
+  `relatedBy`. Ohne `overview` durchsucht das Werkzeug
   auch Kit-Pfade. `line` zählt Ergebnisse ab 1, bis zu 30 pro Seite.
 - `paths` mit einem oder mehreren gefundenen Dateipfaden und etwa
   `"query":"<body"` liefert je einen Ausschnitt ab der Zeichenfolge.
   Zum Weiterlesen den einzelnen Pfad in `paths` und `nextOffset` als
   `offset` ohne Suchbegriff verwenden. Für ganze Textdateien gibt es `read_kit`.
+- Für den visuellen Vergleich ein bis vier Paketpfade als `previewPaths`
+  allein an `search_kit` übergeben. Die erste Seite jedes Pakets erscheint
+  in der gewählten Reihenfolge.
 - Für die gerenderte Ansicht einen Ordner aus `previewPaths` als `path`
   an `browser` mit `target` gleich `kit` übergeben. Ein ausgegebener Pfad
   allein belegt keine Betrachtung.

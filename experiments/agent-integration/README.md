@@ -134,7 +134,9 @@ for the authoring fixture.
 
 The reference exercise explicitly asks for a Kit example. General requests
 can use optional references, an authorised archive example alone or a fresh
-design. Search by learning activity with `search_kit`, read selected text, or
+design. A catalogue of up to 1,500 characters is derived from the verified
+Kit index for authoring. Search by learning activity with `search_kit`, compare
+up to four first pages with `previewPaths` alone, read selected text, or
 inspect a verified example folder with the `browser` tool and target `kit`.
 The original is never edited. For an archive package, inspect an exported
 working copy. [Worksheet checks and handoff](LESSON_CHAT.md#worksheet-checks-and-handoff)

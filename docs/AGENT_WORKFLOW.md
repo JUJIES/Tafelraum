@@ -30,8 +30,10 @@ for a continuation or revision. The kit also includes [two technical starters](a
 
 ### Explore sources on demand
 
-The integrated assistant can read the Kit directly. Search across subjects
-by learning activity with `search_kit` and `overview=true`. Inspect selected
+Use earlier lessons to gauge prior knowledge and familiar routines. Curated
+examples can inform individual design choices across subjects. The integrated
+assistant receives a short catalogue and can read the Kit directly. Search across subjects
+by learning activity with `search_kit` and `overview=true`. Compare up to four first pages by sending the returned package directories as `previewPaths` alone to `search_kit`. Inspect selected
 source sections with `paths` and a literal `query`, or pass a returned
 package directory to the local browser. Examples are optional inspiration.
 
@@ -50,6 +52,7 @@ archive access, authorised collection chats. Earlier requests grant no rights.
 
 Use the [selection guidance](agent-examples/README.md#adding-a-reference) only for a proposed contribution.
 For a new worksheet file, update [the reference inventory](agent-references/files.json).
+Refresh first-page previews using `node scripts/reference-previews.mjs` with the app Playwright dependencies installed. Review the images and inventory before updating the approved material fingerprint.
 For video scenes or animation techniques, add the selected source to
 [the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs).
 Check rights, index links and the built example before accepting a changed

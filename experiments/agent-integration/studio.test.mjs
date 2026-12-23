@@ -1537,3 +1537,19 @@ test('compact material search respects source scope, provenance, paging and revo
   await assert.rejects(search(true), /widerrufen/);
   assert.equal(reads, 3);
 });
+
+test('search_kit compares curated first pages in a single draft call', async t => {
+  const {workspace, lessons} = await openStudio(t);
+  const {id} = await lessons.context({open:true});
+  const tools = withStudioTools({}, bindLesson(lessons, id), undefined, workspace, undefined,
+    {personal:true, workMode:'draft', async checkWorkMode() {}});
+  const search = args => tools.call('search_kit', args, AbortSignal.timeout(10000));
+  const [overview] = await search({overview:true});
+  const previewPaths = JSON.parse(overview.text).references.flatMap(r => r.previewPaths).slice(0,4);
+  assert.equal(previewPaths.length, 4);
+  const [metadata, ...images] = await search({previewPaths});
+  assert.deepEqual(JSON.parse(metadata.text).firstPages, previewPaths);
+  assert.equal(images.length, 4);
+  for (const image of images) assert.match(image.imageUrl, /^data:image\/png;base64,iVBOR/);
+  await assert.rejects(search({overview:true, previewPaths}), /separat/);
+});

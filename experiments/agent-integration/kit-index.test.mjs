@@ -141,3 +141,38 @@ test('browse verified cases, rank phrases and continue excerpts across long line
   await writeFile(join(root, page), 'changed');
   await assert.rejects(lookup({paths: [key, page]}), /verändert/);
 });
+
+test('orientation and related search use curated rows only, first pages stay verified and ordered', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-previews-'));
+  t.after(() => rm(root, {force:true, recursive:true}));
+  const files = [];
+  const base = 'docs/agent-references/';
+  const rows = ['| [Physik](fahrzeit/index.html) | Rechnen · Skizze und gestufte Hilfen |',
+    '| [Biologie](wort/index.html) | Kreuzworträtsel · Pfeilnavigation |'];
+  for (const [name, data] of Object.entries({
+    'README.md': rows.join('\n'), 'fahrzeit/index.html':'example', 'wort/index.html':'example',
+    'fahrzeit/manifest.json':'{}', 'wort/manifest.json':'{}',
+    'previews/fahrzeit.png':'one', 'previews/wort.png':'two', 'previews/other.png':'hidden',
+  })) {
+    const path = base + name;
+    await mkdir(dirname(join(root, path)), {recursive:true});
+    await writeFile(join(root, path), data);
+    files.push({path, bytes:data.length, sha256:createHash('sha256').update(data).digest('hex')});
+  }
+  await writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision:'demo',files}));
+  const index = await kitIndex({root, revision:'demo'});
+  assert.equal(await index.orientation(), 'Physik · Rechnen · Skizze und gestufte Hilfen\nBiologie · Kreuzworträtsel · Pfeilnavigation');
+  for (const query of ['Zeit berechnen','Physik Arbeitsblatt','Rechenweg mit visueller Unterstützung']) {
+    const result = await index.lookup({query, overview:true});
+    assert.equal(result.referenceTotal, 1);
+    assert.ok(result.references[0].relatedBy.length);
+    assert.equal(result.references[0].line, 1);
+  }
+  assert.equal((await index.lookup({query:'Tastatur Rätsel',overview:true})).references[0].line, 2);
+  assert.equal((await index.lookup({query:'Zeitachse',overview:true})).referenceTotal, 0);
+  const a = base+'fahrzeit', b = base+'wort';
+  assert.deepEqual(await index.previews([b,a]), ['data:image/png;base64,dHdv','data:image/png;base64,b25l']);
+  for (const paths of [[],[a,a],[base+'other'],['../secret'],[a,b,'x','y','z']]) await assert.rejects(index.previews(paths));
+  await writeFile(join(root,base+'previews/wort.png'),'changed');
+  await assert.rejects(index.previews([b]), /verändert/);
+});

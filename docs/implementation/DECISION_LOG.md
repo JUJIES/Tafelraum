@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Optional reference discovery
+
+The verified index supplies a bounded catalogue for authoring. Related terms
+expand curated rows only. A single optional search call returns up to four
+reviewed first-page thumbnails, bundled with the Kit. No browser startup,
+archive expansion or required example selection.
+
 ## 2026-12-22 · Optional teaching sources
 
 The lesson assistant points to the read-only Kit. The existing Markdown
