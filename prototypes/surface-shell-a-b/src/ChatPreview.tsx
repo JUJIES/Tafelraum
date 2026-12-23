@@ -52,14 +52,16 @@ function useNearView(visibleOnly = false) {
   return {ref, near};
 }
 
-function Preview({title, src, open, follow, children, pdf, onCanvas, material}: {
+function Preview({title, src, open, follow, children, pdf, onCanvas, material, ratio}: {
+  ratio?: number;
   material?: WorkspaceMaterial;
   onCanvas?: boolean;
   title: string; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
   follow?: () => void; children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [pageRatio, setPageRatio] = useState<number>();
+  const [measuredRatio, setPageRatio] = useState<number>();
+  const pageRatio = measuredRatio ?? ratio;
   const opening = useRef<AbortController>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -213,7 +215,8 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   </div>;
 }
 
-export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, posterOnly, pdf = false, available = true}: {
+export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, posterOnly, pdf = false, available = true, ratio}: {
+  ratio?: number;
   title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; posterOnly?: boolean; pdf?: boolean; available?: boolean;
 }) {
   const {ref, near} = useNearView(pdf);
@@ -252,9 +255,10 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
   </div>;
   const previewUnavailable = failed || !available;
   return <div ref={ref}>
-    {src || pdf || (material && previewUnavailable)
-      ? <Preview title={title} src={src} open={open} pdf={pdf} material={material}>
+    {src || pdf || material
+      ? <Preview title={title} ratio={previewUnavailable ? undefined : ratio} src={src} open={open} pdf={pdf} material={material}>
         {pdf && !src ? <FileText size={24} aria-hidden="true"/>
+          : !src && !previewUnavailable ? <span className="chat-preview-loading" aria-hidden="true"/>
           : material && !src && workspace ? <span className="chat-preview-fallback">{t(video ? 'Video' : 'Interaktives Material')}</span>
           : interactive && !src ? <ExternalLink size={20} aria-hidden="true"/> : undefined}
       </Preview>

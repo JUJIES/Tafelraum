@@ -1,5 +1,14 @@
 # Public edition decisions
 
+## 2026-12-23 · Live material activity and preview continuity
+
+The teacher chat derives a bounded disclosure from actual material calls and
+the isolated review. It adds no stored turn fields or worker permissions.
+Authorized HTML opens independently of its thumbnail. Use declared dimensions
+until decode and keep the open exercise mounted when a revision arrives.
+Only confirmed archive receipts get a title check. Board feedback still
+depends on the scene. See [Lesson Chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-23 · Compact teacher hover feedback
 
 Paint a small circular highlight inside teacher icon controls. Preserve

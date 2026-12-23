@@ -236,7 +236,9 @@ async function connectedFixture(page, origin) {
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages, context,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
-          ? {question: 'Weiterarbeiten?', answer: '', progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
+          ? {question: 'Weiterarbeiten?', answer: '',
+            activities: [{kind: 'read', status: 'ended'}, {kind: 'worksheet', status: 'running'}],
+            progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
             steerable: !stopping, steering, pending: request}
           : request ? {pendingRequestId: request.id} : {})}} : {}),
       }});
@@ -1173,6 +1175,16 @@ try {
       fixture.startTurn();
       await page.getByText('Weiterarbeiten?').waitFor();
       await progress.waitFor();
+      const activity = page.locator('.chat-activity');
+      const summary = activity.locator('summary');
+      assert.equal(await summary.innerText(), de ? 'Arbeitsblatt erstellen' : 'Create worksheet');
+      await summary.press('Enter');
+      await activity.locator('li').last().waitFor();
+      assert.equal(await activity.locator('li').count(), 2);
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await activity.screenshot({
+        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Activity-' + lang + '.png'),
+      });
+      await summary.press('Enter');
       assert.equal(await progress.innerText(), de ? 'Auftrag läuft …' : 'Task running…');
       assert.equal(await progress.evaluate(node => getComputedStyle(node).animationName), 'agent-activity-shimmer');
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) {
@@ -1208,6 +1220,7 @@ try {
       await page.locator('.lesson-chat-steering-retained').getByText('Das als Folgeauftrag behalten.', {exact: true}).waitFor();
       assert.equal(await message.inputValue(), 'Nicht gesendeter Entwurf.');
       assert.equal(await progress.count(), 0);
+      assert.equal(await activity.count(), 0);
       await message.fill('');
       await button('Als Folgenachricht verwenden', 'Use as a follow-up').click();
       assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');
@@ -1220,12 +1233,14 @@ try {
       await page.locator('.lesson-chat-overview').getByRole('button', {name: /Testgespräch ohne Auftrag/}).click();
       await page.getByRole('heading', {name: 'Testgespräch ohne Auftrag', exact: true}).waitFor();
       assert.equal(await progress.count(), 0);
+      assert.equal(await activity.count(), 0);
       const needsReply = button('Antwort nötig', 'Reply needed');
       fixture.askQuestion();
       await needsReply.click();
       const requestCard = page.locator('#lesson-chat-current-request');
       await page.waitForFunction(() => document.activeElement?.id === 'lesson-chat-current-request');
       assert.equal(await progress.count(), 0);
+      assert.equal(await activity.count(), 0);
       assert.equal(await steer.inputValue(), 'Bitte mit einer Auswertung.');
       await needsReply.waitFor({state: 'hidden'});
       const history = page.locator('.lesson-chat-scroll');
@@ -1272,6 +1287,7 @@ try {
       assert.equal(await stop.getAttribute('aria-disabled'), 'true');
       assert.equal(await page.locator('.lesson-chat-stopping').count(), 1);
       assert.equal(await progress.count(), 0);
+      assert.equal(await activity.count(), 0);
       await stop.press('Enter');
       assert.deepEqual(fixture.interrupts, [{conversationId: 'current', turnId: 'ongoing'}]);
       assert.deepEqual(issues, []);

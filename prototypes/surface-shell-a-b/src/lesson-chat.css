@@ -325,6 +325,29 @@
   .lesson-chat-web-sources a, .chat-card-source, .chat-more-sources summary { min-height: 48px; min-width: 48px; }
   .chat-more-sources summary { line-height: 48px; }
 }
+.chat-activity { color: var(--text-muted); font-size: .9em; }
+.chat-activity summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  width: fit-content;
+  cursor: pointer;
+}
+.chat-activity summary::-webkit-details-marker { display: none; }
+.chat-activity summary:hover { color: var(--text); }
+.chat-activity[open] summary svg { transform: rotate(180deg); }
+.chat-activity ul { margin: 0; padding: 0; }
+.chat-activity li { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; }
+.chat-paper {
+  display: block;
+  width: 20px;
+  height: 28px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  opacity: .5;
+  background: repeating-linear-gradient(currentColor 0 1px, transparent 1px 5px) center / 60% 48% no-repeat;
+}
 .lesson-chat-status { color: var(--text-muted); margin: 4px 0; }
 .lesson-chat-progress { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .lesson-chat-error { margin: 0 12px 6px; overflow-wrap: anywhere; }

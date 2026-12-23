@@ -27,6 +27,34 @@ import './chat-workspace.css';
 const fileTypes = '.txt,.srt,.vtt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg,.jpg,.webp,.wav,.mp3,.m4a,.mp4,.flac,.ogg,.opus,.oga,.webm,.aac';
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
+const activityLabels = {
+  read: 'Material lesen', worksheet: 'Arbeitsblatt erstellen', revision: 'Arbeitsblatt überarbeiten',
+  proof: 'Druckansicht prüfen', offer: 'Material bereitstellen', archive: 'Material ablegen',
+  place: 'Arbeitsblatt platzieren', review: 'KI-Zusatzprüfung',
+};
+
+function TurnProgress({turn}: {turn: ActiveChatTurn}) {
+  const steps = turn.activities;
+  const last = steps?.at(-1);
+  const current = last?.status === 'running' ? last.kind : undefined;
+  return <>
+    <p className="lesson-chat-status" role="status">
+      <span className="lesson-chat-progress">{t(turn.progress)}</span>
+    </p>
+    {steps && last && <details className="chat-activity">
+      <summary>
+        {(current === 'worksheet' || current === 'revision') && <span className="chat-paper" aria-hidden="true"/>}
+        {t(current ? activityLabels[current] : 'Arbeitsschritte')}
+        <ChevronDown size={14} aria-hidden="true"/>
+      </summary>
+      <ul>{steps.map(({kind, status}, index) => <li key={index}>
+        <span>{t(activityLabels[kind])}</span>
+        <span>{t(status === 'running' ? 'Läuft' : status === 'failed' ? 'Fehlgeschlagen' : 'Beendet')}</span>
+      </li>)}</ul>
+    </details>}
+  </>;
+}
+
 const boardEffectLabels = new Map([
   ['canvas', 'Tafeländerung'],
   ['placement', 'Tafelplatzierung'],
@@ -887,9 +915,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               }}/>
             {reply.error && <p className="lesson-chat-error" role="alert">{t(reply.error)}</p>}
           </div>}
-          {chat.connected && active && !requestId && !stopping && <p className="lesson-chat-status" role="status">
-            <span className="lesson-chat-progress">{t(active.progress)}</span>
-          </p>}
+          {chat.connected && active && !requestId && !stopping && <TurnProgress key={active.id} turn={active}/>}
         </div>
         {contextView !== 'legacy' && !!chat.recall.length && <button className="action-button" type="button"
           onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}

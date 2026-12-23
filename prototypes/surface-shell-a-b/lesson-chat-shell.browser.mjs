@@ -75,7 +75,8 @@ try {
         }
         if (action === 'turn') {
           const {text, clientTurnId} = request.postDataJSON();
-          messages.push({turnId: clientTurnId, question: text, status: 'completed', answer: 'Warum bleibt ein warmes Glas trocken?'});
+          messages.push({turnId: clientTurnId, question: text, status: 'completed', answer: 'Warum bleibt ein warmes Glas trocken?',
+            artifacts: [{id: 'task-v2', revisionOf: 'task', kind: 'interactive', title: 'Transferfrage', status: 'ready'}]});
           return route.fulfill({json: {conversationId: 'synthetic', turnId: clientTurnId}});
         }
         if (action === 'artifact-preview') return route.fulfill({status: 409, json: {error: 'Kein Standbild'}});
@@ -479,6 +480,8 @@ try {
       assert.equal(await font(), '19px');
       await input.press('Enter');
       await page.getByText('Warum bleibt ein warmes Glas trocken?').waitFor();
+      await page.getByText('Überarbeitete Fassung', {exact:true}).waitFor();
+      // A revision arriving must not reset the already solved exercise.
       await frame.getByRole('button', {name: 'Außen am Glas'}).waitFor();
       if (evidence) await page.screenshot({path: join(evidence, engine.name() + '-Arbeitsbereich.png')});
       await button('Gesprächsliste').click();
@@ -511,6 +514,8 @@ try {
       assert.equal(await page.locator('.chat-zoom-controls').count(), 0);
       assert.ok(await page.locator('.chat-side iframe').isVisible());
       if (evidence) await page.screenshot({path: join(evidence, engine.name() + '-Vorschau.png')});
+      await button('„Transferfrage“ neben dem Chat öffnen').click();
+      await frame.getByRole('button', {name: 'Auflösen'}).waitFor();
       await button('„Versuchsfilm“ neben dem Chat öffnen').click();
       await page.locator('.chat-side video').evaluate(async video => {
         video.muted = true;

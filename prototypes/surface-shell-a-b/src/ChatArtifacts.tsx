@@ -1,7 +1,8 @@
+import {htmlPageSize} from './canvas/interactive-html-pages';
 import {flyMaterial} from './material-motion';
 import {startChatDrag, type ChatMaterialActions} from './chat-material-transfer';
 import {useContext, useEffect, useRef, useState, type ReactNode, type DragEvent} from 'react';
-import {AudioLines, FileText, Image, ArrowUpRight, PanelsTopLeft, Video} from 'lucide-react';
+import {Check, AudioLines, FileText, Image, ArrowUpRight, PanelsTopLeft, Video} from 'lucide-react';
 import {ChatAudio} from './ChatAudio';
 import type {LessonChat, ChatReference} from './lesson-chat-client';
 import {ChatWorkspace} from './ChatWorkspace';
@@ -21,7 +22,7 @@ const kinds = {
 export type ChatArtifact = import('./canvas/material-drop-size').MaterialSizeHint & {
   id: string; title: string; kind: keyof typeof kinds; preview?: boolean; pdf?: boolean; hasAudio?: boolean; recoverable?: boolean; mediaEffectId?: string;
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
-  lessonId?: string; references?: ChatReference[];
+  revisionOf?: string; lessonId?: string; references?: ChatReference[];
 };
 type Props = ChatMaterialActions & {sourceLinks?: Map<string, ReactNode>; warningFor?(item: ChatArtifact): string | undefined; chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined; onOpen(ref: ChatReference): void};
 
@@ -73,7 +74,9 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
     }
   }
   const pdf = item.kind === 'file' && !!item.pdf;
-  const visual = (interactive || item.kind === 'image' || video || pdf) && (ready || item.status === 'confirmed');
+  const size = item.orientation ? htmlPageSize(item.orientation) : item.defaultViewport;
+  const ratio = size && size.height > 0 ? size.width / size.height : undefined;
+  const visual = (interactive || item.kind === 'image' || video || pdf) && (ready || item.status === 'confirmed' || item.status === 'pending');
   const {label, Icon} = kinds[item.kind];
   const warning = warningFor?.(item);
   const listen = item.kind === 'audio' && item.preview && chat.connected && conversationId
@@ -81,7 +84,13 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
   const archivedAudio = item.status === 'confirmed' && item.references?.length === 1 ? listen : undefined;
   return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined} onDragEnd={() => onDrag()}>
     {ready && visual && <div className="chat-result-tile"><div className="chat-result-preview" draggable={!!offer} onDragStart={startDrag}><ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
-      conversationId={conversationId} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
+      conversationId={conversationId} ratio={ratio} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
+    </div>}
+    {visual && item.status === 'pending' && <div className="chat-result-tile" aria-hidden="true">
+      <div className="chat-preview chat-preview-pending" data-page={ratio ? true : undefined}
+        data-portrait={ratio && ratio <= 1 || undefined} style={{'--page-ratio': ratio} as React.CSSProperties}>
+        <span className="chat-preview-loading"/>
+      </div>
     </div>}
     {item.status !== 'confirmed' && listen ? <ChatAudio {...listen}/> : archivedAudio ? null
       : <div className="chat-result-title" data-link={item.kind === "link" || undefined} draggable={!!offer && !visual} onDragStart={startDrag}>
@@ -90,8 +99,12 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
         connectionId={chat.connectionId} conversationId={conversationId}/>}
       <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span>
       {sourceLinks?.get(item.id) ?? <strong title={item.title}><bdi>{item.title}</bdi></strong>}
-      {item.status === 'confirmed' && <span className="sr-only">{t('Übernommen')}</span>}
+      {item.status === 'confirmed' && <>
+        <Check aria-hidden="true"/>
+        <span className="sr-only">{t('Übernommen')}</span>
+      </>}
     </div>}
+    {ready && item.revisionOf && <small className="chat-result-status">{t('Überarbeitete Fassung')}</small>}
     {warning && <small>{warning}</small>}
     {item.status === 'confirmed' && <>
       {previousTarget && <span className="chat-result-status"><bdi>{previousTarget}</bdi></span>}

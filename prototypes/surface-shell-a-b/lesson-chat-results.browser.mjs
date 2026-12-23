@@ -68,7 +68,7 @@ const server = await createServer({
   }],
 });
 const offers = [
-  {id: 'sheet', title: 'Tau am Glas: Beobachtung und Auswertung', kind: 'worksheet', status: 'ready', preview: true},
+  {id: 'sheet', title: 'Tau am Glas: Beobachtung und Auswertung', kind: 'worksheet', orientation: 'portrait', status: 'ready', preview: true},
   {id: 'cloud', title: 'Illustration: Wolke und Kondenswasser', kind: 'image', status: 'ready', preview: true},
   {id: 'rain', title: 'Interaktive Erklärung: Wassertropfen', kind: 'interactive', status: 'ready', preview: true},
   {id: 'audio', title: 'Vorlesetext zur Kondensation', kind: 'audio', status: 'ready', preview: true},
@@ -239,6 +239,8 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   let includeMixed = false;
   let removed = false;
   let offerCount = !workspace && width === 280 ? 2 : 3;
+  let releaseSheet;
+  const sheetReady = new Promise(resolve => { releaseSheet = resolve; });
   let finishAdoption;
   const adoption = new Promise(resolve => { finishAdoption = resolve; });
   await page.context().route('**/*', async route => {
@@ -295,6 +297,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
     }});
     const body = route.request().postDataJSON();
     requests.push({path: url.pathname, body});
+    if (url.pathname.endsWith('/artifact-preview') && body.artifactId === 'sheet') await sheetReady;
     if (url.pathname.endsWith('/artifact-preview') && pdfs[body.artifactId]) {
       if (body.artifactId === 'pdf-large') return route.fulfill({status: 409, json: {error: 'Vorschau-Limit'}});
       if (body.artifactId === 'pdf-delayed' && ++proofViews === 1) {
@@ -400,6 +403,13 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
     thumbnail(offers[index].title,index === 1 ? 'vergrößern' : 'im Browser öffnen'));
   await cards.first().scrollIntoViewIfNeeded();
   await sheet.waitFor();
+  await sheet.locator('.chat-preview-loading').waitFor();
+  assert.ok(await sheet.isEnabled());
+  const reserved = await sheet.boundingBox();
+  releaseSheet();
+  await sheet.locator('img').evaluate(img => img.decode());
+  const loaded = await sheet.boundingBox();
+  assert.ok(Math.abs(loaded.height - reserved.height) < 1 && Math.abs(loaded.width - reserved.width) < 1);
   if (offerCount === 2) {
     await cloud.locator('img').evaluate(img => img.decode());
     assert.equal(await cards.count(), 2);
@@ -596,6 +606,8 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   await page.keyboard.press('Enter');
   await first.getByRole('status').getByText('Übernahme läuft…').waitFor();
   assert.equal(await firstAdoption.count(), 0);
+  assert.equal(await first.locator('.chat-preview-pending').count(), 1);
+  assert.equal(await first.locator('button.chat-preview').count(), 0);
   finishAdoption();
   await first.getByText('Übernommen', {exact: true}).waitFor();
   assert.equal(await first.locator('.chat-result-title bdi').textContent(), offers[0].title);

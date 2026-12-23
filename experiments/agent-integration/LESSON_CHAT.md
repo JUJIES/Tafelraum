@@ -46,7 +46,13 @@ an error in another conversation or account. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
-The live status shows the current step. Completed replies omit the plan and
+The live status shows the current step. The selected running turn can disclose
+up to five recent material activities, grouping consecutive repeats. Only
+allowlisted categories and their state cross this boundary, including the
+isolated AI review when invoked. Tool return is not proof of adoption. Hide
+these ephemeral steps for questions, approvals, cancellation or loss of access.
+Never project private artifacts from a running turn.
+Completed replies omit the plan and
 local source lists. Important outcomes belong in the answer and verified web
 links remain clickable. Keep progress and dependencies for diagnostics and
 access checks. In the sidebar, image previews open in a modal. HTML previews open locally in
@@ -56,7 +62,12 @@ page orientation. For interactive materials without a print entry, use
 the portrait defaultViewport when present. The chat frame and thumbnail
 share interactivePreviewSize. PDFs, worksheets, images and browser screenshots
 use the decoded image dimensions. Fit the entire image into the bounded row
-without cropping or guessing a rotation. Keep the 16:10 placeholder while loading. Media and saved references from the same reply
+without cropping or guessing a rotation. Reserve worksheet orientation or the interactive
+viewport while the thumbnail loads, falling back to 16:10. Once an offer is
+authorized, opening the HTML is independent of thumbnail delivery. Revision
+offers carry a label and leave an open exercise intact until explicitly selected.
+Pending adoption uses an inert placeholder. A check by the result title means
+confirmed adoption. The separate canvas badge requires an actual scene match. Media and saved references from the same reply
 share a wrapping list, including when a confirmed board action occurred
 between them. Keep private offers and their adoption controls together.
 Hover or focus reveals an

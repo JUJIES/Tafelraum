@@ -491,9 +491,14 @@ test('one writing thread handles review gates, clarification and a missed concep
   const agent = await connectAppServer({workspace, kit, chatgpt, review:true, personal:true, navigation:true, checkAccess:async () => true});
   t.after(() => agent.close());
   for (const [text, expected] of [['off',0],['material',1],['clarify',1],['mixed',1],['concept',2],['failure',3],['off',3]]) {
-    const reply = await agent.turn({conversationId:'same', reviewRequested:text !== 'off', context:{},text,
+    const liveTurn = createLiveTurn('same', text, []);
+    const reply = await agent.turn({liveTurn, conversationId:'same', reviewRequested:text !== 'off', context:{},text,
       author:{evidence(){},close(){},async call() {writes++;return [];}}});
     assert.equal(workers,expected);
+    const steps = liveTurn.snapshot('same').activities;
+    if (text === 'material') assert.deepEqual(steps, [{kind:'review', status:'ended'}, {kind:'offer', status:'ended'}]);
+    if (text === 'failure') assert.deepEqual(steps, [{kind:'review', status:'failed'}]);
+    if (text === 'off') assert.equal(steps, undefined);
     if (text === 'concept') assert.equal(reply.text, 'Antwort\n\n**Zusatzprüfung im Nachgang · noch nicht eingearbeitet**\n\nFachhinweis');
     else if (text === 'failure') assert.match(reply.text, /Zusatzprüfung war nicht verfügbar/);
     else assert.equal(reply.text,'Antwort');

@@ -346,6 +346,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         reviewer = createReview({chatgpt, effort, tools: dynamicTools, author, signal: cancellation.signal,
           checkAccess, diagnostics, send});
         progress?.('KI prüft den Entwurf …');
+        const endReview = liveTurn?.beginActivity?.('review');
         diagnostics?.event('review-start');
         try {
           return await reviewer.run(question);
@@ -353,6 +354,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           reviewFailed = true;
           return 'Zusatzprüfung nicht verfügbar. Keine Wiederholung. Kennzeichne die fehlende Prüfung.';
         } finally {
+          endReview?.(!reviewFailed);
           diagnostics?.event('review-end', {success: !reviewFailed, inspectedResults: reviewer.inspectedCount});
         }
       }
@@ -527,7 +529,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         replayUnsafe ||= !repeatableLookup(params);
         toolWork = toolWork.then(async () => {
           const finish = diagnostics?.call(params, toolSchemas);
-          let outcome = 'aborted', sent, record;
+          let outcome = 'aborted', sent, record, endActivity;
           try {
             if (checkAccess && !await checkAccess()) { outcome = 'access-denied'; return; }
             cancellation.signal.throwIfAborted();
@@ -564,6 +566,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
               outcome = reviewFailed ? 'failed' : 'returned';
               return;
             }
+            endActivity = liveTurn?.beginActivity?.(params.tool);
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             if (['stage_worksheet','stage_worksheet_pair','revise_worksheet'].includes(params.tool)) needsReview = true;
             failure = undefined;
@@ -578,6 +581,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
               {type: 'inputText', text: 'Werkzeug fehlgeschlagen: ' + toolDiagnostic(error)},
             ]});
           } finally {
+            endActivity?.(outcome === 'returned');
             finish?.(outcome, {sent: sent === true, responseBytes: record?.responseBytes, repeated: record?.repeated});
           }
         });

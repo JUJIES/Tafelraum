@@ -1,6 +1,16 @@
 import {randomUUID} from 'node:crypto';
 
+// Only these public categories may cross the live status boundary. Tool calls
+// are serialized, and returning from one does not imply a durable result.
+const activities = new Map([
+  ['read_material', 'read'], ['reopen_material_result', 'read'], ['read_worksheet_source', 'read'],
+  ['stage_worksheet', 'worksheet'], ['stage_worksheet_pair', 'worksheet'], ['revise_worksheet', 'revision'],
+  ['view_proof', 'proof'], ['offer_material', 'offer'], ['archive_file', 'archive'],
+  ['archive_worksheet', 'archive'], ['place_worksheet', 'place'], ['review', 'review'],
+]);
+
 export function createLiveTurn(conversationId, question, attachments, id = randomUUID(), deliverHint) {
+  const steps = [];
   const messages = new Map();
   const controller = new AbortController();
   const steering = new Map();
@@ -52,6 +62,15 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       messages.clear();
     },
     stop() { controller.abort(); },
+    beginActivity(tool) {
+      const kind = activities.get(tool);
+      if (!kind || controller.signal.aborted) return;
+      if (steps.at(-1)?.kind === kind) steps.pop();
+      const step = {kind, status: 'running'};
+      steps.push(step);
+      if (steps.length > 5) steps.shift();
+      return success => { step.status = success ? 'ended' : 'failed'; };
+    },
     report(text) { if (!revoked) progress = text; },
     message(itemId, text, complete = false) {
       if (revoked) return;
@@ -65,6 +84,7 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
           ...(pending?.request.kind === 'approval' ? {pendingApprovalId: pending.request.id} : {})};
       }
       return {id, conversationId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
+        ...(!pending && !controller.signal.aborted && steps.length ? {activities: steps.map(step => ({...step}))} : {}),
         answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request,
         steerable: this.steerable, steering: this.steeringEntries()};
     },
