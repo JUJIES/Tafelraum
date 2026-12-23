@@ -1,4 +1,9 @@
 {
+  "0.2.1": [
+    "Über die Lupe im Chat kannst du eine zusätzliche KI-Prüfung einschalten. Die Freigabe findest du unter Agentenrechte.",
+    "Der Unterrichtsassistent kann passende Materialbeispiele suchen und Entwürfe auf verschiedenen Bildschirmgrößen prüfen.",
+    "Geführte Übungen erleichtern den Einstieg. Beim Platzieren von Materialien siehst du die Vorschau direkt auf der Tafel."
+  ],
   "0.2.0": [
     "Der optionale Unterrichtsassistent auf dem Mac ist enger mit der Tafel und dem Stundenarchiv verbunden. Gesprächswechsel und verspätete Antworten sind besser abgesichert.",
     "Beim Stundenwechsel wartet Tafelraum auf laufende Materialimporte und das Einfügen bearbeitbarer Bildkopien. Markierungen und Abdeckungen lassen sich zuverlässiger bearbeiten.",
