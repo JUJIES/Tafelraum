@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · On-demand archive text search
+
+Use the visible catalogue, current source permissions and protected material
+snapshots for `search_materials`. Keep queries out of diagnostic tool arguments.
+Search and source checks apply reimport visibility without persisting restoration.
+No background index, new model, archive migration or mandatory reference lookup.
+The teacher still controls archive access and the write destination.
+
 ## 2026-12-23 · Simplify teacher chat replies and material previews
 
 The active reply owns one expandable status below the provisional tile.

@@ -185,7 +185,7 @@ export async function createLessonChatHost({
   }
 
   async function listedMaterialPaths(id, archivePath) {
-    const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials');
+    const listing = await readArchiveRoute('/api/archive/lessons/' + encodeURIComponent(id) + '/materials?readOnly=1');
     if (listing.lessonId !== id || listing.basis?.archivePath !== archivePath) throw Error('Die Materialbasis wurde gewechselt.');
     return new Set(listing.materials.map(item => item.path));
   }

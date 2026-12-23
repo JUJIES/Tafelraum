@@ -37,6 +37,18 @@ by learning activity with `search_kit` and `overview=true`. Compare up to four f
 source sections with `paths` and a literal `query`, or pass a returned
 package directory to the local browser. Examples are optional inspiration.
 
+For a worksheet photo, distinctive printed words can identify a previous
+original. `search_materials` searches permitted material names, HTML entry
+text, PDF text layers and authorised saved text files. Try a short phrase
+such as `{"query":"Feldbahn Leni"}`. Continue with `next` as `after` even
+when a page is empty. Optional filters include class, subject, series,
+lesson ID and scheduled dates (`from`, `to`). Use the returned lesson and
+path with `read_material` or `export_material`. Saved context uses
+`lesson_context` with the lesson and file ID. Compare plausible versions
+with the photo before adapting a working copy under a fresh package ID.
+Text agreement alone cannot establish a visual match. When no original
+is available, describe the photo as the source of the reconstruction.
+
 Use `lesson_context` for attachments and authorised context files.
 For continuity, look up the unit with `archive_request` and `find`.
 Compare dates and titles before choosing a previous lesson. A visible

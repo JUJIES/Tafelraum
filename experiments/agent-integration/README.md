@@ -212,6 +212,28 @@ materials. Keep profiles local. Disconnect ends the active session. Saved conver
 and QA evidence remain on disk.
 
 
+## Search archive materials
+
+`search_materials` is available on navigation threads. The personal host
+limits search to start-lesson materials unless collection access is enabled.
+Collection access also enables saved text and PDF context. Chat history has
+its own search. Each call checks at most 16 lessons and 40 entries, returning
+up to 10 matches with excerpts of at most 300 characters. Exact phrases rank
+first within that batch. Pass `next` as `after` with unchanged filters.
+Restart after catalogue changes. `unavailable` counts failed extractions.
+Names can match even without readable text. HTML uses the static package entry
+(up to 200,000 bytes), omitting scripts and styles. PDF extraction is bounded
+to 2 MiB of text. Scans need a separate visual read. Search never runs HTML.
+Read-only inventory and ordinary inventory share removal and reimport rules.
+Only ordinary inventory persists restored paths. Run the synthetic tests
+with Node 22.18 after the web build.
+
+For an optional live check use a fresh synthetic draft session with archive
+access. Give two neutrally named packages identical tasks and different
+styles. Attach a tilted image of one and ask for another sheet in that style
+without mentioning the archive. Record search, exports and final styling
+separately. Do not equate exports with visual inspection or code reuse.
+
 ## Starting from a short request
 
 Each new lesson thread receives the active class, subject, series, lesson,

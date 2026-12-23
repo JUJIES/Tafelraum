@@ -4,11 +4,12 @@ import {readFile, stat, writeFile} from 'node:fs/promises';
 import {mediaTypes} from './listen-audio.mjs';
 import {basename, dirname, extname, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
-import {readPdf} from './document-read.mjs';
+import {readPdf, htmlSource, htmlSearchText, pdfSearchText} from './document-read.mjs';
 import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
 import {serverModule} from './host-layout.mjs';
 
 const {normalizeScheduledFor, teachingAgentPrefix, teachingAgentProtocol} = await import(serverModule('teaching-agent-protocol.mjs'));
+const {resolveLessonMaterialBasis} = await import(serverModule('archive-material-paths.mjs'));
 const {isSelectionOnly} = await import(serverModule('canvas-agent-protocol.mjs'));
 const exec = promisify(execFile);
 const untrackedMutation = effectRecorder();
@@ -411,21 +412,50 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
     return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: material.kind === 'interactive', signal, stagingRoot}, install);
   }
 
-  async function readMaterial(lesson, path, signal, page, {stagingRoot, offset, visual = true} = {}) {
-    const {source, material, sourceRoot, sourcePath} = await locateMaterial(lesson, path, signal);
+  async function searchInventory(lesson, signal, stagingRoot) {
+    await checkArchive();
+    const response = await fetch(origin + '/api/archive/lessons/' + encodeURIComponent(lesson.id) + '/materials?readOnly=1',
+      {headers: {'X-Tafelraum-Agent': '1'}, redirect: 'error', signal});
+    if (!response.ok) throw Error('Materialbestand nicht erreichbar.');
+    const {lessonId, basis, materials} = await response.json();
+    if (lessonId !== lesson.id || basis.archivePath !== resolveLessonMaterialBasis(lesson).archivePath) {
+      throw Error('Die Materialquelle wurde gewechselt.');
+    }
+    await checkArchive();
+    return materials.map(material => {
+      const {path, kind, mimeType} = material;
+      const pdf = mimeType === 'application/pdf';
+      const read = kind === 'interactive' || pdf ? async () => {
+        await checkArchive();
+        const sourcePath = archiveMaterialPath(basis.archivePath, path);
+        const result = await readDocument({material, sourcePath, sourceRoot: archive}, signal, {stagingRoot, search: true});
+        return result.text;
+      } : undefined;
+      return {path, title: material.displayName ?? material.name, kind, pdf, read};
+    });
+  }
+
+  async function readMaterial(lesson, path, signal, page, options) {
+    const binding = await locateMaterial(lesson, path, signal);
+    return readDocument(binding, signal, {...options, page, search: false});
+  }
+
+  async function readDocument({source, material, sourceRoot, sourcePath}, signal, {page, stagingRoot, offset, visual = true, search}) {
     if (material.kind === 'link') return {source, text: material.url, materialVersion: await materialVersion(null, null, material, true)};
     if (material.kind === 'interactive') {
       archiveMaterialPath(sourcePath, material.entry);
       return withMaterialSnapshot({sourceRoot, sourcePath, packageFolder: true, signal, stagingRoot}, async (folder, version) => {
         const file = join(folder, material.entry);
         if ((await stat(file)).size > 200_000) throw Error('Die HTML-Vorschau überschreitet das Größenlimit.');
-        const text = (await readFile(file, {encoding: 'utf8', signal})).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+        const html = await readFile(file, {encoding: 'utf8', signal});
+        if (search) return {source, materialVersion: version, text: htmlSearchText(html)};
+        const text = htmlSource(html);
         return {source, materialVersion: version, view: "HTML preview only. Scripts and styles omitted. Use export_material for all files.", text: text.slice(0, 30_000), truncated: text.length > 30_000};
       });
     }
     if (material.mimeType === 'application/pdf') {
       return withMaterialSnapshot({sourceRoot, sourcePath, signal, stagingRoot, timeout: 30_000}, async (file, version) =>
-        ({source, materialVersion: version, ...await readPdf(file, {page, offset, visual, signal})}));
+        ({source, materialVersion: version, ...(search ? {text: await pdfSearchText(file, signal)} : await readPdf(file, {page, offset, visual, signal}))}));
     }
     if (/^image\/(?:png|jpeg|webp)$/.test(material.mimeType)) {
       return withMaterialSnapshot({sourceRoot, sourcePath, maxBytes: 2 * 1024 * 1024, signal, stagingRoot}, async (file, version) =>
@@ -561,10 +591,11 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
   }
 
   const lessons = {kit, seed: fixture?.seed, context, previousMaterial: fixture?.previousMaterial, authoringContext, beginWork, place,
-    archiveCommand, readMaterial, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
+    archiveCommand, readMaterial, searchInventory, copyMaterial, inspectCanvas, editCanvas, locateMaterial, importContextFile, importMaterialFile, installDigitalPackage};
   return {teaching, ...lessons, withWorkspace(stagingRoot, {recordEffect} = {}) {
     const mutation = effectRecorder(recordEffect);
     return {...lessons, stagingRoot,
+      searchInventory: (lesson, signal) => searchInventory(lesson, signal, stagingRoot),
       locateMaterial: async (lesson, path, signal) =>
         ({...await locateMaterial(lesson, path, signal), stagingRoot}),
       readMaterial: (lesson, path, signal, page, options) => readMaterial(lesson, path, signal, page, {...options, stagingRoot}),

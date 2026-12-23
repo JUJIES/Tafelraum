@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 // are serialized, and returning from one does not imply a durable result.
 const activities = new Map([
   ['generate_image', 'image'], ['offer_interactive', 'interactive'], ['inspect_interactive', 'inspection'],
-  ['read_material', 'read'], ['reopen_material_result', 'read'], ['read_worksheet_source', 'read'],
+  ['search_materials', 'read'], ['read_material', 'read'], ['reopen_material_result', 'read'], ['read_worksheet_source', 'read'],
   ['stage_worksheet', 'worksheet'], ['stage_worksheet_pair', 'worksheet'], ['revise_worksheet', 'revision'],
   ['view_proof', 'proof'], ['offer_material', 'offer'], ['archive_file', 'archive'], ['import_package', 'archive'],
   ['archive_worksheet', 'archive'], ['place_worksheet', 'place'], ['review', 'review'],

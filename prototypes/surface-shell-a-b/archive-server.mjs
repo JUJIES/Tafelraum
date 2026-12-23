@@ -609,10 +609,11 @@ async function listLessonMaterials(archiveRoot, materialRoot, {matchContent, rem
     ...material,
     ...(Object.hasOwn(names, material.path) ? { displayName: names[material.path] } : {}),
   })).sort((left, right) => (order.get(left.path) ?? Infinity) - (order.get(right.path) ?? Infinity));
-  if (!matchContent) return listed;
+  if (!matchContent && !removals.length) return listed;
   const removed = new Set(removals.map(record => record.archiveMaterialPath));
   const basis = basisPath.split(path.sep).join("/");
-  return matchContent(materialRoot, listed.filter(item => !removed.has(path.posix.join(basis, item.path))));
+  const visible = listed.filter(item => !removed.has(path.posix.join(basis, item.path)));
+  return matchContent ? matchContent(materialRoot, visible) : visible;
 }
 
 // Canonical removal records also prevent stale board/outbox saves resurrecting sources.
@@ -655,14 +656,14 @@ async function reactivateMaterial(archiveRoot, archiveMaterialPath) {
 }
 
 // A fresh file/package at a removed path is an explicit additive reimport.
-async function reactivateRestoredSources(archiveRoot) {
+async function reactivateRestoredSources(archiveRoot, {persist = true} = {}) {
   const removals = await readMaterialRemovals(archiveRoot);
   const retained = [];
   for (const record of removals) {
     if (record.archiveMaterialPath.includes("/@links/")
       || !(await exists(resolveArchiveRelativePath(archiveRoot, record.archiveMaterialPath)))) retained.push(record);
   }
-  if (retained.length !== removals.length) await writeMaterialRemovals(archiveRoot, retained);
+  if (persist && retained.length !== removals.length) await writeMaterialRemovals(archiveRoot, retained);
   return retained;
 }
 
@@ -2184,7 +2185,10 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     if (resource === "file" && method === "GET") return serveMaterialFile(basis, request, requestUrl, response);
     if (!basis) return jsonResponse(response, 404, { error: "Unterricht wurde im Archiv nicht gefunden." });
     if (!resource && method === "GET") {
-      const removals = await queueMaterialWrite(() => reactivateRestoredSources(archiveRoot));
+      // Apply normal reimport visibility without persisting restoration during a search.
+      const readOnly = requestUrl.searchParams.get("readOnly") === "1";
+      const removals = readOnly ? await reactivateRestoredSources(archiveRoot, {persist: false})
+        : await queueMaterialWrite(() => reactivateRestoredSources(archiveRoot));
       return jsonResponse(response, 200, {
         lessonId,
         basis: {
@@ -2193,7 +2197,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           label: basis.label,
           scope: basis.scope,
         },
-        materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent, removals}),
+        materials: await listLessonMaterials(archiveRoot, basis.root, {matchContent: readOnly ? undefined : matchContent, removals}),
       });
     }
     if (resource === "file" && method === "PUT") {
