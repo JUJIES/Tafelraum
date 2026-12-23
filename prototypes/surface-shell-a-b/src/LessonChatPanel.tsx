@@ -30,31 +30,37 @@ const fileTypes = '.txt,.srt,.vtt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
 const activityLabels = {
-  inspection: 'Interaktives Material prüfen', image: 'Bild erstellen', interactive: 'Interaktives Material bereitstellen',
-  read: 'Material lesen', worksheet: 'Arbeitsblatt erstellen', revision: 'Arbeitsblatt überarbeiten',
-  proof: 'Druckansicht prüfen', offer: 'Material bereitstellen', archive: 'Material ablegen',
-  place: 'Arbeitsblatt platzieren', review: 'KI-Zusatzprüfung',
+  inspection: {step: 'Interaktives Material prüfen', running: 'HTML wird geprüft …'},
+  image: {step: 'Bild erstellen', running: 'Bild wird erstellt …'},
+  interactive: {step: 'Interaktives Material bereitstellen', running: 'HTML wird vorbereitet …'},
+  read: {step: 'Material lesen', running: 'Material wird gelesen …'},
+  worksheet: {step: 'Arbeitsblatt erstellen', running: 'Arbeitsblatt wird erstellt …'},
+  revision: {step: 'Arbeitsblatt überarbeiten', running: 'Arbeitsblatt wird überarbeitet …'},
+  proof: {step: 'Druckansicht prüfen', running: 'Druckansicht wird geprüft …'},
+  offer: {step: 'Material bereitstellen', running: 'Material wird vorbereitet …'},
+  archive: {step: 'Material ablegen', running: 'Material wird abgelegt …'},
+  place: {step: 'Arbeitsblatt platzieren', running: 'Arbeitsblatt wird platziert …'},
+  review: {step: 'KI-Zusatzprüfung', running: 'KI prüft den Entwurf …'},
 };
 
 function TurnProgress({turn}: {turn: ActiveChatTurn}) {
   const steps = turn.activities;
-  const last = steps?.at(-1);
   const current = steps?.slice().reverse().find(step => step.status === 'running')?.kind;
-  return <>
-    <p className="lesson-chat-status" role="status">
-      <span className="lesson-chat-progress">{t(turn.progress)}</span>
-    </p>
-    {steps && last && <details className="chat-activity">
-      <summary>
-        {t(current ? activityLabels[current] : 'Arbeitsschritte')}
-        <ChevronDown size={14} aria-hidden="true"/>
-      </summary>
-      <ul>{steps.map(({kind, status}, index) => <li key={index}>
-        <span>{t(activityLabels[kind])}</span>
-        <span>{t(status === 'running' ? 'Läuft' : status === 'failed' ? 'Fehlgeschlagen' : 'Beendet')}</span>
-      </li>)}</ul>
-    </details>}
-  </>;
+  // The host can still report the last review message after its step ends.
+  const fallback = turn.progress === activityLabels.review.running && steps?.length ? 'Auftrag läuft …' : turn.progress;
+  const label = t(current ? activityLabels[current].running : fallback);
+  const progress = <span className="lesson-chat-progress" role="status" title={label}>{label}</span>;
+  if (!steps?.length) return <div className="chat-activity">{progress}</div>;
+  return <details className="chat-activity">
+    <summary>
+      {progress}
+      <ChevronDown size={14} aria-hidden="true"/>
+    </summary>
+    <ul aria-label={t('Arbeitsschritte')}>{steps.map(({kind, status}, index) => <li key={index}>
+      <span>{t(activityLabels[kind].step)}</span>
+      <span>{t(status === 'running' ? 'Läuft' : status === 'failed' ? 'Fehlgeschlagen' : 'Beendet')}</span>
+    </li>)}</ul>
+  </details>;
 }
 
 const boardEffectLabels = new Map([

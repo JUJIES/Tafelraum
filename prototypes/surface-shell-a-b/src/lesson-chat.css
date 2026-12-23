@@ -326,21 +326,22 @@
   .chat-more-sources summary { line-height: 48px; }
 }
 .chat-activity { color: var(--text-muted); font-size: .9em; }
-.chat-activity summary {
+div.chat-activity, .chat-activity summary {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 48px;
-  width: fit-content;
-  cursor: pointer;
+  max-width: 100%;
 }
+.chat-activity summary { width: fit-content; cursor: pointer; }
+.chat-activity summary svg { flex: none; }
 .chat-activity summary::-webkit-details-marker { display: none; }
 .chat-activity summary:hover { color: var(--text); }
 .chat-activity[open] summary svg { transform: rotate(180deg); }
 .chat-activity ul { margin: 0; padding: 0; }
 .chat-activity li { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; }
 .lesson-chat-status { color: var(--text-muted); margin: 4px 0; }
-.lesson-chat-progress { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.lesson-chat-progress { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lesson-chat-error { margin: 0 12px 6px; overflow-wrap: anywhere; }
 .lesson-chat-context { max-height: 36%; overflow: auto; margin: 0 12px; border-top: 1px solid var(--line); }
 .lesson-chat-context ul { max-height: 168px; overflow: auto; }

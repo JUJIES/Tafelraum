@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-23 · Combine chat progress and activity history
+
+The active step and the host progress share one status line. The line
+expands the existing short activity history when available. This changes
+only the teacher view and preserves the live turn and archive formats.
+
 ## 2026-12-23 · Reserve one chat preview during material generation
 
 A transient category on the visible live turn reserves the existing result

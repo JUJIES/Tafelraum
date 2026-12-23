@@ -181,6 +181,7 @@ async function connectedFixture(page, origin) {
   let searchAvailable = true;
   let effort = 'medium';
   let busy = false;
+  let activities;
   let collection = true;
   let workMode = 'confirm';
   let workModeError = false;
@@ -237,7 +238,7 @@ async function connectedFixture(page, origin) {
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
           ? {question: 'Weiterarbeiten?', answer: '',
-            previewKind: 'worksheet', activities: [{kind: 'read', status: 'ended'}, {kind: 'worksheet', status: 'running'}],
+            previewKind: activities?.length ? 'worksheet' : undefined, activities,
             progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
             steerable: !stopping, steering, pending: request}
           : request ? {pendingRequestId: request.id} : {})}} : {}),
@@ -379,6 +380,7 @@ async function connectedFixture(page, origin) {
     replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
+    setActivities(value) { activities = value; },
     rejectSteer() { rejectingSteer = true; },
     prepareOffscreenQuestion() {
       const current = records.get('current');
@@ -1231,6 +1233,12 @@ try {
       fixture.startTurn();
       await page.getByText('Weiterarbeiten?').waitFor();
       await progress.waitFor();
+      const generic = de ? 'Auftrag läuft …' : 'Task running…';
+      assert.equal(await progress.innerText(), generic);
+      assert.equal(await page.locator('.chat-activity summary').count(), 0);
+      const creating = de ? 'Arbeitsblatt wird erstellt …' : 'Creating worksheet…';
+      const steps = [{kind: 'read', status: 'ended'}, {kind: 'worksheet', status: 'running'}];
+      fixture.setActivities(steps);
       const generating = page.locator('.lesson-chat-exchange [data-generating="worksheet"]');
       const tile = generating.locator('.chat-preview [data-kind="worksheet"]');
       await tile.waitFor();
@@ -1238,15 +1246,31 @@ try {
       assert.equal(await generating.locator('button, a, img, iframe, [draggable=true]').count(), 0);
       const activity = page.locator('.chat-activity');
       const summary = activity.locator('summary');
-      assert.equal(await summary.innerText(), de ? 'Arbeitsblatt erstellen' : 'Create worksheet');
+      assert.equal(await summary.innerText(), creating);
+      assert.equal(await progress.count(), 1);
+      assert.equal(await summary.locator('[role=status]').count(), 1);
+      const height = (await summary.boundingBox()).height;
       await summary.press('Enter');
       await activity.locator('li').last().waitFor();
       assert.equal(await activity.locator('li').count(), 2);
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await activity.screenshot({
         path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Activity-' + lang + '.png'),
       });
+      const checked = [steps[0], {kind: 'worksheet', status: 'ended'}];
+      fixture.setActivities([...checked, {kind: 'proof', status: 'running'}]);
+      await summary.getByText(de ? 'Druckansicht wird geprüft …' : 'Checking print preview…').waitFor();
+      assert.equal(await activity.locator('li:visible').count(), 3);
+      assert.equal((await summary.boundingBox()).height, height);
+      assert.ok(await summary.evaluate(node => document.activeElement === node));
+      await summary.press('Space');
+      fixture.setActivities([...checked, {kind: 'proof', status: 'failed'}]);
+      await summary.getByText(generic).waitFor();
+      assert.equal(await activity.locator('li:visible').count(), 0);
       await summary.press('Enter');
-      assert.equal(await progress.innerText(), de ? 'Auftrag läuft …' : 'Task running…');
+      await activity.getByText(de ? 'Fehlgeschlagen' : 'Failed').waitFor();
+      await summary.press('Enter');
+      fixture.setActivities(steps);
+      await summary.getByText(creating).waitFor();
       assert.equal(await progress.evaluate(node => getComputedStyle(node).animationName), 'agent-activity-shimmer');
       if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) {
         await progress.evaluate(node => {

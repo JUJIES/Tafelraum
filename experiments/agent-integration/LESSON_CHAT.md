@@ -46,7 +46,11 @@ an error in another conversation or account. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
-The live status shows the current step. The selected running turn can disclose
+Show a single animated status line. Prefer the latest running activity,
+then the current plan text or “Auftrag läuft …”. A finished review must
+not keep its live label. When activity history exists, the same line
+expands it. Keep focus and expansion through polling and step changes.
+The selected running turn can disclose
 up to five recent material activities, grouping consecutive repeats. Only
 allowlisted categories and their state cross this boundary, including the
 isolated AI review when invoked. Tool return is not proof of adoption. Hide
