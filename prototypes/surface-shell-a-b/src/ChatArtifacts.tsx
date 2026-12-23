@@ -28,13 +28,13 @@ function PendingTile({ratio, kind}: {ratio?: number; kind?: PreviewKind}) {
   </div>;
 }
 
-export function GeneratingMaterial({kind}: {kind: PreviewKind}) {
-  const page = kind === 'worksheet' ? htmlPageSize('portrait') : undefined;
-  return <div className="chat-artifacts" data-generating={kind} aria-hidden="true">
+export function GeneratingMaterial({previews}: {previews: PreviewKind[]}) {
+  const page = htmlPageSize('portrait');
+  return <div className="chat-artifacts" data-generating={previews[0]} aria-hidden="true">
     <div className="chat-results">
-      <div className="chat-result" data-visual>
-        <PendingTile kind={kind} ratio={page ? page.width / page.height : defaultPreviewRatio}/>
-      </div>
+      {previews.map((kind, index) => <div key={index} className="chat-result" data-visual>
+        <PendingTile kind={kind} ratio={kind === 'worksheet' ? page.width / page.height : defaultPreviewRatio}/>
+      </div>)}
     </div>
   </div>;
 }

@@ -48,7 +48,21 @@ function TurnProgress({turn}: {turn: ActiveChatTurn}) {
   const current = steps?.slice().reverse().find(step => step.status === 'running')?.kind;
   // The host can still report the last review message after its step ends.
   const fallback = turn.progress === activityLabels.review.running && steps?.length ? 'Auftrag läuft …' : turn.progress;
-  const label = t(current ? activityLabels[current].running : fallback);
+  // Brief proof calls belong to worksheet preparation. Show a separate
+  // headline only for a sustained check. History always updates immediately.
+  const worksheet = turn.previewKinds?.at(-1) === 'worksheet';
+  const proof = worksheet && current === 'proof';
+  const [longProof, setLongProof] = useState(false);
+  useEffect(() => {
+    if (!proof) return setLongProof(false);
+    const timer = setTimeout(() => setLongProof(true), 1200);
+    return () => clearTimeout(timer);
+  }, [proof]);
+  const last = steps?.at(-1);
+  const preparing = worksheet && (last?.kind === 'worksheet' || last?.kind === 'proof');
+  const idle = fallback === 'Auftrag läuft …' && turn.previewKinds?.length && last?.status !== 'failed'
+    ? activityLabels[preparing ? 'worksheet' : 'offer'].running : fallback;
+  const label = t(proof && !longProof ? activityLabels.worksheet.running : current ? activityLabels[current].running : idle);
   const progress = <span className="lesson-chat-progress" role="status" title={label}>{label}</span>;
   if (!steps?.length) return <div className="chat-activity">{progress}</div>;
   return <details className="chat-activity">
@@ -167,9 +181,8 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
   // panel. Replacing identical HTML invalidates the browser's scroll anchor.
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
   const showArtifacts = complete || exchange.status === 'interrupted';
-  const previewKind = progressTurn?.previewKind;
-  const hasImage = previewKind === 'image' && exchange.effects?.some(effect =>
-    effect.kind === 'media-image' && effect.status === 'confirmed' && effect.previewAvailable !== false);
+  const previews = progressTurn?.previewKinds?.filter(kind => kind !== 'image' || !exchange.effects?.some(effect =>
+    effect.kind === 'media-image' && effect.status === 'confirmed' && effect.previewAvailable !== false));
   const artifacts = showArtifacts ? exchange.artifacts ?? [] : [];
   const {answerHtml, sourceLinks, verified, remaining} = useMemo(() => replyContent(exchange, showArtifacts),
     [exchange.answer, exchange.webSources, exchange.artifacts, showArtifacts]);
@@ -196,7 +209,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
     </div>
     {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
-    {previewKind && !showArtifacts && !hasImage && <GeneratingMaterial kind={previewKind}/>}
+    {!!previews?.length && !showArtifacts && <GeneratingMaterial previews={previews}/>}
     {progressTurn && !showArtifacts && <TurnProgress turn={progressTurn}/>}
     {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
     <WebSources entries={remaining}/>

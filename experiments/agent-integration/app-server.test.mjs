@@ -35,6 +35,7 @@ for await (const line of createInterface({input: process.stdin})) {
   if (method === 'initialize') send({id, result: {}});
   if (method === 'thread/start' || method === 'thread/resume') {
     assert.match(params.developerInstructions, /gewünschten Tiefe.*Klasse.*Warnungen und offene Einschränkungen/);
+    assert.match(params.developerInstructions, /kurze, unterscheidbare Titel.*keine Liste der Dateien/);
     assert.match(params.developerInstructions, /sichtbare Materialliste.*routinemäßige Abschlussfragen/);
     assert.match(params.developerInstructions, /tatsächliche Prüfungen und offene Abnahmen getrennt/);
   }
@@ -371,7 +372,7 @@ test('native image tool is scoped to the image-capable personal thread and compl
         assert.equal(liveTurn.snapshot('test').activities,undefined);
         events.emit('rpc:item/started',{threadId:'main',turnId:'turn',item});
         assert.deepEqual(liveTurn.snapshot('test').activities,enabled ? [{kind:'image',status:'running'}] : undefined);
-        assert.equal(liveTurn.snapshot('test').previewKind, enabled ? 'image' : undefined);
+        assert.equal(liveTurn.snapshot('test').previewKinds?.[0], enabled ? 'image' : undefined);
         for (const turnId of ['old','turn','turn']) events.emit('rpc:item/completed',{threadId:'main',turnId,item});
         await rpc.activeTurn({id:42,method:'item/tool/call',params:{threadId:'main',turnId:'turn',tool:'image_assets',arguments:{}}});
         events.emit('rpc:item/completed',{threadId:'main',turnId:'turn',item:{type:'agentMessage',text:'Fertig'}});
@@ -516,7 +517,7 @@ test('one writing thread handles review gates, clarification and a missed concep
     if (text === 'failure') assert.deepEqual(steps, [{kind:'review', status:'failed'}]);
     if (text === 'off') assert.equal(steps, undefined);
     if (text === 'off' || text === 'package') {
-      assert.equal(liveTurn.snapshot('same').previewKind, text === 'package' ? 'interactive' : undefined);
+      assert.equal(liveTurn.snapshot('same').previewKinds?.[0], text === 'package' ? 'interactive' : undefined);
     }
     if (text === 'concept') assert.equal(reply.text, 'Antwort\n\n**Zusatzprüfung im Nachgang · noch nicht eingearbeitet**\n\nFachhinweis');
     else if (text === 'failure') assert.match(reply.text, /Zusatzprüfung war nicht verfügbar/);

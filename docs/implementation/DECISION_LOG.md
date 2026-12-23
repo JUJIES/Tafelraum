@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Follow verified chat offers through worksheet checks and retries
+
+Keep one inert slot for each verified visual offer plus one draft
+per active category. HTML checks can precede both offers. Only categories go to the active chat. Hide brief proof steps
+from the headline while keeping the history current. Left-align the
+portrait column and centre captions within it. In the QA launcher, serve
+private material links through the same read-only handler as the desktop.
+
 ## 2026-12-23 · Simplify teacher chat replies and material previews
 
 The active reply owns one expandable status below the provisional tile.

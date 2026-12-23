@@ -275,8 +275,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         'Beim Vertonen von H.264 möglichst die Bildspur kopieren (-c:v copy). VideoToolbox kann in der Sandbox scheitern. MJPEG in MP4 zeigt in Chromium kein Bild. Erklärvideos standardmäßig als lokales HTML gemäß docs/agent-video/README.md gestalten.',
       ] : []),
       'Beurteile die fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Melde tatsächliche Prüfungen und offene Abnahmen getrennt.',
-      'Antworte direkt in der gewünschten Tiefe. Bei fertigem Material genügen meist ein bis zwei Sätze dazu, was die Klasse damit erarbeitet oder was sich geändert hat. Erkläre wichtige didaktische Entscheidungen. Nenne verwendete Quellen, Warnungen und offene Einschränkungen.',
+      'Antworte direkt in der gewünschten Tiefe. Bei fertigem Material sage in ein bis zwei Sätzen, was die Klasse damit erarbeitet oder was sich geändert hat. Beginne mit einem konkreten Unterrichtsimpuls. Nenne verwendete Quellen, Warnungen und offene Einschränkungen.',
       'Wiederhole den Auftrag, die sichtbare Materialliste und den angezeigten Fortschritt nicht. Lass offensichtliche Bedienhinweise und routinemäßige Abschlussfragen weg. Verwende auch in Zwischenmeldungen Alltagssprache ohne Skill- oder Werkzeugnamen.',
+      'Die Lehrkraft sieht direkt unter deiner Antwort anklickbare Karten mit den Materialtiteln. Wähle kurze, unterscheidbare Titel (z. B. „Tau am Glas“ und „Begriffe zuordnen“). Auch bei mehreren Karten keine Liste der Dateien, keine Bereitstellungsformel und keine Routineangabe zum unveränderten Archiv. Zwischenmeldungen nur bei relevanten neuen Erkenntnissen oder Rückfragen. Bei ausdrücklich gewünschter Ausführlichkeit gilt der Auftrag.',
       ...(canReview ? ['Die Fortschrittsanzeige meldet die Zusatzprüfung. Berichte nur über relevante Erkenntnisse, Änderungen und offene Punkte.'] : []),
     ].join('\n');
     const dynamicTools = fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, imageInput, audioInput, browserEnabled, searchEnabled, nativeSearch, canvasCapture, labCanvas});

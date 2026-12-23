@@ -70,14 +70,20 @@ worksheet orientation or interactive viewport before thumbnail delivery.
 Keep a 16:10 slot for unknown dimensions, including generated images. Fit
 the complete decoded image inside without resizing the slot or rewrapping
 its neighbours. PDF previews still measure the rendered page.
-The selected live turn can reserve one inert result tile via `previewKind`.
+The selected live turn uses `previewKinds` to reserve inert tiles for
+verified visual offers plus one draft per active category, up to five tiles in total. Never
+count internal recovery checkpoints as additional results. A failed
+worksheet step stays marked as failed while the provisional frame can
+survive a five-second retry window. During worksheet preparation, display
+brief proof checks in the activity list immediately and promote a sustained
+check to the headline after 1.2 seconds.
 Native image generation, generate_image, worksheet staging or revision, and
 inspection of a workspace HTML package or preparation of an interactive offer
 supply the category. Kit and canvas inspection do not. This is a loading
 indicator, not a result guarantee. It survives proof and review even when the
 first activity rolls out of history. Hide it on questions, stop, revocation
-and switches to another conversation. Clear it on failed generation, direct
-archive or placement. The hint carries no content, ID or path and grants no
+and switches to another conversation. Clear the provisional tile on failure (after the retry window for
+worksheets), direct archive or placement. The hint carries no content, ID or path and grants no
 preview access. Use portrait paper or the standard 16:10 frame until the
 actual layout is available. Additional results, different proportions or
 new reply text can still move the tile. Never infer output from the prompt.
@@ -1059,9 +1065,9 @@ titles stay unassigned. Unverified Markdown destinations remain inert.
 The renderer suppresses redundant standalone opening prompts for linked
 cards without changing the saved answer. Multiple remaining sources
 share a collapsed disclosure. A single remaining source stays visible.
-Centre portrait captions and revision labels on the preview, including
-single offers and mixed rows. Portrait galleries narrow caption columns
-while retaining page height.
+Start the first visible sheet on the text margin. Use the actual sheet
+width for the column and centre its caption and revision label beneath it,
+including single offers and mixed rows.
 Mixed landscape galleries retain the shared row height. A linked caption
 opens the verified source while the image opens the local preview.
 

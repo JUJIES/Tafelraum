@@ -265,6 +265,14 @@
   font-size: 13px;
 }
 .chat-result[data-visual]:only-child { --tile-width: min(var(--chat-tile, 176px), 100cqi); }
+/* Two cards fit at full size when one is portrait (110px + 8px gap + 176px).
+   Keep the sheet steady when its companion arrives. */
+@container chat-results (min-width: 294px) {
+  .lesson-chat-panel:not([data-workspace]) .chat-results:has(> :nth-child(2):last-child):has(> .chat-result > .chat-result-tile .chat-preview[data-portrait])
+    > .chat-result[data-visual] {
+    --tile-width: var(--chat-tile, 176px);
+  }
+}
 .chat-artifacts[data-generating] { margin-bottom: 0; }
 @container chat-results (min-width: 352px) {
   .chat-results:has(> [data-visual] ~ [data-visual] ~ [data-visual]) > .chat-result[data-visual] {
@@ -312,24 +320,23 @@
   aspect-ratio: min(1.6, var(--page-ratio));
 }
 
-/* Portrait previews keep the full page height. Narrow only their caption
-   column, leaving landscape images and adopted pairs at their normal size. */
-.lesson-chat-panel:not([data-workspace]) .chat-results:has(> [data-visual] ~ [data-visual]):not(:has(.chat-result-tile .chat-preview[data-page]:not([data-portrait])))
-  > .chat-result[data-visual]:has(> .chat-result-tile .chat-preview[data-portrait]) {
-  --portrait-height: 110px;
-  flex-basis: min(120px, var(--tile-width));
-  justify-items: center;
-  text-align: center;
+/* Use the sheet's own width for the column and caption, so the first
+   visible edge starts on the text margin in both layouts. */
+.lesson-chat-panel:not([data-workspace]) .chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) {
+  container-type: normal;
+  flex-basis: auto;
+  grid-template-columns: max-content;
 }
-/* Portrait previews are centred within their tile, even in a mixed row. */
+.lesson-chat-panel:not([data-workspace]) .chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) > :not(.chat-result-tile) {
+  contain: inline-size;
+  hyphens: auto;
+}
+.lesson-chat-panel:not([data-workspace]) .chat-result-tile .chat-preview[data-portrait] {
+  width: min(var(--tile-width), max(48px, calc(min(110px, var(--tile-width) * .625) * var(--page-ratio))));
+}
 .chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) > :is(.chat-result-title, .chat-result-status) {
   justify-content: center;
   text-align: center;
-}
-.chat-result-tile:has(.chat-preview[data-portrait]) { width: 100%; }
-.chat-result-tile .chat-preview[data-portrait] {
-  margin-inline: auto;
-  width: min(100%, max(48px, var(--portrait-height, min(110px, 62.5%)) * var(--page-ratio)));
 }
 .chat-result[data-visual]:has(> .chat-result-tile) > .chat-result-title {
   max-width: 100%;

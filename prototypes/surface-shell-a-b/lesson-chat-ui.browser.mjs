@@ -181,7 +181,7 @@ async function connectedFixture(page, origin) {
   let searchAvailable = true;
   let effort = 'medium';
   let busy = false;
-  let activities;
+  let activities, previewKinds;
   let collection = true;
   let workMode = 'confirm';
   let workModeError = false;
@@ -238,7 +238,7 @@ async function connectedFixture(page, origin) {
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
           ? {question: 'Weiterarbeiten?', answer: '',
-            previewKind: activities?.length ? 'worksheet' : undefined, activities,
+            previewKinds, activities,
             progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
             steerable: !stopping, steering, pending: request}
           : request ? {pendingRequestId: request.id} : {})}} : {}),
@@ -380,7 +380,7 @@ async function connectedFixture(page, origin) {
     replayEligibility() { suggestionTurnId = turns.at(-1).clientTurnId; },
     connectOtherAccount() { connectionId = 'beta'; chatVersion++; },
     startTurn() { busy = true; chatVersion++; },
-    setActivities(value) { activities = value; },
+    setActivities(value, kinds = ['worksheet']) { activities = value; previewKinds = kinds; },
     rejectSteer() { rejectingSteer = true; },
     prepareOffscreenQuestion() {
       const current = records.get('current');
@@ -1286,6 +1286,7 @@ try {
       assert.equal(await tile.evaluate(node => getComputedStyle(node).borderRadius), '6px');
       const frame = await tile.boundingBox();
       const line = await progress.boundingBox();
+      assert.ok(Math.abs(frame.x - line.x) < 1, 'Worksheet and progress start on the same margin');
       assert.ok(line.y >= frame.y + frame.height && line.y - frame.y - frame.height <= 18);
       const height = (await summary.boundingBox()).height;
       await summary.press('Enter');
@@ -1307,6 +1308,14 @@ try {
       await summary.press('Enter');
       await activity.getByText(de ? 'Fehlgeschlagen' : 'Failed').waitFor();
       await summary.press('Enter');
+      fixture.setActivities([...checked, {kind: 'interactive', status: 'running'}], ['worksheet', 'interactive']);
+      const exercise = generating.locator('.chat-preview [data-kind="interactive"]');
+      await exercise.waitFor();
+      const retained = await tile.boundingBox();
+      assert.ok(Math.abs(retained.x - frame.x) < 1, 'Adding HTML keeps the worksheet on the text margin');
+      assert.ok((await exercise.boundingBox()).x >= retained.x + retained.width);
+      assert.equal(await progress.count(), 1);
+      assert.equal(await generating.locator('button, a, img, iframe, [draggable=true]').count(), 0);
       fixture.setActivities(steps);
       await summary.getByText(creating).waitFor();
       assert.equal(await progress.evaluate(node => getComputedStyle(node).animationName), 'agent-activity-shimmer');

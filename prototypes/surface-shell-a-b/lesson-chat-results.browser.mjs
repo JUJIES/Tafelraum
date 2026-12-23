@@ -422,6 +422,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   }
   await checkCaption();
   const reserved = await sheet.boundingBox();
+  assert.ok(Math.abs(reserved.x - (await results.boundingBox()).x) < 1, 'First sheet starts at the text margin');
   releaseSheet();
   await sheet.locator('img').evaluate(img => img.decode());
   const loaded = await sheet.boundingBox();

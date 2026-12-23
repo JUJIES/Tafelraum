@@ -1424,6 +1424,7 @@ export async function createLessonChatHost({
         if (!writing) throw Error('Das Materialergebnis konnte im laufenden Auftrag nicht gesichert werden.');
         if (replaced) await materialResults.discard(conversationId, replaced).catch(() => {});
         await verifyResultTurn(signal, version);
+        if (!recovery) activeTurn.recordPreview(artifact.kind);
         return artifact;
       } catch (error) {
         // If the writer lost its acknowledgement, confirm the record

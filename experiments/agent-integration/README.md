@@ -117,6 +117,10 @@ under **Einstellungen → Unterrichtsassistent**, complete sign-in and return to
 teacher view. Codex App Server owns the browser callback, credentials and model
 requests. The host checks the user and workspace via `account/read` and lists
 available models via `model/list`. The QA process uses ephemeral credentials.
+The preview server routes private `/__chat_material/` links to the chat
+host before the teacher proxy. Verify that opening an offered exercise
+shows its content in the workspace and in a new tab. An unknown link
+must return 404.
 A restart reopens the synthetic archive and requires a new sign-in.
 Use **ChatGPT trennen** before switching accounts.
 

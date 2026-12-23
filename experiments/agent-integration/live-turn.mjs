@@ -16,9 +16,9 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
   const controller = new AbortController();
   const steering = new Map();
   let sendSteering, inFlightHint;
-  // Reserve one provisional tile across proof/review steps, even after the
-  // creating step leaves the short activity history. Never retain tool input.
-  let preview;
+  // Only public categories survive beyond the activity history, never IDs or paths.
+  const offered = [];
+  const drafts = new Map();
   let pending;
   let revoked = false;
   let progress = 'Auftrag läuft …';
@@ -66,6 +66,11 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       messages.clear();
     },
     stop() { controller.abort(); },
+    recordPreview(kind) {
+      if (controller.signal.aborted || !['image', 'worksheet', 'interactive'].includes(kind)) return;
+      offered.push(kind);
+      drafts.delete(kind);
+    },
     beginActivity(tool) {
       const kind = activities.get(tool);
       if (!kind || controller.signal.aborted) return;
@@ -74,11 +79,19 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       steps.push(step);
       if (steps.length > 5) steps.shift();
       const type = kind === 'revision' ? 'worksheet' : kind === 'inspection' ? 'interactive' : kind;
-      if (['worksheet', 'image', 'interactive'].includes(type)) preview = {type, step};
+      // HTML inspection may precede the worksheet offer. Revisions reuse
+      // their own slot without displacing another material type.
+      if (['worksheet', 'image', 'interactive'].includes(type)) drafts.set(type, {step});
       return success => {
         step.status = success ? 'ended' : 'failed';
-        if (!success && preview?.step === step) preview = undefined;
-        if (success && (kind === 'place' || kind === 'archive')) preview = undefined;
+        const draft = drafts.get(type);
+        if (!success && draft?.step === step) {
+          // A worksheet validation can be followed immediately by a corrected draft.
+          // Keep the frame briefly. The failed step itself is visible immediately.
+          if (type === 'worksheet') draft.expires = Date.now() + 5000;
+          else drafts.delete(type);
+        }
+        if (success && (kind === 'place' || kind === 'archive')) drafts.clear();
       };
     },
     report(text) { if (!revoked) progress = text; },
@@ -93,9 +106,14 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
           ...(pending ? {pendingRequestId: pending.request.id} : {}),
           ...(pending?.request.kind === 'approval' ? {pendingApprovalId: pending.request.id} : {})};
       }
+      const previewKinds = [...offered];
+      for (const [type, draft] of drafts) {
+        if (previewKinds.length >= 5) break;
+        if (!draft.expires || draft.expires > Date.now()) previewKinds.push(type);
+      }
       return {id, conversationId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
         ...(!pending && !controller.signal.aborted && steps.length ? {
-          activities: steps.map(step => ({...step})), ...(preview && {previewKind: preview.type}),
+          activities: steps.map(step => ({...step})), ...(previewKinds.length && {previewKinds}),
         } : {}),
         answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request,
         steerable: this.steerable, steering: this.steeringEntries()};
