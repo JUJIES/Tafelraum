@@ -221,7 +221,15 @@ its own search. Each call checks at most 16 lessons and 40 entries, returning
 up to 10 matches with excerpts of at most 300 characters. Exact phrases rank
 first within that batch. Pass `next` as `after` with unchanged filters.
 Restart after catalogue changes. `unavailable` counts failed extractions.
-Names can match even without readable text. HTML uses the static package entry
+Lesson titles and names can match even without readable text. A full
+lesson-title match (`match: "lesson"`) returns the material without opening
+its document. Mixed hits are labelled `lesson+name` or `lesson+text`.
+Lessons without materials remain discoverable through archive navigation.
+`hasMore` indicates another batch. Each call checks current access and rereads
+the inventory. Within a turn, an identical query with the same result
+returns `unchanged: true` and keeps the references without repeating
+excerpts. The author and reviewer have separate result fingerprints.
+HTML uses the static package entry
 (up to 200,000 bytes), omitting scripts and styles. PDF extraction is bounded
 to 2 MiB of text. Scans need a separate visual read. Search never runs HTML.
 Read-only inventory and ordinary inventory share removal and reimport rules.

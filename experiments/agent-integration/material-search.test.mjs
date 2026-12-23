@@ -24,8 +24,8 @@ function searchFixture({collection = true, entries = [], files, checkAccess, cat
     personal: true, accountSession: true, collection, workMode: 'draft', files, checkAccess,
     trackMaterial(id, path) { tracked.push([id, path]); },
   });
-  async function search(query, options = {}, signal = AbortSignal.timeout(3000)) {
-    const [item] = await studio.call('search_materials', {query, ...options}, signal);
+  async function search(query, options = {}, signal = AbortSignal.timeout(3000), reviewer = false) {
+    const [item] = await studio.call('search_materials', {query, ...options}, signal, undefined, {reviewer});
     return JSON.parse(item.text);
   }
   return {search, reads, tracked};
@@ -83,10 +83,45 @@ test('search continues within a lesson and after a page without matches', async 
   const {search} = searchFixture({entries: Array.from({length: 52}, (_, i) => page('p' + i, i >= 40 ? 'Leni' : 'Tom'))});
   const first = await search('Leni');
   assert.equal(first.scanned, 40);
+  assert.equal(first.hasMore, true);
   assert.deepEqual(first.matches, []);
   const second = await search('Leni', {after: first.next});
   assert.equal(second.matches.length, 10);
   const last = await search('Leni', {after: second.next});
   assert.deepEqual(last.matches.map(hit => hit.path), ['p50', 'p51']);
   assert.equal(last.next, undefined);
+});
+
+test('lesson titles find materials without extraction and combine with document terms', async () => {
+  let opened = 0;
+  const entry = {path: 'one', title: 'Bogen', async read() { opened++; return 'Fahrzeit'; }};
+  const {search, tracked} = searchFixture({entries: [entry]});
+  const result = await search('station 4');
+  assert.deepEqual(result.matches.map(hit => [hit.path, hit.match]), [['one', 'lesson']]);
+  assert.equal(opened, 0);
+  assert.deepEqual(tracked.at(-1), [previous.id, 'one']);
+  assert.equal((await search('Station Fahrzeit')).matches[0].match, 'lesson+text');
+  assert.equal((await search('Station Bogen')).matches[0].match, 'lesson+name');
+  assert.deepEqual((await search('Physik')).matches, []);
+  assert.deepEqual((await searchFixture({collection: false, entries: [entry]}).search('Station 4')).matches, []);
+});
+
+test('short excerpts keep headings and a repeated query still observes changed content', async () => {
+  let body = 'Seilbahn ' + 'Weg '.repeat(50) + 'Fahrzeit';
+  const {search} = searchFixture({entries: [{path: 'one', read: async () => body + ' Ende'.repeat(60)}]});
+  const first = await search('Fahrzeit');
+  assert.equal(first.hasMore, false);
+  assert.equal(first.unchanged, undefined);
+  assert.ok(first.matches[0].excerpt.startsWith(body));
+  await search('Seilbahn');
+  const repeated = await search('Fahrzeit');
+  assert.equal(repeated.unchanged, true);
+  assert.equal(repeated.matches[0].excerpt, undefined);
+  assert.equal(repeated.matches[0].path, 'one');
+  const review = await search('Fahrzeit', {}, undefined, true);
+  assert.equal(review.matches[0].excerpt, first.matches[0].excerpt);
+  body = 'Fähre Fahrzeit';
+  const second = await search('Fahrzeit');
+  assert.equal(second.unchanged, undefined);
+  assert.ok(second.matches[0].excerpt.startsWith(body));
 });

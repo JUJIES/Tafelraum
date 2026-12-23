@@ -1,21 +1,23 @@
 import {htmlSearchText, pdfSearchText} from './document-read.mjs';
-
 import {serverModule} from './host-layout.mjs';
 
 const {normalizeScheduledFor} = await import(serverModule('teaching-agent-protocol.mjs'));
 const normalize = text => text.normalize('NFKC').replace(/\u00ad/g, '').replace(/\s+/gu, ' ').trim();
 
-function matchDocument(title, text, phrase, words, pdf) {
+function matchDocument(title, text, phrase, words, pdf, lessonTitle) {
   const name = normalize(title).toLowerCase();
   const body = normalize(text);
   const lower = body.toLowerCase();
   const exact = lower.indexOf(phrase);
-  if (exact < 0 && !words.every(word => lower.includes(word) || name.includes(word))) return;
-  const at = exact >= 0 ? exact : words.map(word => lower.indexOf(word)).find(index => index >= 0);
-  if (at === undefined) return {score: 1, match: 'name'};
-  const start = Math.max(0, at - 90);
+  const needsLesson = words.filter(word => !lower.includes(word) && !name.includes(word));
+  if (!needsLesson.every(word => lessonTitle.includes(word))) return;
+  const term = exact >= 0 ? phrase : words.find(word => lower.includes(word));
+  if (!term) return {score: 1, match: needsLesson.length ? 'lesson+name' : 'name'};
+  // Keep the heading for short worksheets, even for a match near the end.
+  const at = exact >= 0 ? exact : lower.indexOf(term);
+  const start = at + term.length <= 300 ? 0 : at - 90;
   const excerpt = body.slice(start, start + 300);
-  return {score: exact >= 0 ? 3 : 2, match: 'text', excerpt,
+  return {score: exact >= 0 ? 3 : 2, match: needsLesson.length ? 'lesson+text' : 'text', excerpt,
     ...(pdf && {page: pageAt(text, at)})};
 }
 
@@ -49,6 +51,8 @@ export async function searchMaterials(args, {catalog, visit, signal}) {
   for (let i = first; i < lessons.length; i++) {
     const lesson = lessons[i];
     if (i - first >= 16) { next = {id: lesson.id, index: 0}; break; }
+    const lessonTitle = normalize(lesson.title ?? '').toLowerCase();
+    const titleMatch = words.every(word => lessonTitle.includes(word));
     await visit(lesson, async (entries, track) => {
       const start = i === first && after ? after.index : 0;
       if (start > entries.length) throw Error('Materialliste geändert. Starte die Suche erneut.');
@@ -59,18 +63,19 @@ export async function searchMaterials(args, {catalog, visit, signal}) {
         if (source.path) await track(source);
         scanned++;
         let text = '';
-        if (read) {
+        if (read && !titleMatch) {
           try { text = await read(); }
           catch { signal.throwIfAborted(); unavailable++; }
         }
-        const hit = matchDocument([source.title, source.path].join(' '), text, phrase, words, pdf);
+        const hit = titleMatch ? {score: lessonTitle.includes(phrase) ? 3 : 2, match: 'lesson'}
+          : matchDocument([source.title, source.path].join(' '), text, phrase, words, pdf, lessonTitle);
         if (hit) hits.push({lesson: lesson.id, source: lesson.breadcrumb ?? lesson.title,
           scheduledFor: lesson.scheduledFor, ...source, ...hit});
       }
     });
     if (next) break;
   }
-  return {scanned, unavailable, next, matches: hits.sort((a, b) => b.score - a.score).map(({score, ...hit}) => hit)};
+  return {scanned, unavailable, hasMore: Boolean(next), next, matches: hits.sort((a, b) => b.score - a.score).map(({score, ...hit}) => hit)};
 }
 
 export function contextDocument(file, load, signal) {
