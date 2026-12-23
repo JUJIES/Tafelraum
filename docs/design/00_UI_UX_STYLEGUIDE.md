@@ -54,6 +54,14 @@ ImageGen mockups should identify themselves as UI mockups and test one stated qu
 
 Review the change using the real task. Confirm that the action is discoverable, the main and secondary controls are distinct, text is necessary, focus is visible and the canvas remains dominant. Record anything still unverified on hardware. Iterate on one visual observation at a time, make a focused change and compare the same browser state. Preserve unrelated content and data flow. Screenshots are evidence for visual behaviour only.
 
+## Control motion
+
+Use the shared CSS timings for press (70 ms), hover (100 ms), selection
+(140 ms), menus (150 ms) and previews (180 ms). Keep the existing 200 ms
+panel layout transition. Fade in archive and chat menus without moving
+focus or drop targets. Respect reduced motion. Do not delay commands,
+animate ink or change the projected scene to provide control feedback.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. On neutral shell, toolbar, settings and dialog buttons, hover and keyboard focus use the same internal `--button-hover-bg` surface. It mixes `--toolbar-strong` with 12% text colour, including on buttons with existing backgrounds. Do not add an external blue ring or focus offset, including on an automatically focused close button. Keyboard focus must stay visible. Active selections, destructive actions, inputs and canvas handles retain their distinct states.

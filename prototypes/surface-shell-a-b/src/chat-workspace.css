@@ -122,9 +122,9 @@
 
 /* Keep the reading position and pointer targets fixed while changing views. */
 @media (prefers-reduced-motion: no-preference) {
-  .lesson-chat-panel[data-workspace] .lesson-chat-overview,
+  .lesson-chat-panel[data-workspace] .lesson-chat-overview { animation: chat-reveal var(--control-select); }
   .chat-side > :is(img, video, .chat-side-stage) {
-    animation: chat-reveal 140ms ease-out;
+    animation: chat-reveal var(--preview-motion);
   }
 }
 @keyframes chat-reveal {

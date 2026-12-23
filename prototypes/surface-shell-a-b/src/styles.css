@@ -1,6 +1,14 @@
 @import "./theme-tokens.css";
 @import "./button-states.css";
 
+:root {
+  --control-hover: 100ms ease-out;
+  --control-press: 70ms;
+  --control-select: 140ms ease-out;
+  --menu-motion: 150ms ease-out;
+  --preview-motion: 180ms ease-out;
+}
+
 /* Animate the available space once so panels, canvas and docks share each frame. */
 @property --archive-progress {
   syntax: "<number>";
@@ -236,7 +244,7 @@ button {
   color: var(--text);
   background: var(--toolbar);
   box-shadow: var(--shadow-soft);
-  animation: settings-popover-in 140ms ease-out both;
+  animation: settings-popover-in var(--menu-motion) both;
 }
 
 .desktop-update-illustration {
@@ -347,7 +355,7 @@ button {
   color: var(--text);
   background: var(--toolbar);
   box-shadow: var(--shadow-soft);
-  animation: settings-popover-in 140ms ease-out both;
+  animation: settings-popover-in var(--menu-motion) both;
 }
 
 .settings-option {
@@ -1020,7 +1028,7 @@ button {
   border-radius: 14px;
   background: var(--toolbar);
   box-shadow: var(--shadow);
-  animation: lesson-material-preview-in 120ms ease-out;
+  animation: lesson-material-preview-in var(--preview-motion);
   transform-origin: right center;
 }
 
@@ -1335,6 +1343,23 @@ button {
 
 .archive-branch summary::-webkit-details-marker {
   display: none;
+}
+
+/* Highlight the destination without moving the drag target. */
+@media (prefers-reduced-motion: no-preference) {
+  .archive-sortable, .archive-branch summary, .lesson-material-item,
+  .archive-context-menu button, .archive-add-button, .settings-option {
+    transition: background-color var(--control-hover), border-color var(--control-select);
+  }
+
+  .archive-context-menu, .lesson-chat-menu:not([hidden]) {
+    animation: menu-reveal var(--menu-motion);
+  }
+}
+
+@keyframes menu-reveal {
+  from { opacity: .76; }
+  to { opacity: 1; }
 }
 
 .archive-branch summary:hover {
@@ -4302,7 +4327,7 @@ button {
   color: var(--text-muted);
   background: color-mix(in srgb, var(--toolbar-strong) 54%, transparent);
   cursor: pointer;
-  transition: color 130ms ease, background-color 130ms ease, transform 130ms ease;
+  transition: color var(--control-hover), background-color var(--control-hover), transform var(--control-select);
 }
 
 .toolbar-overflow-button:is(:hover, :focus-visible) {
@@ -4413,7 +4438,7 @@ button {
   color: var(--text-muted);
   background: transparent;
   cursor: pointer;
-  transition: color 130ms ease, background-color 130ms ease, transform 130ms ease;
+  transition: color var(--control-hover), background-color var(--control-hover), transform var(--control-select);
 }
 
 .tool-button,
@@ -4446,7 +4471,7 @@ button {
 .tool-button > .fluent-toolbar-icon,
 .tool-button > .fluent-shape-icon {
   transform: scale(1);
-  transition: color 170ms ease-out, transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: color var(--control-select), transform var(--control-select);
 }
 
 .fluent-toolbar-icon,
@@ -4477,7 +4502,7 @@ button {
 
 .tool-ink-icon .tool-pencil-icon path {
   stroke: none;
-  transition: fill 170ms ease-out;
+  transition: fill var(--control-select);
 }
 
 .tool-pencil-icon-body {
@@ -4503,7 +4528,7 @@ button {
 
 .tool-highlighter-icon path {
   stroke: none;
-  transition: fill 170ms ease-out;
+  transition: fill var(--control-select);
 }
 
 .tool-highlighter-icon-body {
@@ -4556,9 +4581,10 @@ button {
   color: var(--text);
 }
 
-.tool-button:active,
+.tool-button:active:not(:disabled),
 .action-button:active:not(:disabled) {
-  transform: scale(0.96);
+  transition-duration: var(--control-press);
+  transform: scale(0.98);
 }
 
 .tool-button[aria-pressed="true"] {
@@ -4571,7 +4597,7 @@ button {
 .tool-button[aria-pressed="true"] > .tool-ink-icon,
 .tool-button[aria-pressed="true"] > .fluent-toolbar-icon,
 .tool-button[aria-pressed="true"] > .fluent-shape-icon {
-  transform: scale(1.1);
+  transform: scale(1.05);
 }
 
 .tool-button[aria-pressed="true"] .tool-button-label {
@@ -5029,6 +5055,10 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tool-button:active:not(:disabled), .action-button:active:not(:disabled) {
+    transform: none;
+  }
+
   *,
   *::before,
   *::after {
