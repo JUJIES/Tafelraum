@@ -297,6 +297,11 @@
   justify-items: center;
   text-align: center;
 }
+/* Portrait previews are centred within their tile, even in a mixed row. */
+.chat-result:has(> .chat-result-tile .chat-preview[data-portrait]) > :is(.chat-result-title, .chat-result-status) {
+  justify-content: center;
+  text-align: center;
+}
 .chat-result-tile:has(.chat-preview[data-portrait]) { width: 100%; }
 .chat-result-tile .chat-preview[data-portrait] {
   margin-inline: auto;

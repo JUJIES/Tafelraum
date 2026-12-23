@@ -49,7 +49,7 @@ button:focus-visible {
 
 :root .app-shell :is(
     .topbar-utility-group .action-button.icon-only,
-    .archive-toggle, .archive-add-button, .archive-folder-edit-action,
+    .archive-toggle, .archive-add-button, .archive-folder-edit-action, .rename-action,
     .archive-create-row button, .archive-trash-item > button,
     .toolbar .tool-button, .toolbar .action-button.icon-only, .toolbar .drag-handle,
     .toolbar-visibility-button, .toolbar-overflow-button, .student-notes-trigger,

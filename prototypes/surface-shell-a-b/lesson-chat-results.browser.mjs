@@ -238,7 +238,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   let version = 0;
   let includeMixed = false;
   let removed = false;
-  let offerCount = !workspace && width === 280 ? 2 : 3;
+  let offerCount = workspace ? 3 : width === 280 ? 2 : 1;
   let releaseSheet;
   const sheetReady = new Promise(resolve => { releaseSheet = resolve; });
   let finishAdoption;
@@ -405,11 +405,30 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   await sheet.waitFor();
   await sheet.locator('.chat-preview-loading').waitFor();
   assert.ok(await sheet.isEnabled());
+  async function checkCaption() {
+    const offset = await cards.first().evaluate(card => {
+      const preview = card.querySelector('.chat-preview').getBoundingClientRect();
+      // A hyphenated first line can include a separate rectangle for the hyphen.
+      const rects = [...card.querySelector('.chat-result-title bdi').getClientRects()];
+      const line = rects.filter(rect => rect.top === rects[0].top);
+      const center = (Math.min(...line.map(r => r.left)) + Math.max(...line.map(r => r.right))) / 2;
+      return center - (preview.x + preview.width / 2);
+    });
+    assert.ok(Math.abs(offset) < 1, 'Portrait caption offset ' + offset);
+  }
+  await checkCaption();
   const reserved = await sheet.boundingBox();
   releaseSheet();
   await sheet.locator('img').evaluate(img => img.decode());
   const loaded = await sheet.boundingBox();
   assert.ok(Math.abs(loaded.height - reserved.height) < 1 && Math.abs(loaded.width - reserved.width) < 1);
+  await checkCaption();
+  if (offerCount === 1) {
+    await screenshots(page, stem + '-Ein-Angebot');
+    offerCount = 3;
+    version++;
+    await cards.nth(2).waitFor();
+  }
   if (offerCount === 2) {
     await cloud.locator('img').evaluate(img => img.decode());
     assert.equal(await cards.count(), 2);
@@ -458,6 +477,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   assert.equal(await firstAdoption.getAttribute('aria-label'), adoptionName);
   assert.equal(await firstAdoption.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
   assert.equal(await exchange.locator('.chat-speech').count(), 1);
+  await checkCaption();
   const firstPreview = await sheet.boundingBox();
   const firstTitle = await first.locator('.chat-result-title').boundingBox();
   assert.ok(firstTitle.y - firstPreview.y - firstPreview.height <= 8);

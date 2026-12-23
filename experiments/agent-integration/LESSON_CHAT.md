@@ -1027,7 +1027,9 @@ titles stay unassigned. Unverified Markdown destinations remain inert.
 The renderer suppresses redundant standalone opening prompts for linked
 cards without changing the saved answer. Multiple remaining sources
 share a collapsed disclosure. A single remaining source stays visible.
-Portrait galleries narrow caption columns while retaining page height.
+Centre portrait captions and revision labels on the preview, including
+single offers and mixed rows. Portrait galleries narrow caption columns
+while retaining page height.
 Mixed landscape galleries retain the shared row height. A linked caption
 opens the verified source while the image opens the local preview.
 

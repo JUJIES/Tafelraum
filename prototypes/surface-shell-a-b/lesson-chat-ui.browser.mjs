@@ -943,7 +943,11 @@ try {
       await rowMenu.getByRole('menuitem', {name: de ? 'Umbenennen' : 'Rename'}).click();
       await title.fill('Taupunkt und Kondensation');
       await captureRow('Umbenennen');
-      await title.press('Enter');
+      const actions = overview.locator('.lesson-chat-rename button');
+      assert.deepEqual(await actions.allTextContents(), ['', '']);
+      await actions.first().locator('svg.lucide-check').waitFor();
+      await actions.last().locator('svg.lucide-x').waitFor();
+      await overview.getByRole('button', {name: de ? 'Speichern' : 'Save', exact: true}).click();
       await oldRow.getByText('Taupunkt und Kondensation').waitFor();
       assert.equal(await currentRow.getAttribute('aria-current'), 'true');
       await oldRow.press('Shift+F10');

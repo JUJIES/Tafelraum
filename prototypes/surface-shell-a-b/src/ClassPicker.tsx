@@ -1,3 +1,4 @@
+import {RenameActions} from './RenameActions';
 import { navigateMenu } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -59,6 +60,11 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
     if (error && !saving) input.current?.focus();
   }, [error, saving]);
 
+  function cancelEdit() {
+    setEditor(null);
+    setError("");
+  }
+
   function beginRename() {
     setName(active.label);
     setError("");
@@ -70,7 +76,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
       // Keep editor keys away from canvas shortcuts.
       if (event.key === "Escape") {
         event.stopPropagation();
-        if (editor && !saving) { setEditor(null); setError(""); }
+        if (editor && !saving) cancelEdit();
         else close(true);
       }
       if (!editor && open) navigateMenu(event, ".class-picker-popover button:not(:disabled)");
@@ -106,10 +112,12 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
             onChange={(event) => { setName(event.target.value); setError(""); }}
             aria-invalid={Boolean(error)} aria-describedby={error ? "class-picker-error" : undefined} />
           {error && <p id="class-picker-error" role="alert">{t(error)}</p>}
-          <div className="class-picker-editor-actions">
-            <button type="button" disabled={saving} onClick={() => { setEditor(null); setError(""); }}>{t("Abbrechen")}</button>
-            <button type="submit" disabled={saving || !name.trim()}>{saving ? t("Speichern…") : editor.previousLabel === undefined ? t("Anlegen") : t("Speichern")}</button>
-          </div>
+          {editor.previousLabel === undefined ? <div className="class-picker-editor-actions">
+            <button type="button" disabled={saving} onClick={cancelEdit}>{t("Abbrechen")}</button>
+            <button type="submit" disabled={saving || !name.trim()}>{saving ? t("Speichern…") : t("Anlegen")}</button>
+          </div> : <div className="class-picker-rename-actions">
+            <RenameActions disabled={!name.trim()} saving={saving} onCancel={cancelEdit}/>
+          </div>}
         </form> : <>
           <div className="class-picker-heading">{t("Klassen & Kurse")}</div>
           <div className="class-picker-list">

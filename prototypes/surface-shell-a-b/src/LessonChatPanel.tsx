@@ -1,3 +1,4 @@
+import {RenameActions} from './RenameActions';
 import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {ChatConversationList} from './ChatConversationList';
@@ -691,9 +692,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     }}>
       <input aria-label={t('Gesprächstitel')} value={rename.title} required autoFocus readOnly={chat.changing}
         onChange={event => setRename({...rename, title: event.target.value})}/>
-      <button type="submit" className="action-button" disabled={!manageable(item) || !rename.title.trim()}>{t('Speichern')}</button>
-      <button type="button" className="action-button icon-only" aria-label={t('Abbrechen')} title={t('Abbrechen')}
-        onClick={closeRename}><X size={18} aria-hidden="true"/></button>
+      <RenameActions disabled={!manageable(item) || !rename.title.trim()} onCancel={closeRename}/>
     </form>;
   }
 

@@ -1301,6 +1301,7 @@ button {
   background: var(--canvas); color: var(--text); font: inherit; font-size: 14px;
 }
 .class-picker-editor p { margin: 0; color: var(--danger); font-size: 12px; }
+.class-picker-rename-actions { display: flex; justify-content: flex-end; gap: 4px; }
 .class-picker-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .class-picker-editor-actions button {
   min-height: 48px; padding: 0 10px; border: 0; border-radius: 8px;

@@ -137,6 +137,10 @@ try {
   const classTrigger = page.locator(".class-picker-trigger");
   await classTrigger.press("ArrowDown");
   await page.locator(".class-picker-actions").getByRole("button", {name:"Umbenennen"}).press("Enter");
+  const editor = page.locator(".class-picker-editor");
+  assert.deepEqual(await editor.locator("button").allTextContents(), ["", ""]);
+  await editor.getByRole("button", {name:"Speichern"}).locator("svg.lucide-check").waitFor();
+  await editor.getByRole("button", {name:"Abbrechen"}).locator("svg.lucide-x").waitFor();
   await page.locator("#class-picker-name").press("Escape");
   await page.locator('.class-picker-option[aria-current="true"]:focus').waitFor();
   await page.keyboard.press("Escape");

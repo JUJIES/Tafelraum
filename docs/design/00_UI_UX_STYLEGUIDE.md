@@ -62,6 +62,12 @@ panel layout transition. Fade in archive and chat menus without moving
 focus or drop targets. Respect reduced motion. Do not delay commands,
 animate ink or change the projected scene to provide control feedback.
 
+## Renaming
+
+Use a checkmark to confirm and an X to cancel, in that order. Give both
+buttons a localized accessible name and tooltip. Keep Enter and Escape
+available in the name field. Chat and class editors share `RenameActions`.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area
