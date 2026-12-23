@@ -345,6 +345,15 @@ With collection access enabled under **Agentenrechte**, the assistant can read v
 material, saved context and canvas content within the existing tool boundaries.
 Opening a lesson and confirming a write remain distinct operations.
 
+Collection consent and work mode have separate v2 scope hashes. Each binds
+the verified recipient, canonical archive and profile paths and all five
+directory identities (archive, _private, lesson-agent, conversations and
+profile). Use inode and birth time in nanoseconds when available, otherwise
+retain device and inode. Live checks still pin device and inode. Under the
+store lock the first lookup imports only the exact current v1 scope or saves
+the safe default. A revocation stores an explicit denial. Never search across
+old device numbers. Older builds cannot see these new decisions.
+
 Uploaded and saved context documents report the exact text span supplied.
 PDF reads report the total number of pages and the selected page. Use
 `lesson_context` by file ID to read later pages or text offsets. Use
@@ -1274,7 +1283,11 @@ the stored recipient and refreshes the model list. A directory lock prevents
 simultaneous use. Under that lock, publish the binding and the cleanup journal
 (`scratch.json`) by atomic rename. If the journal write fails before launch,
 remove the empty profile. After a crash, only remove a profile matching the
-recorded directory identity. Normal shutdown retains the login and expires connection-scoped
+recorded directory identity. Check the inode and birth time on the same
+live volume as the locked parent. If only the device number changed and
+an older journal lacks a birth time, move the private directory aside as
+`recovered-<uuid>` under the lock. Never load or automatically delete that
+residue. Normal shutdown retains the login and expires connection-scoped
 automation. Explicit disconnect or disabling the service removes the local
 binding and requests `account/logout`. If revocation cannot be confirmed,
 check the ChatGPT account settings.

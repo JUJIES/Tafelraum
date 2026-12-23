@@ -335,6 +335,38 @@ test('wrong workspace on restore never connects, signs out the foreign account o
   assert.deepEqual(await readdir(directory), []);
 });
 
+test('renumbered Mac volume restores the Keychain path, preserving unverified legacy scratch', mac, async t => {
+  const {loginOnce, host, opened, directory} = await isolated(t);
+  const a = await loginOnce();
+  const journal = join(directory, 'scratch.json');
+  const template = JSON.parse(await readFile(journal));
+  assert.equal(template.birthtimeNs, String((await lstat(opened[0], {bigint: true})).birthtimeNs));
+  await a.session.close();
+  for (const variant of ['current', 'legacy', 'replacement']) {
+    await mkdir(opened[0], {mode: 0o700});
+    const {dev, ino, birthtimeNs} = await lstat(opened[0], {bigint: true});
+    const record = {...template, dev: String(dev + 2n), ino: String(ino), birthtimeNs: String(birthtimeNs)};
+    if (variant === 'legacy') delete record.birthtimeNs;
+    if (variant === 'replacement') record.birthtimeNs = String(birthtimeNs + 1n);
+    await writeFile(join(opened[0], 'keep'), variant);
+    await writeFile(journal, JSON.stringify(record), {mode: 0o600});
+    const b = host();
+    await b.session.restore();
+    if (variant === 'replacement') {
+      assert.equal(b.session.status().phase, 'error');
+      assert.equal(b.calls.length, 0);
+      assert.equal(await readFile(join(opened[0], 'keep'), 'utf8'), variant);
+    } else {
+      assert.equal(b.session.status().phase, 'connected');
+      assert.equal(opened.at(-1), opened[0]);
+      await b.session.close();
+      const recovered = (await readdir(directory)).filter(name => name.startsWith('recovered-'));
+      assert.equal(recovered.length, variant === 'legacy' ? 1 : 0);
+      if (recovered.length) assert.equal(await readFile(join(directory, recovered[0], 'keep'), 'utf8'), variant);
+    }
+  }
+});
+
 test('after a crash remove only the owned scratch directory, reject replaced folders and symlinked bindings', mac, async t => {
   const {loginOnce, host, opened, root, directory} = await isolated(t);
   await (await loginOnce()).session.close();

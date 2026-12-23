@@ -243,6 +243,15 @@ Codex files are cleaned up separately. Credentials stay outside archive
 backups. Permissions and protected offers from the previous login system
 do not transfer automatically.
 
+After an interrupted session, a legacy scratch folder whose identity cannot
+be fully verified after a Mac volume number change may remain in the private
+account folder as `recovered-<uuid>`. Treat it as sensitive local chat data.
+The assistant starts with fresh scratch. Archive search and work mode now
+survive volume renumbering where directory birth times are available. If an
+old setting no longer matches at first use, check **Agentenrechte** and the
+work mode again. Recheck permissions before using an older build, which
+reads only its own settings.
+
 Use **ChatGPT trennen** to remove the local binding and request logout.
 If the app cannot confirm revocation, check the ChatGPT account settings.
 Disconnecting leaves local conversations and archived materials intact.

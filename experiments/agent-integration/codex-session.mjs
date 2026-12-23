@@ -103,8 +103,20 @@ async function openBinding(directory) {
     const path = join(directory, 'login-' + record.id);
     const current = await lstat(path, {bigint: true}).catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (current) {
-      if (!current.isDirectory() || String(current.dev) !== record.dev || String(current.ino) !== record.ino) throw Error(loginFailed);
-      await rm(path, {recursive: true, force: true});
+      const parent = await lock.stat({bigint: true});
+      if (!current.isDirectory() || current.uid !== parent.uid || current.dev !== parent.dev ||
+          String(current.ino) !== record.ino || typeof record.dev !== 'string' || !/^\d+$/.test(record.dev)) {
+        throw Error(loginFailed);
+      }
+      if (record.birthtimeNs !== undefined && String(current.birthtimeNs) !== record.birthtimeNs) throw Error(loginFailed);
+      if (String(current.dev) !== record.dev && !(current.birthtimeNs > 0n && record.birthtimeNs)) {
+        // Legacy journal after device renumbering. Preserve unproven contents
+        // privately and free the canonical Keychain path without reusing them.
+        if (current.mode & 0o077n) throw Error(loginFailed);
+        await rename(path, join(directory, 'recovered-' + randomUUID()));
+      } else {
+        await rm(path, {recursive: true, force: true});
+      }
     }
     await rm(journal);
   }
@@ -126,8 +138,8 @@ async function openBinding(directory) {
       const profileDir = join(directory, 'login-' + id);
       await mkdir(profileDir, {mode: 0o700});
       try {
-        const {dev, ino} = await lstat(profileDir, {bigint: true});
-        await writeRecord(journal, {id, dev: String(dev), ino: String(ino)});
+        const {dev, ino, birthtimeNs} = await lstat(profileDir, {bigint: true});
+        await writeRecord(journal, {id, dev: String(dev), ino: String(ino), birthtimeNs: String(birthtimeNs)});
       } catch (error) {
         // The account process has not started yet. Only remove an empty directory.
         await rmdir(profileDir);

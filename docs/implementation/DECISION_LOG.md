@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Stable Mac assistant settings across restarts
+
+Keep device numbers for live file checks. For persisted archive search and
+work mode, prefer inode and directory birth time to survive renumbering.
+Import only exact legacy matches once, including a durable default on misses.
+Keep the Keychain path stable and isolate unverifiable legacy scratch.
+
 ## 2026-12-23 · Additional AI review in lesson chat
 
 Use a magnifying glass with a check mark and identify the read-only AI

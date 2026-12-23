@@ -1,7 +1,7 @@
 import {helperPython} from './host-layout.mjs';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {lstat, realpath, stat} from 'node:fs/promises';
+import {lstat, realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
@@ -114,6 +114,11 @@ function verifiedContext(file, id) {
   throw Error('Ungültige gespeicherte Kontextdatei.');
 }
 
+// Device numbers pin live handles but can change after a macOS restart.
+export function persistentDirectoryId(info) {
+  return info.birthtimeNs > 0n ? `born:${info.birthtimeNs}:${info.ino}` : `${info.dev}:${info.ino}`;
+}
+
 export async function openLessonFiles(archive, workspace) {
   // The host chooses the archive (which may have an OS-level alias). The
   // helper walks its canonical components without following links and pins
@@ -122,37 +127,37 @@ export async function openLessonFiles(archive, workspace) {
   const [identity] = await operate(path, null, 'init', []);
   // The profile is outside the archive. A copied archive cannot grant itself access.
   const profile = workspace && await realpath(workspace);
-  const info = profile && await stat(profile, {bigint: true});
+  const store = join(path, '_private', 'lesson-agent');
+  const dirs = profile && await Promise.all([path, join(path, '_private'), store, join(store, 'conversations'), profile]
+    .map(dir => lstat(dir, {bigint: true})));
+  if (dirs && dirs.some((info, i) => !info.isDirectory() || (i < identity.length && `${info.dev}:${info.ino}` !== identity[i]))) {
+    throw Error('Das Archiv oder Profil wurde ausgetauscht.');
+  }
+  const info = dirs && dirs.at(-1);
   const profileId = info && `${info.dev}:${info.ino}`;
   function profileScope(kind, recipient) {
     if (profile && typeof recipient === 'string' && keyPattern.test(recipient)) {
-      return digest(JSON.stringify([kind, path, identity, profile, profileId, recipient]));
+      return {
+        scope: digest(JSON.stringify([kind + '-v2', path, profile, dirs.map(persistentDirectoryId), recipient])),
+        legacyScope: digest(JSON.stringify([kind + '-v1', path, identity, profile, profileId, recipient])),
+      };
     }
   }
   async function collection(recipient, granted) {
-    const scope = profileScope('collection-read-v1', recipient);
+    const scope = profileScope('collection-read', recipient);
     if (!scope) {
       if (granted === undefined) return false;
       throw Error('Für die Sammlung wird ein verifiziertes Konto benötigt.');
     }
-    // Most profiles have no grant. Absence can only deny access. A positive
-    // decision always goes through the descriptor-relative store.
-    if (granted === undefined) {
-      try { await lstat(join(profile, 'collection-' + scope + '.json')); }
-      catch (error) {
-        if (error.code === 'ENOENT') return false;
-        throw error;
-      }
-    }
     const [active] = await run(granted === undefined ? 'collection' : 'set-collection',
-      [profile, profileId], {scope, granted});
+      [profile, profileId], {...scope, granted});
     return active === true;
   }
   async function workMode(recipient, mode, expectedMode) {
-    const scope = profileScope('work-mode-v1', recipient);
+    const scope = profileScope('work-mode', recipient);
     if (!scope) throw Error('Für den Arbeitsmodus wird ein verifiziertes Konto benötigt.');
     const [saved] = await run(mode === undefined ? 'work-mode' : 'set-work-mode',
-      [profile, profileId], {scope, mode, expectedMode});
+      [profile, profileId], {...scope, mode, expectedMode});
     if (mode !== undefined && saved === false) return false;
     if (!workModes.includes(saved)) throw Error('Der Arbeitsmodus konnte nicht geprüft werden.');
     return saved;
