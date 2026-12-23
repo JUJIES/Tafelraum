@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Codex 0.180.0 for lesson chat
+
+Pin development and macOS chat staging to the same ARM64 package. An
+isolated Astra 6.3 medium probe confirmed native delegation and independent
+reads from a synthetic archive. The default chat remains single-agent.
+See [thread boundaries](../../experiments/agent-integration/LESSON_CHAT.md#decisions).
+
 ## 2026-12-23 · Assistant review feedback
 
 Keep review choices with the author. Repeated proof grids reuse the existing

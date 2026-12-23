@@ -139,8 +139,8 @@ input need their own hardware check.
   component is used for lab connection setup. The external agent kit and media
   API connection keep their existing routes.
 - The personal Mac host and live QA use the built-in OpenAI provider.
-  In 0.177.3 `persistent` adds native persistent-mode instructions and
-  sends `disabled` as the upstream reasoning effort. `ultra` sends `xhigh`.
+  In the earlier 0.177.3 probe, `persistent` added native mode instructions and
+  sent `disabled` as the upstream reasoning effort. `ultra` sent `xhigh`.
   Preserve native mode handling and existing turn deadlines. Fast service
   and audio input are separate capabilities, not enabled by this picker.
   The host forwards `item/agentMessage/delta`, compact plan
@@ -356,10 +356,16 @@ the HTML skill describe stable identifiers for existing answer fields.
 Exported templates contain no answers from the live canvas. The teacher
 canvas matches compatible controls and handles possible loss locally.
 
-Keep `agents.enabled=false`. The current tool contract only authorizes the
-active parent thread and turn. The experimental dynamic-tool delegation
-options in 0.177.3 require separate child permissions, cancellation and usage
-accounting before enabling them.
+The development and desktop staging pin is Codex 0.180.0. Keep
+`agents.enabled=false` for normal chat. The host authorizes tool calls only
+for the active parent thread and turn. A separate synthetic live probe used
+`multi_agent_v2` and `multi_agent_v2_dynamic_tools` with a read-only tool
+catalogue and an explicit request to delegate. Bind the child's ID from
+the parent's `subAgentActivity` started item to the child's own turn before
+serving reads. A thread-start notification alone was insufficient. A future
+integration must scope permissions and revocation per child, track source
+dependencies, cancel descendants and count usage separately by thread.
+Never forward the parent's full tool handler to a child.
 
 Codex owns the history, tool context, prompt cache and compaction. Tool
 definitions persist with the native thread. A changed tool contract uses

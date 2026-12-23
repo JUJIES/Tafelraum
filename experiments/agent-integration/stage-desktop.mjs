@@ -30,7 +30,7 @@ export async function stageLessonChatDesktop(resources, {runtimeDir, colleagues 
   await copyFile(new URL('../../scripts/worksheet-print-browser-host.mjs', import.meta.url), join(resources, 'scripts', 'worksheet-print-browser-host.mjs'));
   await writeFile(join(experiment, 'worksheet-print.browser.js'), await compilePrintHost(), {flag: 'wx'});
   for (const [source, name, version] of [
-    [runtime, '@openai/codex-darwin-arm64', '0.177.3-darwin-arm64'],
+    [runtime, '@openai/codex-darwin-arm64', '0.180.0-darwin-arm64'],
     [dependencies, 'qrcode', '1.5.4'], [dependencies, 'dijkstrajs', '1.0.3'],
     [dependencies, 'pngjs', '5.0.0'], [dependencies, 'jsqr', '1.4.0'],
     [dependencies, 'playwright', '1.64.1'], [dependencies, 'playwright-core', '1.64.1'],

@@ -10,7 +10,7 @@ use their usual surfaces. [Interface brief and decisions](LESSON_CHAT.md)
 Tested on macOS ARM64 with Node 22.18. Run from the repository root.
 Use a dedicated runtime directory. Never run npm install through a symlink
 into an installed application. Personal desktop staging requires the same
-0.177.3 macOS ARM64 package. The personal Mac host and live QA use
+0.180.0 macOS ARM64 package. The personal Mac host and live QA use
 [Codex sign-in](LESSON_CHAT.md#chatgpt-account-continuity). Only the personal
 build can restore the connection from the macOS Keychain.
 
@@ -18,7 +18,7 @@ build can restore the connection from the macOS Keychain.
 npm --prefix prototypes/surface-shell-a-b ci
 npm --prefix prototypes/surface-shell-a-b run build
 node scripts/prepare-agent-kit.mjs prototypes/surface-shell-a-b/agent-kit
-npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/codex@0.177.3
+npm install --prefix local-data/agent-experiment/runtime --save-exact @openai/codex@0.180.0
 node experiments/agent-integration/start.mjs
 ```
 
