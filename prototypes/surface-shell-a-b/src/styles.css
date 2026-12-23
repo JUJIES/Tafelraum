@@ -3535,7 +3535,18 @@ button {
   pointer-events: auto;
 }
 
-.html-replacement-dialog {
+.html-replacement-undo.clip-undo {
+  z-index: 19;
+  bottom: auto;
+  top: 18px;
+  background: var(--toolbar);
+  box-shadow: var(--shadow-soft);
+}
+dialog.html-replacement-dialog {
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  align-content: start;
   margin: auto;
   overflow-wrap: anywhere;
   pointer-events: auto;
@@ -3543,7 +3554,9 @@ button {
 .html-replacement-dialog::backdrop {
   background: color-mix(in srgb, var(--text) 28%, transparent);
 }
-.html-replacement-dialog .interactive-reset-dialog__actions { flex-wrap: wrap; }
+.html-replacement-dialog .interactive-reset-dialog__actions { flex-wrap: wrap; align-items: center; }
+.html-replacement-dialog .interactive-reset-dialog__actions button { padding-block: 8px; }
+.html-replacement-dialog .interactive-reset-dialog__actions .is-danger { color: var(--on-accent); }
 
 .interactive-reset-dialog {
   display: grid;

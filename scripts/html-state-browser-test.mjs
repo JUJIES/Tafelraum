@@ -60,6 +60,16 @@ for(const id of ['original','revision','incompatible']){
   await writeFile(path.join(dir,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,...asset,id,title:id}));
   await writeFile(path.join(dir,'index.html'),`<!doctype html><h1>${id}</h1><textarea name="${id==='incompatible'?'other':'response'}"></textarea>`);
 }
+const filmDir=path.join(archive,revisionAsset('film').archiveMaterialPath);
+await mkdir(filmDir,{recursive:true});
+await writeFile(path.join(filmDir,'manifest.json'),JSON.stringify({format:'tafelraum-interactive-html',schemaVersion:1,
+  ...asset,id:'film',title:'Film',playback:{protocol:'room-v1',initialState:{version:1,position:0}}}));
+await writeFile(path.join(filmDir,'index.html'),`<!doctype html><h1>Film</h1><output>0</output><button>Seek</button><script>
+  let position=0;
+  function render(){document.querySelector('output').textContent=String(position)}
+  window.tafelraumLive={getState:()=>({version:1,position}),applyState(s){position=s.position;render()}};
+  document.querySelector('button').onclick=()=>{position=17;render();window.dispatchEvent(new CustomEvent('tafelraum:statechange'))};
+</script>`);
 const server=await createServer({configFile:false,root,cacheDir:path.join(temporary,'vite'),
   define:{__TAFELRAUM_VERSION__:JSON.stringify('state-test')},server:{host:'127.0.0.1',port:0,hmr:false},
   plugins:[react(),localExcalidrawFonts(),{name:'test-archive',configureServer(vite){vite.middlewares.use(createArchiveMiddleware(archive));}}]});
@@ -98,6 +108,10 @@ try {
     const partial=plan(html,'<input id="a"><select id="d"><option>C</option></select>',form(fields));
     check(partial.risk && partial.state.fields['input:text:a'].value==='' &&
       partial.state.fields['select:select:d'].value==='C','Deleted option and retained edits');
+    const position={version:1,position:12};
+    check(!plan(script,'<p>New film</p>',position,true).risk,'Playback position only');
+    check(plan(script,'<p>New film</p>',position).risk,'Game position is not playback');
+    check(plan(script,'<p>New film</p>',{...position,responses:{answer:'B'}},true).risk,'Player with answers');
     const pkg={points:2};
     check(plan(script,'<style>body{color:red}</style>'+script,pkg).state===pkg &&
       plan(script,'<p>Hello</p>',pkg).risk,'Custom state');
@@ -628,7 +642,16 @@ try {
   await teacherFrame.locator('textarea').blur();
   await waitForValue(roomFrame.locator('textarea'),'Antwort');
   const dialog=page.locator('dialog.html-replacement-dialog');
+  const undoSwap=page.getByRole('button',{name:'Austausch rückgängig',exact:true});
+  await page.evaluate(()=>{document.documentElement.dataset.theme='dark'});
   const pending=replace('incompatible');
+  await dialog.waitFor();
+  assert.ok((await dialog.boundingBox()).height<340);
+  for (const button of await dialog.getByRole('button').all()) {
+    const {height}=await button.boundingBox();
+    assert.ok(height>=40 && height<70, 'dialog button height '+height);
+  }
+  if(process.env.DIALOG_SCREENSHOT)await dialog.screenshot({path:process.env.DIALOG_SCREENSHOT});
   await dialog.getByRole('button',{name:'Abbrechen'}).click();
   const incompatible=await pending;
   assert.equal(incompatible.applied,false);
@@ -663,14 +686,23 @@ try {
     await frame.locator('h1',{hasText:'original'}).waitFor();
     await waitForValue(frame.locator('textarea'),'Antwort');
   }
-  const approved=replace('incompatible');
-  await dialog.getByRole('button',{name:'Trotzdem austauschen'}).click();
-  const changed=await approved;
+  const [changed]=await Promise.all([replace('incompatible'),
+    dialog.getByRole('button',{name:'Trotzdem austauschen'}).click()]);
   assert.ok(changed.persisted,JSON.stringify(changed));
   for(const frame of [teacherFrame,roomFrame]){
     await frame.locator('h1',{hasText:'incompatible'}).waitFor();
     await waitForValue(frame.locator('textarea'),'');
   }
+  await undoSwap.click();
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'original'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'Antwort');
+  }
+  await teacherFrame.locator('textarea').fill('');
+  await teacherFrame.locator('textarea').blur();
+  await waitForValue(roomFrame.locator('textarea'),'');
+  assert.ok((await replace('incompatible')).persisted);
+  await teacherFrame.locator('h1',{hasText:'incompatible'}).waitFor();
   const empty=await replace('original');
   assert.ok(empty.persisted,JSON.stringify(empty));
   await teacherFrame.locator('h1',{hasText:'original'}).waitFor();
@@ -688,8 +720,46 @@ try {
   await teacherFrame.locator('h1',{hasText:'revision'}).waitFor();
   await waitForValue(teacherFrame.locator('textarea'),'Nur temporär');
   await page.evaluate(()=>window.clipFixture.port.flushPersistence());
+  await undoSwap.click();
+  for(const frame of [teacherFrame,roomFrame]){
+    await frame.locator('h1',{hasText:'original'}).waitFor();
+    await waitForValue(frame.locator('textarea'),'Nur temporär');
+  }
+  await page.evaluate(()=>window.clipFixture.port.flushPersistence());
   const finalBoard=await (await page.request.get(origin+'/api/archive/lessons/lesson-next/board')).text();
   assert.ok(finalBoard.includes(placement) && !finalBoard.includes('Nur temporär'));
+  await revisionRoom.close();
+  await teacherFrame.locator('textarea').fill('');
+  await teacherFrame.locator('textarea').blur();
+  await page.waitForFunction(async id=>{
+    const live=await import('/src/canvas/interactive-html-live.ts');
+    return Object.values(live.getInteractiveHtmlState(id)?.fields??{}).some(field=>field.value==='');
+  },placement);
+  const toFilm=await replace('film');
+  assert.ok(toFilm.persisted,JSON.stringify(toFilm));
+  await teacherFrame.getByRole('button',{name:'Seek'}).click();
+  await page.waitForFunction(async id=>{
+    const live=await import('/src/canvas/interactive-html-live.ts');
+    return live.isHtmlPlayback(id)&&live.getInteractiveHtmlState(id)?.position===17;
+  },placement);
+  const filmSwap=await replace('revision');
+  assert.ok(filmSwap.persisted && filmSwap.undo,JSON.stringify(filmSwap));
+  await teacherFrame.locator('textarea').waitFor();
+  await undoSwap.click();
+  await teacherFrame.locator('output',{hasText:'17'}).waitFor();
+  await page.waitForFunction(async id=>{
+    const live=await import('/src/canvas/interactive-html-live.ts');
+    return live.isHtmlPlayback(id)&&live.getInteractiveHtmlState(id)?.position===17&&!live.interactiveHtmlApplyPending(id);
+  },placement);
+  const stale=await replace('revision');
+  assert.ok(stale.undo,JSON.stringify(stale));
+  await teacherFrame.locator('textarea').fill('Neue Antwort');
+  await teacherFrame.locator('textarea').blur();
+  await page.waitForFunction(revision=>window.clipFixture.port.inspectAgentCanvas().revision!==revision,stale.undo.revision);
+  const refused=await page.evaluate(({revision,id})=>window.clipFixture.port.executeAgentCommand({
+    type:'undo',expectedRevision:revision,undoId:id}),stale.undo);
+  assert.equal(refused.applied,false);
+  await waitForValue(teacherFrame.locator('textarea'),'Neue Antwort');
   console.log('HTML-Quellenwechsel und Undo in Regie und Room, Nachfrage nur bei drohendem Eingabeverlust.');
 } finally {
   await browser?.close();

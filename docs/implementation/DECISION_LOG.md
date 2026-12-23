@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · HTML replacement and teacher undo
+
+Distinguish a pure Room playback position from answers and game progress.
+Offer the latest saved replacement's revision-bound undo directly on the
+teacher canvas. Keep loss confirmation for incompatible responses even in
+automatic preparation because another edit can invalidate that undo.
+
 ## 2026-12-23 · Stable Mac assistant settings across restarts
 
 Keep device numbers for live file checks. For persisted archive search and

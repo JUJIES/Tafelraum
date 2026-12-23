@@ -54,18 +54,26 @@ export function useInteractiveHtmlSession(
   const pendingTransfers = useRef(new Map<string, JsonValue>());
   const canSwapHtml = useCallback((id: string) =>
     !interactiveHtmlApplyPending(id) && !pendingTransfers.current.has(id), []);
-  const getAgentStates = useCallback(() => {
+  // The new frame publishes its defaults asynchronously after a reset.
+  // This is not an edit and must not expire the replacement's undo receipt.
+  const resetFrames = useRef(new Set<string>());
+  const getAgentStates = useCallback((revisionOnly = false) => {
     const states = {...interactiveHtmlStatesRef.current};
     for (const id of interactiveHtmlPersistenceDisabledIdsRef.current) {
       const state = interactiveHtmlCurrentStatesRef.current.get(id);
       if (state !== undefined) states[id] = {state};
+    }
+    if (revisionOnly) for (const id of resetFrames.current) {
+      if (interactiveHtmlCurrentStatesRef.current.get(id) === interactiveHtmlInitialStatesRef.current.get(id)) delete states[id];
     }
     return states;
   }, []);
   const commitHtml = useCallback((changes: Map<string, StoredInteractiveHtmlState | undefined>) => {
     if (!changes.size) return;
     const states = {...interactiveHtmlStatesRef.current};
+    resetFrames.current.clear();
     for (const [id, entry] of changes) {
+      if (!entry) resetFrames.current.add(id);
       if (interactiveHtmlPersistenceDisabledIdsRef.current.has(id)) {
         if (entry) {
           pendingTransfers.current.set(id, entry.state);

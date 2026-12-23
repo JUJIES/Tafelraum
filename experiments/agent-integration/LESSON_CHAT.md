@@ -1422,8 +1422,18 @@ For ordinary canvas edits the material operation accepts `replaceElementId`.
 Only compatible single placements are eligible. Explicit removal uses
 `remove` with mode `placement` and respects clips, bindings and annotations.
 Neither action deletes a file. The teacher canvas checks edited answers against the new form.
-Only possible loss triggers the extra replacement dialog. Temporary answers
-stay in memory. Pending synchronisation or concurrent edits block the swap.
+Only possible loss triggers the extra replacement dialog. An identified
+Room player with just a v1 playback position can restart without that prompt.
+A game position, additional responses or unknown package data still require
+confirmation if they cannot be retained. Ordinary work mode permissions apply
+before this check. Temporary answers stay in memory.
+
+After a saved HTML swap the teacher can use **Austausch rückgängig** for
+ten seconds. This restores the entire last canvas command, including the
+previous source and answer state, through the same revision-checked inverse
+as the assistant. The drawing history alone cannot restore HTML answers.
+Loading a reset frame's initial defaults is not an edit. A subsequent edit
+or a new session invalidates the receipt. Pending synchronisation or concurrent edits block the swap.
 Room receives a new instance for a changed source, so late edits from the
 previous frame cannot overwrite the replacement. The isolated browser lab
 reads the active lesson's entry through an immutable material snapshot.
