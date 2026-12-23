@@ -315,12 +315,12 @@ browserCheck: try {
     await choose(second);
     await page.waitForFunction(() => document.querySelector('.lesson-chat-composer textarea')?.value === 'Entwurf im zweiten Gespräch');
     await expectDraftFile();
-    const archiveAccess = panel.getByRole('button', {name: /^Agentenrechte ·/});
+    // The local studio fixture exposes service permissions directly, without personal work modes.
+    const archiveAccess = panel.getByRole('button', {name: 'Agentenrechte', exact: true});
     const scope = page.getByRole('dialog', {name: 'Agentenrechte', exact: true});
     const allow = scope.getByRole('switch', {name: 'Archiv durchsuchen', checked: false});
     const revoke = scope.getByRole('switch', {name: 'Archiv durchsuchen', checked: true});
     await archiveAccess.click();
-    await panel.getByRole('button', {name: 'Alle Agentenrechte'}).click();
     await scope.getByRole('button', {name: 'Info zu Archiv durchsuchen'}).click();
     await scope.getByText(/gesamte lokale Archiv.*früherer freigegebener Gespräche.*gespeicherter Kontextdateien.*an ChatGPT übermitteln.*bis zum Widerruf/).waitFor();
     await scope.getByText(/für dieses Archiv und Konto, auch nach einem Neustart/).waitFor();
@@ -334,7 +334,7 @@ browserCheck: try {
 
     const settings = page.getByRole('button', {name: 'Einstellungen', exact: true});
     await settings.click();
-    const settingsRights = page.locator('.settings-popover').getByRole('button', {name: /^Agentenrechte ·/});
+    const settingsRights = page.locator('.settings-popover').getByRole('button', {name: 'Agentenrechte', exact: true});
     await settingsRights.click();
     await revoke.waitFor();
     await page.keyboard.press('Escape');
@@ -345,7 +345,6 @@ browserCheck: try {
     const held = await send('Speichere die angehängte Kontextdatei für diese Stunde.');
     await approvalText.waitFor();
     await archiveAccess.click();
-    await panel.getByRole('button', {name: 'Alle Agentenrechte'}).click();
     await revoke.click();
     assert.equal((await held.response).status(), 409);
     await approvalText.waitFor({state: 'hidden'});
