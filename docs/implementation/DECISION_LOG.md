@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Additional AI review in lesson chat
+
+Use a magnifying glass with a check mark and identify the read-only AI
+in the tooltip. The author can skip review for simple recall. Material
+handoffs still require the check. Label any late review as pending
+incorporation so it cannot be confused with a revision.
+
 ## 2026-12-23 · Teacher-requested second opinion
 
 Separate device permission from the sticky chat button. Keep the tool

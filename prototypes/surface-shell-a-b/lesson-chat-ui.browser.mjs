@@ -672,13 +672,13 @@ try {
       if (workspace) await button('Zur Seitenleiste', 'Back to sidebar').click();
       await settingsEntry.click();
       await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
-      const review = rightsDialog.getByRole('switch', {name: de ? 'Unabhängige Zweitmeinung' : 'Independent second opinion'});
+      const review = rightsDialog.getByRole('switch', {name: de ? 'KI-Zusatzprüfung' : 'Additional AI review'});
       assert.equal(await review.isChecked(), false);
       await review.click();
       assert.equal(await review.isChecked(), true);
       await review.click();
       assert.equal(await review.isChecked(), false);
-      const reviewButton = composer.getByRole('button', {name:de ? 'Zweitmeinung' : 'Second opinion', exact:true});
+      const reviewButton = composer.getByRole('button', {name:de ? 'Zusatzprüfung' : 'Additional review', exact:true});
       assert.equal(await reviewButton.count(), 0);
       await review.click();
       await button('Schließen', 'Close').click();
@@ -688,6 +688,9 @@ try {
       await reviewButton.hover();
       await hint.waitFor();
       assert.match(await hint.innerText(), de ? /einschalten/ : /Enable/);
+      assert.match(await hint.innerText(), de ? /zweite KI.*Zeit und Tokens/s : /second AI.*time and tokens/s);
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await hint.screenshot({
+        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'ReviewHint-' + lang + '.png')});
       await reviewButton.click();
       assert.equal(await reviewButton.getAttribute('aria-pressed'), 'true');
       await page.mouse.move(10, 10);

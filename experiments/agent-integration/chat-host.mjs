@@ -1467,7 +1467,7 @@ export async function createLessonChatHost({
     } = body ?? {};
     const review = body?.reviewAllowed === true && connectionStatus().reviewAvailable === true;
     const reviewRequested = body?.review === true;
-    if (reviewRequested && !review) return {error: 'Die Zweitmeinung ist nicht freigeschaltet.'};
+    if (reviewRequested && !review) return {error: 'Die Zusatzprüfung ist nicht freigeschaltet.'};
     if (canvasRevision !== undefined) return {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'};
     if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
       return {error: 'Ungültige Stunde.'};

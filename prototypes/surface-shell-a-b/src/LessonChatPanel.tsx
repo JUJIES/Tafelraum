@@ -1,5 +1,5 @@
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, MessagesSquare, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {navigateMenu} from './menu-navigation';
 import {chatAction, chatWebSources, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
@@ -926,13 +926,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             {hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
             {chat.reviewAllowed && <>
               <button className="action-button icon-only chat-review" type="button" aria-pressed={chat.review}
-                aria-label={t('Zweitmeinung')} aria-describedby={reviewHint}
+                aria-label={t('Zusatzprüfung')} aria-describedby={reviewHint}
                 disabled={!editing || !!draft.clientTurnId} onClick={chat.toggleReview}>
-                <MessagesSquare size={18} aria-hidden="true"/>
+                <SearchCheck size={18} aria-hidden="true"/>
               </button>
               <span id={reviewHint} className="chat-review-hint" role="tooltip">
-                {chat.review ? t('Zweitmeinung ausschalten') : t('Zweitmeinung einschalten')}
-                <small>{t('Eine Zweitmeinung benötigt zusätzliche Tokens und Zeit.')}</small>
+                {chat.review ? t('Zusatzprüfung ausschalten') : t('Zusatzprüfung einschalten')}
+                <small>{t('Eine zweite KI prüft den Entwurf. Der Assistent kann Hinweise einarbeiten. Das kostet zusätzliche Zeit und Tokens.')}</small>
               </span>
             </>}
             <ChatModelChoice chat={chat} disabled={!editing}/>

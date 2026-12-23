@@ -452,6 +452,7 @@ test('one writing thread handles review gates, clarification and a missed concep
       events.emit('rpc:turn/started', {threadId, turn});
       if (mode === 'material') void ask(1,'offer_material',{});
       else if (mode === 'clarify') void ask(4,'review_material',{noSubject:true});
+      else if (mode === 'mixed') void ask(6,'review_material',{noSubject:true,question:'Wie viele Minuten?'});
       else if (mode === 'off') void ask(5,'review_material',{question:'Test'});
       else finish();
       return {turn};
@@ -462,15 +463,20 @@ test('one writing thread handles review gates, clarification and a missed concep
       if (id === 1) {
         assert.equal(result.success,false);
         assert.equal(writes,0);
-        return void ask(2,'review_material',{question:'Test'});
+        // An attempted handoff must still get its review even with contradictory arguments.
+        return void ask(2,'review_material',{noSubject:true,question:'Test'});
       }
-      if (id === 2) return void ask(3,'offer_material',{});
+      if (id === 2) {
+        assert.equal(result.contentItems[0].text,'Fachhinweis');
+        return void ask(3,'offer_material',{});
+      }
       assert.equal(result.success,id !== 5);
       finish();
     });
   }};
   const chatgpt = {model:'test', rpc, verifyAccount(){}, async openIsolated() {
     workers++;
+    if (turn.id === 'failure') throw Error('unavailable');
     return {events, cwd:'/empty', provider:'openai', close(){}, async request(method) {
       if (method === 'thread/start') return {model:'test', modelProvider:'openai', cwd:this.cwd,
         thread:{id:'worker', ephemeral:true}, activePermissionProfile:{id:'tafelraum_search'},
@@ -484,11 +490,13 @@ test('one writing thread handles review gates, clarification and a missed concep
   }};
   const agent = await connectAppServer({workspace, kit, chatgpt, review:true, personal:true, navigation:true, checkAccess:async () => true});
   t.after(() => agent.close());
-  for (const [text, expected] of [['off',0],['material',1],['clarify',1],['concept',2],['off',2]]) {
+  for (const [text, expected] of [['off',0],['material',1],['clarify',1],['mixed',1],['concept',2],['failure',3],['off',3]]) {
     const reply = await agent.turn({conversationId:'same', reviewRequested:text !== 'off', context:{},text,
       author:{evidence(){},close(){},async call() {writes++;return [];}}});
     assert.equal(workers,expected);
-    assert.equal(reply.text.includes('Fachhinweis'), text === 'concept');
+    if (text === 'concept') assert.equal(reply.text, 'Antwort\n\n**Zusatzprüfung im Nachgang · noch nicht eingearbeitet**\n\nFachhinweis');
+    else if (text === 'failure') assert.match(reply.text, /Zusatzprüfung war nicht verfügbar/);
+    else assert.equal(reply.text,'Antwort');
   }
   assert.equal(starts,1);
   assert.equal(writes,1);

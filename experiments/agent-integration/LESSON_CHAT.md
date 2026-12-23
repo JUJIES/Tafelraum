@@ -358,9 +358,9 @@ canvas matches compatible controls and handles possible loss locally.
 
 The development and desktop staging pin is Codex 0.180.0. Keep
 `agents.enabled=false`. Native V2 spawning inherits scratch write access.
-**Agentenrechte → Unabhängige Zweitmeinung** shows the speech-bubble
-button in the composer action row. Hover or focus it for the next action
-and token notice. The setting is off by default. An old enabled
+**Agentenrechte → KI-Zusatzprüfung** shows a magnifying glass with a
+check mark in the composer action row. Hover or focus the button for the
+next action, the AI reviewer’s role and the time and token cost. The setting is off by default. An old enabled
 preference exposes the button without requesting a review. The button
 stays pressed across sends until switched off. Disabling the setting
 also clears the button. Neither control grants additional source rights.
@@ -369,12 +369,15 @@ Only the device permission (`reviewAllowed`) changes the native tool
 catalogue and conversation binding. The button (`review`) applies to the
 next request, is checked at dispatch and is part of the retry receipt.
 Toggling it keeps the same writing thread. Off prevents delegation even
-when the tool is visible. On requires a second opinion for substantive
+when the tool is visible. On requires an additional review for substantive
 work. The author chooses timing, scope, context and which advice to use.
-A simple clarification can signal `noSubject` without starting a worker.
-The host holds material offers and worksheet handoffs for the review.
-If a text answer omits it, append the independent assessment without
-replaying the author's turn. Never retry a failed review automatically.
+For simple recall, `noSubject: true` skips the worker even if the model
+also supplied a question. Staging a worksheet or attempting a material
+handoff takes precedence and still requires review. Progress indicates
+the check. The author should focus on teaching outcomes and explain
+relevant limitations in plain language. If a text answer omits review,
+ask for a brief addendum and label it as not yet incorporated. Never
+replay the author's turn or retry a failed review automatically.
 
 At most one review per turn runs on the selected model and effort. The ephemeral
 `isolatedDynamicTools` thread receives the review question, explicit

@@ -1089,7 +1089,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         return input(result);
       }
       case 'inspect_chat_result':
-        if (!record.reviewer || !contextFiles?.inspectResult) throw Error('Keine autorisierte Zweitmeinung.');
+        if (!record.reviewer || !contextFiles?.inspectResult) throw Error('Keine autorisierte Zusatzprüfung.');
         return contextFiles.inspectResult(args, signal);
       case 'reopen_material_result':
         return reopenMaterial(args, signal);

@@ -260,7 +260,7 @@ test('private results survive generation and host replacement and adopt via the 
             const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal, undefined, {reviewer:true});
             assert.deepEqual(JSON.parse((await inspect({}))[0].text), listed);
             await assert.rejects(inspect({id:protectedOffer}), /nicht zur Weiterbearbeitung/);
-            await assert.rejects(author.call('inspect_chat_result', {}, liveTurn.signal), /autorisierte Zweitmeinung/);
+            await assert.rejects(author.call('inspect_chat_result', {}, liveTurn.signal), /autorisierte Zusatzprüfung/);
             assert.equal((await inspect({id:beforeImageOffer}))[1].type, 'inputImage');
             await assert.rejects(call('reopen_material_result', {id: protectedOffer}), /nicht zur Weiterbearbeitung/);
             for (const id of [beforeImageOffer, afterImageOffer]) {
