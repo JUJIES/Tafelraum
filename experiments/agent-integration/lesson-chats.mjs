@@ -368,7 +368,7 @@ export async function createConversations(files) {
     }
     const nextRecord = {...record, messages, revision: record.revision + 1, updatedAt: new Date().toISOString()};
     if (!record.messages.length && record.title === defaultTitle && !record.customTitle) {
-      nextRecord.title = questionTitle(exchange.question) || defaultTitle;
+      nextRecord.title = conversationTitle(exchange.question) || defaultTitle;
     }
     if (next.status === 'running') nextRecord.runningOwner = owner;
     else delete nextRecord.runningOwner;
@@ -447,6 +447,21 @@ export async function createConversations(files) {
 
 function questionTitle(question) {
   return question.trim().replace(/\s+/g, ' ').slice(0, 100);
+}
+
+// Name new conversations locally on first send. Keep the original question
+// in the exchange and the historic import policy in questionTitle.
+function conversationTitle(question) {
+  const text = question.trim().replace(/\s+/gu, ' ');
+  const topic = text.match(/\b(?:zum Thema|Thema:|on the topic of|topic:)\s+(.+)/iu)?.[1]
+    ?? text.match(/(?:^|\s)(?:Arbeitsblatt|Übung|Unterrichtsstunde|Quiz|worksheet|exercise|lesson)\s+(?:über|zum|zur|zu|on|about)\s+(.+)/iu)?.[1];
+  const subject = topic?.match(/^[„“"«]([^“”"»]+)[“”"»]/u)?.[1]
+    ?? topic?.split(/[,;!?]|\.(?: |$)| (?:mit|für|with|for|ein(?:e|en)? (?:Arbeitsblatt|Quiz|Übung|Stunde)|an? (?:worksheet|quiz|exercise|lesson)) /iu)[0].trim();
+  const title = subject || text.replace(/^(?:bitte |please )?(?:erstelle?|mache?|gestalte|plane|create|make|prepare) (?:mir |me )?(?:bitte )?(?:ein(?:e|en)? |an? )?(?=\S)/iu, '');
+  const chars = Array.from(title);
+  if (chars.length <= 42) return title;
+  const prefix = chars.slice(0, 41).join('');
+  return (/\s/u.test(chars[41]) ? prefix.trimEnd() : prefix.replace(/\s+\S*$/u, '') || prefix) + '…';
 }
 
 function checkedTitle(title) {

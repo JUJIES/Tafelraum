@@ -196,6 +196,30 @@ test('completed and interrupted turns settle outstanding receipts before reopeni
   }
 });
 
+test('first send names the topic locally while preserving questions and manual titles on reload', async t => {
+  const {files, reopen} = await fixture(t);
+  const chats = await createConversations(files);
+  for (const [question, expected, custom] of [
+    ['Erstelle für Klasse 6 zum Thema „Tau am Glas“ ein einseitiges Arbeitsblatt mit Skizze.', 'Tau am Glas'],
+    ['Erstelle zum Thema Kondensation ein Arbeitsblatt für Klasse 6.', 'Kondensation'],
+    ['Übung zur Fotosynthese mit Lösungen', 'Fotosynthese'],
+    ['Create a worksheet on lunar phases for year 6.', 'lunar phases'],
+    ['Wie entsteht Tau?', 'Wie entsteht Tau?'],
+    ['Erstelle ein Quiz zum Wasserkreislauf', 'Eigene Reihe', 'Eigene Reihe'],
+    ['Erstelle ein Quiz zum Wasserkreislauf', 'Neues Gespräch', 'Neues Gespräch'],
+  ]) {
+    const id = await chats.change({op: 'create', title: custom});
+    await chats.putTurn(id, turn('first', {question}));
+    await chats.putTurn(id, turn('second', {question: 'Ganz anderes Thema'}));
+    const saved = (await reopen()).get(id);
+    assert.equal(saved.title, expected);
+    assert.equal(saved.messages[0].question, question);
+  }
+  const id = await chats.change({op: 'create'});
+  await chats.putTurn(id, turn('long', {question: 'Erstelle eine ausführliche Übersicht der verschiedenen Aggregatzustände des Wassers'}));
+  assert.equal(chats.get(id).title, 'ausführliche Übersicht der verschiedenen…');
+});
+
 test('turns keep their position and private metadata and recovery cannot interrupt a live owner', async t => {
   const {root, archive, files, reopen} = await fixture(t);
   const chats = await createConversations(files);

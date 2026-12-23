@@ -309,7 +309,10 @@ reference selection, page planning and the choice of checks follow the
 current task. An explicit format request takes precedence.
 
 On thread start and resume, guide the assistant to explain how learners
-use a finished material or what changed. A sentence or two usually suffices.
+use a finished material or what changed. Default to one classroom prompt
+or a short revision summary (one or two sentences, roughly 30 words).
+Reserve interim notes for decisions or significant changes. Report checks
+when requested or relevant to use. Always disclose failures or omissions.
 Avoid repeating the request, visible results, progress or routine UI steps.
 Ask questions when a decision is needed. Respect requested detail and retain
 relevant teaching choices, citations, warnings and outstanding checks.
@@ -334,8 +337,15 @@ The enabled preview opens the local store after teacher authorization, even
 while disconnected. Each `_private/lesson-agent/conversations/<id>.json`
 record uses schema 2 and holds an independent ID, title, status, creation and
 activity times, ordered exchanges and a draft. The draft can contain uploaded
-bytes and lesson-qualified references. A separate draft version prevents a
-delayed save from replacing a newer draft. When a poll sees a newer draft
+bytes and lesson-qualified references.
+
+On first send, derive a compact title locally from the question. Prefer
+an explicit German or English topic, then a short excerpt (up to 42 Unicode
+code points including the ellipsis). Keep the original question intact.
+Manual titles, existing records and legacy import rules stay unchanged.
+No extra model call is required.
+
+A separate draft version prevents a delayed save from replacing a newer draft. When a poll sees a newer draft
 during a local write, request a full snapshot if the acknowledged version
 still trails the observed version. `selection.json` remembers the last
 choice. Active and archived conversations share one list, initially sorted by

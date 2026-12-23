@@ -37,7 +37,8 @@ for await (const line of createInterface({input: process.stdin})) {
     assert.match(params.developerInstructions, /gewünschten Tiefe.*Klasse.*Warnungen und offene Einschränkungen/);
     assert.match(params.developerInstructions, /kurze, unterscheidbare Titel.*keine Liste der Dateien/);
     assert.match(params.developerInstructions, /sichtbare Materialliste.*routinemäßige Abschlussfragen/);
-    assert.match(params.developerInstructions, /tatsächliche Prüfungen und offene Abnahmen getrennt/);
+    assert.match(params.developerInstructions, /höchstens zwei kurzen Sätzen.*wesentliche Änderung/);
+    assert.match(params.developerInstructions, /tatsächliche Prüfungen und offene Abnahmen getrennt.*Melde Fehler.*Details haben Vorrang/);
   }
   if (method === 'thread/start') {
     assert.match(params.developerInstructions, /standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung/);

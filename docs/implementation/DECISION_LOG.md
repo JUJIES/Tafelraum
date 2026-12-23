@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-23 · Short material replies and topic titles
+
+Use the first question for a local topic title on new conversations.
+Guide concise handoffs at generation time. Preserve full replies and
+independent warnings without clipping text or rewriting history.
+
 ## 2026-12-23 · Follow verified chat offers through worksheet checks and retries
 
 Keep one inert slot for each verified visual offer plus one draft
