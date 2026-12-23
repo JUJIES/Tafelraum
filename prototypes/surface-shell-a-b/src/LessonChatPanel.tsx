@@ -158,8 +158,8 @@ type ReplyActions = {
 };
 
 // Draft edits leave past exchanges intact. Only results need live archive and connection state.
-const ChatReply = memo(function ChatReply({exchange, anchor, actions, previewKind}: {
-  previewKind?: ActiveChatTurn['previewKind'];
+const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTurn}: {
+  progressTurn?: ActiveChatTurn;
   exchange: ChatExchange; anchor?: string; actions?: ReplyActions;
 }) {
   useUiLocale();
@@ -167,6 +167,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, previewKin
   // panel. Replacing identical HTML invalidates the browser's scroll anchor.
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
   const showArtifacts = complete || exchange.status === 'interrupted';
+  const previewKind = progressTurn?.previewKind;
   const hasImage = previewKind === 'image' && exchange.effects?.some(effect =>
     effect.kind === 'media-image' && effect.status === 'confirmed' && effect.previewAvailable !== false);
   const artifacts = showArtifacts ? exchange.artifacts ?? [] : [];
@@ -196,6 +197,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, previewKin
     {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
     {previewKind && !showArtifacts && !hasImage && <GeneratingMaterial kind={previewKind}/>}
+    {progressTurn && !showArtifacts && <TurnProgress turn={progressTurn}/>}
     {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
     <WebSources entries={remaining}/>
     {failedLink && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
@@ -898,12 +900,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
             {chat.messages.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
-              previewKind={exchange.turnId === progressTurn?.id ? progressTurn?.previewKind : undefined}
+              progressTurn={exchange.turnId === progressTurn?.id ? progressTurn : undefined}
               anchor={exchange.turnId ?? String(index)}
               actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
               exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
             {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply key={conversationId + ':' + active.id} anchor={active.id} previewKind={progressTurn?.previewKind}
+              <ChatReply key={conversationId + ':' + active.id} anchor={active.id} progressTurn={progressTurn}
                 exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}/>}
           </ol>
           </ChatCanvas.Provider>
@@ -920,7 +922,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               }}/>
             {reply.error && <p className="lesson-chat-error" role="alert">{t(reply.error)}</p>}
           </div>}
-          {progressTurn && <TurnProgress key={progressTurn.id} turn={progressTurn}/>}
         </div>
         {contextView !== 'legacy' && !!chat.recall.length && <button className="action-button" type="button"
           onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}

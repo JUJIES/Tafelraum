@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Simplify teacher chat replies and material previews
+
+The active reply owns one expandable status below the provisional tile.
+A result title replaces the status on completion. Offers and references
+share spacing by layout. Touch shortcuts stay outside the preview.
+The main agent receives concise teaching guidance on start and resume.
+Keep the full generated answer, citations, review notices and warnings.
+
 ## 2026-12-23 · Combine chat progress and activity history
 
 The active step and the host progress share one status line. The line

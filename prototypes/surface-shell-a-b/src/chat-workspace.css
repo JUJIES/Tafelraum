@@ -5,7 +5,8 @@
 .lesson-chat-panel[data-workspace] .lesson-chat-row { padding: 10px 8px; gap: 3px; }
 .lesson-chat-panel[data-workspace] .lesson-chat-row-title { font-size: 14px; font-weight: 500; }
 .lesson-chat-panel[data-workspace] .lesson-chat-overview h3 { margin: 6px 9px 16px; color: var(--text-muted); }
-.lesson-chat-panel[data-workspace] .lesson-chat-exchange { margin-bottom: 36px; }
+.lesson-chat-panel[data-workspace] .lesson-chat-exchange { --chat-tile-gap: 12px; --chat-content-gap: 12px; }
+.lesson-chat-panel[data-workspace] .lesson-chat-exchange + .lesson-chat-exchange { margin-top: 40px; }
 .lesson-chat-panel[data-workspace] .lesson-chat-question {
   max-width: 83%;
   padding: 11px 18px;
@@ -18,14 +19,14 @@
   margin-bottom: .55em;
 }
 .lesson-chat-panel[data-workspace] .lesson-chat-answer :is(h3, h4) { font-size: 1.14em; }
-.lesson-chat-panel[data-workspace] .lesson-chat-answer p:not(:first-child) { margin-block-start: .65em; }
-.lesson-chat-panel[data-workspace] .lesson-chat-answer p:not(:last-child) { margin-block-end: .65em; }
+.lesson-chat-panel[data-workspace] .lesson-chat-answer p:not(:first-child) { margin-block-start: .55em; }
+.lesson-chat-panel[data-workspace] .lesson-chat-answer p:not(:last-child) { margin-block-end: .55em; }
 .lesson-chat-panel[data-workspace] .lesson-chat-answer blockquote {
   margin: 1em 0;
   padding-inline-start: 1em;
   border-inline-start: 3px solid var(--accent);
 }
-.lesson-chat-panel[data-workspace] .lesson-chat-answer li + li { margin-block-start: .34em; }
+.lesson-chat-panel[data-workspace] .lesson-chat-answer li + li { margin-block-start: .28em; }
 .lesson-chat-panel[data-workspace] .lesson-chat-composer {
   margin-bottom: 20px;
   padding: 8px 10px;
@@ -61,7 +62,6 @@
 }
 /* Keep the sidebar's 16:10 row and actual portrait ratios. */
 .lesson-chat-panel[data-workspace] .chat-artifacts { max-width: var(--chat-column); }
-.lesson-chat-panel[data-workspace] .chat-results { row-gap: 14px; }
 .lesson-chat-panel[data-workspace] .chat-result[data-visual] { font-size: 15px; gap: 8px; }
 /* Let a portrait sheet occupy its actual width, including its answer key.
    Resolve --tile-width against the results row, not the individual card. */

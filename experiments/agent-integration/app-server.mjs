@@ -275,7 +275,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         'Beim Vertonen von H.264 möglichst die Bildspur kopieren (-c:v copy). VideoToolbox kann in der Sandbox scheitern. MJPEG in MP4 zeigt in Chromium kein Bild. Erklärvideos standardmäßig als lokales HTML gemäß docs/agent-video/README.md gestalten.',
       ] : []),
       'Beurteile die fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Melde tatsächliche Prüfungen und offene Abnahmen getrennt.',
-      ...(canReview ? ['Auch in Zwischenmeldungen zählt für die Lehrkraft der Unterricht. Keine Skill- oder Werkzeugnamen. Die Fortschrittsanzeige meldet die Zusatzprüfung. Nenne im Chat nur relevante Erkenntnisse, Änderungen und offene Einschränkungen in Alltagssprache.'] : []),
+      'Antworte direkt in der gewünschten Tiefe. Bei fertigem Material genügen meist ein bis zwei Sätze dazu, was die Klasse damit erarbeitet oder was sich geändert hat. Erkläre wichtige didaktische Entscheidungen. Nenne verwendete Quellen, Warnungen und offene Einschränkungen.',
+      'Wiederhole den Auftrag, die sichtbare Materialliste und den angezeigten Fortschritt nicht. Lass offensichtliche Bedienhinweise und routinemäßige Abschlussfragen weg. Verwende auch in Zwischenmeldungen Alltagssprache ohne Skill- oder Werkzeugnamen.',
+      ...(canReview ? ['Die Fortschrittsanzeige meldet die Zusatzprüfung. Berichte nur über relevante Erkenntnisse, Änderungen und offene Punkte.'] : []),
     ].join('\n');
     const dynamicTools = fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, imageInput, audioInput, browserEnabled, searchEnabled, nativeSearch, canvasCapture, labCanvas});
     if (canReview) dynamicTools.push(reviewTool);

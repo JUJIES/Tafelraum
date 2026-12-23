@@ -50,8 +50,10 @@ Show a single animated status line. Prefer the latest running activity,
 then the current plan text or “Auftrag läuft …”. A finished review must
 not keep its live label. When activity history exists, the same line
 expands it. Keep focus and expansion through polling and step changes.
-The selected running turn can disclose
-up to five recent material activities, grouping consecutive repeats. Only
+Keep the status inside the active reply directly below its provisional
+preview. Omit the provisional type caption. The finished result keeps its
+title and relevant source. The selected running turn can disclose up to
+five recent material activities, grouping consecutive repeats. Only
 allowlisted categories and their state cross this boundary, including the
 isolated AI review when invoked. Tool return is not proof of adoption. Hide
 these ephemeral steps for questions, approvals, cancellation or loss of access.
@@ -88,8 +90,12 @@ Pending adoption uses an inert placeholder. A check by the result title means
 confirmed adoption. The separate canvas badge requires an actual scene match. Media and saved references from the same reply
 share a wrapping list, including when a confirmed board action occurred
 between them. Keep private offers and their adoption controls together.
-Hover or focus reveals an
-arrow for locating the material in its lesson.
+Use the same horizontal gap for offers and references within each view
+(8 px in the sidebar, 12 px in the workspace). Separate exchanges more
+clearly than paragraphs, sources and previews within one answer.
+Hover or focus reveals the arrow for locating a material in its lesson.
+On touch or hoverless devices, keep the 48 px shortcut visible below the
+preview so it cannot block opening the material.
 An unadopted HTML offer uses a verified, read-only snapshot of the first
 package, with its own sandbox and a random path. One offer can have separate links for the worksheet and
 solution. Each stays valid for up to ten minutes, subject to the current
@@ -295,6 +301,14 @@ The shared developer instructions keep the default worksheet format,
 authorization boundaries and honest quality reporting. Source and
 reference selection, page planning and the choice of checks follow the
 current task. An explicit format request takes precedence.
+
+On thread start and resume, guide the assistant to explain how learners
+use a finished material or what changed. A sentence or two usually suffices.
+Avoid repeating the request, visible results, progress or routine UI steps.
+Ask questions when a decision is needed. Respect requested detail and retain
+relevant teaching choices, citations, warnings and outstanding checks.
+Apply this guidance at generation time. The host keeps the full reply and
+continues to surface independent review and delivery warnings.
 
 Within one authoring session, repeating the last multi-page `view_proof`
 selection in the same order on the same proof returns a short reminder.

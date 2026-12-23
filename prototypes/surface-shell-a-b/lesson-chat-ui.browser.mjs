@@ -462,12 +462,31 @@ async function connectedFixture(page, origin) {
   };
 }
 
+async function checkTouchShortcut(browser, origin, lang) {
+  const {page, issues} = await newChatPage(browser, {viewport: {width: 800, height: 760}, hasTouch: true});
+  const fixture = await connectedFixture(page, origin);
+  fixture.addMixedPreviews();
+  await page.goto(origin + '/?lang=' + lang);
+  const mixed = page.locator('[data-exchange="mixed"]');
+  await mixed.locator('.chat-canvas-check').first().waitFor();
+  const shortcut = mixed.locator('.chat-locate').last();
+  assert.equal(await shortcut.evaluate(node => getComputedStyle(node).opacity), '1');
+  const target = await shortcut.boundingBox();
+  const tile = await mixed.locator('.chat-preview').last().boundingBox();
+  assert.ok(target.width >= 48 && target.height >= 48 && target.y >= tile.y + tile.height - 1);
+  await shortcut.tap();
+  await page.waitForFunction(() => window.openedReference?.path === 'html/transcript');
+  assert.deepEqual(issues, []);
+  await page.close();
+}
+
 try {
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   for (const [engine, lang, workspace] of [[chromium, 'de', true], [webkit, 'en', false]]) {
     const browser = await engine.launch();
     try {
+      await checkTouchShortcut(browser, origin, lang);
       const de = lang === 'de';
       const qaPreview = await newConnectedPage(browser, origin, {width: 860, height: 800});
       qaPreview.fixture.withoutModes();
@@ -1159,7 +1178,7 @@ try {
       const sheetBox = await sheet.boundingBox();
       const rainBox = await rain.boundingBox();
       assert.ok(Math.abs(sheetBox.width - sheetBox.height * 210 / 297) < 1);
-      assert.ok(cloudBox.x - sheetBox.x - sheetBox.width < 10);
+      assert.ok(Math.abs(cloudBox.x - sheetBox.x - sheetBox.width - 8) < 1);
       assert.ok(cloudBox.width <= 176 && rainBox.width <= 176 && Math.abs(cloudBox.y - sheetBox.y) <= 1);
       assert.ok([sheetBox, rainBox].every(rect => Math.abs(rect.height - cloudBox.height) < 1 && Math.abs(rect.y - cloudBox.y) < 1));
       assert.equal(await page.getByText('Wolke', {exact: true}).count(), 0);
@@ -1194,11 +1213,19 @@ try {
       const badge = mixed.locator('.chat-canvas-check').first();
       await badge.waitFor();
       assert.equal(await mixed.locator('.chat-canvas-check').count(), 2);
-      await mixed.locator('.chat-locate').first().press('Enter');
+      await page.mouse.move(5, 5);
+      const shortcut = mixed.locator('.chat-locate').first();
+      const shown = () => shortcut.evaluate(node => getComputedStyle(node).opacity);
+      assert.equal(await shown(), await page.evaluate(() => matchMedia('(any-pointer: coarse), (hover: none)').matches) ? '1' : '0');
+      await shortcut.focus();
+      assert.equal(await shown(), '1');
+      await shortcut.press('Enter');
       await page.waitForFunction(() => window.openedReference?.path === 'cloud-copy.png');
       const markBounds = await badge.boundingBox();
       const pagePreview = mixed.locator('.chat-preview').last();
       await pagePreview.hover();
+      assert.equal(await mixed.locator('.chat-locate').last().evaluate(node => getComputedStyle(node).opacity), '1');
+      assert.ok(markBounds.width <= 18);
       const pageMark = await pagePreview.locator('.chat-canvas-check').boundingBox();
       const arrow = await mixed.locator('.chat-locate svg').last().boundingBox();
       const [picture, paper] = await mixed.locator('.chat-preview').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
@@ -1249,6 +1276,10 @@ try {
       assert.equal(await summary.innerText(), creating);
       assert.equal(await progress.count(), 1);
       assert.equal(await summary.locator('[role=status]').count(), 1);
+      assert.equal(await generating.locator('.chat-result-title').count(), 0);
+      const frame = await tile.boundingBox();
+      const line = await progress.boundingBox();
+      assert.ok(line.y >= frame.y + frame.height && line.y - frame.y - frame.height <= 18);
       const height = (await summary.boundingBox()).height;
       await summary.press('Enter');
       await activity.locator('li').last().waitFor();

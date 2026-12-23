@@ -33,7 +33,7 @@ export const ChatCanvas = createContext<{
 
 function CanvasCheck() {
   return <span className="chat-canvas-check" role="img" aria-label={t('Im Canvas')}>
-    <Check aria-hidden="true" size={14} strokeWidth={3.5}/>
+    <Check aria-hidden="true" size={12} strokeWidth={3}/>
   </span>;
 }
 

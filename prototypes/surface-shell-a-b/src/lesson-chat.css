@@ -216,10 +216,12 @@
 .lesson-chat-panel .action-button { min-height: 48px; min-width: 48px; flex-shrink: 0; }
 .lesson-chat-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 15px 16px 10px; }
 .lesson-chat-messages, .lesson-chat-context ul, .lesson-chat-references, .lesson-chat-attachments { list-style: none; padding: 0; margin: 0; }
-.lesson-chat-exchange { margin-bottom: 22px; overflow-wrap: anywhere; }
+.lesson-chat-exchange { --chat-tile-gap: 8px; --chat-content-gap: 10px; overflow-wrap: anywhere; }
+.lesson-chat-exchange + .lesson-chat-exchange { margin-top: 28px; }
+.lesson-chat-exchange > :last-child { margin-bottom: 0; }
 .lesson-chat-question {
   white-space: pre-wrap;
-  margin: 0 0 10px auto;
+  margin: 0 0 var(--chat-content-gap) auto;
   padding: 7px 11px;
   width: fit-content;
   max-width: 94%;
@@ -234,15 +236,16 @@
 }
 .lesson-chat-panel[data-workspace] .lesson-chat-answer { font-size: inherit; line-height: 1.55; }
 .lesson-chat-panel[data-workspace] .lesson-chat-answer > :not(.chat-table, pre) { max-inline-size: 68ch; }
-.lesson-chat-answer :is(p, ul, ol, .chat-table, pre) { margin-block: .5em; }
+.lesson-chat-answer :is(p, ul, ol, .chat-table, pre) { margin-block: .45em; }
 .lesson-chat-answer :is(h1, h2, h3, h4, h5, h6) {
-  margin-block: 1.1em .45em;
+  margin-block: .95em .4em;
   font-size: 1em;
   font-weight: 650;
   line-height: 1.3;
 }
 .lesson-chat-answer :is(h1, h2) { font-size: 1.17em; letter-spacing: -.02em; }
 .lesson-chat-answer h3 { font-size: 1.05em; }
+.lesson-chat-answer strong { font-weight: 600; }
 .lesson-chat-answer li::marker { color: var(--text-muted); }
 .lesson-chat-answer :is(ul, ol) { padding-inline-start: 1.3em; }
 .lesson-chat-answer li + li { margin-block-start: .2em; }
@@ -292,6 +295,7 @@
   color: var(--text-muted);
 }
 .lesson-chat-web-sources { list-style: none; padding: 0; margin: 0; }
+.lesson-chat-exchange > :is(.lesson-chat-web-sources, .chat-more-sources) { margin-top: var(--chat-content-gap); }
 .chat-more-sources summary {
   cursor: pointer;
   line-height: 28px;
@@ -335,6 +339,9 @@ div.chat-activity, .chat-activity summary {
 }
 .chat-activity summary { width: fit-content; cursor: pointer; }
 .chat-activity summary svg { flex: none; }
+@media (hover: hover) and (pointer: fine) {
+  [data-generating] + div.chat-activity, [data-generating] + .chat-activity summary { min-height: 34px; }
+}
 .chat-activity summary::-webkit-details-marker { display: none; }
 .chat-activity summary:hover { color: var(--text); }
 .chat-activity[open] summary svg { transform: rotate(180deg); }

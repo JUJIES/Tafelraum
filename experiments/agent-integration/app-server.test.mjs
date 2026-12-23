@@ -33,6 +33,11 @@ for await (const line of createInterface({input: process.stdin})) {
   const packet = JSON.parse(line);
   const {id, method, params} = packet;
   if (method === 'initialize') send({id, result: {}});
+  if (method === 'thread/start' || method === 'thread/resume') {
+    assert.match(params.developerInstructions, /gewünschten Tiefe.*Klasse.*Warnungen und offene Einschränkungen/);
+    assert.match(params.developerInstructions, /sichtbare Materialliste.*routinemäßige Abschlussfragen/);
+    assert.match(params.developerInstructions, /tatsächliche Prüfungen und offene Abnahmen getrennt/);
+  }
   if (method === 'thread/start') {
     assert.match(params.developerInstructions, /standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung/);
     assert.match(params.developerInstructions, /ausdrücklich gewünschte andere Ausgabe hat Vorrang/);
@@ -442,14 +447,16 @@ test('one writing thread handles review gates, clarification and a missed concep
   const threadId = 'main';
   const ask = (id, tool, args) => rpc.activeTurn({id, method:'item/tool/call',
     params:{threadId, turnId:turn.id, tool, arguments:args}});
+  const handoff = 'Die Klasse vergleicht zwei Gläser, um Kondensation zu erklären. Die Lösung enthält die Auswertung.\n\nDie Druckansicht wurde geprüft. Der Ausdruck vor Ort steht noch aus.';
   function finish() {
-    events.emit('rpc:item/completed', {threadId, turnId:turn.id, item:{type:'agentMessage', text:'Antwort'}});
+    events.emit('rpc:item/completed', {threadId, turnId:turn.id, item:{type:'agentMessage', text:turn.id === 'material' ? handoff : 'Antwort'}});
     events.emit('rpc:turn/completed', {threadId, turn});
   }
   const rpc = {events, provider:'openai', async request(method, p) {
     if (method === 'thread/start') {
       starts++;
       assert.ok(p.dynamicTools.some(tool => tool.name === 'review_material'));
+      assert.match(p.developerInstructions, /Fortschrittsanzeige meldet die Zusatzprüfung/);
       return {model:'test', modelProvider:'openai', cwd:workspace, thread:{id:threadId},
         activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
     }
@@ -513,7 +520,7 @@ test('one writing thread handles review gates, clarification and a missed concep
     }
     if (text === 'concept') assert.equal(reply.text, 'Antwort\n\n**Zusatzprüfung im Nachgang · noch nicht eingearbeitet**\n\nFachhinweis');
     else if (text === 'failure') assert.match(reply.text, /Zusatzprüfung war nicht verfügbar/);
-    else assert.equal(reply.text,'Antwort');
+    else assert.equal(reply.text, text === 'material' ? handoff : 'Antwort');
   }
   assert.equal(starts,1);
   assert.equal(writes,1);

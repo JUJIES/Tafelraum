@@ -33,11 +33,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0 8px;
-  --slot: min(var(--chat-group-tile, 156px), (100cqi - 8px) / 2);
+  gap: 0 var(--chat-tile-gap);
+  --slot: min(var(--chat-group-tile, 156px), (100cqi - var(--chat-tile-gap)) / 2);
 }
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references):has(> :nth-child(3)) {
-  --slot: min(var(--chat-group-tile, 156px), (100cqi - 16px) / 3);
+  --slot: min(var(--chat-group-tile, 156px), (100cqi - 2 * var(--chat-tile-gap)) / 3);
 }
 :is(.lesson-chat-references, .lesson-chat-effects, .chat-adopted-references) > * {
   flex: 0 0 100%;
@@ -73,17 +73,29 @@
 .chat-visual-reference[data-page] .chat-locate svg { top: -4px; right: -3px; }
 .chat-visual-reference:is(:hover, :focus-within) .chat-locate { opacity: 1; }
 .chat-visual-reference:hover .chat-locate svg { pointer-events: auto; }
+@media (any-pointer: coarse), (hover: none) {
+  /* Keep the full 48px action clear of the preview, even on a narrow sheet. */
+  .chat-visual-reference:has(.chat-locate) { min-width: 48px; }
+  .chat-visual-reference .chat-locate {
+    position: static;
+    display: flex;
+    margin-inline-start: auto;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .chat-visual-reference .chat-locate svg { position: static; }
+}
 /* Keep the sheet visible when focus returns to its archive shortcut. */
 .chat-visual-reference .chat-locate:is(:hover, :focus-visible) svg { box-shadow: inset 0 0 0 2px var(--accent); }
 
 .lesson-chat-effects > li:has(.chat-preview img) > span { display: none; }
 
-.chat-artifacts { max-width: 552px; margin-block: 14px; }
+.chat-artifacts { max-width: 552px; margin-block: var(--chat-content-gap); }
 .chat-results {
   container: chat-results / inline-size;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 12px var(--chat-tile-gap);
   align-items: flex-start;
 }
 .chat-result {
@@ -127,12 +139,12 @@
   right: 4px;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   color: var(--success);
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--success), 0 1px 4px rgb(0 0 0 / 20%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 45%, transparent);
   pointer-events: none;
 }
 .chat-visual-reference:has(.chat-canvas-check) .chat-locate { top: auto; bottom: 0; }
@@ -239,20 +251,20 @@
 .chat-result:not([data-visual]) > .chat-result-status { padding-inline-start: 24px; }
 .chat-result[data-visual] {
   container: chat-result / inline-size;
-  --tile-width: min(var(--chat-tile, 176px), (100cqi - 12px) / 2);
+  --tile-width: min(var(--chat-tile, 176px), (100cqi - var(--chat-tile-gap)) / 2);
   flex: 0 0 var(--tile-width);
   font-size: 13px;
 }
 .chat-result[data-visual]:only-child { --tile-width: min(var(--chat-tile, 176px), 100cqi); }
-.chat-result[data-visual] { margin-bottom: 6px; }
+.chat-artifacts[data-generating] { margin-bottom: 0; }
 @container chat-results (min-width: 352px) {
   .chat-results:has(> [data-visual] ~ [data-visual] ~ [data-visual]) > .chat-result[data-visual] {
-    --tile-width: min(var(--chat-tile, 176px), (100cqi - 24px) / 3);
+    --tile-width: min(var(--chat-tile, 176px), (100cqi - 2 * var(--chat-tile-gap)) / 3);
   }
 }
 /* A worksheet and its solution need two full-size targets after adoption. */
 .chat-result[data-visual]:has(.chat-adopted-references > :nth-child(2)) {
-  flex-basis: min(100%, 2 * var(--tile-width) + 12px);
+  flex-basis: min(100%, 2 * var(--tile-width) + var(--chat-tile-gap));
 }
 .chat-adopted-references > .chat-visual-reference:only-child { --slot: 100cqi; }
 .chat-result[data-visual] .chat-preview { min-height: 48px; margin-block: 0; }

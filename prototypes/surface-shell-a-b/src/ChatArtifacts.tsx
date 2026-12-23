@@ -34,7 +34,6 @@ export function GeneratingMaterial({kind}: {kind: PreviewKind}) {
     <div className="chat-results">
       <div className="chat-result" data-visual>
         <PendingTile kind={kind} ratio={page ? page.width / page.height : defaultPreviewRatio}/>
-        <div className="chat-result-title"><strong>{t(kind === 'worksheet' ? 'Arbeitsblatt' : kinds[kind].label)}</strong></div>
       </div>
     </div>
   </div>;
