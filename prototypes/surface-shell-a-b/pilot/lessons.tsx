@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { GraduationCap, ChevronRight, X, Clock3, ChevronLeft } from 'lucide-react';
+import { GraduationCap, ChevronRight, X, Clock3 } from 'lucide-react';
 import { activeLesson, tutorials } from './registry';
 import type { Tutorial } from './tutorial';
 import './lessons.css';
@@ -37,10 +37,10 @@ function retire(id: string) {
   void fetch('/end-lesson?id=' + id, { method: 'POST', keepalive: true }).catch(() => {});
 }
 
-export function LessonButton() {
+export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boolean>; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
-  const [status, setStatus] = useState<'loading' | 'switching' | 'error' | null>(null);
+  const [status, setStatus] = useState<'loading' | 'switching' | 'blocked' | 'unavailable' | 'error' | null>(null);
   const request = useRef<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -67,20 +67,37 @@ export function LessonButton() {
     const id = (request.current = crypto.randomUUID());
     setStatus(session ? 'switching' : 'loading');
     try {
-      const reply = await fetch('/new-lesson?id=' + id, { method: 'POST' });
+      if (!session) {
+        const ready = await prepare().catch(() => false);
+        if (request.current !== id) return;
+        if (!ready) {
+          request.current = null;
+          setStatus('blocked');
+          return;
+        }
+      }
+      const params = new URLSearchParams({ id, lesson: lesson.id });
+      const reply = await fetch('/new-lesson?' + params, { method: 'POST' });
+      if (reply.status === 422) {
+        if (request.current === id) {
+          request.current = null;
+          setStatus('unavailable');
+        }
+        return;
+      }
       if (!reply.ok) throw Error();
       const data = await reply.json();
       if (request.current !== id) return retire(id);
       const url = new URL(data.url);
       if (
         data.id !== id ||
+        url.searchParams.get('lesson') !== lesson.id ||
         url.searchParams.get('host') !== location.origin ||
         url.hostname !== location.hostname ||
         url.protocol !== location.protocol ||
         url.origin === location.origin
       )
         throw Error('Invalid exercise');
-      url.searchParams.set('lesson', lesson.id);
       if (entry) {
         url.searchParams.set('chapter', entry.chapter);
         url.searchParams.set('audio', entry.audio ? '1' : '0');
@@ -93,7 +110,11 @@ export function LessonButton() {
   };
   useEffect(() => {
     if (host) return;
-    const shutdown = () => navigator.sendBeacon('/end-preview');
+    const shutdown = () => {
+      if (document.querySelector('meta[name="tafelraum-practice"]')) {
+        if (request.current) retire(request.current);
+      } else navigator.sendBeacon('/end-preview');
+    };
     window.addEventListener('pagehide', shutdown);
     return () => {
       window.removeEventListener('pagehide', shutdown);
@@ -105,10 +126,20 @@ export function LessonButton() {
     if (ready) frame.current?.focus();
     if (status !== 'loading' && status !== 'switching') return;
     const id = request.current;
-    const timeout = window.setTimeout(() => {
-      if (request.current === id) fail();
-    }, 15000);
-    return () => clearTimeout(timeout);
+    let timeout: number | undefined;
+    const watch = () => {
+      clearTimeout(timeout);
+      if (!document.hidden)
+        timeout = window.setTimeout(() => {
+          if (request.current === id) fail();
+        }, 15000);
+    };
+    watch();
+    document.addEventListener('visibilitychange', watch);
+    return () => {
+      clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', watch);
+    };
   }, [session, status, ready]);
   useLayoutEffect(() => {
     if (!session) return;
@@ -130,34 +161,29 @@ export function LessonButton() {
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
   }, [session]);
-  if (host)
-    return (
-      <button
-        className="action-button icon-only lesson-picker"
-        aria-label="Zurück zur Tafel"
-        title="Zurück zur Tafel"
-        onClick={leaveLesson}
-      >
-        <ChevronLeft />
-        <span>Zurück</span>
-      </button>
-    );
+  const button = (
+    <button
+      className="action-button icon-only"
+      data-ui="lessons"
+      aria-label={host ? 'Zurück zur Tafel' : 'Lektionen'}
+      disabled={!host && disabled}
+      title={host ? 'Lektion aktiv · Zurück zur Tafel' : 'Lektionen'}
+      aria-pressed={host ? true : undefined}
+      aria-haspopup={host ? undefined : 'dialog'}
+      aria-expanded={host ? undefined : open}
+      ref={trigger}
+      onClick={host ? leaveLesson : () => {
+        setOpen(true);
+        dialog.current?.showModal();
+      }}
+    >
+      <GraduationCap size={22} />
+    </button>
+  );
+  if (host) return button;
   return (
     <>
-      <button
-        className="action-button icon-only"
-        aria-label="Lektionen"
-        title="Lektionen"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        ref={trigger}
-        onClick={() => {
-          setOpen(true);
-          dialog.current?.showModal();
-        }}
-      >
-        <GraduationCap size={22} />
-      </button>
+      {button}
       {createPortal(
         <dialog
           className={'lesson-dialog' + (ready ? ' running' : status === 'switching' ? ' switching' : '')}
@@ -192,9 +218,13 @@ export function LessonButton() {
             <p role="status">
               {status === 'loading'
                 ? 'Übung wird vorbereitet …'
-                : status === 'error'
-                  ? 'Die Übung konnte nicht starten. Versuche es erneut.'
-                  : 'Übe mit Beispielen. Deine Tafel bleibt, wie sie ist.'}
+                : status === 'blocked'
+                  ? 'Beende laufende Aktionen oder die Raumansicht und prüfe, ob alles gespeichert ist.'
+                  : status === 'unavailable'
+                    ? 'Für diese Lektion fehlen Beispieldaten. Du kannst eine andere Lektion wählen.'
+                    : status === 'error'
+                      ? 'Die Übung konnte nicht starten. Versuche es erneut.'
+                      : 'Übe mit Beispielen. Deine Tafel bleibt, wie sie ist.'}
             </p>
             {tutorials.map((lesson, index) => (
               <button

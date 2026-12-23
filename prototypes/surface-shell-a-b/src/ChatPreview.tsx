@@ -1,6 +1,6 @@
 import {useChatTransfer, type ChatMaterialOffer} from './chat-material-transfer';
 import {createContext, useContext, useLayoutEffect, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
-import {ArrowUpRight, Check, ExternalLink, KeyRound, FileText, FolderOpen, X} from 'lucide-react';
+import {ArrowUpRight, Check, ExternalLink, FileText, FolderOpen, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, type ChatReference} from './lesson-chat-client';
 import {ChatWorkspace, type WorkspaceMaterial} from './ChatWorkspace';
@@ -44,10 +44,10 @@ function useNearView(visibleOnly = false) {
   return {ref, near};
 }
 
-function Preview({title, src, open, follow, children, action, pdf, onCanvas, material}: {
+function Preview({title, src, open, follow, children, pdf, onCanvas, material}: {
   material?: WorkspaceMaterial;
   onCanvas?: boolean;
-  title: string; action?: boolean; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
+  title: string; pdf?: boolean; src?: string; open?: (signal: AbortSignal) => Promise<string>;
   follow?: () => void; children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -99,7 +99,7 @@ function Preview({title, src, open, follow, children, action, pdf, onCanvas, mat
     }
   }
   return <>
-    <button ref={button} className={action ? 'action-button chat-answer-key' : pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
+    <button ref={button} className={pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
       style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}
       data-page={pageRatio ? true : undefined} data-portrait={pageRatio && pageRatio <= 1 || undefined}
       onLoadCapture={pdf || src ? event => {
@@ -157,9 +157,9 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   const transfer = useChatTransfer();
   // An archived result can have been deleted or replaced. Resolve its private
   // source again on drop, preserving which half of a worksheet pair was dragged.
-  const drag = artifact && path && canvas?.lessonId === lessonId ? transfer({...artifact, pdf: expectedPdf})
+  const drag = artifact && path && canvas?.lessonId === lessonId ? transfer({...artifact, title, material, pdf: expectedPdf})
     : material && path && canvas?.lessonId === lessonId ? transfer({
-    source: {path}, kind: material.kind === 'pdf' ? 'file' : material.kind, pdf: material.kind === 'pdf',
+    title, material, source: {path}, kind: material.kind === 'pdf' ? 'file' : material.kind, pdf: material.kind === 'pdf',
   }) : undefined;
   const match = material && resolved?.identity && canvas?.lessonId === lessonId ? canvas.lookup(resolved.identity) : undefined;
   const onCanvas = !!match;
@@ -206,8 +206,8 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   </div>;
 }
 
-export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, pdf = false, available = true}: {
-  title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; pdf?: boolean; available?: boolean;
+export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, posterOnly, pdf = false, available = true}: {
+  title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; posterOnly?: boolean; pdf?: boolean; available?: boolean;
 }) {
   const {ref, near} = useNearView(pdf);
   const [src, setSrc] = useState('');
@@ -238,8 +238,11 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
   const workspace = useContext(ChatWorkspace);
   const material: WorkspaceMaterial | undefined = interactive || video ? {
     kind: video ? 'video' : 'interactive',
-    load: signal => openArtifact(conversationId, id, connectionId, signal, undefined, true),
+    load: signal => openArtifact(conversationId, id, connectionId, signal, true),
   } : undefined;
+  if (posterOnly) return <div ref={ref} className="chat-video-poster" aria-hidden="true">
+    {src && <img src={src} alt="" draggable={false}/>}
+  </div>;
   const previewUnavailable = failed || !available;
   return <div ref={ref}>
     {src || pdf || (material && previewUnavailable)
@@ -260,17 +263,10 @@ function imageSource(type: string, data: string) {
   return 'data:' + type + ';base64,' + data;
 }
 
-async function openArtifact(conversationId: string, artifactId: string, connectionId: string | undefined, signal: AbortSignal, role?: 'solution', embedded = false) {
+async function openArtifact(conversationId: string, artifactId: string, connectionId: string | undefined, signal: AbortSignal, embedded = false) {
   const result = await chatAction<{path: string; defaultViewport?: {width: number; height: number}}>(
-    'artifact-open', {conversationId, artifactId, role, embedded}, connectionId, signal);
+    'artifact-open', {conversationId, artifactId, embedded}, connectionId, signal);
   const url = new URL(result.path, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith('/__chat_material/')) throw Error();
   return result;
-}
-
-export function AnswerKey({title, id, connectionId, conversationId}: {
-  title: string; id: string; connectionId?: string; conversationId: string;
-}) {
-  return <Preview action title={t('Lösung zu „{0}“', title)}
-    open={signal => openArtifact(conversationId, id, connectionId, signal, 'solution').then(result => result.path)}><KeyRound aria-hidden="true"/></Preview>;
 }

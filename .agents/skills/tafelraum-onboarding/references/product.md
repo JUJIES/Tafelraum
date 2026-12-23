@@ -37,8 +37,13 @@ Use these as planning questions, without introducing a second runtime schema.
 
 ## Current pilot and intended desktop behaviour
 
-The pilot uses temporary synthetic archives in separate loopback frames.
-The parent stays mounted and keeps the picker visible until the child signals readiness. The eleven-step welcome demonstration keeps input locked, uses a local worksheet preview and a saved assistant exchange, and returns to the parent. The seven-step material placement menu pauses playback and lets teachers
+The personal desktop and QA entry and the browser preview use the same teacher
+components and separate temporary loopback frames. Launch inside the existing
+teacher window. Keep the demo pointer, guidance and chapter switching inside
+that window. Use normal UI components for examples, including the assistant
+sidebar with a read-only synthetic exchange. Only simulate unavailable external
+outputs, such as a second display, and label that preview.
+The parent stays mounted and keeps the picker visible until the child signals readiness. The twelve-step welcome demonstration keeps input locked, uses a local worksheet preview and a saved assistant exchange, and returns to the parent. The seven-step material placement menu pauses playback and lets teachers
 rebuild any step from a fresh synthetic lesson, discarding practice edits. The demo locks input, then the practice step permits
 only the permitted actions. Free practice after success stays in the disposable archive. Escape respects dialogs. The pilot has no live assistant or native
 services. Verify implementation before treating the following targets as shipped.
@@ -95,3 +100,5 @@ never resubmit a paid request. Wait for actual job and artifact states, handle
 failure and cancellation, and avoid depending on exact generated prose.
 Local cleanup gives no guarantee about provider retention. Use synthetic
 counterparts for automated tests. Keep credentials outside lesson assets.
+
+Keep the graduation cap in its regular top-bar position during practice, visibly active. Point back to this control when naming lessons. Use one demonstration pointer. For embedded explanations show what the teacher actually clicks and let the material animate its own solution. Highlight the real examples on the canvas during the closing recap.

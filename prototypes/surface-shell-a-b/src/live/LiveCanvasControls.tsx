@@ -199,7 +199,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   }, [live.pendingLesson]);
   return <>
     {live.previewOpen && <RoomPreview room={room} screen={roomState.screen} onFocus={live.focusArea} onClose={()=>live.setPreviewOpen(false)}/>}
-    {!live.presenting&&<button type="button" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
+    {!live.presenting&&<button type="button" data-ui="room-start" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
       aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht starten")}</span></button>}
     {showPresentationMenu && <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
       aria-label={live.presenting ? `Room Canvas, ${blockedChannel ? roomLabel : roomStartupLabel??targetLabel}` : t("Präsentieren")}

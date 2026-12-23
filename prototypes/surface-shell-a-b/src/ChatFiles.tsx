@@ -2,7 +2,7 @@ import {useLayoutEffect, useRef, useState} from 'react';
 import {ChevronDown, Paperclip, X} from 'lucide-react';
 import {t} from './i18n';
 import {chatAction, previewFile, type DraftFile, type LessonChat, type PreviewFile} from './lesson-chat-client';
-import {fileOffer, useChatTransfer, TransferButtons, type ChatMaterialActions} from './chat-material-transfer';
+import {fileOffer, useChatTransfer, AttachmentPlacement, type ChatMaterialActions} from './chat-material-transfer';
 
 export function useChatFiles(chat: LessonChat, lessonId: string | undefined, editing: boolean, contextListVisible: boolean,
   clearError: () => void, fail: (reason: unknown) => void) {
@@ -151,7 +151,7 @@ export function DraftFiles({chat, lessonId, actions, editing, files, focusInput}
             <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', file.name)}
               onClick={() => { const attachments = draft.attachments.filter((_, n) => n !== index);
                 chat.editDraft(conversationId, () => ({attachments})); afterDetach(); }}><X size={16}/></button>
-            {drag && <TransferButtons name={file.name} offer={drag.offer}/>}
+            {drag && <AttachmentPlacement name={file.name} offer={drag.offer}/>}
           </li>;
         })}
         {draft.saved.map(id => {
@@ -163,7 +163,7 @@ export function DraftFiles({chat, lessonId, actions, editing, files, focusInput}
               onClick={() => void files.viewContext(id, 'draft')}><AttachmentName name={name}/></button>
             <button type="button" className="action-button icon-only" disabled={!editing} aria-label={t('Anhang {0} entfernen', name)}
               onClick={() => { files.detachSaved(id); afterDetach(); }}><X size={16}/></button>
-            {drag && <TransferButtons name={name} offer={drag.offer}/>}
+            {drag && <AttachmentPlacement name={name} offer={drag.offer}/>}
           </li>;
         })}
       </ul>

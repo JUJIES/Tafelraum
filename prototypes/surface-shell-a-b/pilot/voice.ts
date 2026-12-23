@@ -10,6 +10,7 @@ export class Narrator {
   }
   unlock() {
     if (!Object.keys(this.clips).length) return;
+    this.blocked = false;
     const context = (this.context ??= new AudioContext());
     void context.resume().catch(() => {});
   }
@@ -18,6 +19,7 @@ export class Narrator {
   private output?: GainNode;
   private started?: number;
   private failed = false;
+  private blocked = false;
   private generation = 0;
   private end: Promise<void> = Promise.resolve();
   private cancel?: () => void;
@@ -50,11 +52,19 @@ export class Narrator {
   play(name: string, onProblem: (error: boolean) => void) {
     this.stop();
     const url = this.clips['./audio/' + name + '.mp3'];
-    if (!Object.hasOwn(this.lines, name) || !url) {
+    // A replacement frame after a muted seek has no user activation. Safari
+    // can keep resume() pending indefinitely. Use the silent clock immediately.
+    if ((this.muted && !this.context) || !Object.hasOwn(this.lines, name) || !url) {
       this.failed = true;
       onProblem(false);
       return;
     }
+    if (this.blocked && this.context?.state === 'suspended') {
+      this.failed = true;
+      onProblem(true);
+      return;
+    }
+    const automatic = !this.context;
     this.started = undefined;
     this.failed = false;
     const generation = this.generation;
@@ -68,15 +78,27 @@ export class Narrator {
     const output = this.output;
     const ready = this.paused ? context.suspend() : context.resume();
     this.end = new Promise<void>((done) => {
-      const timer = window.setTimeout(() => {
-        if (current()) {
-          this.stop();
-          this.failed = true;
-          onProblem(true);
-        }
-      }, 10000);
-      const finish = () => {
+      const fallback = () => {
+        if (!current()) return;
+        this.stop();
+        this.failed = true;
+        onProblem(true);
+      };
+      const timer = window.setTimeout(fallback, 10000);
+      // A seek creates a new frame without a user gesture. WebKit may leave
+      // resume() pending even after decoding. Do not spend the entire load
+      // timeout standing still, then run all missed actions at once.
+      const activation = automatic ? window.setTimeout(() => {
+        if (!current() || this.paused || context.state !== 'suspended') return;
+        this.blocked = true;
+        fallback();
+      }, 400) : undefined;
+      const clearTimers = () => {
         clearTimeout(timer);
+        clearTimeout(activation);
+      };
+      const finish = () => {
+        clearTimers();
         done();
       };
       this.cancel = finish;
@@ -89,7 +111,7 @@ export class Narrator {
         const source = (this.source = context.createBufferSource());
         source.buffer = buffer;
         source.connect(output);
-        clearTimeout(timer);
+        clearTimers();
         source.onended = finish;
         this.started = context.currentTime;
         source.start();

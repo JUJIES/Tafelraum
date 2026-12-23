@@ -81,7 +81,10 @@ export default function Controls({
     };
   }, [open]);
   return (
-    <section className="lesson-controls" aria-label="Übungssteuerung" ref={bar}>
+    // Playback controls are separate from the teacher UI. A volume or pause
+    // press must not dismiss the class picker during the guided selection.
+    <section className="lesson-controls" aria-label="Übungssteuerung" ref={bar}
+      onPointerDown={(event) => event.stopPropagation()}>
       {open && (
         <nav aria-label="Schritte" className="lesson-controls-list">
           <header>
@@ -109,8 +112,8 @@ export default function Controls({
           {text}
         </p>
       )}
-      <div className="lesson-controls-bar" aria-busy={busy}>
-        <div className="lesson-controls-id">
+      <div className="lesson-controls-bar" data-guide-control="bar" aria-busy={busy}>
+        <div className="lesson-controls-id" data-guide-control="identity">
           <GraduationCap aria-hidden="true" />
           <span>
             Lektion: <strong>{title}</strong>
@@ -119,7 +122,7 @@ export default function Controls({
         <button
           disabled={busy}
           ref={trigger}
-          className="lesson-controls-switch"
+          className="lesson-controls-switch" data-guide-control="steps"
           aria-expanded={open}
           onClick={() => show(!open)}
           title="Schritte anzeigen"
@@ -132,6 +135,7 @@ export default function Controls({
         </button>
         <button
           disabled={busy}
+          data-guide-control="pause"
           title={paused ? 'Fortsetzen' : 'Pause'}
           aria-label={paused ? 'Fortsetzen' : 'Pause'}
           onClick={togglePause}
@@ -160,7 +164,7 @@ export default function Controls({
           <Captions />
         </button>
         <button
-          className="lesson-controls-exit"
+          className="lesson-controls-exit" data-guide-control="exit"
           title={endTitle}
           aria-label={endTitle}
           onClick={() => {

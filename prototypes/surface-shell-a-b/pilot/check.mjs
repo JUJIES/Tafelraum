@@ -150,6 +150,10 @@ async function check(engine, drag) {
       await page.mouse.move(to.x + 30, to.y + 30, { steps: 6 });
       await ready.waitFor();
       await page.waitForTimeout(180);
+      const flight = frame.locator('.material-flight');
+      assert.equal(await flight.locator('canvas').count(), 1);
+      const pos = await flight.boundingBox();
+      assert.ok(Math.hypot(pos.x - to.x - 30, pos.y - to.y - 30) < 3, 'Card stays at the drop point');
       if (process.env.PILOT_SCREEN)
         await page.screenshot({ path: process.env.PILOT_SCREEN + '-glow.png' });
       await page.mouse.up();
@@ -160,6 +164,7 @@ async function check(engine, drag) {
       await night.locator('.lesson-material-insert').click();
     }
     await frame.locator('.pil.done').waitFor();
+    await frame.locator('.material-flight').waitFor({state: 'detached'});
     await page.waitForTimeout(700);
     assert.ok(await frame.locator('.pil.done').isVisible());
     if (process.env.PILOT_SCREEN)

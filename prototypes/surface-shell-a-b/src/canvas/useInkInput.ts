@@ -240,7 +240,8 @@ export function useInkInput(
       width, straight: false };
     previewId.current = element.id;
     onLivePreviewChange?.(element.id);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // A scripted stroke has no OS pointer to capture. Its moves are dispatched directly.
+    if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.querySelector<HTMLElement>(".excalidraw")?.focus();
     api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();

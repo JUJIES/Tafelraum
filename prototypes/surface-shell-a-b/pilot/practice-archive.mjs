@@ -1,12 +1,13 @@
-import { addMechanics } from './tutorials/welcome/seed.mjs';
-import { copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { discoverSamples } from './samples.mjs';
+import { pathToFileURL } from 'node:url';
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { initializeEmptyArchive } from '../desktop-server.mjs';
 import { createArchiveMiddleware } from '../archive-server.mjs';
 
 // Seed IDs come from the normal empty archive. Keep them stable across disposable copies.
-async function seed(archive, practice, examples) {
+async function baseArchive(archive) {
   await initializeEmptyArchive(archive);
   const path = join(archive, 'archive.json');
   const data = JSON.parse(await readFile(path, 'utf8'));
@@ -27,14 +28,67 @@ async function seed(archive, practice, examples) {
   group.label = 'Übungsklasse';
   subject.label = 'Kunst';
   series.label = 'Licht und Farbe';
-  lesson.title = practice ? 'Tag und Nacht' : 'Meine Tafel';
-  if (practice) await addMechanics(archive, data, examples);
-  await writeFile(path, JSON.stringify(data));
-  if (practice) {
-    const materials = join(archive, lesson.materialBasis.archivePath);
-    await mkdir(materials, { recursive: true });
-    for (const name of ['Morgen.png', 'Nacht.png'])
-      await copyFile(new URL(name, import.meta.url), join(materials, name));
+  lesson.title = 'Meine Tafel';
+  return data;
+}
+
+function serializeSample(data) {
+  const { subjects, series, lessons } = data.catalog;
+  for (const items of [data.classes, subjects, series, lessons]) {
+    const ids = new Set(items.map((item) => item.id));
+    if (ids.size !== items.length || ids.has(undefined)) throw Error('Invalid practice archive IDs');
+  }
+  return JSON.stringify(data);
+}
+const remove = (path) => rm(path, { recursive: true, force: true, maxRetries: 3 });
+
+// Build one template for every lesson. The index refers to absolute paths under
+// sample, so never move it. On a failed contribution discard the entire attempt
+// and replay without that seed. Successful runs never copy the growing tree.
+async function buildSample(sample, tutorialsRoot) {
+  const tutorials = await discoverSamples(tutorialsRoot);
+  const failures = new Map();
+  for (const tutorial of tutorials) {
+    if (tutorial.error) failures.set(tutorial.id, 'invalid-sample');
+  }
+  for (;;) {
+    const data = await baseArchive(sample);
+    let document = serializeSample(data);
+    const examples = new Map();
+    const loaded = new Set();
+    let failed = false;
+    for (const { id, directory, hasSeed } of tutorials) {
+      if (!hasSeed || failures.has(id)) continue;
+      try {
+        const { seed } = await import(pathToFileURL(join(directory, 'seed.mjs')).href);
+        const additions = new Map();
+        await seed(sample, data, additions);
+        document = serializeSample(data);
+        for (const [url, entry] of additions) {
+          if (examples.has(url)) throw Error('Duplicate practice material');
+          examples.set(url, entry);
+        }
+        loaded.add(id);
+      } catch {
+        failures.set(id, 'seed-failed');
+        await remove(sample);
+        failed = true;
+        break;
+      }
+    }
+    if (failed) continue;
+    await writeFile(join(sample, 'archive.json'), document);
+    const available = new Set();
+    for (const { id, requires } of tutorials) {
+      if (failures.has(id)) continue;
+      if (requires.every((seedId) => loaded.has(seedId))) available.add(id);
+      else failures.set(id, 'missing-seed');
+    }
+    return {
+      examples,
+      available: (id) => available.has(id),
+      problems: Array.from(failures, ([id, reason]) => ({ id, reason })),
+    };
   }
 }
 
@@ -68,6 +122,7 @@ async function reapAbandoned(home) {
 
 export async function createPracticeRun(
   home = join(tmpdir(), 'tafelraum-practice-' + (process.getuid?.() ?? 'local')),
+  tutorialsRoot,
 ) {
   await mkdir(home, { recursive: true, mode: 0o700 });
   const info = await lstat(home);
@@ -75,28 +130,27 @@ export async function createPracticeRun(
     throw Error('Practice requires a private temporary directory');
   await reapAbandoned(home);
   const root = await mkdtemp(join(home, 'run-'));
-  const remove = (path) => rm(path, { recursive: true, force: true, maxRetries: 3 });
   const sample = join(root, 'sample');
-  const examples = new Map();
+  let template;
   try {
     await writeFile(
       join(root, 'owner.json'),
       JSON.stringify({ type: 'tafelraum-practice-v1', name: basename(root), pid: process.pid }),
     );
-    await seed(sample, true, examples);
+    template = await buildSample(sample, tutorialsRoot);
   } catch (error) {
     await remove(root);
     throw error;
   }
   return {
     web: join(root, 'web'),
-    examples,
+    ...template,
     async open(practice) {
       const folder = await mkdtemp(join(root, 'session-'));
       const archive = join(folder, 'archive');
       try {
         if (practice) await cp(sample, archive, { recursive: true });
-        else await seed(archive, false);
+        else await writeFile(join(archive, 'archive.json'), serializeSample(await baseArchive(archive)));
         return { middleware: createArchiveMiddleware(archive), dispose: () => remove(folder) };
       } catch (error) {
         await remove(folder);

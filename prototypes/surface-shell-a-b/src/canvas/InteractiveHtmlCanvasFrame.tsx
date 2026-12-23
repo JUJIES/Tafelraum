@@ -346,7 +346,8 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
           referrerPolicy="no-referrer"
           src={sourceUrl}
           title={frame.title}
-          onLoad={() => {
+          onLoad={event => {
+            event.currentTarget.dataset.loaded = "true";
             syncInput();
             syncPanMode();
             if(frame.embeddedApp)appMirrorFrameReady(frame.elementId);

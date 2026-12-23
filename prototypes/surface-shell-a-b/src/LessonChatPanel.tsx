@@ -176,7 +176,7 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
       {exchange.question}
       <ChatSteeringHistory complete={complete} entries={exchange.steering} attachments={exchange.attachments} uploads={exchange.uploads}/>
     </div>
-    {exchange.answer && <div ref={answer} className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
+    {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
     {!!artifacts.length && <ChatArtifacts sourceLinks={sourceLinks} {...materialActions} items={artifacts} warningFor={item =>
       item === finalAudio ? speechWarnings : item.mediaEffectId && representedMedia.get(item.mediaEffectId) === item.id
@@ -432,7 +432,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   useLayoutEffect(() => {
     const node = scroll.current;
     const messages = node?.querySelector('.lesson-chat-messages');
-    if (!showConversation || request || !node || !messages) return;
+    // Only live conversations have a pinned end. A practice example starts at its question.
+    if (!conversationId || !showConversation || request || !node || !messages) return;
     const keepEndVisible = () => {
       scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
       if (followEnd.current) node.scrollTop = node.scrollHeight;
@@ -650,7 +651,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     <Plus size={21} aria-hidden="true"/>{compactHeader && t('Neues Gespräch')}
   </button>;
 
-  return <ChatTransfers.Provider value={{actions: materialActions, chat, lessonId}}><aside ref={panel} className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
+  return <ChatTransfers.Provider value={{actions: materialActions, chat, lessonId}}><aside ref={panel} data-ui="assistant" className="lesson-chat-panel" aria-label={t('Unterrichtsassistent')} data-open={open}
     style={workspace ? {'--chat-font-size': zoom.size + 'px'} as CSSProperties : undefined}
     data-workspace={workspace || undefined} role={workspace ? 'dialog' : undefined} aria-modal={workspace || undefined}
     data-dragging={dragging || undefined} onDragOver={event => {
@@ -664,6 +665,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       void addFiles(event.dataTransfer.files);
     }} onKeyDown={event => {
       if (!open || event.defaultPrevented) return;
+      // A focused transfer button owns activation even with a selected canvas object.
+      if ((event.key === 'Enter' || event.key === ' ') && event.target instanceof HTMLButtonElement) {
+        event.stopPropagation();
+        return;
+      }
       if (workspace) zoom.handleKey(event);
       if (workspace && event.key === 'Tab') {
         const controls = [...(panel.current?.querySelectorAll<HTMLElement>(
@@ -760,7 +766,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           : <>
             <button ref={workspaceButton} type="button" className="action-button icon-only" aria-label={t('Arbeitsbereich öffnen')}
               title={t('Arbeitsbereich öffnen')} onClick={() => showWorkspace(true)}><Maximize size={18} aria-hidden="true"/></button>
-            <button ref={collapseButton} type="button" className="action-button icon-only" aria-label={t('Assistent einklappen')}
+            <button ref={collapseButton} data-ui="chat-close" type="button" className="action-button icon-only" aria-label={t('Assistent einklappen')}
               title={t('Assistent einklappen')} onClick={() => showPanel(false)}><PanelRightClose size={20} aria-hidden="true"/></button>
           </>}
       </header>
@@ -799,11 +805,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               onClick={closeRename}><X size={18} aria-hidden="true"/></button>
           </form>}
         {!chat.connected && <div className="lesson-chat-connection">
-          <p>{t(chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'
-            : chat.status?.phase === 'error' && chat.status.detail ? chat.status.detail
+          <p>{t(chat.status?.phase === 'disabled' && chat.messages.length ? 'Beispielgespräch · Nur lesen'
+            : chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'
+            : (chat.status?.phase === 'error' || chat.status?.phase === 'disabled') && chat.status.detail ? chat.status.detail
               : 'Verbinde ChatGPT unter Einstellungen → Unterrichtsassistent.')}</p>
         </div>}
-        <div className="lesson-chat-scroll" ref={scroll} onScroll={event => {
+        <div data-ui="chat-history" className="lesson-chat-scroll" ref={scroll} onScroll={event => {
           const node = event.currentTarget;
           if (!conversationId || !showConversation || !node.clientHeight) return;
           // WebKit can dispatch a scroll caused by geometry changes before

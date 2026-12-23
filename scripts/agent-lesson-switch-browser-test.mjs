@@ -223,6 +223,34 @@ try {
   await room.close();
   await page.reload();
   await expectLesson(c);
+  // The host may have several windows. A chat request belongs to the
+  // initiating document even if both show the same lesson.
+  await page.route(origin + "/_agent-experiment/**", route => {
+    const headers = route.request().headers();
+    return route.fulfill({json: {id: headers["x-tafelraum-teaching-session"], bearer: !!headers.authorization}});
+  });
+  const send = action => page.evaluate(async action => {
+    const {chatAction} = await import("/src/lesson-chat-client.ts");
+    return chatAction(action);
+  }, action);
+  const own = await send("turn");
+  assert.ok(own.id && own.id !== sessionId);
+  assert.equal(own.bearer, false);
+  assert.deepEqual(await send("artifact-adopt"), own);
+  assert.deepEqual(await send("lesson"), own);
+  assert.deepEqual(await send("artifact-preview"), {bearer: false});
+  const context = (await client.command({type: "context"}, {sessionId: own.id})).context;
+  const canvas = await client.request("/api/canvas-agent/sessions");
+  assert.ok(canvas.sessions.some(session => session.id === context.canvasSessionId && session.lessonId === c.id));
+  const resumed = page.waitForRequest(request => request.method() === "POST"
+    && request.url().includes("/api/teaching-agent/sessions/") && !request.url().includes(own.id) && request.url().endsWith("/poll"));
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true})));
+  await assert.rejects(send("artifact-adopt"), /Lehreransicht ist noch nicht verbunden/);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true})));
+  const nextId = new URL((await resumed).url()).pathname.split("/").at(-2);
+  assert.deepEqual(await send("turn"), {id: nextId, bearer: false});
+  const remaining = await client.request("/api/teaching-agent/sessions");
+  assert.deepEqual(remaining.sessions.map(session => session.id), [nextId]);
   console.log(engine, "– Manueller Wechsel, Agentenantwort, Archiv und Reload bestätigt.");
 } finally {
   releaseAck?.();

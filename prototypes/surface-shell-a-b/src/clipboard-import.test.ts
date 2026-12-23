@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isExternalTextPaste, hasCanvasClipboardData, imageFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import.ts";
+import { isExternalTextPaste, hasCanvasClipboardData, materialFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import.ts";
 
 test("only external text receives the theme default on paste", () => {
   assert.equal(isExternalTextPaste({ text: "Überschrift\nText" }), true);
@@ -30,7 +30,7 @@ test("extracts supported image files from the system clipboard", () => {
   const png = new File(["png"], "Zwischenablage.png", { type: "image/png" });
   const jpeg = new File(["jpeg"], "Foto.jpg", { type: "image/jpeg" });
 
-  assert.deepEqual(imageFilesFromClipboard({
+  assert.deepEqual(materialFilesFromClipboard({
     items: [
       clipboardItem(png),
       { getAsFile: () => null, kind: "string", type: "text/plain" },
@@ -39,22 +39,31 @@ test("extracts supported image files from the system clipboard", () => {
   }), [png, jpeg]);
 });
 
-test("leaves canvas clipboard data and unsupported files to their existing handlers", () => {
+test("keeps PDFs alongside media and ignores non-file clipboard formats", () => {
   const pdf = new File(["pdf"], "Arbeitsblatt.pdf", { type: "application/pdf" });
 
-  assert.deepEqual(imageFilesFromClipboard({
+  assert.deepEqual(materialFilesFromClipboard({
     items: [
       { getAsFile: () => null, kind: "string", type: "text/plain" },
       clipboardItem(pdf),
+      clipboardItem(new File(["x"], "notes.txt", {type: "text/plain"})),
       clipboardItem(null),
     ],
-  }), []);
+  }), [pdf]);
+});
+
+test("supports mixed clipboard transfers and unnamed blobs without importing both clipboard representations", () => {
+  const audio = new File(["a"], "Ton.MP3");
+  const video = new File(["v"], "Film.mp4", {type: "video/mp4"});
+  const image = new File(["p"], "", {type: "image/png"});
+  const files = materialFilesFromClipboard({items: [clipboardItem(image)], files: [audio, video, image]});
+  assert.deepEqual(files.map(file => file.name), ["Ton.MP3", "Film.mp4", "Clipboard.png"]);
 });
 
 test("uses the clipboard file list as a browser fallback", () => {
   const webp = new File(["webp"], "Tafelbild.webp", { type: "image/webp" });
 
-  assert.deepEqual(imageFilesFromClipboard({ items: [], files: [webp] }), [webp]);
+  assert.deepEqual(materialFilesFromClipboard({ items: [], files: [webp] }), [webp]);
 });
 
 test("recognizes a single YouTube URL without taking over ordinary pasted text", () => {

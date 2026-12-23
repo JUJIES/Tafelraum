@@ -1,3 +1,4 @@
+import {fitAudioPlayerFrame} from './audio-embed.ts';
 import {htmlPageSize,readHtmlPageOrientation} from "./interactive-html-pages.ts";
 import {newElementWith} from '@excalidraw/excalidraw';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
@@ -49,12 +50,18 @@ export function transformMaterialBundle(element:ExcalidrawElement,source:readonl
   });
 }
 
-/** Paged materials retain paper proportions even through multi-selection/API transforms. */
-export function normalizeHtmlPageFrames(elements: readonly ExcalidrawElement[]) {
+/** Paper and audio frames retain their proportions even through multi-selection/API transforms. */
+export function normalizeProportionalFrames(elements: readonly ExcalidrawElement[]) {
   let result=elements;
   for(const item of elements){
+    if (item.isDeleted) continue;
+    if (item.customData?.materialKind === 'audio') {
+      const patch = fitAudioPlayerFrame(item);
+      if (patch) result = result.map(element => element.id === item.id ? newElementWith(element, patch) : element);
+      continue;
+    }
     const orientation=readHtmlPageOrientation(item.customData?.interactiveHtmlPageOrientation);
-    if(item.isDeleted||!orientation)continue;
+    if(!orientation)continue;
     const page=htmlPageSize(orientation),height=item.width*page.height/page.width;
     if(Math.abs(item.height-height)<1e-6)continue;
     const next={x:item.x,y:item.y+(item.height-height)/2,width:item.width,height,angle:item.angle};

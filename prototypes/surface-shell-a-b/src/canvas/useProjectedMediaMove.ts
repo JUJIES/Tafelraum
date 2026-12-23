@@ -127,9 +127,22 @@ export function useProjectedMediaMove(
     const move = (event: PointerEvent) => route("move", event);
     const end = (event: PointerEvent) => route("end", event);
     const cancel = (event: PointerEvent | FocusEvent) => {
-      if ("pointerId" in event) return route("cancel", event);
       const drag = projectedMediaMoveDrag.current;
-      if (drag) updateProjectedMediaMove("cancel", {pointerId:drag.pointerId,clientX:drag.startClientX,clientY:drag.startClientY}, drag.htmlSource ? "html" : "native");
+      if (!drag) return;
+      if ("pointerId" in event) {
+        if (event.pointerId !== drag.pointerId) return;
+        // Some webviews report capture loss just before the mouse release.
+        // Let pointerup commit its exact coordinates. A missing release still
+        // cancels this gesture, never a later one reusing the mouse pointer ID.
+        if (event.type === "lostpointercapture" && event.pointerType === "mouse" && event.buttons === 0 && !drag.htmlSource) {
+          window.setTimeout(() => {
+            if (projectedMediaMoveDrag.current === drag) route("cancel", event);
+          }, 100);
+          return;
+        }
+        return route("cancel", event);
+      }
+      updateProjectedMediaMove("cancel", {pointerId:drag.pointerId,clientX:drag.startClientX,clientY:drag.startClientY}, drag.htmlSource ? "html" : "native");
     };
     return listenCanvasDrag(move, end, cancel);
   }, [updateProjectedMediaMove]);

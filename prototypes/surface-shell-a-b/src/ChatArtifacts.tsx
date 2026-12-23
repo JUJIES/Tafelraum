@@ -1,10 +1,11 @@
-import {startChatDrag, TransferButtons, type ChatMaterialActions} from './chat-material-transfer';
+import {flyMaterial} from './material-motion';
+import {startChatDrag, type ChatMaterialActions} from './chat-material-transfer';
 import {useContext, useEffect, useRef, useState, type ReactNode, type DragEvent} from 'react';
-import {AudioLines, FileText, Image, Link2, PanelsTopLeft, Video} from 'lucide-react';
+import {AudioLines, FileText, Image, ArrowUpRight, PanelsTopLeft, Video} from 'lucide-react';
 import {ChatAudio} from './ChatAudio';
 import type {LessonChat, ChatReference} from './lesson-chat-client';
 import {ChatWorkspace} from './ChatWorkspace';
-import {AnswerKey, ChatImage, MaterialReference} from './ChatPreview';
+import {ChatImage, MaterialReference} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
@@ -15,9 +16,9 @@ const kinds = {
   audio: {label: 'Audio', Icon: AudioLines},
   video: {label: 'Video', Icon: Video},
   file: {label: 'Datei', Icon: FileText},
-  link: {label: 'Link', Icon: Link2},
+  link: {label: 'Link', Icon: ArrowUpRight},
 };
-export type ChatArtifact = {
+export type ChatArtifact = import('./canvas/material-drop-size').MaterialSizeHint & {
   id: string; title: string; kind: keyof typeof kinds; preview?: boolean; pdf?: boolean; hasAudio?: boolean; recoverable?: boolean; mediaEffectId?: string;
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
   lessonId?: string; references?: ChatReference[];
@@ -54,10 +55,11 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
   const offer = canPlace && chat.connected && conversationId && adoptionTarget && lessonId && chat.connectionId && !chat.busy && !working
     ? {conversationId, artifactId: item.id, connectionId: chat.connectionId, lessonId, kind: item.kind, pdf: item.pdf, recoverMaterial} : undefined;
   function startDrag(event: DragEvent<HTMLElement>) {
-    startChatDrag(event, {onDrag, onPlace}, offer);
+    startChatDrag(event, {onDrag, onPlace}, item.title, offer, item);
   }
   async function place() {
     if (!offer || !chat.isCurrent(conversationId, chat.connectionId, lessonId)) return;
+    flyMaterial(card.current, item.title, item.pdf ? 'pdf' : item.kind);
     setWorking(true);
     setFailure(undefined);
     adopting.current = true;
@@ -80,11 +82,12 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
   return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined} onDragEnd={() => onDrag()}>
     {ready && visual && <div className="chat-result-tile"><div className="chat-result-preview" draggable={!!offer} onDragStart={startDrag}><ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
       conversationId={conversationId} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
-      {item.kind === 'worksheet' && <AnswerKey title={item.title} id={item.id} connectionId={chat.connectionId} conversationId={conversationId}/>}
     </div>}
     {item.status !== 'confirmed' && listen ? <ChatAudio {...listen}/> : archivedAudio ? null
-      : <div className="chat-result-title" draggable={!!offer && !visual} onDragStart={startDrag}>
+      : <div className="chat-result-title" data-link={item.kind === "link" || undefined} draggable={!!offer && !visual} onDragStart={startDrag}>
       {!visual && <Icon aria-hidden="true"/>}
+      {!visual && ready && item.kind === 'video' && <ChatImage posterOnly title={item.title} id={item.id}
+        connectionId={chat.connectionId} conversationId={conversationId}/>}
       <span className="sr-only">{pdf ? 'PDF' : t(label)}{' '}</span>
       {sourceLinks?.get(item.id) ?? <strong title={item.title}><bdi>{item.title}</bdi></strong>}
       {item.status === 'confirmed' && <span className="sr-only">{t('Übernommen')}</span>}
@@ -104,7 +107,6 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
         ? t('Platzierung fehlgeschlagen. Prüfe die Zielstunde.') : item.kind === 'audio' ? t('Übernahme unklar. Die Aufnahme ist noch verfügbar.') : t('Übernahme unklar. Bitte prüfe die Stunde.')}
       {uncertainTarget && <bdi className="chat-result-status-target">{uncertainTarget}</bdi>}
     </span>}
-    {offer && !recoverMaterial && <TransferButtons offer={offer} name={item.title} archiveOnly/>}
     {canPlace && adoptLabel && <button ref={placement} type="button" className={recoverMaterial ? 'action-button chat-material-recover' : 'action-button chat-keyboard-place'} disabled={!offer}
       aria-label={recoverMaterial ? undefined : adoptLabel} onClick={() => void place()}>
       {recoverMaterial ? t('Prüfen und platzieren') : t('Auf der Tafel platzieren')}</button>}

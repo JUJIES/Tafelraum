@@ -78,6 +78,17 @@ test('chat uploads preserve original file bytes by conversation, excluding plain
   await assert.rejects(readFile(join(archive, '_private', 'lesson-agent', 'material-results', conversation)), {code:'ENOENT'});
 });
 
+test('link drag geometry follows the archive title without disclosing the URL', () => {
+  const item = {id: 'link', title: 'Kurz', kind: 'link', url: 'https://www.example.org/page?private=value'};
+  const web = projectMaterialResult(item, true);
+  assert.equal(web.linkLabelLength, 'example.org · page'.length);
+  assert.equal(web.url, undefined);
+  assert.equal(projectMaterialResult(item, false).linkLabelLength, undefined);
+  const video = projectMaterialResult({...item, url: 'https://youtu.be/abcdefghijk'}, true);
+  assert.equal(video.provider, 'youtube');
+  assert.equal(video.url, undefined);
+});
+
 test('interactive offers detect a nested MP4 soundtrack and preserve silent and older offers', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-result-video-')));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -98,6 +109,8 @@ test('interactive offers detect a nested MP4 soundtrack and preserve silent and 
   await writeFile(join(folder, 'index.html'), '<!doctype html><title>Intro</title><video controls src="assets/a.mp4"></video>');
   await cp(video, join(assets, 'a.mp4'));
   const silent = await offer(signal);
+  assert.ok(projectMaterialResult(silent, true).defaultViewport.width > 0);
+  assert.equal(projectMaterialResult(silent, false).defaultViewport, undefined);
   assert.equal(projectMaterialResult(silent, true).hasAudio, undefined);
   await assert.rejects(offer(AbortSignal.abort()), {name: 'AbortError'});
   if (!mediaRuntime) return;
@@ -136,6 +149,8 @@ test('a substituted or missing worksheet thumbnail preserves both frozen HTML ro
   const conversationId = randomUUID();
   const offer = () => results.offer(conversationId, request, signal);
   const original = await offer();
+  assert.equal(projectMaterialResult(original, true).orientation, 'portrait');
+  assert.equal(projectMaterialResult(original, false).orientation, undefined);
   await writeFile(join(workspace, path), Buffer.concat([png, Buffer.of(0)]));
   const swapped = await offer();
   assert.equal(projectMaterialResult(swapped, true).preview, undefined);
@@ -207,6 +222,23 @@ async function serveChat(cleanup, getHost, handler) {
   cleanup(() => getHost()?.close());
   const origin = 'http://127.0.0.1:' + server.address().port;
   return origin;
+}
+
+// Drop the acknowledgement after the actual session-bound write, preserving
+// every target check. The next request receives its own command object.
+function loseAcknowledgements(lessons, method, onWrite) {
+  const bind = lessons.forTeacher;
+  lessons.forTeacher = async id => {
+    const commands = await bind(id);
+    const write = commands[method];
+    commands[method] = async (...args) => {
+      onWrite();
+      await write(...args);
+      throw Error('Bestätigung verloren');
+    };
+    return commands;
+  };
+  return () => { lessons.forTeacher = bind; };
 }
 
 test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
@@ -520,13 +552,8 @@ test('private results survive generation and host replacement and adopt via the 
   for (const artifact of [audio, document, film, link, worksheet, freeWorksheet, interactive]) {
     if (artifact === document || artifact === film || artifact === interactive) {
       const method = artifact === interactive ? 'installDigitalPackage' : 'importMaterialFile';
-      const original = lessons[method];
       let writes = 0;
-      lessons[method] = async (...args) => {
-        writes++;
-        await original(...args);
-        throw Error('Bestätigung verloren');
-      };
+      const restore = loseAcknowledgements(lessons, method, () => writes++);
       try {
         assert.equal((await adopt(artifact.id)).status, 409);
         const pending = (await success(await adopt(artifact.id))).artifact;
@@ -536,7 +563,7 @@ test('private results survive generation and host replacement and adopt via the 
         assert.equal(recovered.artifact.status, 'confirmed');
         assert.equal(writes, 1);
       } finally {
-        lessons[method] = original;
+        restore();
       }
     }
     const saved = (await success(await adopt(artifact.id))).artifact;
@@ -710,12 +737,7 @@ test('audio recovery checks the target before importing and reconciles lost ackn
   await writeFile(join(workspace, 'Ton.wav'), other);
   await lessons.importMaterialFile(destination, join(workspace, 'Ton.wav'), {});
   let imports = 0;
-  const importFile = lessons.importMaterialFile;
-  lessons.importMaterialFile = async (...args) => {
-    imports++;
-    await importFile(...args);
-    throw Error('Bestätigung verloren');
-  };
+  loseAcknowledgements(lessons, 'importMaterialFile', () => imports++);
   host = await createLessonChatHost({archive, workspace, lessons, navigation: true, authoring: true, previewOrigin: origin});
   await host.startFixture(origin);
   const {connectionId} = await fetch(origin + lessonChatPrefix + 'state?conversationId=' + conversationId,
@@ -904,4 +926,60 @@ test('only an unchanged offer can replace the matching generated preview', async
   assert.equal(projectMaterialResult(original, false).mediaEffectId, undefined);
   await writeFile(join(workspace, path), Buffer.concat([png, Buffer.of(0)]));
   assert.equal(projectMaterialResult(await offer(), true).mediaEffectId, undefined);
+});
+
+test('two teacher windows adopt a chat PDF from the initiating view only', {timeout: 60000}, async t => {
+  const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
+  const {cleanup, archive, workspace, lessons, origin, page} = await lessonFixture(t);
+  const local = await createConversations(await openLessonFiles(archive, workspace));
+  const conversationId = local.selectedId;
+  const results = await createMaterialResults({archive, checkArchive: async () => {}});
+  const filename = 'Rechenweg.pdf';
+  await cp(pdf, join(workspace, filename));
+  const artifact = await results.offer(conversationId, {kind: 'file', title: filename,
+    files: [{root: workspace, path: filename, packageFolder: false}]}, new AbortController().signal);
+  const recipient = createHash('sha256').update(JSON.stringify(['fixture', origin])).digest('hex');
+  await local.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
+    question: 'Erstelle ein Arbeitsblatt.', answer: 'Hier ist das Blatt.', recipient, artifacts: [artifact],
+    dependencies: {contexts: [], materials: [], conversations: [], collection: false, shareable: true}});
+  const host = await createLessonChatHost({archive, workspace, lessons, navigation: true, authoring: true, previewOrigin: origin});
+  const api = await serveChat(cleanup, () => host);
+  await host.startFixture(origin);
+
+  // The fixture already owns a teacher window. Open a second one with the
+  // same offline chat marker and routes as the studio preview.
+  const second = await page.context().browser().newPage();
+  cleanup(() => second.close());
+  second.setDefaultTimeout(12000);
+  await second.route(origin + '/', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('</head>', '<meta name="tafelraum-lesson-chat" content="fixture"></head>');
+    await route.fulfill({response, body});
+  });
+  await second.route(origin + lessonChatPrefix + '**', async route => {
+    const url = new URL(route.request().url());
+    await route.fulfill({response: await route.fetch({url: api + url.pathname + url.search})});
+  });
+  const register = second.waitForResponse(r => r.url().endsWith('/teaching-agent/hosts'));
+  await second.goto(origin);
+  const {id} = await (await register).json();
+  await second.getByRole('button', {name: 'Assistent öffnen', exact: true}).click();
+  const source = second.locator('.chat-result-preview[draggable=true]');
+  await source.waitFor();
+  const sessions = await (await fetch(origin + '/api/teaching-agent/sessions', {headers: {'X-Tafelraum-Agent':'1'}})).json();
+  assert.equal(sessions.sessions.length, 2);
+  assert.ok(sessions.sessions.some(s => s.id === id));
+  await second.locator('.chat-result').hover();
+  const [adoption] = await Promise.all([
+    second.waitForResponse(r => r.url().endsWith('/artifact-adopt')),
+    source.dragTo(second.locator('button[data-chat-archive]:enabled')),
+  ]);
+  assert.equal(adoption.request().headers()['x-tafelraum-teaching-session'], id);
+  const data = await adoption.json();
+  assert.equal(adoption.status(), 200, JSON.stringify(data));
+  const [ref] = data.artifact.references;
+  assert.equal(ref.lessonId, 'lesson-start');
+  const inventory = await (await fetch(origin + '/api/archive/lessons/lesson-start/materials')).json();
+  assert.equal(inventory.materials.filter(m => m.path === ref.path).length, 1);
+  assert.deepEqual(await readFile(join(archive, inventory.basis.archivePath, ref.path)), await readFile(pdf));
 });

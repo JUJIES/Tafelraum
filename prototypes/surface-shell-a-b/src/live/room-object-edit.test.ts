@@ -74,10 +74,10 @@ test('shared paper geometry rejects deformation while preserving canonical prove
   assert.deepEqual(enlarged.customData,page.customData);
   assert.equal(enlarged.width,size.width*2);
   assert.throws(()=>transformRoomBundle(page,[page],{x:10,y:20,width:size.width/2,height:size.height,angle:0}),/proportional/);
-  const {normalizeHtmlPageFrames}=await import('../canvas/material-transform.ts');
-  assert.equal(normalizeHtmlPageFrames([page])[0],page);
+  const {normalizeProportionalFrames}=await import('../canvas/material-transform.ts');
+  assert.equal(normalizeProportionalFrames([page])[0],page);
   const squeezed={...page,width:page.width/2};
-  const normalized=normalizeHtmlPageFrames([squeezed])[0];
+  const normalized=normalizeProportionalFrames([squeezed])[0];
   assert.ok(Math.abs(normalized.width/normalized.height-210/297)<1e-9);
 });
 

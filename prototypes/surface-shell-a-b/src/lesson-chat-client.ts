@@ -1,8 +1,11 @@
+import {teachingSessionHeaders} from './agent-session';
 import {embeddedApps} from './embedded-apps';
-import {useEffect, useRef, useState} from 'react';
+import {createContext, useContext, useEffect, useRef, useState} from 'react';
 
 export const lessonChatMode = typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>('meta[name="tafelraum-lesson-chat"]')?.content;
 export const lessonChatSettingsReturn = lessonChatMode === 'chatgpt' && new URLSearchParams(location.search).has('agent-settings');
+// Practice uses the regular disconnected panel without a connection or a chat service.
+const practiceStatus: ChatState['status'] = {phase: 'disabled', detail: 'Im Übungsmodus ist die Anmeldung deaktiviert.'};
 const endpoint = '/_agent-experiment/';
 
 export type ChatReference = {lessonId: string; title: string} & (
@@ -142,6 +145,7 @@ async function requestLessonChatAccess() {
   }
 }
 async function chatHeaders(): Promise<Record<string, string>> {
+  if (lessonChatMode === 'practice') throw Error(practiceStatus.detail);
   if (lessonChatMode !== 'personal') return {};
   personalAccess ??= requestLessonChatAccess().catch(error => {
     personalAccess = undefined;
@@ -154,11 +158,18 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
   return parsed<T>(await fetch(endpoint + action, {
     signal,
     method: 'POST', headers: {'Content-Type': 'application/json',
-      ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {}), ...await chatHeaders()}, body: JSON.stringify(value),
+      ...teachingSessionHeaders(action), ...(connectionId ? {'X-Tafelraum-Chat-Connection': connectionId} : {}), ...await chatHeaders()}, body: JSON.stringify(value),
   }));
 }
 
+// Read-only demonstration content never provides a conversation, connection or draft.
+export type PracticeChat = {lessonId: string; messages: Pick<ChatExchange, 'question' | 'answer'>[]};
+export const PracticeChatContext = createContext<PracticeChat | undefined>(undefined);
+
 export function useLessonChat(lessonId: string, viewLessonId?: string) {
+  const example = useContext(PracticeChatContext);
+  const practiceMessages: ChatExchange[] | undefined = lessonChatMode === 'practice' && example && example.lessonId === viewLessonId
+    ? example.messages : undefined;
   // Session-only presentation state. The host remains the sole authority for every grant.
   const [suggestions, setSuggestions] = useState(() => {
     try { return localStorage.getItem('tafelraum.chat.suggestions') !== 'off'; }
@@ -185,7 +196,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const notifyDraft = () => renderDraft(value => value + 1);
 
   useEffect(() => {
-    if (!lessonChatMode) return;
+    if (!lessonChatMode || lessonChatMode === 'practice') return;
     const controller = new AbortController();
     let version = -1;
     let next = 0;
@@ -546,7 +557,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       try { localStorage.setItem('tafelraum.chat.suggestions', suggestions ? 'off' : 'on'); }
       catch { /* The preference still applies in this window. */ }
     },
-    status: snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
+    status: lessonChatMode === 'practice' ? practiceStatus : snapshot?.status, connected: snapshot?.status.phase === 'connected', connectionId: snapshot?.connectionId,
     automation: snapshot?.status.phase === 'connected' ? snapshot.automation : undefined,
     undoEffectId: snapshot?.status.phase === 'connected' ? snapshot.undoEffectId : undefined,
     workMode: snapshot?.status.phase === 'connected' ? snapshot.workMode : undefined,
@@ -556,7 +567,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
-    messages: selected ? snapshot?.messages ?? [] : [],
+    messages: practiceMessages ?? (selected ? snapshot?.messages ?? [] : []),
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
     queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),
     draft, draftsSaved, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),

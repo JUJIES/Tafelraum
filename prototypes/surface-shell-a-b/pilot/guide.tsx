@@ -1,3 +1,5 @@
+import { mountMaterialCard } from '../src/material-motion';
+import { PracticeChatContext } from '../src/lesson-chat-client';
 import { App } from '../src/App';
 import '@excalidraw/excalidraw/index.css';
 import '../src/styles.css';
@@ -16,7 +18,8 @@ import { activeLesson as lesson, lessonNumber } from './registry';
 import { createTimeline } from './timeline';
 import Controls from './controls';
 import { Narrator } from './voice';
-import { useEffect, useRef, useState } from 'react';
+import { followHighlights } from './highlights';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, Check, GraduationCap, MousePointer2, Play, X } from 'lucide-react';
 
@@ -34,11 +37,13 @@ const session = host ? lesson.create() : undefined;
 // This is the disposable frame's memory storage, before the app reads it.
 if (host && lesson.initialLessonId) localStorage.setItem('surface-lab-active-lesson', lesson.initialLessonId);
 createRoot(shell).render(
-  <App
-    onPracticeCanvas={session?.onPracticeCanvas}
-    materialDropGuide={session?.materialDropGuide}
-    topbarExtra={<LessonButton />}
-  />,
+  <PracticeChatContext.Provider value={session?.practiceChat}>
+    <App
+      onPracticeCanvas={session?.onPracticeCanvas}
+      materialDropGuide={session?.materialDropGuide}
+      lessonButton={LessonButton}
+    />
+  </PracticeChatContext.Provider>,
 );
 
 function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
@@ -80,27 +85,20 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const card = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let frame = 0;
-    let active = true;
+    // A hidden WebKit frame may not paint until the parent reveals it.
+    // Readiness depends on the real workspace, never on a decorative image.
+    let timer: number | undefined;
     const ready = () => {
-      if (!session.ready()) {
-        frame = requestAnimationFrame(ready);
+      if (!session.ready() || document.hidden) {
+        timer = window.setTimeout(ready, 80);
         return;
       }
       session.prepare?.();
-      frame = requestAnimationFrame(() => {
-        readyLesson();
-        if (initialStep !== null) start({ index: initialStep });
-      });
+      readyLesson();
+      if (initialStep !== null) start({ index: initialStep });
     };
-    const images = Array.from(card.current?.querySelectorAll('img') ?? []);
-    void Promise.allSettled(images.map((image) => image.decode())).then(() => {
-      if (active) frame = requestAnimationFrame(ready);
-    });
-    return () => {
-      active = false;
-      cancelAnimationFrame(frame);
-    };
+    ready();
+    return () => clearTimeout(timer);
   }, [session]);
   const intro = step === 'welcome';
   const reset = () => {
@@ -135,7 +133,10 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     const enabled = !audio || problem;
     player.mute(!enabled);
     setAudio(enabled);
-    if (problem) play(step);
+    if (enabled && player.elapsed() === null) {
+      player.unlock();
+      play(step);
+    }
   };
   useEffect(() => {
     if (!visible) return;
@@ -227,7 +228,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       });
     return () => {
       control.abort();
-      pointer.classList.remove('tap');
+      pointer.classList.remove('tap', 'arrive');
       pointer.style.opacity = '0';
     };
   }, [runFrom, session]);
@@ -264,46 +265,22 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     watch();
     return () => observer.disconnect();
   }, [session, practice, visible, frozen, step]);
+  const cue = useRef({ step, beat });
+  useLayoutEffect(() => { cue.current = { step, beat }; }, [step, beat]);
   useEffect(() => {
     if (!visible || intro) return;
-    const spot = focus.current!;
-    let highlighted: HTMLElement | null = null,
-      frame = 0,
-      previous = '';
-    const update = () => {
-      const { surface, icon, canvas, dim } = session.highlight?.({ step, beat }) ?? {};
-      if (highlighted !== (icon ?? null)) {
-        highlighted?.removeAttribute('data-guide-icon');
-        highlighted = icon ?? null;
-        highlighted?.setAttribute('data-guide-icon', '');
-      }
-      const r = surface?.getBoundingClientRect();
-      const bounds = [r?.x, r?.y, r?.width, r?.height, canvas, dim].join('/');
-      if (bounds !== previous) {
-        previous = bounds;
-        spot.parentElement!.toggleAttribute('data-canvas', !!canvas);
-        spot.parentElement!.toggleAttribute('data-no-dim', dim === false);
-        if (r && surface)
-          Object.assign(spot.style, {
-            left: r.x + 'px',
-            top: r.y + 'px',
-            width: r.width + 'px',
-            height: r.height + 'px',
-            borderRadius: getComputedStyle(surface).borderRadius,
-          });
-        spot.style.opacity = r ? '1' : '0';
-      }
-      frame = requestAnimationFrame(update);
-    };
-    update();
-    return () => {
-      cancelAnimationFrame(frame);
-      highlighted?.removeAttribute('data-guide-icon');
-    };
-  }, [session, step, beat, visible, intro]);
+    return followHighlights(focus.current!, () => session.highlight?.(cue.current) ?? {});
+  }, [session, visible, intro]);
+  const grip = useRef<HTMLSpanElement>(null);
+  const material = visible ? session.pointerMaterial?.({ step, beat }) : undefined;
+  const source = material?.source, title = material?.title, kind = material?.kind;
+  useLayoutEffect(() => {
+    if (!grip.current || !source || !title || !kind) return;
+    const card = mountMaterialCard(source, title, kind, grip.current);
+    return () => card.remove();
+  }, [source, title, kind]);
   if (!visible) return null;
   const { Overlay } = session;
-  const image = session.pointerImage?.({ step, beat });
   const first = step === chapters[0].cues[0];
   return (
     <>
@@ -321,7 +298,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
               ? 'Schritt wird vorbereitet …'
               : step === 'welcome' || step === 'error'
                 ? ''
-                : lines[step]
+                : session.caption?.({ step, beat }) ?? lines[step]
           }
           open={menu}
           show={show}
@@ -368,11 +345,12 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
 
         {Overlay && <Overlay step={step} beat={beat} showHint={caption && !menu} />}
         <div className="guide-pointer" ref={cursor}>
-          {image && <img src={image} alt="" />}
+          <span className="guide-glint" aria-hidden="true" />
+          <span ref={grip} className="guide-grip" aria-hidden="true" />
           <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
         </div>
 
-        {problem && !intro && (
+        {problem && audio && !intro && (
           <div role="status" className="guide-message">
             Ton pausiert. Tippe auf den Lautsprecher.
           </div>

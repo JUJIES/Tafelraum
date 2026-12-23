@@ -14,7 +14,7 @@ lesson before widening scope. Keep normal app checks independent.
 | Explicit full tutorial acceptance | Run all available lesson routes separately from app acceptance. Reuse unchanged audio approvals unless a fresh listening audit is requested or evidence warrants it. |
 
 Escalate only for a demonstrated dependency or failure. No automatic suite hook
-in app builds. Use `node pilot/check-welcome.mjs` for the live overview, adding `--full` for all 22 cues. The separate `check.mjs` exercises material placement. For a narrow visual review navigate directly through the preview.
+in app builds. Use `node pilot/check-welcome.mjs` for the live overview, adding `--full` for all cues from the chapter list. The separate `check.mjs` exercises material placement. For a narrow visual review navigate directly through the preview.
 
 ## Speech and action timing
 
@@ -51,6 +51,12 @@ Check that the tip arrives before the click, holds at pickup and releases at
 the intended spot. Look for unexplained turns, apparent jumps from a previous
 cue, overshoot, long idle waits and distracting movement during explanations.
 
+Keep the pointer visible between related clicks across spoken cues. Let the
+teacher see the opened menu before moving to its option. Check that outgoing
+highlights fade without a full-window flash. When a sidebar opens, check
+captions and controls against its bounds in both window sizes. For the archive
+sequence run `node pilot/check-welcome.mjs --full`.
+
 Run `node pilot/check-motion.mjs` against the running preview for the current
 lesson. Extend the cue and target mapping for new demonstrations. Sample the
 visible tip on animation frames, including fade-in. Compare travelled length
@@ -80,9 +86,31 @@ Check the diff for the intended MP3 and manifest entry. Never refresh hashes
 to silence a failure. The second command checks local file and caption pairs
 without listening or using a model. It cannot certify pronunciation or UI accuracy.
 
+## Continuous gestures
+
+- Trace a real action from the first visible affordance through the result.
+  For related clicks keep the pointer visible between targets. For a new scene
+  let the shared entrance glint finish naturally. Never teleport a visible tip.
+- Select the real tool. Show approach, press, intermediate motion, release and
+  the resulting edit. Inspect a frame during the operation. For a marker the
+  ink must grow under the tip on the real canvas. Verify both stored geometry
+  and direct chapter re-entry. Only skipped prerequisites may be built instantly.
+- For an assistant example open the actual sidebar, show the matching question,
+  scroll to its answer and close it using the regular controls. Confirm zero live
+  requests. Never replay a real account operation as part of a demonstration.
+- Test pause, mute, cancellation and reduced motion. A presentation popup or
+  baked-in graphic cannot stand in for an available teacher control.
+
 ## Pilot verification
 
-- For session or discovery changes run `node --test pilot/practice-server.test.mjs pilot/registry.test.mjs` and `node pilot/check-isolation.mjs` against a running preview for the browser part.
+- After `npm run build` check shared build assets with `node --test pilot/static-parity.test.mjs`. For browser acceptance use `node pilot/check-marker.mjs --desktop`,
+  `node pilot/check-isolation.mjs --desktop` and `node pilot/check-welcome.mjs --desktop`
+  for affected paths. Append `--full` to the last command for continuous playback.
+  These checks launch the desktop server with synthetic data. Report native
+  WebView, external screen and installed Safari checks separately.
+
+- For target or toolbar changes run `node pilot/check-targets.mjs` with both lessons. For entry readiness run `node pilot/check-loading.mjs`. Both accept `--desktop` after a build.
+- For session or discovery changes run `node --test pilot/practice-server.test.mjs pilot/registry.test.mjs pilot/samples.test.mjs pilot/sample-isolation.test.mjs` and `node pilot/check-isolation.mjs` against a running preview for the browser part.
 - Type check changed pilot code with `node_modules/.bin/tsc -p pilot/tsconfig.json`.
 - Start `node pilot/start.mjs` from the shell directory. It builds once and
   checks fingerprints. Use the printed URL. Restart your own preview after edits.

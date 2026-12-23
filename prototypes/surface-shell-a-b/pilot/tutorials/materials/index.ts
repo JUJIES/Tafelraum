@@ -1,25 +1,25 @@
 import type { CanvasPort, CanvasViewportPoint } from '../../../src/canvas/canvas-port';
 import type { Tutorial, TutorialSession } from '../../tutorial';
 import { middle } from '../../timeline';
+import { guideActions, materialGrip, setArchiveOpen } from '../../actions';
+import { find, targets } from '../../targets';
 import lines from './narration.json';
 import timing from './timing.json';
-import morning from '../../Morgen.png';
-import night from '../../Nacht.png';
+import morning from './assets/Morgen.png';
+import night from './assets/Nacht.png';
 import { createElement, useEffect } from 'react';
 import { DropTarget } from './drop-target';
 import './materials.css';
 
 type Point = ReturnType<typeof middle>;
-const find = (selector: string) => document.querySelector<HTMLElement>(selector);
-const panel = '.lesson-material-panel[data-state="open"]';
-const row = (name: string) => find(panel + ' [data-material-path="' + name + '.png"]');
-const button = () => document.querySelector<HTMLButtonElement>('button[data-chat-archive]');
-const board = () => find('.workspace');
-const closeSidebar = () =>
-  document.querySelector<HTMLButtonElement>('.archive-toggle[aria-label="Unterricht schließen"]')?.click();
+const { panel } = targets;
+const row = (name: string) => find(targets.row(name + '.png'));
+const button = () => find<HTMLButtonElement>(targets.material);
+const board = () => find(targets.canvas);
+const closeSidebar = () => setArchiveOpen(false);
 const used = (name: string) => row(name)?.dataset.used === 'true';
 const rect = (el: HTMLElement) => el.getBoundingClientRect();
-function targets() {
+function dropPositions() {
   const area = rect(board()!);
   const end = find(panel)?.getBoundingClientRect().left ?? area.right;
   const span = end - area.left;
@@ -83,7 +83,7 @@ function create(): TutorialSession {
       const over = (e: DragEvent) => {
         if (!dragging) return;
         const onBoard =
-          e.target instanceof Element && e.target.closest('.workspace') && !e.target.closest(panel);
+          e.target instanceof Element && e.target.closest(targets.canvas) && !e.target.closest(panel);
         target.classList.toggle('ready', Boolean(onBoard && dropGuide.snap('Nacht.png', e)));
       };
       const leave = (e: DragEvent) => {
@@ -114,20 +114,21 @@ function create(): TutorialSession {
     prepare: closeSidebar,
     materialDropGuide: dropGuide,
     Overlay,
-    pointerImage: ({ step, beat }) =>
-      beat === 'held' || step === 'drag' || (step === 'drop' && beat !== 'released') ? morning : undefined,
-    async run({ from, chapterOf, sleep, until, present, at, mark, glide, move, press, release, hide }) {
-      const trigger = await until(() => (button()?.disabled === false ? button() : null));
+    pointerMaterial: ({ step, beat }) =>
+      beat === 'held' || step === 'drag' || (step === 'drop' && beat !== 'released')
+        ? { source: row('Morgen'), title: 'Morgen.png', kind: 'image' }
+        : undefined,
+    async run(timeline) {
+      const { from, chapterOf, sleep, until, present, at, mark, glide, move, press, release, hide } =
+        timeline;
+      const { tool, drag: dragTo, openMaterials } = guideActions(timeline);
       closeSidebar();
       await until(() => anchorDrop);
       if (from > 0) await sleep(250);
       await present('goal');
       await present('canvas');
       await present('tools');
-      trigger.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const openPanel = () => {
-        if (!find(panel)) trigger.click();
-      };
+      const trigger = await tool(targets.material);
       await present('open', async () => {
         await at(timing.open.approach);
         await Promise.all([glide(() => middle(trigger)), at(timing.open.button).then(() => mark('button'))]);
@@ -135,13 +136,13 @@ function create(): TutorialSession {
         move(middle(trigger));
         press();
         await at(timing.open.expand);
-        openPanel();
+        await openMaterials(trigger, false);
         mark('expanded');
         await sleep(280);
         release();
         hide();
       });
-      if (from > chapterOf('open')) openPanel();
+      if (from > chapterOf('open')) await openMaterials(trigger, false);
       const image = await until(() => (row('Morgen')?.draggable ? row('Morgen') : null));
       await until(() => row('Nacht'));
       if (from >= chapterOf('pick')) await sleep(300);
@@ -157,8 +158,7 @@ function create(): TutorialSession {
         mark('canvas');
       });
       await present('purpose');
-      const thumbnail = image.querySelector<HTMLElement>('.lesson-material-thumb') ?? image;
-      const pickup = () => middle(thumbnail);
+      const pickup = materialGrip(image);
       const dataTransfer = new DataTransfer();
       const drag = (type: string, el: HTMLElement, at: { x: number; y: number }) =>
         el.dispatchEvent(
@@ -193,11 +193,11 @@ function create(): TutorialSession {
         await present('drag', async () => {
           await at(timing.drag.move);
           if (!startPoint) throw Error('Missing pickup');
-          await glide(() => targets().first, { origin: startPoint, ...timing.drag });
+          await dragTo(startPoint, () => dropPositions().first, timing.drag);
         });
         const placeMorning = async () => {
           if (from <= chapterOf('pick')) await at(timing.drop.release);
-          const { first, second } = targets();
+          const { first, second } = dropPositions();
           if (!anchorDrop) throw Error('Canvas unavailable');
           nightCenter = anchorDrop({ clientX: second.x, clientY: second.y });
           move(first);
@@ -222,7 +222,7 @@ function create(): TutorialSession {
     highlight({ step, beat }) {
       const iconHost =
         step === 'placed' && beat === 'check'
-          ? row('Morgen')?.querySelector<HTMLElement>('.lesson-material-used')
+          ? row('Morgen')?.querySelector<HTMLElement>(targets.materialUsed)
           : (step === 'open' && beat === 'button') || step === 'reopen'
             ? button()
             : null;
@@ -231,7 +231,7 @@ function create(): TutorialSession {
           case 'canvas':
             return board();
           case 'tools':
-            return find('nav.toolbar');
+            return find(targets.toolbar);
           case 'open':
             return beat === 'expanded' ? find(panel) : null;
           case 'library':
@@ -272,16 +272,16 @@ function create(): TutorialSession {
           return false;
         if (['paste', 'cut', 'beforeinput', 'contextmenu', 'dblclick'].includes(event.type)) return false;
         if (event.type === 'drop')
-          return dragging && !!target.closest('.workspace') && !target.closest(panel);
-        if (step === 'reopen') return !!target.closest('button[data-chat-archive]');
+          return dragging && !!target.closest(targets.canvas) && !target.closest(panel);
+        if (step === 'reopen') return !!target.closest(targets.material);
         if (target.closest(panel)) {
-          if (target.closest('button[aria-label="Material schließen"]')) return true;
+          if (target.closest(targets.materialClose)) return true;
           if (!row(step === 'missing' ? 'Morgen' : 'Nacht')?.contains(target)) return false;
-          return !target.closest('button') || !!target.closest('.lesson-material-insert');
+          return !target.closest('button') || !!target.closest(targets.materialInsert);
         }
         // Keep panning and zooming available; disable tool and navigation changes.
         return (
-          !!target.closest('.canvas-engine') &&
+          !!target.closest(targets.engine) &&
           !target.closest('button, input, [contenteditable]') &&
           event.type !== 'dragstart'
         );
@@ -293,13 +293,14 @@ function create(): TutorialSession {
         return { cue: used('Morgen') ? 'try' : 'missing' };
       },
       finish() {
-        find(panel)?.querySelector<HTMLButtonElement>('button[aria-label="Material schließen"]')?.click();
+        find(targets.materialClose)?.click();
       },
     },
   };
 }
 export default {
   id: 'materials',
+  initialLessonId: 'lesson-day-night',
   order: 1,
   title: 'Materialien platzieren',
   summary: 'Bilder aus der Ablage auf die Tafel ziehen',

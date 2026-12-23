@@ -35,7 +35,6 @@ body:has(.pil) {
   box-shadow:
     inset 0 0 0 1px var(--guide-line),
     0 0 0 200vmax var(--guide-shade);
-  transition: opacity 240ms ease;
 }
 :root[data-theme='dark'] body:has(.pil) {
   --guide-line: #88f6d79e;
@@ -71,10 +70,10 @@ body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-
 @keyframes guide-light {
   0%,
   100% {
-    opacity: 0.04;
+    opacity: calc(0.04 * var(--guide-canvas-light, 1));
   }
   50% {
-    opacity: 0.17;
+    opacity: calc(0.17 * var(--guide-canvas-light, 1));
   }
 }
 /* Glow on the live icon without moving its neighbours or changing the hit area. */
@@ -87,22 +86,22 @@ body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-
   --guide-light: #28ecb5;
 }
 [data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
-  color: var(--guide-ink);
-  transform: scale(var(--guide-size, 1.24));
+  color: color-mix(in srgb, var(--guide-ink) calc(100% * var(--guide-glow)), currentColor);
   animation: guide-icon-pulse 1.45s ease-in-out infinite;
 }
 [data-guide-icon] > svg,
 button[data-guide-icon] {
-  filter: drop-shadow(0 0 3px var(--guide-light)) drop-shadow(0 0 7px var(--guide-light));
+  --halo: color-mix(in srgb, var(--guide-light) calc(100% * var(--guide-glow)), transparent);
+  filter: drop-shadow(0 0 3px var(--halo)) drop-shadow(0 0 7px var(--halo));
 }
 @keyframes guide-icon-pulse {
   0%,
   100% {
-    scale: 0.88;
-    opacity: 0.84;
+    scale: calc(1 + (var(--guide-size, 1.24) * 0.88 - 1) * var(--guide-glow));
+    opacity: calc(1 - 0.16 * var(--guide-glow));
   }
   45% {
-    scale: 1.1;
+    scale: calc(1 + (var(--guide-size, 1.24) * 1.1 - 1) * var(--guide-glow));
     opacity: 1;
   }
 }
@@ -118,15 +117,31 @@ button[data-guide-icon] {
 .guide-pointer svg {
   position: relative;
 }
-.guide-pointer img {
+/* One short glint at the tip, never during a connected stroke or a drag. */
+@media (prefers-reduced-motion: no-preference) {
+  .guide-pointer.arrive .guide-glint {
+    position: absolute;
+    left: -20px;
+    top: -21px;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #dcfff9cc, #5af5d248 38%, transparent 69%);
+    box-shadow: inset 0 0 0 1.5px #9effe9de, 0 0 12px #63efcf80;
+    animation: guide-arrive 560ms ease-out both;
+    z-index: -1;
+  }
+}
+@keyframes guide-arrive {
+  0% { opacity: 0; transform: scale(.3); }
+  24% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.46); }
+}
+.guide-grip > .material-flight {
+  z-index: auto;
   position: absolute;
   left: 8px;
   top: 8px;
-  width: 210px;
-  border-radius: 12px;
-  border: 3px solid white;
-  transform: translate(-50%, -50%) rotate(-5deg);
-  animation: guide-lift 0.35s both;
 }
 .guide-pointer.tap:before {
   content: '';
@@ -180,6 +195,16 @@ button[data-guide-icon] {
   flex: 1;
   height: 100%;
   animation: land 1.4s ease-out;
+}
+.duo:has(> img:only-child) {
+  height: auto;
+}
+.duo img:only-child {
+  width: 100%;
+  height: auto;
+  max-height: 40vh;
+  object-fit: contain;
+  animation: none;
 }
 .guide-content {
   padding: 8px 24px 24px;
@@ -278,12 +303,6 @@ button[data-guide-icon] {
   to {
     opacity: 0;
     transform: scale(2);
-  }
-}
-@keyframes guide-lift {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.35);
   }
 }
 @media (max-width: 1050px), (max-height: 700px) {

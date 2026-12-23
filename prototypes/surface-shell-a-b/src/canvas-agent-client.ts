@@ -1,8 +1,8 @@
 import {invoke} from '@tauri-apps/api/core';
 import {lessonChatMode} from './lesson-chat-client';
-import {releaseAgentSession} from './agent-session';
+import {releaseAgentSession, useAgentPageGeneration} from './agent-session';
 import { t } from "./i18n/translate.ts";
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import type {CanvasPort} from './canvas/canvas-port';
 import {loadLessonMaterials} from './lesson-materials';
 import {resolveAgentMaterials} from './canvas/agent-materials';
@@ -15,22 +15,34 @@ async function request(path:string,body:unknown,token?:string,signal?:AbortSigna
 }
 /** Only mounted in the teacher shell. No connection or commands in Room/Remote/HTML. */
 export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string,show:ShowActivity){
+ const generation=useAgentPageGeneration();
+ const binding=useRef<{lessonId:string;port:CanvasPort;id:string}|null>(null);
  useEffect(()=>{
   if(!port)return;
   let closed=false,session:{id:string;token:string}|null=null,retry:ReturnType<typeof setTimeout>|undefined;
   let clearPreview:(()=>void)|undefined;
   let activeJob:string|null=null;
   const controller=new AbortController();
-  const release=()=>{if(session){releaseAgentSession(base,session);session=null;}};
-  const onPageHide=(event:PageTransitionEvent)=>{if(!event.persisted)release();};
+  const release=()=>{
+    if(!session)return;
+    if(binding.current?.id===session.id)binding.current=null;
+    releaseAgentSession(base,session);session=null;
+  };
+  const onPageHide=()=>{
+    if(closed)return;
+    closed=true;clearTimeout(retry);controller.abort();release();clearPreview?.();
+    if(activeJob)show(lessonId,activeJob,'Ergebnis unbestätigt','error');
+  };
   window.addEventListener('pagehide',onPageHide);
   const capture = lessonChatMode === 'personal' && '__TAURI_INTERNALS__' in window;
   const run=async()=>{
    try{
     session=await request('/hosts',{lessonId,title,capture},undefined,AbortSignal.timeout(5000));
     if(closed){release();return;}
+    if(session)binding.current={lessonId,port,id:session.id};
     while(!closed&&session){
      const {job}=await request(`/sessions/${session.id}/poll`,{},session.token,controller.signal);
+     if(closed)break;
      if(!job)continue;
      let result,imageCount=0;
      try{
@@ -92,9 +104,13 @@ export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string
      }
      await request(`/sessions/${session.id}/jobs/${job.id}`,result,session.token,controller.signal,'PUT');
     }
-   }catch{if(!closed)retry=setTimeout(()=>void run(),5000);}
+   }catch{release();if(!closed)retry=setTimeout(()=>void run(),5000);}
   };
   void run();
-  return ()=>{closed=true;clearPreview?.();if(activeJob)show(lessonId,activeJob,'Ergebnis unbestätigt','error');clearTimeout(retry);controller.abort();window.removeEventListener('pagehide',onPageHide);release();};
- },[port,lessonId,title,show]);
+  return ()=>{window.removeEventListener('pagehide',onPageHide);onPageHide();};
+ },[port,lessonId,title,show,generation]);
+ return () => {
+  const current=binding.current;
+  return current?.lessonId===lessonId && current.port===port ? current.id : undefined;
+ };
 }

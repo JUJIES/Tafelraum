@@ -21,6 +21,8 @@ export type Tutorial = {
 export type CueState = { step: string; beat: string };
 export type Highlight = {
   surface?: HTMLElement | null;
+  // Canvas objects share a DOM surface but have distinct projected bounds.
+  region?: { id: string; rect: DOMRect };
   icon?: HTMLElement | null;
   canvas?: boolean;
   dim?: boolean;
@@ -31,11 +33,13 @@ export type TutorialSession = {
   ready: () => boolean;
   prepare?: () => void;
   pause?: (frozen: boolean) => void;
+  practiceChat?: import('../src/lesson-chat-client').PracticeChat;
   onPracticeCanvas?: ComponentProps<typeof App>['onPracticeCanvas'];
   materialDropGuide?: ComponentProps<typeof App>['materialDropGuide'];
   run: (timeline: Timeline) => Promise<void>;
+  caption?: (state: CueState) => string | undefined;
   highlight?: (state: CueState) => Highlight;
-  pointerImage?: (state: CueState) => string | undefined;
+  pointerMaterial?: (state: CueState) => { source: Element | null; title: string; kind: string } | undefined;
   Overlay?: ComponentType<CueState & { showHint: boolean }>;
   // A demonstration without a handoff finishes after run(). Otherwise evaluate
   // real workspace state on handoff and every subsequent relevant mutation.

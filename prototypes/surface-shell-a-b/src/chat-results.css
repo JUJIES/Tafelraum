@@ -109,30 +109,11 @@
   margin-top: 1px;
   color: var(--text-muted);
 }
+.chat-video-poster { width: 0; height: 24px; margin-inline-start: -8px; }
+.chat-video-poster:has(img) { width: 38px; flex: none; margin: 0; }
+.chat-video-poster img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; }
+.chat-result-title:has(.chat-video-poster img) > svg { display: none; }
 .chat-result-title > strong { min-width: 0; font-weight: 600; }
-.chat-result-tile { position: relative; }
-.chat-result-tile .chat-answer-key {
-  position: absolute;
-  top: 0;
-  right: 0;
-  padding: 0;
-  width: 48px;
-  height: 48px;
-  --button-hover-bg: transparent;
-}
-.chat-result-tile .chat-answer-key svg {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 26px;
-  height: 26px;
-  padding: 5px;
-  border-radius: 50%;
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
-}
-.chat-result-tile .chat-answer-key:is(:hover, :focus-visible) svg { background: var(--text); color: var(--surface); }
 /* Only the current teacher scene can supply this mark. Leave all hit targets intact. */
 .chat-preview, .chat-audio-reference, .chat-file-reference { position: relative; }
 .chat-canvas-check {
@@ -238,7 +219,7 @@
   .chat-audio-name { margin-inline-start: 2px; }
 }
 .chat-audio > small { display: block; padding: 0 12px 8px; }
-.chat-result .chat-keyboard-place:not(:focus-visible) {
+.chat-keyboard-place:not(:focus-visible) {
   position: absolute;
   clip-path: inset(50%);
   pointer-events: none;
@@ -247,7 +228,7 @@
   overflow: hidden;
 }
 .chat-result .chat-material-recover,
-.chat-result .chat-keyboard-place:focus-visible { white-space: normal; height: auto; min-height: 48px; }
+.chat-keyboard-place:focus-visible { white-space: normal; height: auto; min-height: 48px; }
 .chat-result-status { color: var(--text-muted); font-size: 13px; }
 .chat-result > [role="alert"] { color: var(--danger); }
 .chat-result-status-target { display: block; color: var(--text-muted); }
@@ -344,33 +325,7 @@
 
 /* One transfer model for original attachments, offers and archived references. */
 .lesson-chat-panel [draggable="true"] { cursor: grab; }
-.chat-transfer-actions { display: inline-flex; align-items: center; flex: none; }
-.chat-transfer-actions button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: var(--text-muted);
-  background: var(--surface);
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.chat-transfer-actions button:hover { color: var(--text); background: var(--button-hover-bg); }
 .lesson-chat-steering-history li[draggable] { display: flex; align-items: center; gap: 5px; }
 .lesson-chat-steering-history li[draggable] > svg { flex: none; }
 .lesson-chat-steering-history li bdi { min-width: 0; flex: 1; }
 .chat-result { position: relative; }
-.chat-result > .chat-transfer-actions { position: absolute; top: 0; left: 0; z-index: 1; }
-@media (pointer: fine) {
-  .chat-result:not(:hover):not(:focus-within) > .chat-transfer-actions,
-  .lesson-chat-attachments li:not(:hover):not(:focus-within) > .chat-transfer-actions {
-    position: absolute;
-    clip-path: inset(50%);
-    pointer-events: none;
-  }
-}
-@media (pointer: coarse) {
-  .chat-transfer-actions button { width: 48px; height: 48px; }
-  .chat-result > .chat-transfer-actions { position: static; }
-}

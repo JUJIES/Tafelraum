@@ -1,20 +1,12 @@
 import { createServer } from 'node:http';
-import { readFile, readdir } from 'node:fs/promises';
-import { join, extname } from 'node:path';
+import { readdir } from 'node:fs/promises';
+import { join, extname, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { mediaByteResponse } from '../archive-server.mjs';
+import { decodeBuildPath, sendBuildAsset } from '../build-assets.mjs';
+import { sendPracticeMaterial } from './practice-material.mjs';
 
 const host = '127.0.0.1';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const types = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript',
-  '.css': 'text/css',
-  '.woff2': 'font/woff2',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.mp3': 'audio/mpeg',
-};
 function send(res, status, headers = {}, body) {
   res.writeHead(status, headers);
   res.end(body);
@@ -55,13 +47,64 @@ function endpoint(handler) {
   };
 }
 
-export async function servePractice(run, port) {
-  const files = new Set(await readdir(run.web, { recursive: true }));
+async function practiceSessions(run, getLauncher) {
+  const names = await readdir(run.web, { recursive: true });
+  const files = new Set(names.map((name) => name.split(sep).join('/')));
   const active = new Set();
   const ports = new Set();
-  let launcher;
 
-  async function createSession(parent) {
+  // The desktop teacher and the browser preview own the same lifecycle.
+  // Removing the request first also revokes a launch still copying its seed.
+  function lessonHost() {
+    const children = new Map();
+    async function retire(id) {
+      const pending = children.get(id);
+      children.delete(id);
+      if (pending) await (await pending).close();
+    }
+    const clear = () => Promise.all([...children.keys()].map(retire));
+    return {
+      clear,
+      async handle(url, origin, res) {
+        const id = url.searchParams.get('id') ?? randomUUID();
+        if (!uuid.test(id)) return send(res, 400);
+        if (url.pathname === '/end-preview') {
+          await clear();
+          return send(res, 204);
+        }
+        if (url.pathname === '/end-lesson') {
+          await retire(id);
+          return send(res, 204);
+        }
+        // Preview probes can open an unselected archive. The picker always names
+        // its tutorial so a missing sample fails before we allocate a child.
+        const lesson = url.searchParams.get('lesson');
+        if (lesson !== null && !run.available(lesson)) return send(res, 422);
+        if (children.has(id)) return send(res, 409);
+        if (active.size >= 40) return send(res, 503);
+        const created = createSession(origin, lesson);
+        children.set(id, created);
+        const forget = () => {
+          if (children.get(id) === created) children.delete(id);
+        };
+        try {
+          const child = await created;
+          child.retired = forget;
+          if (res.destroyed || children.get(id) !== created) {
+            await child.close();
+            if (!res.destroyed) send(res, 410);
+            return;
+          }
+          return send(res, 200, { 'Content-Type': 'application/json' }, JSON.stringify({ id, url: child.url }));
+        } catch (error) {
+          forget();
+          throw error;
+        }
+      },
+    };
+  }
+
+  async function createSession(parent, lesson = null) {
     if (active.size >= 40) throw Error('Too many practice sessions');
     const session = { parent };
     active.add(session);
@@ -72,47 +115,41 @@ export async function servePractice(run, port) {
       origin,
       opened = false,
       leaving = false;
-    const children = new Map();
+    const children = lessonHost();
     const expire = (ms) => {
       clearTimeout(timer);
       timer = setTimeout(() => session.close().catch(console.error), ms);
       timer.unref();
     };
     const service = endpoint(async (req, res) => {
-      if (
-        closing ||
-        req.headers.host !== origin.slice(7) ||
-        (req.headers.origin && req.headers.origin !== origin)
-      )
-        return send(res, 403);
+      if (closing || req.headers.host !== origin.slice(7)) return send(res, 403);
       const url = new URL(req.url, origin);
       const path = url.pathname;
+      const example = parent && opened && req.method === 'GET' && run.examples?.get(path);
+      // Fonts and ES modules from opaque sandbox frames can carry Origin: null.
+      if (req.headers.origin && req.headers.origin !== origin && !(example && req.headers.origin === 'null'))
+        return send(res, 403);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'same-origin');
       res.setHeader(
         'Content-Security-Policy',
-        `default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-src ${parent ? "'self'" : 'http://127.0.0.1:*'}; frame-ancestors ${parent ?? "'none'"}; script-src 'self' 'unsafe-inline'`,
+        `default-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-src ${parent ? "'self'" : 'http://127.0.0.1:*'}; frame-ancestors ${parent ?? "'none'"}; script-src 'self' 'unsafe-inline'`,
       );
       if (path === '/') {
         if (
           url.searchParams.get('session') !== generation ||
-          (parent && url.searchParams.get('host') !== parent)
+          (parent && url.searchParams.get('host') !== parent) ||
+          (lesson !== null && url.searchParams.get('lesson') !== lesson)
         )
           return send(res, 403);
-        if (opened && !parent) return send(res, 303, { location: launcher });
+        if (opened && !parent) return send(res, 303, { location: getLauncher() });
         opened = true;
       }
       if (leaving) return send(res, 410);
       if (opened) expire(3600000);
       // Sandboxed HTML frames send no referrer. Only serve bundled, immutable
       // examples here, never a path from the writable lesson or parent archive.
-      if (parent && opened && req.method === 'GET' && run.examples?.has(path)) {
-        res.setHeader(
-          'Content-Security-Policy',
-          `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self' ${parent}; sandbox allow-scripts`,
-        );
-        return send(res, 200, { 'Content-Type': types[extname(path)] }, run.examples.get(path));
-      }
+      if (example) return sendPracticeMaterial(req, res, example, url, origin, parent);
       if (path.startsWith('/api/') || req.method === 'POST') {
         // A previous launch may have owned this port. Only the current
         // document may operate its archive. Never route a write by lesson ID.
@@ -124,72 +161,30 @@ export async function servePractice(run, port) {
         )
           return send(res, 403);
       }
-      if (!parent && req.method === 'POST' && req.headers.origin === origin) {
-        const id = url.searchParams.get('id') ?? randomUUID();
-        if (!uuid.test(id)) return send(res, 400);
-        if (path === '/new-lesson') {
-          if (children.has(id)) return send(res, 409);
-          if (active.size >= 40) return send(res, 503);
-          const created = createSession(origin);
-          children.set(id, created);
-          try {
-            const child = await created;
-            if (leaving || closing || res.destroyed || children.get(id) !== created) {
-              children.delete(id);
-              await child.close();
-              if (!res.destroyed) send(res, 410);
-              return;
-            }
-            child.retired = () => children.delete(id);
-            return send(
-              res,
-              200,
-              { 'Content-Type': 'application/json' },
-              JSON.stringify({ id, url: child.url }),
-            );
-          } catch (error) {
-            children.delete(id);
-            throw error;
-          }
-        }
-        if (path === '/end-lesson') {
-          const created = children.get(id);
-          if (created) {
-            const child = await created;
-            await child.close();
-            children.delete(id);
-          }
-          return send(res, 204);
-        }
+      if (!parent && req.method === 'POST' && req.headers.origin === origin && lessonRoutes.has(path)) {
         if (path === '/end-preview') {
           // Keep the redirect alive long enough for a normal reload.
           leaving = true;
           expire(5000);
-          await Promise.all([...children.values()].map(async (pending) => (await pending).close()));
-          return send(res, 204);
         }
+        return children.handle(url, origin, res);
       }
       if (path.startsWith('/api/archive')) {
         if (path.endsWith('/sentence-check')) return send(res, 403);
         return archive.middleware(req, res, () => send(res, 404));
       }
-      if (path === '/pilot/index.html') return send(res, 404);
-      const file = path === '/' ? 'pilot/index.html' : path.slice(1);
-      const type = types[extname(file)];
-      if (req.method !== 'GET' || !files.has(file) || !type) return send(res, 404);
-      const media = mediaByteResponse(await readFile(join(run.web, file)), req.headers.range);
-      send(
-        res,
-        media.status,
-        { 'Content-Type': type, ...media.headers, 'Content-Length': media.body.length },
-        media.body,
-      );
+      const requestedPath = decodeBuildPath(path);
+      if (requestedPath === null) return send(res, 400);
+      if (path !== '/' && extname(requestedPath).toLowerCase() === '.html') return send(res, 404);
+      const file = path === '/' ? 'pilot/index.html' : requestedPath.slice(1);
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || !files.has(file)) return send(res, 404);
+      return sendBuildAsset(req, res, join(run.web, file), { practice: true });
     });
     session.close = () =>
       (closing ??= (async () => {
         clearTimeout(timer);
         await service.close();
-        await Promise.all([...children.values()].map(async (pending) => (await pending).close()));
+        await children.clear();
         await archive?.dispose();
         active.delete(session);
         session.retired?.();
@@ -205,6 +200,7 @@ export async function servePractice(run, port) {
       origin = 'http://' + host + ':' + assigned;
       const params = new URLSearchParams({ session: generation });
       if (parent) params.set('host', parent);
+      if (lesson !== null) params.set('lesson', lesson);
       session.url = origin + '/?' + params;
       expire(20000);
       return session;
@@ -214,6 +210,49 @@ export async function servePractice(run, port) {
     }
   }
 
+  return { active, createSession, lessonHost };
+}
+
+export const lessonRoutes = new Set(['/new-lesson', '/end-lesson', '/end-preview']);
+
+export function desktopPractice(web) {
+  // Start lazily. Neither a missing sample nor a blocked temp directory
+  // should prevent the real teacher archive from opening.
+  let pending, closing;
+  async function open() {
+    const { createPracticeRun } = await import('./practice-archive.mjs');
+    const run = await createPracticeRun();
+    try {
+      const sessions = await practiceSessions({ ...run, web });
+      return { host: sessions.lessonHost(), run };
+    } catch (error) {
+      await run.dispose();
+      throw error;
+    }
+  }
+  return {
+    async handle(url, origin, res) {
+      if (closing) return send(res, 410);
+      if (!pending && url.pathname !== '/new-lesson') return send(res, 204);
+      pending ??= open().catch((error) => { pending = undefined; throw error; });
+      const { host } = await pending;
+      if (closing) return send(res, 410);
+      return host.handle(url, origin, res);
+    },
+    close() {
+      return (closing ??= (async () => {
+        if (!pending) return;
+        const { host, run } = await pending;
+        await host.clear();
+        await run.dispose();
+      })());
+    },
+  };
+}
+
+export async function servePractice(run, port) {
+  let launcher;
+  const { active, createSession } = await practiceSessions(run, () => launcher);
   const entry = endpoint(async (req, res) => {
     if (req.headers.host !== launcher.slice(7, -1) || req.url !== '/' || req.method !== 'GET')
       return send(res, 404);

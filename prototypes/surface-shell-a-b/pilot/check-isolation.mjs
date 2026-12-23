@@ -2,7 +2,7 @@
 // different generations and the real teacher shell's normal archive operations.
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { previewUrl, chooseMaterials, waitForReplacement } from './check-preview.mjs';
+import { withTeacher, chooseMaterials, waitForReplacement } from './check-preview.mjs';
 
 const button = (ui, name) => ui.getByRole('button', { name, exact: true });
 const read = (ui, path) =>
@@ -12,15 +12,36 @@ const read = (ui, path) =>
     return r.json();
   }, path);
 
-async function check(engine) {
+async function checkOfflineChat(ui) {
+  const settings = button(ui, 'Einstellungen');
+  await settings.click();
+  const account = ui.getByRole('switch', { name: 'ChatGPT verbinden' });
+  assert.equal(await account.isDisabled(), true);
+  assert.equal(await account.isChecked(), false);
+  assert.equal(await button(ui, 'Mit Gerätecode anmelden').isDisabled(), true);
+  await settings.click();
+  await button(ui, 'Assistent öffnen').click();
+  await ui.getByText('Im Übungsmodus ist die Anmeldung deaktiviert.', { exact: true }).waitFor();
+  await button(ui, 'Assistent einklappen').click();
+}
+
+async function check(engine, previewUrl, teacherTitle) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(11000);
     const errors = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/_agent-experiment/') || path.startsWith('/__chat_material/')) errors.push(path);
+    });
     page.on('pageerror', (e) => errors.push(e.message));
+    const newWindows = [];
+    page.on('popup', popup => newWindows.push(popup.url()));
     await page.goto(previewUrl);
-    await button(page, 'Meine Tafel').waitFor();
+    const originalUrl = page.url();
+    await button(page, teacherTitle).waitFor();
+    if (!process.argv.includes('--desktop')) await checkOfflineChat(page);
     const parent = new URL(page.url()).origin;
     const boardPath = '/lessons/lesson-start/board';
     const saved = page.waitForResponse(
@@ -52,13 +73,14 @@ async function check(engine) {
       assert.notEqual(new URL(url).origin, parent);
       assert.equal(await frame.locator('body').evaluate(() => localStorage.getItem('test-draft')), null);
       const sample = await read(frame, '');
-      assert.equal(sample.catalog.lessons.find((l) => l.id === 'lesson-start').title, 'Tag und Nacht');
+      assert.equal(sample.catalog.lessons.find((l) => l.id === 'lesson-start').title, 'Meine Tafel');
+      await frame.locator('[data-lesson-id="lesson-day-night"][aria-current="page"]', { hasText: 'Tag und Nacht' }).waitFor({ state: 'attached' });
       assert.ok(!sample.classes.some((c) => c.label === 'Probegruppe'));
       return url;
     };
     const close = async () => {
       await page.locator('.lesson-dialog iframe').waitFor({ state: 'detached' });
-      await button(page, 'Meine Tafel').waitFor();
+      await button(page, teacherTitle).waitFor();
       assert.equal(await page.evaluate(() => localStorage.getItem('test-draft')), 'parent');
       assert.deepEqual(await read(page, ''), catalog);
       assert.deepEqual(await read(page, boardPath), board);
@@ -81,6 +103,7 @@ async function check(engine) {
     assert.equal(await frame.locator('dialog[open]').count(), 0);
     await frame.locator('[data-material-path="Nacht.png"] .lesson-material-insert').click();
     await button(frame, 'Frei ausprobieren').click();
+    await checkOfflineChat(frame);
     await button(frame, 'Unterricht öffnen').click();
     await frame.locator('.class-picker-trigger').click();
     await button(frame, 'Klasse oder Kurs anlegen').click();
@@ -114,10 +137,12 @@ async function check(engine) {
     await open();
     await frame.locator('.guide-card [aria-label="Zurück zur Tafel"]').click();
     await close();
+    assert.equal(page.url(), originalUrl);
+    assert.deepEqual(newWindows, []);
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'practice edits, jump, reopen and parent persistence passed');
   } finally {
     await browser.close();
   }
 }
-await Promise.all([check(chromium), check(webkit)]);
+await Promise.all([chromium, webkit].map((engine) => withTeacher(engine, check)));

@@ -233,7 +233,7 @@ export async function checkDigitalPackage(kit, packageDirectory, signal) {
   const checked = JSON.parse(stdout);
   if (checked.ok !== true) throw Error('Der Kit-Checker hat das Paket nicht bestätigt.');
   if (checked.print !== null) throw Error('Druckfähige Pakete verwenden den bestehenden Arbeitsblatt-Workflow.');
-  return {id: checked.id, files: checked.files};
+  return {id: checked.id, files: checked.files, defaultViewport: checked.defaultViewport};
 }
 
 export async function importPackage({lessons, lesson, directory, workspace, signal}) {

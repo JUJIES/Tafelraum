@@ -650,6 +650,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                 className={`archive-sortable${subjectDragState.dragging ? " is-archive-dragging" : ""}${subjectSelected ? " is-archive-selected" : ""}${isClipboardSource("subject", subject.id) ? " is-copy-source" : ""}`}
                 draggable={!archiveEditing}
                 aria-label={subjectSelected ? t("{0}, ausgewählt", subject.label) : subject.label}
+                data-subject-id={subject.id}
                 data-drop-position={subjectDragState.dropPosition}
                 data-selected={subjectSelected || undefined}
                 onClick={(event) => {
@@ -713,6 +714,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                       <summary
                         className={`archive-sortable${seriesDragState.dragging ? " is-archive-dragging" : ""}${isClipboardSource("series", series.id) ? " is-copy-source" : ""}`}
                         draggable={!archiveEditing}
+                        data-series-id={series.id}
                         data-drop-position={seriesDragState.dropPosition}
                         onClick={cueArchiveOpening}
                         onDragStart={(event) => beginArchiveDrag(event, seriesDragItem)}
@@ -799,6 +801,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                               type="button"
                               key={lesson.id}
                               draggable={!archiveEditing}
+                              data-lesson-id={lesson.id}
                               data-drop-position={lessonDragState.dropPosition}
                               style={{ "--archive-lesson-step": Math.min(lessonIndex, 4) } as CSSProperties}
                               aria-current={lesson.id === activeLessonId ? "page" : undefined}

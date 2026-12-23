@@ -24,7 +24,7 @@ const manifestSha256 = digest(await readFile(path.join(resources, 'agent-kit/age
 await writeFile(path.join(server, 'agent-kit.sha256'), manifestSha256 + '\n', {flag:'wx'});
 
 const files = [
-  'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
+  'distribution.json', 'distribution/desktop-channels.json', 'desktop-server.mjs', 'build-assets.mjs', 'agent-kit-server.mjs', 'agent-kit-contract.mjs',
   'canvas-agent-server.mjs', 'canvas-agent-protocol.mjs', 'teaching-agent-protocol.mjs',
   'archive-server.mjs', 'youtube-link.mjs', 'archive-material-paths.mjs', 'material-upload.mjs', 'student-notes-server.mjs',
   'student-notes-store.mjs', 'material-removal.mjs', 'catalog-hierarchy.mjs',
@@ -43,6 +43,13 @@ for (const relative of files) {
 }
 await copyFile(path.join(repository, 'shared/mobile-capture/protocol.mjs'),
   path.join(server, 'mobile-capture-protocol.mjs'));
+
+// Keep unaccepted lessons out of published channels. The same renderer and
+// server run in a personal build and in the isolated desktop acceptance build.
+if (delivery.channel === 'qa-lesson-chat' || delivery.updatesEnabled === false) {
+  const {stagePractice} = await import('../prototypes/surface-shell-a-b/pilot/samples.mjs');
+  await stagePractice(path.join(server, 'pilot'));
+}
 
 const personalLessonChat = delivery.channel === 'colleagues' && process.env.TAFELRAUM_LESSON_CHAT_RUNTIME_DIR;
 if (delivery.channel === 'colleagues' && delivery.updatesEnabled !== false && !personalLessonChat) {

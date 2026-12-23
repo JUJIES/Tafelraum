@@ -1,3 +1,4 @@
+import { displaySize, interactiveHtmlMaterialSize } from "./material-drop-size";
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -10,7 +11,6 @@ import { prepareCanvasAnnotationGroups } from "./image-annotation-groups";
 import {
   canvasImageFiles, createAudioElement, createCanvasLinkElements, createEmbeddedAppElement,
   createImageElements, createInteractiveHtmlElement, createVideoElement, createYouTubeElement,
-  displaySize, interactiveHtmlMaterialSize,
 } from "./material-elements";
 import { videoPlayerHeight, videoPlayerWidth } from "./video-embed";
 import { youtubePlayerHeight, youtubePlayerWidth } from "./youtube-embed";
@@ -39,6 +39,12 @@ export function canvasMaterialPlacement({
     }, state);
   }
 
+  function placed(point: CanvasViewportPoint | undefined, element: ExcalidrawElement, waitFor?: 'html' | 'video') {
+    if (!point?.onPlaced) return;
+    const zoom = api.getAppState().zoom.value;
+    point.onPlaced({id: element.id, width: element.width * zoom, height: element.height * zoom, waitFor});
+  }
+
   function insertSelected(elements: readonly ExcalidrawElement[], includeDeleted = false) {
     api.setActiveTool({ type: "selection" });
     const scene = includeDeleted ? api.getSceneElementsIncludingDeleted() : api.getSceneElements();
@@ -55,7 +61,7 @@ export function canvasMaterialPlacement({
       const {x, y} = placementAnchor(point);
       return () => {
         const viewport = sceneCoordsToViewportCoords({sceneX: x, sceneY: y}, api.getAppState());
-        return {clientX: viewport.x, clientY: viewport.y};
+        return {...point, clientX: viewport.x, clientY: viewport.y};
       };
     },
     async placeImages(assets, point, signal) {
@@ -65,13 +71,15 @@ export function canvasMaterialPlacement({
       const files = canvasImageFiles(assets);
       await saveCanvasFiles(lessonId, files);
       signal?.throwIfAborted();
-      const anchor = initialAnchor ?? placementAnchor(typeof point === "function" ? point() : point);
+      const target = typeof point === "function" ? point() : point;
+      const anchor = initialAnchor ?? placementAnchor(target);
       api.addFiles(files);
       const images = createImageElements(assets, anchor.x - displaySize(assets[0]).width / 2, anchor.y, true);
       api.updateScene({
         elements: prepareCanvasAnnotationGroups([...api.getSceneElements(), ...images]).elements,
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
+      placed(target, images[0]);
     },
     placeTimer(point) {
       clearFocus();
@@ -90,18 +98,24 @@ export function canvasMaterialPlacement({
     placeAudio(asset, point) {
       clearFocus();
       const { x, y } = placementAnchor(point);
-      insertSelected([createAudioElement(asset, x - audioPlayerWidth / 2, y - audioPlayerHeight / 2)]);
+      const element = createAudioElement(asset, x - audioPlayerWidth / 2, y - audioPlayerHeight / 2);
+      insertSelected([element]);
+      placed(point, element);
     },
     placeVideo(asset, point) {
       clearFocus();
       const { x, y } = placementAnchor(point);
-      insertSelected([createVideoElement(asset, x - videoPlayerWidth / 2, y - videoPlayerHeight / 2)]);
+      const element = createVideoElement(asset, x - videoPlayerWidth / 2, y - videoPlayerHeight / 2);
+      insertSelected([element]);
+      placed(point, element, 'video');
     },
     placeInteractiveHtml(asset, point) {
       clearFocus();
       const { x, y } = placementAnchor(point);
       const size = interactiveHtmlMaterialSize(asset);
-      insertSelected([createInteractiveHtmlElement(asset, x - size.width / 2, y - size.height / 2, size)]);
+      const element = createInteractiveHtmlElement(asset, x - size.width / 2, y - size.height / 2, size);
+      insertSelected([element]);
+      placed(point, element, 'html');
     },
     placeEmbeddedApp(appId, point) {
       const app = embeddedAppById(appId);
@@ -118,16 +132,19 @@ export function canvasMaterialPlacement({
     placeLink(link, point) {
       clearFocus();
       const { x, y } = placementAnchor(point);
-      const elements = createCanvasLinkElements(link, x, y, theme);
+      const elements = createCanvasLinkElements(link, x, y, theme, api.getAppState().viewBackgroundColor);
       const [container] = elements;
       insertSelected(elements.map(element => newElementWith(element, {
         x: element.x - container.width / 2, y: element.y - container.height / 2,
       })));
+      placed(point, container);
     },
     placeYouTube(asset, point) {
       clearFocus();
       const { x, y } = placementAnchor(point);
-      insertSelected([createYouTubeElement(asset, x - youtubePlayerWidth / 2, y - youtubePlayerHeight / 2)]);
+      const element = createYouTubeElement(asset, x - youtubePlayerWidth / 2, y - youtubePlayerHeight / 2);
+      insertSelected([element]);
+      placed(point, element);
     },
   };
 }

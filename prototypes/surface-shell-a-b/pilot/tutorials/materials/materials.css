@@ -7,6 +7,7 @@ body:has(.pil[data-canvas]) .workspace .lesson-material-panel::after {
   inset: -1px;
   border-radius: inherit;
   background: var(--guide-shade);
+  opacity: var(--guide-canvas-light, 1);
   pointer-events: none;
   z-index: 1;
 }
@@ -16,7 +17,7 @@ body:has(.pil[data-canvas]) .workspace .lesson-material-panel::after {
 }
 .lesson-material-used[data-guide-icon] svg {
   --guide-size: 1.85;
-  stroke-width: 3;
+  stroke-width: calc(2 + var(--guide-glow));
   transform-origin: 32% 50%;
 }
 .guide-board {

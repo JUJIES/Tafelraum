@@ -575,7 +575,9 @@ button {
   position: absolute;
   inset: calc(68px + var(--dock-top, 0px)) calc(var(--canvas-right, 0px) + var(--dock-right, 0px))
     var(--dock-bottom, 0px) calc(var(--archive-offset) + var(--dock-left, 0px));
-  overflow: hidden;
+  /* WebKit can auto-scroll overflow:hidden during native drags. Only the
+     canvas viewport owns panning, even when an outline exceeds the board. */
+  overflow: clip;
   background: var(--canvas);
   transition: background-color 180ms ease;
 }
@@ -591,9 +593,28 @@ button {
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-.workspace[data-chat-material-drag] .canvas-engine iframe { pointer-events: none; }
+/* WebKit can forward native drops into embedded documents even with
+   pointer-events:none on the iframe. Keep one canvas drop surface below
+   the toolbar and tray, independent of how many players are mounted. */
+.lesson-chat-teacher-shell[data-external-drag] .canvas-engine::after,
+.workspace:is([data-chat-material-drag], .is-material-dragging) .canvas-engine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 17;
+  pointer-events: auto;
+}
 
+.chat-material-drop-outline[hidden] {
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 115ms ease-out, visibility 0s 115ms;
+}
 .chat-material-drop-outline {
+  transition: opacity 115ms ease-out;
+
+  box-sizing: border-box;
   position: absolute;
   pointer-events: none;
   z-index: 18;
@@ -602,7 +623,10 @@ button {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.workspace.is-material-dragging::after {
+@media (prefers-reduced-motion: reduce) {
+  .chat-material-drop-outline, .chat-material-drop-outline[hidden] { transition: none; }
+}
+.lesson-chat-teacher-shell[data-external-drag="canvas"] .workspace::after {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
@@ -2438,7 +2462,7 @@ button {
   display: grid;
   place-items: center;
   padding-top: 1px;
-  font-size: 7px;
+  font-size: 8px;
   font-weight: 800;
 }
 
@@ -2574,17 +2598,6 @@ button {
 }
 
 .audio-canvas-player__surface {
-  --audio-player-surface: #e9edef;
-  --audio-player-raised: #f9faf9;
-  --audio-player-track: #d5dde1;
-  --audio-player-border: rgba(31, 41, 51, 0.13);
-  --audio-player-text: #202832;
-  --audio-player-muted: #6b7680;
-  --audio-player-control: #5f6b76;
-  --audio-player-hover: rgba(31, 41, 51, 0.07);
-  --audio-player-accent: #176eaa;
-  --audio-player-accent-hover: #0f5f96;
-  --audio-player-accent-soft: rgba(23, 110, 170, 0.18);
   display: grid;
   width: 460px;
   height: 88px;
@@ -2595,25 +2608,14 @@ button {
   overflow: hidden;
   border: 0;
   border-radius: 14px;
-  color: var(--audio-player-text);
-  background: var(--audio-player-surface);
-  box-shadow: none;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
   transform-origin: top left;
   pointer-events: auto;
-}
-
-:root[data-theme="dark"] .audio-canvas-player__surface {
-  --audio-player-surface: #29333f;
-  --audio-player-raised: #384452;
-  --audio-player-track: #1f2833;
-  --audio-player-border: rgba(235, 239, 244, 0.14);
-  --audio-player-text: #f2f1ec;
-  --audio-player-muted: #acb7c2;
-  --audio-player-control: #c2ccd5;
-  --audio-player-hover: rgba(239, 242, 246, 0.09);
-  --audio-player-accent: #48a7df;
-  --audio-player-accent-hover: #67b8e7;
-  --audio-player-accent-soft: rgba(72, 167, 223, 0.22);
 }
 
 .audio-canvas-player audio {
@@ -2631,26 +2633,23 @@ button {
   place-items: center;
   padding: 0;
   border: 0;
-  color: var(--audio-player-control);
+  color: var(--text-muted);
   background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.audio-canvas-player__play {
+.audio-canvas-player .audio-canvas-player__play {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  color: white !important;
-  background: var(--audio-player-accent) !important;
-  box-shadow: 0 5px 14px var(--audio-player-accent-soft);
-  transition: background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+  color: var(--text);
+  background: var(--line);
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .audio-canvas-player__play:is(:hover, :focus-visible):not(:disabled) {
-  outline: none;
-  background: var(--audio-player-accent-hover) !important;
-  box-shadow: 0 7px 18px var(--audio-player-accent-soft);
+  background: var(--line-strong);
 }
 
 .audio-canvas-player__play:active {
@@ -2658,9 +2657,9 @@ button {
 }
 
 .audio-canvas-player__play svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 1.9;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 
 .audio-canvas-player__center {
@@ -2669,9 +2668,9 @@ button {
 
 .audio-canvas-player__meta {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
   margin-bottom: 2px;
   cursor: grab;
   pointer-events: auto;
@@ -2682,19 +2681,24 @@ button {
   cursor: grabbing;
 }
 
+.audio-canvas-player__meta svg {
+  color: var(--accent);
+  pointer-events: none;
+}
+
 .audio-canvas-player__meta strong {
   min-width: 0;
   overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 690;
+  font-size: 14px;
+  font-weight: 600;
   letter-spacing: -0.012em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .audio-canvas-player__meta span {
-  color: var(--audio-player-muted);
-  font-size: 10.5px;
+  color: var(--text-muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2712,7 +2716,7 @@ button {
 .audio-canvas-player__range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--audio-player-accent) 0 var(--audio-progress), var(--audio-player-track) var(--audio-progress) 100%);
+  background: linear-gradient(90deg, var(--accent) 0 var(--audio-progress), var(--line-strong) var(--audio-progress) 100%);
 }
 
 .audio-canvas-player__range::-webkit-slider-thumb {
@@ -2720,10 +2724,9 @@ button {
   height: 14px;
   margin-top: -5px;
   appearance: none;
-  border: 2px solid var(--audio-player-raised);
+  border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--audio-player-accent);
-  box-shadow: 0 1px 5px rgba(20, 27, 36, 0.22);
+  background: var(--accent);
 }
 
 .audio-canvas-player__actions {
@@ -2739,14 +2742,21 @@ button {
   border-radius: 10px;
 }
 
+.audio-canvas-player__surface:active { cursor: grabbing; }
+
+.audio-canvas-player__surface:is(:hover, :focus-within) .audio-canvas-player__actions button {
+  color: var(--text);
+  background: var(--line);
+}
+
 .audio-canvas-player__actions button:is(:hover, :focus-visible):not(:disabled) {
-  outline: none;
-  color: var(--audio-player-text);
-  background: var(--audio-player-hover);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .audio-canvas-player__actions button[aria-expanded="true"] {
-  color: var(--audio-player-accent);
+  color: var(--accent);
   background: transparent;
 }
 
@@ -2758,14 +2768,13 @@ button {
   height: 2px;
   border-radius: 999px;
   background: currentColor;
-  box-shadow: 0 0 7px var(--audio-player-accent-soft);
   content: "";
   transform: translateX(50%);
 }
 
 .audio-canvas-player__actions svg {
-  width: 19px;
-  height: 19px;
+  width: 23px;
+  height: 23px;
   stroke-width: 1.9;
 }
 
@@ -2775,7 +2784,7 @@ button {
   display: grid;
   place-items: center;
   padding-top: 1px;
-  font-size: 7px;
+  font-size: 8px;
   font-weight: 800;
   line-height: 1;
 }
@@ -2793,7 +2802,7 @@ button {
   grid-template-columns: 18px minmax(70px, 1fr);
   align-items: center;
   gap: 7px;
-  color: var(--audio-player-muted);
+  color: var(--text-muted);
 }
 
 .audio-canvas-player__volume > svg,
@@ -2810,10 +2819,10 @@ button {
   align-items: center;
   gap: 4px;
   padding: 0 7px;
-  border: 1px solid var(--audio-player-border);
+  border: 1px solid var(--line);
   border-radius: 9px;
-  color: var(--audio-player-control);
-  background: var(--audio-player-raised);
+  color: var(--text-muted);
+  background: var(--toolbar);
   pointer-events: auto;
 }
 
@@ -2825,7 +2834,7 @@ button {
   padding: 0 17px 0 0;
   border: 0;
   outline: 0;
-  color: var(--audio-player-text);
+  color: var(--text);
   background: transparent;
   appearance: none;
   font-size: 11px;
@@ -5350,7 +5359,26 @@ button.agent-activity-field:focus-visible {outline:2px solid currentColor;outlin
 
 .agent-activity[data-state="error"] {color:var(--warning)}
 
-.lesson-chat-teacher-shell[data-chat-drag] :is([data-chat-archive], .lesson-material-panel[data-state="open"]) {
+.external-material-hint {
+  position: fixed;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-soft);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.external-material-hint svg { color: var(--accent); }
+.lesson-chat-teacher-shell:is([data-chat-drag], [data-external-drag]) :is([data-chat-archive], .lesson-material-panel[data-state="open"]) {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
 }

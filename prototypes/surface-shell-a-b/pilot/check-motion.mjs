@@ -83,16 +83,24 @@ async function verify(engine, width, height) {
         const miss = distance(last, destination);
         const moving = points.filter((p) => distance(first, p) > 1 && distance(last, p) > 1);
         assert.ok(moving.length > 5, 'Too few frames for ' + name);
-        const duration = Math.round(moving.at(-1).time - moving[0].time);
-        const midpoint = (moving.at(-1).time + moving[0].time) / 2;
-        const central = moving.filter((p) => Math.abs(p.time - midpoint) <= duration / 4);
-        const share = distance(central[0], central.at(-1)) / direct;
+        const duration = moving.at(-1).time - moving[0].time;
+        // Measure the middle half of the same sampled interval. Dropping
+        // both boundary frames shortens it by up to two frame periods.
+        function atFraction(fraction) {
+          const time = moving[0].time + duration * fraction;
+          const i = moving.findIndex((point) => point.time >= time);
+          const a = moving[i - 1], b = moving[i];
+          const t = (time - a.time) / (b.time - a.time);
+          return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+        }
+        const share = distance(atFraction(0.25), atFraction(0.75)) / direct;
         assert.ok(share > 0.6 && share < 0.98, 'Check acceleration and braking for ' + name);
         console.log(
           engine.name(),
           width,
           name,
-          duration + ' ms',
+          Math.round(duration) + ' ms',
+          'middle half', Math.round(share * 100) + '%',
           'path/direct/error (px)',
           ...[length, direct, miss].map(Math.round),
         );

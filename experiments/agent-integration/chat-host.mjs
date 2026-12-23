@@ -570,7 +570,15 @@ export async function createLessonChatHost({
     return visible;
   }
 
-  async function handleArtifact(action, value, previewSignal) {
+  async function requestLessons(req) {
+    const selected = req.headers['x-tafelraum-teaching-session'];
+    if (selected !== undefined && (typeof selected !== 'string' || !uuid.test(selected) || !lessons.forTeacher)) {
+      throw Error('Diese Lehreransicht ist nicht mehr verbunden. Öffne die Stunde erneut.');
+    }
+    return lessons.forTeacher ? lessons.forTeacher(selected) : lessons;
+  }
+
+  async function handleArtifact(action, value, previewSignal, req) {
     if (!materialResults) throw Error('Materialergebnisse sind in dieser Vorschau nicht verfügbar.');
     const {conversationId, artifactId, lessonId} = value;
     if (typeof conversationId !== 'string' || !uuid.test(conversationId)
@@ -616,6 +624,7 @@ export async function createLessonChatHost({
       return preview;
     }
     if (typeof lessonId !== 'string' || !lessonId || lessonId.length > 200) throw Error('Wähle die sichtbare Zielstunde.');
+    const teacher = await requestLessons(req);
     const receipt = materialAdoption(artifact, lessonId);
     const recover = recoverableMaterial(artifact)
       && (value.recoverMaterial === true || (artifact.kind === 'audio' && value.recoverAudio === true))
@@ -651,7 +660,7 @@ export async function createLessonChatHost({
       }
       const verify = async () => {
         signal.throwIfAborted();
-        const active = await lessons.context({signal});
+        const active = await teacher.context({signal});
         const current = (await verifySources()).get(lessonId);
         if (!active.ready || active.id !== lessonId || !current
           || !isDeepStrictEqual(resolveLessonMaterialBasis(current), basis)) {
@@ -680,7 +689,7 @@ export async function createLessonChatHost({
           reserved = target;
         }
       };
-      const references = await materialResults.adopt({conversationId, artifact, lessonId, lessons, signal, verify,
+      const references = await materialResults.adopt({conversationId, artifact, lessonId, lessons: teacher, signal, verify,
         beforeWrite, recoveryBasis: basis});
       const revocations = references.map(({path}) => [path, revoked.get(archiveMaterialPath(basis.archivePath, path))])
         .filter(([, token]) => token);
@@ -744,7 +753,7 @@ export async function createLessonChatHost({
     const detach = controller && abortOnClose(res, controller);
     try {
       if (unavailable()) throw Error('Der Quellenzugriff wird geändert.');
-      const result = await handleArtifact(action, value, controller?.signal);
+      const result = await handleArtifact(action, value, controller?.signal, req);
       if (controller?.signal.aborted) return;
       if (unavailable()) {
         return json(409, {error: 'Der Quellenzugriff wurde geändert.'});
@@ -1433,10 +1442,16 @@ export async function createLessonChatHost({
     } finally { busy = false; }
   }
 
-  async function handleLesson({json}) {
+  async function handleLesson({json, req}) {
     if (personal) return json(404, {error: 'Seite nicht gefunden.'});
+    let teacher;
     try {
-      const active = await lessons.context({open: !busy && needsInitialLesson});
+      teacher = await requestLessons(req);
+    } catch (error) {
+      return json(200, {ready: false, error: error.message});
+    }
+    try {
+      const active = await teacher.context({open: !busy && needsInitialLesson});
       if (active.ready && active.id !== 'lesson-start') needsInitialLesson = false;
       return json(200, {...active, chatVersion});
     } catch {
@@ -1575,7 +1590,14 @@ export async function createLessonChatHost({
           return respond(409, {error: 'Prüfe den Arbeitsmodus in den Agentenrechten und sende erneut.'});
         }
       }
-      const active = lessonId ? await lessons.context().catch(() => ({ready: false})) : {ready: false};
+      let teacher;
+      try {
+        teacher = await requestLessons(req);
+      } catch (error) {
+        return respond(409, {error: error.message});
+      }
+      const active = lessonId ? await teacher.context().catch(() => undefined) : {ready: false};
+      if (!active) return respond(409, {error: 'Diese Lehreransicht ist nicht mehr verbunden. Öffne die Stunde erneut.'});
       if (lessonId && (!active.ready || active.id !== lessonId)) {
         return respond(409, {error: 'Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.'});
       }
@@ -1732,7 +1754,7 @@ export async function createLessonChatHost({
       const reportProgress = text => {
         if (current === connection) { progress.push(text); liveTurn.report(text); }
       };
-      const scopedLessons = lessons.withWorkspace?.(navigation || live ? current.staging : undefined, {recordEffect}) ?? lessons;
+      const scopedLessons = teacher.withWorkspace?.(navigation || live ? current.staging : undefined, {recordEffect}) ?? teacher;
       const target = navigation ? bindLesson(scopedLessons, active.id) : scopedLessons;
       async function searchSavedChats(query, ownConversation, options = {}) {
         if ((!ownConversation && !current.collection) || !await checkAccess(current)) {
@@ -1882,7 +1904,7 @@ export async function createLessonChatHost({
       phase = 'finalize';
       const destination = active.id;
       const sources = [...(author?.sources?.values() ?? [])];
-      const references = [...(author?.references ?? []), ...await installedReferences(lessons, result.applied)];
+      const references = [...(author?.references ?? []), ...await installedReferences(teacher, result.applied)];
       const unique = [...new Map(references.map(reference => [
         JSON.stringify([reference.kind, reference.lessonId, reference.path ?? reference.clipId]), reference,
       ])).values()];

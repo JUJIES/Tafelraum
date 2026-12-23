@@ -452,10 +452,9 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   const firstTitle = await first.locator('.chat-result-title').boundingBox();
   assert.ok(firstTitle.y - firstPreview.y - firstPreview.height <= 8);
 
-  const key = first.getByRole('button', {name: 'Lösung zu „' + offers[0].title + '“ im Browser öffnen'});
-  const keyBox = await key.boundingBox();
-  assert.ok(keyBox.width >= 48 && keyBox.height >= 48);
-  assert.ok(keyBox.y >= firstPreview.y && keyBox.y + keyBox.height <= firstPreview.y + firstPreview.height);
+  await sheet.hover();
+  assert.equal(await cards.getByRole('button', {name: /ins Materialarchiv übernehmen|Lösung zu „/}).count(), 0);
+  assert.equal(await cards.locator('.lucide-archive, .lucide-key-round').count(), 0);
   await screenshots(page, stem + '-Drei-Angebote');
   if (workspace) {
     await sheet.click();
@@ -468,11 +467,6 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   const popup = await popupPromise;
   await popup.getByRole('textbox').fill('Tropfen außen');
   await popup.close();
-  const solutionPromise = page.waitForEvent('popup');
-  await key.click();
-  const solution = await solutionPromise;
-  await solution.getByRole('heading', {name: 'Lösung zum Tauversuch'}).waitFor();
-  await solution.close();
   await cloud.click();
   if (workspace) {
     const image = page.locator('.chat-side img');
@@ -504,6 +498,18 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   for (const [index, offer] of offers.entries()) {
     const drag = cards.nth(index).locator('[draggable=true]').first();
     if (offer.status === 'ready') {
+      if (!workspace && width === 280 && ['cloud', 'link'].includes(offer.id)) {
+        await drag.scrollIntoViewIfNeeded();
+        const box = await drag.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(240, 260, {steps: 16});
+        const preview = page.locator('.material-flight');
+        await preview.locator(offer.id === 'cloud' ? 'canvas' : '.material-link bdi').waitFor();
+        if (offer.id === 'link') assert.equal(await preview.locator('.material-link bdi').textContent(), offer.title);
+        await page.mouse.up();
+        await preview.waitFor({state: 'detached'});
+      }
       await drag.evaluate(node => {
         node.dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:new DataTransfer()}));
         node.dispatchEvent(new DragEvent('dragend', {bubbles:true}));

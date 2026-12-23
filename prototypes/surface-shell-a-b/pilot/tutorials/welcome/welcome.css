@@ -1,6 +1,12 @@
+/* The vertical assistant rail already rotates the icon. Keep its orientation
+   during the pulse and avoid stacking two glows on the whole control. */
+.lesson-chat-edge[data-guide-icon] > svg {
+  transform: rotate(90deg);
+  filter: none;
+}
+
 .welcome-preview,
-.welcome-hint,
-.pil.game[data-beat='drag'] .guide-pointer::after {
+.welcome-hint {
   position: absolute;
   color: var(--text);
   background: var(--toolbar);
@@ -25,35 +31,10 @@
 .welcome-preview strong {
   font-size: 14px;
 }
-.welcome-room > div {
+.welcome-room img {
   margin: auto;
-  overflow: hidden;
-}
-.welcome-room iframe {
-  border: 0;
-  transform-origin: 0 0;
-}
-.welcome-assistant {
-  width: min(460px, 85vw);
-  right: 50%;
-  transform: translateX(50%);
-  box-shadow:
-    0 0 0 100vmax var(--guide-shade),
-    var(--shadow-soft);
-  padding: 24px;
-  line-height: 1.5;
-}
-.welcome-assistant small {
-  color: var(--text-muted);
-}
-.pil .welcome-assistant p {
-  color: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  margin: 0 0 8px;
-  padding: 15px;
-  background: var(--toolbar-strong);
-  border-radius: 16px 16px 3px 16px;
+  max-width: 22vw;
+  max-height: 47vh;
 }
 .welcome-hint {
   left: 50%;
@@ -68,18 +49,9 @@
   padding: 2px 6px;
   border-radius: 5px;
 }
-.pil.game[data-beat='drag'] .guide-pointer::after {
-  content: 'Tempo-Duell';
-  inset: 14px auto auto 15px;
-  font-weight: 600;
-  padding: 12px;
-  white-space: nowrap;
-}
-@media (max-height: 650px) {
-  .welcome-assistant {
-    padding: 12px;
-    font-size: 13px;
-    gap: 6px;
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.pil[data-tutorial='welcome']) .lesson-controls {
+    transition: left 300ms ease, width 300ms ease;
   }
 }
 
@@ -88,13 +60,13 @@
   left: calc((100% + var(--archive-panel-width)) / 2);
   width: min(820px, 100vw - var(--archive-panel-width) - 24px);
 }
-body:has(.pil[data-tutorial='welcome'].settings) .lesson-controls {
+body:has(.pil[data-tutorial='welcome']:is(.settings, .assistant, [data-beat='chatIntro'])) .lesson-controls {
   left: calc((100% - 406px) / 2);
   width: min(820px, 100vw - 420px);
 }
 @media (max-width: 1140px) {
   :root[data-archive='open'] body:has(.pil[data-tutorial='welcome']) .lesson-controls-id,
-  body:has(.pil[data-tutorial='welcome'].settings) .lesson-controls-id {
+  body:has(.pil[data-tutorial='welcome']:is(.settings, .assistant, [data-beat='chatIntro'])) .lesson-controls-id {
     display: none;
   }
 }
@@ -103,15 +75,4 @@ body:has(.pil[data-tutorial='welcome'].settings) .lesson-controls {
    would still peek into that space when following the current material. */
 body:has(.pil[data-tutorial='welcome']):has(.lesson-controls p) .workspace .canvas-engine {
   mask-image: linear-gradient(transparent 114px, black 150px);
-}
-@media (max-height: 740px) {
-  .welcome-assistant {
-    padding: 16px;
-    font-size: 14px;
-    gap: 7px;
-  }
-}
-
-.lesson-choice[data-tutorial='welcome'] .lesson-thumb img {
-  object-position: 15% center;
 }

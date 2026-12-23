@@ -1,4 +1,18 @@
-const supportedClipboardImageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+// Shared by external transfers and chat file offers. The archive still validates every upload.
+const fileTypes = new Map([
+  ['image/png','png'], ['image/jpeg','jpg'], ['image/webp','webp'], ['application/pdf','pdf'],
+  ['video/mp4','mp4'], ['audio/mpeg','mp3'], ['audio/mp4','m4a'], ['audio/aac','aac'],
+  ['audio/wav','wav'], ['audio/ogg','ogg'], ['audio/webm','webm'], ['audio/flac','flac'],
+]);
+
+export function materialFileKind(name: string, type = '') {
+  const ext = name.includes('.') ? name.split('.').pop()?.toLowerCase() : fileTypes.get(type);
+  if (!ext) return;
+  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return 'image';
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'mp4') return 'video';
+  if (['mp3','m4a','aac','wav','ogg','oga','opus','webm','flac'].includes(ext)) return 'audio';
+}
 
 /** Only new external text takes the current surface color. Scene copies retain styling. */
 export function isExternalTextPaste(data: { text?: unknown; elements?: unknown; spreadsheet?: unknown }) {
@@ -25,14 +39,18 @@ const youtubeHosts = new Set([
   "www.youtu.be",
 ]);
 
-export function imageFilesFromClipboard(clipboardData: ClipboardFileSource) {
-  const itemFiles = Array.from(clipboardData.items).flatMap((item) => {
-    if (item.kind !== "file") return [];
-    const file = item.getAsFile();
-    return file && supportedClipboardImageTypes.has(file.type || item.type) ? [file] : [];
-  });
-  if (itemFiles.length > 0) return itemFiles;
-  return Array.from(clipboardData.files ?? []).filter((file) => supportedClipboardImageTypes.has(file.type));
+export function materialFilesFromClipboard(data: ClipboardFileSource) {
+  function supported(file: File | null, type = '') {
+    if (!file) return [];
+    const mime = file.type || type;
+    if (!materialFileKind(file.name, mime)) return [];
+    if (file.name.includes('.')) return [file];
+    // Browsers sometimes expose a clipboard blob without the extension required by the archive.
+    return [new File([file], (file.name || 'Clipboard') + '.' + fileTypes.get(mime), {type: mime})];
+  }
+  const files = Array.from(data.files ?? []).flatMap(file => supported(file));
+  return files.length ? files : Array.from(data.items).flatMap(item =>
+    item.kind === 'file' ? supported(item.getAsFile(), item.type) : []);
 }
 
 export function youtubeLinkFromClipboard(clipboardData: ClipboardTextSource) {

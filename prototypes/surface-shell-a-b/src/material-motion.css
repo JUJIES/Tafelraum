@@ -1,0 +1,149 @@
+.material-flight {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 2147483646;
+  will-change: transform;
+}
+.material-lift {
+  position: absolute;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(210px, 42vw);
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid white;
+  transform: translate(-50%, -50%) rotate(calc(-4deg + var(--swing, 0deg)));
+  animation: material-lift 260ms cubic-bezier(.18,.8,.24,1) both;
+}
+.material-flight > .material-lift {
+  display: grid;
+  place-items: center;
+  background: white;
+  box-shadow: 0 8px 20px #0003, 0 2px 5px #0002;
+}
+.material-flight canvas { display: block; max-width: 100%; max-height: 28vh; }
+.material-flight .material-lift:has(b) {
+  width: min(184px, 42vw);
+  padding: 18px 12px;
+  gap: 8px;
+  color: var(--text);
+  background: var(--toolbar);
+  border-color: var(--line);
+  font-size: 13px;
+  text-align: center;
+}
+.material-flight b { color: var(--accent); letter-spacing: .08em; }
+.material-flight span { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Keep the title and outbound arrow together from the chat row to the native canvas chip. */
+.chat-result > .chat-result-title[data-link],
+.material-flight > .material-link {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.chat-result-title[data-link] > svg { align-self: center; margin: 0; color: inherit; }
+.material-flight > .material-link {
+  width: max-content;
+  min-height: 44px;
+  max-width: min(320px, 48vw);
+}
+.material-link::before { content: "↗"; font-size: 18px; }
+.material-link bdi { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.material-flight > .material-audio {
+  width: min(202px, 42vw);
+  grid-template-columns: minmax(0, 1fr) 28px;
+  padding: 9px 11px 12px;
+  gap: 9px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+}
+.material-flight > .material-audio:has(> svg) { grid-template-columns: 28px minmax(0, 1fr) 28px; }
+.material-audio > svg {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 7px;
+  background: var(--toolbar-strong);
+  color: var(--accent);
+}
+.material-audio bdi {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.material-audio-toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.material-audio-toggle svg { width: 12px; height: 12px; fill: currentColor; }
+.material-audio-toggle:empty::before {
+  content: '';
+  border-block: 5px solid transparent;
+  border-left: 8px solid currentColor;
+  margin-left: 2px;
+}
+.material-audio-track {
+  grid-column: 1 / -1;
+  width: calc(100% - 8px);
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--played), var(--line-strong) var(--played));
+}
+.material-audio-track::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin-left: var(--played);
+  transform: translate(-50%, -2.5px);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.workspace > .material-flight { position: absolute; z-index: 19; }
+.material-lift.is-landing:has(canvas) {
+  border-radius: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.material-lift.is-landing {
+  transition: transform 175ms cubic-bezier(.2,.82,.22,1), border-radius 120ms ease, border-color 110ms ease;
+  box-shadow: none;
+}
+.material-arrived {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform: translate(-50%, -50%);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px color-mix(in srgb, var(--accent) 25%, transparent);
+  animation: material-arrival 55ms ease-out both;
+}
+@keyframes material-arrival { from { opacity: 0; } }
+@keyframes material-lift {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .material-lift { animation: none; transform: translate(-50%, -50%); }
+}

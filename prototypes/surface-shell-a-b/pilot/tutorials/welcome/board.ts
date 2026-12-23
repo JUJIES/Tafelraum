@@ -1,22 +1,27 @@
+import { find, targets } from '../../targets';
+import { interactiveCanvas } from '../../../src/canvas/projected-media-gestures';
 import { applyCanvasZoom } from '../../../src/canvas/canvas-camera-commands';
+import { placeArchivedMaterial } from '../../../src/material-placement';
+import { loadCanvasFiles } from '../../../src/canvas/canvas-persistence';
+import type { Timeline } from '../../timeline';
 import type { TutorialSession } from '../../tutorial';
 import { loadLessonMaterials } from '../../../src/lesson-materials';
 import { sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
 
 type Connect = NonNullable<TutorialSession['onPracticeCanvas']>;
-let active: { port: Parameters<Connect>[1]; camera: Parameters<Connect>[2] } | undefined;
+let active: { id: string; port: Parameters<Connect>[1]; camera: Parameters<Connect>[2] } | undefined;
 const connect: Connect = (id, port, camera) => {
-  if (id === 'lesson-speed') active = { port, camera };
+  active = { id, port, camera };
   return () => {
     if (active?.port === port) active = undefined;
   };
 };
 function workspace() {
-  if (!active) throw Error('Die Physikstunde ist noch nicht bereit.');
+  if (active?.id !== 'lesson-speed') throw Error('Die Physikstunde ist noch nicht bereit.');
   return active;
 }
-const slot = { x: -1110, y: 0, width: 1000, height: 562.5 };
-function gamePoint() {
+const slot = { x: -630, y: -106.875, width: 510, height: 720 };
+function sheetPoint() {
   return sceneCoordsToViewportCoords(
     {
       sceneX: slot.x + slot.width / 2,
@@ -25,31 +30,131 @@ function gamePoint() {
     workspace().camera.getAppState(),
   );
 }
-const signal = (id: string, command: string) => {
-  const frame = document.querySelector<HTMLIFrameElement>('[data-canvas-element-id="' + id + '"] iframe');
-  frame?.contentWindow?.postMessage({ welcomeDemo: command }, '*');
-};
-let gamePath = '';
+type Point = { x: number; y: number };
+
+// Artwork coordinates on the original 1280 × 720 PNG. Transform both ends
+// through the current camera so the ink follows the actual placed image.
+function markerTargets() {
+  const { camera } = workspace();
+  const image = camera.getSceneElements().find((el) => el.id === 'intro');
+  if (!image) throw Error('Einstiegsbild fehlt.');
+  const project = (x: number) =>
+    sceneCoordsToViewportCoords(
+      {
+        sceneX: image.x + (image.width * x) / 1280,
+        sceneY: image.y + (image.height * 311) / 720,
+      },
+      camera.getAppState(),
+    );
+  return [
+    [148, 515],
+    [742, 1150],
+  ].map(([left, right]) => ({
+    start: () => project(left),
+    end: () => project(right),
+  }));
+}
+
+const simulation = () => find<HTMLIFrameElement>(targets.frame('video'));
+const calculation = () => find<HTMLIFrameElement>(targets.frame('calculation'));
+
+async function requestFrame<T>(
+  frame: HTMLIFrameElement,
+  message: { welcomeDemo: 'measure' } | { welcomeDemo: 'restore'; step: number },
+  read: (data: MessageEvent['data']) => T | undefined,
+  until: Timeline['until'],
+) {
+  let reply: T | undefined;
+  let channel: MessageChannel | undefined;
+  const send = () => {
+    channel?.port1.close();
+    channel = new MessageChannel();
+    channel.port1.onmessage = ({ data }) => { reply = read(data); };
+    frame.contentWindow?.postMessage(message, '*', [channel.port2]);
+  };
+  frame.addEventListener('load', send);
+  try {
+    send();
+    return await until(() => reply);
+  } finally {
+    frame.removeEventListener('load', send);
+    channel?.port1.close();
+  }
+}
+
+async function controlTarget(control: 'play' | 'next', until: Timeline['until']) {
+  const frame = await until(control === 'next' ? calculation : simulation);
+  const p = await requestFrame<Point>(frame, { welcomeDemo: 'measure' }, data => {
+    const point = data?.[control];
+    if (point?.x > 0 && point.x < 1 && point.y > 0 && point.y < 1) return point;
+  }, until);
+  return () => {
+    const rect = frame.getBoundingClientRect();
+    return { x: rect.left + rect.width * p.x, y: rect.top + rect.height * p.y };
+  };
+}
+
+async function setCalculationStep(step: number, until: Timeline['until']) {
+  const frame = await until(calculation);
+  await requestFrame(frame, { welcomeDemo: 'restore', step }, data => data?.step === step, until);
+}
+
+function ink(type: 'pointerdown' | 'pointermove' | 'pointerup', point: Point) {
+  const engine = find(targets.engine);
+  const canvas = engine && interactiveCanvas(engine);
+  if (!canvas) throw Error('Zeichenfläche fehlt.');
+  canvas.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 71,
+      pointerType: 'mouse',
+      isPrimary: true,
+      buttons: type === 'pointerup' ? 0 : 1,
+      button: type === 'pointermove' ? -1 : 0,
+      clientX: point.x,
+      clientY: point.y,
+    }),
+  );
+}
+
+const sheetPath = 'uebung.pdf';
+let worksheetImage = '';
+type Material = 'intro' | 'video' | 'calculation' | 'sheet';
+function sceneTarget(id: Material | 'all' | 'library') {
+  return workspace().camera.getSceneElements().find((el) =>
+    id === 'sheet' ? el.customData?.sourceFileName === sheetPath : el.id === id,
+  );
+}
+
 export const board = {
+  region(id: Material) {
+    if (active?.id !== 'lesson-speed') return;
+    const element = sceneTarget(id);
+    if (!element) return;
+    const state = active.camera.getAppState();
+    const { x, y } = sceneCoordsToViewportCoords({ sceneX: element.x, sceneY: element.y }, state);
+    const scale = state.zoom.value;
+    return { id, rect: new DOMRect(x, y, element.width * scale, element.height * scale) };
+  },
   connect,
-  ready: () =>
-    !!active?.port.initialScene.ready && !!document.querySelector('[data-canvas-element-id="intro"]'),
-  focus(id: 'intro' | 'video' | 'sheet' | 'answer' | 'game' | 'all') {
+  startReady: () => active?.id === 'lesson-start' && active.port.initialScene.ready,
+  ready: () => active?.id === 'lesson-speed' && active.port.initialScene.ready && !!simulation(),
+  focus(id: Material | 'all' | 'library') {
     const { camera } = workspace();
     const elements = camera.getSceneElements();
-    const target = elements.find((el) =>
-      id === 'game' ? el.customData?.archiveMaterialPath === gamePath : el.id === id,
-    );
-    if (!target && id !== 'all') throw Error('Fehlendes Material: ' + id);
+    const target = sceneTarget(id);
+    if (!target && id !== 'all' && id !== 'library') throw Error('Fehlendes Material: ' + id);
     const scene = target ? [target] : [...elements];
-    if (!target && document.querySelector('.pil.library')) scene.push({ ...elements[0], ...slot });
+    if (id === 'library') scene.push({ ...elements[0], ...slot });
     const left = Math.min(...scene.map((e) => e.x)),
       top = Math.min(...scene.map((e) => e.y));
     const w = Math.max(...scene.map((e) => e.x + e.width)) - left;
     const h = Math.max(...scene.map((e) => e.y + e.height)) - top;
     const state = camera.getAppState();
-    const tray = document.querySelector('.lesson-material-panel[data-state="open"]');
-    const width = state.width - (tray?.clientWidth ?? 0);
+    const tray = find(targets.panel);
+    const preview = find(targets.roomPreview)?.getBoundingClientRect();
+    const width = preview ? preview.left - state.offsetLeft : state.width - (tray?.clientWidth ?? 0);
     const reserved = Math.min(154, state.height * 0.32);
     const height = state.height - reserved - 20;
     const zoom = Math.min(1.6, (width - 56) / w, height / h) * 0.93;
@@ -71,26 +176,36 @@ export const board = {
     };
     move(start);
   },
-  mark: () => signal('intro', 'mark'),
-  play: (id: 'video' | 'answer', playing: boolean) => signal(id, playing ? 'play' : 'pause'),
-  quiz(action: 'blue' | 'orange' | 'resolve') {
-    const el = workspace()
-      .camera.getSceneElements()
-      .find((e) => e.customData?.archiveMaterialPath === gamePath);
-    if (el) signal(el.id, action);
+  markerTargets,
+  controlTarget,
+  setCalculationStep,
+  command(welcomeDemo: 'play' | 'pause' | 'resume' | 'next') {
+    if (welcomeDemo !== 'next') simulation()?.contentWindow?.postMessage({ welcomeDemo }, '*');
+    if (welcomeDemo === 'next' || welcomeDemo === 'pause' || welcomeDemo === 'resume')
+      calculation()?.contentWindow?.postMessage({ welcomeDemo }, '*');
   },
-  gamePoint,
-  async placeGame() {
-    const { port } = workspace();
+  ink,
+  sheetPath,
+  sheetPoint,
+  worksheetImage: () => worksheetImage,
+  async placeSheet() {
+    const { port, camera } = workspace();
     const collection = await loadLessonMaterials('lesson-speed');
     if (active?.port !== port) return;
-    const game = collection.materials.find((m) => m.path === 'interaktiv/duell');
-    if (!game || game.kind !== 'interactive') throw Error('Das Spiel fehlt.');
-    gamePath = collection.basis.archivePath + '/' + game.path;
-    const { x, y } = gamePoint();
-    port.placeInteractiveHtml(
-      { ...game, title: game.name, lessonId: 'lesson-speed', archiveMaterialPath: gamePath },
+    const material = collection.materials.find((m) => m.path === sheetPath);
+    if (!material) throw Error('Das Arbeitsblatt fehlt.');
+    const archiveMaterialPath = collection.basis.archivePath + '/' + material.path;
+    const { x, y } = sheetPoint();
+    await placeArchivedMaterial(
+      port,
+      { sourceLessonId: 'lesson-speed', material, archiveMaterialPath },
       { clientX: x, clientY: y },
     );
+    const page = camera
+      .getSceneElements()
+      .find((e) => e.customData?.archiveMaterialPath === archiveMaterialPath);
+    if (page?.type !== 'image' || !page.fileId) throw Error('Das Arbeitsblatt wurde nicht platziert.');
+    const files = await loadCanvasFiles('lesson-speed', [page.fileId]);
+    worksheetImage = files[page.fileId].dataURL;
   },
 };

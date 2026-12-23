@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Geschwindigkeit berechnen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;place-items:center;height:100vh;background:#f7f3ea;color:#142f43;font-family:Arial,sans-serif}
+main{width:min(100vw,177.77778vh);aspect-ratio:16/9;position:relative;container-type:inline-size}
+svg{display:block;width:100%;height:100%}text{fill:#142f43;font-weight:700}.label{fill:#076b5c;font-size:31px}.tiny{font-size:23px;letter-spacing:2px;fill:#076b5c}
+nav{position:absolute;bottom:1.55cqw;left:3.33%;right:3.33%;display:flex;align-items:center;gap:1cqw}
+button{font:bold 1.87cqw Arial;border:2px solid #a2beba;border-radius:1cqw;background:white;color:#115e55;padding:0 2cqw;height:4.35cqw;cursor:pointer}
+button:disabled{opacity:.48;cursor:default}#next{background:#076b5c;color:white;border-color:#076b5c}#reset{margin-right:auto;background:transparent;border-color:transparent;padding-left:0}button:enabled:hover{box-shadow:0 0 0 .22cqw #e4b640}
+</style>
+<main>
+<svg viewBox="0 0 1440 810" role="img" aria-labelledby="heading desc">
+<desc id="desc"></desc>
+<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#b7cfd9" stroke-width="1.6"/></pattern></defs>
+<text x="48" y="46" class="tiny">PHYSIK · GESCHWINDIGKEIT BERECHNEN</text>
+<text x="1390" y="46" text-anchor="end" class="label" id="count"></text>
+<text x="48" y="112" font-size="48" id="heading"></text>
+<g id="intro" text-anchor="middle">
+<text x="720" y="338" font-size="78">Mika läuft <tspan style="fill:#076b5c">60 m</tspan> in <tspan style="fill:#076b5c">12 s</tspan>.</text>
+<text x="720" y="458" font-size="52">Wie weit kommt er im Schnitt in einer Sekunde?</text>
+<path d="M892 478Q1094 474 1287 478" fill="none" stroke="#eabd51" stroke-width="8" stroke-linecap="round"/>
+</g>
+<g id="sheet">
+<rect x="48" y="144" width="1344" height="544" rx="18" fill="#fffefa"/>
+<rect x="48" y="144" width="1344" height="544" rx="18" fill="url(#grid)" stroke="#92b6b8" stroke-width="2.5"/>
+<path d="M48 352H1392M640 144V352M1024 144V352" stroke="#93b6b9" stroke-width="2.5"/>
+<g style="font-size:32px;font-weight:bold">
+<text class="label" x="76" y="197">Gegeben</text><text class="label" x="688" y="197">Gesucht</text><text class="label" x="1060" y="197">Formel</text>
+<text class="label" x="76" y="402">Mika läuft 60 m in 12 s.</text>
+<g id="lina"><path d="M720 352V688" stroke="#93b6b9" stroke-width="2.5"/><text class="label" x="752" y="402">Lina läuft 100 m in 25 s.</text></g>
+</g>
+<g id="focus"></g>
+<g fill="none" stroke="#164689" stroke-linecap="round" stroke-linejoin="round"><g id="ink" transform="translate(0 16)"></g><g id="calc"></g></g>
+</g></svg>
+<nav><button id="reset">↺ Von vorn</button><button id="back" aria-label="Zurück">← Zurück</button><button id="next" aria-label="Weiter">Weiter →</button></nav>
+</main>
+<script src="steps.js"></script></html>
