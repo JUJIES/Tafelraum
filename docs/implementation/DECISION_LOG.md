@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Lesson browser and preview engines
+
+Use Playwright 1.66.1 in the app, desktop chat and tests. Refresh both
+Chromium and WebKit with `npm run test:browser:install` in the app.
+The personal assistant needs the matching Chromium and headless shell.
+Keep the previous browser cache available for unmodified desktop installs.
+
 ## 2026-12-23 · Desktop Node and web dependency security fixes
 
 Keep Mac on Node 22.24.0 and Windows on 24.24.0 for their respective

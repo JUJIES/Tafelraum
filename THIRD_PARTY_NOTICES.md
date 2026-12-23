@@ -21,7 +21,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | [@types/react-dom](https://github.com/DefinitelyTyped/DefinitelyTyped) | 19.2.5 | MIT | App, devDependencies |
 | [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react) | 6.1.1 | MIT | App, devDependencies |
 | [jsqr](https://github.com/cozmo/jsQR) | 1.4.0 | Apache-2.0 | App, devDependencies, offline QR reading in lesson chat |
-| [playwright](https://github.com/microsoft/playwright) | 1.64.1 | Apache-2.0 | App, devDependencies |
+| [playwright](https://github.com/microsoft/playwright) | 1.66.1 | Apache-2.0 | App, devDependencies |
 | [pngjs](https://github.com/lukeapage/pngjs) | 5.0.0 | MIT | App, devDependencies, PNG decoding in lesson chat |
 | [typescript](https://github.com/microsoft/TypeScript) | 7.0.2 | Apache-2.0 | App, devDependencies |
 | [vite](https://github.com/vitejs/vite) | 8.2.6 | MIT | App, devDependencies |

@@ -33,7 +33,7 @@ export async function stageLessonChatDesktop(resources, {runtimeDir, colleagues 
     [runtime, '@openai/codex-darwin-arm64', '0.180.0-darwin-arm64'],
     [dependencies, 'qrcode', '1.5.4'], [dependencies, 'dijkstrajs', '1.0.3'],
     [dependencies, 'pngjs', '5.0.0'], [dependencies, 'jsqr', '1.4.0'],
-    [dependencies, 'playwright', '1.64.1'], [dependencies, 'playwright-core', '1.64.1'],
+    [dependencies, 'playwright', '1.66.1'], [dependencies, 'playwright-core', '1.66.1'],
   ]) {
     const manifest = JSON.parse(await readFile(new URL(`${name}/package.json`, source), 'utf8'));
     assert.equal(manifest.version, version, `Unexpected lesson chat runtime version for ${name}`);
