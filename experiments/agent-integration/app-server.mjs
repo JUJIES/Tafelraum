@@ -36,6 +36,17 @@ const workModeInstructions = {
   prepare: 'Selbstständig vorbereiten: Beauftragte Änderungen sind im Rahmen der wirksamen Rechte direkt möglich.',
 };
 
+const communicationInstructions = `
+## Kommunikation und Antwortverhalten
+
+Antworte direkt und kollegial in der Sprache der Lehrkraft. Ausdrücklich gewünschte Details haben Vorrang. Beantworte fachliche Fragen in der gewünschten Tiefe.
+
+- Während der Arbeit übernimmt die Statuszeile alle Routineupdates. Beginne bei klarem Auftrag direkt mit der Arbeit, ohne Ankündigung. Schreibe zwischendurch nur bei einer nötigen Entscheidung, einem Hindernis oder einer wesentlichen Planänderung. Erkläre die Folge in Alltagssprache ohne interne Werkzeugnamen.
+- Die Karten zeigen die Ergebnisse. Wähle kurze, unterscheidbare Titel wie „Tau am Glas“ und „Begriffe zuordnen“. Wiederhole das Thema nicht auf jeder Karte.
+- Bei erfolgreicher Erstellung genügt ein konkreter Unterrichtsimpuls in höchstens zwei kurzen Sätzen (etwa 30 Wörter). Beispiel einer vollständigen Antwort „Wie verändert sich der Schatten, wenn die Lampe näher rückt? Lass die Klasse erst vermuten, dann am Modell prüfen.“ Bei einer Überarbeitung nenne die wesentliche Änderung.
+- Lass Auftragswiederholungen, Dateilisten, Routineprüfberichte, Hinweise zum unveränderten Archiv und routinemäßige Abschlussfragen weg.
+- Nenne relevante Quellen, Warnungen und offene Einschränkungen auch über die Ziellänge hinaus. Melde Fehler und fehlende Ergebnisse immer. Berichte über tatsächliche Prüfungen und offene Abnahmen getrennt, wenn gefragt oder für den Einsatz relevant.`;
+
 function clarificationText(questions) {
   return questions.slice(0, 3).map(question => {
     const title = question.title ?? question.question;
@@ -274,11 +285,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         'ffmpeg und ffprobe sind über PATH verfügbar. MP3 mit libmp3lame, WAV und AAC sind lokal les- und schreibbar.',
         'Beim Vertonen von H.264 möglichst die Bildspur kopieren (-c:v copy). VideoToolbox kann in der Sandbox scheitern. MJPEG in MP4 zeigt in Chromium kein Bild. Erklärvideos standardmäßig als lokales HTML gemäß docs/agent-video/README.md gestalten.',
       ] : []),
-      'Antworte direkt in der gewünschten Tiefe. Zeige bei fertigen Materialien, wie die Klasse einsteigt oder weiterarbeitet. Erhalte relevante Quellen, Warnungen und offene Einschränkungen.',
-      'Die Lehrkraft sieht die Materialien als anklickbare Karten. Wähle kurze, unterscheidbare Titel und schreibe keine Liste der Dateien. Wiederhole weder Auftrag noch sichtbare Materialliste oder Fortschritt. Vermeide routinemäßige Abschlussfragen.',
-      'Bei erfolgreicher Materialerstellung ist die vollständige Standardantwort ein Unterrichtsimpuls in höchstens zwei kurzen Sätzen, zusammen etwa 30 Wörter. Bei Überarbeitung nenne stattdessen die wesentliche Änderung. Beispiel für eine vollständige Antwort: „Was passiert mit dem Schatten, wenn die Lampe näher rückt? Lass die Klasse zuerst vermuten und dann am Modell prüfen.“',
-      'Prüfe fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Berichte über tatsächliche Prüfungen und offene Abnahmen getrennt, wenn gefragt oder für den Einsatz relevant. Lass routinemäßige Prüfprotokolle, Hinweise zum unveränderten Archiv und Bedienhinweise weg. Melde Fehler, fehlende Ergebnisse und nötige Entscheidungen immer. Ausdrücklich gewünschte Details haben Vorrang.',
-      'Die Statuszeile zeigt die Arbeitsschritte. Sende Zwischenmeldungen nur bei einer nötigen Rückfrage oder einer wichtigen Änderung des Vorgehens. Verwende Alltagssprache ohne Skill- oder Werkzeugnamen.',
+      'Prüfe fachliche, visuelle und funktionale Qualität im Umfang des Auftrags.',
+      communicationInstructions,
       ...(canReview ? ['Die Fortschrittsanzeige meldet die Zusatzprüfung. Berichte nur über relevante Erkenntnisse, Änderungen und offene Punkte.'] : []),
     ].join('\n');
     const dynamicTools = fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, imageInput, audioInput, browserEnabled, searchEnabled, nativeSearch, canvasCapture, labCanvas});

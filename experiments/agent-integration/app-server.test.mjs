@@ -34,11 +34,15 @@ for await (const line of createInterface({input: process.stdin})) {
   const {id, method, params} = packet;
   if (method === 'initialize') send({id, result: {}});
   if (method === 'thread/start' || method === 'thread/resume') {
-    assert.match(params.developerInstructions, /gewünschten Tiefe.*Klasse.*Warnungen und offene Einschränkungen/);
-    assert.match(params.developerInstructions, /kurze, unterscheidbare Titel.*keine Liste der Dateien/);
-    assert.match(params.developerInstructions, /sichtbare Materialliste.*routinemäßige Abschlussfragen/);
-    assert.match(params.developerInstructions, /höchstens zwei kurzen Sätzen.*wesentliche Änderung/);
-    assert.match(params.developerInstructions, /tatsächliche Prüfungen und offene Abnahmen getrennt.*Melde Fehler.*Details haben Vorrang/);
+    const sections = params.developerInstructions.split('## Kommunikation und Antwortverhalten');
+    assert.equal(sections.length, 2);
+    const communication = sections[1];
+    assert.match(communication, /gewünschte Details haben Vorrang.*gewünschten Tiefe/);
+    assert.match(communication, /Statuszeile.*ohne Ankündigung.*Entscheidung.*Hindernis/);
+    assert.match(communication, /kurze, unterscheidbare Titel/);
+    assert.match(communication, /Dateilisten.*routinemäßige Abschlussfragen/);
+    assert.match(communication, /höchstens zwei kurzen Sätzen.*wesentliche Änderung/);
+    assert.match(communication, /Quellen, Warnungen und offene Einschränkungen.*Melde Fehler.*tatsächliche Prüfungen und offene Abnahmen getrennt/);
   }
   if (method === 'thread/start') {
     assert.match(params.developerInstructions, /standardmäßig als digital ausfüllbares, druckbares HTML mit separater Lösung/);

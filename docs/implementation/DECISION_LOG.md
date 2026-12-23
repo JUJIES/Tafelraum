@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-23 · Teacher chat communication
+
+Keep guidance for progress, material titles, final replies and warnings
+in one developer prompt section shared by new and resumed threads.
+The host still delivers complete messages without filtering.
+
 ## 2026-12-23 · Short material replies and topic titles
 
 Use the first question for a local topic title on new conversations.

@@ -308,15 +308,20 @@ authorization boundaries and honest quality reporting. Source and
 reference selection, page planning and the choice of checks follow the
 current task. An explicit format request takes precedence.
 
-On thread start and resume, guide the assistant to explain how learners
+On thread start and resume, include the shared `communicationInstructions`
+section from `app-server.mjs` once in the developer prompt. Let the status
+line handle routine updates, including the initial announcement. Choose
+distinct card titles without repeating the topic. Explain how learners
 use a finished material or what changed. Default to one classroom prompt
 or a short revision summary (one or two sentences, roughly 30 words).
-Reserve interim notes for decisions or significant changes. Report checks
-when requested or relevant to use. Always disclose failures or omissions.
+Reserve interim notes for decisions, blockers or significant changes.
+Report checks when requested or relevant to use. Always disclose failures
+or omissions.
 Avoid repeating the request, visible results, progress or routine UI steps.
 Ask questions when a decision is needed. Respect requested detail and retain
 relevant teaching choices, citations, warnings and outstanding checks.
-Apply this guidance at generation time. The host keeps the full reply and
+Apply this guidance at generation time. Models may still announce skill
+use during a live turn. The host keeps the full reply and
 continues to surface independent review and delivery warnings.
 
 Within one authoring session, repeating the last multi-page `view_proof`
