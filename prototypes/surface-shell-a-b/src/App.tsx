@@ -1,3 +1,6 @@
+import {useExternalMaterialDrop} from './useExternalMaterialDrop';
+import {canvasDrop, externalLanding, flyMaterial} from './material-motion';
+import { Suspense } from "react";
 import {resolveChatMaterial, type ChatMaterialOffer} from './chat-material-transfer';
 import {useChatReference} from './useChatReference';
 import {useChatMaterialDrop} from './useChatMaterialDrop';
@@ -23,7 +26,7 @@ import { DesktopPersistenceGuard } from "./DesktopPersistenceGuard";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ToolbarTooltip } from "./ToolbarTooltip";
 import { ShortcutHelp } from "./ShortcutHelp";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   AlertTriangle,
   Blend,
@@ -75,7 +78,7 @@ import {
 } from "./canvas/tool-stroke-widths";
 import { emptyCanvasMaterialUsage, type CanvasMaterialUsage } from "./canvas/material-usage";
 import { shapeColorOptions, type ShapeColorId, type ShapeColorOption } from "./canvas/shape-colors";
-import { hasCanvasClipboardData, imageFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import";
+import { hasCanvasClipboardData, materialFileKind, materialFilesFromClipboard, webLinkFromClipboard, youtubeLinkFromClipboard } from "./clipboard-import";
 import { readImageClipboardScene, type ImageClipboardScene } from "./canvas/archive-image-paste";
 import { LessonMaterialPanel } from "./LessonMaterialPanel";
 import { useMaterialPosition } from "./useMaterialPosition";
@@ -298,6 +301,7 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
       aria-keyshortcuts={shortcut?.aria}
       aria-label={t(label)}
       aria-pressed={active}
+      data-tool={id}
       data-color-tool={color ? id : undefined}
       data-tool-color={color === "#111111" ? "black" : undefined}
       style={style}
@@ -317,7 +321,7 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
 function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, expanded, onClick }: { icon: IconName; fluentIcon?: FluentToolbarIconName; label: string; shortcut?: { aria: string; display: string }; disabled?: boolean; expanded?: boolean; onClick?: () => void }) {
   useUiLocale();
   return (
-    <button data-chat-archive={fluentIcon === 'material' || undefined} className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
+    <button data-action={icon} data-chat-archive={fluentIcon === 'material' || undefined} className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
       {fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>} 
     </button>
   );
@@ -368,6 +372,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
     <div className="settings-menu" ref={rootRef} data-owns-escape={open || update.open || undefined}>
       <button
         ref={triggerRef}
+        data-ui="settings-toggle"
         className="action-button icon-only settings-trigger"
         type="button"
         aria-expanded={open}
@@ -381,7 +386,7 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
         {availableUpdate && <span className="settings-update-dot" aria-hidden="true"/>}
       </button>
       {open && (
-        <div className="settings-popover" role="group" aria-label={t("Einstellungen")}>
+        <div data-ui="settings" className="settings-popover" role="group" aria-label={t("Einstellungen")}>
           <section className="settings-section" aria-labelledby="settings-appearance-title">
             <h2 id="settings-appearance-title">{t("Darstellung")}</h2>
             <ThemeSwitch theme={theme} onTheme={onTheme}/>
@@ -553,7 +558,14 @@ function confirmDiscardHtmlChanges(count: number) {
   );
 }
 
-export function App() {
+export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeCanvas }: {
+  onPracticeCanvas?: (lessonId: string, port: CanvasPort, camera: Pick<ExcalidrawImperativeAPI, "getSceneElements" | "getAppState" | "updateScene">) => () => void;
+  lessonButton?: React.ComponentType<{ prepare: () => Promise<boolean>; disabled: boolean }>;
+  materialDropGuide?: {
+    connect(anchor: CanvasPort["anchorMaterialDrop"]): () => void;
+    snap(path: string, point: CanvasViewportPoint): CanvasViewportPoint | undefined;
+  };
+}) {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
   const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
@@ -595,13 +607,19 @@ export function App() {
   const [openColorTool, setOpenColorTool] = useState<InkTool | null>(null);
   const [toolColorAnchor, setToolColorAnchor] = useState<ToolColorAnchor | null>(null);
   const [canvasPort, setCanvasPort] = useState<CanvasPort | null>(null);
+  useEffect(() => {
+    if (canvasPort && materialDropGuide) return materialDropGuide.connect(canvasPort.anchorMaterialDrop);
+  }, [canvasPort, materialDropGuide]);
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
   const agentTarget = agentStatus && lessonClasses
     .flatMap(group => group.subjects.flatMap(subject => subject.series.flatMap(series => series.lessons)))
     .find(lesson => lesson.id === agentStatus.lessonId);
-  useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
+  const currentCanvasSession = useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  useEffect(() => {
+    if (canvasPort && liveApi && onPracticeCanvas) return onPracticeCanvas(activeLesson.id, canvasPort, liveApi);
+  }, [activeLesson.id, canvasPort, liveApi, onPracticeCanvas]);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
@@ -1545,7 +1563,7 @@ export function App() {
         {source:'material',workId:command.workId,materialPath:command.materialPath});
       return {ok:true};
     }
-    if (command.type === 'context') return {ok:true,context:context()};
+    if (command.type === 'context') return {ok:true,context:{...context(),canvasSessionId:currentCanvasSession()}};
     const initialTeacherSwitch = teacherSwitchRevision.current;
     const initialCatalog = getCurrentCatalog();
     const guardCatalog = () => {
@@ -1662,13 +1680,36 @@ export function App() {
       rejectOnAbort = () => reject(signal.reason);
       signal.addEventListener("abort", rejectOnAbort, { once: true });
     });
-    const result = Promise.race([placeLessonMaterial(canvasPort, activeLesson.id, input, point, signal), aborted]);
+    let landing: ReturnType<typeof externalLanding>;
+    const external = point && (('files' in input && input.files.length === 1 && !input.archiveOnly) || 'image' in input)
+      ? point : undefined;
+    if (external) point = {...external, onPlaced: info => landing?.placed(info)};
+    if ('files' in input && input.files.length) {
+      const file = input.files[0];
+      const kind = materialFileKind(file.name, file.type);
+      if (input.files.length > 1 || input.archiveOnly || (kind !== 'image' && kind !== 'pdf')) {
+        if (external) landing = externalLanding(external, file.name, kind ?? 'file');
+        else flyMaterial(null, file.name, kind ?? 'file', input.archiveOnly, point);
+      }
+    } else if ('url' in input) {
+      flyMaterial(null, input.label?.trim() || (URL.canParse(input.url) ? new URL(input.url).hostname : 'Link'), 'link', false, point);
+    }
+    // Reuse the importer's first decoded frame without opening a second PDF or image.
+    const result = Promise.race([placeLessonMaterial(canvasPort, activeLesson.id, input, point, signal, pixels => {
+      if (signal.aborted) return;
+      if (external) landing = externalLanding(external, '', 'image', pixels);
+      else flyMaterial(null, '', 'image', false, point, pixels);
+    }), aborted]);
     const placement = { controller, finished: result.then(() => true, () => false) };
     activePlacement.current = placement;
     // Keep an accepted operation on the switch even if it finishes before the first board ACK.
     if (switching) switching.placement = placement;
     try {
       await result;
+      if ('files' in input && input.archiveOnly) {
+        setMaterialPanelOpen(true);
+        setChatTransferNotice({message:t('Im Materialarchiv gespeichert')});
+      }
     } catch (error) {
       const fallback = "url" in input ? t("Link konnte nicht hinzugefügt werden.")
         : "material" in input ? t("Archivmaterial konnte nicht geöffnet werden.") : t("Material konnte nicht importiert werden.");
@@ -1677,6 +1718,7 @@ export function App() {
       setMaterialImportError(failure.message);
       throw failure;
     } finally {
+      landing?.finish();
       if (rejectOnAbort) signal.removeEventListener("abort", rejectOnAbort);
       activePlacement.current = null;
       setMaterialRefreshRevision(revision => revision + 1);
@@ -1684,13 +1726,15 @@ export function App() {
     }
   };
 
-  const startFilePlacement = (files: readonly File[], point?: CanvasViewportPoint) => {
+  const startFilePlacement = (files: readonly File[], point?: CanvasViewportPoint, archiveOnly = false) => {
     if (!files.length) return;
     if (files.some(file => isDocxFileName(file.name))) {
       setMaterialImportError(wordDocumentImportHint);
       return;
     }
-    void startMaterialPlacement({files}, point).catch(() => undefined);
+    void startMaterialPlacement({files, archiveOnly}, point).catch(error => {
+      if (error instanceof Error) setMaterialImportError(error.message);
+    });
   };
 
   const addLessonMaterialLink = (url: string, point?: CanvasViewportPoint, label?: string) =>
@@ -1761,19 +1805,26 @@ export function App() {
     setChatTransferNotice(undefined);
     try { await placeChatMaterial(offer, point, archiveOnly); }
     catch (error) {
-      setChatTransferNotice({message: error instanceof Error ? error.message : t('Ergebnis nicht verfügbar')});
+      setChatTransferNotice({message: t(error instanceof Error ? error.message : 'Ergebnis nicht verfügbar')});
       throw error;
     }
   }
 
-  const chatDrop = useChatMaterialDrop(zoomPercent, canPlaceChatMaterial, transferChatMaterial);
+  const chatDrop = useChatMaterialDrop(() => liveApi?.getAppState().zoom.value ?? zoomPercent / 100, canPlaceChatMaterial, transferChatMaterial);
 
-  const isSupportedMaterialTransfer = (event: ReactDragEvent<HTMLElement>) => (
-    event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes(lessonMaterialDragMime)
+  const externalDrop = useExternalMaterialDrop(startFilePlacement);
+  const isTrayMaterialTransfer = (event: ReactDragEvent<HTMLElement>) => (
+    event.dataTransfer.types.includes(lessonMaterialDragMime)
   );
 
+  const endMaterialDrag = () => {
+    chatDrop.endTray();
+    materialDragDepth.current = 0;
+    setIsMaterialDragActive(false);
+  };
+
   const handleMaterialDragEnter = (event: ReactDragEvent<HTMLElement>) => {
-    if (!isSupportedMaterialTransfer(event)) return;
+    if (!isTrayMaterialTransfer(event)) return;
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1782,7 +1833,11 @@ export function App() {
   };
 
   const handleMaterialDragLeave = (event: ReactDragEvent<HTMLElement>) => {
-    if (!isSupportedMaterialTransfer(event)) return;
+    if (!isTrayMaterialTransfer(event)) return;
+    if (!(event.relatedTarget instanceof Element) || !event.relatedTarget.closest(".canvas-engine")) chatDrop.showTray();
+    // Tray entries are excluded on dragenter. Their matching leave must
+    // not release the iframe guard just acquired by the canvas underneath.
+    if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
     materialDragDepth.current = Math.max(0, materialDragDepth.current - 1);
@@ -1791,12 +1846,11 @@ export function App() {
 
   const handleMaterialDrop = (event: ReactDragEvent<HTMLElement>) => {
     if (chatDrop.onCanvas(event)) return;
-    if (!isSupportedMaterialTransfer(event)) return;
+    if (!isTrayMaterialTransfer(event)) return;
     if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
     event.preventDefault();
     event.stopPropagation();
-    materialDragDepth.current = 0;
-    setIsMaterialDragActive(false);
+    endMaterialDrag();
     const point = { clientX: event.clientX, clientY: event.clientY };
     const materialPayload = parseLessonMaterialDragPayload(event.dataTransfer.getData(lessonMaterialDragMime));
     if (materialPayload) {
@@ -1805,15 +1859,13 @@ export function App() {
           material: materialPayload.material, archiveMaterialPath: materialPayload.archiveMaterialPath, point });
         return;
       }
-      void importLessonMaterial(
-        materialPayload.lessonId,
-        materialPayload.material,
-        point,
-        materialPayload.archiveMaterialPath,
-      );
-      return;
+      const target = materialDropGuide?.snap(materialPayload.material.path, point) ?? point;
+      void canvasDrop(event.nativeEvent, target, at => startMaterialPlacement({
+        sourceLessonId: materialPayload.lessonId,
+        material: materialPayload.material,
+        archiveMaterialPath: materialPayload.archiveMaterialPath,
+      }, at)).catch(() => undefined);
     }
-    startFilePlacement(Array.from(event.dataTransfer.files), point);
   };
 
   const forwardCanvasPaste = (target: Element, sceneText: string) => {
@@ -1827,11 +1879,15 @@ export function App() {
   const pasteImage = (target: Element, image: File | ImageClipboardScene) =>
     void startMaterialPlacement({target, image}, lastCanvasPointerRef.current ?? undefined).catch(() => undefined);
 
-  const handleMaterialPaste = (event: ReactClipboardEvent<HTMLElement>) => {
-    if (forwardedCanvasPastes.current.has(event.nativeEvent)) return;
+  const handleMaterialPaste = useEffectEvent((event: ClipboardEvent) => {
+    if (!event.clipboardData || event.defaultPrevented || forwardedCanvasPastes.current.has(event) || chatWorkspaceVisible) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("input, textarea, [contenteditable='true']")) return;
-    const canvasTarget = target?.closest(".canvas-engine") ? target : null;
+    if (!target || target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], [inert]")) return;
+    const workspace = workspaceRef.current;
+    if (!workspace || workspace.closest('[inert]') || document.querySelector('dialog[open], [aria-modal=true]')) return;
+    const neutral = target === document.body || target === document.documentElement;
+    if (!neutral && !target.closest('.lesson-chat-teacher-shell')) return;
+    const canvasTarget = target.closest(".canvas-engine") ? target : null;
     const sceneText = event.clipboardData.getData("text/plain");
     // Legacy clipboards may contain editable scene data and an exported PNG.
     if (hasCanvasClipboardData(sceneText)) {
@@ -1844,18 +1900,21 @@ export function App() {
       else forwardCanvasPaste(canvasTarget, sceneText);
       return;
     }
-    const files = imageFilesFromClipboard(event.clipboardData);
+    const files = materialFilesFromClipboard(event.clipboardData);
     if (files.length > 0) {
-      // Capture external images before Excalidraw's document-level paste handler;
-      // its image tool stays hidden while Tafelraum owns asset persistence.
+      // File pastes into the tray only archive. Neutral focus uses the visible board centre.
       event.preventDefault();
       event.stopPropagation();
-      if (files.length === 1 && canvasTarget) pasteImage(canvasTarget, files[0]);
-      else startFilePlacement(files);
+      const archiveOnly = !!target.closest('.lesson-material-panel[data-state="open"]')
+        || ((neutral || target.closest('button[data-chat-archive]') !== null)
+          && !!workspace.querySelector('.lesson-material-panel[data-state="open"]:hover'));
+      const point = canvasTarget ? lastCanvasPointerRef.current ?? undefined : undefined;
+      if (files.length === 1 && canvasTarget && materialFileKind(files[0].name) === 'image') pasteImage(canvasTarget, files[0]);
+      else startFilePlacement(files, point, archiveOnly);
       return;
     }
 
-    if (!target?.closest(".canvas-engine")) return;
+    if (!canvasTarget) return;
     const webUrl = webLinkFromClipboard(event.clipboardData);
     if (!webUrl) return;
     event.preventDefault();
@@ -1890,7 +1949,11 @@ export function App() {
       point,
       url: webUrl,
     });
-  };
+  });
+  useEffect(() => {
+    document.addEventListener('paste', handleMaterialPaste, true);
+    return () => document.removeEventListener('paste', handleMaterialPaste, true);
+  }, []);
 
   // Fast Refresh can retain the pre-metadata lesson object while replacing the catalog module.
   const activeLessonDate = activeLesson.metadata
@@ -1915,11 +1978,30 @@ export function App() {
     </button>
   );
 
+  // Keep the teacher mounted. Only enter from a stable, acknowledged board.
+  const practiceBlocked = useRef(false);
+  practiceBlocked.current = Boolean(liveCanvas.presenting || liveCanvas.room.state.active || isImportingMaterial
+    || agentStatus?.phase === 'working' || lessonChat.busy || lessonChat.running || lessonChat.pending
+    || lessonChat.changing || ['authorizing', 'verifying', 'disconnecting'].includes(lessonChat.status?.phase ?? ''));
+  async function preparePractice() {
+    const ready = () => canvasPort && canvasPort === teachingStateRef.current.port && canvasPort.initialScene.ready
+      && !lessonSwitch.current && !practiceBlocked.current && !canvasPort.inspectAgentCanvas().busy;
+    // A teacher can open the picker before the initial archive read completes.
+    // Wait only for that board, then recheck the full switch and write guards.
+    if (!canvasPort || practiceBlocked.current || lessonSwitch.current) return false;
+    if (!canvasPort.initialScene.ready && !(await canvasPort.initialScene.waitUntilReady(8_000))) return false;
+    if (!ready() || !(await lessonChat.draftsSaved())) return false;
+    await flushNotes();
+    await canvasPort.flushPersistence();
+    await flushArchiveWrites();
+    return Boolean(ready() && !hasPendingCatalogWrite());
+  }
+
   return (
-    <main className="app-shell" onDragOverCapture={chatDrop.onTarget} onDropCapture={chatDrop.onTarget} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
+    <main className="app-shell" onDragEnterCapture={chatDrop.onTarget} onDragOverCapture={chatDrop.onTarget} onDropCapture={chatDrop.onTarget} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
       style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
-      <div className="lesson-chat-teacher-shell" data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
+      <div className="lesson-chat-teacher-shell" {...externalDrop.handlers} data-external-drag={externalDrop.destination} data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
       <DesktopPersistenceGuard draftsSaved={lessonChat.draftsSaved} flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -1987,6 +2069,7 @@ export function App() {
               theme={theme}
               themeVariant={themeVariant}
             />
+            {LessonButton && <Suspense fallback={null}><LessonButton prepare={preparePractice} disabled={!canvasPort}/></Suspense>}
             <ActionButton icon="fullscreen" label={isFullscreen ? t("Vollbild verlassen") : t("Vollbild")} shortcut={{ aria: "V", display: "V" }} onClick={toggleFullscreen}/>
           </div>
         </div>
@@ -2047,28 +2130,38 @@ export function App() {
       </button>
 
       <section
+        data-ui="workspace"
         ref={workspaceRef}
-        className={`workspace${isMaterialDragActive ? " is-material-dragging" : ""}${materialPanelOpen ? " is-material-panel-open" : ""}`}
+        className={`workspace${isMaterialDragActive || externalDrop.destination === "canvas" ? " is-material-dragging" : ""}${materialPanelOpen ? " is-material-panel-open" : ""}`}
         data-chat-material-drag={chatDrop.dragging || undefined}
         aria-label={t("Arbeitsfläche")}
+        onDragStart={event => {
+          // A frame can sit directly under the tray edge. Keep it transparent
+          // to native drops even before the first canvas dragenter.
+          if (!event.defaultPrevented && event.dataTransfer.types.includes(lessonMaterialDragMime)) {
+            materialDragDepth.current = 1;
+            setIsMaterialDragActive(true);
+          }
+        }}
+        onDragEndCapture={endMaterialDrag}
         onDragEnterCapture={handleMaterialDragEnter}
         onDragLeaveCapture={event => { if (!chatDrop.onCanvas(event)) handleMaterialDragLeave(event); }}
         onDragOverCapture={(event) => {
           if (chatDrop.onCanvas(event)) return;
-          if (!isSupportedMaterialTransfer(event)) return;
+          if (!isTrayMaterialTransfer(event)) return;
+          chatDrop.showTray(event);
           if (event.target instanceof Element && event.target.closest(".lesson-material-panel")) return;
           event.preventDefault();
           event.stopPropagation();
           event.dataTransfer.dropEffect = "copy";
         }}
         onDropCapture={handleMaterialDrop}
-        onPasteCapture={handleMaterialPaste}
         onPointerMoveCapture={(event) => {
           if (!(event.target instanceof Element) || !event.target.closest(".canvas-engine")) return;
           lastCanvasPointerRef.current = { clientX: event.clientX, clientY: event.clientY };
         }}
       >
-        {chatDrop.outline && <div className="chat-material-drop-outline" style={chatDrop.outline} aria-hidden="true"/>}
+        <div className="chat-material-drop-outline" ref={chatDrop.outline} hidden style={{left: 0, top: 0}} aria-hidden="true"/>
         <CanvasSurface
           key={activeLesson.id}
           activeShape={activeShape}
@@ -2186,6 +2279,7 @@ export function App() {
         </dialog>
         {materialPanelPresent && (
           <LessonMaterialPanel
+            onPickup={materialDropGuide ? undefined : chatDrop.startTray}
             lessonId={activeLesson.id}
             open={materialPanelOpen}
             importing={isImportingMaterial}
@@ -2282,6 +2376,7 @@ export function App() {
       </section>
 
       <nav
+        data-ui="toolbar"
         ref={toolbarRef}
         className={`toolbar${dragPoint ? " is-dragging" : ""}${!toolbarVisible ? " is-concealed" : ""}${!dragPoint && (openColorTool || activeTool === "shape" || insertMenu) ? " has-context-options" : ""}`}
         aria-label={t("Werkzeuge")}
@@ -2309,7 +2404,7 @@ export function App() {
             <FluentToolbarIcon name={isVerticalToolbar ? "chevronUp" : "chevronLeft"}/>
           </button>
         )}
-        <div className="toolbar-items" ref={toolbarItemsRef}>
+        <div data-ui="toolbar-items" className="toolbar-items" ref={toolbarItemsRef}>
           <div className="tool-group">
             {tools.map((tool) => (
               <ToolButton
@@ -2456,7 +2551,7 @@ export function App() {
 
       </div>
 
-      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false), onArchive: offer => transferChatMaterial(offer, true)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
+      {lessonChat.enabled && <LessonChatPanel chat={lessonChat} canvasUsage={canvasMaterialUsage} materialRevision={materialRefreshRevision} materialActions={{onDrag: chatDrop.onDrag, onPlace: offer => transferChatMaterial(offer, false)}} lessonId={chatViewLessonId} open={chatOpen} workspace={chatWorkspaceVisible} width={chatWidth}
         lessonName={id => {
           const lesson = findVisibleLesson(id, lessonClasses);
           if (!lesson) return;
@@ -2467,6 +2562,7 @@ export function App() {
         }}
         onResize={width => setChatWidth(Math.max(lessonChatWidth.min, Math.min(lessonChatWidth.max, width)))}
         onOpenChange={setChatOpen} onWorkspaceChange={setChatWorkspace} onFollow={followChatReference} onAgentRights={setAgentRightsTrigger}/>}
+      {externalDrop.preview}
       {chatDrop.dragging && <div className="chat-drop-targets" data-full={chatWorkspaceVisible || undefined} aria-hidden="true">
         <span data-chat-archive>{t('Materialarchiv')}</span>
         {chatWorkspaceVisible && <span data-chat-board>{t('Canvas')}</span>}

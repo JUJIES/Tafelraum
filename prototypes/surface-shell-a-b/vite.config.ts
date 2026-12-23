@@ -73,11 +73,14 @@ export default defineConfig(({ mode }) => {
     ? new URL(env.TAFELRAUM_ARCHIVE_ROOT_URL)
     : new URL("../../data/unterrichtsarchiv/", import.meta.url);
   return {
-    // Teacher and Room each have an HTML entry. Unknown API paths must return 404.
+    // Build the three entries together so the teacher and practice share UI chunks.
     appType: "mpa",
-    // Surface Lab deliberately supersamples Excalidraw at a minimum of 2x while
-    build: { rolldownOptions: { input: { main: fileURLToPath(new URL('./index.html',import.meta.url)), room: fileURLToPath(new URL('./room.html',import.meta.url)) } } },
-    // image/text quality is being evaluated on desktop and the Legamaster.
+    build: { rolldownOptions: { input: {
+      main: fileURLToPath(new URL('./index.html', import.meta.url)),
+      room: fileURLToPath(new URL('./room.html', import.meta.url)),
+      practice: fileURLToPath(new URL('./pilot/index.html', import.meta.url)),
+    } } },
+    // Surface Lab supersamples Excalidraw at a minimum of 2x.
     define: {
       "window.devicePixelRatio": "Math.max(window.devicePixelRatio, 2)",
       __TAFELRAUM_VERSION__: JSON.stringify(packageVersion),

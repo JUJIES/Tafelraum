@@ -1,0 +1,14 @@
+[
+  {"id": "start", "title": "Willkommen", "cues": ["goal", "tour"]},
+  {"id": "practice", "title": "Übungsumgebung", "cues": ["practice", "bar"]},
+  {"id": "archive", "title": "Unterrichtsarchiv", "cues": ["archive", "lesson"]},
+  {"id": "canvas", "title": "Digitale Tafel", "cues": ["canvas", "zoom"]},
+  {"id": "tools", "title": "Werkzeuge", "cues": ["question", "tools"]},
+  {"id": "video", "title": "Simulation", "cues": ["video", "play"]},
+  {"id": "solution", "title": "Rechenweg", "cues": ["presentation", "solution", "result"]},
+  {"id": "library", "title": "Materialablage", "cues": ["library", "worksheet"]},
+  {"id": "room", "title": "Raumansicht", "cues": ["room", "view"]},
+  {"id": "assistant", "title": "Unterrichtsassistent", "cues": ["origin", "assistant"]},
+  {"id": "settings", "title": "Einstellungen", "cues": ["settings"]},
+  {"id": "recap", "title": "Rückblick", "cues": ["recap", "formats", "bye"]}
+]

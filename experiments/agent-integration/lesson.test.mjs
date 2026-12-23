@@ -334,3 +334,48 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
   assert.equal(await readFile(marker, 'utf8'), 'aborted');
   assert.deepEqual(await readdir(staging), []);
 });
+
+test('chat requests pin one teacher and its canvas across workspace tools and reconnects', async t => {
+  const archive = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-bound-teacher-')));
+  t.after(() => rm(archive, {recursive: true, force: true}));
+  const views = ['first', 'second'].map(id => ({
+    id, protocol: 'tafelraum-teaching-agent-v1', canvasSessionId: id + '-board',
+  }));
+  let connected = [];
+  const lesson = {id: 'target', title: 'Test', classId: 'group', subjectId: 'subject', seriesId: 'series'};
+  const server = createServer((req, res) => {
+    const reply = value => res.end(JSON.stringify(value));
+    if (req.url === '/api/agent-kit') return reply({nodeBinary: process.execPath, root: resolve('.')});
+    if (req.url === '/api/archive/status') return reply({available: true, archiveRoot: archive});
+    if (req.url === '/api/archive') return reply({classes: [{id: 'group'}], catalog: {
+      subjects: [{id: 'subject', classId: 'group'}], series: [{id: 'series', subjectId: 'subject'}], lessons: [lesson],
+    }});
+    if (req.url === '/api/teaching-agent/sessions') return reply({sessions: connected});
+    if (req.url === '/api/canvas-agent/sessions') return reply({sessions: views.map(view =>
+      ({id: view.id + '-board', lessonId: 'target'}))});
+    const route = req.url.match(/^\/api\/(teaching|canvas)-agent\/sessions\/([^/]+)\/jobs/);
+    if (!route) { res.statusCode = 404; return reply({}); }
+    if (req.method === 'POST') return reply({});
+    const view = connected.find(item => item.id === route[2]);
+    return reply({status: 'completed', result: {ok: true, session: route[2],
+      context: {ready: true, lessonId: lesson.id, canvasSessionId: view?.canvasSessionId}}});
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const commands = await connectLessons({origin: 'http://127.0.0.1:' + server.address().port, archive});
+  await assert.rejects(commands.forTeacher(), /Keine Lehreransicht/);
+  connected = [views[0]];
+  const first = await commands.forTeacher();
+  connected = views;
+  await assert.rejects(commands.forTeacher(), /Mehrere Lehreransichten/);
+  const second = (await commands.forTeacher('second')).withWorkspace(archive);
+  assert.equal((await second.context()).canvasSessionId, undefined);
+  const results = await Promise.all([first.inspectCanvas('target'), second.inspectCanvas('target')]);
+  assert.deepEqual(results.map(result => result.session), ['first-board', 'second-board']);
+  views[1].canvasSessionId = undefined;
+  await assert.rejects(second.inspectCanvas('target'), /Verbindung zur Tafel/);
+  connected = [views[0]];
+  await assert.rejects(commands.forTeacher('second'), /nicht mehr verbunden/);
+  await assert.rejects(second.context());
+  await assert.rejects(second.archiveCommand('link', {lesson: 'target', link: 'https://example.test/'}), /nicht mehr verbunden/);
+});

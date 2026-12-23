@@ -1,0 +1,392 @@
+.pil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100000;
+  font:
+    16px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: #142f30;
+  isolation: isolate;
+}
+.pil .veil {
+  position: absolute;
+  inset: 0;
+  background: #112629ad;
+  backdrop-filter: blur(4px);
+  transition:
+    opacity 360ms ease,
+    visibility 0s 360ms;
+}
+.pil:not(.welcome) .veil {
+  opacity: 0;
+  visibility: hidden;
+}
+body:has(.pil) {
+  --guide-line: #08785f99;
+  --guide-wash: #47e9bc;
+  --guide-shade: rgb(12 29 34 / 42%);
+}
+.guide-spot {
+  position: absolute;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--guide-line),
+    0 0 0 200vmax var(--guide-shade);
+}
+:root[data-theme='dark'] body:has(.pil) {
+  --guide-line: #88f6d79e;
+  --guide-wash: #97ffe2;
+}
+.pil:is([data-no-dim], [data-practice='true']) .guide-spot {
+  --guide-shade: transparent;
+}
+/* The guide shades the surroundings. Paint the canvas itself below floating panels. */
+.pil[data-canvas] .guide-spot {
+  box-shadow: 0 0 0 200vmax var(--guide-shade);
+}
+body:has(.pil[data-canvas]) .workspace::before {
+  z-index: 18;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--guide-line);
+}
+.pil:not([data-canvas]) .guide-spot::after,
+body:has(.pil[data-canvas]) .workspace::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--guide-wash);
+  opacity: 0.1;
+  animation: guide-light 2.4s ease-in-out infinite;
+}
+.pil[data-paused='true'] .guide-spot::after,
+body:has(.pil[data-paused='true']) .workspace::before,
+body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
+  animation-play-state: paused;
+}
+@keyframes guide-light {
+  0%,
+  100% {
+    opacity: calc(0.04 * var(--guide-canvas-light, 1));
+  }
+  50% {
+    opacity: calc(0.17 * var(--guide-canvas-light, 1));
+  }
+}
+/* Glow on the live icon without moving its neighbours or changing the hit area. */
+[data-guide-icon] {
+  --guide-ink: #006955;
+  --guide-light: #00c893;
+}
+:root[data-theme='dark'] [data-guide-icon] {
+  --guide-ink: #afffe5;
+  --guide-light: #28ecb5;
+}
+[data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
+  color: color-mix(in srgb, var(--guide-ink) calc(100% * var(--guide-glow)), currentColor);
+  animation: guide-icon-pulse 1.45s ease-in-out infinite;
+}
+[data-guide-icon] > svg,
+button[data-guide-icon] {
+  --halo: color-mix(in srgb, var(--guide-light) calc(100% * var(--guide-glow)), transparent);
+  filter: drop-shadow(0 0 3px var(--halo)) drop-shadow(0 0 7px var(--halo));
+}
+@keyframes guide-icon-pulse {
+  0%,
+  100% {
+    scale: calc(1 + (var(--guide-size, 1.24) * 0.88 - 1) * var(--guide-glow));
+    opacity: calc(1 - 0.16 * var(--guide-glow));
+  }
+  45% {
+    scale: calc(1 + (var(--guide-size, 1.24) * 1.1 - 1) * var(--guide-glow));
+    opacity: 1;
+  }
+}
+.guide-pointer {
+  position: absolute;
+  left: -7px;
+  top: -6px;
+  opacity: 0;
+  transition: opacity 0.24s;
+  filter: drop-shadow(0 3px 4px #001c2966);
+  z-index: 3;
+}
+.guide-pointer svg {
+  position: relative;
+}
+/* One short glint at the tip, never during a connected stroke or a drag. */
+@media (prefers-reduced-motion: no-preference) {
+  .guide-pointer.arrive .guide-glint {
+    position: absolute;
+    left: -20px;
+    top: -21px;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #dcfff9cc, #5af5d248 38%, transparent 69%);
+    box-shadow: inset 0 0 0 1.5px #9effe9de, 0 0 12px #63efcf80;
+    animation: guide-arrive 560ms ease-out both;
+    z-index: -1;
+  }
+}
+@keyframes guide-arrive {
+  0% { opacity: 0; transform: scale(.3); }
+  24% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.46); }
+}
+.guide-grip > .material-flight {
+  z-index: auto;
+  position: absolute;
+  left: 8px;
+  top: 8px;
+}
+.guide-pointer.tap:before {
+  content: '';
+  position: absolute;
+  top: -16px;
+  left: -16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 100%;
+  background: #21d79c;
+  animation: guide-click 0.55s both;
+}
+.guide-card {
+  z-index: 4;
+  position: absolute;
+  bottom: 94px;
+  left: 50%;
+  width: 422px;
+  max-width: calc(100vw - 28px);
+  transform: translateX(-50%);
+  pointer-events: auto;
+  background: #fffdf8;
+  color: #142f30;
+  border-radius: 23px;
+  box-shadow:
+    0 18px 48px #0b21242b,
+    0 2px 6px #0b212415;
+  overflow: hidden;
+  transition:
+    left 0.44s,
+    bottom 0.44s;
+  animation: fade-in 0.4s both;
+}
+.pil.welcome .guide-card {
+  width: 464px;
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  max-height: 96vh;
+  overflow: auto;
+  animation: guide-enter 0.66s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.duo {
+  height: clamp(90px, 24vh, 200px);
+  display: flex;
+  overflow: hidden;
+}
+.duo img {
+  object-fit: cover;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  animation: land 1.4s ease-out;
+}
+.duo:has(> img:only-child) {
+  height: auto;
+}
+.duo img:only-child {
+  width: 100%;
+  height: auto;
+  max-height: 40vh;
+  object-fit: contain;
+  animation: none;
+}
+.guide-content {
+  padding: 8px 24px 24px;
+}
+.guide-row {
+  display: flex;
+  align-items: center;
+  margin-right: -13px;
+  gap: 2px;
+}
+.guide-row span {
+  font-size: 14px;
+  font-weight: 650;
+  color: #13725e;
+  margin-right: auto;
+}
+.pil button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  min-width: 48px;
+  height: 48px;
+  outline: 0;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  transition: background 0.18s;
+}
+.pil button svg {
+  width: 19px;
+  height: 19px;
+}
+.pil button:hover,
+.pil button:focus-visible {
+  background: #e2eee8;
+}
+.pil button:focus-visible {
+  box-shadow: inset 0 0 0 2px #147763;
+}
+.pil h2 {
+  color: #152f30;
+  margin: 1px 0 5px;
+  font-size: 23px;
+  letter-spacing: -0.6px;
+  line-height: 1.15;
+}
+.pil.welcome h2 {
+  font-size: clamp(22px, 6vw, 29px);
+  letter-spacing: -0.8px;
+  margin-bottom: 9px;
+}
+.pil p {
+  font-size: 16px;
+  line-height: 1.45;
+  color: #455659;
+  margin: 0;
+}
+.pil .guide-main {
+  width: 100%;
+  background: #126353;
+  color: white;
+  gap: 10px;
+  font-weight: 600;
+  margin-top: 18px;
+  padding: 0 18px;
+  height: 52px;
+}
+.pil .guide-main:hover,
+.pil .guide-main:focus-visible {
+  background: #08483f;
+}
+@keyframes guide-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -43%) scale(0.97);
+  }
+}
+@keyframes land {
+  from {
+    transform: scale(1.09);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes guide-click {
+  from {
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2);
+  }
+}
+@media (max-width: 1050px), (max-height: 700px) {
+  .guide-content {
+    padding: 4px 16px 14px;
+  }
+  .pil p {
+    font-size: 15px;
+  }
+  .pil h2 {
+    font-size: 20px;
+  }
+  .guide-card {
+    bottom: 82px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-guide-icon] > :is(svg, .fluent-toolbar-icon),
+  .pil *,
+  .pil *::after,
+  .pil *::before,
+  body:has(.pil[data-canvas]) .workspace::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.guide-message,
+.pil .guide-free {
+  position: absolute;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text);
+  text-align: center;
+}
+.pil .guide-free {
+  pointer-events: auto;
+  width: auto;
+  color: white;
+}
+.lesson-confirm:not([open]) {
+  display: none;
+}
+.lesson-confirm {
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  grid-template-rows: max-content max-content;
+  align-content: start;
+  padding: 24px;
+  border-color: var(--line);
+  border-radius: 22px;
+  gap: 20px 14px;
+}
+.lesson-confirm::backdrop {
+  background: rgb(10 20 24 / 34%);
+  backdrop-filter: blur(4px);
+}
+.lesson-confirm-icon {
+  box-sizing: content-box;
+  padding: 10px;
+  background: var(--lesson-controls-tint);
+  color: var(--lesson-controls-ink);
+  border-radius: 50%;
+}
+.lesson-confirm .interactive-reset-dialog__actions {
+  flex-wrap: wrap;
+  margin: 0;
+}
+.lesson-confirm button {
+  min-height: 48px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 14px;
+  border-color: transparent;
+  background: transparent;
+}
+.lesson-confirm button:last-child {
+  color: var(--lesson-controls-ink);
+  background: var(--lesson-controls-tint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-confirm[open] {
+    animation: fade-in 180ms ease;
+  }
+}

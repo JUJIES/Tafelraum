@@ -113,7 +113,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
         </form> : <>
           <div className="class-picker-heading">{t("Klassen & Kurse")}</div>
           <div className="class-picker-list">
-            {classes.map((entry) => <button type="button" className="class-picker-option" key={entry.id}
+            {classes.map((entry) => <button type="button" className="class-picker-option" key={entry.id} data-class-id={entry.id}
               aria-current={entry.id === active.id ? "true" : undefined}
               onClick={() => { onSelect(entry.id); close(true); }}>
               <span>{entry.label}</span><Check size={17} aria-hidden="true" style={{ visibility: entry.id === active.id ? "visible" : "hidden" }} />

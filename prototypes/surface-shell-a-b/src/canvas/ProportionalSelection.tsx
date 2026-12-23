@@ -5,11 +5,12 @@ import {useEffect, useRef, type PointerEvent as ReactPointerEvent} from 'react';
 import {CaptureUpdateAction, viewportCoordsToSceneCoords} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
-import type {InteractiveHtmlCanvasFrameData} from './InteractiveHtmlCanvasFrame';
+
 import {transformMaterialBundle, type CanvasObjectGeometry} from './material-transform';
 
 type Drag = {pointerId:number;handle:'size'|'rotate';base:ExcalidrawElement;source:readonly ExcalidrawElement[];start:{x:number;y:number};next:CanvasObjectGeometry};
-export function HtmlPageSelection({api,frame,onBusy}:{api:ExcalidrawImperativeAPI;frame:InteractiveHtmlCanvasFrameData;onBusy(active:boolean):void}) {
+type Frame = {elementId:string; centerX:number; centerY:number; width:number; height:number; angle:number};
+export function ProportionalSelection({api,frame,onBusy,audio}:{api:ExcalidrawImperativeAPI;frame:Frame;audio:boolean;onBusy(active:boolean):void}) {
   useUiLocale();
   const drag=useRef<Drag|null>(null);
   const restore=(active:Drag, capture:CaptureUpdateActionType=CaptureUpdateAction.NEVER)=>{
@@ -60,7 +61,9 @@ export function HtmlPageSelection({api,frame,onBusy}:{api:ExcalidrawImperativeAP
   };
   return <div className="html-page-selection" style={{left:frame.centerX,top:frame.centerY,width:frame.width,height:frame.height,transform:`translate(-50%,-50%) rotate(${frame.angle}rad)`}}>
     {['n','e','s','w','nw','ne','sw'].map(position=><span key={position} className={`html-page-selection__guard at-${position}`} onPointerDown={event=>{event.preventDefault();event.stopPropagation();}}/>)}
-    {(['size','rotate'] as const).map(handle=><button key={handle} type="button" className={`html-page-selection__${handle}`} aria-label={handle==='size'?t("Arbeitsblatt proportional skalieren"):t("Arbeitsblatt drehen")}
+    {(['size','rotate'] as const).map(handle=><button key={handle} type="button" className={`html-page-selection__${handle}`} aria-label={audio
+        ? (handle==='size'?t("Audioplayer proportional skalieren"):t("Audioplayer drehen"))
+        : (handle==='size'?t("Arbeitsblatt proportional skalieren"):t("Arbeitsblatt drehen"))}
       onKeyDown={event=>{
         if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
         event.preventDefault();event.stopPropagation();

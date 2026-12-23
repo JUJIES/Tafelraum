@@ -54,8 +54,12 @@ async function loadPdfJs() {
   return pdfJsPromise;
 }
 
-async function imageFileToAsset(file: File): Promise<CanvasImageAsset> {
+export type ImportPixels = ImageBitmap | HTMLCanvasElement;
+export type ImportPreview = (pixels: ImportPixels) => void;
+
+async function imageFileToAsset(file: File, preview?: ImportPreview): Promise<CanvasImageAsset> {
   const bitmap = await createImageBitmap(file);
+  preview?.(bitmap);
   const asset: CanvasImageAsset = {
     id: assetId(),
     dataUrl: await blobToDataUrl(file),
@@ -97,7 +101,45 @@ async function withPdfDocument<T>(
   }
 }
 
-async function pdfFileToAssets(file: File): Promise<CanvasImageAsset[]> {
+// WebKit can encode the entire PNG synchronously inside canvas.toBlob.
+// Reuse a worker for the sequential pages and keep the original canvas for fallback.
+function encodePage(worker: Worker, bitmap: ImageBitmap) {
+  return new Promise<Blob>((resolve, reject) => {
+    worker.onmessage = ({data}) => data instanceof Blob && data.type === "image/png" ? resolve(data) : reject();
+    worker.onerror = event => { event.preventDefault(); reject(); };
+    worker.onmessageerror = () => reject();
+    worker.postMessage(bitmap, [bitmap]);
+  });
+}
+
+async function pdfFileToAssets(file: File, preview?: ImportPreview): Promise<CanvasImageAsset[]> {
+  let worker: Worker | undefined;
+  let supported = typeof OffscreenCanvas !== "undefined" && typeof Worker !== "undefined";
+  async function encode(canvas: HTMLCanvasElement) {
+    preview?.(canvas);
+    preview = undefined;
+    if (supported) {
+      let bitmap: ImageBitmap | undefined;
+      try {
+        bitmap = await createImageBitmap(canvas);
+        worker ??= new Worker(new URL("./pdf-page-encoder.worker.ts", import.meta.url), {type: "module"});
+        return blobToDataUrl(await encodePage(worker, bitmap));
+      } catch {
+        supported = false;
+      } finally {
+        bitmap?.close();
+      }
+    }
+    return canvasToPngDataUrl(canvas);
+  }
+  try {
+    return await renderPdfPages(file, encode);
+  } finally {
+    worker?.terminate();
+  }
+}
+
+async function renderPdfPages(file: File, encode: (canvas: HTMLCanvasElement) => Promise<string>): Promise<CanvasImageAsset[]> {
   return withPdfDocument(await file.arrayBuffer(), async (document) => {
     if (document.numPages > maxPdfPages) {
       throw new MaterialImportError(t("Das PDF hat {0} Seiten. Bitte höchstens {1} Seiten auf einmal importieren.", document.numPages, maxPdfPages));
@@ -120,7 +162,7 @@ async function pdfFileToAssets(file: File): Promise<CanvasImageAsset[]> {
 
         assets.push({
           id: assetId(),
-          dataUrl: await canvasToPngDataUrl(canvas),
+          dataUrl: await encode(canvas),
           mimeType: "image/png",
           pixelHeight: canvas.height,
           pixelWidth: canvas.width,
@@ -142,16 +184,16 @@ function isPdf(file: File) {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 }
 
-export async function materialFilesToCanvasImages(files: readonly File[]) {
+export async function materialFilesToCanvasImages(files: readonly File[], preview?: ImportPreview) {
   const assets: CanvasImageAsset[] = [];
 
   for (const file of files) {
     if (isPdf(file)) {
-      assets.push(...await pdfFileToAssets(file));
+      assets.push(...await pdfFileToAssets(file, preview));
       continue;
     }
     if (supportedImageTypes.has(file.type)) {
-      assets.push(await imageFileToAsset(file));
+      assets.push(await imageFileToAsset(file, preview));
       continue;
     }
     throw new MaterialImportError(t("„{0}“ ist kein unterstütztes Bild oder PDF.", file.name));

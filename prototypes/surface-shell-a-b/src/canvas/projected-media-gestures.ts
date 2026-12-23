@@ -28,8 +28,13 @@ type RoutedCanvasWheel = {
   shiftKey?: boolean;
 };
 
+// Excalidraw owns the interactive drawing layer and a separate display canvas.
+export function interactiveCanvas(root: HTMLElement) {
+  return root.querySelector<HTMLCanvasElement>("canvas.interactive");
+}
+
 export function dispatchPointerDownToCanvas(root: HTMLElement, event: PointerEvent) {
-  const canvas = root.querySelector<HTMLCanvasElement>("canvas.interactive");
+  const canvas = interactiveCanvas(root);
   if (!canvas) return false;
   canvas.dispatchEvent(new PointerEvent("pointerdown", {
     bubbles: true, cancelable: true, composed: true,
@@ -42,9 +47,9 @@ export function dispatchPointerDownToCanvas(root: HTMLElement, event: PointerEve
 }
 
 export function dispatchWheelToCanvas(root: HTMLElement, wheel: RoutedCanvasWheel) {
-  const interactiveCanvas = root.querySelector<HTMLCanvasElement>("canvas.interactive");
-  if (!interactiveCanvas) return false;
-  interactiveCanvas.dispatchEvent(new PointerEvent("pointermove", {
+  const canvas = interactiveCanvas(root);
+  if (!canvas) return false;
+  canvas.dispatchEvent(new PointerEvent("pointermove", {
     bubbles: true,
     cancelable: true,
     clientX: wheel.clientX,
@@ -53,7 +58,7 @@ export function dispatchWheelToCanvas(root: HTMLElement, wheel: RoutedCanvasWhee
     pointerId: 1,
     pointerType: "mouse",
   }));
-  interactiveCanvas.dispatchEvent(new WheelEvent("wheel", {
+  canvas.dispatchEvent(new WheelEvent("wheel", {
     altKey: wheel.altKey,
     bubbles: true,
     cancelable: true,

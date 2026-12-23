@@ -1,0 +1,13 @@
+{
+  "goal": { "archive": 3100, "canvas": 7990, "assistant": 12800, "open": 14500 },
+  "archive": { "menu": 1380, "current": 3420, "eighth": 6620, "select": 8500, "subject": 9970, "expand": 11750 },
+  "lesson": { "expand": 1230, "select": 5270 },
+  "presentation": { "focus": 1500 },
+  "solution": { "given": 4300, "formula": 11700 },
+  "result": { "insert": 180, "calculate": 5950, "compare": 12150 },
+  "worksheet": { "worksheet": 1550, "drag": 2600 },
+  "room": { "room": 4450 },
+  "view": { "projection": 1050 },
+  "recap": { "archive": 3200, "panel": 8780, "canvas": 13520, "toolbar": 17350 },
+  "formats": { "assistant": 240, "image": 3140, "simulation": 8600, "calculation": 11100, "worksheet": 15000 }
+}

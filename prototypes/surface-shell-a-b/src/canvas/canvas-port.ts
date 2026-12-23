@@ -87,7 +87,11 @@ export type CanvasLink = {
   url: string;
 };
 
+export type MaterialLanding = {id: string; width: number; height: number; waitFor?: 'html' | 'video'};
+
 export type CanvasViewportPoint = {
+  /** Transient visual acknowledgement, never copied into the scene. */
+  onPlaced?: (landing: MaterialLanding) => void;
   clientX: number;
   clientY: number;
 };

@@ -1,0 +1,9 @@
+{
+  "open": { "approach": 2110, "button": 2810, "tap": 5390, "expand": 5510 },
+  "panel": { "morning": 4020, "night": 5820 },
+  "compare": { "canvas": 2640 },
+  "pick": { "press": 490, "hold": 3520 },
+  "drag": { "move": 1470, "arrive": 4220 },
+  "drop": { "release": 1840 },
+  "placed": { "check": 580 }
+}

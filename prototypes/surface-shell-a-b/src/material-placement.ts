@@ -4,7 +4,7 @@ import { pasteEditableScene } from "./canvas/editable-image-paste";
 import type { CanvasImageAsset, CanvasPort, CanvasViewportPoint } from "./canvas/canvas-port";
 import { t } from "./i18n/translate";
 import { lessonMaterialToFile, loadMaterialRemovals, saveLessonMaterialLink, uploadLessonMaterial, type LessonMaterial } from "./lesson-materials";
-import { materialFilesToCanvasImages } from "./material-import";
+import { materialFilesToCanvasImages, type ImportPreview } from "./material-import";
 
 type ArchivePlacement = {
   sourceLessonId: string;
@@ -12,12 +12,13 @@ type ArchivePlacement = {
   archiveMaterialPath?: string;
 };
 
-export type PlacementInput = { files: readonly File[] } | { url: string; label?: string } | ArchivePlacement
+export type PlacementInput = { files: readonly File[]; archiveOnly?: boolean } | { url: string; label?: string } | ArchivePlacement
   | {target: Element; image: File | ImageClipboardScene};
 
 // Keep both the archive write and the placement on the original lesson and port.
 export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: string, input: PlacementInput,
-  point: CanvasViewportPoint | undefined, signal: AbortSignal) {
+  point: CanvasViewportPoint | undefined, signal: AbortSignal, preview?: ImportPreview) {
+  const anchor = point && canvasPort.anchorMaterialDrop(point);
   if ("image" in input) {
     // Register the entire paste before fingerprinting, including the ordinary file fallback.
     const {target, image} = input;
@@ -32,10 +33,9 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     };
     if (await pasteEditableScene(target, prepare(), point, signal)) return;
     if (!(image instanceof File)) throw new Error(t("Die Bilddaten sind nicht verfügbar."));
-    return placeFiles(canvasPort, lessonId, [image], undefined, signal);
+    return placeFiles(canvasPort, lessonId, [image], anchor, signal, false, preview);
   }
-  // A drop targets the scene under the pointer, even if the camera moves during upload.
-  const anchor = point && canvasPort.anchorMaterialDrop(point);
+
   if ("material" in input) return placeArchivedMaterial(canvasPort, input, anchor, signal);
   if ("url" in input) {
     const saved = await saveLessonMaterialLink(lessonId, input.url, signal);
@@ -44,22 +44,23 @@ export async function placeLessonMaterial(canvasPort: CanvasPort, lessonId: stri
     return;
   }
 
-  return placeFiles(canvasPort, lessonId, input.files, anchor, signal);
+  return placeFiles(canvasPort, lessonId, input.files, anchor, signal, input.archiveOnly, preview);
 }
 
 async function placeFiles(canvasPort: CanvasPort, lessonId: string, files: readonly File[],
-  anchor: (() => CanvasViewportPoint) | undefined, signal: AbortSignal) {
+  anchor: (() => CanvasViewportPoint) | undefined, signal: AbortSignal, archiveOnly = false, preview?: ImportPreview) {
   const visualAssets: CanvasImageAsset[] = [];
   let mediaIndex = 0;
   for (const file of files) {
     signal.throwIfAborted();
     const uploaded = await uploadLessonMaterial(lessonId, file, signal);
     await applyRemovals(canvasPort, signal);
+    if (archiveOnly) continue;
     if (uploaded.material.kind === "audio" || uploaded.material.kind === "video") {
       const target = anchor?.();
       const offset = mediaIndex++ * 28;
       placeMedia(canvasPort, uploaded.material, uploaded.archiveMaterialPath, lessonId,
-        target && {clientX: target.clientX + offset, clientY: target.clientY + offset});
+        target && {...target, clientX: target.clientX + offset, clientY: target.clientY + offset});
       continue;
     }
     if (uploaded.material.kind !== "image" && uploaded.material.kind !== "pdf") {
@@ -69,7 +70,7 @@ async function placeFiles(canvasPort: CanvasPort, lessonId: string, files: reado
       type: uploaded.material.mimeType,
       lastModified: file.lastModified,
     });
-    const assets = await materialFilesToCanvasImages([archivedFile]);
+    const assets = await materialFilesToCanvasImages([archivedFile], files.length === 1 ? preview : undefined);
     visualAssets.push(...assets.map((asset) => ({
       ...asset,
       source: {

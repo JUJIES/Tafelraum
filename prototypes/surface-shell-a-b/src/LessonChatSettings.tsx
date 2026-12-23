@@ -23,7 +23,7 @@ export function LessonChatSettings({chat, onAgentRights}: {
     : phase === 'authorizing' ? t('Warte auf Zustimmung …')
     : phase === 'unavailable' ? t('Der Assistent ist gerade nicht erreichbar.')
     : chat.status?.detail ? t(chat.status.detail) : '';
-  const blocked = working || !phase || phase === 'unavailable' || (chat.busy && !chat.connected)
+  const blocked = lessonChatMode === 'practice' || working || !phase || phase === 'unavailable' || (chat.busy && !chat.connected)
     || phase === 'verifying' || phase === 'disconnecting';
   const actionLabel = chat.connected ? t('ChatGPT trennen') : t('ChatGPT verbinden');
 
@@ -54,7 +54,7 @@ export function LessonChatSettings({chat, onAgentRights}: {
       <span>ChatGPT{status && <small id="chat-account-status" role="status">{status}</small>}</span>
       <span className="settings-option-switch" aria-hidden="true"><span/></span>
     </button>
-    {personal && !chat.status?.canDisconnect && ['disabled', 'disconnected', 'error'].includes(phase ?? '') &&
+    {(personal || lessonChatMode === 'practice') && !chat.status?.canDisconnect && ['disabled', 'disconnected', 'error'].includes(phase ?? '') &&
       <button className="settings-option" disabled={blocked} onClick={() => void change('device')}>
         {t('Mit Gerätecode anmelden')}
       </button>}

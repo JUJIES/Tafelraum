@@ -1,6 +1,7 @@
 import { t, useUiLocale } from "../i18n";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  AudioLines,
   ChevronDown,
   Gauge,
   Pause,
@@ -174,6 +175,7 @@ export function AudioCanvasPlayer({ frame, materialShadow, presentedId, onContex
               <div
                 className="audio-canvas-player__meta"
               >
+                <AudioLines size={17} aria-hidden="true"/>
                 <strong title={frame.fileName}>{displayTitle(frame.fileName)}</strong>
                 <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
               </div>

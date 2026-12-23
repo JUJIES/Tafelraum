@@ -362,6 +362,7 @@ async function connectedFixture(page, origin) {
       request = {id, kind: 'questions', questions: [{id: 'dauer', question}]};
       chatVersion++;
     },
+    withoutModes() { workMode = undefined; chatVersion++; },
     lockMode() { workModeError = true; chatVersion++; },
     addTables() {
       records.get('current').messages.push({turnId: 'tables', status: 'completed', question: 'Stundenplan',
@@ -431,6 +432,17 @@ try {
     const browser = await engine.launch();
     try {
       const de = lang === 'de';
+      const qaPreview = await newConnectedPage(browser, origin, {width: 860, height: 800});
+      qaPreview.fixture.withoutModes();
+      await qaPreview.page.goto(origin + '/?lang=' + lang);
+      const qaPreviewShield = qaPreview.page.locator('.agent-rights-shield[data-mode="services"]');
+      await qaPreviewShield.click();
+      const qaDialog = qaPreview.page.locator('.agent-rights-dialog');
+      await qaDialog.getByRole('switch', {name: de ? 'Archiv durchsuchen' : 'Search the archive'}).waitFor();
+      assert.equal(await qaDialog.locator('.agent-rights-modes, [role=alert]').count(), 0);
+      assert.equal(await qaPreview.page.locator('.agent-rights-entry').innerText(), de ? 'Agentenrechte' : 'Agent permissions');
+      assert.deepEqual(qaPreview.issues, []);
+      await qaPreview.page.close();
       const {page: sites, issues: siteIssues, fixture: siteFixture} =
         await newConnectedPage(browser, origin, {width: 860, height: 800});
       await sites.goto(origin + '/?website&lang=' + lang);

@@ -804,8 +804,9 @@ still verify their target and expected version. When an
 older offer or a large result lacks the set, stage the unchanged copies to
 produce new evidence. No proof ID is transferred to a different revision.
 
-In the private card the preview opens the student HTML and the key icon opens
-the solution. The preview comes from the first student print page. Mismatched
+The private card opens the student HTML. No archive or solution buttons
+overlay the preview. Drag to the material tray or canvas. The solution remains
+available after adoption. The preview comes from the first student print page. Mismatched
 images do not replace the authorised HTML. On an authorised placement only
 the student sheet goes to the board. After technical and agent review,
 digital preparation can proceed while native print acceptance remains open.
@@ -1413,3 +1414,12 @@ stay in memory. Pending synchronisation or concurrent edits block the swap.
 Room receives a new instance for a changed source, so late edits from the
 previous frame cannot overwrite the replacement. The isolated browser lab
 reads the active lesson's entry through an immutable material snapshot.
+
+## Multiple teacher windows
+
+Send the initiating teaching session in `X-Tafelraum-Teaching-Session` with chat requests.
+An explicit stale session cannot fall back to another window. Legacy requests without
+a session can resolve only one unambiguous teacher. Archive access and canvas access
+are separate. Adopting a material needs a writable archive target. Placing it also
+needs the initiating window's matching canvas session. A background window cannot
+provide that session. Verify with the two-window test in `material-results.test.mjs`.

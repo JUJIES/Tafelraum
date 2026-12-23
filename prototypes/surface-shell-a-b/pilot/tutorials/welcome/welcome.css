@@ -1,0 +1,78 @@
+/* The vertical assistant rail already rotates the icon. Keep its orientation
+   during the pulse and avoid stacking two glows on the whole control. */
+.lesson-chat-edge[data-guide-icon] > svg {
+  transform: rotate(90deg);
+  filter: none;
+}
+
+.welcome-preview,
+.welcome-hint {
+  position: absolute;
+  color: var(--text);
+  background: var(--toolbar);
+  box-shadow: var(--shadow-soft);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px;
+  font-size: 15px;
+}
+.welcome-preview {
+  right: 3vw;
+  bottom: 14vh;
+  display: grid;
+  gap: 12px;
+}
+.welcome-preview strong,
+.welcome-hint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.welcome-preview strong {
+  font-size: 14px;
+}
+.welcome-room img {
+  margin: auto;
+  max-width: 22vw;
+  max-height: 47vh;
+}
+.welcome-hint {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 104px;
+  padding: 8px 14px;
+}
+.welcome-hint kbd {
+  font: inherit;
+  background: var(--toolbar-strong);
+  border: 1px solid var(--line);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.pil[data-tutorial='welcome']) .lesson-controls {
+    transition: left 300ms ease, width 300ms ease;
+  }
+}
+
+/* Keep controls clear of the active sidebar and the settings preview. */
+:root[data-archive='open'] body:has(.pil[data-tutorial='welcome']) .lesson-controls {
+  left: calc((100% + var(--archive-panel-width)) / 2);
+  width: min(820px, 100vw - var(--archive-panel-width) - 24px);
+}
+body:has(.pil[data-tutorial='welcome']:is(.settings, .assistant, [data-beat='chatIntro'])) .lesson-controls {
+  left: calc((100% - 406px) / 2);
+  width: min(820px, 100vw - 420px);
+}
+@media (max-width: 1140px) {
+  :root[data-archive='open'] body:has(.pil[data-tutorial='welcome']) .lesson-controls-id,
+  body:has(.pil[data-tutorial='welcome']:is(.settings, .assistant, [data-beat='chatIntro'])) .lesson-controls-id {
+    display: none;
+  }
+}
+
+/* The camera reserves the caption area. Fade any adjacent board objects that
+   would still peek into that space when following the current material. */
+body:has(.pil[data-tutorial='welcome']):has(.lesson-controls p) .workspace .canvas-engine {
+  mask-image: linear-gradient(transparent 114px, black 150px);
+}

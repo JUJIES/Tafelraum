@@ -1,0 +1,198 @@
+.topbar .action-button[data-ui="lessons"][aria-pressed="true"] {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.lesson-dialog {
+  margin: auto;
+  position: fixed;
+  inset: 0;
+  max-width: calc(100vw - 32px);
+  width: 520px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  color: #172f30;
+  background: transparent;
+  overflow: visible;
+  font:
+    16px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+.lesson-dialog::backdrop {
+  background: #12262870;
+  backdrop-filter: blur(3px);
+}
+.lesson-dialog iframe {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  opacity: 0;
+  transition: opacity 380ms ease;
+}
+.lesson-dialog.running iframe {
+  opacity: 1;
+}
+.lesson-dialog.running .lesson-picker-card {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 220ms ease,
+    visibility 0s 220ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lesson-dialog iframe,
+  .lesson-dialog.running .lesson-picker-card {
+    transition: none;
+  }
+}
+.lesson-picker-card {
+  position: relative;
+  background: #fffdf8;
+  border-radius: inherit;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-shadow: 0 20px 65px #10242833;
+  padding: 16px 24px 24px;
+}
+.lesson-picker-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: -10px;
+}
+.lesson-picker-card h2 {
+  margin: 0;
+  font-size: 25px;
+  letter-spacing: -0.7px;
+}
+.lesson-picker-card p {
+  margin: 0 0 20px;
+  color: #475c59;
+  font-size: 15px;
+}
+.lesson-picker-card button {
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: inherit;
+}
+.lesson-picker-card header button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+.lesson-picker-card button.lesson-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid #d6dfd8;
+  background: #faf9f2;
+}
+.lesson-picker-card button:hover,
+.lesson-picker-card button:focus-visible {
+  background: #e5f1e9;
+  border-color: #509080;
+  outline: none;
+}
+.lesson-picker-card button:focus-visible {
+  box-shadow: inset 0 0 0 2px #147763;
+}
+.lesson-choice > svg {
+  margin-left: auto;
+}
+.lesson-thumb {
+  display: flex;
+  flex: none;
+  width: 148px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.lesson-thumb img {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+.lesson-thumb img:only-child {
+  object-fit: contain;
+}
+.lesson-choice strong {
+  display: block;
+  font-size: 19px;
+  letter-spacing: -0.3px;
+}
+.lesson-choice span span {
+  font-size: 14px;
+}
+.lesson-choice small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #186d5b;
+  font-weight: 600;
+  font-size: 13px;
+}
+.lesson-choice small:last-child {
+  margin-top: 7px;
+  font-weight: 500;
+  color: #47605a;
+}
+
+@media (max-width: 480px) {
+  .lesson-thumb {
+    width: 26vw;
+  }
+  .lesson-picker-card {
+    padding: 10px 14px 18px;
+  }
+  .lesson-picker-card button.lesson-choice {
+    gap: 9px;
+  }
+}
+.lesson-choice + .lesson-choice {
+  margin-top: 12px;
+}
+.lesson-choice > span:not(.lesson-thumb) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lesson-dialog.switching .lesson-picker-card {
+  display: none;
+}
+.lesson-transition {
+  margin: auto;
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  padding: 2px 6px 2px 16px;
+  color: var(--text);
+  background: var(--toolbar);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+.lesson-transition button {
+  min-height: 48px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: 20px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  padding-inline: 14px;
+}

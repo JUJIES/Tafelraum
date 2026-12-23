@@ -1,3 +1,4 @@
+import { interactiveHtmlMaterialSize } from "./material-drop-size";
 import { acceptImagePaste, anchorImagePaste } from "./editable-image-paste";
 import { QuickActionButton, CoverButton, MaterialFocusButton, MaterialPrintButton, ShowMaterialButton } from "./CanvasQuickActionButtons";
 import { useCanvasTextMove } from "./useCanvasTextMove";
@@ -35,7 +36,7 @@ import {
 } from "./canvas-media-frames";
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
 import { canvasMaterialPlacement } from "./canvas-material-placement";
-import { canvasImageFiles, interactiveHtmlMaterialSize, createImageElements, createAudioElement, createVideoElement, createInteractiveHtmlElement, createYouTubeElement, createCanvasLinkElements } from "./material-elements";
+import { canvasImageFiles, createImageElements, createAudioElement, createVideoElement, createInteractiveHtmlElement, createYouTubeElement, createCanvasLinkElements } from "./material-elements";
 import {previewAgentMaterials} from "./agent-material-preview";
 import { createCanvasAgent } from "./canvas-agent";
 import {
@@ -52,8 +53,8 @@ import {
 import type { AgentMaterial } from "./agent-materials";
 import { resolveAnnotationSelectionIntent, annotationAfterIndependentMove, annotationScrollProjection, independentAnnotationMovePatch, isIndependentMaterialAnnotation } from "./annotation-move";
 import { coverSweepPath } from "./cover-sweep-geometry";
-import {normalizeHtmlPageFrames} from "./material-transform";
-import {HtmlPageSelection} from "./HtmlPageSelection";
+import {normalizeProportionalFrames} from "./material-transform";
+import {ProportionalSelection} from "./ProportionalSelection";
 import { readHtmlPageOrientation } from "./interactive-html-pages";
 import { dispatchWheelToCanvas } from "./projected-media-gestures";
 import { TextBoxSelection } from "./TextBoxSelection";
@@ -339,9 +340,9 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const latestSnapshot = useRef<StoredCanvasSnapshot | null>(null);
   const interactiveHtmlScrollOffsets = useRef(new Map<ExcalidrawElement["id"], InteractiveHtmlScrollOffset>());
 
-  const pageTransformActive = useRef(false);
+  const proportionalTransformActive = useRef(false);
   const textBoxTransformActive = useRef(false);
-  const [selectedPageId,setSelectedPageId] = useState<string|null>(null);
+  const [proportionalId,setProportionalId] = useState<string|null>(null);
   const pendingBoundTextColor = useRef<{
     containerId: ExcalidrawTextElement["containerId"];
     elementId: ExcalidrawTextElement["id"] | null;
@@ -408,7 +409,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     isConfigurationBusy: () => {
       const state = timerApiRef.current?.getAppState();
       return Boolean(inkPreviewId.current || isProjectedMediaMoving() || getMovingAnnotationId()
-        || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving() || isImageRotating() || isTextMoving()
+        || proportionalTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving() || isImageRotating() || isTextMoving()
         || isCropDragging() || (state && hasActiveCanvasEdit(state)));
     },
     onConfig: (config, origin) => {
@@ -679,10 +680,13 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     const { selectedElements, selectedGroupIds } = selection;
     const page = selectedElements.find(element => !element.locked && readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation));
     const pageOnly = page && selectedElements.every(element => element.id === page.id || element.groupIds.includes(imageAnnotationGroupId(page.id)));
-    setSelectedPageId(pageOnly && !appState.selectionElement && appState.activeTool.type === "selection" ? page.id : null);
-    const normalizedHtml = normalizeHtmlPageFrames(normalizeInteractiveHtmlFrameGeometry(elements));
-    if (normalizedHtml !== elements && api) {
-      api.updateScene({ elements: normalizedHtml, captureUpdate: CaptureUpdateAction.NEVER });
+    const audio = selectedElements.length === 1 && !selectedElements[0].locked
+      && selectedElements[0].customData?.materialKind === "audio" ? selectedElements[0] : null;
+    setProportionalId(!appState.selectionElement && appState.activeTool.type === "selection"
+      ? (pageOnly ? page.id : audio?.id ?? null) : null);
+    const normalizedFrames = normalizeProportionalFrames(normalizeInteractiveHtmlFrameGeometry(elements));
+    if (normalizedFrames !== elements && api) {
+      api.updateScene({ elements: normalizedFrames, captureUpdate: CaptureUpdateAction.NEVER });
       return;
     }
     const cleaned = pruneRemovedMaterials({elements, clips: clipsRef.current, interactiveHtmlStates: getStoredStates()}, removedArchiveMaterials.current, lessonId);
@@ -1979,7 +1983,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       active:() => agentActive.current && committedAgentPort.current === port,
       busy:() => { const state=api.getAppState(); return Boolean(state.isLoading || hasActiveCanvasEdit(state)
         || state.selectionElement || inkPreviewId.current
-        || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
+        || proportionalTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving()
         || isImageRotating() || isTextMoving() || isProjectedMediaMoving() || getMovingAnnotationId()
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },
       getClips:() => clipsRef.current, getHtmlState:getAgentStates, commitHtml, canSwapHtml, confirmHtmlLoss, canReplaceHtml,
@@ -1989,7 +1993,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
           case 'audio':return [createAudioElement(material.asset,x,y)];
           case 'video':return [createVideoElement(material.asset,x,y)];
           case 'youtube':return [createYouTubeElement(material.asset,x,y)];
-          case 'link':return [...createCanvasLinkElements(material.asset,x,y,theme)];
+          case 'link':return [...createCanvasLinkElements(material.asset,x,y,theme,api.getAppState().viewBackgroundColor)];
           case 'images':return createImageElements(material.assets,x,y);
           case 'interactive':{const a=material.asset;const size=interactiveHtmlMaterialSize(a);return [createInteractiveHtmlElement(a,x,y,size)];}
         }
@@ -2223,7 +2227,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
 
   useEffect(() => {
     if (!api) return;
-    const elements = applyThemeInk(api.getSceneElements(), theme);
+    const elements = applyThemeInk(api.getSceneElements(), theme, resolvedCanvasBackgroundColor);
     const editing = api.getAppState().editingTextElement;
     const nextEditing = editing && elements.find(element => element.id === editing.id);
     api.updateScene({
@@ -2323,6 +2327,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         api.updateScene({elements:elements.map(e=>e===current?newElementWith(current,editedTextNote(current,value)):e),captureUpdate:CaptureUpdateAction.IMMEDIATELY});setNoteDraft(null);
       }}/>}
     <div
+      data-ui="canvas-engine"
       className={`canvas-engine${projectedMediaMoveActive ? " is-material-moving" : ""}${textFormattingContext?.containerId ? " is-editing-bound-text" : ""}${editingRichText ? " is-editing-rich-text" : ""}${simpleMarkerSelection ? " is-simple-marker-selection" : ""}${activeTool === "hand" || spacePanReady ? " is-pan-cursor-ready" : ""}${panCursorDragging ? " is-pan-cursor-dragging" : ""}${projectedMediaZoomModifierActive ? " is-projected-media-zooming" : ""}`}
       ref={rootRef}
       onSelectCapture={() => {
@@ -2356,13 +2361,17 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         updateMarkerEraserHit(event, "down");
         handleCanvasPointerDownCapture(event);
       }}
-      data-page-selection={selectedPageId ? "true" : undefined}
+      data-page-selection={proportionalId ? "true" : undefined}
       onPointerMoveCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) { updateMarkerEraserHit(event, "move"); handleCanvasPointerMoveCapture(event); } }}
       onPointerUpCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog"))) updateMarkerEraserHit(event, "up"); }}
       onPointerCancelCapture={() => { markerEraserPointer.current = null; }}
       onPointerLeave={() => handleCanvasPointerMoveCapture()}
     >
-      {api && selectedPageId && <div className="html-page-selection-layer">{interactiveHtmlFrames.filter(frame=>frame.elementId===selectedPageId).map(frame=><HtmlPageSelection key={frame.elementId} api={api} frame={frame} onBusy={active=>{pageTransformActive.current=active;}}/>)}</div>}
+      {api && proportionalId && <div className="html-page-selection-layer">
+        {[...interactiveHtmlFrames, ...audioPlayerFrames].filter(frame => frame.elementId === proportionalId).map(frame =>
+          <ProportionalSelection key={frame.elementId} api={api} frame={frame} audio={audioPlayerFrames.some(player => player.elementId === proportionalId)}
+            onBusy={active => { proportionalTransformActive.current = active; }}/> )}
+      </div>}
       {api && laserControls && <HostPointerOverlay api={api} channel={laserControls.channel} generation={1} enabled local/>}
       {laserControls?.active && <div className="laser-surface" onPointerDown={event=>{event.preventDefault();event.stopPropagation();rootRef.current?.querySelector<HTMLElement>(".excalidraw")?.focus();event.currentTarget.setPointerCapture(event.pointerId);}} onPointerUp={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onContextMenu={event=>event.preventDefault()}/>}
       {api && clipControls && <ClipLayer externalCommit={agentClipCommit} api={api} clips={clips} controls={clipControls} onChange={next => {

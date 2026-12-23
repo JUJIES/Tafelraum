@@ -103,9 +103,9 @@ export function mediaByteResponse(bytes, rangeHeader) {
     body: bytes.subarray(start, end + 1)};
 }
 
-async function streamMaterialFile(request, response, filePath) {
-  const size = (await stat(filePath)).size;
-  const range = parseByteRange(request.headers.range, size);
+export async function streamMaterialFile(request, response, filePath, size) {
+  size ??= (await stat(filePath)).size;
+  const range = request.method === "HEAD" ? null : parseByteRange(request.headers.range, size);
   response.setHeader("Accept-Ranges", "bytes");
   if (range && !range.valid) {
     response.statusCode = 416;
@@ -117,6 +117,7 @@ async function streamMaterialFile(request, response, filePath) {
   response.statusCode = range ? 206 : 200;
   if (range) response.setHeader("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
   response.setHeader("Content-Length", String(range ? range.end - range.start + 1 : size));
+  if (request.method === "HEAD") return response.end();
   const stream = createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined);
   response.once("close", () => stream.destroy());
   stream.once("error", () => response.destroy());
@@ -665,20 +666,26 @@ async function reactivateRestoredSources(archiveRoot) {
   return retained;
 }
 
-const interactiveMaterialCsp = [
-  "default-src 'none'",
-  "base-uri 'none'",
-  "connect-src 'none'",
-  "font-src 'self' data:",
-  "form-action 'none'",
-  "frame-ancestors 'self'",
-  "frame-src 'none'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "object-src 'none'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-].join("; ");
+// A sandboxed document has an opaque origin. WebKit needs the explicit
+// package URL for relative resources. Both sources come from the serving
+// host, never from the material. Practice has an additional embedding window.
+function interactiveMaterialCsp(assetSource, practiceHost) {
+  const sources = practiceHost ? assetSource : assetSource ? `'self' ${assetSource}` : "'self'";
+  return [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "connect-src 'none'",
+    `font-src ${sources} data:`,
+    "form-action 'none'",
+    practiceHost ? `frame-ancestors 'self' ${practiceHost}` : "frame-ancestors 'self'",
+    "frame-src 'none'",
+    `img-src ${sources} data: blob:`,
+    `media-src ${sources} blob:`,
+    "object-src 'none'",
+    `script-src ${sources} 'unsafe-inline'`,
+    `style-src ${sources} 'unsafe-inline'`,
+  ].join("; ");
+}
 
 const interactiveMaterialBridge = `<script data-tafelraum-bridge>(()=>{
   if(window.__tafelraumBridge)return;
@@ -963,6 +970,27 @@ function injectInteractiveMaterialBridge(html, playbackOutput = false, playbackL
     : `${html}${bridge}`;
 }
 
+// Use the same state and playback bridges for archived HTML and the frozen
+// exercise copy. The caller owns resource access and frame policy.
+export function renderInteractiveMaterialHtml(response, html, interactive, resourcePath, requestUrl) {
+  const params = requestUrl.searchParams;
+  if (params.get("chat-preview") === "workspace") return Buffer.from(html, "utf8");
+  const playback = resourcePath === interactive.entry ? interactive.playback : null;
+  const mode = params.get("tafelraum-playback");
+  const output = Boolean(playback && mode === "output");
+  const local = Boolean(playback && mode === "local");
+  if (output || local) {
+    response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=*");
+  }
+  const passive = !playback && mode === "passive";
+  if ((playback && !output && !local) || passive) {
+    const at = html.search(/<script\b|<\/head\s*>|<body\b/i);
+    const offset = at < 0 ? (html.match(/^\s*<!doctype[^>]*>/i)?.[0].length ?? 0) : at;
+    html = html.slice(0, offset) + (passive ? playbackSilentScript() : playbackSharedScript()) + html.slice(offset);
+  }
+  return Buffer.from(injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck)), "utf8");
+}
+
 function escapeHtml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
@@ -972,19 +1000,16 @@ function interactiveMaterialErrorResponse(response, status, detail = "Das intera
   response.statusCode = status;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.setHeader("Cache-Control", "no-store");
-  response.setHeader("Content-Security-Policy", interactiveMaterialCsp);
+  response.setHeader("Content-Security-Policy", interactiveMaterialCsp());
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.end(html);
 }
 
-function setInteractiveMaterialHeaders(response, mimeType, assetSource) {
+export function setInteractiveMaterialHeaders(response, mimeType, assetSource, practiceHost) {
   response.setHeader("Content-Type", mimeType);
   response.setHeader("Cache-Control", "no-store");
-  const csp = assetSource
-    ? interactiveMaterialCsp.replace(/(font|img|media|script|style)-src 'self'/g, `$1-src 'self' ${assetSource}`)
-    : interactiveMaterialCsp;
-  response.setHeader("Content-Security-Policy", csp);
+  response.setHeader("Content-Security-Policy", interactiveMaterialCsp(assetSource, practiceHost));
   response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=()");
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
@@ -1025,6 +1050,16 @@ function webLinkTitle(value) {
     // Keep the encoded path segment when it cannot be decoded safely.
   }
   return leaf ? `${host} · ${leaf.slice(0, 64)}` : host;
+}
+
+// Only disclose sizing hints to the chat UI. The URL stays with the private result.
+export function linkPlacementHint(value) {
+  try {
+    const link = normalizedMaterialLink(value);
+    return link.provider === "youtube" ? {provider: "youtube"} : {linkLabelLength: [...webLinkTitle(link.url).trim()].length};
+  } catch {
+    return {};
+  }
 }
 
 async function readLessonMaterialLinkDocument(archiveRoot, materialRoot) {
@@ -2310,23 +2345,8 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
             await streamMaterialFile(request, response, filePath);
             return;
           }
-          const playback = !chatPreview && resourcePath === interactive.entry ? interactive.playback : null;
-          const output = Boolean(playback && requestUrl.searchParams.get('tafelraum-playback') === 'output');
-          const local = Boolean(playback && requestUrl.searchParams.get('tafelraum-playback') === 'local');
-          // Only an actual declared player, never ordinary HTML or passive previews.
-          if(output||local)response.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), display-capture=(), fullscreen=*');
-          let html;
-          if(mimeType.startsWith('text/html')){
-            html=await readFile(filePath,'utf8');
-            const passive=!playback&&requestUrl.searchParams.get('tafelraum-playback')==='passive';
-            if(!chatPreview && (playback&&!output&&!local||passive)){
-              const at=html.search(/<script\b|<\/head\s*>|<body\b/i);
-              const offset=at<0?(html.match(/^\s*<!doctype[^>]*>/i)?.[0].length??0):at;
-              html=html.slice(0,offset)+(passive?playbackSilentScript():playbackSharedScript())+html.slice(offset);
-            }
-          }
           const bytes = mimeType.startsWith("text/html")
-            ? Buffer.from(chatPreview ? html : injectInteractiveMaterialBridge(html, output, local, Boolean(interactive.sentenceCheck)), "utf8")
+            ? renderInteractiveMaterialHtml(response, await readFile(filePath, "utf8"), interactive, resourcePath, requestUrl)
             : await readFile(filePath);
           response.statusCode = 200;
           response.setHeader("Content-Length", String(bytes.length));

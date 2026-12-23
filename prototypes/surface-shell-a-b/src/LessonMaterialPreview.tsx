@@ -13,6 +13,17 @@ export function interactivePreviewSize(material: LessonMaterial | undefined): Di
   return material.print.orientation === "landscape" ? {width: 1123, height: 794} : {width: 794, height: 1123};
 }
 
+// A moving iframe can capture a native WebKit drop even with pointer-events:none.
+// Decode the passive markup as an image for pickup. SVG image mode cannot run
+// scripts or fetch package assets. Keep the full sandbox for the stationary preview.
+function dragPoster(doc: Document, width: number, height: number) {
+  const scale = Math.min(420 / width, 380 / height, 1);
+  const markup = new XMLSerializer().serializeToString(doc.documentElement);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width * scale)}" height="${Math.round(height * scale)}"
+    viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${markup}</foreignObject></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
 /** A passive, disposable archive view. It never joins the material state bridge. */
 export function LessonMaterialPreview({ lessonId, material, thumbnail = false }: { lessonId: string; material: LessonMaterial; thumbnail?: boolean }) {
   useUiLocale();
@@ -21,6 +32,7 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
   const [size, setSize] = useState<Dimensions | null>(null);
   const [available, setAvailable] = useState<Dimensions>({ width: 320, height: 440 });
   const [pdf, setPdf] = useState<{ src: string; pages: number } | null>(null);
+  const [poster, setPoster] = useState<string>();
   const [html, setHtml] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const fileUrl = lessonMaterialFileUrl(lessonId, material.path);
@@ -70,6 +82,9 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
         const style = parsed.createElement("style");
         style.textContent = "html{overflow:hidden!important}body{overflow:visible!important}*{animation:none!important;transition:none!important}";
         parsed.head.append(style);
+        if (thumbnail && !abort.signal.aborted && htmlWidth && htmlHeight) {
+          setPoster(dragPoster(parsed, htmlWidth, htmlHeight));
+        }
         // Only this host-owned measurement script can execute in the opaque iframe.
         const measure = parsed.createElement("script");
         measure.setAttribute("nonce", nonce);
@@ -108,6 +123,7 @@ export function LessonMaterialPreview({ lessonId, material, thumbnail = false }:
     : material.kind === "interactive" ? material.print ? t("Arbeitsblatt") : t("Interaktiv") : null;
 
   return <div ref={root} className={thumbnail ? "lesson-material-thumbnail-preview" : "lesson-material-hover-preview"} aria-hidden="true" style={thumbnail ? undefined : { width: visualSize.width }}>
+    {thumbnail && poster && <img style={{display: "none"}} draggable={false} src={poster} alt=""/>}
     <div className={`lesson-material-preview-content${card || failed ? " is-card" : ""}`} style={visualSize}>
       {!failed && material.kind === "image" && <img src={fileUrl} alt="" onLoad={event => {
         const image = event.currentTarget; setSize({ width: image.naturalWidth, height: image.naturalHeight });
