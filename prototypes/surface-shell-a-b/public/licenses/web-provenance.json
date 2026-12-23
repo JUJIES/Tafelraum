@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "packages": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@fluentui/svg-icons": "1.1.339"
+    "@fluentui/svg-icons": "1.1.348"
   },
   "excalidrawSource": {
     "repository": "excalidraw/excalidraw",
@@ -153,7 +153,7 @@
         {
           "source": "https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE",
           "gitBlobSha": "bc9c36b28f467f7006c4e5f1be4ca0a1a0b895f3",
-          "version": "1.1.339"
+          "version": "1.1.348"
         }
       ],
       "normalization": "UTF-8, LF line endings"

@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Desktop · React und Symbole
+
+React und React DOM laufen gemeinsam auf 19.3.1 mit passenden Typen.
+Lucide React 1.96.0 und Fluent SVG Icons 1.1.348 übernehmen die bestehenden
+Symbolrollen. Die beiden verwendeten Fluent-Dateien bleiben bytegleich.
+Die Vorschau und der Druck verwenden weiterhin die bestehenden Renderer.
+
 ## 2026-12-23 · Tauri 2.13 desktop dependencies
 
 Build the locked desktop graph with Rust 1.94 or later. The dialog plugin
