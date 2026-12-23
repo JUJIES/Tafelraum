@@ -110,7 +110,7 @@
 .chat-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  gap: var(--chat-caption-gap, 4px);
   min-width: 0;
   flex: 1 0 100%;
   overflow-wrap: anywhere;
@@ -273,7 +273,15 @@
     --tile-width: var(--chat-tile, 176px);
   }
 }
-.chat-artifacts[data-generating] { margin-bottom: 0; }
+/* Reserve two caption lines per row. The live status occupies the last
+   row's empty caption space until the cards take its place. */
+.chat-artifacts[data-generating] { pointer-events: none; margin-bottom: calc(-1 * var(--chat-caption-space, 48px)); }
+.chat-artifacts[data-generating] .chat-result::after,
+.chat-result-tile + .chat-result-title {
+  min-height: calc(var(--chat-caption-space, 48px) - var(--chat-caption-gap, 4px));
+}
+.chat-artifacts[data-generating] .chat-result::after { content: ""; pointer-events: none; }
+
 @container chat-results (min-width: 352px) {
   .chat-results:has(> [data-visual] ~ [data-visual] ~ [data-visual]) > .chat-result[data-visual] {
     --tile-width: min(var(--chat-tile, 176px), (100cqi - 2 * var(--chat-tile-gap)) / 3);
@@ -293,6 +301,7 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
+  [data-generating] .chat-preview-pending { animation: chat-preview-in 150ms ease-out; }
   :is(.chat-result-preview, .chat-generated-image) .chat-preview > img { animation: chat-preview-in var(--preview-motion); }
 }
 @keyframes chat-preview-in { from { opacity: 0; } }

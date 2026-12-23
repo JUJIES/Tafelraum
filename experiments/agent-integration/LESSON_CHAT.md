@@ -70,6 +70,18 @@ worksheet orientation or interactive viewport before thumbnail delivery.
 Keep a 16:10 slot for unknown dimensions, including generated images. Fit
 the complete decoded image inside without resizing the slot or rewrapping
 its neighbours. PDF previews still measure the rendered page.
+Fade in provisional frames over 150 ms. Reserve two caption lines per
+row, sharing the final row with the active status. Crossfade decoded
+previews over 180 ms. While making materials, ease line breaks in the
+streaming answer and any width correction when the HTML viewport arrives.
+The final dimensions still follow the declared viewport. Respect reduced motion.
+
+Keep one keyed list for live and saved replies. WebKit can clamp the scroll
+offset during replacement even if the row height stays the same. Recheck
+the pinned end at turn boundaries and observe subsequent layout changes.
+Preserve manual reading positions. Exercise the transition with
+`lesson-chat-results.browser.mjs` in Chromium and WebKit.
+
 The selected live turn uses `previewKinds` to reserve inert tiles for
 verified visual offers plus one draft per active category, up to five tiles in total. Never
 count internal recovery checkpoints as additional results. A failed

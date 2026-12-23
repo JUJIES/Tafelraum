@@ -192,6 +192,58 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
     if (answer.current) return observeChatTables(answer.current);
   }, [answerHtml.__html]);
 
+  const row = useRef<HTMLLIElement>(null);
+  const generating = !!previews?.length && !showArtifacts;
+  const liveWidths = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    const previous = liveWidths.current;
+    liveWidths.current = [];
+    if (!row.current || (!generating && !previous.length) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (generating) {
+      // A panel may still be opening when the placeholders first mount.
+      const tiles = Array.from(row.current.querySelectorAll('[data-generating] .chat-preview'));
+      const observer = new ResizeObserver(entries => {
+        for (const entry of entries) liveWidths.current[tiles.indexOf(entry.target)] = entry.contentRect.width;
+      });
+      tiles.forEach(tile => observer.observe(tile));
+      return () => observer.disconnect();
+    } else if (complete) {
+      // The HTML viewport is only known at handoff. Keep the shared row
+      // height and let the frame settle to its declared width.
+      row.current.querySelectorAll<HTMLElement>('.chat-result-tile .chat-preview').forEach((tile, index) => {
+        if (tile.dataset.reserved !== 'interactive' || !previous[index]) return;
+        const {width, height} = tile.getBoundingClientRect();
+        if (Math.abs(width - previous[index]) < 1) return;
+        tile.animate({width: [previous[index] + 'px', width + 'px'], height: [height + 'px', height + 'px']},
+          {duration: 180, easing: 'ease-out'});
+      });
+    }
+  }, [generating, previews?.length, complete]);
+
+  // Ease streamed line breaks and the switch from the interim note to the
+  // final reply. Only the active material turn measures changed text. The
+  // scroll observer follows the end unless the reader has scrolled away.
+  const liveSize = useRef<{width: number; height: number} | null>(null);
+  useLayoutEffect(() => {
+    const node = answer.current;
+    const previous = liveSize.current;
+    liveSize.current = null;
+    if (!node && generating) liveSize.current = {width: 0, height: 0};
+    if (!node || (!generating && !(previous && complete && artifacts.length))
+        || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const size = node.getBoundingClientRect();
+    if (generating) liveSize.current = size;
+    if (!previous || (previous.width && Math.abs(size.width - previous.width) > 1) || Math.abs(size.height - previous.height) < 1) return;
+    const transition = node.animate([
+      {height: previous.height + 'px', overflow: 'clip'},
+      {height: size.height + 'px', overflow: 'clip'},
+    ], {duration: 180, easing: 'ease-out'});
+    return () => {
+      if (transition.playState === 'running') liveSize.current = node.getBoundingClientRect();
+      transition.cancel();
+    };
+  }, [generating, answerHtml.__html, complete, artifacts.length]);
+
   function openSource(event: MouseEvent) {
     const link = event.target instanceof Element && event.target.closest('a');
     if (!link || !verified.has(link.href)) return;
@@ -201,7 +253,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
       if ('__TAURI_INTERNALS__' in window) setFailedLink(true);
     });
   }
-  return <li className="lesson-chat-exchange" data-exchange={anchor} onClick={openSource}>
+  return <li ref={row} className="lesson-chat-exchange" data-exchange={anchor} onClick={openSource}>
     <div className="lesson-chat-question">
       {exchange.question}
       {(!complete || !!exchange.steering?.length || !!exchange.attachments?.length) &&
@@ -209,7 +261,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
     </div>
     {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
-    {!!previews?.length && !showArtifacts && <GeneratingMaterial previews={previews}/>}
+    {generating && <GeneratingMaterial previews={previews}/>}
     {progressTurn && !showArtifacts && <TurnProgress turn={progressTurn}/>}
     {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
     <WebSources entries={remaining}/>
@@ -448,6 +500,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const runningKey = running && JSON.stringify([chat.connectionId, running.id]);
   const stopping = !!runningKey && (runningKey === stoppingKey || active?.progress === stoppingTask);
   const progressTurn = chat.connected && !requestId && !stopping ? active : undefined;
+  // One keyed list preserves the live reply when its first saved snapshot
+  // arrives together with the final answer.
+  const exchanges: readonly ChatExchange[] = active && !chat.messages.some(message => message.turnId === active.id)
+    ? [...chat.messages, {turnId: active.id, question: active.question, answer: active.answer,
+        attachments: active.attachments, status: 'running', steering: active.steering}]
+    : chat.messages;
   const runningLabel = stopping ? stoppingTask : requestId ? 'Antwort nötig' : 'Auftrag läuft …';
   const errorKey = conversationId ?? '';
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
@@ -532,6 +590,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       scrollLayout.current = {height: node.scrollHeight, viewport: node.clientHeight};
       if (followEnd.current) node.scrollTop = node.scrollHeight;
     };
+    // WebKit can clamp scrollTop while replacing the pending tiles even
+    // when the final row has the same height. Re-pin before that scroll
+    // event can be mistaken for a manual scroll at the end of a turn.
     keepEndVisible();
     // Observe actual layout changes, including toolbar reflow and late previews.
     // State polling alone must never move the conversation.
@@ -539,7 +600,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     observer.observe(node);
     observer.observe(messages);
     return () => observer.disconnect();
-  }, [showConversation, conversationId, workspace, request?.id]);
+  }, [showConversation, conversationId, workspace, request?.id, active?.id]);
   useLayoutEffect(() => {
     const root = scroll.current;
     const start = requestStart.current;
@@ -912,14 +973,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           <ChatWorkspace.Provider value={workspace ? select : undefined}>
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-            {chat.messages.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+            {exchanges.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
               progressTurn={exchange.turnId === progressTurn?.id ? progressTurn : undefined}
               anchor={exchange.turnId ?? String(index)}
               actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
               exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
-            {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply key={conversationId + ':' + active.id} anchor={active.id} progressTurn={progressTurn}
-                exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}/>}
           </ol>
           </ChatCanvas.Provider>
           </ChatWorkspace.Provider>

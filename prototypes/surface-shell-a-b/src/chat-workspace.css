@@ -28,6 +28,7 @@
 }
 .lesson-chat-panel[data-workspace] .lesson-chat-answer li + li { margin-block-start: .28em; }
 .lesson-chat-panel[data-workspace] .lesson-chat-composer {
+  --input-line: calc(max(14px, 1em - 1px) * 1.5);
   margin-bottom: 20px;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -62,7 +63,7 @@
 }
 /* Keep the sidebar's 16:10 row and actual portrait ratios. */
 .lesson-chat-panel[data-workspace] .chat-artifacts { max-width: var(--chat-column); }
-.lesson-chat-panel[data-workspace] .chat-result[data-visual] { font-size: 15px; gap: 8px; }
+.lesson-chat-panel[data-workspace] .chat-result[data-visual] { font-size: 15px; --chat-caption-gap: 8px; }
 /* Let a portrait sheet occupy its actual width, including its answer key.
    Resolve --tile-width against the results row, not the individual card. */
 .lesson-chat-panel[data-workspace] .chat-result:has(> .chat-result-tile .chat-preview[data-page]) {

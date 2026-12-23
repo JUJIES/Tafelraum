@@ -211,6 +211,81 @@ function silence() {
   return wav.toString('base64');
 }
 
+async function checkHandoff(browser, origin, workspace, reading) {
+  const page = await browser.newPage({viewport, reducedMotion: reading ? 'reduce' : 'no-preference'});
+  page.setDefaultTimeout(7500);
+  const previews = await preparePreviews(page);
+  const history = Array.from({length: 18}, (_, i) => ({
+    turnId: 'old-' + i, status: 'completed', question: 'Frage ' + i, answer: 'Eine frühere Antwort.',
+  }));
+  const question = 'Erstelle Material zur Kondensation.';
+  let busy = true;
+  await page.route('**/_agent-experiment/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/artifact-preview')) return route.fulfill({json: {
+      type: 'image/png', data: previews[route.request().postDataJSON().artifactId],
+    }});
+    if (!url.pathname.endsWith('/state')) return route.abort();
+    return route.fulfill({json: {
+      lessonId: 'lesson', status: {phase: 'connected'}, busy, connectionId: 'alpha', chatVersion: busy ? 1 : 2,
+      conversationId: 'current', revision: busy ? 1 : 2, draftVersion: 0,
+      conversations: [{id: 'current', title: 'Tau am Glas', revision: busy ? 1 : 2, status: 'active'}],
+      running: busy ? {conversationId: 'current', id: 'one', question, answer: workspace ? '' : 'Ich prüfe die Druckansicht.',
+        progress: 'Auftrag läuft …', previewKinds: ['worksheet', 'interactive']} : undefined,
+      messages: busy ? history : [...history, {turnId: 'one', status: 'completed', question,
+        answer: 'Woher kommt das Wasser außen am Glas? '.repeat(5), artifacts: [offers[0], {...offers[2], defaultViewport: {width: 800, height: 620}}]}],
+    }});
+  });
+  await page.goto(origin + '/?lang=de&width=364' + (workspace ? '&workspace' : ''));
+  const scroll = page.locator('.lesson-chat-scroll');
+  const tile = scroll.locator('.chat-preview').first();
+  const bottom = node => node.scrollHeight - node.clientHeight - node.scrollTop;
+  await tile.waitFor();
+  await page.waitForFunction(() => {
+    const node = document.querySelector('.lesson-chat-scroll');
+    return node.scrollTop > 0 && Math.abs(node.scrollHeight - node.clientHeight - node.scrollTop) <= 1;
+  });
+  const before = await tile.boundingBox();
+  const exercise = scroll.locator('.chat-preview').last();
+  const reservedWidth = (await exercise.boundingBox()).width;
+  if (reading) assert.equal(await tile.evaluate(el => getComputedStyle(el).animationName), 'none');
+  else assert.equal(await tile.evaluate(el => getComputedStyle(el).animationDuration), '0.15s');
+  if (reading) {
+    await scroll.evaluate(node => { node.scrollTop = 90; });
+    await page.waitForFunction(() => document.querySelector('.lesson-chat-scroll').scrollTop === 90);
+  }
+  await scroll.evaluate(node => {
+    window.handoff = [];
+    const sample = () => {
+      const row = node.querySelector('.lesson-chat-exchange:last-child');
+      window.handoff.push([row.querySelector('.lesson-chat-answer')?.getBoundingClientRect().height ?? 0,
+        row.querySelectorAll('.chat-preview')[1]?.getBoundingClientRect().width]);
+      window.sampling = requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  busy = false;
+  await scroll.locator('.chat-result-title').first().waitFor();
+  await page.waitForFunction(() => !document.querySelector('.lesson-chat-exchange:last-child .lesson-chat-answer').getAnimations().length);
+  const frames = await page.evaluate(() => {
+    cancelAnimationFrame(window.sampling);
+    return window.handoff;
+  });
+  const finalHeight = (await scroll.locator('.lesson-chat-answer').last().boundingBox()).height;
+  const finalWidth = (await exercise.boundingBox()).width;
+  assert.ok(finalWidth < reservedWidth && frames[0][0] < finalHeight);
+  assert.equal(frames.some(([h]) => h > frames[0][0] + 1 && h < finalHeight - 1), !reading);
+  assert.equal(frames.some(([, w]) => w > finalWidth + 1 && w < reservedWidth - 1), !reading);
+  if (reading) assert.equal(await scroll.evaluate(node => node.scrollTop), 90);
+  else {
+    await tile.locator('img').waitFor();
+    assert.ok(Math.abs(await scroll.evaluate(bottom)) <= 1);
+    assert.ok(Math.abs((await tile.boundingBox()).y - before.y) <= 1, 'Caption replaces the status without moving the worksheet');
+    assert.equal(await tile.locator('img').evaluate(el => getComputedStyle(el).animationDuration), '0.18s');
+  }
+  await page.close();
+}
+
 async function run(browser, engine, workspace, origin, width, browserPreviews = false) {
   const page = await browser.newPage({viewport, hasTouch: browserPreviews && !workspace});
   page.setDefaultTimeout(7500);
@@ -839,6 +914,10 @@ try {
   for (const engine of [chromium, webkit]) {
     const browser = await engine.launch();
     try {
+      for (const workspace of [false, true]) {
+        for (const reading of [false, true]) await checkHandoff(browser, origin, workspace, reading);
+      }
+      console.log(engine.name(), 'live material handoff and reading position passed');
       for (const workspace of [false, true]) await run(browser, engine.name(), workspace, origin, 280, true);
       for (const [workspace, width] of [[false, 280], [false, 364], [true, 364]]) await run(browser, engine.name(), workspace, origin, width);
     } finally { await browser.close(); }

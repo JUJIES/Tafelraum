@@ -341,7 +341,11 @@ div.chat-activity, .chat-activity summary {
 .chat-activity summary { width: fit-content; cursor: pointer; }
 .chat-activity summary svg { flex: none; }
 @media (hover: hover) and (pointer: fine) {
-  [data-generating] + div.chat-activity, [data-generating] + .chat-activity summary { min-height: 34px; }
+  .lesson-chat-exchange { --chat-caption-space: 36px; }
+}
+.lesson-chat-panel[data-workspace] .lesson-chat-exchange { --chat-caption-space: 48px; }
+[data-generating] + div.chat-activity, [data-generating] + .chat-activity summary {
+  min-height: var(--chat-caption-space, 48px);
 }
 .chat-activity summary::-webkit-details-marker { display: none; }
 .chat-activity summary:hover { color: var(--text); }
@@ -360,8 +364,11 @@ div.chat-activity, .chat-activity summary {
 .lesson-chat-preview img { border-radius: var(--chat-preview-radius); max-width: 100%; max-height: 150px; object-fit: contain; }
 .lesson-chat-preview pre { margin-top: 0; }
 .lesson-chat-composer {
+  --input-height: 48px;
+  --input-padding: 16px;
+  --input-margin: 8px;
   container-type: inline-size;
-  margin: 8px 12px 12px;
+  margin: var(--input-margin) 12px 12px;
   padding: 4px;
   background: color-mix(in srgb, var(--toolbar-strong) 62%, var(--surface));
   border-radius: 20px;
@@ -371,7 +378,7 @@ div.chat-activity, .chat-activity summary {
   field-sizing: content;
   display: block;
   width: 100%;
-  min-height: 48px;
+  min-height: var(--input-height);
   max-height: 24vh;
   resize: none;
   padding: 10px 12px 6px;
@@ -382,8 +389,12 @@ div.chat-activity, .chat-activity summary {
   background: transparent;
 }
 @media (pointer: fine) {
-  .lesson-chat-composer textarea { min-height: 36px; padding-block: 8px 4px; }
-  .lesson-chat-composer { padding-block: 2px; margin-block: 6px 8px; }
+  .lesson-chat-composer textarea { padding-block: 8px 4px; }
+  .lesson-chat-composer { --input-height: 36px; --input-padding: 12px; --input-margin: 6px; padding-block: 2px; margin-bottom: 8px; }
+}
+/* Keep the viewport steady when the agent temporarily cannot accept hints. */
+.lesson-chat-composer:has(.lesson-chat-stop):not(:has(textarea)) {
+  margin-top: calc(var(--input-margin) + max(var(--input-height), var(--input-line, 0px) + var(--input-padding)));
 }
 .lesson-chat-composer textarea[data-suggestion]::placeholder {
   color: color-mix(in srgb, currentColor 65%, transparent);

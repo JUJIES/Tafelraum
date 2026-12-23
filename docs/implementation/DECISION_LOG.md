@@ -1,5 +1,11 @@
 # Public edition decisions
 
+## 2026-12-23 · Stable material handoff
+
+Share caption space with progress and retain the same reply across
+first persistence. Follow layout changes at the pinned end only. Respect
+manual scrolling and reduced motion during the transition.
+
 ## 2026-12-23 · Teacher chat communication
 
 Keep guidance for progress, material titles, final replies and warnings
