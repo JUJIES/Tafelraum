@@ -72,7 +72,7 @@ function validateTarget(target) {
   const keys = Object.keys(target ?? {});
   if (keys.length === 1 && Object.hasOwn(targetMethods, keys[0])
       && shortText(target[keys[0]], 500) && target[keys[0]].trim()) return;
-  throw Error('Materialziel benötigt role/name, label, text, placeholder oder testId.');
+  throw Error('Materialziel benötigt role/name, label, text, placeholder oder testId, z. B. target: {"role":"button","name":"Prüfen"}.');
 }
 
 function validateActions(actions) {
@@ -362,9 +362,9 @@ export async function runActions({page, frame, actions, workspace, signal, inspe
         checkFrame();
         const step = results.length + 1;
         const reason = error.name === 'TimeoutError'
-          ? 'Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe den sichtbaren Zustand und den Selektor.'
+          ? 'Ziel fehlt, ist nicht bereit oder passt nicht zur Aktion. Prüfe mit read ohne target den Seiteninhalt. Wiederhole die nötigen Schritte vor der Aktion.'
           : error.message.includes('strict mode violation')
-            ? 'Ziel ist mehrdeutig. Wähle einen eindeutigen Selektor.'
+            ? 'Ziel ist mehrdeutig. Ergänze bei role den genauen name oder nutze ein eindeutiges label oder testId.'
             : 'Ziel oder Eingabe passt nicht zur Aktion. Prüfe den sichtbaren Zustand und die Aktionsparameter.';
         const message = 'Browseraktion ' + step + ' (' + type + '): ' + reason;
         result = {type, executed: false, error: message};
@@ -539,10 +539,11 @@ export async function inspectMaterial({workspace, directory, actions, signal, ki
     await checkWorkspace();
     const index = kit && await kitIndex(kit);
     if (kit && (typeof directory !== 'string' || !/^docs\/agent-references\/[^/]+$/.test(directory)
-        || !index.files.has(directory + '/manifest.json'))) throw Error('Wähle einen vorhandenen Kit-Referenzordner.');
+        || !index.files.has(directory + '/manifest.json'))) throw Error('Wähle mit search_kit (overview=true) einen Kit-Referenzordner docs/agent-references/<package>.');
     const staged = await snapshotPackage({workspace: kit ? await realpath(kit.root) : workspace, directory, staging: work, signal: active});
     const files = await listInteractiveMaterialFiles(staged);
     if (index) await index.verifyReference(directory, staged, files);
+    if (!files.some(file => file.path === 'manifest.json')) throw Error('Wähle den Paketordner, in dem manifest.json liegt.');
     const manifest = await checkInteractiveMaterial({sourceDirectory: staged});
     active.throwIfAborted();
     const size = viewports?.[0] ?? viewport ?? manifest.defaultViewport;

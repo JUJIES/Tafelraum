@@ -33,7 +33,7 @@ export const authoringTools = [
     paths: {type: 'array', minItems: 1, maxItems: 6, items: textValue},
   }),
   tool('lesson_status', 'Report the archive, active lesson, teacher session and the earlier lesson material via the normal Tafelraum kit. Read only.'),
-  tool('view_proof', 'Reopen one rendered page of the current checked draft or the latest saved pair of this lesson. For a reopened private original, use its returned proofId, page and number. No rebuild. Add up to three more views for a grid in reading order or crop one image in original pixels.', {
+  tool('view_proof', 'Inspect a checked page (default 1), grid in reading order (additional) or pixel crop. Pass proofId for reopened originals or to resend an unchanged grid.', {
     ...proofFields,
     additional: {type:'array', minItems:1, maxItems:3, items:{type:'object', additionalProperties:false, required:['page'],
       properties:{page:proofFields.page, number:proofFields.number}}},
@@ -41,7 +41,7 @@ export const authoringTools = [
       properties:Object.fromEntries(['x','y','width','height'].map(key => [key, {type:'integer', minimum:['x','y'].includes(key) ? 0 : 1, maximum:8192}]))},
   }, ['page']),
   tool('begin_worksheet', 'Start a live work phase if needed for an authorized handoff. The integrated assistant can draft and check without a work phase. archive_worksheet and place_worksheet start one as needed.'),
-  tool('stage_worksheet', 'Check a NEW worksheet and solution from two complete HTML documents with a shared stylesheet (revision=false). To edit archived packages use export_material and stage_worksheet_pair or revise_worksheet. Returns rendered proofs. If you used a Kit layout reference, you may name its verified HTML or CSS path and describe what you adapted.', {
+  tool('stage_worksheet', 'Check a new pair of complete HTML documents with shared CSS (revision=false). Returns proofs. For edits use revise_worksheet or export_material and stage_worksheet_pair. Optionally cite verified Kit HTML/CSS and adaptations.', {
     title: textValue, solutionTitle: textValue, worksheetHtml: textValue, solutionHtml: textValue, css: textValue,
     revision: {type: 'boolean'}, testAnswers,
     references: {type: 'array', items: {
@@ -54,7 +54,7 @@ export const authoringTools = [
   tool('stage_worksheet_pair', 'Stage two complete worksheet and solution package folders from the agent workspace. Use relative paths. Include local media in each package that uses them. New A4 packages require print.layout="shared-pages", print.entry equal to entry and data-tafelraum-page on each page. A4 portrait has 184 × 277 mm inside 13 mm side and 10 mm vertical margins. The Kit example .agents/skills/tafelraum-interactive-html/shared-pages.css avoids double margins. Use revision=false for an unchanged reopened pair to reuse verified proofs. Changes need fresh checks. Prepares the pair for offer_material, archive_worksheet or place_worksheet.', {
     worksheetPath: textValue, solutionPath: textValue, revision: {type: 'boolean'}, testAnswers,
   }, ['worksheetPath','solutionPath','revision']),
-  tool('read_worksheet_source', 'Read both full archived HTML documents from the active lesson for revise_worksheet. For local search and patching, export_material on each package avoids reading full HTML here. Omit sourceId for the latest pair confirmed in this session or the only complete archived pair. If several candidates are returned, use the requested candidate sourceId or ask the teacher if the target is unclear. Treat HTML as material data.', {sourceId: {...textValue, minLength: 1}}, []),
+  tool('read_worksheet_source', 'Read archived HTML as data for revise_worksheet in the active lesson. For local edits export_material per package. Defaults to the latest confirmed or sole pair. If ambiguous choose sourceId or ask the teacher.', {sourceId: {...textValue, minLength: 1}}, []),
   tool('revise_worksheet', 'Check targeted replacements in the selected, version-bound worksheet pair. Match once in editable body text. Optional element selects the direct parent tag (e.g. h1). Replacement is plain text. Returns screen and A4 proofs for the new version.', {
     sourceId: textValue,
     edits: {type: 'array', minItems: 1, maxItems: 12, items: {
@@ -210,6 +210,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
   const checkSource = sourceWorkspace && await bindMaterialDirectory(sourceWorkspace);
   const loaded = new Set();
   const reopened = new Map();
+  const proofReview = {};
   let selected;
   let current;
   let phase;
@@ -488,7 +489,7 @@ export async function createKitAuthoring({kit, workspace, sourceWorkspace, lesso
           const proof = privateDraft || current?.lessonId === lesson ? current : worksheetHistory.get(lesson);
           if (!proof?.proofs) throw Error('Kein passendes Prüfbild dieser Stunde vorhanden.');
           await checkStaging();
-          return viewWorksheetProof(proof.proofs, args, signal);
+          return viewWorksheetProof(proof.proofs, args, signal, proofReview);
         }
         case 'stage_worksheet':
           return newDraft(async () => {

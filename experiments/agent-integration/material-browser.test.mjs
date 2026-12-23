@@ -126,6 +126,9 @@ test('rejects invalid packages, traversal and all package symlinks before openin
   await assert.rejects(inspectMaterial({workspace, directory, actions}), /tafelraumLive/);
   await assert.rejects(inspectMaterial({workspace, directory: '../other', actions}), /relativ/i);
   await assert.rejects(inspectMaterial({workspace, directory: source, actions}), /relativ/i);
+  for (const suffix of [entry, 'manifest.json', 'ui']) {
+    await assert.rejects(inspectMaterial({workspace, directory: directory + '/' + suffix, actions}), /Paketordner.*manifest.json/);
+  }
   await symlink(join(source, 'ui'), join(workspace, 'shortcut'));
   await assert.rejects(inspectMaterial({workspace, directory: 'shortcut', actions}), /symbolisch/i);
   await symlink(parent, join(source, 'escape'));
@@ -139,7 +142,7 @@ test('shared actions reject the top page, arbitrary selectors and key shortcuts'
   await page.setContent('<button>Teacher</button><iframe sandbox="allow-scripts" srcdoc="<button>Material</button>"></iframe>');
   const frame = page.frames().find(candidate => candidate.parentFrame());
   await assert.rejects(runActions({page, frame: page.mainFrame(), actions: [{type: 'read'}]}), /eingebettet/);
-  await assert.rejects(runActions({page, frame, actions: [{type: 'click', target: {selector: 'button'}}]}), /Materialziel/);
+  await assert.rejects(runActions({page, frame, actions: [{type: 'click', target: {selector: 'button'}}]}), /Materialziel.*button/);
   await assert.rejects(runActions({page, frame, actions: [{type: 'press', target: {role: 'button'}, key: 'Control+L'}]}), /Inhaltstaste/);
   await assert.rejects(runActions({page, frame, actions: [{type: 'screenshot', path: '../escape.png'}]}), /zusätzliche Felder/);
   assert.deepEqual(await runActions({page, frame, actions: [{type: 'read'}]}), [{type: 'read', text: 'Material', textCoverage: {offset: 0, end: 8, totalCharacters: 8}}]);
@@ -245,7 +248,7 @@ test('browser renders verified Kit examples into scratch and detects changes to 
   const directory = 'docs/agent-references/english-drug-harm-reading';
   const inspect = path => inspectMaterial({workspace, kit: {root, revision}, directory: path,
     actions: [{type: 'screenshot'}]});
-  await assert.rejects(inspect('docs/agent-examples/starter-worksheet'), /Referenzordner/);
+  await assert.rejects(inspect('docs/agent-examples/starter-worksheet'), /search_kit.*Referenzordner/);
   const {results, material} = await inspect(directory);
   assert.ok((await readFile(join(workspace, results[0].path))).length > 1000);
   await writeFile(join(root, directory, material.entry), '<html>changed</html>');
@@ -273,7 +276,7 @@ test('reports script errors without leaking exceptions and keeps reads before a 
   assert.deepEqual(result.results[0], {type: 'click', executed: true, scriptErrors: 1});
   assert.equal(result.results[1].text, 'Bereit');
   assert.equal(result.results[2].executed, false);
-  assert.match(result.results[2].error, /Browseraktion 3.*mehrdeutig/);
+  assert.match(result.results[2].error, /Browseraktion 3.*mehrdeutig.*name/);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SCRIPT_DETAIL/);
 });
 
@@ -310,7 +313,7 @@ test('rejects invalid inspection options before launching a browser', async () =
     await assert.rejects(inspectMaterial({actions: [], viewport}), /viewport/);
   }
   for (const sceneCheckFrom of [0, 1.5, 201]) await assert.rejects(inspectMaterial({actions: [], sceneCheckFrom}), /sceneCheckFrom/);
-  await assert.rejects(inspectMaterial({actions: [{type: 'wait'}]}), /Materialziel/);
+  await assert.rejects(inspectMaterial({actions: [{type: 'wait'}]}), /Materialziel.*button/);
 });
 
 test('the chat browser samples bounded scene ranges and catches transient missing images and reverse failures', darwin, async t => {

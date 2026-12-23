@@ -165,13 +165,13 @@ export async function worksheetProofReply(proofs, signal) {
   return [{type: 'inputText', text: [
     'Technische Vorprüfung und verfügbare Renderbelege.',
     ...summary,
-    `Beleg-ID ${proofs.id}. Öffne weitere Ansichten mit view_proof, optional mit additional für eine Übersicht oder crop für einen Ausschnitt. Verwende page aus der Übersicht, number für die Seitennummer und proofId für diese Fassung.`,
+    `Beleg-ID ${proofs.id}. Für fehlende Ansichten oder Details nutze view_proof mit page und number.`,
     labels.length ? 'Beigefügte Bilder in Reihenfolge: ' + labels.join(', ') + '.' : 'Dieser Antwort sind keine Bilder beigefügt.',
     'Beurteile Lesbarkeit, Seitengestaltung, Schreibflächen, Aufgabenstruktur, Vollständigkeit und Übereinstimmung von Arbeitsblatt und Lösung an den relevanten Ansichten.',
   ].join('\n')}, ...images];
 }
 
-export async function viewWorksheetProof(proofs, args, signal) {
+export async function viewWorksheetProof(proofs, args, signal, review) {
   signal?.throwIfAborted();
   if (!proofs || (args.proofId !== undefined && args.proofId !== proofs.id)) {
     throw Error('Diese Prüffassung ist nicht verfügbar. Verwende die Beleg-ID des aktuellen oder zuletzt gespeicherten Paars.');
@@ -194,7 +194,12 @@ export async function viewWorksheetProof(proofs, args, signal) {
   for (const member of members) await verifySource(proofs.workspace, member, signal);
   const blocks = [];
   for (const {image} of selected) blocks.push(await readProofImage(proofs.workspace, image, signal));
-  if (crop || additional.length) {
+  // Remember only the most recent selection, never pixels or an integrity verdict.
+  const grid = additional.length ? JSON.stringify([proofs.id, ...selected.map(({image}) => image.path)]) : undefined;
+  if (grid && !args.proofId && review?.lastGrid === grid) {
+    blocks.splice(0, blocks.length, {type: 'inputText',
+      text: `Übersicht unverändert. Für eine erneute Bildausgabe denselben Aufruf mit proofId="${proofs.id}" senden.`});
+  } else if (crop || additional.length) {
     // Only decode verified snapshots in the existing offline raster sandbox.
     const {raster} = await import('./image-raster.mjs');
     const work = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-proof-'));
@@ -211,6 +216,7 @@ export async function viewWorksheetProof(proofs, args, signal) {
   for (const member of members) await verifySource(proofs.workspace, member, signal);
   await checkWorkspace();
   signal?.throwIfAborted();
+  if (review) review.lastGrid = grid;
   return blocks;
 }
 

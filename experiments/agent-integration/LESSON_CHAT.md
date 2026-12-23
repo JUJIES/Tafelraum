@@ -194,7 +194,10 @@ the grant. Use `generate_image` with working copies for edits. An empty
 `references` list is normalized to an omitted field before approval and
 duplicate checks.
 
-`browser` accepts structured actions. A mutation action reports execution.
+`browser` accepts structured actions. Use a package folder containing
+`manifest.json` for workspace and Kit inspections. Target errors suggest
+a semantic selector or a page read without exposing raw browser errors.
+A mutation action reports execution.
 For isolated workspace and Kit packages, observation starts before scripts
 run. `load` and step results can include `scriptErrors` (uncaught exceptions
 and unhandled rejections), `resourceErrors` (element or policy errors) and
@@ -242,6 +245,12 @@ The shared developer instructions keep the default worksheet format,
 authorization boundaries and honest quality reporting. Source and
 reference selection, page planning and the choice of checks follow the
 current task. An explicit format request takes precedence.
+
+Within one authoring session, repeating the last multi-page `view_proof`
+selection in the same order on the same proof returns a short reminder.
+Supplying `proofId` requests the image again. Single pages and crops
+always render and clear the selection. Source and image checks still run
+on every request. No image cache or new approval step is involved.
 
 The integrated worksheet author can develop and check a draft or an
 archived revision without starting a visible work phase. A revision still

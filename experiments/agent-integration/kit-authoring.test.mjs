@@ -131,6 +131,9 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   assert.deepEqual(first.evidence().filesRead, []);
   await assert.rejects(first.releaseEmptyWorksheet(active.id), /Arbeitsblattentwurf/);
   assert.deepEqual(await first.call('view_proof', {page: 'solution-print'}), [initialProof[4]]);
+  const grid = {page:'worksheet-print', additional:[{page:'solution-print'}]};
+  assert.equal((await first.call('view_proof', grid))[0].type, 'inputImage');
+  assert.match((await first.call('view_proof', grid))[0].text, /unverändert.*proofId/);
   assert.equal(initialProof.filter(item => item.type === 'inputImage').length, 4);
   assert.equal(worksheetHistory.size, 0);
   await first.call('place_worksheet', {});

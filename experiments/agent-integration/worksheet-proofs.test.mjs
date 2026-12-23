@@ -265,7 +265,15 @@ test('combines only verified pages and crops without re-rendering', {skip: proce
   const options = await setup(t, [2,1]);
   const proofs = await bindWorksheetProofs(options);
   const args = {page:'worksheet-print',additional:[{page:'worksheet-filled',number:2},{page:'solution-screen'}]};
-  const [grid] = await viewWorksheetProof(proofs,args);
+  const review = {};
+  const [grid] = await viewWorksheetProof(proofs,args,undefined,review);
+  const [hint] = await viewWorksheetProof(proofs,{...args,number:1},undefined,review);
+  assert.equal(hint.type,'inputText');
+  assert.ok(hint.text.includes(proofs.id));
+  const [resent] = await viewWorksheetProof(proofs,{...args,proofId:proofs.id},undefined,review);
+  assert.equal(resent.type,'inputImage');
+  const next = await bindWorksheetProofs(options);
+  assert.equal((await viewWorksheetProof(next,args,undefined,review))[0].type,'inputImage');
   const bytes = Buffer.from(grid.imageUrl.split(',')[1],'base64');
   assert.equal(bytes.readUInt32BE(16),1080);
   assert.equal(bytes.readUInt32BE(20),1360);
@@ -274,7 +282,7 @@ test('combines only verified pages and crops without re-rendering', {skip: proce
   assert.equal(Buffer.from(detail.imageUrl.split(',')[1],'base64').readUInt32BE(16),1);
   await assert.rejects(viewWorksheetProof(proofs,{...args,crop}),/Ausschnitt/);
   await writeFile(join(options.assets,'solution-screen-1.png'),green);
-  await assert.rejects(viewWorksheetProof(proofs,args),/verändert/);
+  await assert.rejects(viewWorksheetProof(next,args,undefined,review),/verändert/);
 });
 
 test('flagged views use existing slots and leave the archive cover unchanged', async t => {

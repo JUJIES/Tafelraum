@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Assistant review feedback
+
+Keep review choices with the author. Repeated proof grids reuse the existing
+proof ID for explicit replay after integrity checks. Shorter tool descriptions
+leave recovery details to browser diagnostics. Tool schemas and access rules
+stay unchanged.
+
 ## 2026-12-23 · Optional reference discovery
 
 The verified index supplies a bounded catalogue for authoring. Related terms
