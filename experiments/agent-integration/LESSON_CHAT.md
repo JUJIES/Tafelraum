@@ -88,6 +88,14 @@ changing conversations or losing the source removes the preview. Preview
 edits are temporary. Existing explicit board actions and authorized agent
 writes still affect the real lesson.
 
+Draft edits reuse unchanged text replies. Result controls still follow the
+current connection, archive and undo state. Completed exchanges without
+attachments or steering entries need no transfer subscription. Keep the
+message list in vertical reading order. Scroll restoration locates the first
+visible exchange by binary search and follows the end separately. Only the
+workspace overview and newly mounted media previews fade in. Reduced motion
+disables this effect.
+
 Private HTML uses an embedded snapshot with same-origin framing and an
 opaque script sandbox. Archive HTML uses `?chat-preview=workspace` without
 the canvas, playback or sentence-check bridges. Neither preview controls

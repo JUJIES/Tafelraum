@@ -1,6 +1,6 @@
-import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
-import {t, uiLanguageTag} from './i18n';
+import {t, uiLanguageTag, useUiLocale} from './i18n';
 import {navigateMenu} from './menu-navigation';
 import {chatAction, chatWebSources, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
 import {transcriptName, youtubeLink} from '../youtube-link.mjs';
@@ -114,12 +114,18 @@ function speechWarning(effect?: ChatEffect) {
   if (effect.transcriptCheck === 'unavailable') return t('Der Textabgleich fehlt. Bitte Aufnahme anhören.');
 }
 
-function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, lessonName, undoHintEffectId, materialActions}: {
+type ReplyActions = {
   materialActions: ChatMaterialActions;
   mediaPreview?: {connectionId: string; conversationId: string};
-  anchor?: string; undoHintEffectId?: string; exchange: ChatExchange; onOpen(ref: ChatReference): void;
+  undoHintEffectId?: string; onOpen(ref: ChatReference): void;
   chat: LessonChat; lessonId?: string; lessonName(id: string): string | undefined;
+};
+
+// Draft edits leave past exchanges intact. Only results need live archive and connection state.
+const ChatReply = memo(function ChatReply({exchange, anchor, actions}: {
+  exchange: ChatExchange; anchor?: string; actions?: ReplyActions;
 }) {
+  useUiLocale();
   // Keep the text nodes stable when canvas actions or polling rerender the
   // panel. Replacing identical HTML invalidates the browser's scroll anchor.
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
@@ -142,6 +148,25 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
       if ('__TAURI_INTERNALS__' in window) setFailedLink(true);
     });
   }
+  return <li className="lesson-chat-exchange" data-exchange={anchor} onClick={openSource}>
+    <div className="lesson-chat-question">
+      {exchange.question}
+      {(!complete || !!exchange.steering?.length || !!exchange.attachments?.length) &&
+        <ChatSteeringHistory complete={complete} entries={exchange.steering} attachments={exchange.attachments} uploads={exchange.uploads}/>}
+    </div>
+    {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
+    {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
+    {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
+    <WebSources entries={remaining}/>
+    {failedLink && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
+  </li>;
+});
+
+function ChatResults({actions, exchange, complete, artifacts, sourceLinks}: {
+  actions: ReplyActions; exchange: ChatExchange; complete: boolean;
+  artifacts: NonNullable<ChatExchange['artifacts']>; sourceLinks: ReturnType<typeof replyContent>['sourceLinks'];
+}) {
+  const {chat, mediaPreview, lessonId, lessonName, onOpen, undoHintEffectId, materialActions} = actions;
   const references = exchange.references ?? [];
   const materialReferences = [...references, ...artifacts.flatMap(item => item.references ?? [])];
   const effects = exchange.effects?.filter(effect => effect.status !== 'confirmed' || !effect.path
@@ -171,13 +196,7 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
   });
   const speechWarnings = finalAudio ? [...new Set(effects.filter(effect => !representedMedia.has(effect.id))
     .map(speechWarning).filter(Boolean))].join(' ') : undefined;
-  return <li className="lesson-chat-exchange" data-exchange={anchor} onClick={openSource}>
-    <div className="lesson-chat-question">
-      {exchange.question}
-      <ChatSteeringHistory complete={complete} entries={exchange.steering} attachments={exchange.attachments} uploads={exchange.uploads}/>
-    </div>
-    {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
-    {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
+  return <>
     {!!artifacts.length && <ChatArtifacts sourceLinks={sourceLinks} {...materialActions} items={artifacts} warningFor={item =>
       item === finalAudio ? speechWarnings : item.mediaEffectId && representedMedia.get(item.mediaEffectId) === item.id
         ? speechWarning(effects.find(effect => effect.id === item.mediaEffectId)) : undefined} chat={chat} lessonId={lessonId} lessonName={lessonName} onOpen={onOpen}/>}
@@ -218,9 +237,20 @@ function ChatReply({exchange, onOpen, anchor, mediaPreview, chat, lessonId, less
     {undoHintEffectId && effects.some(effect => effect.id === undoHintEffectId) && <p className="lesson-chat-undo-hint">
       {t('Solange die Tafel unverändert bleibt, kann ich den letzten Schritt zurücknehmen.')}
     </p>}
-    <WebSources entries={remaining}/>
-    {failedLink && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
-  </li>;
+  </>;
+}
+
+// Messages are in vertical reading order. Reading every row's geometry on
+// every scroll is costly when returning to the end of a long conversation.
+function firstVisibleExchange(node: HTMLElement, top: number) {
+  const rows = node.querySelectorAll<HTMLElement>('[data-exchange]');
+  let low = 0, high = rows.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (rows[mid].getBoundingClientRect().bottom > top) high = mid;
+    else low = mid + 1;
+  }
+  return rows[low];
 }
 
 function MessageInput({input, text, editing, canSend, suggestion, onText, onTranscript, addFiles}: {
@@ -391,6 +421,10 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     ? chat.undoEffectId : undefined;
   const mediaPreview = chat.connected && chat.connectionId && conversationId
     ? {connectionId: chat.connectionId, conversationId} : undefined;
+  const replyActions: ReplyActions = {
+    materialActions, mediaPreview, chat, lessonId, lessonName, undoHintEffectId,
+    onOpen: reference => void openReference(reference),
+  };
   const saved = chat.context;
   const canManage = Boolean(!draft.clientTurnId && conversation && !chat.changing && chat.running?.conversationId !== conversationId && chat.pending !== conversationId
     && !reading && !chat.draftError);
@@ -821,8 +855,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             && (layout.height !== node.scrollHeight || layout.viewport !== node.clientHeight)) return;
           const top = node.getBoundingClientRect().top;
           followEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 2;
-          const anchor = [...node.querySelectorAll<HTMLElement>('[data-exchange]')]
-            .find(item => item.getBoundingClientRect().bottom > top);
+          const anchor = followEnd.current ? undefined : firstVisibleExchange(node, top);
           scrollPositions.current.set(conversationId, {
             top: node.scrollTop, end: followEnd.current, anchor: anchor?.dataset.exchange,
             offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
@@ -831,14 +864,12 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           <ChatWorkspace.Provider value={workspace ? select : undefined}>
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
-            {chat.messages.map((exchange, index) => <ChatReply materialActions={materialActions} key={conversationId + ':' + (exchange.turnId ?? index)}
-              anchor={exchange.turnId ?? String(index)} undoHintEffectId={undoHintEffectId} mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
-              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}
-              onOpen={reference => void openReference(reference)}/>)}
+            {chat.messages.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+              anchor={exchange.turnId ?? String(index)}
+              actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
+              exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
             {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply materialActions={materialActions} mediaPreview={mediaPreview} chat={chat} lessonId={lessonId} lessonName={lessonName}
-                exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}
-                onOpen={reference => void openReference(reference)}/>}
+              <ChatReply exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}/>}
           </ol>
           </ChatCanvas.Provider>
           </ChatWorkspace.Provider>

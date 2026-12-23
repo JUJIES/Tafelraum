@@ -420,6 +420,15 @@ try {
       const font = () => answer.evaluate(node => getComputedStyle(node).fontSize);
       assert.equal(await font(), '18px');
       await button('„Beobachtungsauftrag“ neben dem Chat öffnen').click();
+      const reveal = selector => page.locator(selector).evaluate(node => getComputedStyle(node).animationName);
+      const overview = '.lesson-chat-overview';
+      const preview = '.chat-side-stage';
+      assert.equal(await reveal(overview), 'chat-reveal');
+      assert.equal(await reveal(preview), 'chat-reveal');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert.equal(await reveal(overview), 'none');
+      assert.equal(await reveal(preview), 'none');
+      await page.emulateMedia({reducedMotion:'no-preference'});
       const frame = page.frameLocator('.chat-side iframe');
       await frame.getByRole('button', {name: 'Auflösen'}).click();
       const input = page.locator('.lesson-chat-composer textarea');

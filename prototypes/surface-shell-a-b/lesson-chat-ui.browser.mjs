@@ -1106,7 +1106,7 @@ try {
       const mixed = page.locator('[data-exchange="mixed"]');
       await mixed.scrollIntoViewIfNeeded();
       await mixed.locator('iframe').waitFor();
-      await mixed.locator('.chat-preview img').evaluate(image => image.decode());
+      await mixed.locator('.chat-preview img[src$="cloud.png"]').evaluate(image => image.decode());
       const badge = mixed.locator('.chat-canvas-check').first();
       await badge.waitFor();
       assert.equal(await mixed.locator('.chat-canvas-check').count(), 2);

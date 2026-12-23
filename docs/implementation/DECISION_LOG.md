@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Lesson chat · reading position and result controls
+
+Reuse unchanged text replies while editing. Keep live result actions and
+the running turn's announcement region current. Locate the reading position
+by vertical message order, without measuring every preceding row. The
+workspace overview and material preview may fade in for 140 ms when motion
+is enabled. No changes to the canvas, stored conversations or export format.
+
 ## 2026-12-23 · Desktop · React und Symbole
 
 React und React DOM laufen gemeinsam auf 19.3.1 mit passenden Typen.
