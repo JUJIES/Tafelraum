@@ -74,7 +74,7 @@ def open_store(path, expected, command):
         # Multiple helpers from the host share this lock. It is not a lock on
         # unrelated processes with the same OS identity.
         mutation = command in ("save-context", "remove-context", "write-conversation",
-                               "select-conversation", "conversations", "set-collection", "set-work-mode")
+                               "select-conversation", "order-conversations", "conversations", "set-collection", "set-work-mode")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -349,6 +349,14 @@ def work_mode_access(command, folder, scope, request, verify):
     emit(mode)
 
 
+def checked_order(ids):
+    if (not isinstance(ids, list)
+            or not all(isinstance(item, str) and CONVERSATION.fullmatch(item) for item in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("Ungültige Gesprächsreihenfolge.")
+    return ids
+
+
 def main(path, expected, command, name="", key=""):
     context_commands = ("list-context", "read-context", "save-context", "remove-context")
     if command in context_commands and (not KEY.fullmatch(name) or
@@ -373,10 +381,20 @@ def main(path, expected, command, name="", key=""):
                 record = read_record(conversations, name + ".json", CONVERSATION_LIMIT)
                 if record is not None:
                     emit([name, record])
-        elif command == "selection":
-            record = read_record(conversations, "selection.json", SELECTION_LIMIT)
-            if record is not None:
-                emit(record)
+        elif command in ("selection", "order-conversations"):
+            record = read_record(conversations, "order.json", HISTORY_LIMIT)
+            ids = checked_order(record.get("ids")) if record is not None else []
+            if command == "selection":
+                selected = read_record(conversations, "selection.json", SELECTION_LIMIT)
+                emit({"selection": selected, "order": ids})
+            else:
+                _, change = read_input(HISTORY_LIMIT)
+                if ids != change["previous"]:
+                    emit(False)
+                    return
+                data = json.dumps({"schemaVersion": 1, "ids": checked_order(change["ids"])}).encode()
+                write_record(conversations, "order.json", HISTORY_LIMIT, verify, data)
+                emit(True)
         elif command == "select-conversation":
             record = read_record(conversations, name + ".json", CONVERSATION_LIMIT)
             if record is None or record.get("status") == "purged":

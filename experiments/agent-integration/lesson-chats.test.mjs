@@ -351,3 +351,28 @@ test('V2 leaf links, selection links and swapped private directory are rejected'
   await assert.rejects(chats.change({op: 'select', conversationId: id}), /ausgetauscht/);
   assert.deepEqual(await readdir(folder), []);
 });
+
+test('manual overview order survives edits and reopening without changing selection or conversation revisions', async t => {
+  const {reopen} = await fixture(t);
+  const chats = await reopen();
+  const first = chats.selectedId;
+  const second = await chats.change({op: 'create'});
+  const other = await reopen();
+  const previous = chats.list().map(item => item.id);
+  const ids = [...previous].reverse();
+  const before = chats.get(first);
+  await assert.rejects(chats.change({op: 'order', previous, ids: [first, first]}));
+  await chats.change({op: 'order', previous, ids});
+  await assert.rejects(other.change({op: 'order', previous, ids}));
+  assert.deepEqual(chats.get(first), before);
+  assert.equal(chats.selectedId, second);
+  await chats.change({op: 'rename', conversationId: ids[1], revision: chats.get(ids[1]).revision, title: 'Neuer Titel'});
+  const restored = await reopen();
+  assert.deepEqual(restored.list().map(item => item.id), ids);
+  assert.equal(restored.selectedId, second);
+  const added = await restored.change({op: 'create'});
+  assert.deepEqual(restored.list().map(item => item.id), [added, ...ids]);
+  await assert.rejects(restored.change({op: 'order', previous: ids, ids: previous}));
+  await restored.change({op: 'trash', conversationId: first, revision: restored.get(first).revision});
+  await assert.rejects(restored.change({op: 'order', previous: [added, second], ids: [first, added]}));
+});

@@ -184,9 +184,13 @@ export async function openLessonFiles(archive, workspace) {
     readConversations(ids) {
       return run('read-conversations', [], ids);
     },
-    async conversationSelection() {
-      const [selection] = await run('selection');
-      return selection?.schemaVersion === 2 ? selection.id : undefined;
+    async conversationView() {
+      const [{selection, order}] = await run('selection');
+      return {selection: selection?.schemaVersion === 2 ? selection.id : undefined, order};
+    },
+    async orderConversations(previous, ids) {
+      const [saved] = await run('order-conversations', [], {previous, ids});
+      return saved;
     },
     async selectConversation(id) {
       await run('select-conversation', [id]);

@@ -1249,7 +1249,7 @@ export async function createLessonChatHost({
           await nativeHistory?.prune(conversationId);
           await materialResults?.purge(conversationId);
         }
-        const detail = chats.get(op === 'create' || op === 'purge' ? chats.selectedId : conversationId);
+        const detail = chats.get(op === 'create' || op === 'purge' || op === 'order' ? chats.selectedId : conversationId);
         return json(200, {conversationId: detail?.id, revision: detail?.revision, draftVersion: detail?.draftVersion});
       } catch (error) {
         return json(409, {error: error.message});

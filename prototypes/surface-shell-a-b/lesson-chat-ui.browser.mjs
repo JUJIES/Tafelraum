@@ -329,10 +329,17 @@ async function connectedFixture(page, origin) {
       return route.fulfill({json: {conversationId: selected, turnId: change.clientTurnId, canSuggest: !change.recall}});
     }
     assert.equal(url.pathname, '/_agent-experiment/conversation');
-    const record = records.get(change.conversationId);
+    const record = records.get(change.op === 'order' ? selected : change.conversationId);
     if (change.op !== 'draft') mutations.push(change);
     if (change.op === 'select') selected = record.id;
-    if (change.op === 'draft') {
+    if (change.op === 'order') {
+      assert.deepEqual(change.previous, [...records.keys()]);
+      for (const id of change.ids) {
+        const item = records.get(id);
+        records.delete(id);
+        records.set(id, item);
+      }
+    } else if (change.op === 'draft') {
       assert.equal(change.draftVersion, record.draftVersion);
       record.draft = change.draft;
       record.draftVersion++;
@@ -341,7 +348,10 @@ async function connectedFixture(page, origin) {
       record.revision++;
       if (change.op === 'rename') record.title = change.title;
       if (change.op === 'archive') record.status = 'archived';
-      if (change.op === 'restore') record.status = record.beforeTrash ?? 'active';
+      if (change.op === 'restore') {
+        record.status = record.beforeTrash ?? 'active';
+        delete record.beforeTrash;
+      }
       if (change.op === 'trash') { record.beforeTrash = record.status; record.status = 'trash'; }
       if (change.op === 'purge') {
         assert.equal(change.confirmed, true);
@@ -916,13 +926,55 @@ try {
       }
       const message = page.getByRole('textbox', {name: de ? 'Nachricht' : 'Message'});
       await message.fill('Nicht gesendeter Entwurf.');
-      await select('Früherer Chat');
+      if (!workspace) await button('Gespräche öffnen', 'Open conversations').click();
+      const overview = page.locator('.lesson-chat-overview');
+      const oldRow = overview.locator('[data-conversation-id="older"]');
+      const currentRow = overview.locator('[data-conversation-id="current"]');
+      const rowMenu = overview.getByRole('menu');
+      await oldRow.click({button: 'right'});
+      await rowMenu.waitFor();
+      const rowBounds = await rowMenu.boundingBox();
+      assert.ok(rowBounds.x >= 0 && rowBounds.x + rowBounds.width <= page.viewportSize().width);
+      const captureRow = async name => {
+        if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await page.screenshot({
+          path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, name + '-' + lang + '.png')});
+      };
+      await captureRow('Kontextmenü');
+      await rowMenu.getByRole('menuitem', {name: de ? 'Umbenennen' : 'Rename'}).click();
+      await title.fill('Taupunkt und Kondensation');
+      await captureRow('Umbenennen');
+      await title.press('Enter');
+      await oldRow.getByText('Taupunkt und Kondensation').waitFor();
+      assert.equal(await currentRow.getAttribute('aria-current'), 'true');
+      await oldRow.press('Shift+F10');
+      await page.keyboard.press('Escape');
+      assert.ok(await oldRow.evaluate(node => document.activeElement === node));
+      const from = await oldRow.boundingBox();
+      const to = await currentRow.boundingBox();
+      await page.mouse.move(from.x + 30, from.y + 24);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 30, to.y + 10, {steps: 12});
+      await overview.locator('[data-drop-position="before"]').waitFor();
+      await captureRow('Sortieren');
+      await page.mouse.up();
+      await overview.locator('li:first-child > [data-conversation-id="older"]').waitFor();
+      await oldRow.press('Alt+ArrowDown');
+      await overview.locator('li:first-child > [data-conversation-id="current"]').waitFor();
+      await oldRow.click({button:'right'});
+      await rowMenu.getByRole('menuitem', {name: de ? 'In den Papierkorb' : 'Move to bin'}).click();
+      await overview.locator('.lesson-chat-trash summary').click();
+      await oldRow.click({button:'right'});
+      await rowMenu.getByRole('menuitem', {name: de ? 'Wiederherstellen' : 'Restore'}).click();
+      await overview.locator('[data-status="archived"]').waitFor();
+      assert.equal(await currentRow.getAttribute('aria-current'), 'true');
+      await oldRow.click();
+      await page.getByRole('heading', {name: 'Taupunkt und Kondensation', exact:true}).waitFor();
       await select('Taupunkt am Glas');
       assert.equal(await message.inputValue(), 'Nicht gesendeter Entwurf.');
       await page.reload();
       await message.waitFor();
       assert.equal(await message.inputValue(), 'Nicht gesendeter Entwurf.');
-      await select('Früherer Chat');
+      await select('Taupunkt und Kondensation');
       await menu.click();
       await restore.click();
       const legacy = page.locator('.lesson-chat-legacy');

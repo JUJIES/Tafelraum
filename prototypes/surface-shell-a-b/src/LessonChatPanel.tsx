@@ -1,8 +1,9 @@
 import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
-import {t, uiLanguageTag, useUiLocale} from './i18n';
+import {ChatConversationList} from './ChatConversationList';
+import {t, useUiLocale} from './i18n';
 import {navigateMenu} from './menu-navigation';
-import {chatAction, chatWebSources, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
+import {chatAction, chatWebSources, type Conversation, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
 import {transcriptName, youtubeLink} from '../youtube-link.mjs';
 import {ChatTranscript, draftVideo} from './ChatTranscript';
 import {ChatDictation} from './ChatDictation';
@@ -374,7 +375,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const list = useRef<HTMLElement>(null);
   const focusNext = useRef<'edge' | 'history' | 'workspace' | 'back' | 'list'>(undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [rename, setRename] = useState<{id: string; revision: number; title: string}>();
+  const [rename, setRename] = useState<{id: string; revision: number; title: string; row?: boolean}>();
   const [transcript, setTranscript] = useState<string>();
   const [contextView, setContextView] = useState<'legacy' | 'files'>();
   const contextClose = useRef<HTMLButtonElement>(null);
@@ -456,8 +457,9 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     onOpen: reference => void openReference(reference),
   }), [materialActions, chat, lessonId, lessonName, undoHintEffectId, conversationId, onFollow, onWorkspaceChange]);
   const saved = chat.context;
-  const canManage = Boolean(!draft.clientTurnId && conversation && !chat.changing && chat.running?.conversationId !== conversationId && chat.pending !== conversationId
-    && !reading && !chat.draftError);
+  const manageable = (item: Conversation) => !chat.changing && chat.running?.conversationId !== item.id
+    && chat.pending !== item.id && !reading && !chat.draftError && (item.id !== conversationId || !draft.clientTurnId);
+  const canManage = conversation && manageable(conversation);
   const edit = (patch: Partial<ChatDraft>) => {
     if (conversationId) chat.editDraft(conversationId, () => patch);
   };
@@ -564,6 +566,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       (current?.getClientRects().length ? current : list.current)?.focus({preventScroll: true});
     }
   }, [open, overview, workspace]);
+  useLayoutEffect(() => { if (!open || !showList) setRename(value => value?.row ? undefined : value); }, [open, showList]);
 
   function showOverview(show: boolean) {
     focusNext.current = show ? 'list' : 'history';
@@ -668,43 +671,44 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
 
   function closeRename() {
     setRename(undefined);
-    menuButton.current?.focus();
+    if (!rename?.row) menuButton.current?.focus();
+    else requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(
+      '[data-conversation-id="' + CSS.escape(rename.id) + '"]')?.focus({preventScroll: true}));
   }
 
-  function manage(op: 'archive' | 'restore' | 'trash' | 'purge') {
-    if (!conversation) return;
-    closeMenu();
-    const confirmed = op === 'purge' && window.confirm(t('„{0}“ endgültig löschen?', conversation.title));
+  function renameForm(item: Conversation) {
+    if (!rename || item.id !== rename.id) return null;
+    return <form className="lesson-chat-rename" onSubmit={event => {
+      event.preventDefault();
+      if (!manageable(item) || !rename.title.trim()) return;
+      clearError();
+      void chat.changeConversation({op: 'rename', conversationId: item.id, revision: rename.revision, title: rename.title.trim()})
+        .then(() => { if (chat.isCurrent(conversationId, chat.connectionId)) closeRename(); }, fail);
+    }} onKeyDown={event => {
+      if (event.key !== 'Escape' || menuOpen) return;
+      event.stopPropagation();
+      closeRename();
+    }}>
+      <input aria-label={t('Gesprächstitel')} value={rename.title} required autoFocus readOnly={chat.changing}
+        onChange={event => setRename({...rename, title: event.target.value})}/>
+      <button type="submit" className="action-button" disabled={!manageable(item) || !rename.title.trim()}>{t('Speichern')}</button>
+      <button type="button" className="action-button icon-only" aria-label={t('Abbrechen')} title={t('Abbrechen')}
+        onClick={closeRename}><X size={18} aria-hidden="true"/></button>
+    </form>;
+  }
+
+  function manage(op: 'archive' | 'restore' | 'trash' | 'purge', row?: Conversation) {
+    const item = row ?? conversation;
+    if (!item || !manageable(item)) return;
+    if (!row) closeMenu();
+    const confirmed = op === 'purge' && window.confirm(t('„{0}“ endgültig löschen?', item.title));
     if (op === 'purge' && !confirmed) return;
-    if (op === 'purge') conversationTitle.current?.focus();
-    change({op, conversationId: conversation.id, revision: conversation.revision, confirmed});
+    if (row) list.current?.focus({preventScroll: true});
+    else if (op === 'purge') conversationTitle.current?.focus();
+    change({op, conversationId: item.id, revision: item.revision, confirmed});
   }
 
-  function conversationRows(items: LessonChat['conversations']) {
-    return <ul className="lesson-chat-list">
-      {items.map(item => {
-        const running = chat.running?.conversationId === item.id;
-        const date = item.updatedAt && new Date(item.updatedAt);
-        return <li key={item.id}>
-          <button type="button" className="action-button lesson-chat-row" aria-current={item.id === conversationId || undefined}
-            data-conversation-id={item.id} data-status={item.status} aria-disabled={chat.changing || undefined}
-            title={item.title} onClick={() => {
-              if (!chat.changing) change({op: 'select', conversationId: item.id}, true);
-            }}>
-            <span className="lesson-chat-row-title">{item.title}</span>
-            <span className="lesson-chat-row-meta">
-              {date && Number.isFinite(date.getTime()) && <time dateTime={item.updatedAt ?? undefined}>
-                {date.toLocaleDateString(uiLanguageTag(), {dateStyle: 'medium'})}
-              </time>}
-              {item.status === 'archived' && <span>{t('Archiviert')}</span>}
-              {running && !(workspace && (requestId || stopping)) && <span role="status">{t(runningLabel)}</span>}
-            </span>
-          </button>
-        </li>;
-      })}
-    </ul>;
-  }
-
+  const editedRow = rename?.row && chat.conversations.find(item => item.id === rename.id && item.status !== 'trash');
   const compactHeader = conversationLayout && !!conversation && !workspace && width < 330;
   const newChat = <button type="button" className={compactHeader ? 'action-button' : 'action-button icon-only'}
     aria-label={t('Neues Gespräch')} title={t('Neues Gespräch')}
@@ -839,11 +843,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         <section ref={list} id="lesson-chat-overview" className="lesson-chat-overview" aria-label={t('Gespräche')}
           hidden={!showList} tabIndex={-1}>
           {workspace && <h3>{t('Gespräche')}</h3>}
-          {conversationRows(chat.conversations.filter(item => item.status !== 'trash'))}
-          {chat.conversations.some(item => item.status === 'trash') && <details className="lesson-chat-trash">
-            <summary>{t('Papierkorb')}</summary>
-            {conversationRows(chat.conversations.filter(item => item.status === 'trash'))}
-          </details>}
+          {showList && open && <ChatConversationList chat={chat} canManage={manageable}
+            runningLabel={workspace && (requestId || stopping) ? undefined : runningLabel}
+            editor={editedRow ? {id: editedRow.id, form: renameForm(editedRow)} : undefined}
+            onSelect={item => { setRename(undefined); change({op: 'select', conversationId: item.id}, true); }}
+            onRename={item => setRename({id: item.id, revision: item.revision, title: item.title, row: true})}
+            onManage={(item, op) => manage(op, item)}
+            onOrder={(previous, ids) => change({op: 'order', previous, ids})}/>}
           {chat.skippedLegacy > 0 && <p className="lesson-chat-error" role="status">
             {t('Übersprungene alte Gespräche: {0}', chat.skippedLegacy)}
           </p>}
@@ -852,23 +858,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         <div className="lesson-chat-conversation" hidden={!conversationLayout}>
           {transcript !== undefined && editing && chat.connected && !active && <ChatTranscript url={videoUrl}
             initial={transcript} error={errors[errorKey]} attach={file => addFiles([file])} close={() => {setTranscript(undefined); input.current?.focus();}}/>}
-          {conversation && rename?.id === conversation.id && <form className="lesson-chat-rename" onSubmit={event => {
-            event.preventDefault();
-            if (!canManage || !rename.title.trim()) return;
-            clearError();
-            void chat.changeConversation({op: 'rename', conversationId: conversation.id, revision: rename.revision, title: rename.title.trim()})
-              .then(() => { if (chat.isCurrent(conversation.id, chat.connectionId)) closeRename(); }, fail);
-          }} onKeyDown={event => {
-            if (event.key !== 'Escape' || menuOpen) return;
-            event.stopPropagation();
-            closeRename();
-          }}>
-            <input aria-label={t('Gesprächstitel')} value={rename.title} required autoFocus readOnly={chat.changing}
-              onChange={event => setRename({...rename, title: event.target.value})}/>
-            <button type="submit" className="action-button" disabled={!canManage || !rename.title.trim()}>{t('Speichern')}</button>
-            <button type="button" className="action-button icon-only" aria-label={t('Abbrechen')} title={t('Abbrechen')}
-              onClick={closeRename}><X size={18} aria-hidden="true"/></button>
-          </form>}
+          {conversation && !rename?.row && renameForm(conversation)}
         {!chat.connected && <div className="lesson-chat-connection">
           <p>{t(chat.status?.phase === 'disabled' && chat.messages.length ? 'Beispielgespräch · Nur lesen'
             : chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'

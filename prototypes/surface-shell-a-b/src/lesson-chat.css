@@ -752,3 +752,10 @@
 .chat-transcript textarea { resize: vertical; }
 .chat-transcript [role=alert] { color: var(--danger); }
 .chat-transcript .action-button { justify-self: start; gap: 6px; }
+
+.lesson-chat-row[data-context-target]:not([aria-current]) { background: var(--row-hover); }
+.archive-context-menu.chat-row-menu { width: min(212px, calc(100vw - 16px)); }
+.lesson-chat-list .lesson-chat-rename { padding-inline: 0; flex-wrap: wrap; }
+.lesson-chat-list .lesson-chat-rename input { flex-basis: 100%; }
+.lesson-chat-row[draggable="true"] { cursor: grab; }
+.lesson-chat-row[draggable="true"]:active { cursor: grabbing; }

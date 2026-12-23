@@ -94,6 +94,7 @@ function sameDraft(a: ChatDraft, b: ChatDraft) {
 type ConversationChange =
   | {op: 'create'}
   | {op: 'select'; conversationId: string}
+  | {op: 'order'; previous: string[]; ids: string[]}
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type TurnReply = {conversationId: string; turnId: string; canSuggest?: boolean};
 type SendAttempt = {
@@ -457,7 +458,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       // independent and can continue while another conversation is selected.
       if (selected && current && !current.error) await flushDraft(selected, current);
       const result = await postConversation(change);
-      if (change.op === 'select' || change.op === 'create' || change.op === 'purge') {
+      if (change.op === 'select' || change.op === 'create' || (change.op === 'purge' && selected === change.conversationId)) {
         setRecallSelection(undefined);
         setSelection(result.conversationId);
       }

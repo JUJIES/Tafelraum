@@ -2085,6 +2085,12 @@ test('steering binds hints to the running conversation and persists native accep
     body: JSON.stringify(data),
   });
   const other = await (await post('conversation', {op: 'create'})).json();
+  const previous = (await state()).conversations.map(item => item.id);
+  const ids = [...previous].reverse();
+  const ordered = await post('conversation', {op: 'order', previous, ids});
+  assert.equal(ordered.status, 200);
+  assert.equal((await ordered.json()).conversationId, other.conversationId);
+  assert.deepEqual((await state()).conversations.map(item => item.id), ids);
   const turnId = randomUUID();
   const turn = post('turn', {conversationId, clientTurnId: turnId, text: 'Synthetischer Auftrag'});
   await until('steering availability', async () => (await state(conversationId)).running?.steerable);

@@ -128,7 +128,11 @@ interrupted restore the teacher can retry or explicitly disconnect.
 **Medien-API** manages the separate media API key where available.
 
 In the sidebar, the arrow beside the conversation title opens the overview.
-Select a row to return. The conversation menu handles renaming, archiving,
+Select a row to return. In either list, right-click or Shift+F10 targets that
+row without selecting it. Rename inline or move it to the bin. Bin actions
+restore or permanently delete with confirmation for permanent deletion.
+Drag a row above or below a sibling, or use Alt+Up/Down. The bin stays separate.
+The conversation menu handles renaming, archiving,
 restoring and deleting as applicable. Saved lesson files and legacy sharing
 open from the same menu when available. Keep selected legacy contributions
 visible until sending or clearing them. Select reply text and use the standard
@@ -296,7 +300,11 @@ bytes and lesson-qualified references. A separate draft version prevents a
 delayed save from replacing a newer draft. When a poll sees a newer draft
 during a local write, request a full snapshot if the acknowledged version
 still trails the observed version. `selection.json` remembers the last
-choice. The UI orders conversations by activity within each status.
+choice. Active and archived conversations share one list, initially sorted by
+activity. The first manual move stores only the visible IDs in a separate
+private `order.json`. New conversations appear above ordered rows. Reject
+stale permutations and concurrent order writes. Reordering leaves messages,
+activity, revisions, selection and collection search ranking unchanged.
 A status change closes the previous rename form. Keep the title read-only
 while saving the change.
 

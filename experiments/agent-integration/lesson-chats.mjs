@@ -182,7 +182,7 @@ function settleTurn(exchange, status = exchange.status) {
 
 export async function createConversations(files) {
   const records = new Map((await files.conversations()).map(([id, record]) => [id, checkedRecord(id, record)]));
-  let selection = await files.conversationSelection();
+  let {selection, order} = await files.conversationView();
   let pending = Promise.resolve();
   let skippedLegacy = 0;
   const owner = {pid: process.pid, id: randomUUID(), storeId: files.conversationStoreId};
@@ -245,15 +245,18 @@ export async function createConversations(files) {
     if (record) return {id, revision: record.revision, draftVersion: record.draftVersion, status: record.status};
   }
 
-  function list() {
+  function list(manual = true) {
+    // Stable sort leaves new conversations above the ordered rows, newest first.
+    const rank = new Map((manual ? order : []).map((id, index) => [id, index]));
     return [...records.values()].filter(record => statuses.includes(record.status)).sort(byActivity('updatedAt'))
+      .sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1))
       .map(({id, title, revision, status, createdAt, updatedAt, legacyLessonId}) =>
         ({id, title, revision, status, createdAt, updatedAt, ...(legacyLessonId !== undefined && {legacyLessonId})}));
   }
 
   function selectedId() {
     if (get(selection)) return selection;
-    const available = list();
+    const available = list(false);
     return available.find(record => record.status === 'active')?.id
       ?? available.find(record => record.status === 'archived')?.id;
   }
@@ -265,6 +268,16 @@ export async function createConversations(files) {
 
   const change = input => serialize(async () => {
     const {op, conversationId, revision, title, confirmed, draft, draftVersion} = input;
+    if (op === 'order') {
+      const {ids, previous} = input;
+      const visible = list().filter(item => item.status !== 'trash');
+      const requested = new Set(Array.isArray(ids) ? ids : []);
+      if (!Array.isArray(previous) || previous.length !== visible.length || !Array.isArray(ids)
+        || ids.length !== visible.length || visible.some(({id}, i) => previous[i] !== id || !requested.has(id))) throw stale();
+      if (!await files.orderConversations(order, ids)) throw stale();
+      order = [...ids];
+      return selectedId();
+    }
     if (op === 'create') {
       const record = newConversation(randomUUID());
       if (title !== undefined) {

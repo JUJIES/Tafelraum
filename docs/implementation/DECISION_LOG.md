@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Direct conversation actions and manual overview order
+
+Both chat lists target a row independently of the open conversation. Reuse
+the existing revision-checked rename, bin, restore and purge operations.
+The private conversation store accepts a complete permutation of visible
+non-bin IDs under its lock. Keep ordering separate from activity, search
+and conversation records. See [Lesson Chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-23 · Live material activity and preview continuity
 
 The teacher chat derives a bounded disclosure from actual material calls and
