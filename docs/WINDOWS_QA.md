@@ -13,7 +13,7 @@ Prerequisites are Node/npm for the build, Rust stable with the `x86_64-pc-window
 
 ## Reproducible Windows resources
 
-`scripts/stage-windows-desktop.mjs` runs the full `npm run build`, including type and license checks, before staging. It obtains Node v24.22.2 x64 from the exact official URL in `scripts/desktop-node-runtime.json`, entry `win32-x64`. The archive checksum is pinned from the official SHASUMS256 file. Archive, node.exe and the original complete LICENSE are checked before use; a corrupted cache is rejected. Only node.exe and LICENSE are bundled. `runtime/windows-runtime.json` records Node runtime provenance.
+`scripts/stage-windows-desktop.mjs` runs the full `npm run build`, including type and license checks, before staging. It obtains Node v24.24.0 x64 from the exact official URL in `scripts/desktop-node-runtime.json`, entry `win32-x64`. The archive checksum is pinned from the official SHASUMS256 file. Archive, node.exe and the original complete LICENSE are checked before use; a corrupted cache is rejected. Only node.exe and LICENSE are bundled. `runtime/windows-runtime.json` records Node runtime provenance.
 
 Set `TAFELRAUM_WINDOWS_NODE_CACHE` to choose a local download cache. No system Node installation is needed by the packaged app. Existing generated resources are replaced only after a new stage succeeds, only at the selected known app resource directory, and only with a matching delivery-identity marker. Mac or another identity's resources are preserved. Tauri JSON merge-patch null entries explicitly remove inherited resource mappings so a QA bundle cannot accidentally include another channel's resource tree.
 
@@ -52,7 +52,7 @@ npm.cmd run tauri -- build --config src-tauri/tauri.public-release.conf.json --n
 
 This command is a build/signing handoff, not release completion. Transfer the exact installer, source commit/version and SHA256 receipt for signing on the maintainer's Mac with `tauri signer sign`. The final signature must verify against the embedded Public key. Do not publish an unsigned updater artifact or use the colleagues key/endpoint. Authenticode publisher signing and updater signatures serve different purposes. A build without an Authenticode certificate has no verified Windows publisher identity.
 
-Source evidence: [Tauri CLI2.11.4 bundle/signing implementation](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.11.4/crates/tauri-cli/src/bundle.rs), [Tauri updater guide](https://v2.tauri.app/plugin/updater/), [Node v24.22.2 checksums](https://nodejs.org/dist/v24.22.2/SHASUMS256.txt).
+Source evidence: [Tauri CLI2.11.4 bundle/signing implementation](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.11.4/crates/tauri-cli/src/bundle.rs), [Tauri updater guide](https://v2.tauri.app/plugin/updater/), [Node v24.24.0 checksums](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt).
 
 ## Test limits
 

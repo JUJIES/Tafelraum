@@ -24,7 +24,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | [playwright](https://github.com/microsoft/playwright) | 1.64.1 | Apache-2.0 | App, devDependencies |
 | [pngjs](https://github.com/lukeapage/pngjs) | 5.0.0 | MIT | App, devDependencies, PNG decoding in lesson chat |
 | [typescript](https://github.com/microsoft/TypeScript) | 7.0.2 | Apache-2.0 | App, devDependencies |
-| [vite](https://github.com/vitejs/vite) | 8.2.4 | MIT | App, devDependencies |
+| [vite](https://github.com/vitejs/vite) | 8.2.6 | MIT | App, devDependencies |
 
 ## Notices and source material
 

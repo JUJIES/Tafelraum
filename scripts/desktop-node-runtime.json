@@ -2,22 +2,22 @@
   "schemaVersion": 1,
   "platforms": {
     "darwin-arm64": {
-      "version": "v22.23.4",
-      "filename": "node-v22.23.4-darwin-arm64.tar.gz",
-      "sha256": "c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428",
-      "directory": "node-v22.23.4-darwin-arm64",
+      "version": "v22.24.0",
+      "filename": "node-v22.24.0-darwin-arm64.tar.gz",
+      "sha256": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b",
+      "directory": "node-v22.24.0-darwin-arm64",
       "binary": "bin/node",
-      "nodeSha256": "2cc28a1880d0774616959f2210ee739bffa6ac695c887e8988a496a21271f6c0",
+      "nodeSha256": "4f84c06153e97c218e58201e9730761b0b7490aabc7eb176b3c358eca045ea92",
       "licenseSha256": "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4"
     },
     "win32-x64": {
-      "filename": "node-v24.22.2-win-x64.zip",
-      "sha256": "ca1bff5d8ead13c9f2ea404a176db46bd430704d5b5113734049fa365e7799e2",
-      "directory": "node-v24.22.2-win-x64",
+      "filename": "node-v24.24.0-win-x64.zip",
+      "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+      "directory": "node-v24.24.0-win-x64",
       "binary": "node.exe",
-      "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-      "version": "v24.22.2",
-      "licenseSha256": "ed34dd8e3f0a78dbaf00d0444ce8e285b015b765379c2e17880455f70370f8e9"
+      "nodeSha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+      "version": "v24.24.0",
+      "licenseSha256": "64baf6633cdbe45fcb8c0cabcb9c278b325b1ff1f828b51481d4e4e2b4c8c7c6"
     }
   }
 }

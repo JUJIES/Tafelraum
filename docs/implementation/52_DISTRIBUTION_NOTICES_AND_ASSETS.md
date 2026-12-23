@@ -79,11 +79,11 @@ gezielt fortschreiben; der Build generiert seine eigenen Belege nicht neu.
 
 ## Gebündelte Laufzeiten
 
-- **Public Mac Node22.23.4:** Der vollständige originale
-  [LICENSE-Text einschließlich Unterkomponenten](https://github.com/nodejs/node/blob/v22.23.4/LICENSE)
+- **Public Mac Node22.24.0:** Der vollständige originale
+  [LICENSE-Text einschließlich Unterkomponenten](https://github.com/nodejs/node/blob/v22.24.0/LICENSE)
   liegt unter `runtime-licenses/node/`. Er ist der tatsächlich vorbereiteten
   Desktop-Nodeversion zugeordnet, nicht automatisch einer beliebigen PATH-Version.
-- **Public Windows Node24.22.2:** Der Plattformadapter übernimmt die vollständige
+- **Public Windows Node24.24.0:** Der Plattformadapter übernimmt die vollständige
   originale LICENSE aus dem anhand des offiziellen SHA256 geprüften Node-ZIP und
   dokumentiert die tatsächlich gebündelten Binär-/Lizenzhashes. Die bewusst
   getrennten Plattformpins stehen in `scripts/desktop-node-runtime.json`.

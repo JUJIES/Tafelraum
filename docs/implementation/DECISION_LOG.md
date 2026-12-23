@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Desktop Node and web dependency security fixes
+
+Keep Mac on Node 22.24.0 and Windows on 24.24.0 for their respective
+platform baselines. Verify the official archives, binaries and licences
+against the desktop pins. Vite 8.2.6 and the locked es-toolkit 1.54.0
+address GHSA-p4f5-76q4-ffq7 and GHSA-mc5p-3gj7-h877 respectively.
+
 ## 2026-12-23 · Additional AI review in lesson chat
 
 Use a magnifying glass with a check mark and identify the read-only AI
