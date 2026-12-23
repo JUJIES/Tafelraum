@@ -84,7 +84,7 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
   const archivedAudio = item.status === 'confirmed' && item.references?.length === 1 ? listen : undefined;
   return <div ref={card} tabIndex={-1} className="chat-result" data-visual={visual || undefined} onDragEnd={() => onDrag()}>
     {ready && visual && <div className="chat-result-tile"><div className="chat-result-preview" draggable={!!offer} onDragStart={startDrag}><ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
-      conversationId={conversationId} ratio={ratio} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
+      conversationId={conversationId} ratio={ratio} worksheet={item.kind === 'worksheet'} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
     </div>}
     {visual && item.status === 'pending' && <div className="chat-result-tile" aria-hidden="true">
       <div className="chat-preview chat-preview-pending" data-page={ratio ? true : undefined}

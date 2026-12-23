@@ -1,3 +1,4 @@
+import {ChatPreviewLoading} from './ChatPreviewLoading';
 import {RenameActions} from './RenameActions';
 import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
@@ -30,6 +31,7 @@ const fileTypes = '.txt,.srt,.vtt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
 const activityLabels = {
+  image: 'Bild erstellen', interactive: 'Interaktives Material bereitstellen',
   read: 'Material lesen', worksheet: 'Arbeitsblatt erstellen', revision: 'Arbeitsblatt überarbeiten',
   proof: 'Druckansicht prüfen', offer: 'Material bereitstellen', archive: 'Material ablegen',
   place: 'Arbeitsblatt platzieren', review: 'KI-Zusatzprüfung',
@@ -38,14 +40,18 @@ const activityLabels = {
 function TurnProgress({turn}: {turn: ActiveChatTurn}) {
   const steps = turn.activities;
   const last = steps?.at(-1);
-  const current = last?.status === 'running' ? last.kind : undefined;
+  const current = steps?.slice().reverse().find(step => step.status === 'running')?.kind;
+  const preview = current === 'worksheet' || current === 'revision' ? 'worksheet'
+    : current === 'image' || current === 'interactive' ? current : undefined;
   return <>
     <p className="lesson-chat-status" role="status">
       <span className="lesson-chat-progress">{t(turn.progress)}</span>
     </p>
     {steps && last && <details className="chat-activity">
       <summary>
-        {(current === 'worksheet' || current === 'revision') && <span className="chat-paper" aria-hidden="true"/>}
+        {preview && <span className="chat-turn-preview" data-page={preview === 'worksheet' || undefined}>
+          <ChatPreviewLoading kind={preview}/>
+        </span>}
         {t(current ? activityLabels[current] : 'Arbeitsschritte')}
         <ChevronDown size={14} aria-hidden="true"/>
       </summary>

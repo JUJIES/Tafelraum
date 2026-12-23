@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Reserve chat preview geometry through decode
+
+Live image generation and interactive material offers use typed activity
+signals. No prompts, paths or private files are exposed. A released card
+keeps one layout while its image loads and fades in. When dimensions are
+unknown, contain the bitmap in a stable 16:10 frame. The workspace iframe
+loads separately. See [Lesson Chat](../../experiments/agent-integration/LESSON_CHAT.md).
+
 ## 2026-12-23 · Direct conversation actions and manual overview order
 
 Both chat lists target a row independently of the open conversation. Reuse

@@ -59,11 +59,17 @@ access checks. In the sidebar, image previews open in a modal. HTML previews ope
 the default browser. Worksheets show the print layout and open the fillable HTML
 entry. Use a common preview height. Printed worksheets follow the declared
 page orientation. For interactive materials without a print entry, use
-the portrait defaultViewport when present. The chat frame and thumbnail
-share interactivePreviewSize. PDFs, worksheets, images and browser screenshots
-use the decoded image dimensions. Fit the entire image into the bounded row
-without cropping or guessing a rotation. Reserve worksheet orientation or the interactive
-viewport while the thumbnail loads, falling back to 16:10. Once an offer is
+the defaultViewport when present. The private offer reserves the declared
+worksheet orientation or interactive viewport before thumbnail delivery.
+Keep a 16:10 slot for unknown dimensions, including generated images. Fit
+the complete decoded image inside without resizing the slot or rewrapping
+its neighbours. PDF previews still measure the rendered page.
+During generation a compact indicator follows real native image events,
+generate_image, worksheet steps and interactive offer preparation. The host
+does not know an HTML result exists until it is offered. Never infer output
+counts or dimensions from a prompt. The larger loading surface appears only
+when a result is authorized. Keep the current frame mounted during thumbnail
+delivery. Respect reduced motion and skip the crossfade when requested. Once an offer is
 authorized, opening the HTML is independent of thumbnail delivery. Revision
 offers carry a label and leave an open exercise intact until explicitly selected.
 Pending adoption uses an inert placeholder. A check by the result title means

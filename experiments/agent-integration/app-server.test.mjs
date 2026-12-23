@@ -348,6 +348,7 @@ test('native image tool is scoped to the image-capable personal thread and compl
   await writeFile(join(workspace,'agent-kit.json'),JSON.stringify({revision:'test',files:[]}));
   for (const [personal,imageInput,imageApproval] of [[true,true,true],[false,true,true],[true,false,true],[true,true,false]]) {
     const enabled=personal && imageInput && imageApproval;
+    const liveTurn=createLiveTurn('test','test',[]);
     const events=new EventEmitter();
     const seen=[];
     const turn={id:'turn',status:'completed'};
@@ -361,6 +362,10 @@ test('native image tool is scoped to the image-capable personal thread and compl
       if (method==='turn/start') {
         events.emit('rpc:turn/started',{threadId:'main',turn});
         const item={type:'imageGeneration',id:'generated',status:'completed',result:'generated-bytes'};
+        events.emit('rpc:item/started',{threadId:'main',turnId:'old',item});
+        assert.equal(liveTurn.snapshot('test').activities,undefined);
+        events.emit('rpc:item/started',{threadId:'main',turnId:'turn',item});
+        assert.deepEqual(liveTurn.snapshot('test').activities,enabled ? [{kind:'image',status:'running'}] : undefined);
         for (const turnId of ['old','turn','turn']) events.emit('rpc:item/completed',{threadId:'main',turnId,item});
         await rpc.activeTurn({id:42,method:'item/tool/call',params:{threadId:'main',turnId:'turn',tool:'image_assets',arguments:{}}});
         events.emit('rpc:item/completed',{threadId:'main',turnId:'turn',item:{type:'agentMessage',text:'Fertig'}});
@@ -373,7 +378,8 @@ test('native image tool is scoped to the image-capable personal thread and compl
       personal,navigation:true,imageInput,imageApproval});
     const author={evidence(){},close(){},async receiveNativeImage(item){await delay(5);seen.push(item.result)},
       async call(){seen.push('call');return []},async offerNativeImages(){seen.push('offer');return 1}};
-    await agent.turn({conversationId:'test',context:{},text:'test',author});
+    await agent.turn({conversationId:'test',context:{},text:'test',author,liveTurn});
+    assert.deepEqual(liveTurn.snapshot('test').activities,enabled ? [{kind:'image',status:'ended'}] : undefined);
     assert.deepEqual(seen,enabled ? ['generated-bytes','call','offer'] : ['call']);
     await agent.close();
   }

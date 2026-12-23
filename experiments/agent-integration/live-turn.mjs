@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 // Only these public categories may cross the live status boundary. Tool calls
 // are serialized, and returning from one does not imply a durable result.
 const activities = new Map([
+  ['generate_image', 'image'], ['offer_interactive', 'interactive'],
   ['read_material', 'read'], ['reopen_material_result', 'read'], ['read_worksheet_source', 'read'],
   ['stage_worksheet', 'worksheet'], ['stage_worksheet_pair', 'worksheet'], ['revise_worksheet', 'revision'],
   ['view_proof', 'proof'], ['offer_material', 'offer'], ['archive_file', 'archive'],

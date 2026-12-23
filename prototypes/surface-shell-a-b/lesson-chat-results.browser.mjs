@@ -239,6 +239,8 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
   let includeMixed = false;
   let removed = false;
   let offerCount = workspace ? 3 : width === 280 ? 2 : 1;
+  let releaseMedia;
+  const mediaReady = new Promise(resolve => { releaseMedia = resolve; });
   let releaseSheet;
   const sheetReady = new Promise(resolve => { releaseSheet = resolve; });
   let finishAdoption;
@@ -297,6 +299,7 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
     }});
     const body = route.request().postDataJSON();
     requests.push({path: url.pathname, body});
+    if (width === 364 && url.pathname.endsWith('/artifact-preview') && ['cloud', 'rain'].includes(body.artifactId)) await mediaReady;
     if (url.pathname.endsWith('/artifact-preview') && body.artifactId === 'sheet') await sheetReady;
     if (url.pathname.endsWith('/artifact-preview') && pdfs[body.artifactId]) {
       if (body.artifactId === 'pdf-large') return route.fulfill({status: 409, json: {error: 'Vorschau-Limit'}});
@@ -438,9 +441,31 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
     version++;
     await cards.nth(2).scrollIntoViewIfNeeded();
   }
+  const layout = () => results.evaluate(node => {
+    const top = node.getBoundingClientRect().top;
+    return [...node.querySelectorAll('.chat-preview, .chat-result-title')].map(element => {
+      const rect = element.getBoundingClientRect();
+      return [rect.left, rect.top - top, rect.width, rect.height];
+    });
+  });
+  if (width === 364) {
+    await results.locator('.chat-preview-loading[data-kind="image"][data-animate]').waitFor();
+    await results.locator('.chat-preview-loading[data-kind="interactive"][data-animate]').waitFor();
+    // The worksheet can finish its crossfade during the preference change.
+    const shimmer = () => results.locator('.chat-preview-loading[data-kind="image"]').evaluate(node => getComputedStyle(node, '::after').animationName);
+    assert.equal(await shimmer(), 'preview-sweep');
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    assert.equal(await shimmer(), 'none');
+    await page.emulateMedia({reducedMotion: 'no-preference'});
+    await screenshots(page, stem + '-Laden');
+  }
+  const initialLayout = await layout();
+  releaseMedia();
   for (const button of [sheet, cloud, rain]) {
     await button.locator('img').evaluate(img => img.decode());
   }
+  assert.deepEqual(await layout(), initialLayout, 'Preview and title positions stay fixed through decode');
+  await results.locator('.chat-preview-loading').first().waitFor({state: 'detached'});
   assert.equal(await exchange.locator('details:not(.lesson-chat-steering-history)').count(), 0);
   assert.equal(await exchange.getByRole('link', {name: 'Übersicht zur Kondensation · example.org'}).count(), 1);
   await page.mouse.move(1, 1);

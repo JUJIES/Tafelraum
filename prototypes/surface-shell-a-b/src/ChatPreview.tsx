@@ -1,3 +1,4 @@
+import {ChatPreviewLoading, type PreviewKind} from './ChatPreviewLoading';
 import {useChatTransfer, type ChatMaterialOffer} from './chat-material-transfer';
 import {createContext, useContext, useLayoutEffect, type ComponentProps, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowUpRight, Check, ExternalLink, FileText, FolderOpen, X} from 'lucide-react';
@@ -52,7 +53,16 @@ function useNearView(visibleOnly = false) {
   return {ref, near};
 }
 
-function Preview({title, src, open, follow, children, pdf, onCanvas, material, ratio}: {
+function previewLayout(ratio?: number) {
+  return {
+    style: ratio ? {'--page-ratio': ratio} as CSSProperties : undefined,
+    'data-page': ratio ? true : undefined,
+    'data-portrait': ratio && ratio <= 1 || undefined,
+  };
+}
+
+function Preview({title, src, open, follow, children, pdf, onCanvas, material, ratio, placeholder, near}: {
+  placeholder?: PreviewKind; near?: boolean;
   ratio?: number;
   material?: WorkspaceMaterial;
   onCanvas?: boolean;
@@ -62,6 +72,7 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
   const dialog = useRef<HTMLDialogElement>(null);
   const [measuredRatio, setPageRatio] = useState<number>();
   const pageRatio = measuredRatio ?? ratio;
+  const waitingForImage = placeholder === 'image' && !src;
   const opening = useRef<AbortController>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -74,7 +85,7 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
     const trigger = button.current;
     if (select && trigger) return () => select(current => current?.trigger === trigger ? undefined : current);
   }, [select, title, target?.kind]);
-  const label = select && target ? t('„{0}“ neben dem Chat öffnen', title) : follow ? t('{0} in der Stunde zeigen', title)
+  const label = waitingForImage ? t('Vorschau wird geladen…') : select && target ? t('„{0}“ neben dem Chat öffnen', title) : follow ? t('{0} in der Stunde zeigen', title)
     : open ? t('{0} im Browser öffnen', title) : t('{0} vergrößern', title);
   useEffect(() => () => opening.current?.abort(), []);
   async function activate() {
@@ -110,15 +121,15 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
   }
   return <>
     <button ref={button} className={pdf ? 'chat-preview chat-preview-pdf' : 'chat-preview'}
-      style={pageRatio ? {'--page-ratio': pageRatio} as CSSProperties : undefined}
-      data-page={pageRatio ? true : undefined} data-portrait={pageRatio && pageRatio <= 1 || undefined}
-      onLoadCapture={pdf || src ? event => {
+      {...previewLayout(pageRatio)}
+      data-reserved={placeholder} aria-busy={waitingForImage || undefined}
+      onLoadCapture={!placeholder && (pdf || src) ? event => {
         const image = event.target;
         if (image instanceof HTMLImageElement && image.naturalHeight) {
           setPageRatio(image.naturalWidth / image.naturalHeight);
         }
       } : undefined}
-      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy}
+      type="button" aria-label={label} aria-description={onCanvas ? t('Im Canvas') : undefined} title={label} disabled={busy || waitingForImage}
       onClick={event => {
         if (!select || !target) return void activate();
         select({...target, title, trigger: event.currentTarget,
@@ -127,10 +138,11 @@ function Preview({title, src, open, follow, children, pdf, onCanvas, material, r
           }});
       }}>
       {onCanvas && <CanvasCheck/>}
-      {children ?? (src ? <img src={src} alt="" draggable={false}/> : label)}
+      {placeholder && <ChatPreviewLoading kind={placeholder} animate={near} ready={!!src}/>}
+      {children ?? (src ? <img src={src} alt="" draggable={false}/> : placeholder ? null : label)}
     </button>
     {failed && <small role="alert">{t(pdf ? 'PDF konnte nicht geöffnet werden.' : 'Link konnte nicht geöffnet werden.')}</small>}
-    {!open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
+    {!waitingForImage && !open && !follow && target?.kind !== 'video' && <dialog className="chat-image-dialog" ref={dialog} aria-label={title}
       onKeyDown={event => event.stopPropagation()} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <button type="button" className="action-button icon-only" aria-label={t('Schließen')} onClick={() => dialog.current?.close()}><X size={20}/></button>
       <img src={src} alt={title}/>
@@ -215,7 +227,8 @@ export function MaterialReference({reference, onOpen, pdf: expectedPdf, audio, a
   </div>;
 }
 
-export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, posterOnly, pdf = false, available = true, ratio}: {
+export function ChatImage({title, id, connectionId, conversationId, media, interactive, video, posterOnly, pdf = false, available = true, ratio, worksheet}: {
+  worksheet?: boolean;
   ratio?: number;
   title: string; id: string; connectionId?: string; conversationId: string; media?: boolean; interactive?: boolean; video?: boolean; posterOnly?: boolean; pdf?: boolean; available?: boolean;
 }) {
@@ -238,12 +251,17 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
         for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
         return (await renderPdfMaterialPreview(bytes.buffer, signal)).src;
       }
-      return imageSource(type, data);
+      const url = imageSource(type, data);
+      if (video || posterOnly) return url;
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image.src;
     }
     void load().then(next => { if (!signal.aborted) setSrc(next); })
       .catch(() => { if (!signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [shouldLoad, media, conversationId, id, connectionId, pdf]);
+  }, [shouldLoad, media, conversationId, id, connectionId, pdf, video, posterOnly]);
   const open = interactive || pdf ? (signal: AbortSignal) => openArtifact(conversationId, id, connectionId, signal).then(result => result.path) : undefined;
   const workspace = useContext(ChatWorkspace);
   const material: WorkspaceMaterial | undefined = interactive || video ? {
@@ -254,15 +272,20 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
     {src && <img src={src} alt="" draggable={false}/>}
   </div>;
   const previewUnavailable = failed || !available;
+  // A late decode must not change row wrapping, even for older offers without dimensions.
+  const reservedRatio = !pdf && !video && available ? ratio ?? 16 / 10 : undefined;
+  const kind = worksheet ? 'worksheet' : interactive ? 'interactive' : 'image';
+  const placeholder = reservedRatio && !failed ? kind : undefined;
   return <div ref={ref}>
-    {src || pdf || material
-      ? <Preview title={title} ratio={previewUnavailable ? undefined : ratio} src={src} open={open} pdf={pdf} material={material}>
+    {src || pdf || material || placeholder
+      ? <Preview title={title} placeholder={placeholder} near={near} ratio={reservedRatio} src={src} open={open} pdf={pdf} material={material}>
         {pdf && !src ? <FileText size={24} aria-hidden="true"/>
-          : !src && !previewUnavailable ? <span className="chat-preview-loading" aria-hidden="true"/>
+          : !src && !previewUnavailable && video ? <span className="chat-preview-loading" aria-hidden="true"/>
+          : placeholder ? undefined
           : material && !src && workspace ? <span className="chat-preview-fallback">{t(video ? 'Video' : 'Interaktives Material')}</span>
           : interactive && !src ? <ExternalLink size={20} aria-hidden="true"/> : undefined}
       </Preview>
-      : <small>{t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}</small>}
+      : <small>{t('Vorschau nicht verfügbar')}</small>}
     {pdf && !src && <small className="chat-pdf-thumbnail-status" role="status">
       {t(previewUnavailable ? 'Vorschau nicht verfügbar' : 'Vorschau wird geladen…')}
     </small>}

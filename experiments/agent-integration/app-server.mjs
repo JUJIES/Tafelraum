@@ -336,6 +336,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       diagnostics?.event('native-thread', {threadId: diagnosticId(thread.id), effort: effort ?? opened.reasoningEffort});
       const searchResults = new Map();
       const imageIds = new Set();
+      const generating = new Set();
+      let endGeneration;
       let imageIssue = false;
       let reviewer;
       let reviewFailed = false;
@@ -395,11 +397,21 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         cancellation.abort();
         liveTurn?.stop();
       };
+      const onImageStart = ({threadId, turnId: itemTurn, item}) => {
+        if (!nativeImages || ended || cancellation.signal.aborted || threadId !== thread.id || itemTurn !== turnId
+          || item.type !== 'imageGeneration' || imageIds.has(item.id)) return;
+        if (!generating.size) endGeneration = liveTurn?.beginActivity?.('generate_image');
+        generating.add(item.id);
+      };
       const onItem = ({threadId, turnId: itemTurn, item}) => {
         if (ended || cancellation.signal.aborted || threadId !== thread.id || itemTurn !== turnId) return;
         diagnostics?.native(item);
         if (nativeImages && item.type === 'imageGeneration' && !imageIds.has(item.id)) {
           imageIds.add(item.id);
+          if (generating.delete(item.id) && !generating.size) {
+            endGeneration?.(item.status === 'completed');
+            endGeneration = undefined;
+          }
           replayUnsafe = true;
           if (item.status === 'completed') {
             toolWork = toolWork.then(async () => {
@@ -467,6 +479,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       events.on('rpc:turn/plan/updated', onPlan);
       events.on('rpc:item/agentMessage/delta', onDelta);
       liveTurn?.signal.addEventListener('abort', interrupt, {once: true});
+      events.on('rpc:item/started', onImageStart);
       events.on('rpc:item/completed', onItem);
       events.on('rpc:turn/completed', onCompleted);
       events.on('rpc:serverRequest/resolved', onQuestionResolved);
@@ -566,7 +579,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
               outcome = reviewFailed ? 'failed' : 'returned';
               return;
             }
-            endActivity = liveTurn?.beginActivity?.(params.tool);
+            const interactive = params.tool === 'offer_material' && params.arguments?.kind === 'interactive';
+            endActivity = liveTurn?.beginActivity?.(interactive ? 'offer_interactive' : params.tool);
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             if (['stage_worksheet','stage_worksheet_pair','revise_worksheet'].includes(params.tool)) needsReview = true;
             failure = undefined;
@@ -706,6 +720,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         events.off('rpc:turn/plan/updated', onPlan);
         events.off('rpc:item/agentMessage/delta', onDelta);
         liveTurn?.signal.removeEventListener('abort', interrupt);
+        events.off('rpc:item/started', onImageStart);
         events.off('rpc:item/completed', onItem);
         events.off('rpc:turn/completed', onCompleted);
         events.off('rpc:serverRequest/resolved', onQuestionResolved);

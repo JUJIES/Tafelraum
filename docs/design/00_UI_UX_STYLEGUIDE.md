@@ -62,6 +62,11 @@ panel layout transition. Fade in archive and chat menus without moving
 focus or drop targets. Respect reduced motion. Do not delay commands,
 animate ink or change the projected scene to provide control feedback.
 
+Private chat previews reserve their final slot before loading. Animate
+only the light and glint inside it with opacity and transforms. Crossfade
+after decode using the shared preview timing, with a static reduced-motion
+state. Loading must not block opening authorized interactive material.
+
 ## Renaming
 
 Use a checkmark to confirm and an X to cancel, in that order. Give both

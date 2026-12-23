@@ -62,7 +62,7 @@ export function chatWebSources(value: unknown) {
 }
 type ChatTurnIdentity = {id: string; conversationId: string; pendingRequestId?: string; pendingApprovalId?: string};
 export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 'answer' | 'attachments' | 'steering'> & {
-  activities?: {kind: 'read' | 'worksheet' | 'revision' | 'proof' | 'offer' | 'archive' | 'place' | 'review';
+  activities?: {kind: 'image' | 'interactive' | 'read' | 'worksheet' | 'revision' | 'proof' | 'offer' | 'archive' | 'place' | 'review';
     status: 'running' | 'ended' | 'failed'}[];
   progress: string; pending?: ChatRequest; steerable?: boolean;
 };
