@@ -34,6 +34,53 @@ button:focus-visible {
   background-color: var(--button-hover-bg);
 }
 
+/* Keep the full touch target. Only the paint around the glyph is circular. */
+@property --icon-tint {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+:root {
+  --icon-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --row-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --row-current: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+:root .app-shell :is(
+    .topbar-utility-group .action-button.icon-only,
+    .archive-toggle, .archive-add-button, .archive-folder-edit-action,
+    .archive-create-row button, .archive-trash-item > button,
+    .toolbar .tool-button, .toolbar .action-button.icon-only, .toolbar .drag-handle,
+    .toolbar-visibility-button, .toolbar-overflow-button, .student-notes-trigger,
+    .lesson-chat-panel .action-button.icon-only:not(.lesson-chat-send, .chat-review[aria-pressed="true"])) {
+  --button-hover-bg: transparent;
+  background-image: radial-gradient(circle, var(--icon-tint, transparent) 15px, transparent 16px);
+  transition: --icon-tint var(--control-hover), color var(--control-hover), transform var(--control-select);
+
+  &:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
+    --icon-tint: var(--icon-hover);
+    outline: none;
+  }
+
+  &:focus-visible {
+    --icon-tint: color-mix(in srgb, var(--text) 14%, transparent);
+  }
+
+  &:active:not(:disabled) { transition-duration: var(--control-press); }
+}
+
+/* Text actions keep the shape of the entry, including labelled plus actions. */
+:is(.class-picker-trigger, .class-picker-option, .class-picker-actions button,
+    .archive-subject-create, .archive-context-menu button, .lesson-chat-title button,
+    .lesson-chat-menu button, .lesson-chat-row, .lesson-chat-edge, .chat-model-list button) {
+  --button-hover-bg: var(--row-hover);
+}
+
+@media (forced-colors: active) {
+  :root .app-shell button:focus-visible { outline: 2px solid Highlight; }
+}
+
 /* Semantic actions keep their color; pointer and keyboard use the same emphasis. */
 button:is(.is-danger, .is-destructive, .document-image-primary,
   .live-host-primary, .live-host-end, .mobile-capture-start):is(:hover, :focus-visible):not(:disabled) {

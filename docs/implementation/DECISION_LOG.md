@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Compact teacher hover feedback
+
+Paint a small circular highlight inside teacher icon controls. Preserve
+their touch areas and selected tool marker. Keep list highlights rectangular
+and separate nested archive actions from the parent row's hover. No changes
+to event routing, content, persistence or the classroom projection.
+
 ## 2026-12-23 · Teacher controls and chat draft updates
 
 Use shared interaction timings for control states, menus and previews.

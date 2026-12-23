@@ -64,7 +64,23 @@ animate ink or change the projected scene to provide control feedback.
 
 ## Shared neutral button states
 
-Teacher and Room controls use `src/button-states.css`. On neutral shell, toolbar, settings and dialog buttons, hover and keyboard focus use the same internal `--button-hover-bg` surface. It mixes `--toolbar-strong` with 12% text colour, including on buttons with existing backgrounds. Do not add an external blue ring or focus offset, including on an automatically focused close button. Keyboard focus must stay visible. Active selections, destructive actions, inputs and canvas handles retain their distinct states.
+Teacher and Room controls use `src/button-states.css`. Keep the hit area
+independent of the painted hover surface. Teacher top bar, toolbar and
+sidebar icon controls use a centred 32 px circle with 8% text colour.
+Keyboard focus uses the same circle with stronger contrast. Keep at least
+48 × 48 CSS pixels available for input. Selected tools retain the dock edge
+marker. Keep semantic actions such as Send, destructive actions and canvas
+handles distinct.
+
+Archive and conversation entries retain their row shape. Use 5% text
+colour for hover and 8% for the current entry with its selection stripe.
+When a pointer crosses onto a separate add or restore button, clear the
+parent hover immediately. A labelled action remains a single target.
+
+Other neutral buttons use the internal `--button-hover-bg` surface for
+pointer and keyboard. Keep focus visible inside the control. Check the
+toolbar, both sidebars and keyboard focus with `lesson-chat-shell.browser.mjs`
+after building, and run `npm run test:button-states` for shared controls.
 
 Selected material quick actions use `--on-accent` on `--accent`. Hover and keyboard focus change the background to `--accent-strong` while keeping the icon legible. Disabled actions keep their resting appearance on hover.
 

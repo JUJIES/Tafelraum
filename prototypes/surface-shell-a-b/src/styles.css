@@ -1104,7 +1104,7 @@ button {
 }
 
 .lesson-material-item:hover {
-  background: var(--toolbar-strong);
+  background: var(--row-hover);
 }
 
 .lesson-material-item[data-focused="true"] {
@@ -1362,9 +1362,12 @@ button {
   to { opacity: 1; }
 }
 
-.archive-branch summary:hover {
-  background: var(--toolbar-strong);
+.archive-branch summary:hover:not(:has(> button:hover, .archive-folder-edit)) {
+  background: var(--row-hover);
 }
+
+/* Crossing from the label to its separate action clears the row immediately. */
+.archive-branch summary:has(> button:hover) { transition: none; }
 
 .archive-sortable {
   position: relative;
@@ -1380,7 +1383,7 @@ button {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.archive-sortable.is-archive-selected:hover {
+.archive-sortable.is-archive-selected:hover:not(:has(> button:hover)) {
   background: color-mix(in srgb, var(--accent-soft) 86%, transparent);
 }
 
@@ -1691,7 +1694,6 @@ button {
 
 .archive-create-row button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .archive-create-row button[type="submit"]:not(:disabled) {
@@ -1764,7 +1766,7 @@ button {
 
 .archive-trash > summary:hover {
   color: var(--text);
-  background: var(--toolbar-strong);
+  background: var(--row-hover);
 }
 
 .archive-trash > summary svg {
@@ -1788,8 +1790,8 @@ button {
   border-radius: 9px;
 }
 
-.archive-trash-item:hover {
-  background: var(--toolbar-strong);
+.archive-trash-item:hover:not(:has(> button:hover)) {
+  background: var(--row-hover);
 }
 
 .archive-trash-copy {
@@ -1960,12 +1962,12 @@ button {
 
 .lesson-link:hover {
   color: var(--text);
-  background: var(--toolbar-strong);
+  background: var(--row-hover);
 }
 
 .lesson-link[aria-current="page"] {
   color: var(--text);
-  background: var(--accent-soft);
+  background: var(--row-current);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
@@ -4217,7 +4219,7 @@ button {
   cursor: pointer;
 }
 
-.toolbar-visibility-button:is(:hover, :focus-visible),
+.toolbar-visibility-button:is(:hover, :focus-visible) { color: var(--text); }
 .toolbar-recall:is(:hover, :focus-visible) { color: var(--text); background: var(--toolbar-strong); }
 
 .toolbar-visibility-button .fluent-toolbar-icon,
@@ -4325,14 +4327,13 @@ button {
 .toolbar-overflow-button {
   border: 0;
   color: var(--text-muted);
-  background: color-mix(in srgb, var(--toolbar-strong) 54%, transparent);
+  background: transparent;
   cursor: pointer;
   transition: color var(--control-hover), background-color var(--control-hover), transform var(--control-select);
 }
 
 .toolbar-overflow-button:is(:hover, :focus-visible) {
   color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .toolbar-overflow-button:disabled {
@@ -4636,7 +4637,6 @@ button {
 
 .topbar .action-button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--text);
-  background: var(--toolbar-strong);
 }
 
 .toolbar :is(.toolbar-items button, .toolbar-visibility-button, .toolbar-overflow-button, .drag-handle) {
@@ -4707,7 +4707,7 @@ button {
 .toolbar .tool-button[aria-pressed="true"] {
   position: relative;
   color: var(--text);
-  background: var(--canvas-soft);
+  --icon-tint: var(--row-hover);
 }
 
 .student-notes-trigger {

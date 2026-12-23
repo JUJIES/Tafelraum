@@ -1,6 +1,7 @@
 // Run after the web build. The archive, teacher access and ChatGPT replies are synthetic.
 import {holdChatRoute, newChatPage} from './lesson-chat-test-helpers.mjs';
 import assert from 'node:assert/strict';
+import {settle as settleMotion} from '../../scripts/browser-animation.mjs';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -108,6 +109,31 @@ try {
       const edge = page.locator('.lesson-chat-edge');
       await edge.locator('svg').waitFor();
       await page.locator('.toolbar button[aria-label="Material hinzufügen"]:enabled').waitFor();
+      const iconHover = async target => {
+        await target.hover();
+        await settleMotion(target);
+        const paint = await target.evaluate(node => {
+          const style = getComputedStyle(node);
+          return {width: node.offsetWidth, height: node.offsetHeight, image: style.backgroundImage,
+            surface: style.backgroundColor, tint: style.getPropertyValue('--icon-tint')};
+        });
+        assert.ok(paint.width >= 48 && paint.height >= 48);
+        assert.equal(paint.surface, 'rgba(0, 0, 0, 0)');
+        assert.match(paint.image, /radial-gradient/);
+        assert.notEqual(paint.tint, 'rgba(0, 0, 0, 0)');
+        return paint.image;
+      };
+      const highlight = await iconHover(page.locator('.settings-trigger'));
+      assert.equal(await iconHover(page.locator('.toolbar button[aria-label="Auswahl"]')), highlight);
+      const series = page.locator('.archive-series > summary').first();
+      const rowColor = () => series.evaluate(node => getComputedStyle(node).backgroundColor);
+      const idle = await rowColor();
+      await series.hover();
+      await settleMotion(series);
+      assert.notEqual(await rowColor(), idle);
+      assert.equal(await iconHover(series.locator('.archive-add-button')), highlight);
+      assert.equal(await rowColor(), idle, 'The add button must not highlight its parent row');
+      await page.mouse.move(10, 10);
       // Inspect a real intermediate frame independently of the test machine's frame rate.
       const checkSlide = async (control, property) => {
         const sample = await page.evaluate(async ({control, property}) => {
@@ -415,6 +441,9 @@ try {
       const painted = await painting.evaluate(node => node.toDataURL());
       await page.keyboard.press('Escape');
       await edge.click();
+      // Reload changed the theme variant. Compare controls in the same palette.
+      const currentHighlight = await iconHover(page.locator('.settings-trigger'));
+      assert.equal(await iconHover(button('Arbeitsbereich öffnen')), currentHighlight);
       await button('Arbeitsbereich öffnen').click();
       const management = button('Gespräch verwalten');
       const menu = page.locator('.lesson-chat-menu');

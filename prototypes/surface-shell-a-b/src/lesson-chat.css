@@ -143,8 +143,14 @@
   border-inline-start: 2px solid transparent;
   text-align: start;
 }
-.lesson-chat-panel .lesson-chat-row[aria-current="true"] { border-inline-start-color: var(--accent); background: var(--toolbar-strong); }
-.lesson-chat-panel .lesson-chat-row[aria-current="true"]:focus-visible { background: var(--button-hover-bg); }
+.lesson-chat-panel .lesson-chat-row[aria-current="true"] {
+  border-inline-start-color: var(--accent);
+  background: var(--row-current);
+  --button-hover-bg: var(--row-current);
+}
+.lesson-chat-panel .lesson-chat-row:focus-visible {
+  --button-hover-bg: color-mix(in srgb, var(--text) 12%, transparent);
+}
 .lesson-chat-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lesson-chat-row-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-muted); font-size: 12px; }
 .lesson-chat-trash > summary { min-height: 48px; align-content: center; padding-inline: 8px; cursor: pointer; }
@@ -404,10 +410,8 @@
   padding: 0;
   border-radius: 50%;
 }
-.lesson-chat-actions .action-button.icon-only:not(.lesson-chat-send, .chat-review[aria-pressed="true"]):hover {
-  background: radial-gradient(circle, var(--toolbar-strong) 14px, transparent 15px);
-}
 .lesson-chat-actions .action-button.icon-only > svg { width: 18px; height: 18px; }
+.lesson-chat-actions :is(.lesson-chat-send, .chat-review[aria-pressed="true"]) { --button-hover-bg: transparent; }
 .lesson-chat-panel .lesson-chat-actions .lesson-chat-send {
   color: var(--surface);
   background: transparent;
