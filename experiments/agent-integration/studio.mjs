@@ -689,7 +689,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     }
   }
 
-  async function lessonContext(args, signal) {
+  async function lessonContext(args, signal, reviewer) {
     if (!contextFiles) throw Error('Stundenkontext ist nicht erreichbar.');
     const {files, attached} = contextFiles;
     if (args.action === 'list' && !args.lesson && !lessons.originId) {
@@ -700,7 +700,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     if (typeof args.id !== 'string' || !args.id) throw Error('Wähle die ID einer Kontextdatei.');
     if (args.action === 'read') {
       const uploaded = !args.lesson && attached.find(item => item.id === args.id);
-      const options = {...args, signal, workspace, staging: contextFiles.attachmentStaging};
+      // A reviewer may inspect documents but must never trigger a media working copy.
+      const options = {...args, signal, workspace: reviewer ? undefined : workspace, staging: contextFiles.attachmentStaging};
       if (uploaded) return attachmentInput(uploaded, options);
       return readSource(args.lesson || lessons.originId, 'context', signal, async id =>
         attachmentInput(await files.readContext(id, args.id), {...options, lesson: id}));
@@ -1052,7 +1053,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         throw new Declined('Importierte Altbeiträge sind von der automatischen Suche ausgeschlossen.');
       }
       case 'lesson_context':
-        return await lessonContext(args, signal);
+        return await lessonContext(args, signal, record.reviewer);
       case 'reference_lesson_object': {
         const reference = await resolveReference(lessons, {kind: args.kind, lessonId: args.lesson, path: args.locator, clipId: args.locator},
           (lesson, type) => authorize(lesson, type, signal));
@@ -1205,10 +1206,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     offerNativeImages: signal => explicitOffer ? 0 : pictures.offer(signal),
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
-    async call(name, args, signal, progress = () => {}) {
+    async call(name, args, signal, progress = () => {}, {reviewer = false} = {}) {
       const loggedArgs = name === 'archive_request' && args.action === 'update-style' ? {action: args.action} : isMediaTool(name) || ['image_assets', 'read_transcript', 'view_video', 'web_browser', 'request_material_deletion', 'archive_file', 'listen_to_audio', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = createHash('sha256').update(JSON.stringify([name, args])).digest('hex');
-      const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
+      const record = {name, ...(reviewer && {reviewer}), repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);
       toolCalls.push(record);
       const start = performance.now();

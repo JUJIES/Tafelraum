@@ -357,15 +357,30 @@ Exported templates contain no answers from the live canvas. The teacher
 canvas matches compatible controls and handles possible loss locally.
 
 The development and desktop staging pin is Codex 0.180.0. Keep
-`agents.enabled=false` for normal chat. The host authorizes tool calls only
-for the active parent thread and turn. A separate synthetic live probe used
-`multi_agent_v2` and `multi_agent_v2_dynamic_tools` with a read-only tool
-catalogue and an explicit request to delegate. Bind the child's ID from
-the parent's `subAgentActivity` started item to the child's own turn before
-serving reads. A thread-start notification alone was insufficient. A future
-integration must scope permissions and revocation per child, track source
-dependencies, cancel descendants and count usage separately by thread.
-Never forward the parent's full tool handler to a child.
+`agents.enabled=false`. Native V2 spawning inherits scratch write access.
+**Agentenrechte → Unabhängige Zweitmeinung** instead enables an optional
+`review_material` tool in personal chat with an isolated account worker.
+This local preference defaults to off and applies to the next send. It grants
+no source rights. A changed request cannot retry under the same receipt
+or reuse a thread with different capabilities.
+
+The main agent chooses whether to ask and what to adopt. At most one
+review per turn runs on the selected model and effort. The ephemeral
+`isolatedDynamicTools` thread receives the review question, explicit
+instructions and a restricted read catalogue. Require no environments,
+the verified read-only `tafelraum_search` profile and disabled networking.
+Bind every call to the review thread and turn. Dispatch on a separate
+queue through Studio's existing source checks and tracking. Allow archive
+lookup, lesson and Kit reads, proof inspection and isolated material previews.
+Do not forward parent history, write tools, media generation or further
+delegation. Only the main answer and normal activity appear in chat.
+
+Stop the worker on cancellation, loss of access or its two-minute deadline.
+Report failure without automatic replay. On parent failure preserve a
+checked worksheet through the normal private offer path when still allowed.
+Record reviewer tool events separately. Combine complete usage deltas in
+`tokens`, keep `tokenBreakdown` in private diagnostics and logs, and retain
+only the parent baseline across turns.
 
 Codex owns the history, tool context, prompt cache and compaction. Tool
 definitions persist with the native thread. A changed tool contract uses

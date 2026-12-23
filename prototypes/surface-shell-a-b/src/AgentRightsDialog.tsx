@@ -204,6 +204,8 @@ function Rights({chat}: {chat: LessonChat}) {
           {t('Passende Inhalte an ChatGPT · bis zum Widerruf')}
         </AgentRightRow>}
         {chat.automation && <ChatAutomation chat={chat}/>}
+        {chat.automation && chat.status?.reviewAvailable && <AgentRightRow label={t('Unabhängige Zweitmeinung')} checked={chat.review}
+          onChange={chat.toggleReview} help={t('Der Assistent kann bei Bedarf einen zweiten Agenten mit freigegebenen Inhalten um Rat fragen. Das kostet zusätzliche Zeit und Tokens. Gilt ab dem nächsten Auftrag auf diesem Gerät.')}/>}
         {chat.automation && <AgentRightRow label={t('Eingabevorschläge')} checked={chat.suggestions}
           onChange={chat.toggleSuggestions}
           help={t('Nach einer Antwort kann Codex über deinen ChatGPT-Plan eine nächste Nachricht vorschlagen. Enter übernimmt den Text, ein zweites Enter sendet ihn.')}/>}

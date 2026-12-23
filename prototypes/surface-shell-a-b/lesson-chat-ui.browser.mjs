@@ -208,7 +208,7 @@ async function connectedFixture(page, origin) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, email: connectionId + '@example.invalid'},
+        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, reviewAvailable: true, email: connectionId + '@example.invalid'},
         busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages, context,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
@@ -672,6 +672,12 @@ try {
       if (workspace) await button('Zur Seitenleiste', 'Back to sidebar').click();
       await settingsEntry.click();
       await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
+      const review = rightsDialog.getByRole('switch', {name: de ? 'Unabhängige Zweitmeinung' : 'Independent second opinion'});
+      assert.equal(await review.isChecked(), false);
+      await review.click();
+      assert.equal(await review.isChecked(), true);
+      await review.click();
+      assert.equal(await review.isChecked(), false);
       const predictions = rightsDialog.getByRole('switch', {name: de ? 'Eingabevorschläge' : 'Message suggestions'});
       assert.equal(await predictions.getAttribute('aria-checked'), 'true');
       await predictions.click();

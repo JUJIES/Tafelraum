@@ -34,14 +34,14 @@ export function startTurnDiagnostics(identity) {
         status: ['completed', 'failed', 'declined', 'inProgress', 'interrupted'].includes(status) ? status : undefined,
         exitCode: Number.isSafeInteger(exitCode) ? exitCode : undefined});
     },
-    call({callId: id, tool, arguments: args}, schemas) {
+    call({callId: id, tool, arguments: args}, schemas, reviewer = false) {
       // Only record names and actions declared by the host. Arguments are private.
       const schema = schemas.get(tool);
       const name = schemas.has(tool) ? tool : 'unknown';
       const value = args?.action ?? args?.scope;
       const allowed = schema?.properties?.action?.enum ?? schema?.properties?.scope?.enum;
       const action = typeof value === 'string' && allowed?.includes(value) ? value : undefined;
-      const row = event('tool', {callId: diagnosticId(id), name, action});
+      const row = event('tool', {...(reviewer && {reviewer: true}), callId: diagnosticId(id), name, action});
       currentCall = row.callId;
       return (outcome, fields) => {
         Object.assign(row, {outcome, durationMs: sinceStart() - row.atMs}, fields);
@@ -52,7 +52,7 @@ export function startTurnDiagnostics(identity) {
       event('effect', {effectId: diagnosticId(id), callId: currentCall, status});
     },
     offer(id) { event('offer', {artifactId: diagnosticId(id), callId: currentCall}); },
-    usage(tokens) { entry.tokens = tokens; },
+    usage(tokens, breakdown) { entry.tokens = tokens; if (breakdown) entry.tokenBreakdown = breakdown; },
     snapshot(outcome) {
       return structuredClone({...entry, outcome, durationMs: sinceStart()});
     },

@@ -335,7 +335,7 @@ export async function createLessonChatHost({
     return false;
   }
 
-  async function connectAgent(conversationId, durable) {
+  async function connectAgent(conversationId, durable, review) {
     const account = login;
     const collection = await collectionGranted(account);
     if (closing || !account || account !== login || contextRemoval || collectionChange) {
@@ -348,7 +348,7 @@ export async function createLessonChatHost({
     const directSearch = () => searchAvailable && automation?.allowsSearch() === true;
     if (connection?.imageApproval !== directImages() || connection?.nativeSearch !== directSearch() || connection?.agent?.stopped || connection?.collection !== collection
       || connection?.conversationId !== conversationId || connection?.login !== account
-      || connection?.durable !== durable) retire(connection);
+      || connection?.review !== review || connection?.durable !== durable) retire(connection);
     if (connection && navigation) await checkAccess(connection);
     // One authenticated process serves successive, separately sandboxed threads.
     // Wait until the last thread is unloaded before reopening its snapshot.
@@ -361,7 +361,7 @@ export async function createLessonChatHost({
           item.slug === account.chatgpt?.model && item.imageInput)),
         audioInput: Boolean(navigation && authoring && session?.status().models?.some(item =>
           item.slug === account.chatgpt?.model && item.audioInput)),
-        conversationId, login: account, collection, durable, nativeSearch, imageApproval: directImages(), sources: new Map(),
+        conversationId, login: account, collection, durable, review, nativeSearch, imageApproval: directImages(), sources: new Map(),
         chatSources: new Set(), materialRevocations: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(), previews: new Map(),
       };
@@ -381,7 +381,7 @@ export async function createLessonChatHost({
         const options = {
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
           canvasCapture: Boolean(captureCanvas), labCanvas: Boolean(lab?.page),
-          imageApproval: current.imageApproval, imageInput: current.imageInput, audioInput: current.audioInput,
+          review, imageApproval: current.imageApproval, imageInput: current.imageInput, audioInput: current.audioInput,
           mediaEnabled: Boolean(media && navigation && authoring),
           browserEnabled: Boolean(current.login.browser), searchEnabled: searchAvailable, nativeSearch,
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
@@ -501,7 +501,7 @@ export async function createLessonChatHost({
     const model = login?.chatgpt?.model;
     const effort = login?.effort ?? status.models?.find(item => item.slug === model)?.defaultEffort;
     return {...status, model, effort, ...(status.phase === 'connected' && {
-      searchAvailable,
+      searchAvailable, reviewAvailable: Boolean(personal && navigation && authoring && login?.chatgpt?.openIsolated),
     })};
   }
 
@@ -1449,6 +1449,7 @@ export async function createLessonChatHost({
       conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
       test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
     } = body ?? {};
+    const review = body?.review === true && connectionStatus().reviewAvailable === true;
     if (canvasRevision !== undefined) return {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'};
     if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
       return {error: 'Ungültige Stunde.'};
@@ -1472,8 +1473,8 @@ export async function createLessonChatHost({
     const turnId = clientTurnId.toLowerCase();
     const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
       saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
-      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort])]);
-    return {conversationId, turnId, requestHash, text, lessonId, contextLessonId, revision, recall,
+      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort]), ...(review ? ['review-v1'] : [])]);
+    return {conversationId, turnId, requestHash, review, text, lessonId, contextLessonId, revision, recall,
       legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep};
   }
 
@@ -1604,7 +1605,7 @@ export async function createLessonChatHost({
       }
       if (recall.length) retire(connection);
       const durable = Boolean(nativeHistory && action === 'turn' && !recall.length);
-      current = await connectAgent(conversationId, durable);
+      current = await connectAgent(conversationId, durable, request.review);
       current.turnFinished = completion.promise;
       if (assignedWorkModeVersion !== workModeVersion) {
         retire(current);

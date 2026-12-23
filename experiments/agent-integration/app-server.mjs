@@ -11,6 +11,7 @@ import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdir, mkdtemp, rm, realpath, stat, writeFile} from 'node:fs/promises';
 import {diagnosticId} from './turn-diagnostics.mjs';
+import {createReview, reviewTool, reviewUsage, keepCheckedDraft} from './review.mjs';
 import {createTurnUsage} from './run-log.mjs';
 import {studioTools, canvasViewTool, listenTool, measureSpeechTool, videoTool} from './studio.mjs';
 import {webBrowserTool} from './web-browser.mjs';
@@ -91,7 +92,7 @@ export function threadTools({authoring, navigation, mediaEnabled, imageInput, au
 }
 
 export function nativeToolVersion(options) {
-  return createHash('sha256').update(JSON.stringify([threadTools(options), Boolean(options.imageApproval)])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([threadTools(options), Boolean(options.imageApproval), ...(options.review ? ['review-v1'] : [])])).digest('hex');
 }
 
 // Codex advertises its system skills separately from the verified teaching kit.
@@ -190,7 +191,7 @@ async function unloadThread(rpc, threadId, persistent = false) {
   } catch { await rpc.close(); }
 }
 
-// An isolated search or image worker shares authentication, never the main conversation.
+// An isolated search, review or image worker shares authentication, never the main conversation.
 export async function openIsolatedThread(grant, signal) {
   const {rpc} = grant;
   await grant.verifyAccount();
@@ -218,7 +219,7 @@ export async function openIsolatedThread(grant, signal) {
   };
 }
 
-export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, checkAccess, mediaEnabled = false, imageApproval = false, imageInput = false, audioInput = false, browserEnabled = false, searchEnabled = false, nativeSearch = false, persistent = false, resumeThread, canvasCapture = false, labCanvas = false}) {
+export async function connectAppServer({binary, home, workspace, kit, modelEndpoint, chatgpt, authoring = Boolean(chatgpt), navigation = false, personal = false, review = false, checkAccess, mediaEnabled = false, imageApproval = false, imageInput = false, audioInput = false, browserEnabled = false, searchEnabled = false, nativeSearch = false, persistent = false, resumeThread, canvasCapture = false, labCanvas = false}) {
   const index = navigation ? await kitIndex(kit) : undefined;
   const skillRoot = await index?.verifiedSkillRoot();
   const orientation = navigation && authoring ? await index.orientation() : '';
@@ -275,6 +276,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       'Beurteile die fachliche, visuelle und funktionale Qualität im Umfang des Auftrags. Melde tatsächliche Prüfungen und offene Abnahmen getrennt.',
     ].join('\n');
     const dynamicTools = fixture?.tools ?? threadTools({authoring, navigation, mediaEnabled, imageInput, audioInput, browserEnabled, searchEnabled, nativeSearch, canvasCapture, labCanvas});
+    const canReview = review && managed && personal && navigation && authoring && checkAccess && chatgpt.openIsolated;
+    if (canReview) dynamicTools.push(reviewTool);
     const toolSchemas = new Map(dynamicTools.map(tool => [tool.name, tool.inputSchema]));
     const startThread = () => request('thread/start', {
       cwd: workspace, model: chatgpt?.model ?? defaultModel, ephemeral: !persistent, permissions: lessonPermissions, approvalPolicy: 'never',
@@ -333,6 +336,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       const searchResults = new Map();
       const imageIds = new Set();
       let imageIssue = false;
+      let reviewer;
+      let reviewFailed = false;
       let toolWork = Promise.resolve();
       let replayUnsafe = false;
       let reply = '';
@@ -346,6 +351,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       function endTurn(result) {
         if (ended) return;
         ended = true;
+        reviewer?.cancel();
         liveTurn?.setSteering(undefined);
         for (const id of pendingQuestions) liveTurn?.dismissNativeQuestion(id);
         pendingQuestions.clear();
@@ -453,6 +459,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       }
 
       rpc.activeTurn = async ({id, method, params}) => {
+        if (!ended && reviewer?.dispatch({id, method, params})) return;
         if (method === 'item/tool/requestUserInput') {
           if (ended || cancellation.signal.aborted || params.threadId !== thread.id || params.turnId !== turnId || !liveTurn) {
             send({id, error: {code: -32602, message: 'No active conversation for this question'}});
@@ -506,6 +513,29 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           try {
             if (checkAccess && !await checkAccess()) { outcome = 'access-denied'; return; }
             cancellation.signal.throwIfAborted();
+            if (params.tool === reviewTool.name) {
+              if (!canReview || reviewer) {
+                sent = await sendToolResult(id, {success: false, contentItems: [
+                  {type:'inputText', text:'Keine weitere Zweitmeinung verfügbar.'}]});
+                outcome = 'declined';
+                return;
+              }
+              reviewer = createReview({chatgpt, effort, tools: dynamicTools, author, signal: cancellation.signal,
+                checkAccess, diagnostics, send});
+              progress?.('Unabhängige Zweitmeinung einholen …');
+              diagnostics?.event('review-start');
+              let text;
+              try {
+                text = await reviewer.run(params.arguments?.question);
+              } catch {
+                reviewFailed = true;
+                text = 'Zweitmeinung nicht verfügbar. Keine Wiederholung. Kennzeichne die fehlende Prüfung.';
+              }
+              diagnostics?.event('review-end', {success: !reviewFailed});
+              sent = await sendToolResult(id, {success: !reviewFailed, contentItems: [{type:'inputText', text}]});
+              outcome = reviewFailed ? 'failed' : 'returned';
+              return;
+            }
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             failure = undefined;
             sent = await sendToolResult(id, {success: true, contentItems});
@@ -587,6 +617,11 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           const saved = applied.archiveOnly ? 'Arbeitsblatt und Lösung archiviert.' : 'Canvas gespeichert.';
           return {text: saved + ' Der Agentenlauf endete vor der Antwort.', applied};
         }
+        if (reviewer && !applied && (completed.status !== 'completed' || !reply.trim())
+          && !author.toolCalls?.some(call => call.name === 'offer_material' && call.ok)
+          && await keepCheckedDraft(author, cancellation.signal, checkAccess)) {
+          return {text: 'Der Auftrag endete vor der abschließenden Antwort. Das geprüfte Arbeitsblattpaar ist als privater Entwurf verfügbar.', interrupted: true};
+        }
         if (failure && (!navigation || completed.status !== 'completed' || !reply.trim())) throw failure;
         if (completed.status !== 'completed') {
           const info = completed.error?.codexErrorInfo;
@@ -601,6 +636,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             imageIssue = true;
           }
         }
+        if (reviewFailed && !/Zweit(meinung|prüfung)/i.test(reply)) reply += '\nDie unabhängige Zweitmeinung war nicht verfügbar.';
         if (imageIssue) reply += '\nDie native Bildausgabe konnte nicht vollständig als Material übernommen werden.';
         if (chatgpt && !reply && !applied) {
           throw Object.assign(Error('Der Live-Turn hat keine lesbare Antwort geliefert.'), {code: 'AGENT_EMPTY_REPLY'});
@@ -618,8 +654,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       } finally {
         clearTimeout(timer);
         events.off('rpc:thread/tokenUsage/updated', onUsage);
-        diagnostics?.usage(usage.counts);
-        log?.usage(usage.counts);
+        const {tokens, breakdown} = reviewer ? reviewUsage(usage.counts, reviewer.usage.counts) : {tokens: usage.counts};
+        diagnostics?.usage(tokens, breakdown);
+        log?.usage(tokens, breakdown);
         previousUsage = usage.total;
         events.off('closed', onClosed);
         events.off('rpc:turn/started', onStarted);

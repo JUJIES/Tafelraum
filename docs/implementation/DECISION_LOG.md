@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Optional second opinion boundary
+
+An opt-in device preference exposes one optional review per turn.
+Use a fresh read-only Codex thread with isolated dynamic tools because
+V2 inherits the writing agent's scratch permissions. The author decides
+whether to ask and how to revise. See
+[lesson chat](../../experiments/agent-integration/LESSON_CHAT.md#decisions).
+
 ## 2026-12-23 · Codex 0.180.0 for lesson chat
 
 Pin development and macOS chat staging to the same ARM64 package. An

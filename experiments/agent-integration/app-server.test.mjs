@@ -378,3 +378,47 @@ test('native image tool is scoped to the image-capable personal thread and compl
     await agent.close();
   }
 });
+
+test('review toggle gates the tool and a failed review cannot retry or lose the parent reply', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'lesson-review-'));
+  t.after(() => rm(workspace, {recursive:true, force:true}));
+  const kit = {root:workspace, revision:'test'};
+  await writeFile(join(workspace, 'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
+  for (const review of [false, true]) {
+    const events = new EventEmitter();
+    let attempts = 0;
+    const turn = {id:'turn', status:'completed'};
+    const threadId = 'main';
+    const ask = id => rpc.activeTurn({id, method:'item/tool/call', params:{threadId, turnId:turn.id,
+      tool:'review_material', arguments:{question:'Test'}}});
+    const rpc = {events, provider:'openai', async request(method, p) {
+      if (method === 'thread/start') {
+        assert.equal(p.dynamicTools.some(tool => tool.name === 'review_material'), review);
+        return {model:'test', modelProvider:'openai', cwd:workspace, thread:{id:threadId},
+          activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
+      }
+      if (method === 'turn/start') {
+        events.emit('rpc:turn/started', {threadId, turn});
+        void ask(1);
+        return {turn};
+      }
+      assert.equal(method,'thread/unsubscribe');
+    }, send({id, result}) {
+      assert.equal(result.success,false);
+      setImmediate(() => {
+        if (id === 1) return void ask(2);
+        events.emit('rpc:item/completed', {threadId, turnId:turn.id, item:{type:'agentMessage', text:'Entwurf'}});
+        events.emit('rpc:turn/completed', {threadId, turn});
+      });
+    }};
+    const chatgpt = {model:'test', rpc, verifyAccount(){}, async openIsolated() { attempts++; throw Error('offline'); }};
+    const agent = await connectAppServer({workspace, kit, chatgpt, review, personal:true, navigation:true, checkAccess:async () => true});
+    const result = await agent.turn({conversationId:'test', context:{}, text:'test', author:{evidence(){},close(){}}});
+    assert.equal(attempts, Number(review));
+    assert.match(result.text, /^Entwurf/);
+    assert.equal(result.text.includes('nicht verfügbar'), review);
+    await agent.close();
+  }
+});
