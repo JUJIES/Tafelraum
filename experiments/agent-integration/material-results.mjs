@@ -3,8 +3,9 @@ import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, open, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {basename, dirname, extname, join} from 'node:path';
 import {preserveWorksheetProofs, describeStoredProofs, viewWorksheetProof} from './worksheet-proofs.mjs';
-import {materialHeaderType} from './lesson-files.mjs';
-import {mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
+import {viewVideo} from './video-context.mjs';
+import {attachmentInput, materialHeaderType} from './lesson-files.mjs';
+import {listenToAudio, mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
 import {workingCopy} from './working-copy.mjs';
 import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
 import {archiveMaterialPath, withMaterialSnapshot, bindMaterialDirectory, checkDigitalPackage, copyMaterialSource, materialWriteProof, withMaterialStaging} from './workspace-material.mjs';
@@ -342,6 +343,43 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
     },
     async checkWorkingCopy(conversationId, artifact, signal) {
       return verifiedFiles(conversationId, artifact, editableFiles(artifact), signal, '');
+    },
+    // Inspect an immutable snapshot. Never reopen in the author's scratch or
+    // register an editable revision just to read an earlier result.
+    async inspect(conversationId, artifact, args, signal, audioInput) {
+      const files = editableFiles(artifact);
+      const page = args.page ?? 1;
+      if (!Number.isSafeInteger(page) || page < 1) throw Error('Ungültige Seite.');
+      if (artifact.kind === 'worksheet' && artifact.proofs) {
+        const roles = args.role ? [args.role] : ['worksheet', 'solution'];
+        const result = [];
+        for (const role of roles) {
+          if (!['worksheet','solution'].includes(role)) throw Error('Unbekannte Materialrolle.');
+          const pages = artifact.proofs.members.find(member => member.role === role)?.actualPages;
+          result.push({type:'inputText',text:JSON.stringify({role, page, pages})},
+            ...await this.readProof(conversationId, artifact, {proofId:artifact.proofs.id, page:role+'-print', number:page}, signal));
+        }
+        return result;
+      }
+      const file = files[args.role === 'solution' ? 1 : 0];
+      if (!file) throw Error('Unbekannte Materialrolle.');
+      if (file.packageFolder) return snapshot(conversationId, artifact, files, signal, async workspace => {
+        const report = await inspectMaterial({workspace, directory:file.name, actions:args.actions ?? [{type:'read'}], signal});
+        return [{type:'inputText',text:JSON.stringify(report)}];
+      });
+      const type = fileType(file.name);
+      if (type.startsWith('audio/') || type.startsWith('video/')) {
+        return snapshot(conversationId, artifact, files, signal, workspace =>
+          withMaterialStaging('tafelraum-review-', staging => {
+            const clip = {path:file.name, startSeconds:args.startSeconds, durationSeconds:args.durationSeconds};
+            if (type.startsWith('video/')) return viewVideo(workspace, staging, clip, signal, audioInput);
+            if (!audioInput) throw Error('Das Modell unterstützt hier keinen Ton.');
+            return listenToAudio(workspace, staging, clip, signal);
+          }));
+      }
+      const preview = await this.preview(conversationId, artifact, signal);
+      return attachmentInput({...preview, id:artifact.id, size:Buffer.byteLength(preview.data,'base64')},
+        {page, offset:args.offset, signal, visual:true});
     },
     async workingCopy(conversationId, artifact, workspace, signal) {
       const copy = await snapshot(conversationId, artifact, editableFiles(artifact), signal,

@@ -92,7 +92,7 @@ export function threadTools({authoring, navigation, mediaEnabled, imageInput, au
 }
 
 export function nativeToolVersion(options) {
-  return createHash('sha256').update(JSON.stringify([threadTools(options), Boolean(options.imageApproval), ...(options.review ? ['review-v1'] : [])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([threadTools(options), Boolean(options.imageApproval), ...(options.review ? [reviewTool] : [])])).digest('hex');
 }
 
 // Codex advertises its system skills separately from the verified teaching kit.
@@ -321,7 +321,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       ...(managed && persistent && {save: () => saveRollout(home, rpc.profile, thread)}),
       ...(persistent && {persistentThreadId: thread.id}), get stopped() { return rpc.stopped; }, close};
 
-    async function turn({effort, conversationId, text, context, place, author = fixture?.author(place), progress, log, diagnostics, liveTurn, attachments = []}) {
+    async function turn({effort, reviewRequested = false, conversationId, text, context, place, author = fixture?.author(place), progress, log, diagnostics, liveTurn, attachments = []}) {
       if (closing || rpc.stopped || rpc.activeTurn) throw Error('Ein Auftrag läuft bereits.');
       if (typeof conversationId !== 'string' || !conversationId || (owner && owner !== conversationId)) {
         await author?.close();
@@ -338,6 +338,23 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       let imageIssue = false;
       let reviewer;
       let reviewFailed = false;
+      let noSubject = false;
+      let needsReview = false;
+      const requested = Boolean(canReview && reviewRequested);
+      async function obtainReview(question) {
+        reviewer = createReview({chatgpt, effort, tools: dynamicTools, author, signal: cancellation.signal,
+          checkAccess, diagnostics, send});
+        progress?.('Unabhängige Zweitmeinung einholen …');
+        diagnostics?.event('review-start');
+        try {
+          return await reviewer.run(question);
+        } catch {
+          reviewFailed = true;
+          return 'Zweitmeinung nicht verfügbar. Keine Wiederholung. Kennzeichne die fehlende Prüfung.';
+        } finally {
+          diagnostics?.event('review-end', {success: !reviewFailed, inspectedResults: reviewer.inspectedCount});
+        }
+      }
       let toolWork = Promise.resolve();
       let replayUnsafe = false;
       let reply = '';
@@ -459,7 +476,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
       }
 
       rpc.activeTurn = async ({id, method, params}) => {
-        if (!ended && reviewer?.dispatch({id, method, params})) return;
+        if (reviewer?.dispatch({id, method, params})) return;
         if (method === 'item/tool/requestUserInput') {
           if (ended || cancellation.signal.aborted || params.threadId !== thread.id || params.turnId !== turnId || !liveTurn) {
             send({id, error: {code: -32602, message: 'No active conversation for this question'}});
@@ -513,30 +530,41 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           try {
             if (checkAccess && !await checkAccess()) { outcome = 'access-denied'; return; }
             cancellation.signal.throwIfAborted();
+            if (requested && !reviewer && ['offer_material','archive_worksheet','place_worksheet'].includes(params.tool)) {
+              needsReview = true;
+              sent = await sendToolResult(id, {success:false, contentItems:[{type:'inputText',
+                text:'Die Lehrkraft hat eine Zweitmeinung angefordert. Nutze vor der Übergabe review_material und entscheide dann selbst über Änderungen.'}]});
+              outcome = 'declined';
+              return;
+            }
             if (params.tool === reviewTool.name) {
-              if (!canReview || reviewer) {
+              if (!requested || reviewer) {
                 sent = await sendToolResult(id, {success: false, contentItems: [
                   {type:'inputText', text:'Keine weitere Zweitmeinung verfügbar.'}]});
                 outcome = 'declined';
                 return;
               }
-              reviewer = createReview({chatgpt, effort, tools: dynamicTools, author, signal: cancellation.signal,
-                checkAccess, diagnostics, send});
-              progress?.('Unabhängige Zweitmeinung einholen …');
-              diagnostics?.event('review-start');
-              let text;
-              try {
-                text = await reviewer.run(params.arguments?.question);
-              } catch {
-                reviewFailed = true;
-                text = 'Zweitmeinung nicht verfügbar. Keine Wiederholung. Kennzeichne die fehlende Prüfung.';
+              if (params.arguments?.noSubject === true && !params.arguments.question && !needsReview) {
+                noSubject = true;
+                diagnostics?.event('review-not-applicable');
+                sent = await sendToolResult(id, {success:true, contentItems:[{type:'inputText', text:'Kein Prüfgegenstand.'}]});
+                outcome = 'returned';
+                return;
               }
-              diagnostics?.event('review-end', {success: !reviewFailed});
+              if (typeof params.arguments?.question !== 'string' || !params.arguments.question.trim()
+                || params.arguments.question.length > 6000) {
+                sent = await sendToolResult(id, {success:false, contentItems:[
+                  {type:'inputText', text:'Gib einen Prüfauftrag mit bis zu 6000 Zeichen an.'}]});
+                outcome = 'declined';
+                return;
+              }
+              const text = await obtainReview(params.arguments.question);
               sent = await sendToolResult(id, {success: !reviewFailed, contentItems: [{type:'inputText', text}]});
               outcome = reviewFailed ? 'failed' : 'returned';
               return;
             }
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
+            if (['stage_worksheet','stage_worksheet_pair','revise_worksheet'].includes(params.tool)) needsReview = true;
             failure = undefined;
             sent = await sendToolResult(id, {success: true, contentItems});
             record = author.toolCalls?.at(-1);
@@ -578,6 +606,9 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           ...(chatgpt && navigation && effort ? {effort} : {}),
           cwd: workspace,
           input: [
+            ...(canReview ? [{type:'text', text: requested
+              ? 'Zweitmeinung für diesen Auftrag angefordert. Nutze review_material einmal vor der Antwort bzw. Übergabe. Wähle selbst Zeitpunkt, Prüfgegenstand und Kontext aus dem Gespräch. Entscheide, was du übernimmst. Bei reiner Prüfung nichts ändern. Nur bei reinen Rückfragen ohne Prüfgegenstand noSubject=true.'
+              : 'Zweitmeinung für diesen Auftrag aus. Kein review_material.'}] : []),
             ...(navigation ? [{type: 'text', text: workModeInstructions[turnContext.workMode ?? 'confirm']}] : []),
             {type: 'text', text: 'Tafelraum-Kontext: ' + JSON.stringify({...turnContext, today: new Intl.DateTimeFormat('sv-SE').format(new Date())}) + '\nAuftrag: ' + text},
             ...attachments.map(item => item.type === 'inputImage' ? {type: 'image', url: item.imageUrl} : {type: 'text', text: item.text}),
@@ -635,6 +666,12 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
           } catch {
             imageIssue = true;
           }
+        }
+        // A text-only answer can finish without a handoff tool. Do not replay
+        // the writing turn. Return an independent addendum if it omitted review.
+        if (requested && !reviewer && (!noSubject || needsReview) && reply.trim() && !cancellation.signal.aborted) {
+          const note = await obtainReview(('Auftrag: ' + text + '\nBisherige Antwort: ' + reply).slice(0, 6000));
+          if (!reviewFailed) reply += '\n\n**Zweitmeinung**\n\n' + note;
         }
         if (reviewFailed && !/Zweit(meinung|prüfung)/i.test(reply)) reply += '\nDie unabhängige Zweitmeinung war nicht verfügbar.';
         if (imageIssue) reply += '\nDie native Bildausgabe konnte nicht vollständig als Material übernommen werden.';

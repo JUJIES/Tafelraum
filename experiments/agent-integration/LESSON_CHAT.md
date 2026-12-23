@@ -358,14 +358,24 @@ canvas matches compatible controls and handles possible loss locally.
 
 The development and desktop staging pin is Codex 0.180.0. Keep
 `agents.enabled=false`. Native V2 spawning inherits scratch write access.
-**Agentenrechte → Unabhängige Zweitmeinung** instead enables an optional
-`review_material` tool in personal chat with an isolated account worker.
-This local preference defaults to off and applies to the next send. It grants
-no source rights. A changed request cannot retry under the same receipt
-or reuse a thread with different capabilities.
+**Agentenrechte → Unabhängige Zweitmeinung** makes the chat button
+available on this device. The setting is off by default. An old enabled
+preference exposes the button without requesting a review. The button
+stays pressed across sends until switched off. Disabling the setting
+also clears the button. Neither control grants additional source rights.
 
-The main agent chooses whether to ask and what to adopt. At most one
-review per turn runs on the selected model and effort. The ephemeral
+Only the device permission (`reviewAllowed`) changes the native tool
+catalogue and conversation binding. The button (`review`) applies to the
+next request, is checked at dispatch and is part of the retry receipt.
+Toggling it keeps the same writing thread. Off prevents delegation even
+when the tool is visible. On requires a second opinion for substantive
+work. The author chooses timing, scope, context and which advice to use.
+A simple clarification can signal `noSubject` without starting a worker.
+The host holds material offers and worksheet handoffs for the review.
+If a text answer omits it, append the independent assessment without
+replaying the author's turn. Never retry a failed review automatically.
+
+At most one review per turn runs on the selected model and effort. The ephemeral
 `isolatedDynamicTools` thread receives the review question, explicit
 instructions and a restricted read catalogue. Require no environments,
 the verified read-only `tafelraum_search` profile and disabled networking.
@@ -374,6 +384,16 @@ queue through Studio's existing source checks and tracking. Allow archive
 lookup, lesson and Kit reads, proof inspection and isolated material previews.
 Do not forward parent history, write tools, media generation or further
 delegation. Only the main answer and normal activity appear in chat.
+
+For retrospective review, `inspect_chat_result` lists authorized private
+results in the current conversation, paginated in groups of 20. A listed
+title does not count as an inspection. Read each ID through the same
+source, account and revision checks used to reopen results. Use verified
+print images for worksheet pairs and disposable snapshots for interactive
+actions. Inspect supported files subject to preview limits and model
+capabilities. Links, unavailable results and other chats are excluded.
+Reading cannot register an editable copy or a revision. The private
+review-end event counts distinct successfully delivered IDs.
 
 Stop the worker on cancellation, loss of access or its two-minute deadline.
 Report failure without automatic replay. On parent failure preserve a

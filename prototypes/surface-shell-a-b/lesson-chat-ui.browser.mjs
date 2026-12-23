@@ -678,6 +678,17 @@ try {
       assert.equal(await review.isChecked(), true);
       await review.click();
       assert.equal(await review.isChecked(), false);
+      const reviewButton = composer.locator('.chat-review');
+      assert.equal(await reviewButton.count(), 0);
+      await review.click();
+      await button('Schließen', 'Close').click();
+      await rightsDialog.waitFor({state:'hidden'});
+      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'false');
+      await reviewButton.click();
+      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'true');
+      assert.ok(await composer.evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await composer.screenshot({path:join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Review-' + lang + '.png')});
+      await settingsEntry.click();
       const predictions = rightsDialog.getByRole('switch', {name: de ? 'Eingabevorschläge' : 'Message suggestions'});
       assert.equal(await predictions.getAttribute('aria-checked'), 'true');
       await predictions.click();
@@ -873,6 +884,11 @@ try {
       ]);
       assert.equal('canvasRevision' in fixture.turns.at(-1), false);
       assert.equal(fixture.turns.at(-1).keep, false);
+      assert.equal(fixture.turns.at(-1).reviewAllowed, true);
+      assert.equal(fixture.turns.at(-1).review, true);
+      await reviewButton.waitFor();
+      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'true');
+      await reviewButton.click();
       assert.deepEqual(fixture.turns.at(-1)?.recall, [0]);
       assert.equal(fixture.turns.at(-1)?.legacyRecallConfirmed, true);
       await message.fill('Zeige mir ein Beispiel.');
@@ -881,6 +897,8 @@ try {
         button('Senden', 'Send').click(),
       ]);
       assert.equal('canvasRevision' in fixture.turns.at(-1), false);
+      assert.equal(fixture.turns.at(-1).reviewAllowed, true);
+      assert.equal(fixture.turns.at(-1).review, false);
       assert.equal('legacyRecallConfirmed' in fixture.turns.at(-1), false);
       assert.equal('recall' in fixture.turns.at(-1), false);
 

@@ -1320,6 +1320,22 @@ export async function createLessonChatHost({
       await verifyResultTurn(signal, version);
       return results.map(({artifact: {id, title, kind}}) => ({id, title, kind}));
     }
+    async function inspectResult(args, cancellation) {
+      if (args.id === undefined) return [{type:'inputText', text:JSON.stringify(await listResults(cancellation, args))}];
+      const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+      const version = accessVersion;
+      await verifyResultTurn(signal, version);
+      const candidate = privateResultCandidates().find(({artifact}) => artifact.id === args.id);
+      if (!candidate || !mayReopen(candidate)) throw Error(resultUnavailable);
+      const {artifact, dependencies} = candidate;
+      await verifyResultSources(conversationId, startingLogin, dependencies);
+      trackDependencies(dependencies);
+      await verifyResultTurn(signal, version);
+      const result = await materialResults.inspect(conversationId, artifact, args, signal, current.audioInput);
+      await verifyResultSources(conversationId, startingLogin, dependencies);
+      await verifyResultTurn(signal, version);
+      return result;
+    }
     async function reopenResult(id, cancellation) {
       const signal = AbortSignal.any([cancellation, activeTurn.signal]);
       const version = accessVersion;
@@ -1410,7 +1426,7 @@ export async function createLessonChatHost({
         throw error;
       }
     }
-    return {readReopenedProof, listResults, reopenResult, saveResult};
+    return {readReopenedProof, inspectResult, listResults, reopenResult, saveResult};
   }
 
   async function handleWebsiteAccess({req, json}) {
@@ -1449,7 +1465,9 @@ export async function createLessonChatHost({
       conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
       test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
     } = body ?? {};
-    const review = body?.review === true && connectionStatus().reviewAvailable === true;
+    const review = body?.reviewAllowed === true && connectionStatus().reviewAvailable === true;
+    const reviewRequested = body?.review === true;
+    if (reviewRequested && !review) return {error: 'Die Zweitmeinung ist nicht freigeschaltet.'};
     if (canvasRevision !== undefined) return {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'};
     if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
       return {error: 'Ungültige Stunde.'};
@@ -1473,8 +1491,8 @@ export async function createLessonChatHost({
     const turnId = clientTurnId.toLowerCase();
     const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
       saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
-      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort]), ...(review ? ['review-v1'] : [])]);
-    return {conversationId, turnId, requestHash, review, text, lessonId, contextLessonId, revision, recall,
+      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort]), ...(review ? ['review-v2', reviewRequested] : [])]);
+    return {conversationId, turnId, requestHash, review, reviewRequested, text, lessonId, contextLessonId, revision, recall,
       legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep};
   }
 
@@ -1799,7 +1817,7 @@ export async function createLessonChatHost({
       const web = searchAvailable && !current.nativeSearch
         ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
           checkAccess: () => checkAccess(current)}) : undefined;
-      const {readReopenedProof, listResults, reopenResult, saveResult} = createTurnResults(current, activeTurn, {
+      const {readReopenedProof, inspectResult, listResults, reopenResult, saveResult} = createTurnResults(current, activeTurn, {
         trackDependencies, effects, diagnostics, writeTurnUpdate,
         getExchange: () => exchange,
         rememberWorksheetCopy: (...args) => provider?.rememberWorksheetCopy?.(...args),
@@ -1811,6 +1829,7 @@ export async function createLessonChatHost({
         attachmentStaging: navigation && authoring ? current.staging : undefined,
         workMode, checkWorkMode,
         readReopenedProof,
+        inspectResult: materialResults ? inspectResult : undefined,
         listResults: materialResults ? listResults : undefined,
         reopenResult: materialResults ? reopenResult : undefined,
         lastCanvasUndo: () => current === connection && startingLogin === login && current.turn === activeTurn
@@ -1867,7 +1886,7 @@ export async function createLessonChatHost({
           progress: text => progress.push(text),
         })}
         : await current.agent.turn({
-          effort: connectionStatus().effort, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
+          effort: connectionStatus().effort, reviewRequested: request.reviewRequested, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
           place: (revision, signal) => scopedLessons.place({revision, signal, progress: reportProgress}),
         });
       } catch (error) {

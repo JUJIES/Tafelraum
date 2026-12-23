@@ -257,6 +257,11 @@ test('private results survive generation and host replacement and adopt via the 
             assert.ok(listed.some(item => item.id === beforeImageOffer));
             assert.ok(listed.some(item => item.id === afterImageOffer));
             assert.ok(!listed.some(item => item.id === protectedOffer));
+            const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal, undefined, {reviewer:true});
+            assert.deepEqual(JSON.parse((await inspect({}))[0].text), listed);
+            await assert.rejects(inspect({id:protectedOffer}), /nicht zur Weiterbearbeitung/);
+            await assert.rejects(author.call('inspect_chat_result', {}, liveTurn.signal), /autorisierte Zweitmeinung/);
+            assert.equal((await inspect({id:beforeImageOffer}))[1].type, 'inputImage');
             await assert.rejects(call('reopen_material_result', {id: protectedOffer}), /nicht zur Weiterbearbeitung/);
             for (const id of [beforeImageOffer, afterImageOffer]) {
               const copy = JSON.parse((await call('reopen_material_result', {id}))[0].text);
@@ -300,6 +305,15 @@ test('private results survive generation and host replacement and adopt via the 
             const listed = JSON.parse((await call('reopen_material_result', {}))[0].text);
             assert.ok(listed.some(result => result.id === revisionSource && result.kind === 'worksheet'));
             assert.ok(listed.every(result => result.kind !== 'link' && !result.path && !result.files));
+            const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal, undefined, {reviewer:true});
+            const before = await readdir(scratch);
+            const inspectedPair = await inspect({id:revisionSource});
+            assert.equal(inspectedPair.filter(item => item.type === 'inputImage').length, 2);
+            assert.equal((await inspect({id:revisionSource, page:2, role:'worksheet'}))[1].imageUrl, savedProof);
+            const interactive = listed.find(result => result.kind === 'interactive');
+            const report = await inspect({id:interactive.id, actions:[{type:'click',target:{text:'Start'}},{type:'read'}]});
+            assert.match(report[0].text, /Fertig/);
+            assert.deepEqual(await readdir(scratch), before);
             const revisedOffer = {kind: 'worksheet', title: 'Überarbeitete Fassung', revisionOf: revisionSource};
             await writeFile(join(scratch, 'Verfrueht.png'), png);
             await assert.rejects(author.call('offer_material', {kind: 'file', title: 'Ohne Arbeitskopie',

@@ -1088,6 +1088,9 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         sources.set(result.source.lessonId + '/' + result.source.path, result.source);
         return input(result);
       }
+      case 'inspect_chat_result':
+        if (!record.reviewer || !contextFiles?.inspectResult) throw Error('Keine autorisierte Zweitmeinung.');
+        return contextFiles.inspectResult(args, signal);
       case 'reopen_material_result':
         return reopenMaterial(args, signal);
       case 'offer_material':

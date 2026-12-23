@@ -386,7 +386,7 @@ test('review toggle gates the tool and a failed review cannot retry or lose the 
   t.after(() => rm(workspace, {recursive:true, force:true}));
   const kit = {root:workspace, revision:'test'};
   await writeFile(join(workspace, 'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
-  for (const review of [false, true]) {
+  for (const [review, requested] of [[false,false], [true,false], [true,true]]) {
     const events = new EventEmitter();
     let attempts = 0;
     const turn = {id:'turn', status:'completed'};
@@ -415,10 +415,81 @@ test('review toggle gates the tool and a failed review cannot retry or lose the 
     }};
     const chatgpt = {model:'test', rpc, verifyAccount(){}, async openIsolated() { attempts++; throw Error('offline'); }};
     const agent = await connectAppServer({workspace, kit, chatgpt, review, personal:true, navigation:true, checkAccess:async () => true});
-    const result = await agent.turn({conversationId:'test', context:{}, text:'test', author:{evidence(){},close(){}}});
-    assert.equal(attempts, Number(review));
+    const result = await agent.turn({reviewRequested: requested, conversationId:'test', context:{}, text:'test', author:{evidence(){},close(){}}});
+    assert.equal(attempts, Number(requested));
     assert.match(result.text, /^Entwurf/);
-    assert.equal(result.text.includes('nicht verfügbar'), review);
+    assert.equal(result.text.includes('nicht verfügbar'), requested);
     await agent.close();
   }
+});
+
+test('one writing thread handles review gates, clarification and a missed concept review', {
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
+}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'lesson-review-switch-'));
+  t.after(() => rm(workspace, {recursive:true, force:true}));
+  const kit = {root:workspace, revision:'test'};
+  await writeFile(join(workspace, 'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
+  const events = new EventEmitter();
+  let starts = 0, workers = 0, writes = 0, turn;
+  const threadId = 'main';
+  const ask = (id, tool, args) => rpc.activeTurn({id, method:'item/tool/call',
+    params:{threadId, turnId:turn.id, tool, arguments:args}});
+  function finish() {
+    events.emit('rpc:item/completed', {threadId, turnId:turn.id, item:{type:'agentMessage', text:'Antwort'}});
+    events.emit('rpc:turn/completed', {threadId, turn});
+  }
+  const rpc = {events, provider:'openai', async request(method, p) {
+    if (method === 'thread/start') {
+      starts++;
+      assert.ok(p.dynamicTools.some(tool => tool.name === 'review_material'));
+      return {model:'test', modelProvider:'openai', cwd:workspace, thread:{id:threadId},
+        activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
+    }
+    if (method === 'turn/start') {
+      const mode = p.input.at(-1).text.split('Auftrag: ').at(-1);
+      turn = {id:mode, status:'completed'};
+      events.emit('rpc:turn/started', {threadId, turn});
+      if (mode === 'material') void ask(1,'offer_material',{});
+      else if (mode === 'clarify') void ask(4,'review_material',{noSubject:true});
+      else if (mode === 'off') void ask(5,'review_material',{question:'Test'});
+      else finish();
+      return {turn};
+    }
+    assert.equal(method,'thread/unsubscribe');
+  }, send({id, result}) {
+    setImmediate(() => {
+      if (id === 1) {
+        assert.equal(result.success,false);
+        assert.equal(writes,0);
+        return void ask(2,'review_material',{question:'Test'});
+      }
+      if (id === 2) return void ask(3,'offer_material',{});
+      assert.equal(result.success,id !== 5);
+      finish();
+    });
+  }};
+  const chatgpt = {model:'test', rpc, verifyAccount(){}, async openIsolated() {
+    workers++;
+    return {events, cwd:'/empty', provider:'openai', close(){}, async request(method) {
+      if (method === 'thread/start') return {model:'test', modelProvider:'openai', cwd:this.cwd,
+        thread:{id:'worker', ephemeral:true}, activePermissionProfile:{id:'tafelraum_search'},
+        sandbox:{type:'readOnly',networkAccess:false}, instructionSources:[]};
+      const review = {id:'check',status:'completed'};
+      events.emit('rpc:turn/started',{threadId:'worker',turn:review});
+      events.emit('rpc:item/completed',{threadId:'worker',turnId:review.id,item:{type:'agentMessage',text:'Fachhinweis'}});
+      events.emit('rpc:turn/completed',{threadId:'worker',turn:review});
+      return {turn:review};
+    }};
+  }};
+  const agent = await connectAppServer({workspace, kit, chatgpt, review:true, personal:true, navigation:true, checkAccess:async () => true});
+  t.after(() => agent.close());
+  for (const [text, expected] of [['off',0],['material',1],['clarify',1],['concept',2],['off',2]]) {
+    const reply = await agent.turn({conversationId:'same', reviewRequested:text !== 'off', context:{},text,
+      author:{evidence(){},close(){},async call() {writes++;return [];}}});
+    assert.equal(workers,expected);
+    assert.equal(reply.text.includes('Fachhinweis'), text === 'concept');
+  }
+  assert.equal(starts,1);
+  assert.equal(writes,1);
 });

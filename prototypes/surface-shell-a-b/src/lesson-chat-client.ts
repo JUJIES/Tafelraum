@@ -92,7 +92,7 @@ type ConversationChange =
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type TurnReply = {conversationId: string; turnId: string; canSuggest?: boolean};
 type SendAttempt = {
-  review: boolean;
+  review: 'off' | 'allowed' | 'active';
   draft: ChatDraft; model?: string; effort?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
@@ -161,16 +161,25 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
 
 export function useLessonChat(lessonId: string, viewLessonId?: string) {
   // Session-only presentation state. The host remains the sole authority for every grant.
-  const [review, setReview] = useState(() => {
-    try { return localStorage.getItem('tafelraum.chat.review') === 'on'; }
-    catch { return false; }
+  const [reviewMode, setReviewMode] = useState<SendAttempt['review']>(() => {
+    try {
+      const mode = localStorage.getItem('tafelraum.chat.review');
+      return mode === 'active' ? mode : mode === 'allowed' || mode === 'on' ? 'allowed' : 'off';
+    } catch { return 'off'; }
   });
+  function changeReview(mode: SendAttempt['review']) {
+    setReviewMode(mode);
+    try { localStorage.setItem('tafelraum.chat.review', mode); }
+    catch { /* The preference still applies in this window. */ }
+  }
   const [suggestions, setSuggestions] = useState(() => {
     try { return localStorage.getItem('tafelraum.chat.suggestions') !== 'off'; }
     catch { return true; }
   });
   const [manualConnection, setManualConnection] = useState<string>();
   const [snapshot, setSnapshot] = useState<ChatState>();
+  const review = snapshot?.status.phase === 'connected'
+    && snapshot.status.reviewAvailable ? reviewMode : 'off';
   const [selection, setSelection] = useState<string>();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [modelChangeConnection, setModelChangeConnection] = useState<string>();
@@ -488,8 +497,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
     const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
-    const requestReview = review && snapshot?.status.reviewAvailable === true;
-    const attempt = {review: requestReview, draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
+    const attempt = {review, draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
     const {text, attachments, saved, contextLessonId} = turnDraft;
     const hasLessonContext = saved.length > 0;
     pendingRef.current = id;
@@ -511,7 +519,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
       attempts.current.set(clientTurnId, attempt);
       const request = chatAction<TurnReply>('turn', {
-        ...(lessonChatMode === 'personal' && requestReview && {review: true}),
+        ...(review !== 'off' && {reviewAllowed: true, review: review === 'active'}),
         ...(lessonChatMode === 'personal' && embeddedApps.length
           ? {browserApps: embeddedApps.map(({name, directUrl}) => ({name, directUrl}))} : {}),
         conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
@@ -548,11 +556,9 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   return {
     enabled: Boolean(lessonChatMode),
     suggestionTurnId: snapshot?.suggestionTurnId,
-    review, toggleReview() {
-      setReview(!review);
-      try { localStorage.setItem('tafelraum.chat.review', review ? 'off' : 'on'); }
-      catch { /* The preference still applies in this window. */ }
-    },
+    reviewAllowed: review !== 'off', review: review === 'active',
+    toggleReviewPermission() { changeReview(review === 'off' ? 'allowed' : 'off'); },
+    toggleReview() { if (review !== 'off') changeReview(review === 'active' ? 'allowed' : 'active'); },
     suggestions, toggleSuggestions() {
       setSuggestions(!suggestions);
       try { localStorage.setItem('tafelraum.chat.suggestions', suggestions ? 'off' : 'on'); }

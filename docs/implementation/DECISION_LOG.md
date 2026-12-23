@@ -1,11 +1,12 @@
 # Public edition decisions
 
-## 2026-12-23 · Optional second opinion boundary
+## 2026-12-23 · Teacher-requested second opinion
 
-An opt-in device preference exposes one optional review per turn.
-Use a fresh read-only Codex thread with isolated dynamic tools because
-V2 inherits the writing agent's scratch permissions. The author decides
-whether to ask and how to revise. See
+Separate device permission from the sticky chat button. Keep the tool
+catalogue stable across button changes. The teacher requests review,
+the author chooses how to use it. A fresh read-only Codex worker can
+inspect verified earlier results in the same conversation without creating
+editable copies. Native V2 spawning inherits scratch write access. See
 [lesson chat](../../experiments/agent-integration/LESSON_CHAT.md#decisions).
 
 ## 2026-12-23 · Codex 0.180.0 for lesson chat

@@ -361,6 +361,23 @@
 }
 .lesson-chat-actions, .chat-composer-end { display: flex; align-items: center; min-width: 0; }
 .lesson-chat-actions { position: relative; }
+.chat-review {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 48px; padding: 0 10px; border: 0; position: relative; isolation: isolate;
+  background: transparent; color: var(--text); font: inherit; font-size: .88em; cursor: pointer;
+}
+.chat-review::before {
+  content: ""; position: absolute; inset: 7px 0; z-index: -1;
+  border: 1px solid var(--line); border-radius: 20px;
+}
+.chat-review:hover::before { background: var(--toolbar-strong); }
+.chat-review[aria-pressed="true"] { color: var(--on-accent); }
+.chat-review[aria-pressed="true"]::before { background: var(--accent); border-color: transparent; }
+.chat-review:disabled { opacity: .6; cursor: default; }
+@container (max-width: 470px) {
+  .lesson-chat-actions:has(.chat-review) { flex-wrap: wrap; }
+  .chat-review-slot { order: -1; flex: 0 0 100%; padding-inline-start: 4px; box-sizing: border-box; }
+}
 .chat-composer-end { flex: none; margin-inline-start: auto; }
 .lesson-chat-actions > .chat-attach + .agent-rights-quick { margin-inline-end: auto; }
 .lesson-chat-actions:has(> .chat-attach + .agent-rights-quick) .chat-composer-end { margin-inline-start: 0; }

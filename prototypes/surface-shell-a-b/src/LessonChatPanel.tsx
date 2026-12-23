@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {Archive, MessagesSquare, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {navigateMenu} from './menu-navigation';
 import {chatAction, chatWebSources, type ChatDraft, type ActiveChatTurn, type ChatExchange, type ChatEffect, type ChatReference, isLegacyChatExchange, type ContextFile, type LessonChat} from './lesson-chat-client';
@@ -923,6 +923,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button className="action-button icon-only chat-attach" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
               disabled={!editing} onClick={attach}><Plus size={18} aria-hidden="true"/></button>
             {hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
+            {chat.reviewAllowed && <div className="chat-review-slot"><button className="chat-review" type="button" aria-pressed={chat.review}
+              disabled={!editing || !!draft.clientTurnId} onClick={chat.toggleReview}
+              title={t('Eine Zweitmeinung benötigt zusätzliche Tokens und Zeit.')}>
+              <MessagesSquare size={15} aria-hidden="true"/>{t('Zweitmeinung')}
+            </button></div>}
             <ChatModelChoice chat={chat} disabled={!editing}/>
             <div className="chat-composer-end">
               <ChatDictation input={input} disabled={!editing}/>
