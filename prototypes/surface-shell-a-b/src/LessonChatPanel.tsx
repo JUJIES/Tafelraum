@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, MessagesSquare, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {navigateMenu} from './menu-navigation';
@@ -307,6 +307,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const canvas = useMemo(() => lessonId && canvasUsage && load
     ? {lessonId, load, lookup: lessonMaterialUsageLookup(canvasUsage)} : undefined, [lessonId, canvasUsage, load]);
   const [overview, setOverview] = useState(false);
+  const reviewHint = useId();
   const panel = useRef<HTMLElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const collapseButton = useRef<HTMLButtonElement>(null);
@@ -923,11 +924,17 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button className="action-button icon-only chat-attach" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
               disabled={!editing} onClick={attach}><Plus size={18} aria-hidden="true"/></button>
             {hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
-            {chat.reviewAllowed && <div className="chat-review-slot"><button className="chat-review" type="button" aria-pressed={chat.review}
-              disabled={!editing || !!draft.clientTurnId} onClick={chat.toggleReview}
-              title={t('Eine Zweitmeinung benötigt zusätzliche Tokens und Zeit.')}>
-              <MessagesSquare size={15} aria-hidden="true"/>{t('Zweitmeinung')}
-            </button></div>}
+            {chat.reviewAllowed && <>
+              <button className="action-button icon-only chat-review" type="button" aria-pressed={chat.review}
+                aria-label={t('Zweitmeinung')} aria-describedby={reviewHint}
+                disabled={!editing || !!draft.clientTurnId} onClick={chat.toggleReview}>
+                <MessagesSquare size={18} aria-hidden="true"/>
+              </button>
+              <span id={reviewHint} className="chat-review-hint" role="tooltip">
+                {chat.review ? t('Zweitmeinung ausschalten') : t('Zweitmeinung einschalten')}
+                <small>{t('Eine Zweitmeinung benötigt zusätzliche Tokens und Zeit.')}</small>
+              </span>
+            </>}
             <ChatModelChoice chat={chat} disabled={!editing}/>
             <div className="chat-composer-end">
               <ChatDictation input={input} disabled={!editing}/>

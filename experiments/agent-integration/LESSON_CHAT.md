@@ -358,8 +358,9 @@ canvas matches compatible controls and handles possible loss locally.
 
 The development and desktop staging pin is Codex 0.180.0. Keep
 `agents.enabled=false`. Native V2 spawning inherits scratch write access.
-**Agentenrechte → Unabhängige Zweitmeinung** makes the chat button
-available on this device. The setting is off by default. An old enabled
+**Agentenrechte → Unabhängige Zweitmeinung** shows the speech-bubble
+button in the composer action row. Hover or focus it for the next action
+and token notice. The setting is off by default. An old enabled
 preference exposes the button without requesting a review. The button
 stays pressed across sends until switched off. Disabling the setting
 also clears the button. Neither control grants additional source rights.
