@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · PDF import, formulas and agent PDF checks
+
+PDF.js 6.5.438 uses the existing versioned worker and decoder paths.
+Track all nine upstream notices including QuickJS. Keep the rendering
+allowlist unchanged. The importer does not enable PDF scripting.
+Mermaid uses the KaTeX 0.19.1 override. Agent PDF extraction and print
+checks still invoke external Poppler tools on PATH, tested with 26.12.0.
+
 ## 2026-12-23 · Lesson browser and preview engines
 
 Use Playwright 1.66.1 in the app, desktop chat and tests. Refresh both

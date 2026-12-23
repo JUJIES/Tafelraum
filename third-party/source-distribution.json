@@ -100,12 +100,20 @@
           "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
         },
         {
+          "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/LICENSE_PDFJS_QUICKJS",
+          "sha256": "7fdaed3d938f3dfce7189db07e74773c23789143a55db81a95d09dcbfda267b0"
+        },
+        {
           "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/LICENSE_QCMS",
           "sha256": "36d847ae882f6574ebc72f56a4f354e4f104fde4a584373496482e97d52d31bc"
         },
         {
+          "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/LICENSE_QUICKJS",
+          "sha256": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
+        },
+        {
           "file": "prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json",
-          "sha256": "ad9fe67d8df570996b16ba5addfa8bb0e150f163f5182503753bd833aea2af4f"
+          "sha256": "8673da1cb000cc14f6d89736fc5e064379d89142e22a3976afe33d997744e9fa"
         },
         {
           "file": "prototypes/surface-shell-a-b/public/licenses/rrweb-2.2.0-MIT.txt",

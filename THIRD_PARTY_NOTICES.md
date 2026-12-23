@@ -9,7 +9,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri) | 2.12.5 | Apache-2.0 OR MIT | App, dependencies |
 | [lucide-react](https://github.com/lucide-icons/lucide) | 1.37.0 | ISC | App, dependencies |
 | `marked` | 16.4.2 | MIT | App, dependencies |
-| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.3.289 | Apache-2.0 | App, dependencies |
+| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0 | App, dependencies |
 | `polygon-clipping` | 0.15.7 | MIT | App, dependencies |
 | `qrcode` | 1.5.4 | MIT | App, dependencies |
 | [react](https://github.com/react/react) | 19.2.8 | MIT | App, dependencies |
@@ -36,7 +36,7 @@ Tafelraum’s own code and assets are covered by the [project licence](LICENSE).
 | DocRes adapter | [Included licence](prototypes/surface-shell-a-b/document-image/LICENSE.DocRes), [upstream project](https://github.com/ZZZHANG-jx/DocRes) | The public source does not include the private Python runtime or model weights. |
 | Project icons and demo illustrations | [Asset provenance](ASSET_PROVENANCE.md) | Includes the public preview illustrations and the original transport demo. |
 | Web fonts | [Web licence inventory](prototypes/surface-shell-a-b/public/licenses/) | Retain font-specific terms. Liberation Sans 1.05 includes GPL v2 and an exception. Its original source and patch are identified in the source evidence. |
-| PDF.js and WASM | [Notice manifest](prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json) | Seven original licence texts are checked as part of the build. |
+| PDF.js and WASM | [Notice manifest](prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/provenance.json) | Nine original licence texts are checked as part of the build. |
 | Worksheet references | [Reference provenance](docs/agent-references/PROVENANCE.md) | Some engine illustrations are CC BY-SA; the Lucide icons retain their ISC notices. |
 
 ## Verify an inventory

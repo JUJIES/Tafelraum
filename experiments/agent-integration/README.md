@@ -70,7 +70,11 @@ Run the following command from the repository root on Apple Silicon macOS.
 Use the [preview setup](#run-the-preview) through the pinned Codex install,
 with a current web build and Agent Kit. Leave the preview stopped. The suite
 uses synthetic archives and local model fixtures without a ChatGPT login.
-It also needs Playwright Chromium and WebKit and local Poppler tools.
+Install the locked Chromium and WebKit builds with
+`npm --prefix prototypes/surface-shell-a-b run test:browser:install`.
+PDF reads and print checks use local Poppler tools on PATH (tested with
+26.12.0). Check `pdfinfo -v`, `pdftotext -v`, `pdftoppm -v` and
+`pdfimages -v` separately from the app's PDF.js worker.
 
 For full media coverage, set `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` to an
 absolute staged runtime directory containing `media/ffmpeg` and

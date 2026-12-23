@@ -1,6 +1,6 @@
 {
   "package": "pdfjs-dist",
-  "version": "6.3.289",
+  "version": "6.5.438",
   "origin": "https://www.npmjs.com/package/pdfjs-dist",
   "files": [
     {
@@ -34,10 +34,20 @@
       "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
     },
     {
+      "source": "wasm/LICENSE_PDFJS_QUICKJS",
+      "file": "LICENSE_PDFJS_QUICKJS",
+      "sha256": "7fdaed3d938f3dfce7189db07e74773c23789143a55db81a95d09dcbfda267b0"
+    },
+    {
       "source": "wasm/LICENSE_QCMS",
       "file": "LICENSE_QCMS",
       "sha256": "36d847ae882f6574ebc72f56a4f354e4f104fde4a584373496482e97d52d31bc"
+    },
+    {
+      "source": "wasm/LICENSE_QUICKJS",
+      "file": "LICENSE_QUICKJS",
+      "sha256": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
     }
   ],
-  "scope": "Package license and license notices for the shipped PDF.js WASM assets; not a complete dependency or font license bundle."
+  "scope": "Original PDF.js package and WASM notices. The app only ships the selected rendering assets."
 }

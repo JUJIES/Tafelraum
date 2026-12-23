@@ -44,9 +44,9 @@ Code wird nicht als Drittanbieter-Crate gezählt.
 
 ## 2. Originaltexte der ausgelieferten PDF.js-WASM-Komponenten
 
-Unter `prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/` liegen sieben
-bytegleich aus `pdfjs-dist` 6.3.289 übernommene Texte: Haupt-`LICENSE` sowie
-`LICENSE_JBIG2`, `LICENSE_OPENJPEG`, `LICENSE_QCMS` und die drei zugehörigen
+Unter `prototypes/surface-shell-a-b/public/licenses/pdfjs-dist/` liegen neun
+bytegleich aus `pdfjs-dist` 6.5.438 übernommene Texte: Haupt-`LICENSE` sowie
+`LICENSE_JBIG2`, `LICENSE_OPENJPEG`, `LICENSE_QCMS`, `LICENSE_QUICKJS` und die vier zugehörigen
 `LICENSE_PDFJS_*`-Dateien. Keine Texte gekürzt oder unter Tafelraum-Bedingungen
 gestellt. `provenance.json` hält Paketversion, Originalpfad und SHA-256 fest.
 
