@@ -679,8 +679,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   function closeRename() {
     setRename(undefined);
     if (!rename?.row) menuButton.current?.focus();
-    else requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(
-      '[data-conversation-id="' + CSS.escape(rename.id) + '"]')?.focus({preventScroll: true}));
+    else requestAnimationFrame(() => {
+      // A new interaction (e.g. Shift+F10) may already own the focus.
+      if (document.activeElement === document.body) list.current?.querySelector<HTMLElement>(
+        '[data-conversation-id="' + CSS.escape(rename.id) + '"]')?.focus({preventScroll: true});
+    });
   }
 
   function renameForm(item: Conversation) {
