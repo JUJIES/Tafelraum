@@ -169,6 +169,11 @@ test('orientation and related search use curated rows only, first pages stay ver
     assert.equal(result.references[0].line, 1);
   }
   assert.equal((await index.lookup({query:'Tastatur Rätsel',overview:true})).references[0].line, 2);
+  const transfer = await index.lookup({query:'Physik Kreuzworträtsel',overview:true});
+  assert.equal(transfer.referenceTotal, 1);
+  assert.equal(transfer.references[0].line, 2);
+  assert.match(transfer.references[0].relatedBy.at(-1), /Fachübergreifende Anregung/);
+  assert.equal((await index.lookup({query:'Physik unbekannt',overview:true})).referenceTotal, 0);
   assert.equal((await index.lookup({query:'Zeitachse',overview:true})).referenceTotal, 0);
   const a = base+'fahrzeit', b = base+'wort';
   assert.deepEqual(await index.previews([b,a]), ['data:image/png;base64,dHdv','data:image/png;base64,b25l']);

@@ -34,6 +34,7 @@ const concepts = [
 ];
 const normalize = text => text.toLowerCase().replaceAll('ä','ae').replaceAll('ö','oe')
   .replaceAll('ü','ue').replaceAll('ß','ss');
+const subjects = new Set('physik biologie bio chemie mathematik mathe englisch deutsch geschichte geografie erdkunde kunst musik ethik religion informatik sport politik wirtschaft franzoesisch spanisch'.split(' '));
 const filler = new Set('ein eine einem einer die der das den mit und fuer zum zur von im in am an auf bei aus zu durch nach ohne wie dem'.split(' '));
 
 function relatedCase(query, row) {
@@ -54,6 +55,14 @@ function relatedCase(query, row) {
       score++;
       reasons.push(word + ' ≈ ' + match);
     }
+  }
+  const missingSubject = terms.find(term => subjects.has(term) && !text.includes(term));
+  if (missingSubject) {
+    // Keep an explicit subject mismatch visible. Require the remaining request
+    // to match a learning activity rather than dropping arbitrary unknown terms.
+    if (!score || reasons.length !== terms.length - 1 ||
+        !terms.some(term => concepts.some(group => group.some(stem => term.includes(stem))))) return;
+    return {score: 0, reasons: [...reasons, 'Fachübergreifende Anregung · ' + missingSubject + ' nicht belegt']};
   }
   // One hit in an unrelated phrase is insufficient.
   if (!score || reasons.length * 2 <= terms.length) return;

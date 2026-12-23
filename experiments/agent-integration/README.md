@@ -138,6 +138,8 @@ design. A catalogue of up to 1,500 characters is derived from the verified
 Kit index for authoring. Search by learning activity with `search_kit`, compare
 up to four first pages with `previewPaths` alone, read selected text, or
 inspect a verified example folder with the `browser` tool and target `kit`.
+When the index lacks the requested subject but matches the remaining activity,
+`relatedBy` flags a cross-subject suggestion after stronger matches.
 The original is never edited. For an archive package, inspect an exported
 working copy. [Worksheet checks and handoff](LESSON_CHAT.md#worksheet-checks-and-handoff)
 describe both authoring inputs and the role-specific print evidence.
