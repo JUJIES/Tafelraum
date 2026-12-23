@@ -53,7 +53,9 @@ function useNearView(visibleOnly = false) {
   return {ref, near};
 }
 
-function previewLayout(ratio?: number) {
+export const defaultPreviewRatio = 16 / 10;
+
+export function previewLayout(ratio?: number) {
   return {
     style: ratio ? {'--page-ratio': ratio} as CSSProperties : undefined,
     'data-page': ratio ? true : undefined,
@@ -273,7 +275,7 @@ export function ChatImage({title, id, connectionId, conversationId, media, inter
   </div>;
   const previewUnavailable = failed || !available;
   // A late decode must not change row wrapping, even for older offers without dimensions.
-  const reservedRatio = !pdf && !video && available ? ratio ?? 16 / 10 : undefined;
+  const reservedRatio = !pdf && !video && available ? ratio ?? defaultPreviewRatio : undefined;
   const kind = worksheet ? 'worksheet' : interactive ? 'interactive' : 'image';
   const placeholder = reservedRatio && !failed ? kind : undefined;
   return <div ref={ref}>

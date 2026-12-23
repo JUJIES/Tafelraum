@@ -366,6 +366,7 @@ test('native image tool is scoped to the image-capable personal thread and compl
         assert.equal(liveTurn.snapshot('test').activities,undefined);
         events.emit('rpc:item/started',{threadId:'main',turnId:'turn',item});
         assert.deepEqual(liveTurn.snapshot('test').activities,enabled ? [{kind:'image',status:'running'}] : undefined);
+        assert.equal(liveTurn.snapshot('test').previewKind, enabled ? 'image' : undefined);
         for (const turnId of ['old','turn','turn']) events.emit('rpc:item/completed',{threadId:'main',turnId,item});
         await rpc.activeTurn({id:42,method:'item/tool/call',params:{threadId:'main',turnId:'turn',tool:'image_assets',arguments:{}}});
         events.emit('rpc:item/completed',{threadId:'main',turnId:'turn',item:{type:'agentMessage',text:'Fertig'}});
@@ -456,16 +457,18 @@ test('one writing thread handles review gates, clarification and a missed concep
       const mode = p.input.at(-1).text.split('Auftrag: ').at(-1);
       turn = {id:mode, status:'completed'};
       events.emit('rpc:turn/started', {threadId, turn});
-      if (mode === 'material') void ask(1,'offer_material',{});
+      if (mode === 'off') void ask(7,'browser',{target:'kit'});
+      else if (mode === 'package') void ask(8,'browser',{target:'workspace'});
+      else if (mode === 'material') void ask(1,'offer_material',{});
       else if (mode === 'clarify') void ask(4,'review_material',{noSubject:true});
       else if (mode === 'mixed') void ask(6,'review_material',{noSubject:true,question:'Wie viele Minuten?'});
-      else if (mode === 'off') void ask(5,'review_material',{question:'Test'});
       else finish();
       return {turn};
     }
     assert.equal(method,'thread/unsubscribe');
   }, send({id, result}) {
     setImmediate(() => {
+      if (id === 7) return void ask(5,'review_material',{question:'Test'});
       if (id === 1) {
         assert.equal(result.success,false);
         assert.equal(writes,0);
@@ -496,15 +499,18 @@ test('one writing thread handles review gates, clarification and a missed concep
   }};
   const agent = await connectAppServer({workspace, kit, chatgpt, review:true, personal:true, navigation:true, checkAccess:async () => true});
   t.after(() => agent.close());
-  for (const [text, expected] of [['off',0],['material',1],['clarify',1],['mixed',1],['concept',2],['failure',3],['off',3]]) {
+  for (const [text, expected] of [['off',0],['material',1],['clarify',1],['mixed',1],['concept',2],['failure',3],['off',3],['package',3]]) {
     const liveTurn = createLiveTurn('same', text, []);
-    const reply = await agent.turn({liveTurn, conversationId:'same', reviewRequested:text !== 'off', context:{},text,
-      author:{evidence(){},close(){},async call() {writes++;return [];}}});
+    const reply = await agent.turn({liveTurn, conversationId:'same', reviewRequested:!['off','package'].includes(text), context:{},text,
+      author:{evidence(){},close(){},async call(tool) {if (tool !== 'browser') writes++;return [];}}});
     assert.equal(workers,expected);
     const steps = liveTurn.snapshot('same').activities;
     if (text === 'material') assert.deepEqual(steps, [{kind:'review', status:'ended'}, {kind:'offer', status:'ended'}]);
     if (text === 'failure') assert.deepEqual(steps, [{kind:'review', status:'failed'}]);
     if (text === 'off') assert.equal(steps, undefined);
+    if (text === 'off' || text === 'package') {
+      assert.equal(liveTurn.snapshot('same').previewKind, text === 'package' ? 'interactive' : undefined);
+    }
     if (text === 'concept') assert.equal(reply.text, 'Antwort\n\n**Zusatzprüfung im Nachgang · noch nicht eingearbeitet**\n\nFachhinweis');
     else if (text === 'failure') assert.match(reply.text, /Zusatzprüfung war nicht verfügbar/);
     else assert.equal(reply.text,'Antwort');

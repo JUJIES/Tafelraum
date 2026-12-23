@@ -237,7 +237,7 @@ async function connectedFixture(page, origin) {
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
         ...(busy ? {running: {conversationId: 'current', id: 'ongoing', ...(current.id === 'current'
           ? {question: 'Weiterarbeiten?', answer: '',
-            activities: [{kind: 'read', status: 'ended'}, {kind: 'worksheet', status: 'running'}],
+            previewKind: 'worksheet', activities: [{kind: 'read', status: 'ended'}, {kind: 'worksheet', status: 'running'}],
             progress: stopping ? 'Auftrag wird abgebrochen …' : 'Auftrag läuft …',
             steerable: !stopping, steering, pending: request}
           : request ? {pendingRequestId: request.id} : {})}} : {}),
@@ -1231,6 +1231,11 @@ try {
       fixture.startTurn();
       await page.getByText('Weiterarbeiten?').waitFor();
       await progress.waitFor();
+      const generating = page.locator('.lesson-chat-exchange [data-generating="worksheet"]');
+      const tile = generating.locator('.chat-preview [data-kind="worksheet"]');
+      await tile.waitFor();
+      assert.ok((await tile.boundingBox()).height >= 100);
+      assert.equal(await generating.locator('button, a, img, iframe, [draggable=true]').count(), 0);
       const activity = page.locator('.chat-activity');
       const summary = activity.locator('summary');
       assert.equal(await summary.innerText(), de ? 'Arbeitsblatt erstellen' : 'Create worksheet');
@@ -1277,6 +1282,7 @@ try {
       assert.equal(await message.inputValue(), 'Nicht gesendeter Entwurf.');
       assert.equal(await progress.count(), 0);
       assert.equal(await activity.count(), 0);
+      assert.equal(await generating.count(), 0);
       await message.fill('');
       await button('Als Folgenachricht verwenden', 'Use as a follow-up').click();
       assert.equal(await message.inputValue(), 'Das als Folgeauftrag behalten.');

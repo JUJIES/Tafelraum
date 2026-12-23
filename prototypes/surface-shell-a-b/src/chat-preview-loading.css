@@ -32,10 +32,6 @@
   translate: 16px -14px;
   color: var(--accent-strong);
 }
-.chat-turn-preview { flex: none; width: 60px; height: 40px; border-radius: 7px; }
-.chat-turn-preview[data-page] { width: 30px; height: 42px; border-radius: 3px; }
-.chat-turn-preview .chat-preview-loading > svg { scale: .65; }
-.chat-turn-preview .chat-preview-glint { translate: 10px -9px; }
 .chat-side-loading {
   flex: 1;
   min-height: 0;

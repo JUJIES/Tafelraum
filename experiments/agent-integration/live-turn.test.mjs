@@ -26,3 +26,36 @@ test('material activity stays bounded, transient and local to the visible turn',
   turn.revoke();
   assert.equal(turn.snapshot('a'), undefined);
 });
+
+test('one provisional preview survives review without disclosing any material', async () => {
+  const turn = createLiveTurn('a', 'test', []);
+  const kind = () => turn.snapshot('a').previewKind;
+  assert.equal(turn.beginActivity('browser'), undefined);
+  for (const tool of ['read_material', 'view_proof']) turn.beginActivity(tool)(true);
+  assert.equal(kind(), undefined);
+  const finish = turn.beginActivity('generate_image');
+  assert.equal(kind(), 'image');
+  finish(false);
+  assert.equal(kind(), undefined);
+  turn.beginActivity('inspect_interactive')(true);
+  assert.equal(kind(), 'interactive');
+  turn.beginActivity('offer_interactive')(true);
+  for (const tool of ['review', 'read_material', 'view_proof', 'read_material', 'view_proof']) turn.beginActivity(tool)(true);
+  assert.equal(kind(), 'interactive');
+  assert.equal(turn.snapshot('b').previewKind, undefined);
+  const pending = turn.ask({kind: 'approval'});
+  assert.equal(kind(), undefined);
+  turn.answer(turn.snapshot('a').pending.id, true);
+  await pending;
+  assert.equal(kind(), 'interactive');
+  turn.beginActivity('import_package')(true);
+  assert.equal(kind(), undefined);
+  turn.beginActivity('stage_worksheet_pair')(true);
+  assert.equal(kind(), 'worksheet');
+  turn.beginActivity('place_worksheet')(true);
+  assert.equal(kind(), undefined);
+  turn.beginActivity('revise_worksheet')(true);
+  assert.equal(kind(), 'worksheet');
+  turn.stop();
+  assert.equal(kind(), undefined);
+});

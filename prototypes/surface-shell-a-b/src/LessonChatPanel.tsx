@@ -1,4 +1,3 @@
-import {ChatPreviewLoading} from './ChatPreviewLoading';
 import {RenameActions} from './RenameActions';
 import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
 import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
@@ -18,7 +17,7 @@ import {ChatCanvas, ChatImage, chatMaterialLoader, MaterialReference} from './Ch
 import {ChatAudio} from './ChatAudio';
 import {AgentRightsEntry, chatRecipient} from './AgentRightsDialog';
 import {ChatSteering, ChatSteeringHistory, stoppingTask} from './ChatSteering';
-import {ChatArtifacts} from './ChatArtifacts';
+import {ChatArtifacts, GeneratingMaterial} from './ChatArtifacts';
 import {ChatTransfers, type ChatMaterialActions} from './chat-material-transfer';
 import {TurnQuestion, useQuestionReply} from './ChatQuestion';
 import {chatMarkdown, observeChatTables} from './lesson-chat-markdown';
@@ -31,7 +30,7 @@ const fileTypes = '.txt,.srt,.vtt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
 const activityLabels = {
-  image: 'Bild erstellen', interactive: 'Interaktives Material bereitstellen',
+  inspection: 'Interaktives Material prüfen', image: 'Bild erstellen', interactive: 'Interaktives Material bereitstellen',
   read: 'Material lesen', worksheet: 'Arbeitsblatt erstellen', revision: 'Arbeitsblatt überarbeiten',
   proof: 'Druckansicht prüfen', offer: 'Material bereitstellen', archive: 'Material ablegen',
   place: 'Arbeitsblatt platzieren', review: 'KI-Zusatzprüfung',
@@ -41,17 +40,12 @@ function TurnProgress({turn}: {turn: ActiveChatTurn}) {
   const steps = turn.activities;
   const last = steps?.at(-1);
   const current = steps?.slice().reverse().find(step => step.status === 'running')?.kind;
-  const preview = current === 'worksheet' || current === 'revision' ? 'worksheet'
-    : current === 'image' || current === 'interactive' ? current : undefined;
   return <>
     <p className="lesson-chat-status" role="status">
       <span className="lesson-chat-progress">{t(turn.progress)}</span>
     </p>
     {steps && last && <details className="chat-activity">
       <summary>
-        {preview && <span className="chat-turn-preview" data-page={preview === 'worksheet' || undefined}>
-          <ChatPreviewLoading kind={preview}/>
-        </span>}
         {t(current ? activityLabels[current] : 'Arbeitsschritte')}
         <ChevronDown size={14} aria-hidden="true"/>
       </summary>
@@ -158,7 +152,8 @@ type ReplyActions = {
 };
 
 // Draft edits leave past exchanges intact. Only results need live archive and connection state.
-const ChatReply = memo(function ChatReply({exchange, anchor, actions}: {
+const ChatReply = memo(function ChatReply({exchange, anchor, actions, previewKind}: {
+  previewKind?: ActiveChatTurn['previewKind'];
   exchange: ChatExchange; anchor?: string; actions?: ReplyActions;
 }) {
   useUiLocale();
@@ -166,6 +161,8 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions}: {
   // panel. Replacing identical HTML invalidates the browser's scroll anchor.
   const complete = !exchange.interrupted && (exchange.status === 'completed' || (!exchange.status && !exchange.turnId));
   const showArtifacts = complete || exchange.status === 'interrupted';
+  const hasImage = previewKind === 'image' && exchange.effects?.some(effect =>
+    effect.kind === 'media-image' && effect.status === 'confirmed' && effect.previewAvailable !== false);
   const artifacts = showArtifacts ? exchange.artifacts ?? [] : [];
   const {answerHtml, sourceLinks, verified, remaining} = useMemo(() => replyContent(exchange, showArtifacts),
     [exchange.answer, exchange.webSources, exchange.artifacts, showArtifacts]);
@@ -192,6 +189,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions}: {
     </div>
     {exchange.answer && <div ref={answer} data-ui="chat-answer" className="lesson-chat-answer" dangerouslySetInnerHTML={answerHtml}/>}
     {(exchange.interrupted || exchange.status === 'interrupted') && <p className="lesson-chat-status">{t('Auftrag abgebrochen.')}</p>}
+    {previewKind && !showArtifacts && !hasImage && <GeneratingMaterial kind={previewKind}/>}
     {actions && <ChatResults actions={actions} exchange={exchange} complete={complete} artifacts={artifacts} sourceLinks={sourceLinks}/>}
     <WebSources entries={remaining}/>
     {failedLink && <small role="status">{t('Link konnte nicht geöffnet werden.')}</small>}
@@ -428,6 +426,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const otherTurn = !!running && running.conversationId !== conversationId;
   const runningKey = running && JSON.stringify([chat.connectionId, running.id]);
   const stopping = !!runningKey && (runningKey === stoppingKey || active?.progress === stoppingTask);
+  const progressTurn = chat.connected && !requestId && !stopping ? active : undefined;
   const runningLabel = stopping ? stoppingTask : requestId ? 'Antwort nötig' : 'Auftrag läuft …';
   const errorKey = conversationId ?? '';
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
@@ -893,11 +892,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           <ChatCanvas.Provider value={canvas}>
           <ol className="lesson-chat-messages" role="log" aria-live="off" aria-label={t('Gespräch')}>
             {chat.messages.map((exchange, index) => <ChatReply key={conversationId + ':' + (exchange.turnId ?? index)}
+              previewKind={exchange.turnId === progressTurn?.id ? progressTurn?.previewKind : undefined}
               anchor={exchange.turnId ?? String(index)}
               actions={exchange.artifacts?.length || exchange.effects?.length || exchange.references?.length ? replyActions : undefined}
               exchange={exchange.turnId === active?.id && active ? {...exchange, answer: active.answer, steering: active.steering ?? exchange.steering} : exchange}/>)}
             {active && !chat.messages.some(message => message.turnId === active.id) &&
-              <ChatReply exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}/>}
+              <ChatReply key={conversationId + ':' + active.id} anchor={active.id} previewKind={progressTurn?.previewKind}
+                exchange={{question: active.question, answer: active.answer, attachments: active.attachments, status: 'running', steering: active.steering}}/>}
           </ol>
           </ChatCanvas.Provider>
           </ChatWorkspace.Provider>
@@ -913,7 +914,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
               }}/>
             {reply.error && <p className="lesson-chat-error" role="alert">{t(reply.error)}</p>}
           </div>}
-          {chat.connected && active && !requestId && !stopping && <TurnProgress key={active.id} turn={active}/>}
+          {progressTurn && <TurnProgress key={progressTurn.id} turn={progressTurn}/>}
         </div>
         {contextView !== 'legacy' && !!chat.recall.length && <button className="action-button" type="button"
           onClick={() => setContextView('legacy')}>{t('Alte Beiträge freigeben ({0} ausgewählt)', chat.recall.length)}</button>}

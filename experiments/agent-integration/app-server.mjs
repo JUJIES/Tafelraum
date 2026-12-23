@@ -580,7 +580,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
               return;
             }
             const interactive = params.tool === 'offer_material' && params.arguments?.kind === 'interactive';
-            endActivity = liveTurn?.beginActivity?.(interactive ? 'offer_interactive' : params.tool);
+            const checkingPackage = params.tool === 'browser' && params.arguments?.target === 'workspace';
+            endActivity = liveTurn?.beginActivity?.(checkingPackage ? 'inspect_interactive' : interactive ? 'offer_interactive' : params.tool);
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             if (['stage_worksheet','stage_worksheet_pair','revise_worksheet'].includes(params.tool)) needsReview = true;
             failure = undefined;

@@ -64,11 +64,19 @@ worksheet orientation or interactive viewport before thumbnail delivery.
 Keep a 16:10 slot for unknown dimensions, including generated images. Fit
 the complete decoded image inside without resizing the slot or rewrapping
 its neighbours. PDF previews still measure the rendered page.
-During generation a compact indicator follows real native image events,
-generate_image, worksheet steps and interactive offer preparation. The host
-does not know an HTML result exists until it is offered. Never infer output
-counts or dimensions from a prompt. The larger loading surface appears only
-when a result is authorized. Keep the current frame mounted during thumbnail
+The selected live turn can reserve one inert result tile via `previewKind`.
+Native image generation, generate_image, worksheet staging or revision, and
+inspection of a workspace HTML package or preparation of an interactive offer
+supply the category. Kit and canvas inspection do not. This is a loading
+indicator, not a result guarantee. It survives proof and review even when the
+first activity rolls out of history. Hide it on questions, stop, revocation
+and switches to another conversation. Clear it on failed generation, direct
+archive or placement. The hint carries no content, ID or path and grants no
+preview access. Use portrait paper or the standard 16:10 frame until the
+actual layout is available. Additional results, different proportions or
+new reply text can still move the tile. Never infer output from the prompt.
+
+Keep the current frame mounted during thumbnail
 delivery. Respect reduced motion and skip the crossfade when requested. Once an offer is
 authorized, opening the HTML is independent of thumbnail delivery. Revision
 offers carry a label and leave an open exercise intact until explicitly selected.

@@ -6,7 +6,8 @@ import {Check, AudioLines, FileText, Image, ArrowUpRight, PanelsTopLeft, Video} 
 import {ChatAudio} from './ChatAudio';
 import type {LessonChat, ChatReference} from './lesson-chat-client';
 import {ChatWorkspace} from './ChatWorkspace';
-import {ChatImage, MaterialReference} from './ChatPreview';
+import {ChatPreviewLoading, type PreviewKind} from './ChatPreviewLoading';
+import {ChatImage, MaterialReference, defaultPreviewRatio, previewLayout} from './ChatPreview';
 import {t} from './i18n';
 import './chat-results.css';
 
@@ -19,6 +20,26 @@ const kinds = {
   file: {label: 'Datei', Icon: FileText},
   link: {label: 'Link', Icon: ArrowUpRight},
 };
+function PendingTile({ratio, kind}: {ratio?: number; kind?: PreviewKind}) {
+  return <div className="chat-result-tile" aria-hidden="true">
+    <div className="chat-preview chat-preview-pending" {...previewLayout(ratio)}>
+      {kind ? <ChatPreviewLoading kind={kind}/> : <span className="chat-preview-loading"/>}
+    </div>
+  </div>;
+}
+
+export function GeneratingMaterial({kind}: {kind: PreviewKind}) {
+  const page = kind === 'worksheet' ? htmlPageSize('portrait') : undefined;
+  return <div className="chat-artifacts" data-generating={kind} aria-hidden="true">
+    <div className="chat-results">
+      <div className="chat-result" data-visual>
+        <PendingTile kind={kind} ratio={page ? page.width / page.height : defaultPreviewRatio}/>
+        <div className="chat-result-title"><strong>{t(kind === 'worksheet' ? 'Arbeitsblatt' : kinds[kind].label)}</strong></div>
+      </div>
+    </div>
+  </div>;
+}
+
 export type ChatArtifact = import('./canvas/material-drop-size').MaterialSizeHint & {
   id: string; title: string; kind: keyof typeof kinds; preview?: boolean; pdf?: boolean; hasAudio?: boolean; recoverable?: boolean; mediaEffectId?: string;
   status: 'ready' | 'unavailable' | 'pending' | 'uncertain' | 'confirmed';
@@ -86,12 +107,7 @@ function Result({item, sourceLinks, warningFor, chat, lessonId, lessonName, adop
     {ready && visual && <div className="chat-result-tile"><div className="chat-result-preview" draggable={!!offer} onDragStart={startDrag}><ChatImage title={item.title} id={item.id} connectionId={chat.connectionId}
       conversationId={conversationId} ratio={ratio} worksheet={item.kind === 'worksheet'} interactive={interactive} video={video} pdf={pdf} available={video || !!item.preview}/></div>
     </div>}
-    {visual && item.status === 'pending' && <div className="chat-result-tile" aria-hidden="true">
-      <div className="chat-preview chat-preview-pending" data-page={ratio ? true : undefined}
-        data-portrait={ratio && ratio <= 1 || undefined} style={{'--page-ratio': ratio} as React.CSSProperties}>
-        <span className="chat-preview-loading"/>
-      </div>
-    </div>}
+    {visual && item.status === 'pending' && <PendingTile ratio={ratio}/>}
     {item.status !== 'confirmed' && listen ? <ChatAudio {...listen}/> : archivedAudio ? null
       : <div className="chat-result-title" data-link={item.kind === "link" || undefined} draggable={!!offer && !visual} onDragStart={startDrag}>
       {!visual && <Icon aria-hidden="true"/>}

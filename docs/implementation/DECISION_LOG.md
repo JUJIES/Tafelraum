@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-23 · Reserve one chat preview during material generation
+
+A transient category on the visible live turn reserves the existing result
+tile during creation and review. Workspace HTML checks can precede an offer.
+Only authorized results can load a thumbnail or open a material. No new
+archive fields or changes to the agent's tool contract.
+
 ## 2026-12-23 · Reserve chat preview geometry through decode
 
 Live image generation and interactive material offers use typed activity

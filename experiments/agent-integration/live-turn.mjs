@@ -3,10 +3,10 @@ import {randomUUID} from 'node:crypto';
 // Only these public categories may cross the live status boundary. Tool calls
 // are serialized, and returning from one does not imply a durable result.
 const activities = new Map([
-  ['generate_image', 'image'], ['offer_interactive', 'interactive'],
+  ['generate_image', 'image'], ['offer_interactive', 'interactive'], ['inspect_interactive', 'inspection'],
   ['read_material', 'read'], ['reopen_material_result', 'read'], ['read_worksheet_source', 'read'],
   ['stage_worksheet', 'worksheet'], ['stage_worksheet_pair', 'worksheet'], ['revise_worksheet', 'revision'],
-  ['view_proof', 'proof'], ['offer_material', 'offer'], ['archive_file', 'archive'],
+  ['view_proof', 'proof'], ['offer_material', 'offer'], ['archive_file', 'archive'], ['import_package', 'archive'],
   ['archive_worksheet', 'archive'], ['place_worksheet', 'place'], ['review', 'review'],
 ]);
 
@@ -16,6 +16,9 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
   const controller = new AbortController();
   const steering = new Map();
   let sendSteering, inFlightHint;
+  // Reserve one provisional tile across proof/review steps, even after the
+  // creating step leaves the short activity history. Never retain tool input.
+  let preview;
   let pending;
   let revoked = false;
   let progress = 'Auftrag läuft …';
@@ -70,7 +73,13 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       const step = {kind, status: 'running'};
       steps.push(step);
       if (steps.length > 5) steps.shift();
-      return success => { step.status = success ? 'ended' : 'failed'; };
+      const type = kind === 'revision' ? 'worksheet' : kind === 'inspection' ? 'interactive' : kind;
+      if (['worksheet', 'image', 'interactive'].includes(type)) preview = {type, step};
+      return success => {
+        step.status = success ? 'ended' : 'failed';
+        if (!success && preview?.step === step) preview = undefined;
+        if (success && (kind === 'place' || kind === 'archive')) preview = undefined;
+      };
     },
     report(text) { if (!revoked) progress = text; },
     message(itemId, text, complete = false) {
@@ -85,7 +94,9 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
           ...(pending?.request.kind === 'approval' ? {pendingApprovalId: pending.request.id} : {})};
       }
       return {id, conversationId, question, attachments, progress: controller.signal.aborted ? 'Auftrag wird abgebrochen …' : progress,
-        ...(!pending && !controller.signal.aborted && steps.length ? {activities: steps.map(step => ({...step}))} : {}),
+        ...(!pending && !controller.signal.aborted && steps.length ? {
+          activities: steps.map(step => ({...step})), ...(preview && {previewKind: preview.type}),
+        } : {}),
         answer: [...messages.values()].filter(Boolean).join('\n\n'), pending: pending?.request,
         steerable: this.steerable, steering: this.steeringEntries()};
     },
