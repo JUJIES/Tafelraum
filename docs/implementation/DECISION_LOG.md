@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-23 · Tauri 2.13 desktop dependencies
+
+Build the locked desktop graph with Rust 1.94 or later. The dialog plugin
+uses the GTK generation required by Tauri 2.13. Keep the existing origins,
+window labels, shared storage and keyboard configuration. The upstream
+core defaults add external binary path resolution and tray icon/menu
+operations. No new application command or profile is configured.
+
 ## 2026-12-23 · PDF import, formulas and agent PDF checks
 
 PDF.js 6.5.438 uses the existing versioned worker and decoder paths.

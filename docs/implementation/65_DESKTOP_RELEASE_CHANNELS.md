@@ -96,7 +96,7 @@ updater. The shared source workflow keeps that delivery identity.
 
 At that checkpoint both source editions used tauri-plugin-updater 2.14.1 and zip 9.9.0 in the Windows updater dependency graph. The Windows print adapter uses the same WebView2 and windows-core versions as the Tauri runtime. CI audits the committed Cargo.lock against RustSec on pushes and pull requests. The local macOS native tests cover channel configuration and persistence acknowledgement. Windows installer, update, rollback and print acceptance still use the native Windows release workflow.
 
-The public source pins the JavaScript API at 2.12.5 and the Tauri CLI at 2.12.6 for the locked Rust runtime 2.12.7. The CLI enforces matching API/runtime minor versions before the native build.
+The public source pins the JavaScript API at 2.13.0 and the Tauri CLI at 2.13.1 for the locked Tauri runtime 2.13.1. The CLI enforces matching API/runtime minor versions before the native build. The dialog and filesystem plugins require Rust 1.94 or newer.
 
 ### Persönlicher Unterrichtsassistent
 
