@@ -368,9 +368,10 @@ async function run(browser, engine, workspace, origin, width, browserPreviews = 
       const box = await preview.locator('img').evaluate(async img => {
         await img.decode();
         const {width, height} = img.getBoundingClientRect();
-        return {width, height, ratio: img.naturalWidth / img.naturalHeight, fit: getComputedStyle(img).objectFit};
+        return {width, height, radius: getComputedStyle(img).borderRadius, ratio: img.naturalWidth / img.naturalHeight, fit: getComputedStyle(img).objectFit};
       });
       assert.equal(box.fit, 'contain');
+      assert.equal(box.radius, '6px');
       assert.ok(box.height >= (workspace ? 125 : 48) && box.height <= (workspace ? 190 : 110));
       if (box.width > 48) assert.ok(Math.abs(box.width - box.height * box.ratio) < 1, id);
       const source = exchange.getByRole('link', {name: 'Quelle · ' + title + ' · school.invalid'});

@@ -1176,6 +1176,12 @@ try {
       await field.focus();
       const cloudBox = await cloud.boundingBox();
       const sheetBox = await sheet.boundingBox();
+      for (const media of [sheet, sheet.locator('.lesson-material-preview-content'), cloud, cloud.locator('img'), rain]) {
+        assert.equal(await media.evaluate(node => getComputedStyle(node).borderRadius), '6px');
+      }
+      const bitmap = await cloud.locator('img').boundingBox();
+      assert.ok(Math.abs(bitmap.width - cloudBox.width) < 1 && Math.abs(bitmap.height * 2 - bitmap.width) < 1);
+      assert.ok(Math.abs(bitmap.y + bitmap.height / 2 - cloudBox.y - cloudBox.height / 2) < 1);
       const rainBox = await rain.boundingBox();
       assert.ok(Math.abs(sheetBox.width - sheetBox.height * 210 / 297) < 1);
       assert.ok(Math.abs(cloudBox.x - sheetBox.x - sheetBox.width - 8) < 1);
@@ -1277,6 +1283,7 @@ try {
       assert.equal(await progress.count(), 1);
       assert.equal(await summary.locator('[role=status]').count(), 1);
       assert.equal(await generating.locator('.chat-result-title').count(), 0);
+      assert.equal(await tile.evaluate(node => getComputedStyle(node).borderRadius), '6px');
       const frame = await tile.boundingBox();
       const line = await progress.boundingBox();
       assert.ok(line.y >= frame.y + frame.height && line.y - frame.y - frame.height <= 18);

@@ -8,7 +8,7 @@
   padding: 0;
   margin-block: 8px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--chat-preview-radius);
   overflow: hidden;
   color: inherit;
   background: transparent;
@@ -17,13 +17,22 @@
 .chat-preview:has(> img) { cursor: zoom-in; }
 .chat-preview:disabled { cursor: progress; }
 .chat-preview:hover { outline: 1px solid var(--text-muted); }
-.chat-preview > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Clip the visible media itself when its ratio differs from the reserved slot. */
+.chat-preview > img {
+  display: block;
+  place-self: center;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.chat-preview .lesson-material-preview-content { border-radius: var(--chat-preview-radius); }
 /* Without a declared size keep the 16:10 slot and centre the complete bitmap. */
 .chat-preview[data-reserved] > :is(img, .chat-preview-loading) { grid-area: 1 / 1; }
-.chat-preview[data-reserved] > img { position: relative; width: auto; max-width: 100%; }
+.chat-preview[data-reserved] > img { position: relative; }
 .chat-preview[data-reserved]:disabled { opacity: 1; }
 .chat-preview > .lesson-material-thumbnail { aspect-ratio: 16 / 10; height: auto; min-width: 0; }
-.chat-image-dialog { border: 0; border-radius: 12px; padding: 0; background: var(--surface); color: var(--text); }
+.chat-image-dialog { border: 0; border-radius: var(--chat-preview-radius); padding: 0; background: var(--surface); color: var(--text); }
 .chat-image-dialog::backdrop { background: rgb(0 0 0 / 70%); }
 .chat-image-dialog > img { display: block; width: auto; max-width: 92vw; max-height: 85vh; object-fit: contain; }
 .chat-image-dialog > button { position: absolute; top: 6px; right: 6px; background: var(--surface); }
@@ -66,7 +75,7 @@
   opacity: 0;
   pointer-events: none;
   color: var(--text);
-  border-radius: 12px;
+  border-radius: var(--chat-preview-radius);
 }
 .chat-visual-reference .chat-locate svg { position: absolute; top: 3px; right: 3px; background: var(--surface); border-radius: 50%; padding: 4px; width: 25px; height: 25px; }
 /* Leave the paper centre clickable even for three previews in a narrow sidebar. */
@@ -127,7 +136,7 @@
 }
 .chat-video-poster { width: 0; height: 24px; margin-inline-start: -8px; }
 .chat-video-poster:has(img) { width: 38px; flex: none; margin: 0; }
-.chat-video-poster img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; }
+.chat-video-poster img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--chat-preview-radius); }
 .chat-result-title:has(.chat-video-poster img) > svg { display: none; }
 .chat-result-title > strong { min-width: 0; font-weight: 600; }
 /* Only the current teacher scene can supply this mark. Leave all hit targets intact. */
@@ -295,7 +304,6 @@
   width: min(100%, max(48px, calc(min(var(--chat-page-height, 110px), 62.5%) * var(--page-ratio))));
   aspect-ratio: var(--page-ratio);
   max-height: var(--chat-page-height, 110px);
-  border-radius: 0;
   background: transparent;
 }
 /* A wide image must still share the reference row's height. Contain keeps
