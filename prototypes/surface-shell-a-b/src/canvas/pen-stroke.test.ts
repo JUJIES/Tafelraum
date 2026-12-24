@@ -35,6 +35,17 @@ test("subsampled pen tip stays present, duplicates and pauses do not thicken it"
   assert.deepEqual(after.points.at(-1), [5, 2]);
 });
 
+test("a live tip outside the sampled bounds keeps every point and leaves earlier previews intact", () => {
+  const points: StrokePoint[] = [[12, 4], [9, 8], [14, 11]];
+  const first = penGeometry(points, [-2, 15]);
+  assert.deepEqual(first.points, [[14, 0], [11, 4], [16, 7], [0, 11]]);
+  assert.deepEqual(first.pressures, [0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual([first.x, first.y, first.width, first.height], [-2, 4, 16, 11]);
+  assert.deepEqual(penGeometry(points, [17, -1]).points, [[3, 5], [0, 9], [5, 12], [8, 0]]);
+  assert.deepEqual(points, [[12, 4], [9, 8], [14, 11]]);
+  assert.deepEqual(first, penGeometry([...points, [-2, 15]]));
+});
+
 test("slow/fast event streams and frame groupings produce the same pen centerline", () => {
   const replay = (steps: number, zoom: number, batch: number) => {
     const sampler = createStrokeSampler([0, 0], zoom, 4, 1);

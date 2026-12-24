@@ -95,6 +95,11 @@ function isShapeInkAnnotation(element: ExcalidrawElement) {
 }
 
 function reconcileShapeAnnotationGroups(elements: readonly ExcalidrawElement[]) {
+  // Shape groups originate on ink. Without any group (including stale ones)
+  // there is no membership to propagate or clean up.
+  if (!elements.some(element => element.groupIds.some(isShapeAnnotationGroupId))) {
+    return { changed: false, elements };
+  }
   const shapes = new Map(elements.filter((element) => !element.isDeleted && isIndependentCanvasShape(element))
     .map((element) => [element.id, element]));
   const coveredShapeIds = new Set(elements.flatMap((element) => {
@@ -155,6 +160,9 @@ export function prepareCanvasAnnotationGroups(elements: readonly ExcalidrawEleme
 }
 
 export function constrainImageCoversToImages(elements: readonly ExcalidrawElement[]) {
+  if (!elements.some(element => !element.isDeleted && isImageCoverElement(element))) {
+    return { changed: false, elements };
+  }
   const coverTargets = new Map(elements.flatMap((element) => (
     isMaterialCoverTarget(element) && !element.isDeleted
       ? [[element.id, element] as const]

@@ -198,6 +198,16 @@ try {
       },{x,y});
       await input('mouseReleased',x+60,y);
       await drawn.nth(before).waitFor();
+      // The confirmed stroke belongs to the worksheet. No duplicate preview
+      // should remain on the input canvas after the acknowledgement.
+      await room.waitForFunction(({x,y}) => {
+        const canvas = document.querySelector('.room-ink-input canvas');
+        const rect = canvas.getBoundingClientRect(), scale = canvas.width / rect.width;
+        const pixels = canvas.getContext('2d').getImageData(
+          Math.round((x-rect.left)*scale), Math.round((y-rect.top-4)*scale),
+          Math.round(60*scale), Math.round(8*scale)).data;
+        return !pixels.some((value, i) => i % 4 === 3 && value);
+      }, {x,y});
       const anchor=await page.evaluate(()=>window.clipFixture.api.getSceneElements().filter(e=>e.type==='freedraw').at(-1).customData.interactiveHtmlScrollAnchor);
       assert.equal(anchor?.y,scrollY);
       assert.equal(anchor?.materialId,await sheet.getAttribute('data-room-material-id'));

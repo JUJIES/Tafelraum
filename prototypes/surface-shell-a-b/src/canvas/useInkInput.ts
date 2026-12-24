@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import type { ExcalidrawLinearElement, ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
+import type { ExcalidrawElement, ExcalidrawLinearElement, ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/types";
 import { attachNewAnnotationsToCanvasTargets, elementCenter } from "./image-annotation-groups";
 import type { InteractiveHtmlScrollOffset } from "./interactive-html-embed";
 import { canStraightenMarker, markerGeometry, markerOpacity, markerRole, type MarkerUnionCache } from "./marker-stroke";
@@ -27,6 +27,7 @@ type InkGesture = {
   pointerId: number;
   pointerType: string;
   sampler: StrokeSampler;
+  renderedTip?: StrokePoint;
   target: HTMLDivElement;
   width: number;
   straight: boolean;
@@ -64,21 +65,27 @@ export function useInkInput(
     if (!api || !current) return;
     const { points: sampled, tip } = current.sampler;
     const points = current.straight ? [sampled[0], tip] : sampled;
-    const existing = api.getSceneElements().find((element) => element.id === current.element.id);
+    const scene = api.getSceneElements();
+    const index = scene.findIndex(element => element.id === current.element.id);
+    // Sampling replaces the tip on every accepted move. Reuse an unchanged
+    // pen preview on release only while the editor still holds that element.
+    if (current.kind === "pen" && current.renderedTip === tip && scene[index] === current.element) return;
     // Straight preview is a separate transient view. It must not evict the
     // incrementally built freehand surface when Shift is released again.
     if (current.element.type === "freedraw") {
       current.element = newElementWith(current.element, penGeometry(points, tip));
+      current.renderedTip = tip;
     } else {
       const geometry = markerGeometry(points, current.width, current.straight ? undefined : current.geometryCache, tip);
       current.element = newElementWith(current.element, {
         ...geometry, points: geometry.points as ExcalidrawLinearElement["points"],
       });
     }
+    const elements: ExcalidrawElement[] = scene.slice();
+    if (index < 0) elements.push(current.element);
+    else elements[index] = current.element;
     api.updateScene({
-      elements: existing
-        ? api.getSceneElements().map((element) => element.id === current.element.id ? current.element : element)
-        : [...api.getSceneElements(), current.element],
+      elements,
       captureUpdate: CaptureUpdateAction.EVENTUALLY,
     });
     onTransientElement?.(current.element);

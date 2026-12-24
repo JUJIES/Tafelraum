@@ -23,12 +23,17 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
   const previewId=useRef<string|null>(null);
   const activeId=useRef<string|null>(null);
   const previews=useRef(new Map<string,InkElement>());
+  const painted=useRef(false);
+  const previewPaths=useRef(new WeakMap<ExcalidrawFreeDrawElement,Path2D>());
   const materialsRef=useRef(materials);materialsRef.current=materials;
   const canvasRef=useRef<HTMLCanvasElement>(null);
 
   const paint=useCallback(()=>{
     const canvas=canvasRef.current;
     if(!api||!canvas)return;
+    const visible=previews.current.size>0 && materialsRef.current.length>0;
+    // Clear the last overlay once. Ordinary board ink needs no HTML overlay.
+    if(!visible&&!painted.current)return;
     const rect=canvas.getBoundingClientRect();
     const ratio=window.devicePixelRatio||1;
     const width=Math.max(1,Math.round(rect.width*ratio)),height=Math.max(1,Math.round(rect.height*ratio));
@@ -36,7 +41,8 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
     const context=canvas.getContext('2d');if(!context)return;
     context.setTransform(ratio,0,0,ratio,0,0);
     context.clearRect(0,0,rect.width,rect.height);
-    if(!previews.current.size||!materialsRef.current.length)return;
+    painted.current=visible;
+    if(!visible)return;
     const state=api.getAppState(),zoom=state.zoom.value;
     // Native ink is below the HTML iframe. Paint the same transient geometry
     // only within HTML frames until the authoritative annotation arrives.
@@ -56,7 +62,14 @@ export function RoomInkInput({bounds,api,tool,color,width,materials,pendingInkId
           context.translate(origin.x-rect.left,origin.y-rect.top);
           context.scale(zoom,zoom);
           context.fillStyle=element.strokeColor;
-          context.fill(new Path2D(getFreeDrawSvgPath(element)));
+          // Each preview update creates a new native element. Reuse its local
+          // path across materials and camera changes, keeping transforms live.
+          let path=previewPaths.current.get(element);
+          if(!path){
+            path=new Path2D(getFreeDrawSvgPath(element));
+            previewPaths.current.set(element,path);
+          }
+          context.fill(path);
           context.restore();
           continue;
         }

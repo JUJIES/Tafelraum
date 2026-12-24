@@ -1,5 +1,20 @@
 # Public edition decisions
 
+## 2026-12-24 · Pen preview and material overlays
+
+Keep native freehand paths, all samples and pressure values. The sampler
+replaces its tip for every accepted movement. Reuse an already rendered pen
+preview on release only when the tip and scene element still match. Preserve
+the withdrawal and reinsertion required for one undoable stroke. Marker
+straightening stays separate. Skip cover constraints or shape membership
+repair only when the corresponding covers or group IDs are absent.
+
+Worksheet paths depend on projected ink geometry. Room can reuse each
+transient element's local path across clipped materials and camera changes.
+Apply current transforms on every paint and clear the last preview after
+acknowledgement. Check pen-stroke.test.ts, canvas-formatting-browser-test.mjs
+and room-ink-input-browser-test.mjs.
+
 ## 2026-12-24 · Initial canvas load and confirmed switches
 
 Start the board request, material removal lookup and local draft read together
