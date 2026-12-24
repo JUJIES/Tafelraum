@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-24 · Welcome playback and narration
+
+Teacher and isolated guide share one style entry and button hover rules. Guide panels use feathered highlights. The voice workflow separates delivery notes from caption text and supports sample-preserving breath edits. The welcome revision uses existing audio with unchanged cue lengths. New Live takes require listening and timing review before acceptance.
+
 ## 2026-12-24 · 0.2.2 teacher frame and welcome
 
 The teacher shell owns the responsive day/night frame, shared dock rails and lesson path. Dock previews do not persist a position until release. The single welcome tutorial drives the same UI with synthetic data. Existing voice clips and chapter timings are independent of frame rendering. The material placement exercise stays outside the shipped catalog. Clip history and reversible material replacement use the current lesson and its existing persistence guards.

@@ -58,12 +58,14 @@ export function followHighlights(spot: HTMLElement, read: () => Highlight) {
         surface = null;
         delete layer.dataset.pulse;
         delete layer.dataset.canvas;
+        spot.removeAttribute('data-panel');
         delete layer.dataset.noDim;
         bounds = '';
       }
     } else if (!surface && next.surface) {
       // Leave one frame between targets to restart the finite CSS animation.
       surface = next.surface;
+      spot.toggleAttribute('data-panel', !!next.panel);
       layer.dataset.pulse = next.pulse ?? 'twice';
       regionId = next.region?.id;
     }

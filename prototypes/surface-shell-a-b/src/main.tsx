@@ -2,9 +2,7 @@ import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import {LessonChatLabSettings} from "./LessonChatSettings";
 import { App } from "./App";
-import "@excalidraw/excalidraw/index.css";
-import "./styles.css";
-import "./teacher-frame.css";
+import "./teacher-styles";
 
 // Only a desktop host that also serves isolated sessions advertises this entry.
 const lessons = document.querySelector('meta[name="tafelraum-practice"][content="desktop"]')

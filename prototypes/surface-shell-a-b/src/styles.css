@@ -4429,7 +4429,7 @@ dialog.html-replacement-dialog {
   fill: color-mix(in srgb, var(--text) 78%, var(--toolbar));
 }
 
-.tool-button:is(:hover, :focus-visible) .tool-pencil-icon-body,
+.tool-button:is(:hover, :focus-visible, [data-guide-hover]) .tool-pencil-icon-body,
 .tool-button[aria-pressed="true"] .tool-pencil-icon-body {
   fill: var(--text);
 }
@@ -4451,7 +4451,7 @@ dialog.html-replacement-dialog {
   fill: color-mix(in srgb, var(--text) 78%, var(--toolbar));
 }
 
-.tool-button:is(:hover, :focus-visible) .tool-highlighter-icon-body,
+.tool-button:is(:hover, :focus-visible, [data-guide-hover]) .tool-highlighter-icon-body,
 .tool-button[aria-pressed="true"] .tool-highlighter-icon-body {
   fill: var(--text);
 }
@@ -4484,8 +4484,8 @@ dialog.html-replacement-dialog {
   background: color-mix(in srgb, var(--shape-tool-color) 84%, var(--text));
 }
 
-.tool-button:is(:hover, :focus-visible),
-.action-button:is(:hover, :focus-visible):not(:disabled):not([aria-expanded="true"]) {
+.tool-button:is(:hover, :focus-visible, [data-guide-hover]),
+.action-button:is(:hover, :focus-visible, [data-guide-hover]):not(:disabled):not([aria-expanded="true"]) {
   color: var(--text);
 }
 
@@ -4542,7 +4542,7 @@ dialog.html-replacement-dialog {
   background: transparent;
 }
 
-.topbar .action-button:is(:hover, :focus-visible):not(:disabled) {
+.topbar .action-button:is(:hover, :focus-visible, [data-guide-hover]):not(:disabled) {
   color: var(--text);
 }
 

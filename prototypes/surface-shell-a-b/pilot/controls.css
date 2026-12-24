@@ -71,7 +71,7 @@
   border-radius: 20px;
   position: relative;
 }
-.lesson-controls button::before {
+.lesson-controls button:not(.icon-hover-button)::before {
   content: '';
   position: absolute;
   inset: 5px 1px;
@@ -137,8 +137,8 @@
   gap: 5px;
   padding-right: 14px;
 }
-.lesson-controls button:hover::before {
-  background: color-mix(in srgb, var(--text) 8%, var(--toolbar));
+.lesson-controls button:not(.icon-hover-button):hover::before {
+  background: var(--icon-hover);
 }
 .lesson-controls button:focus-visible {
   outline: 2px solid var(--lesson-controls-ink);
@@ -190,6 +190,9 @@
 @media (max-width: 1170px) {
   .lesson-controls-bar:not(:has(> [role="status"])) .lesson-controls-exit span {
     display: none;
+  }
+  .lesson-controls .lesson-controls-exit:not([data-lesson-ready])::before {
+    inset: 8px;
   }
   .lesson-controls .lesson-controls-exit {
     padding: 0;

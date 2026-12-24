@@ -71,8 +71,8 @@
   opacity: clamp(0, 1 - var(--lesson-chat-progress) * 3, 1);
 }
 .app-shell :is(.archive-edge,.lesson-chat-edge) { width:48px; isolation:isolate; }
-.app-shell :is(.archive-edge,.lesson-chat-edge):is(:hover,:focus-visible) { background:transparent; }
-.app-shell :is(.archive-edge,.lesson-chat-edge):is(:hover,:focus-visible)::before {
+.app-shell :is(.archive-edge,.lesson-chat-edge):is(:hover,:focus-visible,[data-guide-hover]) { background:transparent; }
+.app-shell :is(.archive-edge,.lesson-chat-edge):is(:hover,:focus-visible,[data-guide-hover])::before {
   content:"";
   position:absolute;
   inline-size:min(196px, 96%);

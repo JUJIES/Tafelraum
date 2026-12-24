@@ -28,7 +28,7 @@ button:focus-visible {
     :is(dialog, [role="dialog"]) button:not(:is(
       .is-danger, .is-destructive, .document-image-primary, .document-image-handle,
       .live-host-primary, .live-host-end, .mobile-capture-start, .desktop-update-check,
-      .tool-color-option, .tool-stroke-option, [aria-pressed="true"]))):is(:hover, :focus-visible):not(:disabled) {
+      .tool-color-option, .tool-stroke-option, [aria-pressed="true"]))):is(:hover, :focus-visible, [data-guide-hover]):not(:disabled) {
   outline: none;
   background-color: var(--button-hover-bg);
 }
@@ -46,6 +46,7 @@ button:focus-visible {
   --row-current: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
+:root button.icon-hover-button,
 :root .app-shell :is(
     .topbar-utility-group .action-button.icon-only,
     .archive-toggle, .archive-add-button, .archive-folder-edit-action, .rename-action,
@@ -57,7 +58,7 @@ button:focus-visible {
   background-image: radial-gradient(circle, var(--icon-tint, transparent) 15px, transparent 16px);
   transition: --icon-tint var(--control-hover), color var(--control-hover), transform var(--control-select);
 
-  &:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
+  &:is(:hover, :focus-visible, [data-guide-hover]):not(:disabled, [aria-disabled="true"]) {
     --icon-tint: var(--icon-hover);
     outline: none;
   }
@@ -77,7 +78,7 @@ button:focus-visible {
 }
 
 @media (forced-colors: active) {
-  :root .app-shell button:focus-visible { outline: 2px solid Highlight; }
+  :root :is(.app-shell button, button.icon-hover-button):focus-visible { outline: 2px solid Highlight; }
 }
 
 /* Semantic actions keep their color; pointer and keyboard use the same emphasis. */

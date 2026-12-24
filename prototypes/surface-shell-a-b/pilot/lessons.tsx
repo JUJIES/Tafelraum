@@ -235,7 +235,7 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
           <div className="lesson-picker-card" inert={ready || status === 'switching'}>
             <header>
               <h2>Lektionen</h2>
-              <button aria-label="Lektionen schließen" onClick={dismissPicker}>
+              <button className="icon-hover-button" aria-label="Lektionen schließen" onClick={dismissPicker}>
                 <X size={20} />
               </button>
             </header>

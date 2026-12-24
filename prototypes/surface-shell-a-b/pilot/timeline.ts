@@ -2,9 +2,9 @@ import { find, targets } from './targets.ts';
 import type { Tutorial } from './tutorial';
 import type { Narrator } from './voice';
 const rect = (el: HTMLElement) => el.getBoundingClientRect();
-export const middle = (el: HTMLElement) => {
+export const middle = (el: HTMLElement): { x: number; y: number; button?: HTMLButtonElement } => {
   const b = rect(el);
-  return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  return { x: b.left + b.width / 2, y: b.top + b.height / 2, button: el.closest('button') ?? undefined };
 };
 
 type Playback = {
@@ -94,7 +94,15 @@ export function createTimeline({
 
   type Point = ReturnType<typeof middle>;
   let last: Point | undefined;
+  // The real controls are inert during playback. Only mirror the visual state.
+  let hovered: HTMLButtonElement | undefined;
+  const clearHover = () => {
+    hovered?.removeAttribute('data-guide-hover');
+    hovered = undefined;
+  };
+  signal.addEventListener('abort', clearHover, { once: true });
   const move = ({ x, y }: Point) => {
+    clearHover();
     last = { x, y };
     pointer.style.transform = `translate3d(${x}px,${y}px,0)`;
   };
@@ -151,7 +159,10 @@ export function createTimeline({
         y: origin.y + (target.y - origin.y) * progress,
       });
     }
-    draw(to());
+    const arrival = to();
+    draw(arrival);
+    hovered = arrival.button;
+    hovered?.setAttribute('data-guide-hover', '');
   }
 
   return {
@@ -176,6 +187,7 @@ export function createTimeline({
       if (sound) player.effect(sound, level);
     },
     hide: () => {
+      clearHover();
       pointer.classList.remove('arrive');
       pointer.style.opacity = '0';
     },

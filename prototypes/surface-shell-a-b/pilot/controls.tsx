@@ -140,7 +140,7 @@ export default function Controls({
             </button>
             <button
               disabled={busy}
-              data-guide-control="pause"
+              className="icon-hover-button" data-guide-control="pause"
               title={playback}
               aria-label={playback}
               onClick={togglePause}
@@ -150,6 +150,7 @@ export default function Controls({
             {hasAudio && (
               <button
                 disabled={busy}
+                className="icon-hover-button"
                 title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
                 aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
                 onClick={toggleMute}
@@ -158,6 +159,7 @@ export default function Controls({
               </button>
             )}
             <button
+              className="icon-hover-button"
               title="Erklärtext"
               aria-label="Erklärtext"
               aria-pressed={caption}

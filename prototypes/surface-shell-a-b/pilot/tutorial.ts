@@ -30,6 +30,7 @@ export type Highlight = {
   region?: { id: string; rect: DOMRect; borderRadius: string };
   icon?: HTMLElement | readonly HTMLElement[] | null;
   canvas?: boolean;
+  panel?: boolean;
   dim?: boolean;
 };
 

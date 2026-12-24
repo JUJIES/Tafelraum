@@ -1,9 +1,7 @@
 import { mountMaterialCard } from '../src/material-motion';
 import { PracticeChatContext } from '../src/lesson-chat-client';
 import { App } from '../src/App';
-import '@excalidraw/excalidraw/index.css';
-import '../src/styles.css';
-import '../src/teacher-frame.css';
+import '../src/teacher-styles';
 import {
   LessonButton,
   host,
@@ -257,6 +255,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       .run(timeline)
       .then(() => {
         if (control.signal.aborted) return;
+        timeline.hide();
         if (session.practice) {
           mark('');
           handoff(true);
@@ -267,6 +266,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       })
       .catch((e) => {
         if (!control.signal.aborted) {
+          timeline.hide();
           console.warn(e);
           player.stop();
           show(false);
@@ -433,7 +433,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
                 <span>
                   Lektion {lessonNumber} · {lesson.duration}
                 </span>
-                <button title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
+                <button className="icon-hover-button" title="Zurück zur Tafel" aria-label="Zurück zur Tafel" onClick={exit}>
                   <X />
                 </button>
               </div>

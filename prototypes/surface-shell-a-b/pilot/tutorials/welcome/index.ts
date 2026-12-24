@@ -189,7 +189,12 @@ function create(): TutorialSession {
           return region ? { surface: find(canvas), region, pulse: step === 'canvas' ? 'twice' : 'once' } : {};
         }
       }
-      if (beat === 'toolbar') return { icon: toolbarIcons() };
+      if (beat === 'toolbar') return { surface: find(targets.toolbar), panel: true, dim: false, icon: toolbarIcons() };
+      if (beat === 'chatIntro') return { surface: find(targets.chat), panel: true, dim: false, pulse: 'once' };
+      if (beat === 'assistant') {
+        const edge = find(targets.assistant);
+        return { surface: edge ?? find(targets.chat), panel: true, dim: false, icon: edge };
+      }
       const recap = step === 'recap';
       if (beat === 'canvas') return { surface: find(canvas), canvas: true, dim: false, pulse: recap ? 'once' : 'twice' };
       const surfaces: Record<string, string> = {
@@ -219,14 +224,13 @@ function create(): TutorialSession {
         room,
         material,
         marker,
-        assistant: targets.assistant,
         gear: targets.gear,
         clip: targets.clipTool,
       };
       if (beat in icons) return { icon: find(icons[beat]) };
       if (beat in surfaces) {
         const once = step === 'settings' || recap || step === 'organize' || ['eighth', 'steps', 'account'].includes(beat);
-        return { surface: find(surfaces[beat]), dim: false, pulse: once ? 'once' : 'twice' };
+        return { surface: find(surfaces[beat]), panel: beat === 'archive' || beat === 'panel', dim: false, pulse: once ? 'once' : 'twice' };
       }
       return {};
     },
