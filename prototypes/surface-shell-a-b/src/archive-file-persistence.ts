@@ -205,13 +205,20 @@ export function saveFileArchiveCatalog(catalog: LocalLessonCatalog, edits: Catal
   return result;
 }
 
-export async function loadFileCanvasSnapshot(lessonId: string, expectedSnapshotForRevision?: StoredCanvasSnapshot) {
+export async function loadFileCanvasSnapshot(
+  lessonId: string,
+  expectedSnapshotForRevision?: StoredCanvasSnapshot,
+  beforeAdoption?: Promise<unknown>,
+) {
   const baseRevision = boardRevisions.get(lessonId);
   const expectedJson = expectedSnapshotForRevision && JSON.stringify(expectedSnapshotForRevision);
-  let response: Response;
-  try {
-    response = await fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, { signal: AbortSignal.timeout(15000) });
-  } catch {
+  // Overlap transport with startup checks. A failed check must not change the
+  // revision, trigger recovery or turn into an offline fallback.
+  const [response] = await Promise.all([
+    fetch(`/api/archive/lessons/${encodeURIComponent(lessonId)}/board`, { signal: AbortSignal.timeout(15000) }).catch(() => null),
+    beforeAdoption,
+  ]);
+  if (!response) {
     setArchiveFileState("browser-only");
     return null;
   }

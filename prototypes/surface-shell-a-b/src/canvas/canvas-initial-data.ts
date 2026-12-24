@@ -105,9 +105,9 @@ export async function buildInitialData(
   receiveStoredState: (clips: PresentationClip[], interactiveHtmlStates: StoredInteractiveHtmlStates) => void,
   resolveRecovery?: ResolveCanvasRecovery,
 ): Promise<ExcalidrawInitialDataState> {
-  const removals = await loadMaterialRemovals();
-  receiveRemovals(removals);
-  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery);
+  const removalRead = loadMaterialRemovals();
+  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals));
+  const removals = await removalRead;
   const snapshot = loadedSnapshot ? pruneRemovedMaterials(loadedSnapshot, removals, lessonId) : null;
   const snapshotElements = snapshot?.elements
     ? normalizeInteractiveHtmlFrameGeometry(restoreCanvasAnnotationsAfterEraser(snapshot.elements).elements)

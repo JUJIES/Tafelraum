@@ -1,5 +1,20 @@
 # Public edition decisions
 
+## 2026-12-24 · Initial canvas load and confirmed switches
+
+Start the board request, material removal lookup and local draft read together
+when the editor asks for its scene. Wait for the local record and removal
+check before adopting a revision, handling a reset or offering recovery.
+Cache the chosen archive scene directly in one completed transaction. Draft
+updates and acknowledgements still read the current record in their write
+transaction to protect newer edits.
+
+On unmount, skip the extra draft and queued save only for a successfully
+flushed snapshot with unchanged scene version and no scheduled edit. Track
+snapshot identity weakly. A newer viewport, clip or HTML snapshot, an
+in-place transform or a failed flush must retain the normal save path.
+Keep the explicit save and all switch guards before opening the target.
+
 ## 2026-12-24 · Dense board writes
 
 Use the same file bytes for the board revision guard and the atomic writer's

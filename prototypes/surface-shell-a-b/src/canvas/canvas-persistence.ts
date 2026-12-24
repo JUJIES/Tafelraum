@@ -119,19 +119,25 @@ async function loadLocalCanvasSnapshot(lessonId: string) {
   return readRecord(snapshot)?.snapshot ?? null;
 }
 
-async function updateLocalSnapshot(lessonId: string, update: (current: LocalSnapshotRecord | null) => LocalSnapshotRecord | null) {
+async function updateLocalSnapshot(
+  lessonId: string,
+  update: LocalSnapshotRecord | ((current: LocalSnapshotRecord | null) => LocalSnapshotRecord | null),
+) {
   const database = await openDatabase();
   const transaction = database.transaction(snapshotStore, "readwrite");
   const done = transactionDone(transaction);
   const store = transaction.objectStore(snapshotStore);
-  const request = store.get(lessonId);
-  let record: LocalSnapshotRecord | null = null;
-  request.addEventListener("success", () => {
-    record = update(readRecord(request.result));
-    if (record) store.put(record, lessonId);
-  }, { once: true });
+  if (typeof update === "function") {
+    const request = store.get(lessonId);
+    request.addEventListener("success", () => {
+      const record = update(readRecord(request.result));
+      if (record) store.put(record, lessonId);
+    }, { once: true });
+  } else {
+    // Recovery already resolved this load. Avoid cloning the old scene a second time.
+    store.put(update, lessonId);
+  }
   await done;
-  return record;
 }
 
 async function localRecord(lessonId: string) {
@@ -139,9 +145,14 @@ async function localRecord(lessonId: string) {
   return readRecord(await requestResult(database.transaction(snapshotStore).objectStore(snapshotStore).get(lessonId)));
 }
 
-export async function loadCanvasSnapshot(lessonId: string, resolveConflict?: ResolveCanvasRecovery) {
-  const local = await localRecord(lessonId).catch(() => null);
-  const fileSnapshot = await loadFileCanvasSnapshot(lessonId);
+export async function loadCanvasSnapshot(
+  lessonId: string,
+  resolveConflict?: ResolveCanvasRecovery,
+  beforeAdoption?: Promise<void>,
+) {
+  const localRead = localRecord(lessonId).catch(() => null);
+  const fileSnapshot = await loadFileCanvasSnapshot(lessonId, undefined, Promise.all([localRead, beforeAdoption]));
+  const local = await localRead;
   const revision = fileCanvasRevision(lessonId);
   if (local?.pending) {
     // A lost acknowledgement is not a conflict. Compare only during recovery.
@@ -170,7 +181,7 @@ export async function loadCanvasSnapshot(lessonId: string, resolveConflict?: Res
     }
   }
   if (fileSnapshot) {
-    await updateLocalSnapshot(lessonId, () => ({ snapshot: fileSnapshot, baseRevision: revision, pending: false, sequence: crypto.randomUUID() })).catch(error => console.warn("Archiv geladen; Canvascache nicht verfügbar.", error));
+    await updateLocalSnapshot(lessonId, { snapshot: fileSnapshot, baseRevision: revision, pending: false, sequence: crypto.randomUUID() }).catch(error => console.warn("Archiv geladen; Canvascache nicht verfügbar.", error));
     return fileSnapshot;
   }
   // An authoritative reset is different from an unreachable archive. A

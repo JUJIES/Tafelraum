@@ -106,6 +106,12 @@ try {
   const sessionId = new URL((await listening).url()).pathname.split("/").at(-2);
   try {
     await initialLoad;
+    // The browser reports the poll before the server marks the session ready.
+    // Keep the board GET blocked until the server actually accepts commands.
+    await page.waitForFunction(async id => {
+      const response = await fetch("/api/teaching-agent/sessions", {headers: {"X-Tafelraum-Agent": "1"}});
+      return (await response.json()).sessions.some(session => session.id === id);
+    }, sessionId);
     const starting = (await client.command({type: "context"}, {sessionId})).context;
     assert.equal(starting.lessonId, a.id);
     assert.equal(starting.revision, null);
@@ -124,6 +130,10 @@ try {
   }
   await button(a.title).click();
   await expectLesson(a);
+  assert.equal(await page.evaluate(async id => {
+    const {fileCanvasSaveStatus} = await import("/src/archive-file-persistence.ts");
+    return fileCanvasSaveStatus(id).pending;
+  }, c.id), false, "Unmounting a confirmed lesson must not enqueue another save");
   await assert.rejects(client.command({type: "openLesson", lessonId: c.id, expectedLessonId: a.id, expectedRevision: null}, {sessionId}),
     /Lehreransicht wurde verändert oder wird gerade bedient/);
   const originalCatalog = await catalog(), originalMarkers = await storedMarkers();

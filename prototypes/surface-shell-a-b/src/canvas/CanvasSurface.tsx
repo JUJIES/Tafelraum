@@ -343,6 +343,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const markerEraserPointer = useRef<{ id: number; point: { x: number; y: number } } | null>(null);
   const persistenceTimer = useRef<number | null>(null);
   const latestSnapshot = useRef<StoredCanvasSnapshot | null>(null);
+  const confirmedScenes = useMemo(() => new WeakMap<StoredCanvasSnapshot, number>(), []);
   const interactiveHtmlScrollOffsets = useRef(new Map<ExcalidrawElement["id"], InteractiveHtmlScrollOffset>());
 
   const proportionalTransformActive = useRef(false);
@@ -2004,9 +2005,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       if (state.isLoading) throw new Error(t("Canvas ist noch nicht geladen."));
       const snapshot = readCurrentSnapshot(state);
       latestSnapshot.current = snapshot;
-      snapshotSceneVersion.current = getSceneVersion(snapshot.elements);
+      const version = getSceneVersion(snapshot.elements);
+      snapshotSceneVersion.current = version;
       await saveCanvasSnapshot(lessonId, snapshot);
       await flushFileCanvasSnapshot(lessonId);
+      confirmedScenes.set(snapshot, version);
     };
     const agent = createCanvasAgent({api, theme, flush:flushPersistence, onReplacementUndo:setReplacementUndo,
       onSelectionTool: () => {
@@ -2222,7 +2225,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         }
       },
     };
-  }, [api, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
+  }, [api, confirmedScenes, initialScene, focusMaterial, clearImageFocus, isCoverDragging, isCoveredMaterialMoving, isImageRotating, isTextMoving, isProjectedMediaMoving, getMovingAnnotationId, getUnsavedInteractiveHtmlChanges, canReplaceHtml, canSwapHtml, commitHtml, confirmHtmlLoss, getAgentStates, getInkInputState, getStoredStates, replaceStoredStates, lessonId, theme, timerSound, toolCommands, withoutInkPreview]);
 
   // Publish identity only after commit. StrictMode can evaluate useMemo twice;
   // an abandoned render must never invalidate the port actually used by the host.
@@ -2319,9 +2322,13 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, [activeShape, activeTool, markerColor, markerStrokeWidth, penColor, penStrokeWidth, toolCommands, shapeColor, shapeFill, theme]);
 
   useEffect(() => () => {
+    const snapshot = latestSnapshot.current;
+    // A successful switch already saved this scene. Changes to clips, HTML or
+    // viewport replace the snapshot. Native transforms can mutate it in place.
     if (persistenceTimer.current !== null) window.clearTimeout(persistenceTimer.current);
+    else if (snapshot && confirmedScenes.get(snapshot) === getSceneVersion(snapshot.elements)) return;
     persistLatestSnapshot();
-  }, [persistLatestSnapshot]);
+  }, [confirmedScenes, persistLatestSnapshot]);
 
   const textToolbarPlacement = textFormattingContext && textFormattingExpanded && api
     ? (() => {

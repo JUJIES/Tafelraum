@@ -247,6 +247,33 @@ for (const { firstFails, successorFails } of [
   });
 }
 
+test("board transport can start early but a failed material check cannot adopt a revision or a reset", async t => {
+  const archive = await freshArchive();
+  archive.restoreFileCanvasRevision("target", '"base"');
+  const responses = [
+    Response.json(snapshot, { headers: { ETag: '"discarded"' } }),
+    Response.json({}, { status: 404 }),
+    Response.json(snapshot, { headers: { ETag: '"ready"' } }),
+  ];
+  const fetchBoard = t.mock.method(globalThis, "fetch", async () => responses.shift());
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const check = Promise.withResolvers<void>();
+    const load = archive.loadFileCanvasSnapshot("target", undefined, check.promise);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fetchBoard.mock.callCount(), attempt);
+    assert.equal(archive.fileCanvasRevision("target"), '"base"');
+    if (attempt < 3) {
+      check.reject(new Error("Material list unavailable"));
+      await assert.rejects(load, /Material list unavailable/);
+      assert.equal(archive.fileCanvasRevision("target"), '"base"');
+    } else {
+      check.resolve();
+      assert.deepEqual(await load, snapshot);
+      assert.equal(archive.fileCanvasRevision("target"), '"ready"');
+    }
+  }
+});
+
 test("a material cleanup only adopts a matching board and never adopts an archive reset", async t => {
   const archive = await freshArchive();
   const cleanedSnapshot = { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 1 } };
