@@ -181,6 +181,29 @@ test("catalog saves keep unchanged entity documents and histories stable", async
     assert.notEqual(await readFile(lessonPath, "utf8"), firstDocuments[3]);
     assert.equal((await directoryEntries(path.join(lessonRoot, ".history"))).length, 1);
     assert.equal((await directoryEntries(path.join(archiveRoot, "_history", "archive"))).length, 2);
+
+    // A later batch must repair missing and malformed lesson projections
+    // without replacing intact files or recording another catalog edit.
+    const expanded = structuredClone(changedCatalog);
+    for (let i = 1; i <= 16; i++) {
+      const { materialBasis, ...lesson } = expanded.lessons[0];
+      expanded.lessons.push({ ...lesson, id: "extra-" + i });
+    }
+    const save = async catalog => {
+      const response = await fetch(origin + "/api/archive", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ catalog }),
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const many = await save(expanded);
+    const extra = i => path.join(path.dirname(lessonRoot), "extra-" + i, "lesson.json");
+    await unlink(extra(8));
+    await writeFile(extra(16), "{");
+    const repaired = await save(many.catalog);
+    assert.equal(repaired.updatedAt, many.updatedAt);
+    for (const i of [8, 16]) assert.equal(JSON.parse(await readFile(extra(i), "utf8")).id, "extra-" + i);
+    assert.deepEqual(await directoryEntries(path.join(path.dirname(extra(1)), ".history")), []);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await rm(archiveRoot, { recursive: true, force: true });

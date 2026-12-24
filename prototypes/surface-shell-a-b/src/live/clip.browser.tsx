@@ -151,7 +151,7 @@ function Fixture() {
     <output data-testid="text-geometry" style={{position:'fixed',bottom:0,left:0,zIndex:20,background:'white',color:'black'}}>{textGeometry}</output>
     <div style={{position:'absolute',inset:'70px 0 0'}}>
       <CanvasSurface activeShape="rectangle" activeTool={tool} canvasBackgroundColor={canvasBackgrounds[fixtureTheme].calm} lessonId={fixtureLessonId} lessonSeed={{prompt:'',showTransportImage:false}}
-        markerColor="#ffff00" markerStrokeWidth={20} materialShadows={false} onMaterialUsageChange={noop} onTimerRuntimeReady={onTimerRuntimeReady} onPortReady={setPort} onLiveApiReady={setApi}
+        markerColor="#ffff00" markerStrokeWidth={20} materialShadows={new URLSearchParams(location.search).has('shadows')} onMaterialUsageChange={noop} onTimerRuntimeReady={onTimerRuntimeReady} onPortReady={setPort} onLiveApiReady={setApi}
         onLiveInkPreviewChange={live.room.setInkPreview}
         onShapeColorChange={noop} onShapeFillChange={noop} onTemporaryPanChange={setTemporaryPan} onToolChange={setTool} onZoomChange={noop}
         penColor="#000000" penStrokeWidth={2} shapeColor="#000000" shapeFill="empty" theme={fixtureTheme} clipControls={live.clipControls} laserControls={laser} materialControls={live.materialControls}/>

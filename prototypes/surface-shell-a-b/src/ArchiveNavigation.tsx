@@ -1,8 +1,9 @@
 import "./archive-path.css";
 import { navigateMenu } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { Check, ClipboardPaste, Copy, CopyPlus, Folder, FolderOpen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
+import { Archive, PanelLeftClose, Check, ClipboardPaste, Copy, CopyPlus, Folder, FolderOpen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { AgentActivityMark, type LessonActivities } from "./agent-activity";
 import { ClassPicker } from "./ClassPicker";
 import { canPasteArchiveItem, archiveTrashDecision, type ArchiveMutableTarget, reorderSiblingGroupIds, reorderSiblingIds, type ArchiveClipboardItem, type ArchivePasteTarget, type ArchiveTrashItem, type CatalogDropPosition, type CatalogOrderLevel, type LessonClass, type LessonSeries, type LessonSubject, type TestLesson } from "./lesson-catalog";
@@ -228,8 +229,60 @@ function InlineLessonTitle({ initialValue = "", scheduledFor, onCancel, onSubmit
   );
 }
 
-// Measure the rendered tree, including wrapped labels, editors and dates. Only
-// this decorative layer animates: focus and the selected lesson remain native.
+const archiveStateStorageKey = "surface-lab-archive-state";
+
+function initialArchiveOpen() {
+  const stored = readBrowserCache(archiveStateStorageKey);
+  return stored ? stored === "open" : window.innerWidth >= 1000;
+}
+
+// A disclosure changes the panel and focus target. Keep the existing tree
+// and workspace mounted without rendering every lesson on each toggle.
+function ArchivePanel({ children }: { children: ReactNode }) {
+  useUiLocale();
+  const [archiveOpen, setArchiveOpen] = useState(initialArchiveOpen);
+  const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const archiveEdgeRef = useRef<HTMLButtonElement>(null);
+
+  const toggleArchive = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const next = archiveOpen ? archiveEdgeRef : archiveToggleButtonRef;
+    setArchiveOpen(!archiveOpen);
+    if (!event.detail) requestAnimationFrame(() => next.current?.focus({preventScroll: true}));
+  };
+
+  useEffect(() => {
+    document.documentElement.dataset.archive = archiveOpen ? "open" : "closed";
+    writeBrowserCache(archiveStateStorageKey, archiveOpen ? "open" : "closed");
+  }, [archiveOpen]);
+
+  return (
+    <>
+      <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!archiveOpen} inert={!archiveOpen}>
+        {children}
+      </aside>
+      <button
+        ref={archiveToggleButtonRef}
+        className="archive-toggle"
+        type="button"
+        aria-controls="archive-navigation"
+        aria-expanded={archiveOpen}
+        inert={!archiveOpen}
+        aria-label={t("Unterricht schließen")}
+        title={t("Unterricht schließen")}
+        onClick={toggleArchive}
+      >
+        <PanelLeftClose aria-hidden="true" strokeWidth={1.8}/>
+      </button>
+      <button ref={archiveEdgeRef} className="archive-edge" type="button" inert={archiveOpen}
+        aria-controls="archive-navigation" aria-expanded={archiveOpen}
+        aria-label={t("Unterricht öffnen")} title={t("Unterricht öffnen")} onClick={toggleArchive}>
+        <Archive size={17} aria-hidden="true"/><span>{t("Unterrichtsarchiv")}</span>
+      </button>
+    </>
+  );
+}
+
+// Measure the rendered tree, including wrapped labels, editors and dates.
 function ArchiveTree({ children }: { children: ReactNode }) {
   const ref = useRef<SVGSVGElement>(null);
   useLayoutEffect(() => {
@@ -351,7 +404,12 @@ function ArchiveTree({ children }: { children: ReactNode }) {
     };
   }, []);
   return (
-    <div className="archive-tree">
+    <div className="archive-tree" onClick={event => {
+      // Only animate an intentional disclosure, never the initial open tree.
+      if (event.defaultPrevented || !(event.target instanceof Element)) return;
+      const branch = event.target.closest("summary")?.parentElement;
+      if (branch instanceof HTMLDetailsElement) branch.dataset.disclosed = "";
+    }}>
       <div className="archive-branches">
         <svg ref={ref} className="archive-path" aria-hidden="true">
           <path/><path/><circle r="3.3"/>
@@ -362,14 +420,33 @@ function ArchiveTree({ children }: { children: ReactNode }) {
   );
 }
 
-export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, isOpen, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
+// Keep drag, selection and editing handlers current while unrelated teacher
+// updates (e.g. typing in chat) leave unchanged titles and dates alone.
+const LessonLinkLabel = memo(function LessonLinkLabel({ title, scheduledFor, children }: {
+  title: string;
+  scheduledFor: string | null;
+  children?: ReactNode;
+}) {
+  useUiLocale();
+  return (
+    <>
+      <span className="lesson-link-title">{title}{children}</span>
+      {scheduledFor && (
+        <time className="lesson-link-date" dateTime={scheduledFor}>
+          {formatLessonDate(scheduledFor)}
+        </time>
+      )}
+    </>
+  );
+});
+
+export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
   activities: LessonActivities;
   classesEditable: boolean;
   onEditStudents(id: string, anchor: DOMRect): void;
   onClassSave(id: string, label: string, previousLabel?: string): Promise<void>;
   activeClassId: string;
   activeLessonId: string;
-  isOpen: boolean;
   lessonClasses: LessonClass[];
   onArchiveItemTrash(target: ArchiveMutableTarget): void;
   onClassSelect(classId: string): void;
@@ -609,10 +686,10 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     openArchiveMenu(target, bounds.right - 8, bounds.top + 8);
   };
 
-  const selectSubjectFromPointer = (event: ReactMouseEvent<HTMLElement>, subjectId: string, siblingIds: string[]) => {
+  const selectSubjectFromPointer = (event: ReactMouseEvent<HTMLElement>, subjectId: string) => {
     const additive = event.metaKey || event.ctrlKey;
     if (!additive && !event.shiftKey) {
-      setSelectedSubjectIds([]);
+      if (selectedSubjectIds.length) setSelectedSubjectIds([]);
       subjectSelectionAnchorRef.current = subjectId;
       return;
     }
@@ -620,6 +697,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     event.preventDefault();
     event.stopPropagation();
     if (event.shiftKey) {
+      const siblingIds = activeClass.subjects.map(subject => subject.id);
       const anchorId = subjectSelectionAnchorRef.current ?? subjectId;
       const anchorIndex = siblingIds.indexOf(anchorId);
       const subjectIndex = siblingIds.indexOf(subjectId);
@@ -668,13 +746,14 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     setDropTarget({ ...target, position });
   };
 
-  const finishArchiveDrop = (event: ReactDragEvent<HTMLElement>, target: ArchiveDragItem, siblingIds: string[]) => {
+  const finishArchiveDrop = (event: ReactDragEvent<HTMLElement>, target: ArchiveDragItem, siblings: readonly { id: string }[]) => {
     const source = draggedItemRef.current;
     if (!source || source.ids?.includes(target.id) || source.level !== target.level || source.parentId !== target.parentId) return;
     event.preventDefault();
     event.stopPropagation();
     const bounds = event.currentTarget.getBoundingClientRect();
     const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    const siblingIds = siblings.map(item => item.id);
     const orderedIds = source.ids && source.ids.length > 1
       ? reorderSiblingGroupIds(siblingIds, source.ids, target.id, position)
       : reorderSiblingIds(siblingIds, source.id, target.id, position);
@@ -701,6 +780,10 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
       ? dropTarget.position
       : undefined,
   });
+  const classTrashReason = useMemo(
+    () => archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason,
+    [lessonClasses, activeClass, activeLessonId],
+  );
   const trashReason = contextMenu
     ? archiveTrashDecision(lessonClasses, contextMenu, activeLessonId).unavailableReason
     : undefined;
@@ -724,10 +807,10 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
 
   return (
     <>
-    <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!isOpen} inert={!isOpen}>
+    <ArchivePanel>
       <div className="archive-panel-header">
         <ClassPicker onEditStudents={onEditStudents} classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
-          trashUnavailableReason={archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason}
+          trashUnavailableReason={classTrashReason}
           onTrash={() => onArchiveItemTrash({ kind: "class", lessonClass: activeClass })}
           onSelect={(id) => {
             setCreateTarget(null);
@@ -754,7 +837,6 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
         {activeClass.subjects.map((subject) => {
           const subjectDragItem: ArchiveDragItem = { level: "subject", id: subject.id, parentId: activeClass.id };
           const subjectDragState = dragStateFor(subjectDragItem);
-          const subjectIds = activeClass.subjects.map((candidate) => candidate.id);
           const subjectSelected = selectedSubjectIds.includes(subject.id);
           return (
             <details className="archive-branch archive-subject" key={subject.id} open>
@@ -765,11 +847,11 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                 data-subject-id={subject.id}
                 data-drop-position={subjectDragState.dropPosition}
                 data-selected={subjectSelected || undefined}
-                onClick={(event) => selectSubjectFromPointer(event, subject.id, subjectIds)}
+                onClick={(event) => selectSubjectFromPointer(event, subject.id)}
                 onDragStart={(event) => beginArchiveDrag(event, subjectDragItem)}
                 onDragOver={(event) => updateArchiveDropTarget(event, subjectDragItem)}
                 onDragLeave={clearDropTarget}
-                onDrop={(event) => finishArchiveDrop(event, subjectDragItem, subjectIds)}
+                onDrop={(event) => finishArchiveDrop(event, subjectDragItem, activeClass.subjects)}
                 onDragEnd={endArchiveDrag}
                 onContextMenu={(event) => openContextMenuFromPointer(event, { kind: "subject", lessonClass: activeClass, subject })}
                 onKeyDown={(event) => openContextMenuFromKeyboard(event, { kind: "subject", lessonClass: activeClass, subject })}
@@ -817,7 +899,6 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                 {subject.series.map((series) => {
                   const seriesDragItem: ArchiveDragItem = { level: "series", id: series.id, parentId: subject.id };
                   const seriesDragState = dragStateFor(seriesDragItem);
-                  const seriesIds = subject.series.map((candidate) => candidate.id);
                   return (
                     <details className="archive-branch archive-series" key={series.id} open>
                       <summary
@@ -828,7 +909,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                         onDragStart={(event) => beginArchiveDrag(event, seriesDragItem)}
                         onDragOver={(event) => updateArchiveDropTarget(event, seriesDragItem)}
                         onDragLeave={clearDropTarget}
-                        onDrop={(event) => finishArchiveDrop(event, seriesDragItem, seriesIds)}
+                        onDrop={(event) => finishArchiveDrop(event, seriesDragItem, subject.series)}
                         onDragEnd={endArchiveDrag}
                         onContextMenu={(event) => openContextMenuFromPointer(event, {
                           kind: "series",
@@ -891,7 +972,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                         {series.lessons.map((lesson) => {
                           const lessonDragItem: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
                           const lessonDragState = dragStateFor(lessonDragItem);
-                          const lessonIds = series.lessons.map((candidate) => candidate.id);
+                          const activity = activities.get(lesson.id);
                           return renamingLessonId === lesson.id ? (
                             <InlineLessonTitle
                               key={lesson.id}
@@ -916,20 +997,14 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                               onDragStart={(event) => beginArchiveDrag(event, lessonDragItem)}
                               onDragOver={(event) => updateArchiveDropTarget(event, lessonDragItem)}
                               onDragLeave={clearDropTarget}
-                              onDrop={(event) => finishArchiveDrop(event, lessonDragItem, lessonIds)}
+                              onDrop={(event) => finishArchiveDrop(event, lessonDragItem, series.lessons)}
                               onDragEnd={endArchiveDrag}
                               onContextMenu={(event) => openContextMenuFromPointer(event, { kind: "lesson", lesson })}
                               onKeyDown={(event) => openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
                             >
-                              <span className="lesson-link-title">
-                                {lesson.title}
-                                {activities.get(lesson.id) && <AgentActivityMark compact item={activities.get(lesson.id)!}/>}
-                              </span>
-                              {lesson.metadata.scheduledFor && (
-                                <time className="lesson-link-date" dateTime={lesson.metadata.scheduledFor}>
-                                  {formatLessonDate(lesson.metadata.scheduledFor)}
-                                </time>
-                              )}
+                              <LessonLinkLabel title={lesson.title} scheduledFor={lesson.metadata.scheduledFor}>
+                                {activity && <AgentActivityMark compact item={activity}/>}
+                              </LessonLinkLabel>
                             </button>
                           );
                         })}
@@ -988,7 +1063,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
           </details>
         )}
       </ArchiveTree>
-    </aside>
+    </ArchivePanel>
     {contextMenu && (
       <div
         ref={menuRef}

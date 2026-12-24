@@ -190,6 +190,19 @@ try {
   assert.equal(await page.locator('.lesson-link[aria-current="page"]').getAttribute("data-lesson-id"), aId);
   await branch.press("Enter");
   await checkArchivePin();
+  // The panel owns its disclosure. A round trip must keep the same native
+  // details element, focus target and active lesson, even with motion disabled.
+  await branch.press("Enter");
+  const closedSeries = await branch.elementHandle();
+  await page.locator(".archive-toggle").press("Enter");
+  await page.locator(".archive-edge:focus").waitFor();
+  assert.equal(await page.locator("#archive-navigation").evaluate(panel => panel.inert), true);
+  await page.keyboard.press("Enter");
+  await page.locator(".archive-toggle:focus").waitFor();
+  assert.ok(await closedSeries.evaluate(summary => summary.isConnected && !summary.parentElement.open));
+  await branch.press("Enter");
+  await checkArchivePin();
+  await current(a);
   await page.emulateMedia({reducedMotion: "no-preference"});
   await trash(a, false);
   assert.deepEqual((await catalog()).trash, []);

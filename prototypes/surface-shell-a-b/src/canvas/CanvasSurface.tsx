@@ -41,7 +41,7 @@ import {previewAgentMaterials} from "./agent-material-preview";
 import { createCanvasAgent } from "./canvas-agent";
 import {
   getElementFocusFrame,
-  getImageAppearanceFrame,
+  getImageAppearanceFrames,
   getShapeShadowFrames,
   sameElementFocusFrames,
   sameImageAppearanceFrames,
@@ -243,7 +243,7 @@ type CanvasSurfaceProps = {
   onShapeFillChange(fillMode: ShapeFillMode): void;
   onTemporaryPanChange(active: boolean): void;
   onToolChange(tool: CanvasTool): void;
-  onZoomChange(zoomPercent: number): void;
+  onZoomChange?(zoomPercent: number): void;
   penColor: string;
   penStrokeWidth: number;
   shapeColor: string;
@@ -306,6 +306,10 @@ function nativeTextDoubleClickRange(
     dx * cos - dy * sin + layout.width / 2,
     dx * sin + dy * cos + layout.height / 2);
   return wordOnly ? richTextWordRange(value, offset) : richTextParagraphRange(value, offset);
+}
+
+function isSceneImage(element: ExcalidrawElement): element is ExcalidrawImageElement {
+  return element.type === "image" && !element.isDeleted && !richTextImageSourceId(element);
 }
 
 function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): element is ExcalidrawElement {
@@ -705,10 +709,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       return element && !element.isDeleted ? [element] : [];
     });
     focusedElementIds.current = focused.map(element => element.id);
-    const frames = focused.flatMap(element => {
-      const frame = getElementFocusFrame(element, appState, rootRef.current);
-      return frame ? [frame] : [];
-    });
+    const bounds = focused.length ? rootRef.current?.getBoundingClientRect() : undefined;
+    const frames = bounds ? focused.map(element => getElementFocusFrame(element, appState, bounds)) : [];
     setElementFocusFrames(previous => sameElementFocusFrames(previous, frames) ? previous : frames);
   }, []);
 
@@ -857,7 +859,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     for (const element of elements) {
       elementsById.set(element.id, element);
       indexImageCover(covers, element);
-      const isImage = element.type === "image" && !element.isDeleted && !richTextImageSourceId(element);
+      const isImage = isSceneImage(element);
       if (isImage) images.push(element);
       if (!knownElementIds.current.has(element.id)) {
         knownElementIds.current.add(element.id);
@@ -871,17 +873,13 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     setVideoPlayerFrames(previous => sameVideoPlayerFrames(previous, frames.video) ? previous : frames.video);
     setInteractiveHtmlFrames(previous => sameInteractiveHtmlFrames(previous, frames.html) ? previous : frames.html);
     setYouTubePlayerFrames(previous => sameYouTubePlayerFrames(previous, frames.youtube) ? previous : frames.youtube);
-    const nextMaterialShadowFrames = images.flatMap((image) => {
-      if (!materialShadows && !image.roundness) return [];
-      const frame = getImageAppearanceFrame(image, appState, rootRef.current);
-      return frame ? [frame] : [];
-    });
+    const nextMaterialShadowFrames = getImageAppearanceFrames(images, appState, rootRef.current, materialShadows);
     setMaterialShadowFrames((previous) => (
       sameImageAppearanceFrames(previous, nextMaterialShadowFrames) ? previous : nextMaterialShadowFrames
     ));
     const nextShapeShadowFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
     setShapeShadowFrames(previous => sameShapeShadowFrames(previous, nextShapeShadowFrames) ? previous : nextShapeShadowFrames);
-    const nextProjectedMaterialCoverFrames = elements.flatMap((element) => {
+    const nextProjectedMaterialCoverFrames = covers.size === 0 ? [] : elements.flatMap((element) => {
       if (!isVideoMaterialElement(element) && !isInteractiveHtmlMaterialElement(element) && !isEmbeddedAppElement(element)) return [];
       const cover = covers.get(element.id);
       if (!cover) return [];
@@ -897,8 +895,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       onMaterialUsageChange(nextMaterialUsage);
     }
 
-    const nextZoomPercent = Math.round(appState.zoom.value * 100);
-    onZoomChange(nextZoomPercent);
+    onZoomChange?.(Math.round(appState.zoom.value * 100));
 
     const previousSnapshot = latestSnapshot.current;
     const snapshotElements = withoutInkPreview(elements);
@@ -1119,7 +1116,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       && !appState.isCropping
       && !appState.croppingElementId
       && !selectingCropImageId;
-    if (api && canUpdateImageGroups && !isCoverDragging() && !isCoveredMaterialMoving() && !imageCoverRepairScheduled.current) {
+    if (api && covers.size > 0 && canUpdateImageGroups && !isCoverDragging() && !isCoveredMaterialMoving() && !imageCoverRepairScheduled.current) {
       const materialPreview = constrainImageCoversToImages(elements);
       const preview = reconcileCanvasCoverContours(materialPreview.elements);
       if (materialPreview.changed || preview.changed) {
@@ -2298,16 +2295,13 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       return;
     }
     const appState = api.getAppState();
-    const nextFrames = api.getSceneElements().flatMap((element) => {
-      if (element.type !== "image" || element.isDeleted || richTextImageSourceId(element)) return [];
-      if (!materialShadows && !element.roundness) return [];
-      const frame = getImageAppearanceFrame(element, appState, rootRef.current);
-      return frame ? [frame] : [];
-    });
+    const elements: readonly ExcalidrawElement[] = api.getSceneElements();
+    const images = elements.filter(isSceneImage);
+    const nextFrames = getImageAppearanceFrames(images, appState, rootRef.current, materialShadows);
     setMaterialShadowFrames((previous) => (
       sameImageAppearanceFrames(previous, nextFrames) ? previous : nextFrames
     ));
-    const nextShapeFrames = materialShadows ? getShapeShadowFrames(api.getSceneElements(), appState, rootRef.current) : [];
+    const nextShapeFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
     setShapeShadowFrames(previous => sameShapeShadowFrames(previous, nextShapeFrames) ? previous : nextShapeFrames);
   }, [api, materialShadows]);
 

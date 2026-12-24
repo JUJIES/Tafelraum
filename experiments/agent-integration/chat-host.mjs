@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises
 import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {startTurnDiagnostics} from './turn-diagnostics.mjs';
-import {diagnosticRelease, serverModule} from './host-layout.mjs';
+import {diagnosticRelease, lessonChatPrefix, serverModule} from './host-layout.mjs';
 import {connectAppServer, defaultModel, nativeToolVersion, openCodexAccount, openIsolatedThread} from './app-server.mjs';
 import {readJson} from './read-json.mjs';
 import {createCodexSession} from './codex-session.mjs';
@@ -31,7 +31,7 @@ import {archiveMaterialPath, bindMaterialDirectory} from './workspace-material.m
 const {resolveLessonMaterialBasis} = await import(serverModule('archive-material-paths.mjs'));
 const {teachingCatalog} = await import(serverModule('teaching-agent-protocol.mjs'));
 
-export const lessonChatPrefix = '/_agent-experiment/';
+export {lessonChatPrefix};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 

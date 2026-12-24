@@ -559,15 +559,30 @@ export function buildLessonClasses(
     }
   }
 
+  // Index only series receiving local entries. The index is valid until the
+  // saved order is applied below and never escapes this catalog rebuild.
+  const lessonPositions = new Map<LessonSeries, Map<string, number>>();
   for (const localLesson of localCatalog.lessons) {
     if (hiddenLessonIds.has(localLesson.id)) continue;
     const lessonClass = classes.find((candidate) => candidate.id === localLesson.classId);
     const subject = lessonClass?.subjects.find((candidate) => candidate.id === localLesson.subjectId);
     const series = subject?.series.find((candidate) => candidate.id === localLesson.seriesId);
     if (!series) continue;
-    const existingLessonIndex = series.lessons.findIndex((candidate) => candidate.id === localLesson.id);
-    if (existingLessonIndex === -1) series.lessons.push(localLesson);
-    else series.lessons[existingLessonIndex] = {
+    let positions = lessonPositions.get(series);
+    if (!positions) {
+      positions = new Map();
+      for (const [index, lesson] of series.lessons.entries()) {
+        if (!positions.has(lesson.id)) positions.set(lesson.id, index);
+      }
+      lessonPositions.set(series, positions);
+    }
+    const existingLessonIndex = positions.get(localLesson.id);
+    if (existingLessonIndex === undefined) {
+      positions.set(localLesson.id, series.lessons.length);
+      series.lessons.push(localLesson);
+      continue;
+    }
+    series.lessons[existingLessonIndex] = {
       ...localLesson,
       metadata: { ...localLesson.metadata },
       seed: { ...localLesson.seed },

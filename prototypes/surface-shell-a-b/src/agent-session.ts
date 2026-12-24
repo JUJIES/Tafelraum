@@ -33,5 +33,9 @@ export function releaseAgentSession(prefix:string,session:{id:string;token:strin
   void fetch(prefix+'/sessions/'+session.id+'/poll',{
     method:'DELETE',keepalive:true,
     headers:{'X-Tafelraum-Agent':'1',Authorization:'Bearer '+session.token},
+  }).then(response => {
+    // The host has closed the session. Release the unused acknowledgement
+    // stream so repeated lesson switches do not retain network buffers.
+    return response.body?.cancel();
   }).catch(()=>{});
 }

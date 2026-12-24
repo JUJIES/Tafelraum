@@ -216,3 +216,20 @@ test('material swaps require an unambiguous placement and preserve normal additi
  assert.deepEqual(apply(drop).operations,[drop]);
  for(const ops of [[drop,swap],[swap,drop],[swap,{...swap,key:'again'}],[{...swap,replaceElementId:''}],[{...swap,replaceElementId:'*'}]])assert.throws(()=>apply(...ops));
 });
+
+test('closed brokers reject new teacher connections during HTTP drain', async t => {
+  for (const [name, create] of [['canvas', createCanvasAgentBroker], ['teaching', createTeachingAgentBroker]]) {
+    const broker = create();
+    const server = createServer((req, res) => void broker.middleware(req, res, () => res.writeHead(404).end()));
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    broker.close();
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/${name}-agent/hosts`, {
+      method: 'POST', headers: {'x-tafelraum-agent': '1'},
+      body: JSON.stringify({lessonId: 'lesson', title: 'Synthetic'}),
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('connection'), 'close');
+    await response.body.cancel();
+  }
+});

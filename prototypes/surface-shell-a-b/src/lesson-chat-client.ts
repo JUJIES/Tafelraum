@@ -249,6 +249,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     if (!lessonChatMode || lessonChatMode === 'practice') return;
     const controller = new AbortController();
     let version = -1;
+    let lastIdleResponse: string | undefined;
     let next = 0;
     const sync = async () => {
       let busy = false;
@@ -278,6 +279,13 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
             if (!controller.signal.aborted && pendingReply.current === pending) observeConversation(pending.conversationId, origin);
           }).catch(() => { /* Keep waiting for the POST or another poll. */ });
         }
+        // Observe pending replies even on repeated idle polls. Permissions and
+        // connection status may change independently of the chat version.
+        const idleResponse = !full && !busy && !fresh.running && !fresh.bootstrap
+          && !fresh.messages && !fresh.draft && !fresh.conversations && !fresh.context
+          ? JSON.stringify(fresh) : undefined;
+        if (idleResponse !== undefined && idleResponse === lastIdleResponse) return;
+        lastIdleResponse = idleResponse;
         setSnapshot(previous => {
           const sameConversation = previous?.conversationId === fresh.conversationId;
           const sameContext = !!previous && previous.lessonId === fresh.lessonId && previous.connectionId === fresh.connectionId
@@ -294,6 +302,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       } catch {
         if (!controller.signal.aborted) {
           version = -1;
+          lastIdleResponse = undefined;
           setSnapshot(previous => previous && {...previous, status: {phase: 'unavailable'}, running: undefined, context: undefined});
         }
       } finally {

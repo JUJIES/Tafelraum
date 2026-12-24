@@ -11,7 +11,9 @@ const legacyDefaultTitlesByLessonId: Record<string, string[]> = {
   "english-means-2026-08-31-plan": ["Means of transport · 31.08.", "Language support & Transport Challenge"],
 };
 
+const lessonDateFormats = new Map<string, Intl.DateTimeFormat>();
 const lessonDateOptions: Intl.DateTimeFormatOptions = {
+  timeZone: "UTC",
   day: "numeric",
   month: "short",
   year: "numeric",
@@ -22,7 +24,14 @@ export function lessonTitleStorageKey(lessonId: string) {
 }
 
 export function formatLessonDate(date: string) {
-  return new Intl.DateTimeFormat(uiLanguageTag(), lessonDateOptions).format(new Date(`${date}T12:00:00`));
+  // Scheduled lessons are calendar dates. Keep the formatter independent of device time zone changes.
+  const language = uiLanguageTag();
+  let formatter = lessonDateFormats.get(language);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, lessonDateOptions);
+    lessonDateFormats.set(language, formatter);
+  }
+  return formatter.format(new Date(`${date}T12:00:00Z`));
 }
 
 export function nextPlanningDate() {

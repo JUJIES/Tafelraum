@@ -75,11 +75,20 @@ impl RunningServer {
             request_termination(&child, teacher_chat)
         };
         if graceful {
-            for _ in 0..80 {
+            // Detect prompt exits early while retaining the full cleanup window.
+            use std::time::{Duration, Instant};
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let mut delay = Duration::from_millis(5);
+            loop {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(delay.min(remaining));
+                delay = (delay * 2).min(Duration::from_millis(100));
             }
         }
         let _ = child.kill();

@@ -58,6 +58,8 @@ try{
   page.on('pageerror',error=>errors.push(name+': '+error.message));
   await page.goto(origin+'/?dev=1');
   await page.getByRole('button',{name:'Stift',exact:true}).waitFor();
+  const archiveDate=page.locator('.lesson-link-date[datetime="2026-10-30"]');
+  assert.match(await archiveDate.textContent(),/Okt/);
   await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
   await page.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
   await page.getByRole('combobox',{name:'Language',exact:true}).waitFor();
@@ -65,6 +67,7 @@ try{
   assert.equal(await page.getByRole('heading',{name:'Marker',exact:true}).textContent(),'Marker');
   await page.getByRole('button',{name:'Classes & courses: Stift',exact:true}).waitFor();
   assert.match(await page.locator('.lesson-date-meta').textContent(),/Oct/);
+  assert.match(await archiveDate.textContent(),/Oct/);
   assert.equal(await page.getByRole('combobox',{name:'Language',exact:true}).inputValue(),'en');
   assert.deepEqual(await page.locator('.settings-language option').allTextContents(),['Deutsch 🇩🇪','English 🇬🇧']);
   await page.getByRole('button',{name:'Pen',exact:true}).waitFor();

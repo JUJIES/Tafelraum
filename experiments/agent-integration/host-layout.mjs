@@ -17,6 +17,7 @@ export const colleagues = teacherMac && delivery.updatesEnabled !== false;
 export const diagnosticRelease = teacherMac && !colleagues ? {appVersion: delivery.version, sourceCommit: delivery.sourceCommit} : undefined;
 export const packaged = qa || teacherMac;
 export const appVersion = delivery?.version ?? '0.0.0';
+export const lessonChatPrefix = '/_agent-experiment/';
 export const desktopPorts = qa ? {fixture: delivery.port, live: delivery.chatgptPort} : undefined;
 if (delivery && !packaged) throw Error('Die Stundenchat-Ressourcen gehören zu einem anderen Desktop-Ziel.');
 

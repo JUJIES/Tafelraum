@@ -57,3 +57,19 @@ Specialised media, performance and hardware tests have additional requirements d
 Before navigating, bind a writing Playwright context with `bindBrowserTestArchive`. A supported fixture host creates a temporary archive with `createBrowserTestArchive` and registers `browserTestArchiveMiddleware`. Requests use an address specific to that run. An ordinary preview or a replacement host on the same port cannot handle those writes. View-only fixtures block archive access. Tests that launch their own isolated archive server can continue to use it directly.
 
 Run `npm run test:browser:archive-guard` in the app directory to exercise a successful write, an ordinary host and a host replacement in Chromium. Both archives used by the check are disposable.
+
+## Camera stress test
+
+From the repository root run `node scripts/ink-performance-production-server.mjs`.
+With that temporary production fixture running, use
+`node scripts/canvas-camera-performance.mjs webkit` or replace `webkit` with
+`chromium`. Stop the fixture with Ctrl+C. Both commands honor
+`TAFELRAUM_INK_PERF_PORT`.
+
+The test places 20, 50 and 100 copies of one image with shadows alongside
+100, 500 and 2,000 synthetic 32-point strokes. Each fresh board runs a
+programmatic pan or synthetic Ctrl-wheel gesture. JSON lines report frame
+intervals in milliseconds for 60 frames after 10 warmup frames. Compare
+repeated runs on the same machine and engine with similar final zoom.
+These are animation callback intervals, not input latency or hardware FPS.
+No fixed timing threshold applies.

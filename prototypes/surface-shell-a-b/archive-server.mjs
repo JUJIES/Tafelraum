@@ -1278,15 +1278,20 @@ function withoutUpdatedAt(value) {
   return rest;
 }
 
-async function writeMaterializedEntity(filePath, nextDocument, changedAt, historyOptions) {
+async function materializedEntityMatches(filePath, nextDocument) {
   try {
     const current = await readJson(filePath);
-    if (typeof current?.updatedAt === "string"
-      && isDeepStrictEqual(withoutUpdatedAt(current), withoutUpdatedAt(nextDocument))) return false;
+    return typeof current?.updatedAt === "string"
+      && isDeepStrictEqual(withoutUpdatedAt(current), withoutUpdatedAt(nextDocument));
   } catch (error) {
     // Repair missing or malformed projections, but propagate filesystem failures.
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    return false;
   }
+}
+
+async function writeMaterializedEntity(filePath, nextDocument, changedAt, historyOptions) {
+  if (await materializedEntityMatches(filePath, nextDocument)) return false;
   return writeAtomicJson(filePath, { ...nextDocument, updatedAt: changedAt }, historyOptions);
 }
 
@@ -1318,17 +1323,28 @@ async function materializeCatalog(archiveRoot, archiveDocument, catalog = archiv
       historyPrefix: "series",
     });
   }
-  for (const lesson of catalog.lessons) {
-    const root = catalogLessonRoot(archiveRoot, lesson);
-    await mkdir(path.join(root, "material"), { recursive: true });
-    const lessonPath = path.join(root, "lesson.json");
-    await writeMaterializedEntity(lessonPath, {
-      schemaVersion: 1,
-      ...lesson,
-    }, archiveDocument.updatedAt, {
-      historyRoot: path.join(root, ".history"),
-      historyPrefix: "lesson",
-    });
+  // Startup reconciles the entire catalog. Overlap independent filesystem
+  // checks, but keep repairs and history writes in catalog order. Settle the
+  // whole batch before the catalog queue can advance, even on an I/O error.
+  const batchSize = 8;
+  for (let i = 0; i < catalog.lessons.length; i += batchSize) {
+    const checks = await Promise.allSettled(catalog.lessons.slice(i, i + batchSize).map(async lesson => {
+      const root = catalogLessonRoot(archiveRoot, lesson);
+      await mkdir(path.join(root, "material"), { recursive: true });
+      const file = path.join(root, "lesson.json");
+      const document = { schemaVersion: 1, ...lesson };
+      if (await materializedEntityMatches(file, document)) return null;
+      return { root, file, document };
+    }));
+    for (const check of checks) {
+      if (check.status === "rejected") throw check.reason;
+      if (!check.value) continue;
+      const { root, file, document } = check.value;
+      await writeAtomicJson(file, { ...document, updatedAt: archiveDocument.updatedAt }, {
+        historyRoot: path.join(root, ".history"),
+        historyPrefix: "lesson",
+      });
+    }
   }
 }
 

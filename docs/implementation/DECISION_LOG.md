@@ -1,5 +1,27 @@
 # Public edition decisions
 
+## 2026-12-24 · Archive, canvas and desktop performance
+
+Integrate the applicable December 16–17 changes from 41a5e67, 5c9ea78,
+2ccdc99, 2ebc890 and 15aab93 into the current teacher shell.
+
+- The archive panel owns its open state and keyboard focus. Toggling it keeps
+  the tree mounted. Native details use the viewport as a temporary animation
+  limit, preserving the full scroll range and reduced motion. Reuse dates per
+  UI language, compute sibling IDs on demand and index positions only within
+  one catalog rebuild. Keep pending edits and save acknowledgements intact.
+- Track zoom in React only for developer controls. Drag previews read the live
+  camera. Share geometry reads, use the existing cover index and retain a
+  raster by weak source identity and rendition ID until font invalidation.
+  See the [camera fixture](../../scripts/BROWSER_TESTS.md#camera-stress-test).
+- Only identical consecutive idle chat deltas can skip a render. Observe
+  pending replies first. Cancel unused session release bodies. Retain the
+  existing desktop shutdown order and reject new polls while draining.
+- Check lesson files in groups of eight. Await every check and serialize
+  repairs and history in catalog order. Load the optional chat runtime on
+  demand. Poll for native child exit starting at 5 ms, keeping the eight-second
+  grace period. No change to archive format or release channels.
+
 ## 2026-12-24 · Welcome B+ development baseline
 
 Use the reviewed B+ edit for the eleven welcome chapters. Keep speech and effects separate, preserve internal gaps and retime actions against the edited words. The provisional [voiceover profile](../../scripts/voiceover/welcome-bplus-v1.json) prepares future requests offline. Both playback checks silence only their final output. No change to classroom speech services or other lessons.

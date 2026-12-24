@@ -19,14 +19,11 @@ export type ShapeShadowFrame = ElementFocusFrame & {
 
 const elementFocusPadding = 10;
 
-export function getElementFocusFrame(element: ExcalidrawElement, appState: AppState, root: HTMLDivElement | null, paddingOverride?: number): ElementFocusFrame | null {
-  if (!root) return null;
-
+export function getElementFocusFrame(element: ExcalidrawElement, appState: AppState, rootBounds: DOMRectReadOnly, paddingOverride?: number): ElementFocusFrame {
   const center = sceneCoordsToViewportCoords({
     sceneX: element.x + element.width / 2,
     sceneY: element.y + element.height / 2,
   }, appState);
-  const rootBounds = root.getBoundingClientRect();
   const padding = paddingOverride ?? (element.type === "image" ? 0 : elementFocusPadding);
   return {
     angle: element.angle,
@@ -41,11 +38,13 @@ export function getElementFocusFrame(element: ExcalidrawElement, appState: AppSt
 }
 
 export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], appState: AppState, root: HTMLDivElement | null): ShapeShadowFrame[] {
+  if (!root) return [];
+  let bounds: DOMRectReadOnly | undefined;
   return elements.flatMap(element => {
     if (!isBasicShapeElement(element) || element.isDeleted || element.link || element.opacity <= 0
       || getShapeFillMode(element) === "empty") return [];
-    const frame = getElementFocusFrame(element, appState, root, 0);
-    if (!frame || frame.width <= 0 || frame.height <= 0) return [];
+    const frame = getElementFocusFrame(element, appState, bounds ??= root.getBoundingClientRect(), 0);
+    if (frame.width <= 0 || frame.height <= 0) return [];
     return [{
       ...frame,
       cornerRadius: element.roundness ? Math.min(24 * appState.zoom.value, frame.width / 8, frame.height / 8) : 0,
@@ -73,10 +72,19 @@ export function sameElementFocusFrames(previous: readonly ElementFocusFrame[], n
 
 export type ImageAppearanceFrame = ElementFocusFrame & { cornerRadius: number; opacity: number };
 
-export function getImageAppearanceFrame(image: ExcalidrawImageElement, appState: AppState, root: HTMLDivElement | null): ImageAppearanceFrame | null {
-  const frame = getElementFocusFrame(image, appState, root);
-  if (!frame) return null;
-  return { ...frame, cornerRadius: getImageCornerRadius(image) * appState.zoom.value, opacity: image.opacity / 100 };
+export function getImageAppearanceFrames(
+  images: readonly ExcalidrawImageElement[], appState: AppState, root: HTMLDivElement | null, shadows: boolean,
+): ImageAppearanceFrame[] {
+  if (!root) return [];
+  // Read layout only for the first visible frame. Never reuse bounds across scene changes.
+  let bounds: DOMRectReadOnly | undefined;
+  const frames: ImageAppearanceFrame[] = [];
+  for (const image of images) {
+    if (!shadows && !image.roundness) continue;
+    const frame = getElementFocusFrame(image, appState, bounds ??= root.getBoundingClientRect());
+    frames.push({ ...frame, cornerRadius: getImageCornerRadius(image) * appState.zoom.value, opacity: image.opacity / 100 });
+  }
+  return frames;
 }
 
 export function sameImageAppearanceFrames(previous: readonly ImageAppearanceFrame[], next: readonly ImageAppearanceFrame[]) {

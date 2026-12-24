@@ -80,6 +80,7 @@ export function resolvePlainCanvasCoverTarget<T extends CanvasCoverElement>(
   selectedElementIds: readonly string[],
   selectedGroupIds: readonly string[] = [],
 ) : T | null {
+  if (!selectedElementIds.length && !selectedGroupIds.length) return null;
   const liveElements = new Map(elements.filter((element) => !element.isDeleted).map((element) => [element.id, element]));
   const coverGroupTargetId = selectedGroupIds
     .find(isCanvasCoverGroupId)

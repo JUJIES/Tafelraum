@@ -28,6 +28,7 @@ try {
       const calls = [];
       const messages = [];
       let draftVersion = 0;
+      let failNextDraft = false;
       const film = await readFile(new URL('../../scripts/fixtures/agent-media/blue.mp4', import.meta.url));
       await page.route('**/*', async route => {
         const request = route.request();
@@ -71,6 +72,10 @@ try {
         calls.push(action);
         if (action === 'conversation') {
           assert.equal(request.postDataJSON().op, 'draft');
+          if (failNextDraft) {
+            failNextDraft = false;
+            return route.fulfill({status: 409, json: {error: 'Entwurf geändert'}});
+          }
           return route.fulfill({json: {conversationId: 'synthetic', draftVersion: ++draftVersion}});
         }
         if (action === 'turn') {
@@ -556,7 +561,17 @@ try {
       assert.ok(await board.isVisible());
       assert.equal(await room.locator('.lesson-chat-panel, .chat-side').count(), 0);
       assert.equal(calls.includes('artifact-adopt'), false);
+      // A regular acknowledgement is silent. Failure and recovery must still update the editor.
+      failNextDraft = true;
       await input.fill('Eine zweite Idee');
+      const retryDraft = button('Entwurf erneut speichern');
+      await retryDraft.waitFor();
+      const savedAgain = page.waitForRequest(request => request.url().endsWith('/conversation')
+        && request.postDataJSON().draft?.text === 'Eine zweite Idee');
+      await retryDraft.click();
+      await savedAgain;
+      await retryDraft.waitFor({state: 'detached'});
+      assert.equal(await input.inputValue(), 'Eine zweite Idee');
       await input.press('Meta+=');
       await button('Zur Seitenleiste').click();
       assert.equal(await font(), '15px');

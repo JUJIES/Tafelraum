@@ -5,6 +5,9 @@ import { scaleRichText, rasterizeRichText, rebaseRichText, richTextOf, type Rich
 import { boundTextY, inferLegacyBoundTextAlign } from "./bound-text-vertical-align.ts";
 
 export const richTextImageRole = "rich-text-rendition-v1";
+// A sequential scan of more than 64 texts otherwise evicts every next hit.
+// Keep the last raster with its live source, without retaining removed elements.
+let sourceRasters = new WeakMap<ExcalidrawTextElement, { id: FileId; raster: RichTextRaster }>();
 const rasterCache = new Map<FileId, RichTextRaster>();
 
 /** addFiles initializes the engine bitmap cache for images already in its
@@ -28,6 +31,7 @@ export function applyRichTextScene(
 let rasterGeneration = 0;
 export function clearRichTextRasterCache() {
   rasterCache.clear();
+  sourceRasters = new WeakMap();
   // A font can become available after the first raster was added to Excalidraw.
   // A new file ID also invalidates its image cache, not just our layout cache.
   rasterGeneration += 1;
@@ -81,7 +85,8 @@ export function reconcileRichTextScene(elements: readonly ExcalidrawElement[], h
     const nativeFontSize = richText.runs[0]?.style.fontSize ?? source.fontSize;
     const wrap = Boolean(source.containerId) || !source.autoResize;
     const nextFileId = renditionFileId(source.id, JSON.stringify([richText, wrap ? source.width : null, source.lineHeight]));
-    let raster = rasterCache.get(nextFileId);
+    const cached = sourceRasters.get(source);
+    let raster = cached?.id === nextFileId ? cached.raster : rasterCache.get(nextFileId);
     if (!raster) {
       raster = rasterizeRichText(richText, source.width, wrap, source.lineHeight);
       rasterCache.set(nextFileId, raster);
@@ -124,8 +129,14 @@ export function reconcileRichTextScene(elements: readonly ExcalidrawElement[], h
       ? newElementWith(previous, common)
       : convertToExcalidrawElements([{ type: "image", id: `rich-image-${source.id}`, ...common }], { regenerateIds: false })[0] as ExcalidrawImageElement;
     renditions.set(source.id, rendition);
-    nextSources.set(source.id, positionedSource.strokeColor === "transparent" && original === richText && positionedSource.fontSize === nativeFontSize
-      ? positionedSource : newElementWith(positionedSource, { strokeColor: "transparent", fontSize: nativeFontSize, customData: { ...positionedSource.customData, richText } }));
+    const nextSource = positionedSource.strokeColor === "transparent" && original === richText && positionedSource.fontSize === nativeFontSize
+      ? positionedSource : newElementWith(positionedSource, { strokeColor: "transparent", fontSize: nativeFontSize, customData: { ...positionedSource.customData, richText } });
+    nextSources.set(source.id, nextSource);
+    if (cached?.id !== nextFileId || nextSource !== source) {
+      const entry = { id: nextFileId, raster };
+      sourceRasters.set(source, entry);
+      if (nextSource !== source) sourceRasters.set(nextSource, entry);
+    }
   }
   const output: ExcalidrawElement[] = [];
   let changed = false;

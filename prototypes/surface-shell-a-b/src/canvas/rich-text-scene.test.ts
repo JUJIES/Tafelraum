@@ -9,12 +9,14 @@ mock.module('@excalidraw/excalidraw',{namedExports:{
 }});
 // Deterministic font measurement: tests exercise scene/gesture ownership, not
 // browser font rendering, which is covered by the real CanvasSurface fixture.
+let rasterizations = 0;
 mock.module('./rich-text.ts',{namedExports:{...rich,rasterizeRichText:(document:rich.RichText,width:number,wrap:boolean,lineHeight:number)=>{
+  rasterizations++;
   const font=document.runs[0].style.fontSize;
   return {dataURL:'data:image/png;base64,test',width:wrap?width:document.text.length*font/2,
     height:Math.ceil(document.text.length*font/2/width)*font*lineHeight};
 }}});
-const {reconcileRichTextScene}=await import('./rich-text-scene.ts');
+const {reconcileRichTextScene, clearRichTextRasterCache}=await import('./rich-text-scene.ts');
 const source={id:'text',type:'text',x:100,y:100,width:420,height:144,angle:0,
   text:'Ein längerer Text. '.repeat(10),originalText:'Ein längerer Text. '.repeat(10),
   strokeColor:'#111111',fontSize:24,fontFamily:2,lineHeight:1.2,autoResize:false,
@@ -83,4 +85,25 @@ test('a formatting commit installs the edited source and its rendition together 
   };
   applyRichTextScene(api as any, {changed:true, elements, files:[{id:'new-bitmap'}]} as any, 'IMMEDIATELY' as any, source);
   assert.deepEqual(calls, ['scene','files']);
+});
+
+test('unchanged text survives a scene larger than the shared raster cache', () => {
+  const sources = Array.from({ length: 65 }, (_, index) => ({
+    ...source, id: 'large-' + index, customData: { richText: rich.richTextFromNative(source) },
+  }));
+  const initial = reconcileRichTextScene(sources);
+  const before = rasterizations;
+  const repeated = reconcileRichTextScene(initial.elements);
+  assert.equal(rasterizations, before);
+  assert.deepEqual(repeated.files.map(file => file.id), initial.files.map(file => file.id));
+
+  const resized = reconcileRichTextScene(repeated.elements.map(element =>
+    element.id === sources[0].id ? { ...element, width: 210 } : element));
+  assert.equal(rasterizations, before + 1);
+  assert.notEqual(resized.files[0].id, initial.files[0].id);
+
+  clearRichTextRasterCache();
+  const refreshed = reconcileRichTextScene(resized.elements);
+  assert.equal(rasterizations, before + 1 + sources.length);
+  assert.notEqual(refreshed.files[0].id, resized.files[0].id);
 });

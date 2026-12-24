@@ -34,7 +34,6 @@ import {
   Check,
   Circle,
   CircleCheck,
-  Archive,
   CloudOff,
   Diamond,
   Download,
@@ -49,7 +48,6 @@ import {
   Minus,
   Moon,
   NotebookPen,
-  PanelLeftClose,
   Plus,
   Redo2,
   RectangleHorizontal,
@@ -171,7 +169,6 @@ type IconName =
   | BasicShape
   | "sun"
   | "moon"
-  | "archiveClose"
   | "calendar"
   | "settings";
 
@@ -203,7 +200,6 @@ const icons: Record<IconName, LucideIcon> = {
   diamond: Diamond,
   sun: Sun,
   moon: Moon,
-  archiveClose: PanelLeftClose,
   calendar: CalendarDays,
   settings: Settings,
 };
@@ -229,7 +225,7 @@ function initialToolbar(): ToolbarPosition {
 }
 
 const activeLessonStorageKey = "surface-lab-active-lesson";
-const archiveStateStorageKey = "surface-lab-archive-state";
+
 const archiveSaveFeedbackCopy: Record<ArchiveSaveFeedback, string> = {
   checking: "Archiv wird geprüft …",
   saving: "Wird gespeichert …",
@@ -249,11 +245,6 @@ const archiveSaveFeedbackIcon: Record<ArchiveSaveFeedback, LucideIcon> = {
 function initialActiveLesson(classes: LessonClass[]) {
   const storedId = readBrowserCache(activeLessonStorageKey);
   return storedId ? findLesson(storedId, classes) : defaultLesson;
-}
-
-function initialArchiveOpen() {
-  const stored = readBrowserCache(archiveStateStorageKey);
-  return stored ? stored === "open" : window.innerWidth >= 1000;
 }
 
 function Icon({ name }: { name: IconName }) {
@@ -563,18 +554,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     [activeLesson, lessonClasses],
   );
   const [activeClassId, setActiveClassId] = useState(activeLesson.classId);
-  const [archiveOpen, setArchiveOpen] = useState(initialArchiveOpen);
-  const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
-  const archiveEdgeRef = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [toolbarVisible, setToolbarVisible] = useState(true);
 
-
-  const toggleArchive = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const next = archiveOpen ? archiveEdgeRef : archiveToggleButtonRef;
-    setArchiveOpen(!archiveOpen);
-    if (!event.detail) requestAnimationFrame(() => next.current?.focus({preventScroll: true}));
-  };
   const [activeTool, setActiveTool] = useState<ToolId>("hand");
   const [temporaryHandActive, setTemporaryHandActive] = useState(false);
   const [activeShape, setActiveShape] = useState<BasicShape>("rectangle");
@@ -1021,11 +1003,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvasBackgroundColor);
     writeBrowserCache("surface-lab-theme", theme);
   }, [canvasBackgroundColor, theme, themeVariant]);
-
-  useEffect(() => {
-    document.documentElement.dataset.archive = archiveOpen ? "open" : "closed";
-    writeBrowserCache(archiveStateStorageKey, archiveOpen ? "open" : "closed");
-  }, [archiveOpen]);
 
   useEffect(() => {
     writeBrowserCache(activeLessonStorageKey, activeLesson.id);
@@ -2012,7 +1989,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         }}
         activeClassId={activeClassId}
         activeLessonId={activeLesson.id}
-        isOpen={archiveOpen}
         lessonClasses={lessonClasses}
         onArchiveItemTrash={trashArchiveItem}
         onClassSelect={(id) => { setActiveClassId(id); writeBrowserCache("tafelraum-active-class", id); }}
@@ -2029,25 +2005,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         onTrashRestore={restoreTrashItem}
         trashItems={localLessonCatalog.trash}
       />
-
-      <button
-        ref={archiveToggleButtonRef}
-        className="archive-toggle"
-        type="button"
-        aria-controls="archive-navigation"
-        aria-expanded={archiveOpen}
-        inert={!archiveOpen}
-        aria-label={t("Unterricht schließen")}
-        title={t("Unterricht schließen")}
-        onClick={toggleArchive}
-      >
-        <Icon name="archiveClose"/>
-      </button>
-      <button ref={archiveEdgeRef} className="archive-edge" type="button" inert={archiveOpen}
-        aria-controls="archive-navigation" aria-expanded={archiveOpen}
-        aria-label={t("Unterricht öffnen")} title={t("Unterricht öffnen")} onClick={toggleArchive}>
-        <Archive size={17} aria-hidden="true"/><span>{t("Unterrichtsarchiv")}</span>
-      </button>
 
       <section
         data-ui="workspace"
@@ -2113,7 +2070,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           }}
           onTemporaryPanChange={setTemporaryHandActive}
           onToolChange={syncToolFromCanvas}
-          onZoomChange={setZoomPercent}
+          onZoomChange={showDevControls ? setZoomPercent : undefined}
           penColor={penColor.value}
           penStrokeWidth={toolContext.penStrokeWidth}
           shapeColor={shapeColor.value}

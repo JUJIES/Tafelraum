@@ -47,6 +47,26 @@
   /* Keep the native summary toggle, keyboard activation and open state.
      Older engines without intrinsic-size interpolation toggle immediately. */
   @supports (interpolate-size: allow-keywords) {
+    /* Limit travel to the visible area only during the transition. The
+       intrinsic height still controls short lists and final scroll extent. */
+    @keyframes archive-close {
+      from { max-block-size: 100vh; }
+      to { max-block-size: 0; }
+    }
+
+    .archive-branch[data-disclosed]::details-content {
+      animation: archive-close 185ms cubic-bezier(.4,0,.7,1);
+    }
+
+    .archive-branch[data-disclosed][open]::details-content {
+      animation: archive-open 230ms cubic-bezier(.22,.7,.25,1);
+    }
+
+    @keyframes archive-open {
+      from { max-block-size: 0; }
+      to { max-block-size: 100vh; }
+    }
+
     .archive-branch::details-content {
       interpolate-size: allow-keywords;
       overflow: clip;

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   archiveTrashDecision,
   buildLessonClasses,
+  defaultLesson,
   copyArchiveItem,
   mergeLocalLessonCatalog,
   reconcileFileAndBrowserCatalog,
@@ -435,4 +436,22 @@ test("recovering a rename keeps the other view's names and order, including brow
   const reordered = catalogChangeKeys(base, draft);
   assert.deepEqual(reordered, ["subjects:a", "subjects:c", "subjectOrderByClassId:class"]);
   assert.deepEqual(reconcileFileAndBrowserCatalog(current, draft, true, [], reordered).subjectOrderByClassId.class, ["a","b","c"]);
+});
+
+test("local replacements keep the first position and respect hidden lessons before sorting", () => {
+  const catalog = emptyCatalog();
+  const first = { ...defaultLesson, id: "first" };
+  const hidden = { ...defaultLesson, id: "hidden" };
+  const added = { ...defaultLesson, id: "new" };
+  const base = [{ id: first.classId, label: "Class", subjects: [{
+    id: first.subjectId, label: "Subject", series: [{
+      id: first.seriesId, label: "Series", lessons: [hidden, first],
+    }],
+  }] }];
+  catalog.hiddenLessonIds = [hidden.id];
+  catalog.lessons = [added, hidden, { ...first, title: "Edited" }, { ...added, title: "Latest" }];
+  catalog.lessonOrderBySeriesId[first.seriesId] = [added.id, first.id];
+  const lessons = buildLessonClasses(catalog, base)[0].subjects[0].series[0].lessons;
+  assert.deepEqual(lessons.map(lesson => lesson.title), ["Latest", "Edited"]);
+  assert.deepEqual(base[0].subjects[0].series[0].lessons, [hidden, first]);
 });
