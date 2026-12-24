@@ -55,6 +55,29 @@ gate. Its event times are diagnostic only. Local alignment estimates words and
 quiet edit points. Inspect warnings, initial consonants, final syllables and
 both sides of every boundary. Forced alignment alone cannot prove the wording.
 
+## Continuous narration trial
+
+For linear narration recorded in one take per chapter, use
+`python "$V/segment.py" --continuous first` **instead of** the default segment
+command in a fresh take directory. Assemble and render as usual. Compare the
+rendered master with the original PCM between the first and last retained
+samples. Use a single gain for the whole chapter. Keep separate takes apart
+with a reviewed chapter pause. This mode does not add one.
+
+Every internal boundary is shared by adjacent cues. The first stretch of at
+least 60 ms below −50 dBFS (10 ms RMS frames, 40 ms margins) is preferred so
+an inhale can stay with the next sentence. This is a heuristic. A warning means
+there is no reliable gap and the midpoint is only a navigation marker. Internal
+samples survive because there are no per-cue fades, trims or inserted pauses.
+Listen before moving a marker or replacing a cue. Recheck both sides after edits.
+
+Use the linear PCM master to assess continuity. Independently encoded clips,
+player wait times and UI actions can change spacing. Keep the existing default
+for interactive delivery until timings and chapter jumps have been reviewed.
+A matching transcript alone misses pronunciation and breath artifacts. Compare
+the raw take first, then the rendered join. For a bad take repeat the affected
+passage with context. For a bad join fix the edit locally.
+
 ## Revise and synchronise
 
 Edit a copy of the plan. Clip bounds are half-open sample indices in the hashed

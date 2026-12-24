@@ -67,7 +67,32 @@ def quiet_cut(pcm, lo, hi, target, label):
     return cut
 
 
-def segment(root):
+def continuous_join(pcm, end, start, label):
+    """Keep the original gap. Prefer a sustained quiet stretch before inhalation."""
+    middle = (end + start) // 2
+    # Stay clear of alignment uncertainty at consonants. Require at least
+    # six consecutive quiet 10 ms frames rather than a single low sample.
+    window = 10 * MS
+    cut = None
+    left = None
+    for i in range(end + 40 * MS, start - 40 * MS - window + 1, window):
+        if sum(x * x for x in pcm[i:i + window]) <= window * 32768**2 * 1e-5:
+            if left is None:
+                left = i
+            if i + window - left >= 60 * MS:
+                cut = (left + i + window) // 2
+        elif cut is not None:
+            break
+        else:
+            left = None
+    if cut is None:
+        warnings.warn(f"{label}: Keine stabile Stille. Zusammenhängend abspielen, vor Einzelschnitt prüfen.")
+        return middle
+    # Use the first suitable run so an inhale stays with the following cue.
+    return cut
+
+
+def segment(root, continuous=False):
     take = json.loads((root / "take.json").read_text(encoding="utf-8"))
     data = (root / "original.wav").read_bytes()
     if take["matches"] is not True or take["sha256"] != sha256(data).hexdigest():
@@ -88,7 +113,12 @@ def segment(root):
     for (_, end), (start, _) in zip(ranges, ranges[1:]):
         if start < end - 5 * MS:  # Adjacent 25 ms CTC windows advance by 20 ms.
             raise ValueError("Überlappende Segmente.")
-        limits.append((end + start) // 2)
+        if continuous:
+            i = len(limits)
+            label = take["cues"][i - 1]["id"] + " → " + take["cues"][i]["id"]
+            limits.append(continuous_join(pcm, end, start, label))
+        else:
+            limits.append((end + start) // 2)
     limits.append(len(pcm))
 
     clips = []
@@ -100,12 +130,17 @@ def segment(root):
         hi = min(limits[i + 1], end + 300 * MS)
         start = next((j for j in range(lo, start) if abs(pcm[j]) > 120), start)
         end = next((j + 1 for j in range(hi - 1, end - 1, -1) if abs(pcm[j]) > 120), end)
-        left = quiet_cut(pcm, max(limits[i], start - 170 * MS), max(limits[i], start), start - 100 * MS, name + " Anfang")
-        right = quiet_cut(pcm, min(end, limits[i + 1]), min(limits[i + 1], end + 170 * MS), end + 100 * MS, name + " Ende")
+        # A continuous take shares one boundary on both sides of each gap.
+        left, right = limits[i:i + 2]
+        if not continuous or i == 0:
+            left = quiet_cut(pcm, max(left, start - 170 * MS), max(left, start), start - 100 * MS, name + " Anfang")
+        if not continuous or i == len(ranges) - 1:
+            right = quiet_cut(pcm, min(end, right), min(right, end + 170 * MS), end + 100 * MS, name + " Ende")
         if right - left < 10 * MS:
             raise ValueError(f"{name}: Clip zu kurz für die Blenden.")
         clips.append(dict(id=name, source="original.wav", sha256=take["sha256"],
-                          start=left, end=right, pauseMs=900, fadeMs=5, gainDb=0))
+                          start=left, end=right, pauseMs=0 if continuous else 900,
+                          fadeMs=0 if continuous else 5, gainDb=0))
     with (root / "plan.json").open("x", encoding="utf-8") as file:
         json.dump(dict(sampleRate=RATE, clips=clips), file, indent=2)
 
@@ -113,4 +148,6 @@ def segment(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("take_dir", type=Path)
-    segment(parser.parse_args().take_dir)
+    parser.add_argument("--continuous", action="store_true", help="Preserve gaps and adjoining samples inside a take")
+    args = parser.parse_args()
+    segment(args.take_dir, continuous=args.continuous)

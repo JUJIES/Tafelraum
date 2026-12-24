@@ -31,11 +31,26 @@ class SegmentTest(unittest.TestCase):
         self.audio(bytes(800 * 48) + b"\x00\x40" * 4800)
         self.assertEqual(self.plan()[1]["end"], 24000)
 
-    def plan(self):
+    def plan(self, continuous=False):
         for name, value in [("take", self.take), ("alignment", self.alignment)]:
             (self.root / (name + ".json")).write_text(json.dumps(value))
-        segment(self.root)
+        segment(self.root, continuous=continuous)
         return json.loads((self.root / "plan.json").read_text())["clips"]
+
+    def test_preserve_inhale_and_intervening_samples(self):
+        data = bytes(470 * 48) + b"\x00\x10" * 2160 + bytes(440 * 48)
+        self.audio(data)
+        a, b = self.plan(continuous=True)
+        self.assertEqual(a["end"], b["start"])
+        self.assertLess(b["start"], 470 * 24)
+        for clip in (a, b):
+            self.assertEqual((clip["pauseMs"], clip["fadeMs"]), (0, 0))
+
+    def test_continuous_without_silence_warns_but_keeps_audio(self):
+        self.audio(b"\x00\x40" * 24000)
+        with self.assertWarnsRegex(UserWarning, "Keine stabile Stille"):
+            a, b = self.plan(continuous=True)
+        self.assertEqual(a["end"], b["start"])
 
     def test_padding_and_quiet_window(self):
         self.audio(bytes(440 * 48) + b"\x00\x40" * 480 + bytes(540 * 48))

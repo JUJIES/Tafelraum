@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-24 · Continuous narration experiment
+
+The offline voiceover segmenter can preserve all samples between adjacent cues of one take. Reuse its timeline and renderer. Leave interactive pauses, shipped narration and the app speech provider unchanged until separate playback review.
+
 ## 2026-12-24 · Welcome playback and narration
 
 Teacher and isolated guide share one style entry and button hover rules. Guide panels use feathered highlights. The voice workflow separates delivery notes from caption text and supports sample-preserving breath edits. The welcome revision uses existing audio with unchanged cue lengths. New Live takes require listening and timing review before acceptance.
