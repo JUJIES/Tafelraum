@@ -963,7 +963,12 @@ test('two teacher windows adopt a chat PDF from the initiating view only', {time
   // The fixture already owns a teacher window. Open a second one with the
   // same offline chat marker and routes as the studio preview.
   const second = await page.context().browser().newPage();
-  cleanup(() => second.close());
+  cleanup(async () => {
+    // Adoption can trigger another state poll before the window closes.
+    // Finish the intercepted request while the host and archive still exist.
+    await second.unrouteAll({behavior: 'wait'});
+    await second.close();
+  });
   second.setDefaultTimeout(12000);
   await second.route(origin + '/', async route => {
     const response = await route.fetch();
