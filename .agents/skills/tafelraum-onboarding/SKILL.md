@@ -18,6 +18,13 @@ For a discussion or concept, stop at recommendations or a plan.
 
 ## Choose the relevant guidance
 
+- For narration, use the target checkout’s `scripts/voiceover/README.md`.
+  A linked skill can belong to a different worktree. For the Welcome B+
+  development baseline locate `scripts/voiceover/welcome-bplus-v1.json` in
+  the requested source and follow its offline preparation, contextual retakes
+  and chapter review. Keep it provisional. Run playback checks with isolated
+  audio output. Keep the user's system volume unchanged.
+
 - Plan a lesson, select materials or write German narration with
   [didactics](references/didactics.md).
 - Stage the live demonstration with [direction](references/direction.md).

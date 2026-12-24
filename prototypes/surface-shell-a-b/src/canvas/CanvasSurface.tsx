@@ -399,7 +399,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, []);
 
   const [activeYouTubePlayerId, setActiveYouTubePlayerId] = useState<ExcalidrawElement["id"] | null>(null);
-  const { spacePanReadyRef, spacePanReady, panCursorDragging, setPanCursorDragging, routeInteractiveHtmlBackgroundPan } =
+  const { spacePanReadyRef, spacePanReady, panCursorDragging, startPanCursorDrag, routeInteractiveHtmlBackgroundPan } =
     useCanvasPan(api, rootRef, activeTool, activeYouTubePlayerId, onTemporaryPanChange);
   const { startProjectedMediaMove, routeInteractiveHtmlMaterialMove, projectedMediaMoveActive, isProjectedMediaMoving } =
     useProjectedMediaMove(api, rootRef, activeTool, spacePanReadyRef, clearImageFocus, onToolChange, transformDragThreshold);
@@ -1270,7 +1270,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       && targetsInteractiveCanvas
       && (activeTool === "hand" || spacePanReadyRef.current)
     ) {
-      setPanCursorDragging(true);
+      startPanCursorDrag(event.pointerId);
     }
     if (targetsInteractiveCanvas && event.button === 0 && !spacePanReadyRef.current
       && !event.altKey && !event.ctrlKey && !event.metaKey
@@ -1439,7 +1439,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-  }, [activeTool, api, clearImageFocus, beginAnnotationMove, closeImageCropMenu, imageControls, imageCropMenuImageId, setFocusedElements, startCoveredMaterialDrag, startImageRotation, startInkStroke, resolvedCanvasBackgroundColor, theme, surfaceBackgroundAtPoint]);
+  }, [activeTool, api, clearImageFocus, beginAnnotationMove, closeImageCropMenu, imageControls, imageCropMenuImageId, setFocusedElements, startCoveredMaterialDrag, startImageRotation, startInkStroke, startPanCursorDrag, resolvedCanvasBackgroundColor, theme, surfaceBackgroundAtPoint]);
 
   const deleteSelection = useCallback(() => {
     dispatchCanvasKeyboardCommand(rootRef.current, { code: "Delete", key: "Delete" });
@@ -2685,7 +2685,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         </div>
       )}
       {replacementUndo && !lossPrompt && (
-        <div className="clip-undo html-replacement-undo">
+        <div className="html-replacement-undo">
           <button type="button" onClick={undoReplacement}>{t("Austausch rückgängig")}</button>
           <button type="button" aria-label={t("Rückgängig-Hinweis schließen")} onClick={() => setReplacementUndo(undefined)}><X/></button>
         </div>

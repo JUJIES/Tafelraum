@@ -28,11 +28,11 @@ const lesson = () => find(waterLesson);
 // Spoken sentence boundaries, independent of pointer travel and clicks.
 const phrases = {
   canvas: { image: timing.canvas.image },
-  question: { wait: 2932, cubes: 5925, drops: 8825 },
-  lead: { guiding: 4397 },
-  video: { presentation: 1966, model: 4715 },
-  lens: { arrangement: 3214, liquid: 6979, change: 9294, vapour: 11106 },
-  compare: { explanation: 3450 },
+  question: { wait: 3002, cubes: 5983, drops: 8958 },
+  lead: { guiding: 3697 },
+  video: { presentation: 1789, model: 4560 },
+  lens: { arrangement: 3017, liquid: 6253, change: 8446, vapour: 10376 },
+  compare: { explanation: 4340 },
 };
 
 function create(): TutorialSession {
@@ -258,36 +258,36 @@ function create(): TutorialSession {
         await sleep(520);
       };
       await present('goal', async () => {
-        await at(2220);
+        await at(1895);
         mark('overview');
       });
       await present('purpose', async () => {
-        await at(2998);
+        await at(2459);
         mark('workflow');
-        await at(9564);
+        await at(8502);
         mark('together');
       });
       await present('practice', async () => {
-        await at(2434);
+        await at(2064);
         mark('locked');
-        await at(6434);
+        await at(5656);
         mark('safe');
       });
       await present('bar', async () => {
         mark('controls');
-        await at(2390);
+        await at(1951);
         mark('pause');
         const steps = find(targets.steps);
         if (!steps) throw new Error('Schrittauswahl fehlt');
         const arrow = steps.querySelector<HTMLElement>('svg') ?? steps;
         await glide(() => middle(arrow));
-        await at(3420);
+        await at(2806);
         mark('steps');
         press();
         await sleep(115);
         timeline.previewSteps(true);
         release();
-        await at(5200);
+        await at(4204);
         if (steps.getAttribute('aria-expanded') === 'true') {
           press();
           await sleep(115);
@@ -295,7 +295,7 @@ function create(): TutorialSession {
           release();
         }
         hide();
-        await at(5510);
+        await at(4431);
         mark('exit');
       });
       await present('scenario');
@@ -334,7 +334,7 @@ function create(): TutorialSession {
       await present('examples', async () => {
         mark('chatIntro');
         const close = await until(() => find(targets.chatClose));
-        await at(3990);
+        await at(4235);
         await click(close);
         await until(() => find(targets.assistant));
         displayModels(false);
@@ -342,7 +342,7 @@ function create(): TutorialSession {
         await sleep(350);
       });
       await present('tour', async () => {
-        await at(390);
+        await at(609);
         if (!find(side)) await click(archiveToggle);
         await until(() => find(side));
       });
@@ -386,7 +386,7 @@ function create(): TutorialSession {
         await at(timing.lesson.expand - 115);
         await activate(series, 0.75);
         await until(() => series.closest('details')?.open);
-        await at(3460);
+        await at(3407);
         const item = await pointAt(waterLesson);
         await at(timing.lesson.select - 115);
         mark('opening');
@@ -458,14 +458,14 @@ function create(): TutorialSession {
         await until(() => pen.getAttribute('aria-pressed') === 'true');
         const rows = board.markerTargets();
         if (animate) {
-          await at(8056);
+          await at(7107);
           mark('');
         }
         let origin = middle(pen);
         for (const [index, row] of rows.entries()) {
-          const start = index === 0 ? 8056 : 9729;
-          const down = index === 0 ? 8866 : 10193;
-          const up = index === 0 ? 9645 : 10951;
+          const start = index === 0 ? 7107 : 8896;
+          const down = index === 0 ? 8001 : 9405;
+          const up = index === 0 ? 8800 : 10176;
           if (animate) {
             await at(start);
             await glide(row.start, { origin, move: start, arrive: down });
@@ -484,16 +484,16 @@ function create(): TutorialSession {
         }
         const target = await tool(targets.hand);
         if (animate) {
-          await at(11056);
-          await glide(() => middle(target), { origin, move: 11056, arrive: 11845 });
+          await at(10281);
+          await glide(() => middle(target), { origin, move: 10281, arrive: 11070 });
           await activate(target);
         } else target.click();
         hide();
       };
       await present('tools', async () => {
-        await at(2560);
+        await at(2295);
         mark('toolbar');
-        await at(3726);
+        await at(3482);
         await underlineQuestion(true);
       });
       if (after('tools')) {
@@ -510,11 +510,11 @@ function create(): TutorialSession {
         const explore = async () => {
           const ice = await board.controlTarget(until, 'ice');
           const pickup = await board.controlTarget(until, 'lens');
-          await glide(ice, { origin: pickup(), move: 0, arrive: 2168 }, board.pointLens);
+          await glide(ice, { origin: pickup(), move: 0, arrive: 1885 }, board.pointLens);
           let previous = ice;
           for (const state of ['water', 'air'] as const) {
             const target = await board.controlTarget(until, state);
-            const arrive = state === 'water' ? 8210 : 12605;
+            const arrive = state === 'water' ? 7327 : 11671;
             const move = arrive - (state === 'water' ? 1350 : 1640);
             await at(move);
             await glide(target, { origin: previous(), move, arrive }, board.pointLens);
@@ -525,7 +525,7 @@ function create(): TutorialSession {
       });
       await present('compare', async () => {
         await speak('compare');
-        await at(4950);
+        await at(5956);
         await glide(await board.controlTarget(until));
       });
       // Rest in the empty navigation strip, keeping the button label visible.
@@ -549,44 +549,44 @@ function create(): TutorialSession {
       };
       await present('play', async () => {
         await advance(timing.play.next);
-        await at(1540);
+        await at(1895);
         mark('advance');
         await park();
-        await at(4186);
+        await at(4295);
         mark('explain');
       });
       await present('solution', async () => {
         await Promise.all([
-          at(3173).then(() => mark('advance')),
+          at(3107).then(() => mark('advance')),
           advance(timing.solution.next, true),
         ]);
         await sleep(220);
         await park();
-        await at(6140);
+        await at(5718);
         mark('explain');
       });
       await present('result', async () => {
-        await at(1648);
+        await at(1646);
         mark('advance');
         await advance(timing.result.next, true);
         await sleep(300);
         hide();
-        await at(4436);
+        await at(4121);
         mark('explain');
-        await at(7140);
+        await at(6462);
         mark('droplets');
       });
       if (after('result')) await board.setFilmStep(3, until);
       await present('library', async () => {
         await focus('library');
-        await at(4576);
+        await at(3855);
         const trigger = await tool(material);
         mark('material');
         await openMaterials(trigger, true);
         const sheet = await until(() => find(worksheet));
         mark('panel');
         await focus('library');
-        await at(8367);
+        await at(7209);
         mark('alreadyUsed');
         await at(timing.library.worksheet);
         mark('worksheet');
@@ -607,7 +607,7 @@ function create(): TutorialSession {
           await at(timing.worksheet.drag);
           press();
           mark('drag');
-          await drag(start(), board.sheetPoint, { move: timing.worksheet.drag, arrive: 3460 });
+          await drag(start(), board.sheetPoint, { move: timing.worksheet.drag, arrive: 3523 });
         } finally {
           sheetPixels.close();
           sheetPixels = undefined;
@@ -619,7 +619,7 @@ function create(): TutorialSession {
         await until(() => find(worksheet + ' ' + targets.materialUsed));
         await at(timing.worksheet.used);
         mark('used');
-        await at(6085);
+        await at(5805);
         mark('exercise');
         await click(targets.materialClose);
         await focus('sheet');
@@ -641,7 +641,7 @@ function create(): TutorialSession {
         await at(timing.keySheet.drag);
         press();
         mark('drag');
-        await drag(start(), board.keyPoint, { move: timing.keySheet.drag, arrive: 4853 });
+        await drag(start(), board.keyPoint, { move: timing.keySheet.drag, arrive: 4550 });
         release('drop');
         hide();
         mark('placed');
@@ -649,12 +649,12 @@ function create(): TutorialSession {
         await click(targets.materialClose);
         await until(() => !find(panel));
         await focus('pair');
-        await at(6059);
+        await at(5706);
         mark('private');
       });
       await present('view', async () => {
         const clip = await tool(targets.clipTool);
-        await at(1800);
+        await at(1541);
         await glide(() => middle(clip));
         await at(timing.view.clip - 115);
         mark('clip');
@@ -667,9 +667,9 @@ function create(): TutorialSession {
         const pointAt = (type: string, point = grip()) => layer.dispatchEvent(new PointerEvent(type, {
           bubbles: true, cancelable: true, pointerType: 'mouse', clientX: point.x, clientY: point.y,
         }));
-        await at(4330);
+        await at(3734);
         await glide(grip, undefined, point => pointAt('pointermove', point));
-        await at(5540);
+        await at(4862);
         press();
         pointAt('pointerdown');
         await sleep(115);
@@ -679,7 +679,7 @@ function create(): TutorialSession {
         await at(timing.view.number);
         mark('number');
         await glide(() => middle(find('.clip-number-badge', number) ?? number));
-        await at(8200);
+        await at(7688);
         mark('show');
         await at(timing.view.projection - 115);
         await activate(number);
@@ -688,16 +688,16 @@ function create(): TutorialSession {
         mark('projection');
         await until(() => find(targets.roomPreview));
         await focus('pair');
-        await at(12100);
+        await at(11416);
         mark('preview');
-        await at(15280);
+        await at(14588);
         mark('frame');
-        await at(18260);
+        await at(17199);
         mark('private');
       });
       await present('answers', async () => {
         for (const [i, blank] of board.blanks.entries()) {
-          await at(i ? 8734 : 1845);
+          await at(i ? 7581 : 1980);
           mark(i ? 'askWater' : 'text');
           const point = await board.field(blank, until);
           await glide(point);
@@ -706,7 +706,7 @@ function create(): TutorialSession {
           release();
           hide();
           if (!i) {
-            await at(5052);
+            await at(4493);
             mark('askIce');
           }
           await at(i ? timing.answers.water : timing.answers.ice);
@@ -717,11 +717,11 @@ function create(): TutorialSession {
             await sleep(84);
           }
         }
-        await at(12088);
+        await at(10322);
         mark('typed');
       });
       await present('student', async () => {
-        await at(3009);
+        await at(2868);
         mark('large');
         await at(timing.student.back);
         mark('back');
@@ -733,9 +733,9 @@ function create(): TutorialSession {
       await present('origin', async () => {
         await until(() => !find(targets.roomPreview));
         await focus('all');
-        await at(2628);
+        await at(2237);
         mark('originImage');
-        await at(4778);
+        await at(3598);
         mark('');
       });
       await present('assistant', async () => {
@@ -824,15 +824,15 @@ function create(): TutorialSession {
         // open through the last spoken item.
         await at(timing.recap.archive);
         mark('archive');
-        await at(5020);
+        await at(5244);
         const toggle = await pointAt(archiveToggle);
-        await at(6300);
+        await at(6580);
         mark('toPanel');
         const origin = middle(toggle);
         await activate(toggle);
         await until(() => !find(side));
         const tray = await tool(material);
-        await glide(() => middle(tray), { origin, move: 6450, arrive: timing.recap.panel - 115 });
+        await glide(() => middle(tray), { origin, move: 6722, arrive: timing.recap.panel - 115 });
         await activate(tray);
         hide();
         await until(() => find(panel));
@@ -857,7 +857,7 @@ function create(): TutorialSession {
           await at(timing.formats[id]);
           mark(id);
         }
-        await at(10831);
+        await at(10822);
         mark('seriesSummary');
       });
       await present('bye', async () => {
@@ -877,7 +877,7 @@ export default {
   summary: 'Die Grundfunktionen von Tafelraum im Überblick',
   intro:
     'Hol dir einen kurzen Überblick über Tafelraum. An einer Beispielstunde siehst du, wie du Unterricht organisierst, Materialien erstellst und auf der digitalen Tafel präsentierst. Deine eigene Tafel bleibt unverändert.',
-  duration: 'ca. 8 Min.',
+  duration: 'ca. 7 Min.',
   images: [{ src: cover, alt: 'Ein Glas mit Eiswürfeln und Tropfen an der Außenseite.' }],
   lines,
   pauseAfterMs,

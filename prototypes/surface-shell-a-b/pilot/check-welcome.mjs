@@ -42,6 +42,10 @@ async function watchArchive(frame) {
   });
 }
 
+async function expectSilentOutput(frame) {
+  assert.equal(await frame.locator('body').evaluate(() => window.lessonOutputMuted), true);
+}
+
 async function verify(engine, previewUrl, teacherTitle) {
   const browser = await engine.launch();
   const page = await browser.newPage({
@@ -107,6 +111,7 @@ async function verify(engine, previewUrl, teacherTitle) {
     const frame = page.frameLocator('.lesson-dialog iframe');
     await frame.getByRole('button', { name: 'Vorführung starten' }).click();
     await frame.locator('.pil.goal').waitFor();
+    await expectSilentOutput(frame);
     await frame.getByLabel('Pause', { exact: true }).click();
     await frame.locator('.pil[data-paused="true"]').waitFor();
     assert.equal(await frame.locator('#root[inert]').count(), 1);
@@ -361,13 +366,15 @@ async function verify(engine, previewUrl, teacherTitle) {
         assert.equal(await frame.locator('[data-ui="materials"][data-state="open"]').count(), 0);
       }
       if (cue === 'keySheet') {
-        await frame.locator('.pil.keySheet[data-beat="drag"]').waitFor();
+        // Locator polling can consume most of a short drag. Observe the first
+        // rendered frame, then verify the lifted page halfway through motion.
+        const doc = await (await page.locator('.lesson-dialog iframe').elementHandle()).contentFrame();
+        await doc.waitForFunction(() => document.querySelector('.pil.keySheet[data-beat="drag"]'));
         await page.waitForTimeout(650);
         assert.equal(await frame.locator('.welcome-room').count(), 0);
         await checkPage(frame);
         await screen('key-drag');
         await frame.locator('.pil.keySheet[data-beat="private"]').waitFor();
-        const doc = await (await page.locator('.lesson-dialog iframe').elementHandle()).contentFrame();
         await doc.waitForFunction(() => {
           const spot = document.querySelector('.pil.keySheet[data-beat="private"] .guide-spot');
           return spot && parseFloat(getComputedStyle(spot).borderRadius) > 0 && +getComputedStyle(spot).opacity > 0.8;

@@ -24,7 +24,7 @@ async function prepare(input, id, output, textFile) {
     cues[index].text = text;
   }
   await save(output, { provider, voice, instructions,
-    cues: cues.slice(Math.max(index - 1, 0), index + 2).map(({ id, text }) => ({ id, text })),
+    cues: cues.slice(Math.max(index - 1, 0), index + 2).map(({ id, text, direction }) => ({ id, text, direction })),
   });
 }
 

@@ -231,6 +231,12 @@
           "markdownDescription": "Enables the request_desktop_update_check command without any pre-configured scope."
         },
         {
+          "description": "Enables the restore_pan_cursor command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-pan-cursor",
+          "markdownDescription": "Enables the restore_pan_cursor command without any pre-configured scope."
+        },
+        {
           "description": "Enables the room_display_inventory command without any pre-configured scope.",
           "type": "string",
           "const": "allow-room-display-inventory",
@@ -307,6 +313,12 @@
           "type": "string",
           "const": "deny-request-desktop-update-check",
           "markdownDescription": "Denies the request_desktop_update_check command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_pan_cursor command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-pan-cursor",
+          "markdownDescription": "Denies the restore_pan_cursor command without any pre-configured scope."
         },
         {
           "description": "Denies the room_display_inventory command without any pre-configured scope.",

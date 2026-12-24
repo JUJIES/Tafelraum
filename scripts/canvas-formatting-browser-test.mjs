@@ -44,6 +44,51 @@ const server = await createServer({
     vite.middlewares.use(createArchiveMiddleware(archive));
   }}],
 });
+async function checkSpacePanCursor(page) {
+  // A browser can check the hand shape and the native request separately.
+  // Leave the mouse still between Space down, repeat and release.
+  await page.getByRole('button', {name:'Auswahl',exact:true}).click();
+  await page.locator('.canvas-engine .excalidraw').focus();
+  const canvas = page.locator('.canvas-engine canvas.interactive').first();
+  await canvas.hover();
+  await page.evaluate(() => {
+    window.panRequests = 0;
+    window.__TAURI_INTERNALS__ = {invoke: async command => {
+      if (command === 'restore_pan_cursor') window.panRequests++;
+    }};
+  });
+  const mac = await page.evaluate(() => navigator.userAgent.includes('Mac'));
+  const painted = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  for (const count of [1,2]) {
+    await page.keyboard.down('Space');
+    await painted();
+    await expect(canvas).toHaveCSS('cursor','grab');
+    assert.equal(await page.evaluate(() => window.panRequests),mac ? count : 0);
+  }
+  await page.mouse.down();
+  await expect(canvas).toHaveCSS('cursor','grabbing');
+  for (const type of ['pointerup', 'pointercancel']) {
+    await page.evaluate(type => window.dispatchEvent(new PointerEvent(type, {pointerId: 9002, pointerType: 'touch'})), type);
+    await painted();
+    await expect(canvas).toHaveCSS('cursor','grabbing');
+    await expect(page.locator('.pan-cursor-guard')).toHaveCount(1);
+  }
+  await page.mouse.up();
+  await expect(page.locator('.pan-cursor-guard')).toHaveCount(0);
+  await expect(canvas).toHaveCSS('cursor','grab');
+  await page.keyboard.up('Space');
+  await expect(canvas).not.toHaveCSS('cursor','grab');
+  await page.evaluate(() => document.body.appendChild(document.createElement('input')).focus());
+  await page.keyboard.press('Space');
+  await painted();
+  assert.equal(await page.evaluate(() => document.activeElement.value),' ');
+  assert.equal(await page.evaluate(() => window.panRequests),mac ? 2 : 0);
+  await page.evaluate(() => {
+    document.activeElement.remove();
+    delete window.__TAURI_INTERNALS__;
+  });
+}
+
 async function applyHistory(page, command) {
   await page.evaluate(async command => {
     window.clipFixture.port[command]();
@@ -175,7 +220,7 @@ async function checkInkLessonSwitch(page) {
   const runningAction = 'Eine Canvasaktion läuft noch. Bitte danach erneut versuchen.';
   await page.goto(origin + '/?dev=1');
   // The panel can already be open while its lesson catalog is still loading.
-  const archiveToggle = page.locator('button[aria-controls="archive-navigation"]');
+  const archiveToggle = page.locator('button[aria-controls="archive-navigation"]:not([inert])');
   if (await archiveToggle.getAttribute('aria-expanded') === 'false') await archiveToggle.click();
   await lesson(source).click();
   await heading(source).waitFor();
@@ -553,7 +598,7 @@ async function checkYouTubeNudgeHistory(page) {
   const start = await positions();
   const offset = (dx, dy) => start.map(([x, y]) => [x + dx, y + dy]);
   const box = await surface.boundingBox();
-  for (const reason of ['lostpointercapture', 'blur']) {
+  const beginDrag = async () => {
     await surface.evaluate(button => button.addEventListener('pointerdown', event => {
       button.dataset.pointerId = String(event.pointerId);
     }, {once:true}));
@@ -561,15 +606,31 @@ async function checkYouTubeNudgeHistory(page) {
     await page.mouse.down();
     await page.mouse.move(box.x + 410, box.y + 200, {steps:3});
     assert.deepEqual(await positions(), offset(20, 10));
+  };
+  // WebKit can deliver a zero-button capture loss both before a normal
+  // release and while the primary button is still down.
+  const loseCapture = () => surface.evaluate(button => button.dispatchEvent(new PointerEvent('lostpointercapture', {
+    pointerId: Number(button.dataset.pointerId), pointerType: 'mouse', buttons: 0, bubbles: true,
+  })));
+  for (const reason of ['lostpointercapture', 'pressedMove', 'missingRelease', 'pointercancel', 'blur']) {
+    await beginDrag();
     if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
-    else await surface.evaluate(button => button.releasePointerCapture(Number(button.dataset.pointerId)));
+    else if (reason === 'lostpointercapture') await surface.evaluate(button => button.releasePointerCapture(Number(button.dataset.pointerId)));
+    else if (reason === 'pointercancel') await surface.evaluate(button => button.dispatchEvent(
+      new PointerEvent('pointercancel', {pointerId: Number(button.dataset.pointerId), bubbles: true})));
+    else await loseCapture();
+    if (reason === 'missingRelease') await expect.poll(positions).toEqual(start);
     await page.mouse.move(box.x + 411, box.y + 200);
+    assert.deepEqual(await positions(), start, reason + ' must restore both elements before mouseup');
     await page.mouse.up();
     assert.deepEqual(await positions(), start, reason + ' must restore the player and its note');
   }
-  await page.mouse.move(box.x + 390, box.y + 190);
-  await page.mouse.down();
+  await beginDrag();
   await page.mouse.move(box.x + 430, box.y + 210, {steps:5});
+  await loseCapture();
+  await surface.evaluate(button => button.dispatchEvent(new PointerEvent('pointermove', {
+    pointerId: Number(button.dataset.pointerId) + 1, buttons: 1, bubbles: true,
+  })));
   await page.mouse.up();
   const dragged = offset(40, 20), nudged = offset(41, 20);
   assert.deepEqual(await positions(), dragged);
@@ -591,6 +652,10 @@ async function checkYouTubeNudgeHistory(page) {
   await page.getByRole('button', {name:'Video abspielen oder verschieben'}).waitFor();
   await expect.poll(commands, {timeout: 3000, message: 'Playback commands received by the provider'}).toEqual(['playVideo', 'pauseVideo']);
   assert.deepEqual(await positions(), nudged);
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await page.reload();
+  await surface.waitFor();
+  assert.deepEqual(await positions(), nudged, 'Reload must preserve the player and its note together');
 }
 
 async function checkLockedTextFormatting(page) {
@@ -1492,10 +1557,11 @@ try {
   await checkInkRecovery(inkPage);
   await checkInkToolHistory(inkPage);
   await inkPage.close();
-  const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});
   const playerPage = await browser.newPage({viewport:{width:1800, height:1000}});
   await checkYouTubeNudgeHistory(playerPage);
   await playerPage.close();
+  // An idle second page can intercept WebKit clicks in the player fixture.
+  const targetPage = await browser.newPage({viewport:{width:1920,height:1050}});
   await checkLockedTextFormatting(targetPage);
   await checkLaserTextDoubleClick(targetPage);
   await targetPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-actions-hover`);
@@ -1506,6 +1572,7 @@ try {
   await checkResetTarget(targetPage);
   await targetPage.evaluate(()=>window.clipFixture.api.updateScene({elements:[]}));
   await targetPage.evaluate(()=>window.clipFixture.port.flushPersistence());
+  await checkSpacePanCursor(targetPage);
   await targetPage.close();
   const historyPage = await browser.newPage({ viewport: { width: 1920, height: 1050 } });
   await historyPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/src/live/clip.browser.html?lesson=lesson-toolbar-resize`);
@@ -1819,6 +1886,26 @@ try {
   await page.mouse.click(surface.x + 105, surface.y + 110);
   const palette = page.getByRole('toolbar', {name: 'Form formatieren'});
   await palette.getByRole('button', {name: 'Form ohne Füllung'}).click();
+  const shapeHandle = palette.getByRole('button', {name: 'Formleiste verschieben'});
+  const interruptShapeDrag = async reason => {
+    await palette.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const before = await palette.boundingBox();
+    await shapeHandle.evaluate(el => el.addEventListener('pointerdown', e => { el.dataset.owner = e.pointerId; }, {once:true}));
+    await shapeHandle.hover();
+    await page.mouse.down();
+    await page.mouse.move(surface.x + surface.width - 10, surface.y + surface.height / 2, {steps: 6});
+    await expect(palette).toHaveClass(/is-dragging/);
+    await expect(page.locator('.shape-toolbar-dock-preview')).toHaveCount(1);
+    await shapeHandle.dispatchEvent('pointercancel', {pointerId:9002, pointerType:'touch'});
+    await expect(palette).toHaveClass(/is-dragging/);
+    if (reason === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else await shapeHandle.dispatchEvent(reason, {pointerId:Number(await shapeHandle.getAttribute('data-owner'))});
+    await expect(palette).not.toHaveClass(/is-dragging/);
+    await expect(page.locator('.shape-toolbar-dock-preview')).toHaveCount(0);
+    await page.mouse.up();
+    await expect.poll(() => palette.boundingBox()).toEqual(before);
+  };
+  for (const reason of ['blur', 'pointercancel', 'lostpointercapture']) await interruptShapeDrag(reason);
   const grip = await palette.getByRole('button', {name: 'Formleiste verschieben'}).boundingBox();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -1828,6 +1915,7 @@ try {
     const rect = document.querySelector('.context-formatting-toolbar.is-shape')?.getBoundingClientRect();
     return rect && rect.x < left + 30 && rect.height > rect.width;
   }, surface.x);
+  await interruptShapeDrag('blur');
   await palette.getByRole('radio', {name: 'Formfarbe: Grün'}).click();
   await palette.getByRole('button', {name: 'Form deckend gefüllt'}).click();
   await page.waitForFunction(() => {
@@ -2234,5 +2322,5 @@ try {
 } finally {
   await browser?.close();
   await server.close();
-  await rm(temporary, {recursive: true, force: true});
+  await rm(temporary, {recursive: true, force: true, maxRetries: 3});
 }

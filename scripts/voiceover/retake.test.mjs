@@ -61,3 +61,21 @@ test('selection preserves pauses and other clips, rejects unsafe or stale takes'
   ]);
   assert.deepEqual((await read('plan.json')).clips, base);
 });
+
+test('offline chapter preparation keeps directions through a contextual retake', async t => {
+  const {root, run, put, read} = await setup(t);
+  const prepare = fileURLToPath(new URL('./prepare.mjs', import.meta.url));
+  const prepareAt = () => promisify(execFile)(process.execPath,
+    [prepare, '.', 'requests', 'profile.json', 'directions.json'], {cwd:root});
+  await put('profile.json', {provider:'live', voice:'flitz', instructions:'Ruhig.'});
+  await put('directions.json', {b:'Kurze Denkpause.'});
+  await put('narration.json', Object.fromEntries(cues.map(c => [c.id, c.text])));
+  await put('chapters.json', [{id:'test', cues:['a','b','b','d']}]);
+  await assert.rejects(prepareAt(), /repeated cue/);
+  await put('chapters.json', [{id:'test', cues:['a','b','c','d']}]);
+  await prepareAt();
+  await assert.rejects(prepareAt(), /EEXIST/);
+  await run('requests/01-test.json', 'b', 'pickup.json');
+  assert.deepEqual((await read('pickup.json')).cues,
+    [cues[0], {...cues[1], direction:'Kurze Denkpause.'}, cues[2]]);
+});

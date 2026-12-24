@@ -3,6 +3,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { Blend, Check, Eye, EyeOff, GripVertical, Square, SquareSlash } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { t } from "../i18n";
+import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import type { ShapeFormattingContext } from "./canvas-formatting-context";
 import type { ShapeFillMode } from "./canvas-port";
 import { isBasicShapeElement, shapeBackgroundColor, shapeColorOptions } from "./shape-colors";
@@ -26,7 +27,17 @@ export function ShapeFormattingToolbar({
   const [shapeToolbarFloatingCompact, setShapeToolbarFloatingCompact] = useState(false);
   const [shapeToolbarDragging, setShapeToolbarDragging] = useState(false);
   const [shapeToolbarViewport, setShapeToolbarViewport] = useState({ width: 0, height: 0 });
-  const shapeToolbarDrag = useRef<{ pointerId: number; startClientX: number; startClientY: number; x: number; y: number; compact: boolean; moved: boolean; candidate: ShapeToolbarDock | null } | null>(null);
+  const shapeToolbarDrag = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    x: number;
+    y: number;
+    compact: boolean;
+    moved: boolean;
+    candidate: ShapeToolbarDock | null;
+    previous: { position: typeof shapeToolbarPosition; dock: ShapeToolbarDock | null; compact: boolean };
+  } | null>(null);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -47,7 +58,7 @@ export function ShapeFormattingToolbar({
   const startShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
     const root = rootRef.current;
     const toolbar = event.currentTarget.closest<HTMLElement>(".context-formatting-toolbar.is-shape");
-    if (!root || !toolbar) return;
+    if (!root || !toolbar || shapeToolbarDrag.current || event.button !== 0) return;
     const rootBounds = root.getBoundingClientRect();
     const bounds = toolbar.getBoundingClientRect();
     event.preventDefault();
@@ -57,16 +68,15 @@ export function ShapeFormattingToolbar({
       x: bounds.left - rootBounds.left, y: bounds.top - rootBounds.top,
       compact: Boolean(shapeToolbarDock?.side === "left" || shapeToolbarDock?.side === "right" || shapeToolbarFloatingCompact),
       moved: false, candidate: null,
+      previous: { position: shapeToolbarPosition, dock: shapeToolbarDock, compact: shapeToolbarFloatingCompact },
     };
     event.currentTarget.setPointerCapture(event.pointerId);
-  }, [rootRef, shapeToolbarDock, shapeToolbarFloatingCompact]);
+  }, [rootRef, shapeToolbarDock, shapeToolbarFloatingCompact, shapeToolbarPosition]);
 
-  const continueShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+  const continueShapeToolbarDrag = useCallback((event: PointerEvent) => {
     const drag = shapeToolbarDrag.current;
     const root = rootRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !root) return;
-    event.preventDefault();
-    event.stopPropagation();
+    if (!drag || !root || !acceptCanvasDragEvent(event, drag.pointerId)) return;
     const dx = event.clientX - drag.startClientX, dy = event.clientY - drag.startClientY;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
     if (!drag.moved) {
@@ -84,21 +94,26 @@ export function ShapeFormattingToolbar({
     setShapeToolbarDockPreview(previous => previous?.side === drag.candidate?.side && previous?.align === drag.candidate?.align ? previous : drag.candidate);
   }, [rootRef]);
 
-  const finishShapeToolbarDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+  const finishShapeToolbarDrag = useCallback((event: PointerEvent | FocusEvent) => {
     const drag = shapeToolbarDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
+    if (!drag || !acceptCanvasDragEvent(event, drag.pointerId)) return;
     shapeToolbarDrag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (!drag.moved) return;
     setShapeToolbarDragging(false);
     setShapeToolbarDockPreview(null);
-    if (drag.moved && drag.candidate && event.type === "pointerup") {
+    if (event.type !== "pointerup") {
+      setShapeToolbarDock(drag.previous.dock);
+      setShapeToolbarPosition(drag.previous.position);
+      setShapeToolbarFloatingCompact(drag.previous.compact);
+    } else if (drag.candidate) {
       setShapeToolbarDock(drag.candidate);
       setShapeToolbarPosition(null);
       setShapeToolbarFloatingCompact(false);
     }
   }, []);
+
+  useEffect(() => listenCanvasDrag(continueShapeToolbarDrag, finishShapeToolbarDrag, finishShapeToolbarDrag),
+    [continueShapeToolbarDrag, finishShapeToolbarDrag]);
 
   function applyShapeFormatting(change: { color: string } | { fillMode: ShapeFillMode }) {
     if (!api || !context) return;
@@ -163,9 +178,6 @@ export function ShapeFormattingToolbar({
           aria-label={t("Formleiste verschieben")}
           title={t("Formleiste verschieben")}
           onPointerDown={startShapeToolbarDrag}
-          onPointerMove={continueShapeToolbarDrag}
-          onPointerUp={finishShapeToolbarDrag}
-          onPointerCancel={finishShapeToolbarDrag}
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>

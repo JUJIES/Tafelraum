@@ -6,6 +6,18 @@ const timing = JSON.parse(readFileSync(new URL('./tutorials/materials/timing.jso
 
 export async function watchSync(page) {
   await page.addInitScript(() => {
+    // Silence only the hardware output. Keep the lesson clock, mute control
+    // and effects upstream of this test-only gain in each preview frame.
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (destination, ...ports) {
+      if (destination !== this.context.destination) return connect.call(this, destination, ...ports);
+      const silent = this.context.createGain();
+      silent.gain.value = 0;
+      connect.call(this, silent, ...ports);
+      connect.call(silent, destination);
+      window.lessonOutputMuted = silent.gain.value === 0;
+      return destination;
+    };
     const start = AudioBufferSourceNode.prototype.start;
     const marks = (window.lessonMarks = {});
     let clock;

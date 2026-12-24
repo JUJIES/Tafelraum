@@ -11,6 +11,7 @@ import { extendMaterialDragSelection, getMaterialMoveSelection, movesWithMateria
 import { isYouTubeMaterialElement } from "./youtube-embed";
 
 type ProjectedMediaDrag = MaterialBundleMoveDrag & {
+  awaitingRelease?: boolean;
   htmlSource?: { elementId: string; screenX: number; screenY: number };
   onMoved?: () => void;
 };
@@ -124,7 +125,16 @@ export function useProjectedMediaMove(
       event.preventDefault();
       event.stopPropagation();
     };
-    const move = (event: PointerEvent) => route("move", event);
+    const move = (event: PointerEvent) => {
+      const drag = projectedMediaMoveDrag.current;
+      if (drag?.awaitingRelease) {
+        // WebKit can report buttons=0 on capture loss even mid-drag.
+        // A subsequent pressed move proves capture was lost before release.
+        if (event.buttons !== 0) route("cancel", event);
+        return;
+      }
+      route("move", event);
+    };
     const end = (event: PointerEvent) => route("end", event);
     const cancel = (event: PointerEvent | FocusEvent) => {
       const drag = projectedMediaMoveDrag.current;
@@ -135,6 +145,7 @@ export function useProjectedMediaMove(
         // Let pointerup commit its exact coordinates. A missing release still
         // cancels this gesture, never a later one reusing the mouse pointer ID.
         if (event.type === "lostpointercapture" && event.pointerType === "mouse" && event.buttons === 0 && !drag.htmlSource) {
+          drag.awaitingRelease = true;
           window.setTimeout(() => {
             if (projectedMediaMoveDrag.current === drag) route("cancel", event);
           }, 100);

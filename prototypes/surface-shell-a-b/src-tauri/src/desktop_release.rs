@@ -91,7 +91,7 @@ impl DesktopRelease {
         let mut permissions = default["permissions"].as_array().unwrap().clone();
         if cfg!(windows) {
             permissions.retain(|entry| {
-                !matches!(entry.as_str(), Some("allow-room-display-inventory" | "allow-room-display-transition"))
+                !matches!(entry.as_str(), Some("allow-restore-pan-cursor" | "allow-room-display-inventory" | "allow-room-display-transition"))
             });
         }
         if !exact_entries(&capability["permissions"], &permissions) {

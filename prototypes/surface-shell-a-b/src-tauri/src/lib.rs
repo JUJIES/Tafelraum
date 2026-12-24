@@ -396,6 +396,23 @@ fn request_desktop_update_check(window: tauri::WebviewWindow, app: AppHandle, av
     }
 }
 
+// WKWebView hides the pointer after a handled keydown. Clear only that
+// transient flag. WebKit still owns the cursor shape and the hide/show stack.
+#[tauri::command]
+fn restore_pan_cursor(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    if window.label() == "main" {
+        let teacher = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if teacher.is_focused().unwrap_or(false) {
+                objc2_app_kit::NSCursor::setHiddenUntilMouseMoves(false);
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 #[tauri::command]
 fn open_external_web_url(url: String) -> Result<(), String> {
     let parsed = validate_external_web_url(&url)?;
@@ -868,6 +885,7 @@ pub fn run() {
             desktop_print::print_desktop_webview,
             chat_audio::save_chat_audio,
             canvas_snapshot::capture_teacher_canvas,
+            restore_pan_cursor,
             open_external_web_url,
             room_display_inventory,
             room_display_transition,

@@ -6,6 +6,67 @@ separate production folder. Only publish reviewed clips and lesson timings
 through the [pilot workflow](../../prototypes/surface-shell-a-b/pilot/README.md#voice).
 A browser demo never needs the production key, microphone or models.
 
+## Welcome B+ v1 (provisional)
+
+Use this baseline for **Willkommen im Tafelraum**. Keep it revisable. The
+[delivery profile](welcome-bplus-v1.json) stores the voice and direction for
+future requests. It summarises the reviewed B+ performance. A future recording
+can sound different even with the same profile. Preserve approved source audio.
+
+Prepare chapter requests offline from the current lesson in a clean production
+folder. Set V as below and LESSON to the tutorial directory. An optional final
+argument names a JSON object of cue IDs and short unspoken delivery notes.
+
+```sh
+node "$V/prepare.mjs" "$LESSON" requests "$V/welcome-bplus-v1.json"
+node "$V/retake.mjs" requests/02-overview.json organize pickup.json
+```
+
+Record only when authorised. Keep natural phrasing and clear word endings at
+source speed. Compare alternatives in context. For a rough join or changed
+intonation include the preceding and following sentence when available. Keep
+only the needed portion. Retain normal breathing. Lower an intrusive breath
+locally, leave quiet samples intact and avoid a global gate or tempo pass.
+Record take hashes, cut positions, gain, quiet gaps and the listening decision
+in the production folder. Keep the edit independent of UI timing.
+
+For a single original take use continuous segmentation below. For an edited,
+auditioned chapter export a mono 24 kHz PCM16 `master.wav` and keep its signed-off
+selection in `review.json` beside it. Include the exact `cues` array of IDs and
+texts, `sha256` of the WAV, `reviewed` set to true after listening, and `pauseMs`
+for the gap following the chapter. Keep source transcripts and decisions. A
+master review supplements the source checks. It does not replace them.
+
+```sh
+python "$V/chapter.py" chapter "$MODEL" "$VOCAB"
+node "$V/render.mjs" chapter/plan.json chapter/mix
+python "$V/qc.py" chapter/mix > chapter/levels.json
+```
+
+To assemble the whole lesson, keep one folder per chapter ID beneath
+`masters/`. Each contains master.wav, review.json and plan.json as above.
+The combined plan follows chapters.json and checks captions, hashes, sample
+coverage and pauses. Use a fresh staging directory for a revision.
+
+```sh
+python "$V/chapter.py" masters --lesson "$LESSON"
+node "$V/render.mjs" masters/plan.json mix
+python "$V/qc.py" mix > levels.json
+node -p 'JSON.stringify(require("./masters/plan.json").words)' > after.json
+python "$V/retime.py" before.json after.json "$LESSON/timing.json" > candidate.json
+```
+
+The plan retains every master sample exactly once and exposes cue-relative
+`words` for retiming. Verify the raw recognition, caption order and edge warnings.
+Within a chapter use zero extra pause. Preserve the reviewed gap only once
+between chapters. Check reading and motion waits in the actual player.
+Recheck word anchors, including inline beats in the guide, after encoding.
+Review the combined voice, keys, clicks and drops on an isolated audio path.
+Run full playback and chapter navigation in both engines with silent output.
+Keep a dated local listening master and the source selection for later changes.
+A new edit does not need a new synthesis. A visual change does not require
+recapture of the voice.
+
 ## Record
 
 Use Node 22.18 or newer, Python 3.12, FFmpeg and an isolated Python environment
@@ -72,8 +133,7 @@ samples survive because there are no per-cue fades, trims or inserted pauses.
 Listen before moving a marker or replacing a cue. Recheck both sides after edits.
 
 Use the linear PCM master to assess continuity. Independently encoded clips,
-player wait times and UI actions can change spacing. Keep the existing default
-for interactive delivery until timings and chapter jumps have been reviewed.
+player wait times and UI actions can change spacing. Keep each lesson’s reviewed gaps until timings and chapter jumps have been checked.
 A matching transcript alone misses pronunciation and breath artifacts. Compare
 the raw take first, then the rendered join. For a bad take repeat the affected
 passage with context. For a bad join fix the edit locally.

@@ -1,5 +1,10 @@
 # Public edition decisions
 
+## 2026-12-24 · Welcome B+ development baseline
+
+Use the reviewed B+ edit for the eleven welcome chapters. Keep speech and effects separate, preserve internal gaps and retime actions against the edited words. The provisional [voiceover profile](../../scripts/voiceover/welcome-bplus-v1.json) prepares future requests offline. Both playback checks silence only their final output. No change to classroom speech services or other lessons.
+
+
 ## 2026-12-24 · Continuous narration experiment
 
 The offline voiceover segmenter can preserve all samples between adjacent cues of one take. Reuse its timeline and renderer. Leave interactive pauses, shipped narration and the app speech provider unchanged until separate playback review.
