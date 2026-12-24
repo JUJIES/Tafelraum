@@ -28,7 +28,8 @@ export type AgentCanvasResult = {ok:boolean;applied:boolean;persisted:boolean;st
  commitRevision?:string;undo?:UndoReference;created?:Record<string,string[]>;replaced?:Record<string,string>;selectionOnly?:true;error?:string};
 type Options={persistence():AgentCanvasState['persistence'];api:ExcalidrawImperativeAPI;busy():boolean;active():boolean;theme:'light'|'dark';flush():Promise<void>;
  canReplaceHtml?(id:string):boolean;
- getClips():PresentationClip[];getHtmlState():StoredInteractiveHtmlStates;
+ getClips():PresentationClip[];getHtmlState(revisionOnly?:boolean):StoredInteractiveHtmlStates;
+ onReplacementUndo?(reference:UndoReference|undefined):void;
  commitHtml(changes:HtmlChanges):void;
  confirmHtmlLoss(titles:string[],expiresAt:number):Promise<boolean>;
  canSwapHtml?(id:string):boolean;
@@ -219,7 +220,7 @@ export function createCanvasAgent(o:Options){
  const generation=crypto.randomUUID();let revision=0,lastSignature='';
  let candidate:{reference:UndoReference;inverse:CanvasInverse}|undefined;
  const signatureOf=(elements:readonly ExcalidrawElement[],clips:PresentationClip[])=>
-  JSON.stringify([elements.map(e=>[e.id,e.version,e.versionNonce,e.isDeleted]),clips,o.getHtmlState()]);
+  JSON.stringify([elements.map(e=>[e.id,e.version,e.versionNonce,e.isDeleted]),clips,o.getHtmlState(true)]);
  const readRevision=(elements=o.api.getSceneElementsIncludingDeleted(),clips=o.getClips())=>{
   const signature=signatureOf(elements,clips);
   if(signature!==lastSignature){revision++;lastSignature=signature;}
@@ -296,6 +297,7 @@ export function createCanvasAgent(o:Options){
      throw new Error('Diese Agentenänderung kann nicht mehr rückgängig gemacht werden.');
     }
     const {inverse}=candidate;
+    o.onReplacementUndo?.(undefined);
     if('clips' in inverse){
      candidate=undefined;
      const expected=signatureOf(o.api.getSceneElementsIncludingDeleted(),inverse.clips);
@@ -340,7 +342,7 @@ export function createCanvasAgent(o:Options){
     }
     const expected=signatureOf(o.api.getSceneElementsIncludingDeleted(),next);
     const inverse=JSON.stringify(current)===JSON.stringify(next)?undefined:{clips:structuredClone(current)};
-    if(inverse)candidate=undefined;
+    if(inverse){candidate=undefined;o.onReplacementUndo?.(undefined);}
     o.commitClips(next);applied=true;
     return await finishCommit(expected,onSaving,inverse);
    }
@@ -437,7 +439,7 @@ export function createCanvasAgent(o:Options){
    };
    const inverse=changed?{...elementInverse(canonical,elements),html:priorHtml}:undefined;
    const clips=o.getClips();
-   if(changed)candidate=undefined;
+   if(changed){candidate=undefined;o.onReplacementUndo?.(undefined);}
    const expected=flushSync(()=>{
     if(html.size)o.commitHtml(html);
     if(selected&&viewport)o.api.updateScene({...update,appState:{...selected,...viewport}});
@@ -453,6 +455,7 @@ export function createCanvasAgent(o:Options){
     if(addedIds.size)o.revealCreated?.(elements.filter(element=>addedIds.has(element.id)));
     onSaving?.();
    },inverse);
+   if(html.size&&result.undo)o.onReplacementUndo?.(result.undo);
    return {...result,created,...(replaced.size?{replaced:Object.fromEntries(replaced)}:{})};
   }catch(e){return {ok:false,applied,persisted:false,error:e instanceof Error?e.message:String(e),state:inspect()};}
  };

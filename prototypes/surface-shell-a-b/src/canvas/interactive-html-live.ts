@@ -42,6 +42,7 @@ const playbackModeListeners=new Set<()=>void>();
 const playbackRestores=new Map<string,{id:string;state:JsonValue}>();
 const playbackHandoffs=new Map<string,{source:Window;done:(state:unknown,error:boolean)=>void}>();
 export function subscribeHtmlPlaybackMode(listener:()=>void){playbackModeListeners.add(listener);return()=>{playbackModeListeners.delete(listener);};}
+export function isHtmlPlayback(id:string){return playbackFrames.has(id);}
 export function htmlPlaybackRestoring(id:string){return playbackRestores.has(id);}
 export function teacherHtmlPlaybackUrl(id:string,source:string){
   return playbackFrames.has(id)&&!playbackRoomActive?`${source}?tafelraum-playback=local`:source;

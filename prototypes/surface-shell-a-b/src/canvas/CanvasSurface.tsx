@@ -81,7 +81,7 @@ import {
   sceneCoordsToViewportCoords,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import { ALargeSmall, ChevronDown, ChevronUp, Crop, LoaderCircle, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
+import { ALargeSmall, ChevronDown, ChevronUp, Crop, LoaderCircle, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles, X } from "lucide-react";
 import type {
   AppState,
   BinaryFileData,
@@ -562,6 +562,23 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     persistenceTimer.current = window.setTimeout(persistLatestSnapshot, persistenceDelay);
   }, [persistLatestSnapshot]);
 
+  const [replacementUndo, setReplacementUndo] = useState<{id: string; revision: string}>();
+  useEffect(() => {
+    if (!replacementUndo) return;
+    const timer = window.setTimeout(() => setReplacementUndo(undefined), 10000);
+    return () => clearTimeout(timer);
+  }, [replacementUndo]);
+  useEffect(() => setReplacementUndo(undefined), [lessonId]);
+  const undoReplacement = async () => {
+    const port = committedAgentPort.current;
+    if (!replacementUndo || !port) return;
+    setReplacementUndo(undefined);
+    const result = await port.executeAgentCommand({type: "undo", undoId: replacementUndo.id,
+      expectedRevision: replacementUndo.revision});
+    if (committedAgentPort.current === port && !result.persisted) {
+      setCanvasActionError("Der Schritt konnte nicht zurückgesetzt werden.");
+    }
+  };
   const [lossPrompt, setLossPrompt] = useState<{titles: string[]; finish(accepted: boolean): void} | null>(null);
   const pendingLoss = useRef<((accepted: boolean) => void) | null>(null);
   const lossDialog = useRef<HTMLDialogElement>(null);
@@ -1958,7 +1975,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       await saveCanvasSnapshot(lessonId, snapshot);
       await flushFileCanvasSnapshot(lessonId);
     };
-    const agent = createCanvasAgent({api, theme, flush:flushPersistence,
+    const agent = createCanvasAgent({api, theme, flush:flushPersistence, onReplacementUndo:setReplacementUndo,
       onSelectionTool: () => {
         toolCommands.adoptSelection();
         clearImageFocus();
@@ -2635,6 +2652,12 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
             <ShowMaterialButton position={interactiveHtmlQuickActions.focus} showing={materialControls.activeId === interactiveHtmlQuickActions.elementId}
               onClick={() => materialControls.show(interactiveHtmlQuickActions.elementId)}/>
           )}
+        </div>
+      )}
+      {replacementUndo && !lossPrompt && (
+        <div className="clip-undo html-replacement-undo">
+          <button type="button" onClick={undoReplacement}>{t("Austausch rückgängig")}</button>
+          <button type="button" aria-label={t("Rückgängig-Hinweis schließen")} onClick={() => setReplacementUndo(undefined)}><X/></button>
         </div>
       )}
       {lossPrompt && (

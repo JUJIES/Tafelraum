@@ -74,7 +74,8 @@ def open_store(path, expected, command):
         # Multiple helpers from the host share this lock. It is not a lock on
         # unrelated processes with the same OS identity.
         mutation = command in ("save-context", "remove-context", "write-conversation",
-                               "select-conversation", "order-conversations", "conversations", "set-collection", "set-work-mode")
+                               "select-conversation", "order-conversations", "conversations", "collection", "work-mode",
+                               "set-collection", "set-work-mode")
         fcntl.flock(store, fcntl.LOCK_EX if mutation else fcntl.LOCK_SH)
 
         def verify():
@@ -296,29 +297,56 @@ def profile_access(command, profile, expected, verify):
                 if not os.path.samestat(info, os.fstat(current)):
                     raise invalid_path()
 
-        if command in ("work-mode", "set-work-mode"):
+        work = command in ("work-mode", "set-work-mode")
+        prefix = "work-mode-" if work else "collection-"
+        filename = prefix + scope + ".json"
+        # Pin even the default on first use. A later mount must never revive
+        # a legacy grant after revocation or a first lookup without consent.
+        if entry(folder, filename) is None and command != "set-collection":
+            legacy = request.get("legacyScope")
+            if not isinstance(legacy, str) or not KEY.fullmatch(legacy):
+                raise invalid_path()
+            old = read_record(folder, prefix + legacy + ".json", SELECTION_LIMIT)
+            value = {"version": 1, "scope": scope}
+            if work:
+                value["mode"] = checked_mode(old, legacy)
+            else:
+                value["read"] = collection_allowed(old, legacy)
+            write_record(folder, filename, SELECTION_LIMIT, verify_profile, json.dumps(value).encode(), expected=None)
+            os.fsync(folder)
+        if work:
             work_mode_access(command, folder, scope, request, verify_profile)
         else:
             collection_access(command, folder, scope, request, verify_profile)
 
 
+def collection_allowed(record, scope):
+    return (record == {"version": 1, "scope": scope, "read": True}
+            and type(record["version"]) is int and record["read"] is True)
+
+
 def collection_access(command, folder, scope, request, verify):
     filename = "collection-" + scope + ".json"
-    allow = {"version": 1, "scope": scope, "read": True}
     if command == "set-collection":
         granted = request.get("granted")
         if not isinstance(granted, bool):
             raise invalid_path()
-        if granted:
-            write_record(folder, filename, SELECTION_LIMIT, verify, json.dumps(allow).encode())
-        else:
-            verify()
-            if entry(folder, filename) is not None:
-                os.unlink(filename, dir_fd=folder)
-            os.fsync(folder)
+        data = json.dumps({"version": 1, "scope": scope, "read": granted}).encode()
+        write_record(folder, filename, SELECTION_LIMIT, verify, data)
+        os.fsync(folder)
     record = read_record(folder, filename, SELECTION_LIMIT)
     verify()
-    emit(record == allow and record["read"] is True)
+    emit(collection_allowed(record, scope))
+
+
+def checked_mode(record, scope):
+    mode = "confirm"
+    if record is not None:
+        mode = record.get("mode")
+        if (mode not in WORK_MODES or type(record.get("version")) is not int
+                or record != {"version": 1, "scope": scope, "mode": mode}):
+            raise ValueError("Ungültige private Einstellung für den Arbeitsmodus.")
+    return mode
 
 
 def work_mode_access(command, folder, scope, request, verify):
@@ -327,12 +355,7 @@ def work_mode_access(command, folder, scope, request, verify):
     record = read_record(folder, filename, SELECTION_LIMIT)
     check_path(folder, filename, before)
     verify()
-    mode = "confirm"
-    if record is not None:
-        mode = record.get("mode")
-        if (mode not in WORK_MODES or type(record.get("version")) is not int
-                or record != {"version": 1, "scope": scope, "mode": mode}):
-            raise ValueError("Ungültige private Einstellung für den Arbeitsmodus.")
+    mode = checked_mode(record, scope)
     if command == "set-work-mode":
         desired, expected = request.get("mode"), request.get("expectedMode")
         if desired not in WORK_MODES or expected not in WORK_MODES:

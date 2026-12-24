@@ -446,6 +446,15 @@ With collection access enabled under **Agentenrechte**, the assistant can read v
 material, saved context and canvas content within the existing tool boundaries.
 Opening a lesson and confirming a write remain distinct operations.
 
+Collection consent and work mode have separate v2 scope hashes. Each binds
+the verified recipient, canonical archive and profile paths and all five
+directory identities (archive, _private, lesson-agent, conversations and
+profile). Use inode and birth time in nanoseconds when available, otherwise
+retain device and inode. Live checks still pin device and inode. Under the
+store lock the first lookup imports only the exact current v1 scope or saves
+the safe default. A revocation stores an explicit denial. Never search across
+old device numbers. Older builds cannot see these new decisions.
+
 Uploaded and saved context documents report the exact text span supplied.
 PDF reads report the total number of pages and the selected page. Use
 `lesson_context` by file ID to read later pages or text offsets. Use
@@ -1377,7 +1386,11 @@ the stored recipient and refreshes the model list. A directory lock prevents
 simultaneous use. Under that lock, publish the binding and the cleanup journal
 (`scratch.json`) by atomic rename. If the journal write fails before launch,
 remove the empty profile. After a crash, only remove a profile matching the
-recorded directory identity. Normal shutdown retains the login and expires connection-scoped
+recorded directory identity. Check the inode and birth time on the same
+live volume as the locked parent. If only the device number changed and
+an older journal lacks a birth time, move the private directory aside as
+`recovered-<uuid>` under the lock. Never load or automatically delete that
+residue. Normal shutdown retains the login and expires connection-scoped
 automation. Explicit disconnect or disabling the service removes the local
 binding and requests `account/logout`. If revocation cannot be confirmed,
 check the ChatGPT account settings.
@@ -1512,8 +1525,18 @@ For ordinary canvas edits the material operation accepts `replaceElementId`.
 Only compatible single placements are eligible. Explicit removal uses
 `remove` with mode `placement` and respects clips, bindings and annotations.
 Neither action deletes a file. The teacher canvas checks edited answers against the new form.
-Only possible loss triggers the extra replacement dialog. Temporary answers
-stay in memory. Pending synchronisation or concurrent edits block the swap.
+Only possible loss triggers the extra replacement dialog. An identified
+Room player with just a v1 playback position can restart without that prompt.
+A game position, additional responses or unknown package data still require
+confirmation if they cannot be retained. Ordinary work mode permissions apply
+before this check. Temporary answers stay in memory.
+
+After a saved HTML swap the teacher can use **Austausch rückgängig** for
+ten seconds. This restores the entire last canvas command, including the
+previous source and answer state, through the same revision-checked inverse
+as the assistant. The drawing history alone cannot restore HTML answers.
+Loading a reset frame's initial defaults is not an edit. A subsequent edit
+or a new session invalidates the receipt. Pending synchronisation or concurrent edits block the swap.
 Room receives a new instance for a changed source, so late edits from the
 previous frame cannot overwrite the replacement. The isolated browser lab
 reads the active lesson's entry through an immutable material snapshot.

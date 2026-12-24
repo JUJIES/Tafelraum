@@ -1,6 +1,7 @@
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
 import type {JsonValue} from '../../../../shared/live-canvas/protocol';
 import {installInteractiveHtmlStateBridge} from '../../interactive-html-state-bridge.mjs';
+import {isHtmlPlayback} from './interactive-html-live.ts';
 import type {CanvasInteractiveHtmlAsset} from './canvas-port';
 import type {StoredInteractiveHtmlStates} from './interactive-html-persistence';
 import {lessonInteractiveMaterialUrl} from '../lesson-materials.ts';
@@ -46,13 +47,17 @@ function sameAnswer(a:JsonValue,b:JsonValue|undefined){
 
 // A bridge snapshot includes the entire blank form. Only edits relative to the
 // original should override the new template, including deliberately cleared text.
-export function planHtmlReplacement(source:string,target:string,stored:JsonValue):Decision {
+export function planHtmlReplacement(source:string,target:string,stored:JsonValue,playback=false):Decision {
   const before=inspect(source), after=inspect(target);
   const sameMarkup=before.markup===after.markup;
   if(!isRecord(stored)||stored.version!==1||!isRecord(stored.fields)||Object.keys(stored).length!==2){
     // Package-owned state has no general migration contract. A purely visual
     // change with the same inline program can retain the complete payload.
     if(sameMarkup&&!before.external&&!after.external)return {risk:false,state:stored};
+    // Only the player protocol gives "position" a known meaning. Additional
+    // fields (including lesson responses) may be irreplaceable.
+    if(playback && isRecord(stored) && stored.version===1 && Object.keys(stored).length===2
+      && typeof stored.position==='number' && Number.isFinite(stored.position) && stored.position>=0)return reset(false);
     return reset(stored!==null && stored!=='' && !(typeof stored==='object' && !Object.keys(stored).length));
   }
 
@@ -102,5 +107,5 @@ export async function verifyHtmlReplacement(original:ExcalidrawElement,asset:Can
   // The lab authorizes each snapshot through the same serial teacher session.
   const before=await readSource(source.sourceLessonId,source.interactiveHtmlId,source.sourceEntry);
   const after=await readSource(asset.lessonId,asset.id,asset.entry);
-  return planHtmlReplacement(before,after,stored);
+  return planHtmlReplacement(before,after,stored,isHtmlPlayback(original.id));
 }

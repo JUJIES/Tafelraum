@@ -142,6 +142,19 @@ Keep Mac on Node 22.24.0 and Windows on 24.24.0 for their respective
 platform baselines. Verify the official archives, binaries and licences
 against the desktop pins. Vite 8.2.6 and the locked es-toolkit 1.54.0
 address GHSA-p4f5-76q4-ffq7 and GHSA-mc5p-3gj7-h877 respectively.
+## 2026-12-23 · HTML replacement and teacher undo
+
+Distinguish a pure Room playback position from answers and game progress.
+Offer the latest saved replacement's revision-bound undo directly on the
+teacher canvas. Keep loss confirmation for incompatible responses even in
+automatic preparation because another edit can invalidate that undo.
+
+## 2026-12-23 · Stable Mac assistant settings across restarts
+
+Keep device numbers for live file checks. For persisted archive search and
+work mode, prefer inode and directory birth time to survive renumbering.
+Import only exact legacy matches once, including a durable default on misses.
+Keep the Keychain path stable and isolate unverifiable legacy scratch.
 
 ## 2026-12-23 · Additional AI review in lesson chat
 
