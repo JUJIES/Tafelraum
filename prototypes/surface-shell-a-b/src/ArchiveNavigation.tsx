@@ -420,24 +420,84 @@ function ArchiveTree({ children }: { children: ReactNode }) {
   );
 }
 
-// Keep drag, selection and editing handlers current while unrelated teacher
-// updates (e.g. typing in chat) leave unchanged titles and dates alone.
-const LessonLinkLabel = memo(function LessonLinkLabel({ title, scheduledFor, children }: {
-  title: string;
-  scheduledFor: string | null;
-  children?: ReactNode;
+type LessonActions = {
+  onLessonSelect(lesson: TestLesson): void;
+  onLessonRename(lesson: TestLesson, title: string): void;
+  setRenamingLessonId(id: string | null): void;
+  beginArchiveDrag(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem): void;
+  updateArchiveDropTarget(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem): void;
+  clearDropTarget(event: ReactDragEvent<HTMLElement>): void;
+  finishArchiveDrop(event: ReactDragEvent<HTMLElement>, item: ArchiveDragItem, siblings: readonly TestLesson[]): void;
+  endArchiveDrag(): void;
+  openContextMenuFromPointer(event: ReactMouseEvent<HTMLElement>, target: ArchiveMutableTarget): void;
+  openContextMenuFromKeyboard(event: KeyboardEvent<HTMLElement>, target: ArchiveMutableTarget): void;
+};
+
+type DropTarget = ArchiveDragItem & { position: CatalogDropPosition };
+const noActivities: LessonActivities = new Map();
+
+function archiveDragState(item: ArchiveDragItem, draggedItem: ArchiveDragItem | null, dropTarget: DropTarget | null) {
+  return {
+    dragging: draggedItem?.level === item.level && draggedItem.parentId === item.parentId && Boolean(draggedItem.ids?.includes(item.id)),
+    dropPosition: dropTarget?.level === item.level && dropTarget.id === item.id && dropTarget.parentId === item.parentId
+      ? dropTarget.position
+      : undefined,
+  };
+}
+
+// Subscribe once per series. Canvas and chat updates can reuse the whole list.
+const LessonRows = memo(function LessonRows({ series, activeLessonId, archiveEditing, activities,
+  renamingLessonId, copiedId, draggedItem, dropTarget, actions }: {
+  series: LessonSeries;
+  activeLessonId: string;
+  archiveEditing: boolean;
+  activities: LessonActivities;
+  renamingLessonId: string | null;
+  copiedId?: string;
+  draggedItem: ArchiveDragItem | null;
+  dropTarget: DropTarget | null;
+  actions: React.RefObject<LessonActions>;
 }) {
-  useUiLocale();
-  return (
-    <>
-      <span className="lesson-link-title">{title}{children}</span>
-      {scheduledFor && (
-        <time className="lesson-link-date" dateTime={scheduledFor}>
-          {formatLessonDate(scheduledFor)}
-        </time>
-      )}
-    </>
-  );
+  const locale = useUiLocale();
+  const dates = useMemo(() => series.lessons.map(({ metadata }) =>
+    metadata.scheduledFor && formatLessonDate(metadata.scheduledFor)), [series.lessons, locale]);
+  return series.lessons.map((lesson, index) => {
+    if (renamingLessonId === lesson.id) return (
+      <InlineLessonTitle key={lesson.id} initialValue={lesson.title} scheduledFor={lesson.metadata.scheduledFor}
+        onCancel={() => actions.current.setRenamingLessonId(null)}
+        onSubmit={title => {
+          actions.current.onLessonRename(lesson, title);
+          actions.current.setRenamingLessonId(null);
+        }}/>
+    );
+    const item: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
+    const state = archiveDragState(item, draggedItem, dropTarget);
+    const activity = activities.get(lesson.id);
+    return (
+      <button
+        className={`lesson-link archive-sortable${state.dragging ? " is-archive-dragging" : ""}${copiedId === lesson.id ? " is-copy-source" : ""}`}
+        type="button"
+        key={lesson.id}
+        draggable={!archiveEditing}
+        data-lesson-id={lesson.id}
+        data-drop-position={state.dropPosition}
+        aria-current={lesson.id === activeLessonId ? "page" : undefined}
+        onClick={() => actions.current.onLessonSelect(lesson)}
+        onDragStart={event => actions.current.beginArchiveDrag(event, item)}
+        onDragOver={event => actions.current.updateArchiveDropTarget(event, item)}
+        onDragLeave={event => actions.current.clearDropTarget(event)}
+        onDrop={event => actions.current.finishArchiveDrop(event, item, series.lessons)}
+        onDragEnd={() => actions.current.endArchiveDrag()}
+        onContextMenu={event => actions.current.openContextMenuFromPointer(event, { kind: "lesson", lesson })}
+        onKeyDown={event => actions.current.openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
+      >
+        <span className="lesson-link-title">{lesson.title}{activity && <AgentActivityMark compact item={activity}/>}</span>
+        {lesson.metadata.scheduledFor && (
+          <time className="lesson-link-date" dateTime={lesson.metadata.scheduledFor}>{dates[index]}</time>
+        )}
+      </button>
+    );
+  });
 });
 
 export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
@@ -475,7 +535,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
   const [isPasting, setIsPasting] = useState(false);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [draggedItem, setDraggedItem] = useState<ArchiveDragItem | null>(null);
-  const [dropTarget, setDropTarget] = useState<(ArchiveDragItem & { position: CatalogDropPosition }) | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const draggedItemRef = useRef<ArchiveDragItem | null>(null);
   const subjectSelectionAnchorRef = useRef<string | null>(null);
   const activeClass = lessonClasses.find((lessonClass) => lessonClass.id === activeClassId) ?? lessonClasses[0];
@@ -774,16 +834,13 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     setDropTarget(null);
   };
 
-  const dragStateFor = (item: ArchiveDragItem) => ({
-    dragging: draggedItem?.level === item.level && draggedItem.parentId === item.parentId && Boolean(draggedItem.ids?.includes(item.id)),
-    dropPosition: dropTarget?.level === item.level && dropTarget.id === item.id && dropTarget.parentId === item.parentId
-      ? dropTarget.position
-      : undefined,
-  });
-  const classTrashReason = useMemo(
-    () => archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason,
-    [lessonClasses, activeClass, activeLessonId],
-  );
+  // Only event handlers read this ref. Use the latest committed canvas and
+  // catalog callbacks even when the visible rows did not need a render.
+  const actions = { onLessonSelect, onLessonRename, setRenamingLessonId, beginArchiveDrag,
+    updateArchiveDropTarget, clearDropTarget, finishArchiveDrop, endArchiveDrag,
+    openContextMenuFromPointer, openContextMenuFromKeyboard };
+  const lessonActions = useRef<LessonActions>(actions);
+  useLayoutEffect(() => { lessonActions.current = actions; });
   const trashReason = contextMenu
     ? archiveTrashDecision(lessonClasses, contextMenu, activeLessonId).unavailableReason
     : undefined;
@@ -810,7 +867,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     <ArchivePanel>
       <div className="archive-panel-header">
         <ClassPicker onEditStudents={onEditStudents} classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
-          trashUnavailableReason={classTrashReason}
+          getTrashUnavailableReason={() => archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason}
           onTrash={() => onArchiveItemTrash({ kind: "class", lessonClass: activeClass })}
           onSelect={(id) => {
             setCreateTarget(null);
@@ -836,7 +893,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
       <ArchiveTree>
         {activeClass.subjects.map((subject) => {
           const subjectDragItem: ArchiveDragItem = { level: "subject", id: subject.id, parentId: activeClass.id };
-          const subjectDragState = dragStateFor(subjectDragItem);
+          const subjectDragState = archiveDragState(subjectDragItem, draggedItem, dropTarget);
           const subjectSelected = selectedSubjectIds.includes(subject.id);
           return (
             <details className="archive-branch archive-subject" key={subject.id} open>
@@ -898,7 +955,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                 )}
                 {subject.series.map((series) => {
                   const seriesDragItem: ArchiveDragItem = { level: "series", id: series.id, parentId: subject.id };
-                  const seriesDragState = dragStateFor(seriesDragItem);
+                  const seriesDragState = archiveDragState(seriesDragItem, draggedItem, dropTarget);
                   return (
                     <details className="archive-branch archive-series" key={series.id} open>
                       <summary
@@ -969,45 +1026,10 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                             }}
                           />
                         )}
-                        {series.lessons.map((lesson) => {
-                          const lessonDragItem: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
-                          const lessonDragState = dragStateFor(lessonDragItem);
-                          const activity = activities.get(lesson.id);
-                          return renamingLessonId === lesson.id ? (
-                            <InlineLessonTitle
-                              key={lesson.id}
-                              initialValue={lesson.title}
-                              scheduledFor={lesson.metadata.scheduledFor}
-                              onCancel={() => setRenamingLessonId(null)}
-                              onSubmit={(title) => {
-                                onLessonRename(lesson, title);
-                                setRenamingLessonId(null);
-                              }}
-                            />
-                          ) : (
-                            <button
-                              className={`lesson-link archive-sortable${lessonDragState.dragging ? " is-archive-dragging" : ""}${isClipboardSource("lesson", lesson.id) ? " is-copy-source" : ""}`}
-                              type="button"
-                              key={lesson.id}
-                              draggable={!archiveEditing}
-                              data-lesson-id={lesson.id}
-                              data-drop-position={lessonDragState.dropPosition}
-                              aria-current={lesson.id === activeLessonId ? "page" : undefined}
-                              onClick={() => onLessonSelect(lesson)}
-                              onDragStart={(event) => beginArchiveDrag(event, lessonDragItem)}
-                              onDragOver={(event) => updateArchiveDropTarget(event, lessonDragItem)}
-                              onDragLeave={clearDropTarget}
-                              onDrop={(event) => finishArchiveDrop(event, lessonDragItem, series.lessons)}
-                              onDragEnd={endArchiveDrag}
-                              onContextMenu={(event) => openContextMenuFromPointer(event, { kind: "lesson", lesson })}
-                              onKeyDown={(event) => openContextMenuFromKeyboard(event, { kind: "lesson", lesson })}
-                            >
-                              <LessonLinkLabel title={lesson.title} scheduledFor={lesson.metadata.scheduledFor}>
-                                {activity && <AgentActivityMark compact item={activity}/>}
-                              </LessonLinkLabel>
-                            </button>
-                          );
-                        })}
+                        <LessonRows series={series} activeLessonId={activeLessonId} archiveEditing={archiveEditing}
+                          activities={activities.size ? activities : noActivities}
+                          renamingLessonId={renamingLessonId} copiedId={clipboardItem?.kind === "lesson" ? clipboardItem.lesson.id : undefined}
+                          draggedItem={draggedItem} dropTarget={dropTarget} actions={lessonActions}/>
                       </div>
                     </details>
                   );

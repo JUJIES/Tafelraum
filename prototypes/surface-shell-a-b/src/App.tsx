@@ -101,7 +101,6 @@ import {
   type ArchivePasteTarget,
   type ArchiveTrashItem,
   type CatalogOrderLevel,
-  type LessonClass,
   type LessonSeries,
   type LessonSubject,
   type LocalLessonCatalog,
@@ -241,11 +240,6 @@ const archiveSaveFeedbackIcon: Record<ArchiveSaveFeedback, LucideIcon> = {
   error: AlertTriangle,
   recovered: CircleCheck,
 };
-
-function initialActiveLesson(classes: LessonClass[]) {
-  const storedId = readBrowserCache(activeLessonStorageKey);
-  return storedId ? findLesson(storedId, classes) : defaultLesson;
-}
 
 function Icon({ name }: { name: IconName }) {
   const LucideIcon = icons[name];
@@ -539,7 +533,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 }) {
   useUiLocale();
   // Remember the requested lesson until file-defined classes have loaded.
-  const initialStoredLessonId = useRef(readBrowserCache(activeLessonStorageKey));
+  const [initialStoredLessonId] = useState(() => readBrowserCache(activeLessonStorageKey));
   const {
     localLessonCatalog, getCurrentCatalog, archiveClassDefinitions, browserStartClasses, setArchiveClassDefinitions,
     catalogSaveFailed, persistLessonCatalog, adoptArchiveProfile, restoreInitialProfile, hasPendingCatalogWrite,
@@ -548,11 +542,12 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
-  const [activeLesson, setActiveLesson] = useState(() => initialActiveLesson(lessonClasses));
-  const lessonTitle = useMemo(
-    () => findVisibleLesson(activeLesson.id, lessonClasses)?.title ?? activeLesson.title,
-    [activeLesson, lessonClasses],
+  const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
+  const visibleLesson = useMemo(
+    () => findVisibleLesson(activeLesson.id, lessonClasses),
+    [activeLesson.id, lessonClasses],
   );
+  const lessonTitle = visibleLesson?.title ?? activeLesson.title;
   const [activeClassId, setActiveClassId] = useState(activeLesson.classId);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [toolbarVisible, setToolbarVisible] = useState(true);
@@ -574,9 +569,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   }, [canvasPort, materialDropGuide]);
   const activity=useAgentActivity();
   const agentStatus = activity.featured;
-  const agentTarget = agentStatus && lessonClasses
-    .flatMap(group => group.subjects.flatMap(subject => subject.series.flatMap(series => series.lessons)))
-    .find(lesson => lesson.id === agentStatus.lessonId);
+  const agentTarget = agentStatus && findVisibleLesson(agentStatus.lessonId, lessonClasses);
   const currentCanvasSession = useCanvasAgent(canvasPort, activeLesson.id, lessonTitle,activity.show);
   const [liveApi, setLiveApi] = useState<ExcalidrawImperativeAPI | null>(null);
   useEffect(() => {
@@ -604,7 +597,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     Math.min(lessonChatWidth.default, Math.round(windowWidth / 4) + 4)));
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
-  const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
+  const chatViewLessonId = canvasPort?.initialScene.ready && visibleLesson
     ? activeLesson.id : undefined;
   const lessonChat = useLessonChat(activeLesson.id, chatViewLessonId);
   const chatWorkspaceVisible = lessonChat.enabled && chatWorkspace;
@@ -979,9 +972,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       if (cancelled || !fileProfile) return;
       const mergedCatalog = restoreInitialProfile(fileProfile);
       const activeClasses = buildLessonClasses(mergedCatalog, fileProfile.classes);
-      const activeMatch = activeClasses
-        .flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)))
-        .find((lesson) => lesson.id === (initialStoredLessonId.current ?? activeLesson.id))
+      const activeMatch = findVisibleLesson(initialStoredLessonId ?? activeLesson.id, activeClasses)
         ?? activeClasses.flatMap((lessonClass) => lessonClass.subjects.flatMap((subject) => subject.series.flatMap((series) => series.lessons)))[0];
       if (activeMatch) {
         setActiveLesson(activeMatch);
@@ -1271,6 +1262,10 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   currentClassDefinitions.current = archiveClassDefinitions;
   const currentClasses = (pendingTrash?: ArchiveTrashItem) => {
     const catalog = getCurrentCatalog();
+    // Reuse the projection only while both inputs still match after the save.
+    if (!pendingTrash && catalog === localLessonCatalog && currentClassDefinitions.current === archiveClassDefinitions) {
+      return lessonClasses;
+    }
     return buildLessonClasses(pendingTrash ? moveArchiveItemToTrash(catalog, pendingTrash) : catalog,
       currentClassDefinitions.current ?? browserStartClasses);
   };

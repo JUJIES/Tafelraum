@@ -51,7 +51,7 @@ export function ShapeFormattingToolbar({
     };
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    measure();
+    // ResizeObserver delivers the initial size too. Reading here forces layout on every lesson mount.
     return () => observer.disconnect();
   }, [rootRef, shapeToolbarFloatingCompact]);
 

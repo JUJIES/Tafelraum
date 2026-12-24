@@ -11,14 +11,14 @@ type Props = {
   enabled: boolean;
   onSelect(id: string): void;
   onTrash(id: string): void;
-  trashUnavailableReason?: string;
+  getTrashUnavailableReason(): string | undefined;
   onEditStudents(id: string, anchor: DOMRect): void;
   onSave(id: string, label: string, previousLabel?: string): Promise<void>;
   onContextMenu(event: MouseEvent<HTMLButtonElement>): void;
   onContextKey(event: KeyboardEvent<HTMLButtonElement>): void;
 };
 
-export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, trashUnavailableReason, onEditStudents, onSave, onContextMenu, onContextKey }: Props) {
+export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, getTrashUnavailableReason, onEditStudents, onSave, onContextMenu, onContextKey }: Props) {
   useUiLocale();
   const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<{ id: string; previousLabel?: string } | null>(null);
@@ -28,6 +28,7 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const trashUnavailableReason = open && !editor ? getTrashUnavailableReason() : undefined;
   const active = classes.find((entry) => entry.id === activeId) ?? classes[0];
 
   function close(restoreFocus = false) {

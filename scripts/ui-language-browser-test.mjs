@@ -60,7 +60,18 @@ try{
   await page.getByRole('button',{name:'Stift',exact:true}).waitFor();
   const archiveDate=page.locator('.lesson-link-date[datetime="2026-10-30"]');
   assert.match(await archiveDate.textContent(),/Okt/);
+  // Mounting localized controls with the current locale should leave html.lang alone.
+  await page.evaluate(() => {
+    window.languageWrites = 0;
+    window.languageObserver = new MutationObserver(records => { window.languageWrites += records.length; });
+    window.languageObserver.observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
+  });
   await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
+  await page.getByRole('combobox',{name:'Sprache',exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => {
+    window.languageObserver.disconnect();
+    return window.languageWrites;
+  }), 0, 'Redundant document language update when opening settings');
   await page.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
   await page.getByRole('combobox',{name:'Language',exact:true}).waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'),'en');

@@ -1,5 +1,20 @@
 # Public edition decisions
 
+## 2026-12-24 · Class and lesson switches
+
+Reuse the rendered archive after saving only if catalog and class definitions
+still match by identity and no pending trash changes the target. Recheck
+visibility before switching. Compute class deletion eligibility when its menu
+is open. Memoize lesson rows by series and dates by list and locale. Event
+handlers read current callbacks after each commit so a reused row can still
+save the latest board. Avoid repeated writes of the same document language.
+
+Use the shape toolbar's ResizeObserver for its initial size. A synchronous
+read during canvas mount forced an extra layout of the archive in WebKit.
+Keep live pointer measurements for dragging and docking. Measure class
+selection until the list changes and lesson selection until the new canvas
+pixels and enabled controls are both present.
+
 ## 2026-12-24 · Archive sidebar animation on large catalogs
 
 The archive scrollport takes the remaining height of the flex column. Contain

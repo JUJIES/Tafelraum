@@ -8,6 +8,8 @@ export { t } from "./translate";
 // Keep labels in shared configuration as source keys; translate when displaying.
 export function useUiLocale() {
   const locale = useSyncExternalStore(subscribeUiLocale, getUiLocale, () => "de" as const);
-  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
+  useEffect(() => {
+    if (document.documentElement.lang !== locale) document.documentElement.lang = locale;
+  }, [locale]);
   return locale;
 }
