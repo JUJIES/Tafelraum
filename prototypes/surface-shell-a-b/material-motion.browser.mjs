@@ -324,8 +324,8 @@ async function stressBoard(page, engine) {
     await page.locator('[data-used=true]').nth(i).waitFor();
   }
   assert.ok(await page.locator('.interactive-html-canvas-frame iframe').count() >= 2);
-  // The bottom toolbar covers the development zoom controls. Expose them
-  // before zooming so an Enter key never reaches the selected canvas item.
+  // Zoom must remain reachable alongside the folded toolbar and material tray.
+  await page.locator(".canvas-zoom-button:enabled").first().click({ trial: true });
   await page.getByRole('button',{name:'Werkzeugleiste ausblenden'}).click();
   const zoom = page.locator('.canvas-zoom-value');
   for (let i = 1; i <= 5; i++) {

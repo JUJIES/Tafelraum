@@ -3286,9 +3286,9 @@ button {
 }
 
 .canvas-zoom-controls {
-  position: fixed;
+  position: absolute;
   z-index: 17;
-  right: 18px;
+  left: 18px;
   bottom: 18px;
   display: flex;
   height: 36px;
