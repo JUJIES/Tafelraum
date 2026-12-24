@@ -210,7 +210,7 @@
     --lesson-panel-top: 136px;
   }
 }
-@media (max-width: 830px) {
+@media (max-width: 900px) {
   .lesson-controls {
     font-size: 13px;
   }

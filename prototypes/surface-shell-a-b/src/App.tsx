@@ -617,8 +617,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const chatWidth = preferredChatWidth ?? Math.max(lessonChatWidth.min,
-    Math.min(lessonChatWidth.default, Math.round(windowWidth / 4) + 4));
+  // Keep the guided scroll targets and lazy previews in view in the practice player.
+  const chatWidth = preferredChatWidth ?? (lessonChatMode === "practice" ? lessonChatWidth.default : Math.max(lessonChatWidth.min,
+    Math.min(lessonChatWidth.default, Math.round(windowWidth / 4) + 4)));
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
   const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
