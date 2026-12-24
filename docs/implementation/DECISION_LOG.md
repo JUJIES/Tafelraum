@@ -25,6 +25,16 @@ per active category. HTML checks can precede both offers. Only categories go to 
 from the headline while keeping the history current. Left-align the
 portrait column and centre captions within it. In the QA launcher, serve
 private material links through the same read-only handler as the desktop.
+## 2026-12-23 · On-demand archive text search
+
+Use the visible catalogue, current source permissions and protected material
+snapshots for `search_materials`. Keep queries out of diagnostic tool arguments.
+Search and source checks apply reimport visibility without persisting restoration.
+No background index, new model, archive migration or mandatory reference lookup.
+The teacher still controls archive access and the write destination.
+Include parent lesson titles in material matching and signal pagination
+and repeated queries explicitly. Preserve fresh reads on retries because
+both source content and access may have changed.
 
 ## 2026-12-23 · Simplify teacher chat replies and material previews
 

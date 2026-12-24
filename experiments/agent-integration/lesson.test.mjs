@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {inspectEmbedded, openLabTeacher} from './canvas-browser.mjs';
+import {lessonFixture} from './test-support/lesson-fixture.mjs';
 import {connectLessons} from './lesson.mjs';
 import {attachment, attachmentInput} from './lesson-files.mjs';
 import {bindLesson, withStudioTools} from './studio.mjs';
@@ -53,6 +54,30 @@ test('attachments report partial text and later PDF pages can be read and render
   const long = attachment({name: 'Quelle.txt', data: Buffer.from('a'.repeat(11_999) + '🌱Fortsetzung').toString('base64')});
   assert.match((await attachmentInput(long))[0].text, /"nextOffset":11999/);
   assert.match((await attachmentInput(long, {offset: 11_999}))[0].text, /🌱Fortsetzung$/);
+});
+
+test('archive search returns the matching PDF page and reads HTML from the authorised lesson', async t => {
+  const {lessons, workspace, archive, page} = await lessonFixture(t);
+  const {previousID: source, targetID: target} = lessons.seed;
+  const {basis} = await lessons.archiveCommand('materials', {lesson: source});
+  const path = 'Probe.pdf';
+  await writeFile(join(archive, basis.archivePath, path), pdf('Anfang', ...Array(7).fill('Mitte'), 'Messwerte auf Seite neun'));
+  const signal = AbortSignal.timeout(20000);
+  const search = withStudioTools({}, bindLesson(lessons, target), undefined, workspace, page,
+    {personal: true, collection: true, workMode: 'draft'});
+  const [found] = await search.call('search_materials', {query: 'Seite neun', lesson: source}, signal);
+  const hits = JSON.parse(found.text).matches;
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].page, 9);
+  assert.equal(hits[0].lesson, source);
+  assert.equal(hits[0].path, path);
+  assert.deepEqual(search.toolCalls[0].args, {});
+  const [html] = await search.call('search_materials', {query: 'Beobachtung begründen', lesson: source}, signal);
+  const [worksheet] = JSON.parse(html.text).matches;
+  assert.equal(worksheet.path, 'interaktiv/satzmuster');
+  assert.match(worksheet.excerpt, /eine Beobachtung nennen/);
+  const [preview] = await search.call('read_material', {lesson: worksheet.lesson, path: worksheet.path}, signal);
+  assert.match(JSON.parse(preview.text).text, /eine Beobachtung nennen/);
 });
 
 test('reads, copies, exports and inspects synthetic archive material through protected staging', {timeout: 45_000}, async t => {

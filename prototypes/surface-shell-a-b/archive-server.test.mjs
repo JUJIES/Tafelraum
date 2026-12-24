@@ -923,6 +923,14 @@ test("archive material removal cleans all referencing boards and blocks stale re
     const histories = await readdir(path.join(root, ".history", "removed-materials"));
     assert.equal(histories.length, 1);
     assert.equal(await readFile(path.join(root, ".history", "removed-materials", histories[0], "Audio.mp3"), "utf8"), "source bytes");
+    const removalFile = path.join(archiveRoot, ".material-removals.json");
+    const recorded = await readFile(removalFile);
+    await writeFile(path.join(root, "Audio.mp3"), "restored source");
+    const search = await (await fetch(origin + "/lessons/lesson-test/materials?readOnly=1")).json();
+    assert.deepEqual(search.materials.map(item => item.path), ["Audio.mp3", "Keep.png"]);
+    assert.equal((await materialRevocations(archiveRoot)).get(sourcePath), revoked);
+    assert.deepEqual(await readFile(removalFile), recorded);
+    await rm(path.join(root, "Audio.mp3"));
     const upload = await fetch(`${origin}/lessons/lesson-test/materials/file?name=Audio.mp3`, {method: "PUT", body: "new source"});
     assert.equal(upload.status, 201);
     assert.equal((await (await fetch(`${origin}/material-removals`)).json()).removals.length, 0);
