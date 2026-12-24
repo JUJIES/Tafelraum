@@ -30,6 +30,32 @@ async function readTake(root, source) {
   }
 }
 
+// Cue-relative sample ranges, applied after cutting. Keep the samples and
+// speech clock intact. A raised cosine joins both ends to the original gain.
+function attenuationCurve(id, edits = [], count) {
+  if (!Array.isArray(edits)) throw new Error(id + ": Ungültige Absenkungen.");
+  let previousEnd = 0;
+  const ranges = edits.map(edit => {
+    const { start, end, gainDb, ramp } = edit ?? {};
+    if (![start, end, ramp].every(Number.isSafeInteger) || start < previousEnd ||
+        end > count || ramp < 1 || 2 * ramp >= end - start || !Number.isFinite(gainDb) || gainDb >= 0)
+      throw new Error(id + ": Ungültige Absenkung oder überlappende Bereiche.");
+    previousEnd = end;
+    return { start, end, ramp, gain: 10 ** (gainDb / 20) };
+  });
+  let index = 0;
+  return i => {
+    if (ranges[index]?.end === i) index++;
+    const range = ranges[index];
+    if (!range || i < range.start) return 1;
+    // At a cue edge there is no adjacent speech to ramp back up to.
+    const distance = Math.min(range.start === 0 ? Infinity : i - range.start,
+      range.end === count ? Infinity : range.end - 1 - i);
+    if (distance >= range.ramp) return range.gain;
+    return 1 + (range.gain - 1) * (1 - Math.cos(Math.PI * distance / range.ramp)) / 2;
+  };
+}
+
 // Input and output use half-open sample intervals. Each pause follows its cue.
 export async function renderTimeline(plan, root) {
   const { sampleRate, clips } = plan ?? {};
@@ -61,10 +87,11 @@ export async function renderTimeline(plan, root) {
     if (take.hash !== sha256) throw new Error(`${id}: SHA-256 stimmt nicht überein.`);
     if (take.rate !== sampleRate || end * 2 > take.pcm.length) throw new Error(`${id}: WAV-Format oder Schnittgrenze falsch.`);
 
+    const attenuation = attenuationCurve(id, clip.attenuations, count);
     const chunk = Buffer.alloc((count + pause) * 2);
     for (let i = 0; i < count; i++) {
       const envelope = fade ? Math.min(i, count - 1 - i, fade) / fade : 1;
-      const sample = Math.round(take.pcm.readInt16LE((start + i) * 2) * gain * envelope);
+      const sample = Math.round(take.pcm.readInt16LE((start + i) * 2) * gain * envelope * attenuation(i));
       if (sample < -32768 || sample > 32767) throw new Error(`${id}: Übersteuerung.`);
       chunk.writeInt16LE(sample, i * 2);
     }

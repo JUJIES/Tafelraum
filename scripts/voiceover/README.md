@@ -22,6 +22,15 @@ Create a request per coherent passage in chapter order. Example request.json
 {"provider":"live","voice":"flitz","instructions":"Sprich ruhig auf Deutsch. Lies wortgetreu. Lass zwischen Absätzen eine kurze Pause.","cues":[{"id":"goal","text":"Herzlich willkommen bei Tafelraum!"}]}
 ```
 
+For [GPT-Live delivery](https://developers.openai.com/api/docs/guides/live-prompting),
+keep one voice and a stable register across chapters. Set the overall tempo in
+`instructions`, e.g. “Sprich etwas langsamer, mit gleichmäßigen Silben und kurzen Satzpausen.”
+For individual cues add an optional `"direction":"Freundlich, Canvas leicht betonen."`.
+Live wraps each note in silent brackets. Keep brackets out of the spoken text.
+Check the returned transcript against plain text, then listen for spoken notes,
+pace drift and breaths. Tempo is a request, so measure durations before retiming.
+Capture waits for both transcript and audio activity to settle before normal close.
+
 Only capture calls a paid API. Use OPENAI_API_KEY from a trusted process
 environment for that invocation. Do not log or persist the key. Live uses
 gpt-live-1.2 with silence as the input clock. Optionally supply a third argument,
@@ -71,6 +80,14 @@ text file argument after replacement.json for a draft. Selection requires the
 current text to match. Retiming interpolates cue-relative action offsets between
 word centres. A changed script needs manual timing. Review other in-code marks
 and gesture durations too. Preserve enough lead time to reach each real button.
+
+For a breath edit, add an optional `attenuations` array to a timeline clip,
+e.g. `[{"start":2400,"end":6000,"gainDb":-18,"ramp":720}]`.
+Use sorted, disjoint ranges in samples relative to the trimmed cue, end exclusive.
+Use negative gain and positive cosine ramps shorter than half the range.
+At the exact cue boundary the reduction holds through the cut. This preserves
+sample counts and existing gesture times. Recheck edits after changing a take.
+Listen across adjacent clips and check the decoded delivery files with qc.py.
 
 ## Acceptance
 

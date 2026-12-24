@@ -69,3 +69,28 @@ test("rejects stale originals, unsafe paths and invalid edits", async t => {
   await take("a", [11, 20, 30, 40, 50, 60]);
   await assert.rejects(render({ ...clip, start: 1 }), /SHA-256/);
 });
+
+test("reviewed breath edits preserve cue boundaries, ramp gently and reject overlaps", async t => {
+  const { take, render } = await setup(t);
+  const clip = { ...await take("breath", Array(22).fill(1000)), start: 2, pauseMs: 1 };
+  const edit = { start: 1, end: 9, gainDb: -20, ramp: 2 };
+  const next = { ...edit, start: 9, end: 17 };
+  const original = await render(clip);
+  const result = await render({ ...clip, attenuations: [edit, next] });
+  assert.deepEqual(result.cues, original.cues);
+  const dip = [1000, 550, 100, 100, 100, 100, 550, 1000];
+  assert.deepEqual(result.wav, wave([1000, ...dip, ...dip, 1000, 1000, 1000, ...Array(24).fill(0)]));
+  for (const bad of [{start: 8}, {end: 21}, {gainDb: 2}, {ramp: 0}, {ramp: 4}, {start: 9.5}]) {
+    await assert.rejects(render({ ...clip, attenuations: [edit, {...next,...bad}] }), /Absenkung/);
+  }
+});
+
+test("a breath over the cut stays quiet through the first and last samples", async t => {
+  const { take, render } = await setup(t);
+  const clip = await take("edges", Array(12).fill(1000));
+  const result = await render({...clip, attenuations: [
+    {start: 0, end: 5, gainDb: -20, ramp: 2},
+    {start: 7, end: 12, gainDb: -20, ramp: 2},
+  ]});
+  assert.deepEqual(result.wav, wave([100,100,100,550,1000,1000,1000,1000,550,100,100,100]));
+});

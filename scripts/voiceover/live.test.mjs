@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recordLive } from "./live.mjs";
+import { livePrompt, recordLive } from "./live.mjs";
 
 function setup(t, options = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
@@ -138,4 +138,24 @@ test("a requested live limit also bounds the close handshake", async t => {
   tick(800);
   await assert.rejects(result, /Abschluss/);
   assert.ok(socket.closed);
+});
+
+test("delivery notes follow their paragraph and never change the spoken transcript", async t => {
+  const cues = [{ text: "Hallo", direction: "Warm und ruhig" }];
+  const { sent, result, emit, tick } = setup(t, { cues });
+  assert.match(sent[0].session.input[0].content[0].text, /\[Warm und ruhig\] Hallo$/);
+  emit("session.started");
+  emit("session.output_transcript.delta", { delta: "Hallo" });
+  tick(2080);
+  emit("session.output_audio.delta", {delta: Buffer.alloc(1920, 5).toString("base64")});
+  tick(160);
+  assert.notEqual(sent.at(-1).type, "session.close");
+  tick(240);
+  assert.equal(sent.at(-1).type, "session.close");
+  emit("session.closed");
+  assert.equal((await result).transcript, "Hallo");
+  const pair = [...cues, {text: "Wie geht es?", direction: "Neugierig"}];
+  assert.ok(livePrompt("Hallo\n\nWie geht es?",pair).endsWith("[Warm und ruhig] Hallo\n\n[Neugierig] Wie geht es?"));
+  assert.throws(() => livePrompt("Anderer Text", cues), /Sprechertext/);
+  assert.throws(() => livePrompt("Hallo", [{text:"Hallo",direction:"laut]"}]), /Regieanweisung/);
 });

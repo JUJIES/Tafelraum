@@ -13,14 +13,32 @@ function liveUsage(source) {
   return Object.keys(values).length ? values : null;
 }
 
-export async function recordLive({ text, apiKey, voice = "flitz", model = "gpt-live-1.2", instructions, triggerPcm, maxSeconds = maximumMs / 1000 }) {
+// Keep the plain script authoritative for timing, alignment and transcript checks.
+// Optional delivery notes belong only in the developer message sent to GPT-Live.
+export function livePrompt(text, cues) {
+  const plain = "Beginne sofort. Sprich auf Deutsch genau diesen Text wortgetreu ohne Zusätze und warte anschließend still: ";
+  if (!cues?.some(c => c.direction !== undefined)) return plain + text;
+  if (cues.map(c => c.text).join("\n\n") !== text || /[\[\]]/u.test(text))
+    throw Error("Regieanweisungen erfordern einen eindeutigen Sprechertext ohne eckige Klammern.");
+  const paragraphs = cues.map(({ text, direction }) => {
+    if (direction === undefined) return text;
+    if (typeof direction !== "string" || !direction.trim() || /[\[\]\r\n]/u.test(direction))
+      throw Error("Ungültige Regieanweisung.");
+    return "[" + direction.trim() + "] " + text;
+  });
+  return "Beginne sofort. Lies nur den deutschen Sprechertext wortgetreu, einmal und ohne Zusätze. "
+    + "Eckige Klammern enthalten stumme Regieanweisungen für den jeweiligen Absatz. "
+    + "Sprich sie nicht mit. Warte nach dem letzten Satz still.\n\n" + paragraphs.join("\n\n");
+}
+
+export async function recordLive({ text, cues, apiKey, voice = "flitz", model = "gpt-live-1.2", instructions, triggerPcm, maxSeconds = maximumMs / 1000 }) {
   if (![text, apiKey, voice, model].every(value => typeof value === "string" && value.trim()) ||
       !Number.isFinite(maxSeconds) || maxSeconds <= 0 || maxSeconds * 1000 > maximumMs ||
       (instructions !== undefined && typeof instructions !== "string") ||
       (triggerPcm !== undefined && (!Buffer.isBuffer(triggerPcm) || triggerPcm.length % 2))) {
     throw new Error("Ungültige Aufnahmeparameter.");
   }
-  const cue = "Beginne sofort. Sprich auf Deutsch genau diesen Text wortgetreu ohne Zusätze und warte anschließend still: " + text;
+  const cue = livePrompt(text, cues);
   const session = {
     model, instructions,
     audio: { format: { type: "audio/pcm", rate: 24000 }, output: { voice } },
@@ -32,7 +50,7 @@ export async function recordLive({ text, apiKey, voice = "flitz", model = "gpt-l
     const opened = Date.now();
     let transcript = "", bytes = 0, triggerOffset = 0, hasSound = false;
     let usage = null, deadline;
-    let timer, started, lastWord, closing = false, done = false;
+    let timer, started, lastWord, lastAudio = -Infinity, closing = false, done = false;
     let timeout = setTimeout(() => finish("Zeitlimit beim Verbindungsaufbau."), 15000);
 
     function finish(error) {
@@ -58,7 +76,8 @@ export async function recordLive({ text, apiKey, voice = "flitz", model = "gpt-l
       const playingTrigger = triggerOffset > 0 && triggerOffset < triggerPcm.length;
       if (!hasSound && elapsed >= 16500) return finish("Keine Live-Audioausgabe.");
       // Continue receiving buffered audio until the server confirms the close.
-      if (!playingTrigger && hasSound && lastWord !== undefined && Date.now() - lastWord >= 2150 && transcript.length >= text.length * 0.85) {
+      if (!playingTrigger && hasSound && lastWord !== undefined && Date.now() - lastWord >= 2150 &&
+          Date.now() - lastAudio >= 360 && transcript.length >= text.length * 0.85) {
         closing = true;
         clearInterval(timer);
         clearTimeout(timeout);
@@ -101,8 +120,15 @@ export async function recordLive({ text, apiKey, voice = "flitz", model = "gpt-l
             if (!chunk.length || chunk.length % 2 || chunk.toString("base64") !== event.delta ||
                 bytes > maximumMs * bytesPerMs) throw Error();
             // Live may stream silence before speech. Keep its samples for the clock.
-            for (let i = 0; !hasSound && i < chunk.length; i += 2) {
-              hasSound = Math.abs(chunk.readInt16LE(i)) > 32; // approximately -60 dBFS
+            // The final audio can trail the transcript. A background noise floor
+            // must not keep the session open indefinitely.
+            for (let i = 0; i < chunk.length; i += 2) {
+              const amplitude = Math.abs(chunk.readInt16LE(i));
+              if (amplitude > 32) hasSound = true;
+              if (amplitude > 520) { // approximately -36 dBFS
+                lastAudio = Date.now();
+                break;
+              }
             }
             chunks.push(chunk);
             break;
