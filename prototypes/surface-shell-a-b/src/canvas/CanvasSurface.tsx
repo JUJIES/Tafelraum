@@ -67,6 +67,7 @@ import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-remo
 import type { LaserToolState } from "../live/LaserTool";
 import { HostPointerOverlay } from "../live/HostPointerOverlay";
 import { ClipLayer, type ClipControls } from "../live/ClipLayer";
+import { recordClipChange } from "./clip-history";
 import { readClipFrames, type PresentationClip } from "./clip-frames";
 import { TextNoteEditor } from "./TextNoteEditor";
 import { editedTextNote } from "./text-box-transform";
@@ -551,6 +552,41 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       console.error(t("Canvas-Snapshot konnte nicht gespeichert werden."), error);
     });
   }, [lessonId]);
+
+  const publishClips = useCallback((next: PresentationClip[]) => {
+    clipsRef.current = next;
+    setClips(next);
+    if (latestSnapshot.current) {
+      latestSnapshot.current = { ...latestSnapshot.current, clips: next };
+      if (persistenceTimer.current !== null) window.clearTimeout(persistenceTimer.current);
+      persistLatestSnapshot();
+    }
+  }, [persistLatestSnapshot]);
+
+  const restoreClips = useCallback((saved: PresentationClip[]) => {
+    if (!api) return false;
+    const { clips: next } = pruneRemovedMaterials({
+      elements: api.getSceneElementsIncludingDeleted(), clips: saved,
+    }, removedArchiveMaterials.current, lessonId);
+    if (JSON.stringify(clipsRef.current) === JSON.stringify(next)) return false;
+    // Keep an active frame following geometry edits. Never switch the class
+    // to a different target just because its number has been restored.
+    for (const clip of clipsRef.current) {
+      const restored = next.find(item => item.id === clip.id);
+      if (!restored || restored.number !== clip.number) archiveRemovalClipControls.current?.replaced(clip);
+    }
+    publishClips(next);
+    return true;
+  }, [api, lessonId, publishClips]);
+
+  const commitClips = (value: PresentationClip[]) => {
+    const next = readClipFrames(value);
+    const previous = clipsRef.current;
+    if (JSON.stringify(previous) === JSON.stringify(next)) return;
+    if (!api || !rootRef.current) return;
+    recordClipChange(api, rootRef.current, previous, next, restoreClips);
+    publishClips(next);
+  };
 
   const scheduleHtmlSnapshot = useCallback((states: StoredInteractiveHtmlStates) => {
     if (!latestSnapshot.current) return;
@@ -2391,13 +2427,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       </div>}
       {api && laserControls && <HostPointerOverlay api={api} channel={laserControls.channel} generation={1} enabled local/>}
       {laserControls?.active && <div className="laser-surface" onPointerDown={event=>{event.preventDefault();event.stopPropagation();rootRef.current?.querySelector<HTMLElement>(".excalidraw")?.focus();event.currentTarget.setPointerCapture(event.pointerId);}} onPointerUp={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onContextMenu={event=>event.preventDefault()}/>}
-      {api && clipControls && <ClipLayer externalCommit={agentClipCommit} api={api} clips={clips} controls={clipControls} onChange={next => {
-        clipsRef.current = readClipFrames(next); setClips(clipsRef.current);
-        if (latestSnapshot.current) {
-          latestSnapshot.current = { ...latestSnapshot.current, clips: clipsRef.current };
-          persistLatestSnapshot();
-        }
-      }}/>}
+      {api && clipControls && <ClipLayer externalCommit={agentClipCommit} api={api} clips={clips} controls={clipControls} onChange={commitClips}/>}
       <Excalidraw
         autoFocus
         excalidrawAPI={setApi}

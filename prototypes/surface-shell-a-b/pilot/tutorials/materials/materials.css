@@ -11,15 +11,6 @@ body:has(.pil[data-canvas]) .workspace .lesson-material-panel::after {
   pointer-events: none;
   z-index: 1;
 }
-.lesson-material-item-copy .lesson-material-item-meta:has([data-guide-icon]),
-.lesson-material-item-meta .lesson-material-used[data-guide-icon] {
-  overflow: visible;
-}
-.lesson-material-used[data-guide-icon] svg {
-  --guide-size: 1.85;
-  stroke-width: calc(2 + var(--guide-glow));
-  transform-origin: 32% 50%;
-}
 .guide-board {
   position: absolute;
   inset: 0;

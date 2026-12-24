@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nearestDock, type DockBounds } from "./toolbar-docking.ts";
+import { nearestDock, previewDock, type DockBounds } from "./toolbar-docking.ts";
 
 const openArchiveCanvas: DockBounds = {
   top: 68,
@@ -25,4 +25,11 @@ test("adapts the left edge when the archive is closed", () => {
   const closedArchiveCanvas = { ...openArchiveCanvas, left: 0 };
   assert.equal(nearestDock(14, 484, closedArchiveCanvas), "left");
   assert.equal(nearestDock(952, 82, closedArchiveCanvas), "top");
+});
+
+test("keeps the live side in the centre and stabilises corners", () => {
+  assert.equal(previewDock(800, 570, openArchiveCanvas, "right", "bottom"), "right");
+  assert.equal(previewDock(1595, 68, openArchiveCanvas, "right", "right"), "right");
+  assert.equal(previewDock(1500, 68, openArchiveCanvas, "right", "right"), "top");
+  assert.equal(previewDock(1700, 525, openArchiveCanvas, "left", "left"), "right");
 });

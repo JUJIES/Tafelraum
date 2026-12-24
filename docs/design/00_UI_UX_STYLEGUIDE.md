@@ -75,6 +75,17 @@ Use a checkmark to confirm and an X to cancel, in that order. Give both
 buttons a localized accessible name and tooltip. Keep Enter and Escape
 available in the name field. Chat and class editors share `RenameActions`.
 
+## Teacher frame since 0.2.2
+
+Use Warm for day and Graphite for night. Keep legacy palettes readable for
+existing scenes and Room. The header, sidebars and dock share a continuous
+background. Apply the inset and corner radius only to the teacher viewport.
+Neither export nor Room should gain a frame. Reserve a 48 px labelled rail
+for each folded panel. Folded tools and a folded sidebar on the same side
+share a rail with independent targets. Keep the last previewed edge through
+the centre and restore the previous scroll position on cancellation. See
+`teacher-frame.css`, `archive-path.css`, `useToolbarDock.tsx` and `toolbar-motion.css`.
+
 ## Shared neutral button states
 
 Teacher and Room controls use `src/button-states.css`. Keep the hit area
@@ -86,7 +97,9 @@ marker. Keep semantic actions such as Send, destructive actions and canvas
 handles distinct.
 
 Archive and conversation entries retain their row shape. Use 5% text
-colour for hover and 8% for the current entry with its selection stripe.
+colour for hover. In the archive, use a theme-accent path from subject through
+series to lesson, ending in a stationary dot. Fade the dot out before retracting
+the path. Keep a text-weight cue and visible keyboard focus.
 When a pointer crosses onto a separate add or restore button, clear the
 parent hover immediately. A labelled action remains a single target.
 

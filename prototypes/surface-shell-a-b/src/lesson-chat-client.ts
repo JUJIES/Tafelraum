@@ -1,6 +1,6 @@
 import {teachingSessionHeaders} from './agent-session';
 import {embeddedApps} from './embedded-apps';
-import {createContext, useContext, useEffect, useRef, useState} from 'react';
+import {createContext, useContext, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 
 export const lessonChatMode = typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>('meta[name="tafelraum-lesson-chat"]')?.content;
 export const lessonChatSettingsReturn = lessonChatMode === 'chatgpt' && new URLSearchParams(location.search).has('agent-settings');
@@ -168,7 +168,21 @@ export async function chatAction<T = unknown>(action: string, value: object = {}
 }
 
 // Read-only demonstration content never provides a conversation, connection or draft.
-export type PracticeChat = {lessonId: string; messages: Pick<ChatExchange, 'question' | 'answer'>[]};
+type ModelPreview = Required<Pick<ChatState['status'], 'model' | 'effort' | 'models'>>;
+const noModelPreview = {subscribe: () => () => {}, getSnapshot: () => undefined};
+export type PracticeChat = {
+  modelPreview?: {
+    subscribe: (notify: () => void) => () => void;
+    getSnapshot: () => ModelPreview | undefined;
+  };
+  lessonId: string;
+  messages: Pick<ChatExchange, 'question' | 'answer' | 'references' | 'attachments'>[];
+  prompt?: {
+    lessonId: string;
+    subscribe: (notify: () => void) => () => void;
+    getSnapshot: () => string;
+  };
+};
 export const PracticeChatContext = createContext<PracticeChat | undefined>(undefined);
 
 // The edit map owns the immutable draft values. Only the composer needs
@@ -188,6 +202,10 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   const example = useContext(PracticeChatContext);
   const practiceMessages: ChatExchange[] | undefined = lessonChatMode === 'practice' && example && example.lessonId === viewLessonId
     ? example.messages : undefined;
+  const practicePrompt = lessonChatMode === 'practice' && example?.prompt && example.prompt.lessonId === viewLessonId
+      ? example.prompt : undefined;
+  const preview = ((practiceMessages || practicePrompt) && example?.modelPreview) ?? noModelPreview;
+  const practiceModels = useSyncExternalStore(preview.subscribe, preview.getSnapshot);
   // Session-only presentation state. The host remains the sole authority for every grant.
   const [reviewMode, setReviewMode] = useState<SendAttempt['review']>(() => {
     try {
@@ -608,6 +626,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     collection: snapshot?.status.phase === 'connected' ? snapshot.collection : undefined,
     busy: Boolean(snapshot?.busy), running, activeTurn: running && running.conversationId === selected && 'question' in running ? running : undefined,
     conversation, conversations: snapshot?.conversations ?? [], skippedLegacy: snapshot?.skippedLegacy ?? 0, changeConversation, changing,
+    practiceModels, practicePrompt,
     messages: practiceMessages ?? (selected ? snapshot?.messages ?? [] : []),
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
     queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),

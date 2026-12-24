@@ -26,7 +26,7 @@ Für die erste Implementierung werden die ausgewählte helle Richtung und die ex
 
 Die Theme-Kontrolle verwendet einen einzelnen kompakten Zwei-Zustands-Schalter mit gleitendem Punkt statt separater Hell-/Dunkel-Buttons. Sonne und Mond kennzeichnen die beiden Zustände. Sie liegt in der ersten einheitlichen Einstellungszeile rechts neben der knappen Bezeichnung `Darstellung` und belastet die Kopfzeile nicht dauerhaft. Eine dezente Linie trennt den Live-Canvas-Einstieg von der gemeinsamen Utility-Gruppe `Einstellungen → Vollbild`. Vollbild und Einstellungen erscheinen als ruhige Lucide-Icons auf transparenten 48-Pixel-Zielen ohne permanente Kreisfläche oder Kontur; nur Hover, Fokus und der geöffnete Zustand geben eine lokale Fläche. `V` schaltet Vollbild als globales Desktop-Kürzel an und aus; der Hinweis bleibt im Tooltip und in zugänglichen Shortcut-Metadaten. Eine globale Aktion zum Zurücksetzen der Unterrichtsfläche erscheint nicht. Das ist eine testbare Hilfsanordnung und keine Festlegung für die spätere Produkteinstellung.
 
-Seit 0.1.17 folgt direkt unter `Darstellung` die kompakte Auswahl `Design`. Sie zeigt nur die drei Varianten des aktuell gewählten Modus: hell `Warm`, `Klar`, `Salbei`; dunkel `Abend`, `Graphit`, `Nachtblau`. Die Palette vom 31.10.2026 trennt warme Papier-/Kupfertöne (Warm, Abend), kühles Weiß/Neutralgrau (Klar, Graphit) und Salbeigrün/Tintenblau (Salbei, Nachtblau). Die Auswahl pro Modus bleibt als lokale Gerätepräferenz erhalten. Sie darf ausschließlich Shell, Arbeitsflächenhintergrund, Linien, Akzent und Zustandsflächen verändern; Unterrichtsmaterial, Bilder, PDFs, Markerfarben, gespeicherte Elemente, Geometrie und Funktionen bleiben identisch. Der native Select vermeidet ein zweites Popover und bleibt per Tastatur erreichbar.
+Seit 0.2.2 wechselt „Tag / Nacht“ zwischen Warm und Graphit. Die bisherige Design-Auswahl entfällt. Alte Palettenschlüssel bleiben lesbar. Die Darstellung verändert keine gespeicherten Unterrichtsmaterialien oder Projektionen.
 
 Die Kopfzeile teilt ihre Oberfläche mit dem Archiv. Die Lehrerleiste schließt bündig an die Arbeitsfläche an. Im Room Canvas schwebt die Werkzeugleiste weiterhin über der Tafel. In der aktiven Stundenzeile führen Titelgewicht und Akzentkante, das Datum bleibt sekundär. Primäre Aktionen wie der Präsentationsstart nutzen die Palettenfarbe mit kontrastierender Schrift. Die sechs Varianten werden an derselben Stunde mit weißem Blatt, Stift und Marker beurteilt. Alle sechs Tafelflächen sind einfarbig. Bei Warm und Abend erhält die Werkzeugleiste eine leicht getönte Kontur. Ein kurzer Strich unter dem aktiven Werkzeug macht die Auswahl auch bei Stift und Marker mit eigener Tintenfarbe erkennbar. Das gilt auf der Lehrerfläche und im Room.
 
@@ -77,7 +77,7 @@ An allen vier Kanten stehen die Symbole in derselben Reihenfolge mit Tooltip und
 - **Bewegung:** Nur die Leiste selbst erhält für wenige hundert Millisekunden Unschärfe und Deckkraftwechsel. Kein großflächiger Backdrop-Blur, keine Partikel und keine Animation der Canvasinhalte. Bei reduzierter Systembewegung ist der Wechsel unmittelbar. Fokus und Pointertreffer folgen dem sichtbaren Zustand.
 - **Prüfung:** Alle vier Dockseiten, Hell/Dunkel, offene Kontextoptionen, Wiederöffner, wiederholtes `^`, fokussierte Texteingabe und reduzierte Bewegung im Browser prüfen. Flüssigkeit auf MacBook Air und Touchziel am Legamaster bleiben Hardwareannahmen.
 
-Eine 3 px breite Akzentlinie zur Canvasfläche, eine neutrale Fläche und ein leicht vergrößertes Symbol zeigen das aktive Werkzeug an. Stift, Marker und Form behalten ihre Farbvorschau. Tastaturfokus bleibt separat erkennbar.
+In der Lehrerleiste zeigt ein grünes, leicht vergrößertes Symbol das aktive Werkzeug an. Die Hintergrundfläche erscheint nur bei Hover und Tastaturfokus. Stift, Marker und Form behalten ihre Farbvorschau. Tastaturfokus bleibt separat erkennbar.
 
 ### Erst nach Auswahl einer visuellen Richtung
 
@@ -411,10 +411,10 @@ Marker-Radierkontakt folgt seit D-235 der sichtbaren Kontur mit vier CSS-Pixel T
 - Bei Hell/Dunkel-Wechsel folgen freie neutrale Textfarben automatisch, auch innerhalb formatierter Textboxen. D-275 nimmt material-/formgebundene Annotationen aus: deren Farbe bleibt passend zum unverändert dargestellten Material erhalten. Akzentfarben und sonstige Formatierungen bleiben erhalten.
 - Canvasobjekt-Kopien behalten ihre Formatierung; Einfügen in einer bereits geöffneten Texteingabe folgt deren vorhandener Formatierung. Keine zusätzliche Einstellung oder sichtbare Pasteoption.
 
-## Abgerundete eingefügte Bilder (D-248)
+## Abgerundete Bilder und PDF-Seiten (D-248)
 
 - Neu über Dateiauswahl, Drop, Zwischenablage oder Stundenmaterial eingefügte Bilder erhalten native adaptive Ecken mit 20 Canvas-Einheiten Radius, bei kleinen Bildern höchstens ein Viertel der kürzeren Kante. Eine pointerdurchlässige feine Innenkontur folgt demselben Radius, Canvaszoom, Rotation und Deckkraft. Sie bleibt auch bei ausgeschaltetem Materialschatten sichtbar.
-- PDF-Seiten behalten ihre rechteckige Blattkante. Bestehende Objekte werden nicht nachträglich umgestaltet; Objektkopien behalten ihre gespeicherte Rundung. Keine weitere Einstellung, kein zusätzlicher Rahmen als Canvasobjekt.
+- Neu platzierte PDF-Seiten verwenden denselben Radius wie HTML-Arbeitsblätter (14 Canvas-Einheiten, bei kleinen Seiten höchstens ein Viertel der kürzeren Kante). Die Rundung gilt auf der Lehrertafel und in der Raumansicht. Die PDF-Datei und ihr Ausdruck bleiben unverändert. Bestehende Objekte werden nicht nachträglich umgestaltet; Objektkopien behalten ihre gespeicherte Rundung. Keine weitere Einstellung, kein zusätzlicher Rahmen als Canvasobjekt.
 - Rundung liegt im vorhandenen nativen `roundness`-Feld und folgt Crop, Undo/Redo, Reload, PNG-Clipboard und sicherer Room-/Remote-Rasterprojektion. Kontur und optionaler Schatten sind lokale Darstellungs-UI; Originaldateien bleiben unverändert.
 - Prüfflow: Bild und PDF platzieren, Schatten aus/ein, Hell/Dunkel, Zuschneiden, Drehen, Größenänderung, Undo/Redo und Reload. Desktopprüfung ersetzt keine Legamaster-Abnahme.
 
@@ -579,10 +579,10 @@ Appupdate; echter nativer Updateversuch und Touchboard bleiben separate Abnahmen
 
 Nutzerauftrag: Sprachwahl eleganter und gesamte Einstellungen übersichtlicher.
 Die aktuelle Sprachpräzisierung verwendet einen eigenen Eintrag `Sprache`
-mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Design` im Darstellungsblock.
-Gleiche48-px-Geometrie und Chevron wie Design; kein neues Sprachmodell oder
+mit nativem Dropdown `Deutsch 🇩🇪`/`English 🇬🇧` unter `Tag / Nacht` im Darstellungsblock.
+48-px-Geometrie und Chevron; kein neues Sprachmodell oder
 Speichern/Übernehmen-Schritt.
-Das Menü gruppiert `Darstellung` die Zeilen `Hell / Dunkel`, `Design` und
+Das Menü gruppiert `Darstellung` die Zeilen `Tag / Nacht` und
 `Sprache`; `Unterrichtsassistent` enthält je nach Profil ChatGPT, Agentenrechte und die optionale Medien-API. Ohne Einträge entfällt die Gruppe. Ein letzter, abgetrennter Block enthält `Tastenkürzel`
 und `Version und Updates` beziehungsweise bei manuellen Updates `Version`. Keine leeren
 privaten Einträge, Karten oder zusätzlichen Untermenüs.
@@ -598,8 +598,7 @@ Hardwareannahmen für Touch/Stift bleiben separat.
 
 ## Kompakte gemeinsame Dropdowns (31.10.2026)
 
-Persönlich und öffentlich verwenden dieselbe Reihenfolge oben: `Hell / Dunkel`,
-`Design`, `Sprache`. Nur die tatsächlich angebotenen Anschlüsse und Updateaktionen
+Persönlich und öffentlich verwenden dieselbe Reihenfolge oben: `Tag / Nacht`, `Sprache`. Nur die tatsächlich angebotenen Anschlüsse und Updateaktionen
 unterscheiden sich. Dropdowns stehen in einer gemeinsamen rechten Spalte mit
 maximal128px Breite innerhalb ihrer Zeile; das Popover ist maximal280px breit
 und berücksichtigt auch bei320px Fensterbreite den rechten Toolbarabstand.

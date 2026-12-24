@@ -50,7 +50,40 @@ try {
   await host.mouse.down();
   await host.mouse.move(445,660,{steps:10});
   await host.mouse.up();
-  await button('Clip 1 zeigen').click();
+  const first = button('Clip 1 zeigen');
+  await first.waitFor();
+  const history = direction => host.evaluate(direction => window.clipFixture.port[direction](), direction);
+  const sceneSize = count => host.waitForFunction(count =>
+    window.clipFixture.api.getSceneElements().length === count, count);
+  // One chronological history: scene -> clip -> scene. Redo both directions,
+  // then branch from a clip edit and ensure the old future is gone.
+  await button('Testbild').click();
+  await sceneSize(7);
+  await history('undo');
+  await sceneSize(6);
+  assert.ok(await first.isVisible());
+  await history('undo');
+  await first.waitFor({state:'detached'});
+  await history('undo');
+  await sceneSize(0);
+  await history('redo');
+  await sceneSize(6);
+  await history('redo');
+  await first.waitFor();
+  await host.keyboard.press('ControlOrMeta+Shift+z');
+  await sceneSize(7);
+  await history('undo');
+  await sceneSize(6);
+  await first.click({button:'right'});
+  await host.getByRole('menuitem',{name:'Nummer ändern'}).click();
+  await host.getByLabel('Neue Nummer').fill('3');
+  await button('Übernehmen').click();
+  await button('Clip 3 zeigen').waitFor();
+  await history('redo');
+  await history('undo');
+  await first.waitFor();
+  await sceneSize(6);
+  await first.click();
 
   const opened = host.waitForEvent('popup');
   await button('Raumansicht starten').click();
@@ -78,7 +111,12 @@ try {
   await dragHandle('Clip 1 verschieben',30,20);
   await waitForClip({x:initial.x+30,y:initial.y+20});
   await host.mouse.up();
-  await button('Clip-Änderung rückgängig').click();
+  assert.equal(await host.locator('.clip-undo').count(),0);
+  await host.evaluate(() => window.clipFixture.port.undo());
+  await waitForClip({x:initial.x,y:initial.y});
+  await host.evaluate(() => window.clipFixture.port.redo());
+  await waitForClip({x:initial.x+30,y:initial.y+20});
+  await host.keyboard.press('ControlOrMeta+z');
   await waitForClip({x:initial.x,y:initial.y});
   await dragHandle('Clip 1 Größe ändern',40,30);
   await waitForClip({width:initial.width+40,height:initial.height+30});

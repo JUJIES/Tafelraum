@@ -3,6 +3,7 @@ import { PracticeChatContext } from '../src/lesson-chat-client';
 import { App } from '../src/App';
 import '@excalidraw/excalidraw/index.css';
 import '../src/styles.css';
+import '../src/teacher-frame.css';
 import {
   LessonButton,
   host,
@@ -14,6 +15,7 @@ import {
   restartLesson,
   leaveLesson,
 } from './lessons';
+import { targets } from './targets';
 import { activeLesson as lesson, lessonNumber } from './registry';
 import { createTimeline } from './timeline';
 import Controls from './controls';
@@ -53,18 +55,19 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const [beat, mark] = useState('');
   const [visible, setVisible] = useState(true);
   const [audio, setAudio] = useState(initialAudio);
-  const [player] = useState(() => new Narrator(lines, lesson.audio, !initialAudio));
+  const [player] = useState(() => new Narrator(lines, lesson.audio, !initialAudio, lesson.effects));
   const [problem, setProblem] = useState(false);
   const play = (name: string) => player.play(name, setProblem);
   const [runFrom, start] = useState<{ index: number } | null>(null);
   const [paused, pause] = useState(false);
   const [caption, read] = useState(initialCaption);
-  const [menu, show] = useState(false);
+  const [menu, show] = useState<boolean | 'preview'>(false);
   const [asking, ask] = useState(false);
   const confirmExit = useRef<HTMLDialogElement>(null);
-  const frozen = paused || menu || asking;
+  const frozen = paused || menu === true || asking;
   const demo = !session.practice;
-  const endTitle = demo ? 'Vorführung beenden' : 'Übung beenden';
+  const ended = demo && complete;
+  const endTitle = ended ? 'Zur Tafel' : demo ? 'Vorführung beenden' : 'Übung beenden';
   const stopped = useRef(false);
 
   const [destination, seek] = useState(initialStep ?? 0);
@@ -80,6 +83,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     setStep('preparing');
     seekLesson(index, audio, caption);
   };
+  const restLayer = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLDivElement>(null),
     cursor = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -107,7 +111,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     restartLesson();
   };
   const exit = () => {
-    if (intro) return leaveLesson();
+    if (intro || ended) return leaveLesson();
     show(false);
     ask(true);
     confirmExit.current?.showModal();
@@ -149,7 +153,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [visible, menu, intro]);
+  }, [visible, menu, intro, ended]);
   useEffect(() => {
     if (!visible) return;
     const intercept = (event: Event) => {
@@ -159,7 +163,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       if (menu && event.type === 'pointerdown') return;
       const keyboard = event instanceof KeyboardEvent;
       if (keyboard && (event.key === 'Escape' || event.key === 'Tab')) return;
-      const inGuide = event.target instanceof Element && event.target.closest('#guide');
+      const inGuide = event.target instanceof Element && event.target.closest(ended ? '#guide, ' + targets.lessons : '#guide');
       if (inGuide && (!keyboard || event.key === 'Enter' || event.key === ' ')) return;
       if (!inGuide && !frozen && practice && session.practice?.allow(event, step)) return;
       event.preventDefault();
@@ -184,15 +188,47 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     return () => {
       for (const type of types) window.removeEventListener(type, intercept, true);
     };
-  }, [visible, practice, step, session, frozen, menu]);
-  useEffect(() => {
+  }, [visible, practice, step, session, frozen, menu, ended]);
+  useLayoutEffect(() => {
     if (!visible || (practice && !frozen)) return;
-    shell.inert = true;
-    card.current?.querySelector<HTMLButtonElement>('.guide-main')?.focus();
-    return () => {
-      shell.inert = false;
+    // At the end keep only the original lesson button reachable in the application.
+    const cap = ended && shell.querySelector<HTMLButtonElement>(targets.lessons);
+    if (!cap) {
+      shell.inert = true;
+      card.current?.querySelector<HTMLButtonElement>('.guide-main')?.focus();
+      return () => { shell.inert = false; };
+    }
+    const blocked: HTMLElement[] = [];
+    for (let node: HTMLElement = cap; node !== shell && node.parentElement; node = node.parentElement) {
+      for (const other of node.parentElement.children) {
+        if (other !== node && other instanceof HTMLElement && !other.inert) {
+          other.inert = true;
+          blocked.push(other);
+        }
+      }
+    }
+    const rest = restLayer.current!;
+    const position = () => {
+      const r = cap.getBoundingClientRect();
+      rest.style.setProperty('--cap-centre', (r.x + r.width / 2) + 'px ' + (r.y + r.height / 2) + 'px');
     };
-  }, [intro, practice, frozen, visible]);
+    position();
+    window.addEventListener('resize', position);
+    const picker = (event: MessageEvent) => {
+      if (event.source === window.parent && event.origin === host && event.data?.type === 'lesson-picker')
+        document.body.toggleAttribute('data-picker-open', event.data.open === true);
+    };
+    window.addEventListener('message', picker);
+    cap.dataset.lessonReady = '';
+    cap.focus({preventScroll: true});
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('message', picker);
+      document.body.removeAttribute('data-picker-open');
+      delete cap.dataset.lessonReady;
+      for (const other of blocked) other.inert = false;
+    };
+  }, [intro, practice, frozen, visible, ended]);
   useEffect(() => {
     if (!runFrom) return;
 
@@ -205,9 +241,15 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       pointer,
       stopped,
       lines,
+      pauseAfterMs: lesson.pauseAfterMs,
       chapterOf,
       from: runFrom.index,
       mark,
+      // A guided peek must neither freeze its own clock nor close a manually opened menu.
+      previewSteps: (open) => show(current => {
+        if (current === true) return current;
+        return open ? 'preview' : false;
+      }),
       setStep,
       play,
     });
@@ -215,14 +257,19 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       .run(timeline)
       .then(() => {
         if (control.signal.aborted) return;
-        mark('');
-        if (session.practice) handoff(true);
-        else finish(true);
+        if (session.practice) {
+          mark('');
+          handoff(true);
+        } else {
+          mark('');
+          finish(true);
+        }
       })
       .catch((e) => {
         if (!control.signal.aborted) {
           console.warn(e);
           player.stop();
+          show(false);
           setStep('error');
         }
       });
@@ -273,12 +320,12 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   }, [session, visible, intro]);
   const grip = useRef<HTMLSpanElement>(null);
   const material = visible ? session.pointerMaterial?.({ step, beat }) : undefined;
-  const source = material?.source, title = material?.title, kind = material?.kind;
+  const { source, title, kind, pixels } = material ?? {};
   useLayoutEffect(() => {
     if (!grip.current || !source || !title || !kind) return;
-    const card = mountMaterialCard(source, title, kind, grip.current);
+    const card = mountMaterialCard(source, title, kind, grip.current, pixels);
     return () => card.remove();
-  }, [source, title, kind]);
+  }, [source, title, kind, pixels]);
   if (!visible) return null;
   const { Overlay } = session;
   const first = step === chapters[0].cues[0];
@@ -304,6 +351,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
           show={show}
           setStep={jump}
           reset={reset}
+          ended={ended}
           paused={paused}
           togglePause={() => pause(!paused)}
           muted={!audio || problem}
@@ -350,23 +398,25 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
           <MousePointer2 size={37} fill="#143a39" color="white" strokeWidth={1.6} />
         </div>
 
+        <div ref={restLayer} className="guide-rest" aria-hidden="true"
+          data-state={complete ? 'ended' : paused || menu === true ? 'paused' : undefined} />
+
         {problem && audio && !intro && (
           <div role="status" className="guide-message">
             Ton pausiert. Tippe auf den Lautsprecher.
           </div>
         )}
 
-        {complete && !menu && (
+        {complete && !demo && !menu && (
           <button
             className="guide-main guide-free"
             onClick={() => {
-              if (demo) return leave();
               setVisible(false);
               start(null);
               player.stop();
             }}
           >
-            <Check /> {demo ? 'Zurück zur Tafel' : 'Frei ausprobieren'} <ArrowRight />
+            <Check /> Frei ausprobieren <ArrowRight />
           </button>
         )}
         {(intro || step === 'error') && (

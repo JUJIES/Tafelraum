@@ -19,7 +19,7 @@ async function fixture(t) {
     await rm(root, { recursive: true, force: true });
   });
   await stagePractice(join(root, 'pilot'));
-  for (const path of ['../archive-server.mjs', '../interactive-material.mjs']) {
+  for (const path of ['../archive-server.mjs', '../interactive-material.mjs', '../material-removal.mjs']) {
     const source = new URL(path, import.meta.url);
     await writeFile(join(root, 'pilot', path), `export * from ${JSON.stringify(source.href)};`);
   }
@@ -53,7 +53,7 @@ async function archive(page, path = '', method = 'GET', body) {
 
 test('a missing welcome PDF leaves an intact, restartable materials lesson', async (t) => {
   const { tutorials, start } = await fixture(t);
-  await rm(join(tutorials, 'welcome/assets/uebung.pdf'));
+  await rm(join(tutorials, 'welcome/assets/loesungen.pdf'));
   const { run, open, children } = await start();
   assert.equal(run.available('welcome'), false);
   assert.equal(run.available('materials'), true);
@@ -69,9 +69,9 @@ test('a missing welcome PDF leaves an intact, restartable materials lesson', asy
   assert.equal(response.status, 200);
   const { url } = await response.json();
   const initial = await archive(url);
-  assert.ok(!JSON.stringify(initial).includes('lesson-speed'));
+  assert.ok(!JSON.stringify(initial).includes('lesson-water'));
   assert.ok(!JSON.stringify(initial).includes('class-8b'));
-  assert.ok(![...run.examples.keys()].some((path) => path.includes('lesson-speed')));
+  assert.ok(![...run.examples.keys()].some((path) => path.includes('lesson-water')));
   const path = '/lessons/lesson-day-night/materials';
   const original = await archive(url, path);
   assert.ok(original.materials.some((item) => item.path === 'Morgen.png'));
@@ -108,11 +108,11 @@ test('a failed seed rolls back its changes and a second tutorial can reuse the w
   assert.equal(run.available('welcome'), true);
   assert.equal(run.available('review'), true);
   assert.equal(run.examples.has('/partial.js'), false);
-  assert.ok([...run.examples.keys()].some((path) => path.includes('/interactive/laufvergleich/')));
+  assert.ok([...run.examples.keys()].some((path) => path.includes('/interactive/wasserwelten-v12/')));
   const review = await open('review');
   assert.equal(review.status, 200);
   const data = await archive((await review.json()).url);
-  assert.equal(data.catalog.lessons.filter((lesson) => lesson.id === 'lesson-speed').length, 1);
+  assert.equal(data.catalog.lessons.filter((lesson) => lesson.id === 'lesson-water').length, 1);
   assert.ok(!data.classes.some((group) => group.id === 'class-incomplete'));
   const files = await readdir(dirname(run.web), { recursive: true });
   assert.ok(!files.some((file) => file.endsWith('partial.txt')));

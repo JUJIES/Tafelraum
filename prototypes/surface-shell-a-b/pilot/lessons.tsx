@@ -40,7 +40,7 @@ function retire(id: string) {
 export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boolean>; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
-  const [status, setStatus] = useState<'loading' | 'switching' | 'blocked' | 'unavailable' | 'error' | null>(null);
+  const [status, setStatus] = useState<'loading' | 'switching' | 'overview' | 'blocked' | 'unavailable' | 'error' | null>(null);
   const request = useRef<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -57,6 +57,10 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
     setStatus(null);
     dialog.current?.close();
     requestAnimationFrame(() => trigger.current?.focus());
+  };
+  const dismissPicker = () => {
+    if (status === 'overview') setStatus(null);
+    else close();
   };
   const fail = () => {
     dispose();
@@ -98,6 +102,9 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
         url.origin === location.origin
       )
         throw Error('Invalid exercise');
+      // Snapshot the rendered palette on every new frame, including chapter jumps.
+      const { theme } = document.documentElement.dataset;
+      if (theme) url.searchParams.set('theme', theme);
       if (entry) {
         url.searchParams.set('chapter', entry.chapter);
         url.searchParams.set('audio', entry.audio ? '1' : '0');
@@ -153,6 +160,9 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
       if (e.data === 'ready') setStatus(null);
       if (e.data === 'failed') fail();
       if (e.data === 'exit') close();
+      if (e.data === 'picker' && session.lesson.format === 'demo') {
+        setStatus('overview');
+      }
       if (e.data === 'restart') void launch(session.lesson);
       if (e.data?.type === 'seek' && session.lesson.chapters.some((c) => c.id === e.data.chapter)) {
         void launch(session.lesson, e.data);
@@ -161,18 +171,26 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
   }, [session]);
+  useLayoutEffect(() => {
+    if (session && (status === 'overview' || ready)) {
+      frame.current?.contentWindow?.postMessage({ type: 'lesson-picker', open: status === 'overview' }, new URL(session.url).origin);
+    }
+    if (status === 'overview') dialog.current?.querySelector<HTMLButtonElement>('.lesson-picker-card button')?.focus();
+  }, [status, ready, session]);
+  const overview = host && activeLesson.format === 'demo';
+  const label = host && !overview ? 'Zurück zur Tafel' : 'Lektionen';
   const button = (
     <button
       className="action-button icon-only"
       data-ui="lessons"
-      aria-label={host ? 'Zurück zur Tafel' : 'Lektionen'}
+      aria-label={label}
       disabled={!host && disabled}
-      title={host ? 'Lektion aktiv · Zurück zur Tafel' : 'Lektionen'}
+      title={label}
       aria-pressed={host ? true : undefined}
       aria-haspopup={host ? undefined : 'dialog'}
       aria-expanded={host ? undefined : open}
       ref={trigger}
-      onClick={host ? leaveLesson : () => {
+      onClick={host ? () => window.parent.postMessage(overview ? 'picker' : 'exit', host) : () => {
         setOpen(true);
         dialog.current?.showModal();
       }}
@@ -186,16 +204,22 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
       {button}
       {createPortal(
         <dialog
-          className={'lesson-dialog' + (ready ? ' running' : status === 'switching' ? ' switching' : '')}
+          className={'lesson-dialog' + (ready ? ' running' : status === 'overview' ? ' overview' : status === 'switching' ? ' switching' : '')}
           aria-label="Lektionen"
           data-owns-escape={open || undefined}
           ref={dialog}
+          onKeyDownCapture={(e) => {
+            if (e.key !== 'Escape' || ready) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dismissPicker();
+          }}
           onCancel={(e) => {
             e.preventDefault();
-            close();
+            dismissPicker();
           }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) close();
+            if (e.target === e.currentTarget) dismissPicker();
           }}
         >
           {session && (
@@ -211,20 +235,20 @@ export function LessonButton({ prepare, disabled }: { prepare: () => Promise<boo
           <div className="lesson-picker-card" inert={ready || status === 'switching'}>
             <header>
               <h2>Lektionen</h2>
-              <button aria-label="Lektionen schließen" onClick={close}>
+              <button aria-label="Lektionen schließen" onClick={dismissPicker}>
                 <X size={20} />
               </button>
             </header>
             <p role="status">
               {status === 'loading'
-                ? 'Übung wird vorbereitet …'
+                ? 'Lektion wird vorbereitet …'
                 : status === 'blocked'
                   ? 'Beende laufende Aktionen oder die Raumansicht und prüfe, ob alles gespeichert ist.'
                   : status === 'unavailable'
-                    ? 'Für diese Lektion fehlen Beispieldaten. Du kannst eine andere Lektion wählen.'
+                    ? 'Für diese Lektion fehlen Beispieldaten.'
                     : status === 'error'
-                      ? 'Die Übung konnte nicht starten. Versuche es erneut.'
-                      : 'Übe mit Beispielen. Deine Tafel bleibt, wie sie ist.'}
+                      ? 'Die Lektion konnte nicht starten. Versuche es erneut.'
+                      : 'Entdecke Tafelraum mit Beispielen. Deine eigene Tafel bleibt unverändert.'}
             </p>
             {tutorials.map((lesson, index) => (
               <button

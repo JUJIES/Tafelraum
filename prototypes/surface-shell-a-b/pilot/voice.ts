@@ -1,9 +1,40 @@
 // A single user-activated context keeps all narration on the same playback clock.
+export type LessonEffects = Partial<Record<'click' | 'drop' | 'key1' | 'key2' | 'key3', string>>;
 export class Narrator {
+  private buffers = new Map<string, AudioBuffer>();
+  private readonly activeEffects = new Set<AudioBufferSourceNode>();
+  private loading = false;
+  private preload(context: AudioContext) {
+    if (this.loading) return;
+    this.loading = true;
+    for (const [name, url] of Object.entries(this.effects)) {
+      void fetch(url).then(response => response.arrayBuffer())
+        .then(data => context.decodeAudioData(data))
+        .then(buffer => this.buffers.set(name, buffer))
+        .catch(() => console.warn('Lesson effect unavailable', name));
+    }
+  }
+  // Never wait for decoding or replay a late effect after the gesture.
+  effect(name: keyof LessonEffects, level = 1) {
+    const buffer = this.buffers.get(name);
+    if (!buffer || !this.context || !this.output || this.muted || this.paused || this.failed) return;
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    gain.gain.value = level;
+    source.buffer = buffer;
+    source.connect(gain).connect(this.output);
+    this.activeEffects.add(source);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      this.activeEffects.delete(source);
+    };
+    source.start();
+  }
   private readonly lines: Record<string, string>;
   private readonly clips: Record<string, string>;
   private muted: boolean;
-  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false) {
+  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false, private readonly effects: LessonEffects = {}) {
     this.lines = lines;
     this.clips = clips;
     this.muted = muted;
@@ -42,6 +73,8 @@ export class Narrator {
     else void this.context.resume();
   }
   stop() {
+    for (const effect of this.activeEffects) effect.stop();
+    this.activeEffects.clear();
     this.generation++;
     this.cancel?.();
     this.cancel = undefined;
@@ -70,6 +103,7 @@ export class Narrator {
     const generation = this.generation;
     const current = () => this.generation === generation;
     const context = (this.context ??= new AudioContext());
+    this.preload(context);
     if (!this.output) {
       this.output = context.createGain();
       this.output.gain.value = this.muted ? 0 : 1;

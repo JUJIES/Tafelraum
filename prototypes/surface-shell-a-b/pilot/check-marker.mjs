@@ -33,7 +33,7 @@ async function verify(engine, url) {
   try {
     await page.goto(url);
     await page.getByRole('button', { name: 'Lektionen', exact: true }).click();
-    await page.getByRole('button', { name: /Willkommen bei Tafelraum/ }).click();
+    await page.getByRole('button', { name: /Willkommen im Tafelraum/ }).click();
     await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
     await frame.getByRole('button', { name: 'Vorführung starten' }).click();
     await frame.locator('.pil.goal').waitFor();
@@ -60,30 +60,34 @@ async function verify(engine, url) {
       actions.map(([type]) => type),
       ['pointerdown', 'pointerup', 'pointerdown', 'pointerup'],
     );
-    const [left, leftEnd, right, rightEnd] = actions.map(([, x]) => x);
-    assert.ok(left < leftEnd && leftEnd < right && right < rightEnd);
+    const [first, firstEnd, second, secondEnd] = actions;
+    assert.ok(first[1] < firstEnd[1] && second[1] < secondEnd[1]);
+    assert.ok(Math.abs(first[1] - second[1]) < 2 && first[2] < second[2]);
+    for (const [start, end] of [[first, firstEnd], [second, secondEnd]]) {
+      assert.ok(Math.abs(start[2] - end[2]) < 2);
+      assert.ok(events.some(([, x, y]) => Math.abs(y - start[2]) < 2 && x > start[1] && x < end[1]),
+        'Missing intermediate marker positions');
+    }
     for (const [, x, y, tipX, tipY, opacity] of events) {
       assert.ok(Math.hypot(x - tipX, y - tipY) < 1 && opacity > 0.9, 'Marker lost the pointer');
     }
-    for (const [start, end] of [
-      [left, leftEnd],
-      [right, rightEnd],
-    ]) {
-      assert.ok(
-        events.some(([, x]) => x > start && x < end),
-        'Missing intermediate marker positions',
-      );
-    }
     const saved = async () =>
       frame.locator('body').evaluate(async () => {
-        const result = await fetch('/api/archive/lessons/lesson-speed/board');
+        const result = await fetch('/api/archive/lessons/lesson-water/board');
         const board = await result.json();
-        return board.elements
-          .filter((e) => e.customData?.role === 'marker-ribbon' && !e.isDeleted)
-          .map((e) => [e.x, e.y, e.width]);
+        const live = board.elements.filter(e => !e.isDeleted);
+        return {
+          marks: live.filter(e => e.customData?.role === 'marker-ribbon').map(e => [e.x, e.y, e.width]),
+          covered: live.filter(e => e.customData?.role === 'image-cover').map(e => e.customData.imageId),
+        };
       });
     await frame.locator('.pil.video').waitFor();
-    const actual = await saved();
+    const { marks: actual, covered } = await saved();
+    assert.deepEqual(covered, ['video'], 'Reveal only the question before marking');
+    await frame.locator('.pil.video[data-beat="uncover"]').waitFor();
+    await frame.locator('button.image-cover-button[aria-pressed="true"][data-guide-icon]').waitFor();
+    await frame.locator('.pil.lens').waitFor();
+    assert.deepEqual((await saved()).covered, [], 'Reveal the presentation before using the lens');
     assert.equal(actual.length, 2);
     // A replacement document has no user gesture to unlock Web Audio.
     await frame.getByRole('button', { name: 'Ton ausschalten' }).click();
@@ -95,7 +99,8 @@ async function verify(engine, url) {
     await frame.locator('.lesson-material-panel[data-state="open"]').waitFor();
     await frame.getByRole('button', { name: 'Ton einschalten' }).waitFor();
     assert.equal(await frame.locator('.guide-message').count(), 0);
-    const restored = await saved();
+    const { marks: restored, covered: remaining } = await saved();
+    assert.deepEqual(remaining, [], 'A direct chapter entry must restore both reveals');
     console.log(engine.name(), actual, restored);
     assert.equal(restored.length, 2);
     actual.forEach((row, i) => row.forEach((value, j) => assert.ok(Math.abs(value - restored[i][j]) < 3)));

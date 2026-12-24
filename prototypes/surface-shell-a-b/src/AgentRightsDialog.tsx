@@ -33,7 +33,7 @@ function servicesOnly(chat: LessonChat) {
 export function AgentRightsEntry({chat, settings, onOpen, iconOnly}: {
   chat: LessonChat; settings?: boolean; iconOnly?: boolean; onOpen(trigger: HTMLButtonElement): void;
 }) {
-  const state = chat.status?.phase === 'unavailable' ? 'unavailable' : servicesOnly(chat) ? 'services'
+  const state = iconOnly && chat.practiceModels ? 'prepare' : chat.status?.phase === 'unavailable' ? 'unavailable' : servicesOnly(chat) ? 'services'
     : chat.workModeError ? 'locked' : chat.workMode ?? (chat.connected ? 'locked' : 'offline');
   const status = state === 'unavailable' ? t('Verbindung unterbrochen')
     : state === 'services' ? t('Agentenrechte')

@@ -1,0 +1,103 @@
+# Editing a spoken demonstration
+
+Authoring tools only. The app plays local MP3 clips with the original captions.
+Keep scripts, unedited takes, alignments, selection history and reviews in a
+separate production folder. Only publish reviewed clips and lesson timings
+through the [pilot workflow](../../prototypes/surface-shell-a-b/pilot/README.md#voice).
+A browser demo never needs the production key, microphone or models.
+
+## Record
+
+Use Node 22.18 or newer, Python 3.12, FFmpeg and an isolated Python environment
+with numpy, onnxruntime and praat-parselmouth. Optional speaker comparison uses
+sherpa-onnx. Supply local German wav2vec2 CTC ONNX and vocabulary files
+(tested with RafaelMStori/wav2vec2-base-german-cv9-onnx, input_values, 16 kHz,
+20 ms stride, [PAD] blank). Spell out digits and abbreviations in the spoken
+script, preserving meaning and cue IDs. Keep public assets free of private data.
+
+Set V to the absolute scripts/voiceover directory. Work outside the source tree.
+Create a request per coherent passage in chapter order. Example request.json
+
+```json
+{"provider":"live","voice":"flitz","instructions":"Sprich ruhig auf Deutsch. Lies wortgetreu. Lass zwischen Absätzen eine kurze Pause.","cues":[{"id":"goal","text":"Herzlich willkommen bei Tafelraum!"}]}
+```
+
+Only capture calls a paid API. Use OPENAI_API_KEY from a trusted process
+environment for that invocation. Do not log or persist the key. Live uses
+gpt-live-1.2 with silence as the input clock. Optionally supply a third argument,
+a short authorised start prompt in raw PCM16 LE mono 24000 Hz for delayed starts.
+The alternative provider realtime uses the existing lesson speech transport,
+e.g. marin, maximum 500 characters per request including separators.
+For Live, optional maxSeconds caps the started session including close at up to 175 seconds. The take records model, format, UTC start, elapsed time, script hash and available usage. Missing usage stays null. No automatic provider switch or paid retry. Use a new directory for every take.
+A transcript mismatch retains the recording for diagnosis and blocks alignment.
+
+```sh
+node "$V/capture.mjs" request.json first
+python "$V/align.py" first "$MODEL" "$VOCAB"
+python "$V/segment.py" first
+python "$V/assemble.py" first > master.json
+node "$V/render.mjs" master.json mix
+python "$V/qc.py" mix > review.json
+```
+
+Append further complete take folders to the assemble command in script order.
+Review clip IDs against chapters.json. Use the provider transcript for the text
+gate. Its event times are diagnostic only. Local alignment estimates words and
+quiet edit points. Inspect warnings, initial consonants, final syllables and
+both sides of every boundary. Forced alignment alone cannot prove the wording.
+
+## Revise and synchronise
+
+Edit a copy of the plan. Clip bounds are half-open sample indices in the hashed
+24 kHz mono WAV. gainDb, fadeMs and pauseMs are nondestructive. Rendering writes
+a listening master, individual cues without trailing pauses and edit.json.
+Copy the generated pauseAfterMs.json into the lesson and bind it to Tutorial.pauseAfterMs for custom gaps (0–10000 integer ms).
+The default gap is 900 ms. Live playback also waits for reading time and actions.
+
+```sh
+node "$V/retake.mjs" request.json goal replacement.json
+# Capture, align and segment replacement.json into second as above.
+node "$V/retake.mjs" --select request.json goal master.json second revised.json
+python "$V/assemble.py" --words master.json > before.json
+python "$V/assemble.py" --words revised.json > after.json
+python "$V/retime.py" before.json after.json timing.json > candidate.json
+node "$V/render.mjs" revised.json revised-mix
+python "$V/qc.py" revised-mix "$SPEAKER_MODEL" > revised-review.json
+```
+
+A retake includes one neighbour on each available side. Only the chosen cue
+changes. To change the text, edit the current request first. Use the optional
+text file argument after replacement.json for a draft. Selection requires the
+current text to match. Retiming interpolates cue-relative action offsets between
+word centres. A changed script needs manual timing. Review other in-code marks
+and gesture durations too. Preserve enough lead time to reach each real button.
+
+## Acceptance
+
+Inspect LUFS, true peak, clipping, silence and pitch. Optional CAMPPlus speaker
+similarity is relative to this batch. Neither pitch nor similarity proves a
+voice or accent. Review flagged passages and their neighbours, confirm the
+spoken words independently, then check the final MP3s against actions, captions,
+highlights and pointer paths in both browser engines. Human listening and
+visual approval remain separate from the fingerprint check. Never play to the
+system output without permission. Run this workflow only for narration work.
+
+Offline checks from the repository root
+
+```sh
+node --test scripts/voiceover/*.test.mjs
+python -B -m unittest discover -s scripts/voiceover
+```
+
+## Other outputs and comparison runs
+
+For an HTML lesson use `node "$V/html.mjs" master.json NEWDIR`. This exports
+numbered voice files, narration.wav and timing.js for the existing player.
+Each scene includes its following pause exactly once. Optional plan.title
+defaults to Tafelraum. HTML authoring and delivery remain separate.
+
+Before setting a cross-lesson default, repeat three substantial chapters on
+different days. Include questions, numbers, abbreviations and long sentences.
+Keep a reference take. Compare blind with multiple listeners across lessons.
+Track all attempts, timeouts and billed usage. Divide actual invoice cost by
+approved spoken minutes. Leave unknown usage and costs unreported until verified.

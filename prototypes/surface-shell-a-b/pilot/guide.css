@@ -25,16 +25,17 @@
   visibility: hidden;
 }
 body:has(.pil) {
+  --guide-pulse-duration: 1.12s;
   --guide-line: #08785f99;
+  --guide-ink: var(--highlight-ink);
+  --guide-light: var(--highlight-light);
   --guide-wash: #47e9bc;
   --guide-shade: rgb(12 29 34 / 42%);
 }
 .guide-spot {
   position: absolute;
   opacity: 0;
-  box-shadow:
-    inset 0 0 0 1px var(--guide-line),
-    0 0 0 200vmax var(--guide-shade);
+  box-shadow: 0 0 0 200vmax var(--guide-shade);
 }
 :root[data-theme='dark'] body:has(.pil) {
   --guide-line: #88f6d79e;
@@ -44,55 +45,87 @@ body:has(.pil) {
   --guide-shade: transparent;
 }
 /* The guide shades the surroundings. Paint the canvas itself below floating panels. */
-.pil[data-canvas] .guide-spot {
-  box-shadow: 0 0 0 200vmax var(--guide-shade);
-}
 body:has(.pil[data-canvas]) .workspace::before {
   z-index: 18;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px var(--guide-line);
 }
-.pil:not([data-canvas]) .guide-spot::after,
+:where(.pil[data-pulse]:not([data-canvas])) .guide-spot::after,
 body:has(.pil[data-canvas]) .workspace::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--guide-wash);
-  opacity: 0.1;
-  animation: guide-light 2.4s ease-in-out infinite;
+  background: color-mix(in srgb, var(--guide-wash) 9%, transparent);
+  box-shadow:
+    inset 0 0 0 2px var(--guide-line),
+    inset 0 0 12px color-mix(in srgb, var(--guide-wash) 24%, transparent),
+    0 0 12px color-mix(in srgb, var(--guide-line) 45%, transparent);
+  opacity: var(--guide-canvas-light, 1);
+  animation: guide-light var(--guide-pulse-duration) ease-in-out 2 both;
 }
-.pil[data-paused='true'] .guide-spot::after,
+.pil[data-pulse='once'] .guide-spot::after,
+body:has(.pil[data-canvas][data-pulse='once']) .workspace::before {
+  animation-iteration-count: 1;
+}
+.pil[data-paused='true'][data-pulse] .guide-spot::after,
+body:has(.pil[data-paused='true']) .lesson-controls-bar[data-guide-icon]::after,
 body:has(.pil[data-paused='true']) .workspace::before,
-body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
+body:has(.pil[data-paused='true']) [data-guide-icon] > :is(svg, .fluent-toolbar-icon, .tool-ink-icon, .fluent-shape-icon) {
   animation-play-state: paused;
 }
 @keyframes guide-light {
-  0%,
-  100% {
-    opacity: calc(0.04 * var(--guide-canvas-light, 1));
-  }
-  50% {
-    opacity: calc(0.17 * var(--guide-canvas-light, 1));
-  }
+  0%, 100% { opacity: 0; }
+  50% { opacity: var(--guide-canvas-light, 1); }
 }
 /* Glow on the live icon without moving its neighbours or changing the hit area. */
-[data-guide-icon] {
-  --guide-ink: #006955;
-  --guide-light: #00c893;
-}
-:root[data-theme='dark'] [data-guide-icon] {
-  --guide-ink: #afffe5;
-  --guide-light: #28ecb5;
-}
-[data-guide-icon] > :is(svg, .fluent-toolbar-icon) {
+[data-guide-icon] > :is(svg, .fluent-toolbar-icon, .tool-ink-icon, .fluent-shape-icon) {
   color: color-mix(in srgb, var(--guide-ink) calc(100% * var(--guide-glow)), currentColor);
   animation: guide-icon-pulse 1.45s ease-in-out infinite;
 }
 [data-guide-icon] > svg,
-button[data-guide-icon] {
+button[data-guide-icon]:not([data-ui="toolbar"] *) {
   --halo: color-mix(in srgb, var(--guide-light) calc(100% * var(--guide-glow)), transparent);
   filter: drop-shadow(0 0 3px var(--halo)) drop-shadow(0 0 7px var(--halo));
+}
+[data-ui="toolbar"] button[data-guide-icon] {
+  --guide-size: 1.12;
+}
+[data-guide-icon] > .tool-ink-icon {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--guide-light) calc(100% * var(--guide-glow)), transparent));
+}
+/* Only the check stroke glows. Keep the text, row and SVG viewport clear. */
+.lesson-material-item-copy .lesson-material-item-meta:has([data-guide-icon]),
+.lesson-material-item-meta .lesson-material-used[data-guide-icon],
+.lesson-material-used[data-guide-icon] > svg {
+  overflow: visible;
+}
+.lesson-material-used[data-guide-icon] > svg {
+  --guide-size: 1.65;
+  stroke-width: calc(2 + var(--guide-glow));
+  transform-origin: 32% 50%;
+  filter: none;
+}
+.lesson-material-used[data-guide-icon] > svg path {
+  filter: drop-shadow(0 0 1.6px var(--halo));
+}
+/* The controls sit above the guide layer. Light their own outline without
+   resizing the bar or intercepting the pause button. */
+.lesson-controls-bar[data-guide-icon] {
+  position: relative;
+}
+.lesson-controls-bar[data-guide-icon]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--guide-line), 0 0 14px color-mix(in srgb, var(--guide-light) 42%, transparent);
+  opacity: var(--guide-glow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-controls-bar[data-guide-icon]::after {
+    animation: guide-light var(--guide-pulse-duration) ease-in-out 1 both;
+  }
 }
 @keyframes guide-icon-pulse {
   0%,
@@ -111,10 +144,11 @@ button[data-guide-icon] {
   top: -6px;
   opacity: 0;
   transition: opacity 0.24s;
-  filter: drop-shadow(0 3px 4px #001c2966);
   z-index: 3;
 }
-.guide-pointer svg {
+/* Filtering the whole pointer clips the taller drag card in WebKit. */
+.guide-pointer > svg {
+  filter: drop-shadow(0 3px 4px #001c2966);
   position: relative;
 }
 /* One short glint at the tip, never during a connected stroke or a drag. */
@@ -320,7 +354,7 @@ button[data-guide-icon] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-guide-icon] > :is(svg, .fluent-toolbar-icon),
+  [data-guide-icon] > :is(svg, .fluent-toolbar-icon, .tool-ink-icon, .fluent-shape-icon),
   .pil *,
   .pil *::after,
   .pil *::before,
@@ -329,8 +363,60 @@ button[data-guide-icon] {
     transition: none !important;
   }
 }
+.guide-rest {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  backdrop-filter: saturate(55%) brightness(82%);
+  background: rgb(12 22 26 / 10%);
+}
+.guide-rest[data-state='ended'] {
+  mask-image: radial-gradient(circle at var(--cap-centre, -80px -80px), transparent 22px, black 44px);
+}
+.topbar .action-button[data-ui="lessons"][aria-pressed][data-lesson-ready],
+.lesson-controls .lesson-controls-exit[data-lesson-ready] {
+  color: var(--guide-ink);
+}
+.lesson-controls .lesson-controls-exit[data-lesson-ready] {
+  padding-inline: 12px;
+  font-weight: 600;
+}
+.topbar .action-button[data-ui="lessons"][aria-pressed][data-lesson-ready],
+.lesson-controls .lesson-controls-exit[data-lesson-ready]::before {
+  background: color-mix(in srgb, var(--guide-light) 15%, var(--toolbar-strong));
+  box-shadow: 0 0 0 1px var(--guide-line), 0 0 15px color-mix(in srgb, var(--guide-light) 24%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .topbar [data-lesson-ready],
+  .lesson-controls [data-lesson-ready]::before {
+    animation: guide-choice 2.8s ease-in-out infinite;
+  }
+  body[data-picker-open] .topbar [data-lesson-ready],
+  body[data-picker-open] .lesson-controls [data-lesson-ready]::before {
+    animation-play-state: paused;
+  }
+}
+@keyframes guide-choice {
+  50% {
+    background-color: color-mix(in srgb, var(--guide-light) 27%, var(--toolbar-strong));
+    box-shadow: 0 0 0 1px var(--guide-line), 0 0 15px color-mix(in srgb, var(--guide-light) 48%, transparent);
+  }
+}
+.guide-rest[data-state] {
+  visibility: visible;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .guide-rest {
+    transition: opacity 320ms ease, visibility 320ms;
+  }
+}
 .guide-message,
 .pil .guide-free {
+  z-index: 5;
   position: absolute;
   bottom: 90px;
   left: 50%;

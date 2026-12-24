@@ -2,6 +2,8 @@
 export const previewUrl = 'http://127.0.0.1:' + Number(process.env.PILOT_PORT ?? 51985) + '/';
 export const chooseMaterials = (page) => page.getByRole('button', { name: /Materialien platzieren/ }).click();
 
+export const chooseWelcome = (page) => page.getByRole('button', { name: /Willkommen im Tafelraum/ }).click();
+
 export async function waitForReplacement(page, previous) {
   await page.waitForFunction((old) => {
     const next = document.querySelector('.lesson-dialog.running iframe:not([inert])');

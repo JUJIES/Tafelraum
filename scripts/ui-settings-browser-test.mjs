@@ -92,21 +92,19 @@ try {
    assert.notEqual(await shadow.evaluate(el=>getComputedStyle(el).boxShadow),'none');
    assert.equal(await page.getByRole('heading',{name:'Unterrichtsassistent',exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:'Lokalen Agenten verbinden',exact:true}).count(),0);
-   const themeControl=page.getByRole('combobox',{name:theme==='dark'?'Dunkles Design':'Helles Design',exact:true});
+   assert.equal(await page.locator('html').getAttribute('data-theme-variant'),theme==='dark'?'clear':'calm');
+   assert.equal(await page.locator('.settings-theme-variant').count(),0);
    await page.locator('.settings-popover').evaluate(el=>Promise.allSettled(el.getAnimations().map(animation=>animation.finished)));
-   const target=await themeControl.boundingBox();assert.ok(target.height>=48,JSON.stringify(target));
    const language=page.getByRole('combobox',{name:'Sprache',exact:true});
    const languageTarget=await language.boundingBox();assert.ok(languageTarget.height>=48,JSON.stringify(languageTarget));
-   assert.equal(languageTarget.width,target.width);
-   for(const control of [themeControl,language]) assert.equal(await control.evaluate(el=>{
+   for(const control of [language]) assert.equal(await control.evaluate(el=>{
     const wrapper=el.parentElement,box=wrapper.getBoundingClientRect(),visual=getComputedStyle(wrapper,'::before');
     return box.height-parseFloat(visual.top)-parseFloat(visual.bottom);
    }),36,'visible dropdown face is flatter while the native input retains its touch height');
-   assert.ok(target.width<=128,'dropdowns remain compact');
-   assert.equal(languageTarget.x,target.x,'dropdowns share the same column');
+   assert.ok(languageTarget.width<=128,'dropdowns remain compact');
    const appearance=page.locator('.settings-section').first();
-   assert.deepEqual(await appearance.locator('.settings-select-row > span:first-child').allTextContents(),['Design','Sprache']);
-   for(const control of [themeControl,language]){
+   assert.deepEqual(await appearance.locator('.settings-select-row > span:first-child').allTextContents(),['Sprache']);
+   for(const control of [language]){
     assert.equal(await control.evaluate(el=>{
      const box=el.getBoundingClientRect(),row=el.closest('.settings-select-row').getBoundingClientRect(),menu=el.closest('.settings-popover').getBoundingClientRect();
      return box.left>=row.left&&box.right<=row.right&&box.left>=menu.left&&box.right<=menu.right;
@@ -178,7 +176,15 @@ try {
   await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   const hide=room.getByRole('button',{name:'Werkzeugleiste ausblenden',exact:true});await hide.waitFor();
   await hide.focus();assert.equal(await hide.evaluate(el=>getComputedStyle(el).outlineStyle),'none','Room shares the ring-free button focus');
-  assert.equal(await hide.locator('.fluent-toolbar-icon').getAttribute('style'),await page.locator('.toolbar-visibility-button .fluent-toolbar-icon').getAttribute('style')); 
+  // Room keeps its floating chevron while the teacher controls use the panel icon.
+  const glyph=await hide.locator('.fluent-toolbar-icon').evaluate(async el=>{
+    const url=getComputedStyle(el).maskImage.match(/^url\(["']?(.+?)["']?\)$/)[1];
+    const svg=await (await fetch(url)).text();
+    return new DOMParser().parseFromString(svg,'image/svg+xml').querySelector('path').getAttribute('d');
+  });
+  const expected=await readFile(path.join(app,'node_modules/@fluentui/svg-icons/icons/chevron_down_24_regular.svg'),'utf8');
+  assert.equal(glyph,expected.match(/<path[^>]* d="([^"]+)"/)[1]);
+  assert.equal(await page.locator('.toolbar-visibility-button .lucide-panel-right-close').count(),1);
   assert.equal(await hide.evaluate(el=>getComputedStyle(el).color),await room.locator('.room-tools__drag').evaluate(el=>getComputedStyle(el).color));
   const position=await room.locator('.room-tools').boundingBox();
   await room.screenshot({path:path.join(output,name+'-room-toolbar.png'),animations:'disabled'});

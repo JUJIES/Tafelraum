@@ -12,7 +12,7 @@
   padding: 0;
   border: 0;
   border-radius: 22px;
-  color: #172f30;
+  color: var(--text);
   background: transparent;
   overflow: visible;
   font:
@@ -22,7 +22,7 @@
     sans-serif;
 }
 .lesson-dialog::backdrop {
-  background: #12262870;
+  background: var(--focus-dim);
   backdrop-filter: blur(3px);
 }
 .lesson-dialog iframe {
@@ -34,6 +34,11 @@
   opacity: 0;
   transition: opacity 380ms ease;
 }
+.lesson-dialog.overview iframe {
+  filter: brightness(0.65);
+  pointer-events: none;
+}
+.lesson-dialog.overview iframe,
 .lesson-dialog.running iframe {
   opacity: 1;
 }
@@ -52,11 +57,11 @@
 }
 .lesson-picker-card {
   position: relative;
-  background: #fffdf8;
+  background: var(--toolbar);
   border-radius: inherit;
   max-height: calc(100dvh - 32px);
   overflow: auto;
-  box-shadow: 0 20px 65px #10242833;
+  box-shadow: var(--shadow);
   padding: 16px 24px 24px;
 }
 .lesson-picker-card header {
@@ -72,7 +77,7 @@
 }
 .lesson-picker-card p {
   margin: 0 0 20px;
-  color: #475c59;
+  color: var(--text-muted);
   font-size: 15px;
 }
 .lesson-picker-card button {
@@ -97,17 +102,17 @@
   text-align: left;
   padding: 12px;
   border-radius: 16px;
-  border: 1px solid #d6dfd8;
-  background: #faf9f2;
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
 .lesson-picker-card button:hover,
 .lesson-picker-card button:focus-visible {
-  background: #e5f1e9;
-  border-color: #509080;
+  background: var(--accent-soft);
+  border-color: var(--accent);
   outline: none;
 }
 .lesson-picker-card button:focus-visible {
-  box-shadow: inset 0 0 0 2px #147763;
+  box-shadow: inset 0 0 0 2px var(--accent-strong);
 }
 .lesson-choice > svg {
   margin-left: auto;
@@ -141,14 +146,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #186d5b;
+  color: var(--accent-strong);
   font-weight: 600;
   font-size: 13px;
 }
 .lesson-choice small:last-child {
   margin-top: 7px;
   font-weight: 500;
-  color: #47605a;
+  color: var(--text-muted);
 }
 
 @media (max-width: 480px) {

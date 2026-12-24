@@ -2,8 +2,9 @@
 // different generations and the real teacher shell's normal archive operations.
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { withTeacher, chooseMaterials, waitForReplacement } from './check-preview.mjs';
+import { withTeacher, chooseWelcome, chooseMaterials, waitForReplacement } from './check-preview.mjs';
 
+const reference = process.argv.includes('--reference');
 const button = (ui, name) => ui.getByRole('button', { name, exact: true });
 const read = (ui, path) =>
   ui.locator('body').evaluate(async (_, path) => {
@@ -38,10 +39,21 @@ async function check(engine, previewUrl, teacherTitle) {
     page.on('pageerror', (e) => errors.push(e.message));
     const newWindows = [];
     page.on('popup', popup => newWindows.push(popup.url()));
+    // Deliberately disagree with the OS so a fallback in the exercise is visible.
+    const dark = engine === chromium;
+    await page.emulateMedia({ colorScheme: dark ? 'light' : 'dark' });
     await page.goto(previewUrl);
     const originalUrl = page.url();
     await button(page, teacherTitle).waitFor();
     if (!process.argv.includes('--desktop')) await checkOfflineChat(page);
+    await button(page, 'Einstellungen').click();
+    await page.getByRole('switch', { name: dark ? 'Dunkles Design aktivieren' : 'Helles Design aktivieren' }).click();
+    await button(page, 'Einstellungen').click();
+    const palette = (ui) => ui.locator('html').evaluate((root) => [
+      root.dataset.theme, root.dataset.themeVariant, getComputedStyle(root).getPropertyValue('--canvas'),
+    ]);
+    const expected = await palette(page);
+    assert.deepEqual(expected.slice(0, 2), dark ? ['dark', 'clear'] : ['light', 'calm']);
     const parent = new URL(page.url()).origin;
     const boardPath = '/lessons/lesson-start/board';
     const saved = page.waitForResponse(
@@ -67,30 +79,57 @@ async function check(engine, previewUrl, teacherTitle) {
     const source = () => page.locator('.lesson-dialog iframe').getAttribute('src');
     const open = async () => {
       await button(page, 'Lektionen').click();
-      await chooseMaterials(page);
+      await (reference ? chooseMaterials : chooseWelcome)(page);
       await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
+      assert.deepEqual(await palette(frame), expected);
       const url = await source();
       assert.notEqual(new URL(url).origin, parent);
       assert.equal(await frame.locator('body').evaluate(() => localStorage.getItem('test-draft')), null);
       const sample = await read(frame, '');
       assert.equal(sample.catalog.lessons.find((l) => l.id === 'lesson-start').title, 'Meine Tafel');
-      await frame.locator('[data-lesson-id="lesson-day-night"][aria-current="page"]', { hasText: 'Tag und Nacht' }).waitFor({ state: 'attached' });
+      const id = reference ? 'lesson-day-night' : 'lesson-start';
+      await frame.locator('[data-lesson-id="' + id + '"][aria-current="page"]', {
+        hasText: reference ? 'Tag und Nacht' : 'Meine Tafel',
+      }).waitFor({ state: 'attached' });
       assert.ok(!sample.classes.some((c) => c.label === 'Probegruppe'));
       return url;
     };
     const close = async () => {
       await page.locator('.lesson-dialog iframe').waitFor({ state: 'detached' });
       await button(page, teacherTitle).waitFor();
+      assert.deepEqual(await palette(page), expected);
       assert.equal(await page.evaluate(() => localStorage.getItem('test-draft')), 'parent');
       assert.deepEqual(await read(page, ''), catalog);
       assert.deepEqual(await read(page, boardPath), board);
     };
     const initial = await open();
     await frame.locator('body').evaluate(() => localStorage.setItem('test-draft', 'discard'));
+    if (!reference) {
+      await button(frame, 'Vorführung starten').click();
+      await frame.locator('.lesson-controls-switch').click();
+      await frame.locator('.lesson-controls-list div button', {hasText: 'Unterrichtsarchiv'}).click();
+      await waitForReplacement(page, initial);
+      await frame.locator('.pil.archive').waitFor();
+      assert.deepEqual(await palette(frame), expected);
+      assert.equal(await frame.locator('body').evaluate(() => localStorage.getItem('test-draft')), null);
+      assert.equal(await frame.locator('#root[inert]').count(), 1);
+      await button(frame, 'Vorführung beenden').click();
+      await frame.locator('dialog[open]').getByRole('button', { name: 'Vorführung beenden' }).click();
+      await close();
+      await open();
+      await frame.locator('.guide-card [aria-label="Zurück zur Tafel"]').click();
+      await close();
+      assert.equal(page.url(), originalUrl);
+      assert.deepEqual(newWindows, []);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), 'demo isolation, chapter jump, reopen and parent persistence passed');
+      return;
+    }
     await frame.getByRole('button', { name: /Übung starten/ }).click();
     await frame.locator('.lesson-controls-switch').click();
     await frame.getByRole('button', { name: /Selbst ausprobieren/ }).click();
     await waitForReplacement(page, initial);
+    assert.deepEqual(await palette(frame), expected);
     await frame.locator('.pil.try').waitFor();
     assert.equal(await frame.locator('body').evaluate(() => localStorage.getItem('test-draft')), null);
     // Guided practice accepts placement, but must not accidentally open settings,

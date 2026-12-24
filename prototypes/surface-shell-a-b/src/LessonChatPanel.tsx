@@ -254,7 +254,7 @@ const ChatReply = memo(function ChatReply({exchange, anchor, actions, progressTu
     });
   }
   return <li ref={row} className="lesson-chat-exchange" data-exchange={anchor} onClick={openSource}>
-    <div className="lesson-chat-question">
+    <div data-ui="chat-question" className="lesson-chat-question">
       {exchange.question}
       {(!complete || !!exchange.steering?.length || !!exchange.attachments?.length) &&
         <ChatSteeringHistory complete={complete} entries={exchange.steering} attachments={exchange.attachments} uploads={exchange.uploads}/>}
@@ -432,6 +432,8 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
     }}/>;
 }
 
+const noPracticePrompt = {subscribe: () => () => {}, getSnapshot: () => undefined};
+
 export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onFollow, onAgentRights, materialActions}: {
   canvasUsage?: LessonMaterialUsage;
   materialRevision?: number;
@@ -527,7 +529,11 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
     JSON.stringify([conversationId, lessonId, chat.connectionId, chat.status?.model, chat.workMode, chat.collection]),
     showConversation && chat.suggestions && composerReady && !draft.clientTurnId && !draft.text && !fileCount && !chat.recall.length,
     !chat.busy && !chat.pending && !running, chat.suggestionTurnId, conversationId, chat.connectionId);
-  const input = useChatInput(draft.text || suggestion.text, conversation?.status === 'active' && !active, workspace ? zoom.size : undefined);
+  // The guide owns this read-only display value. It never enters the draft or send path.
+  const source = chat.practicePrompt ?? noPracticePrompt;
+  const prompt = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  const showComposer = !!chat.practiceModels || prompt !== undefined || (conversation?.status === 'active' && !active);
+  const input = useChatInput(prompt ?? (draft.text || suggestion.text), showComposer, workspace ? zoom.size : undefined);
   const hasRights = chat.collection !== undefined || chat.workMode !== undefined || chat.status?.phase === 'unavailable';
   const attach = () => fileInput.current?.click();
   const canSend = composerReady && !chat.busy && !chat.pending && !!draft.text.trim() && recallSize <= 16000
@@ -861,7 +867,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
       else showPanel(false);
     }}>
     {open && !workspace && <ResizeChat width={width} onResize={onResize}/>}
-    <button className="lesson-chat-edge" ref={toggle} type="button" hidden={open}
+    <button className="lesson-chat-edge" ref={toggle} type="button" inert={open}
       aria-label={t('Assistent öffnen')} title={t('Assistent öffnen')}
       aria-expanded={open} aria-controls="lesson-chat-panel" onClick={() => showPanel(true)}>
       <Bot size={17} aria-hidden="true"/><span>{t('Unterrichtsassistent')}</span>
@@ -948,7 +954,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
           {transcript !== undefined && editing && chat.connected && !active && <ChatTranscript url={videoUrl}
             initial={transcript} error={errors[errorKey]} attach={file => addFiles([file])} close={() => {setTranscript(undefined); input.current?.focus();}}/>}
           {conversation && !rename?.row && renameForm(conversation)}
-        {!chat.connected && <div className="lesson-chat-connection">
+        {prompt === undefined && !chat.connected && <div className="lesson-chat-connection">
           <p>{t(chat.status?.phase === 'disabled' && chat.messages.length ? 'Beispielgespräch · Nur lesen'
             : chat.status?.phase === 'unavailable' ? 'Der Assistent ist gerade nicht erreichbar.'
             : (chat.status?.phase === 'error' || chat.status?.phase === 'disabled') && chat.status.detail ? chat.status.detail
@@ -1041,13 +1047,13 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
         </div>
         <ChatSteering key={chat.connectionId} fontSize={workspace ? zoom.size : undefined} chat={chat} stopping={stopping} active={active} rights={hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights}/>} onStop={stop}
           onReuse={editing && !draft.text.trim() ? text => edit({text}) : undefined}/>
-        {conversation?.status === 'active' && !active && <form className="lesson-chat-composer" onSubmit={submit}>
+        {showComposer && <form inert={!!chat.practiceModels} className="lesson-chat-composer" data-ui="chat-composer" onSubmit={submit}>
           {draft.clientTurnId && draftReady && <button type="button" className="action-button" disabled={chat.busy}
             onClick={() => {
               clearError();
               void chat.resetSend().catch(fail);
             }}>{t('Sendeversuch zurücksetzen')}</button>}
-          {chat.draftError && <DraftRecovery conflict={chat.draftConflict} empty={!draft.text && !fileCount}
+          {conversation && chat.draftError && <DraftRecovery conflict={chat.draftConflict} empty={!draft.text && !fileCount}
             disabled={reading || !draftReady || chat.retryingDraft} retry={choice => void chat.retryDraft(conversation.id, choice).catch(fail)}/>}
           {contextBound && draft.contextLessonId && <p className="lesson-chat-status">
             {lessonName(draft.contextLessonId) ?? t('Gebundener Stundenkontext')}
@@ -1057,7 +1063,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             actions={materialActions} focusInput={() => input.current?.focus()}/>}
           {videoUrl && editing && !draft.attachments.some(file => file.name === transcriptName(youtubeLink(videoUrl).videoId)) &&
             <button type="button" className="action-button" onClick={() => setTranscript('')}>{t('Transkript einfügen')}</button>}
-          <MessageInput input={input} text={draft.text} editing={editing} canSend={canSend} suggestion={suggestion}
+          <MessageInput input={input} text={prompt ?? draft.text} editing={editing} canSend={canSend} suggestion={suggestion}
             onText={text => edit({text})} onTranscript={setTranscript} addFiles={addFiles}/>
           <div className="lesson-chat-actions">
             <input ref={fileInput} type="file" accept={fileTypes} multiple hidden onChange={event => {
@@ -1066,8 +1072,8 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             }}/>
             <button className="action-button icon-only chat-attach" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
               disabled={!editing} onClick={attach}><Plus size={18} aria-hidden="true"/></button>
-            {hasRights && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
-            {chat.reviewAllowed && <>
+            {(hasRights || chat.practiceModels) && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
+            {(chat.reviewAllowed || chat.practiceModels) && <>
               <button className="action-button icon-only chat-review" type="button" aria-pressed={chat.review}
                 aria-label={t('Zusatzprüfung')} aria-describedby={reviewHint}
                 disabled={!editing || !!draft.clientTurnId} onClick={chat.toggleReview}>
@@ -1080,7 +1086,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             </>}
             <ChatModelChoice chat={chat} disabled={!editing}/>
             <div className="chat-composer-end">
-              <ChatDictation input={input} disabled={!editing}/>
+              <ChatDictation input={input} disabled={!editing} preview={!!chat.practiceModels}/>
               <button className="action-button icon-only lesson-chat-send" type="submit" disabled={!canSend} aria-label={t('Senden')}
                 title={t('Senden')}><ArrowUp size={16}/></button>
             </div>

@@ -2,7 +2,7 @@ import { t, useUiLocale } from "../i18n";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { getCommonBounds } from '@excalidraw/excalidraw';
-import { Grip, X } from 'lucide-react';
+import { Grip } from 'lucide-react';
 import { areaClipElementId, areaClipScrollAnchor, assignMaterialClip, bindAreaClip, canBeMaterialClipElement, isMaterialClip, nextClipNumber, resolveAreaClip, htmlClipMaterial, type ClipScrollAnchor, type ClipFrame, type PresentationClip } from '../canvas/clip-frames';
 import { getInteractiveHtmlScroll, subscribeInteractiveHtmlScroll } from '../canvas/interactive-html-live';
 import { materialContainsPoint } from '../canvas/material-annotation-targets';
@@ -17,14 +17,15 @@ export type ClipControls = {
   addSelected: RefObject<((number?: number) => boolean) | null>;
 };
 type Drag = { pointer: number; x: number; y: number; before: ClipFrame; kind: 'create' | 'move' | 'resize'; materialId?: string; output?: ClipFrame; scrollAnchor?: ClipScrollAnchor };
-export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
+export function ClipLayer({api, clips, onChange: commit, controls, externalCommit}: {
   externalCommit?: RefObject<((clips: PresentationClip[]) => void) | null>;
   api: ExcalidrawImperativeAPI; clips: PresentationClip[]; onChange(clips: PresentationClip[]): void; controls: ClipControls;
 }) {
   useUiLocale();
   const [camera, setCamera] = useState(() => api.getAppState());
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  useEffect(() => { if (!controls.creating) setHoverId(null); }, [controls.creating]);
   const [draft, setDraft] = useState<ClipFrame | null>(null);
-  const [undo, setUndo] = useState<PresentationClip[] | null>(null);
   const [menu, setMenu] = useState<{clipId: string; x: number; y: number; editing: boolean} | null>(null);
   const [newNumber, setNewNumber] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
@@ -45,10 +46,8 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
     return()=>{window.removeEventListener('pointerdown',press,true);window.removeEventListener('click',click,true);};
   },[]);
   const [, setMaterialRevision] = useState(0);
-  useEffect(() => { if (!undo) return; const timer = setTimeout(()=>setUndo(null),8000); return ()=>clearTimeout(timer); }, [undo]);
-  const commit = (next: PresentationClip[]) => { setUndo(clips); onChange(next); };
   const drag = useRef<Drag | null>(null), layer = useRef<HTMLDivElement>(null);
-  const latest = useRef({clips, controls, onChange}); latest.current = {clips, controls, onChange};
+  const latest = useRef({clips, controls, commit}); latest.current = {clips, controls, commit};
   const addMaterial = (elementId: string, number?: number) => {
     const state = latest.current;
     if (!api.getSceneElements().some(element => element.id === elementId && canBeMaterialClipElement(element))) return false;
@@ -56,8 +55,7 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
     if (!assignment) return false;
     if (!assignment.changed) return true;
     assignment.displaced.forEach(state.controls.replaced);
-    setUndo(state.clips);
-    state.onChange(assignment.clips);
+    state.commit(assignment.clips);
     return true;
   };
   useEffect(() => {
@@ -115,8 +113,7 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
     externalCommit.current = next => {
       const current = latest.current;
       current.clips.filter(c => !next.some(n => n.id === c.id && JSON.stringify(n) === JSON.stringify(c))).forEach(current.controls.replaced);
-      setUndo(current.clips);
-      current.onChange(next);
+      current.commit(next);
     };
     return () => { externalCommit.current = null; };
   }, [externalCommit]);
@@ -156,6 +153,18 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
     const bounds = layer.current!.getBoundingClientRect(), state = api.getAppState();
     return {x:(event.clientX-bounds.left)/state.zoom.value-state.scrollX, y:(event.clientY-bounds.top)/state.zoom.value-state.scrollY};
   };
+  // Hit-test in paint order, using the same rotated bounds for preview and capture.
+  const materialAt = (p: {x:number; y:number}) => {
+    const scene = api.getSceneElements();
+    for (let i = scene.length - 1; i >= 0; i--) {
+      const element = scene[i];
+      if (canBeMaterialClipElement(element) && materialContainsPoint(element,p)) return element.id;
+    }
+  };
+  const hover = (event: ReactPointerEvent) => {
+    if (!controls.creating || drag.current || event.pointerType === 'touch') return;
+    setHoverId(event.target === layer.current && clips.length < 99 ? materialAt(point(event)) ?? null : null);
+  };
   const begin = (event: ReactPointerEvent, before: ClipFrame, kind: Drag['kind'], materialId?: string) => {
     if (event.button !== 0) return;
     event.preventDefault(); event.stopPropagation();
@@ -164,16 +173,21 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
     const output = area ? resolveAreaClip(area,api.getSceneElements()) ?? undefined : undefined;
     const p = point(event);
     drag.current = {pointer:event.pointerId, ...p, before, kind, materialId, output, scrollAnchor:area && areaClipScrollAnchor(area)};
-    layer.current!.setPointerCapture(event.pointerId); setDraft(before);
+    // Scripted pointer events have no active hardware pointer to capture.
+    if (event.isTrusted) layer.current!.setPointerCapture(event.pointerId);
+    // A press alone has no area. Keep its origin only in drag until a drag starts.
+    if (kind !== 'create') setDraft(before);
   };
+  const isMaterialClick = (current: Drag, p: {x:number; y:number}) =>
+    current.kind === 'create' && !!current.materialId &&
+    Math.hypot(p.x-current.x,p.y-current.y)*api.getAppState().zoom.value < 10;
   const finish = (event: ReactPointerEvent, cancelled = false) => {
     const current = drag.current;
     if (!current || event.pointerId !== current.pointer) return;
-    event.stopPropagation(); drag.current = null;
+    event.stopPropagation(); drag.current = null; setHoverId(null);
     const end = point(event);
     let completed = cancelled || current.kind !== 'create';
-    if (!cancelled && current.kind === 'create' && current.materialId
-      && Math.hypot(end.x-current.x,end.y-current.y)*api.getAppState().zoom.value < 10) {
+    if (!cancelled && current.materialId && isMaterialClick(current, end)) {
       completed = addMaterial(current.materialId);
     } else if (!cancelled && draft && draft.width >= 20 && draft.height >= 20) {
       const previous = clips.find(clip => clip.id === draft.id);
@@ -192,6 +206,18 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
   };
   const placed = (clip: Pick<ClipFrame,"x"|"y"|"width"|"height">) => ({left:(clip.x+camera.scrollX)*camera.zoom.value,top:(clip.y+camera.scrollY)*camera.zoom.value,width:clip.width*camera.zoom.value,height:clip.height*camera.zoom.value});
   const elements = api.getSceneElements();
+  const hovered = controls.creating && !draft && hoverId && clips.length < 99
+    ? elements.find(el => el.id === hoverId && canBeMaterialClipElement(el)) : undefined;
+  const preview = hovered && !clips.some(clip => isMaterialClip(clip) && clip.elementId === hovered.id) ? hovered : undefined;
+  const outlineStyle = (material: typeof elements[number], origin?: {x:number; y:number}) => ({
+    ...placed(material),
+    ...(origin && {
+      left: (material.x - origin.x) * camera.zoom.value,
+      top: (material.y - origin.y) * camera.zoom.value,
+    }),
+    transform: `rotate(${material.angle}rad)`,
+    borderRadius: getMaterialBorderRadius(material, camera.zoom.value),
+  });
   const active = clips.find(clip => clip.id === controls.activeClip?.id);
   const activeFrame = active && !isMaterialClip(active) ? resolveAreaClip(active, elements) : null;
   const shown = controls.activeClip;
@@ -219,17 +245,25 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
   const visible: PresentationClip[] = draft ? [...clips.filter(clip => clip.id !== draft.id), draft] : clips;
   return <div ref={layer} className={`clip-layer ${controls.creating ? 'is-creating' : ''}`}
     style={{'--clip-number-scale': Math.min(1, camera.zoom.value)} as CSSProperties}
+    onPointerOver={hover}
+    onPointerLeave={() => setHoverId(null)}
     onPointerDown={event => {
       if (!controls.creating || clips.length >= 99) return;
       const p = point(event);
-      const material = [...api.getSceneElements()].reverse().find(element => canBeMaterialClipElement(element) && materialContainsPoint(element,p));
-      begin(event, {id:crypto.randomUUID(),number:nextClipNumber(clips),...p,width:0,height:0}, 'create', material?.id);
+      const materialId = materialAt(p);
+      if (event.button === 0) setHoverId(materialId ?? null);
+      begin(event, {id:crypto.randomUUID(),number:nextClipNumber(clips),...p,width:0,height:0}, 'create', materialId);
     }}
     onPointerMove={event => {
       const current = drag.current;
-      if (!current || event.pointerId !== current.pointer) return;
+      if (!current) return hover(event);
+      if (event.pointerId !== current.pointer) return;
       event.preventDefault(); event.stopPropagation();
       const p = point(event), dx = p.x-current.x, dy = p.y-current.y, b = current.before;
+      if (isMaterialClick(current, p)) {
+        setDraft(null);
+        return;
+      }
       const next = current.kind === 'create' ? {...b,x:Math.min(current.x,p.x),y:Math.min(current.y,p.y),width:Math.abs(dx),height:Math.abs(dy)}
         : current.kind === 'move' ? {...b,x:b.x+dx,y:b.y+dy}
         : {...b,width:Math.max(20,b.width+dx),height:Math.max(20,b.height+dy)};
@@ -238,7 +272,7 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
         ...next,x:current.output.x+next.x-b.x,y:current.output.y+next.y-b.y,
       },current.scrollAnchor);
     }} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event,true)}>
-    {undo && !controls.creating && <div className="clip-undo"><button onClick={() => {onChange(undo);setUndo(null);}}>{t("Clip-Änderung rückgängig")}</button><button aria-label={t("Rückgängig-Hinweis schließen")} onClick={()=>setUndo(null)}><X/></button></div>}
+    {preview && <div className="clip-material-outline is-preview" aria-hidden="true" style={outlineStyle(preview)}/>}
     {visible.map(clip => {
       const material = isMaterialClip(clip)
         ? elements.find(element => element.id === clip.elementId && !element.isDeleted
@@ -272,14 +306,8 @@ export function ClipLayer({api, clips, onChange, controls, externalCommit}: {
       const live = selected && controls.shown;
       return <div key={clip.id} className={`clip-frame ${isMaterialClip(clip) ? 'is-material' : ''} ${live ? 'is-active' : selected ? 'is-selected' : ''}`}
       style={position as CSSProperties}>
-      {material && <div className="clip-material-outline" aria-hidden="true" style={{
-        left: (material.x - geometry.x) * camera.zoom.value,
-        top: (material.y - geometry.y) * camera.zoom.value,
-        width: material.width * camera.zoom.value,
-        height: material.height * camera.zoom.value,
-        transform: `rotate(${material.angle}rad)`,
-        borderRadius: getMaterialBorderRadius(material, camera.zoom.value),
-      }}/>}
+      {material && <div className={`clip-material-outline${material === hovered && !selected ? ' is-preview' : ''}`}
+        aria-hidden="true" style={outlineStyle(material,geometry)}/>}
       <div className="clip-frame-status" onContextMenu={event => {
         event.preventDefault(); event.stopPropagation();
         clearPress();

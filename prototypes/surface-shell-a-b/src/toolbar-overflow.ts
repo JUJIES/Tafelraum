@@ -28,5 +28,13 @@ export function toolbarOverflowState({
 }
 
 export function toolbarScrollDistance(clientSize: number): number {
-  return Math.max(54, Math.round(clientSize * 0.72));
+  return Math.max(48, Math.floor(clientSize / 48) * 48);
+}
+
+// 5px padding at each end, grip, visibility control and two page controls.
+// The two group separators consume one pixel each in the unpaged layout.
+export function toolbarWindow(extent: number, count: number, compact: boolean) {
+  const controls = compact ? 1 : 2;
+  const usable = extent - 10 - controls * 48;
+  return usable >= count * 48 + 2 ? 0 : Math.max(1, Math.floor(usable / 48) - 2) * 48;
 }

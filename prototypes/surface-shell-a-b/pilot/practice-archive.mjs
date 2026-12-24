@@ -27,7 +27,7 @@ async function baseArchive(archive) {
     throw Error('Practice sample has missing archive references');
   group.label = 'Übungsklasse';
   subject.label = 'Kunst';
-  series.label = 'Licht und Farbe';
+  series.label = 'Licht';
   lesson.title = 'Meine Tafel';
   return data;
 }

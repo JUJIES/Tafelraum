@@ -4,6 +4,7 @@ import {LessonChatLabSettings} from "./LessonChatSettings";
 import { App } from "./App";
 import "@excalidraw/excalidraw/index.css";
 import "./styles.css";
+import "./teacher-frame.css";
 
 // Only a desktop host that also serves isolated sessions advertises this entry.
 const lessons = document.querySelector('meta[name="tafelraum-practice"][content="desktop"]')

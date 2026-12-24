@@ -1,3 +1,7 @@
+export function toolbarIcons() {
+  return Array.from(document.querySelectorAll<HTMLElement>(targets.toolbarItems + ' button[data-tool]'));
+}
+
 export function find<T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document) {
   return root.querySelector<T>(selector);
 }
@@ -9,7 +13,7 @@ const chat = '[data-ui="assistant"][data-open="true"]';
 // different toolbar position. Keep the teaching controls separate from them.
 export const targets = {
   side: '#archive-navigation[aria-hidden="false"]',
-  archiveToggle: 'button[aria-controls="archive-navigation"]',
+  archiveToggle: 'button[aria-controls="archive-navigation"]:not([inert]):not([hidden])',
   picker: 'button[aria-controls="class-picker-popover"]',
   classOption: (id: string) => `[data-class-id="${CSS.escape(id)}"]`,
   subject: (id: string) => `[data-subject-id="${CSS.escape(id)}"]`,
@@ -21,6 +25,9 @@ export const targets = {
   toolbar: '[data-ui="toolbar"]',
   toolbarItems: '[data-ui="toolbar-items"]',
   marker: '[data-tool="marker"]',
+  text: '[data-tool="text"]',
+  selection: '[data-tool="selection"]',
+  cover: 'button.image-cover-button[aria-pressed="true"]',
   hand: '[data-tool="hand"]',
   fit: '[data-action="fit"]',
   material: 'button[data-chat-archive]',
@@ -34,11 +41,20 @@ export const targets = {
   lessons: 'button[data-ui="lessons"]',
   gear: '[data-ui="settings-toggle"]',
   settings: '[data-ui="settings"]',
+  chatAccount: '[data-ui="settings"] [role="switch"][aria-describedby~="chat-account-status"]',
   assistant: 'button[aria-controls="lesson-chat-panel"][aria-expanded="false"]',
   chat,
   history: chat + ' [data-ui="chat-history"]',
+  question: chat + ' [data-ui="chat-question"]',
   answer: chat + ' [data-ui="chat-answer"]',
+  composer: chat + ' [data-ui="chat-composer"] textarea',
+  modelTrigger: chat + ' [data-ui="model-trigger"]',
+  modelList: chat + ' [data-ui="model-list"]',
+  modelEffort: chat + ' [data-ui="model-effort"]',
   chatClose: chat + ' [data-ui="chat-close"]',
+  clipTool: '.live-clip-tool',
+  clipLayer: '.clip-layer.is-creating',
+  clipNumber: '.clip-frame.is-material .clip-number',
   roomPreview: '[data-guide-target="room-preview"]',
   bar: '[data-guide-control="bar"]',
   pause: '[data-guide-control="pause"]',

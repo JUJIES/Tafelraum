@@ -26,7 +26,7 @@ import { DesktopPersistenceGuard } from "./DesktopPersistenceGuard";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ToolbarTooltip } from "./ToolbarTooltip";
 import { ShortcutHelp } from "./ShortcutHelp";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import {
   AlertTriangle,
   Blend,
@@ -34,13 +34,15 @@ import {
   Check,
   Circle,
   CircleCheck,
-  ChevronDown,
+  Archive,
   CloudOff,
   Diamond,
   Download,
   FilePlus2,
   Focus,
   GripVertical,
+  PanelRightClose,
+  PencilRuler,
   Link2,
   LoaderCircle,
   Maximize,
@@ -48,7 +50,6 @@ import {
   Moon,
   NotebookPen,
   PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   Redo2,
   RectangleHorizontal,
@@ -128,8 +129,9 @@ import {
 } from "./lesson-materials";
 import { placeArchivedMaterial, placeLessonMaterial, type PlacementInput } from "./material-placement";
 import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
-import { nearestDock, type ToolbarPosition } from "./toolbar-docking";
-import { toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
+import { useToolbarDock } from "./useToolbarDock";
+import { type ToolbarPosition } from "./toolbar-docking";
+import { toolbarWindow, toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
 import { desktopClipShortcutDecision, desktopFullscreenShortcutDecision, desktopSelectionRotationShortcutDecision, desktopToolbarShortcutDecision, desktopToolShortcutDecision, desktopToolShortcuts } from "./tool-shortcuts";
 import { planWorkspaceChromeLayout, type WorkspaceChromeLayout } from "./workspace-chrome-layout";
 import { ColoredPencilIcon } from "./icons/ColoredPencilIcon";
@@ -144,16 +146,12 @@ import { embeddedApps } from "./embedded-apps";
 import {
   canvasBackgrounds,
   isTheme,
-  readThemeVariants,
-  themeVariantOptions,
-  themeVariantStorageKey,
+  defaultThemeVariants,
   type Theme,
-  type ThemeVariant,
-  type ThemeVariants,
 } from "./theme-preferences";
 
 type ToolId = CanvasTool;
-type DragPoint = { startX: number; startY: number; pointerId: number; dock: ToolbarPosition };
+
 type InsertMenuAnchor = { x: number; y: number };
 type ShapeToolAppearance = { color: string; fillMode: ShapeFillMode; shape: BasicShape };
 type PendingCanvasLink = {
@@ -173,7 +171,6 @@ type IconName =
   | BasicShape
   | "sun"
   | "moon"
-  | "archiveOpen"
   | "archiveClose"
   | "calendar"
   | "settings";
@@ -206,7 +203,6 @@ const icons: Record<IconName, LucideIcon> = {
   diamond: Diamond,
   sun: Sun,
   moon: Moon,
-  archiveOpen: PanelLeftOpen,
   archiveClose: PanelLeftClose,
   calendar: CalendarDays,
   settings: Settings,
@@ -256,7 +252,8 @@ function initialActiveLesson(classes: LessonClass[]) {
 }
 
 function initialArchiveOpen() {
-  return readBrowserCache(archiveStateStorageKey) !== "closed";
+  const stored = readBrowserCache(archiveStateStorageKey);
+  return stored ? stored === "open" : window.innerWidth >= 1000;
 }
 
 function Icon({ name }: { name: IconName }) {
@@ -327,14 +324,12 @@ function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, exp
   );
 }
 
-function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting, lessonChat, onAgentRights }: {
+function SettingsMenu({ onTheme, theme, presenting, lessonChat, onAgentRights }: {
   lessonChat: LessonChat;
   onAgentRights(trigger: HTMLButtonElement): void;
   presenting: boolean;
   onTheme(theme: Theme): void;
-  onThemeVariant(variant: ThemeVariant): void;
   theme: Theme;
-  themeVariant: ThemeVariant;
 }) {
   useUiLocale();
   const [open, setOpen] = useState(lessonChatSettingsReturn);
@@ -390,21 +385,6 @@ function SettingsMenu({ onTheme, onThemeVariant, theme, themeVariant, presenting
           <section className="settings-section" aria-labelledby="settings-appearance-title">
             <h2 id="settings-appearance-title">{t("Darstellung")}</h2>
             <ThemeSwitch theme={theme} onTheme={onTheme}/>
-            <label className="settings-select-row settings-theme-variant">
-              <span>{t("Design")}</span>
-              <span className="settings-select-control">
-                <select
-                  aria-label={t(theme === "light" ? "Helles Design" : "Dunkles Design")}
-                  value={themeVariant}
-                  onChange={(event) => onThemeVariant(event.target.value as ThemeVariant)}
-                >
-                  {themeVariantOptions[theme].map((option) => (
-                    <option key={option.value} value={option.value}>{t(option.label)}</option>
-                  ))}
-                </select>
-                <ChevronDown aria-hidden="true"/>
-              </span>
-            </label>
             <LanguageSettings/>
           </section>
           <section className="settings-section" aria-labelledby="settings-assistant-title">
@@ -525,7 +505,7 @@ function ThemeSwitch({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme)
       title={t(switchLabel)}
       onClick={() => onTheme(isDark ? "light" : "dark")}
     >
-      <span>{t("Hell / Dunkel")}</span>
+      <span>{t("Tag / Nacht")}</span>
       <span className="theme-switch-control" aria-hidden="true">
         <span className="theme-switch-icon theme-switch-sun"><Icon name="sun"/></span>
         <span className="theme-switch-icon theme-switch-moon"><Icon name="moon"/></span>
@@ -585,16 +565,16 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [activeClassId, setActiveClassId] = useState(activeLesson.classId);
   const [archiveOpen, setArchiveOpen] = useState(initialArchiveOpen);
   const archiveToggleButtonRef = useRef<HTMLButtonElement>(null);
+  const archiveEdgeRef = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [themeVariants, setThemeVariants] = useState<ThemeVariants>(() => (
-    readThemeVariants(readBrowserCache(themeVariantStorageKey))
-  ));
-  const [toolbar, setToolbar] = useState<ToolbarPosition>(initialToolbar);
   const [toolbarVisible, setToolbarVisible] = useState(true);
-  const [dragPoint, setDragPoint] = useState<DragPoint | null>(null);
-  const dragPointRef = useRef<DragPoint | null>(null);
 
-  const toggleArchive = () => setArchiveOpen((isOpen) => !isOpen);
+
+  const toggleArchive = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const next = archiveOpen ? archiveEdgeRef : archiveToggleButtonRef;
+    setArchiveOpen(!archiveOpen);
+    if (!event.detail) requestAnimationFrame(() => next.current?.focus({preventScroll: true}));
+  };
   const [activeTool, setActiveTool] = useState<ToolId>("hand");
   const [temporaryHandActive, setTemporaryHandActive] = useState(false);
   const [activeShape, setActiveShape] = useState<BasicShape>("rectangle");
@@ -630,7 +610,15 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [materialPanelOpen, setMaterialPanelOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatWorkspace, setChatWorkspace] = useState(false);
-  const [chatWidth, setChatWidth] = useState(lessonChatWidth.default);
+  const [preferredChatWidth, setChatWidth] = useState<number>();
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const resize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const chatWidth = preferredChatWidth ?? Math.max(lessonChatWidth.min,
+    Math.min(lessonChatWidth.default, Math.round(windowWidth / 4) + 4));
   const [requestedMaterial, setRequestedMaterial] = useState<{lessonId: string; path: string}>();
   const [agentRightsTrigger, setAgentRightsTrigger] = useState<HTMLButtonElement>();
   const chatViewLessonId = canvasPort?.initialScene.ready && findVisibleLesson(activeLesson.id, lessonClasses)
@@ -711,7 +699,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const forwardedCanvasPastes = useRef(new WeakSet<ClipboardEvent>());
   const showDevControls = useMemo(() => new URLSearchParams(window.location.search).get("dev") === "1", []);
   const currentPenColors = penColors[theme];
-  const themeVariant = themeVariants[theme];
+  const themeVariant = defaultThemeVariants[theme];
   const canvasBackgroundColor = canvasBackgrounds[theme][themeVariant];
   const penColor = currentPenColors.find((color) => color.id === penColorId) ?? currentPenColors[0];
   const markerColor = markerColors.find((color) => color.id === markerColorId) ?? markerColors[0];
@@ -730,6 +718,12 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     theme,
   }), [activeShape, markerColor.value, markerStrokeSizeId, penColor.value, penStrokeSizeId, shapeColor.value, shapeFill, theme]);
 
+  const { toolbar, dragPoint, gripHandlers, chooser, menu: dockMenu, closeMenu: closeDockMenu, previewLabel, restore } =
+    useToolbarDock(initialToolbar, () => {
+      setInsertMenu(null);
+      setOpenColorTool(null);
+      laser.setOptions(false);
+    }, workspaceRef, toolbarRef, toolbarDragHandleRef, toolbarItemsRef);
   const isToolbarDragging = dragPoint !== null;
 
   useEffect(() => {
@@ -762,23 +756,27 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     // At the narrowest split, let the hide button scroll with the actions.
     // Keep room for the grip, both paging buttons and one full touch target.
     setCompactDock(!vertical && dock.clientWidth < 5 * 48 + 10);
-    const pager = dock.querySelector<HTMLElement>(".toolbar-overflow-button");
-    const next = toolbarOverflowState({
-      reserved: pager ? 2 * (vertical ? pager.offsetHeight : pager.offsetWidth) : 0,
-      clientSize: vertical ? node.clientHeight : node.clientWidth,
+    const pageSize = toolbarWindow(vertical ? dock.clientHeight : dock.clientWidth, node.querySelectorAll("button").length, compactDock);
+    dock.toggleAttribute("data-pages", !!pageSize);
+    dock.style.setProperty("--tool-page", pageSize + "px");
+    const next = pageSize ? toolbarOverflowState({
+      clientSize: pageSize,
       scrollOffset: vertical ? node.scrollTop : node.scrollLeft,
       scrollSize: vertical ? node.scrollHeight : node.scrollWidth,
-    });
+    }) : { backward: false, forward: false };
     setToolbarOverflow((current) => (
       current.backward === next.backward && current.forward === next.forward ? current : next
     ));
-  }, [toolbar]);
+  }, [toolbar, compactDock]);
 
   useLayoutEffect(() => {
     const node = toolbarItemsRef.current;
     const toolbarNode = toolbarRef.current;
     if (!node || !toolbarNode) return;
-    node.scrollTo({ left: 0, top: 0 });
+    updateToolbarOverflow();
+    const [left, top] = restore.current ?? [0, 0];
+    restore.current = null;
+    node.scrollTo({ left, top, behavior: "instant" });
     let frame = window.requestAnimationFrame(updateToolbarOverflow);
     const observer = new ResizeObserver(() => {
       window.cancelAnimationFrame(frame);
@@ -825,7 +823,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     if (!workspace || !materialPanelPresent) return;
     const updateChromeLayout = () => {
       const bounds = workspace.getBoundingClientRect();
-      const obstacles = [toolbarRecallRef.current, agentActivityDockRef.current].flatMap(node => {
+      const obstacles = [agentActivityDockRef.current].flatMap(node => {
         if (!node || !node.offsetHeight) return [];
         const rect = node.getBoundingClientRect();
         return [{x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height}];
@@ -845,6 +843,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   }, [materialPanelPresent, materialPosition, toolbar, toolbarVisible]);
 
   const toggleToolbarVisibility = () => {
+    closeDockMenu();
     const focusIsInToolbar = toolbarRef.current?.contains(document.activeElement);
     const focusIsOnRecall = document.activeElement === toolbarRecallRef.current;
     setToolbarVisible((current) => !current);
@@ -1020,13 +1019,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     document.documentElement.dataset.themeVariant = themeVariant;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvasBackgroundColor);
     writeBrowserCache("surface-lab-theme", theme);
-    writeBrowserCache(themeVariantStorageKey, JSON.stringify(themeVariants));
-  }, [canvasBackgroundColor, theme, themeVariant, themeVariants]);
-
-  useLayoutEffect(() => {
-    document.documentElement.dataset.toolbar = toolbar;
-    writeBrowserCache("surface-lab-toolbar", toolbar);
-  }, [toolbar]);
+  }, [canvasBackgroundColor, theme, themeVariant]);
 
   useEffect(() => {
     document.documentElement.dataset.archive = archiveOpen ? "open" : "closed";
@@ -1076,84 +1069,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     };
   }, [openColorTool]);
 
-  useEffect(() => {
-    const handlePointerMove = (event: PointerEvent) => {
-      const currentDrag = dragPointRef.current;
-      if (currentDrag?.pointerId !== event.pointerId) return;
-      const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
-      const nextPoint = {
-        ...currentDrag,
-        dock: workspaceBounds
-          ? nearestDock(event.clientX, event.clientY, workspaceBounds)
-          : currentDrag.dock,
-      };
-      if (nextPoint.dock === currentDrag.dock) return;
-      dragPointRef.current = nextPoint;
-      setDragPoint(nextPoint);
-    };
-
-    const finishDrag = () => {
-      const currentDrag = dragPointRef.current;
-      if (!currentDrag) return;
-      dragPointRef.current = null;
-      setDragPoint(null);
-      const grip = toolbarDragHandleRef.current;
-      if (grip?.hasPointerCapture(currentDrag.pointerId)) grip.releasePointerCapture(currentDrag.pointerId);
-    };
-    const handlePointerUp = (event: PointerEvent) => {
-      const currentDrag = dragPointRef.current;
-      if (currentDrag?.pointerId !== event.pointerId) return;
-      const workspaceBounds = workspaceRef.current?.getBoundingClientRect();
-      if (Math.hypot(event.clientX - currentDrag.startX, event.clientY - currentDrag.startY) >= 4) {
-        setToolbar(workspaceBounds
-          ? nearestDock(event.clientX, event.clientY, workspaceBounds)
-          : currentDrag.dock);
-      }
-      finishDrag();
-    };
-    const handlePointerCancel = (event: PointerEvent) => {
-      if (dragPointRef.current?.pointerId === event.pointerId) finishDrag();
-    };
-
-    const controller = new AbortController();
-    const { signal } = controller;
-    window.addEventListener("pointermove", handlePointerMove, { signal });
-    window.addEventListener("pointerup", handlePointerUp, { signal });
-    window.addEventListener("pointercancel", handlePointerCancel, { signal });
-    window.addEventListener("lostpointercapture", handlePointerCancel, { signal });
-    window.addEventListener("blur", finishDrag, { signal });
-    return () => controller.abort();
-  }, []);
-
-  const startToolbarDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0 || dragPointRef.current) return;
-    event.preventDefault();
-    setInsertMenu(null);
-    setOpenColorTool(null);
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const nextPoint = { startX: event.clientX, startY: event.clientY, pointerId: event.pointerId, dock: toolbar };
-    dragPointRef.current = nextPoint;
-    setDragPoint(nextPoint);
-  };
-
-  const dockToolbarWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const dockByKey: Partial<Record<string, ToolbarPosition>> = {
-      ArrowUp: "top",
-      ArrowRight: "right",
-      ArrowDown: "bottom",
-      ArrowLeft: "left",
-    };
-    const nextDock = dockByKey[event.key];
-    if (!nextDock) return;
-    event.preventDefault();
-    setOpenColorTool(null);
-    setInsertMenu(null);
-    setToolbar(nextDock);
-  };
-
   const hasOverflow = toolbarOverflow.forward || toolbarOverflow.backward;
   const isVerticalToolbar = toolbar === "left" || toolbar === "right";
-  const pendingDock = dragPoint?.dock ?? null;
+  const pendingDock = dragPoint;
 
   const scrollToolbar = (direction: -1 | 1) => {
     const node = toolbarItemsRef.current;
@@ -1971,10 +1889,12 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       className="toolbar-visibility-button"
       type="button"
       aria-label={t("Werkzeugleiste ausblenden")}
+      aria-controls="teacher-tools"
+      aria-expanded={toolbarVisible}
       aria-keyshortcuts="^"
       onClick={toggleToolbarVisibility}
     >
-      <FluentToolbarIcon name={toolbar === "top" ? "chevronUp" : toolbar === "left" ? "chevronLeft" : toolbar === "right" ? "chevronRight" : "chevronDown"}/>
+      <PanelRightClose size={20} aria-hidden="true"/>
     </button>
   );
 
@@ -2001,7 +1921,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     <main className="app-shell" onDragEnterCapture={chatDrop.onTarget} onDragOverCapture={chatDrop.onTarget} onDropCapture={chatDrop.onTarget} data-lesson-chat={lessonChat.enabled ? (chatOpen ? "open" : "closed") : undefined}
       style={lessonChat.enabled ? {"--lesson-chat-expanded-width":
         `min(${chatWidth}px, 43vw, max(250px, calc(100vw - var(--archive-offset) - ${toolbar === "left" || toolbar === "right" ? 344 : 260}px)))`} as CSSProperties : undefined}>
-      <div className="lesson-chat-teacher-shell" {...externalDrop.handlers} data-external-drag={externalDrop.destination} data-dock={toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
+      <div className="lesson-chat-teacher-shell" {...externalDrop.handlers} data-external-drag={externalDrop.destination} data-dock={toolbarVisible ? toolbar : undefined} data-folded-dock={!toolbarVisible ? toolbar : undefined} inert={chatWorkspaceVisible} data-chat-drag={chatDrop.dragging || undefined}>
       <DesktopPersistenceGuard draftsSaved={lessonChat.draftsSaved} flush={async () => {
         if (!canvasPort || isImportingMaterial || canvasPort.inspectAgentCanvas().busy) {
           throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut beenden."));
@@ -2065,9 +1985,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
               onAgentRights={setAgentRightsTrigger}
               presenting={liveCanvas.presenting}
               onTheme={setTheme}
-              onThemeVariant={(variant) => setThemeVariants((current) => ({ ...current, [theme]: variant }))}
               theme={theme}
-              themeVariant={themeVariant}
             />
             {LessonButton && <Suspense fallback={null}><LessonButton prepare={preparePractice} disabled={!canvasPort}/></Suspense>}
             <ActionButton icon="fullscreen" label={isFullscreen ? t("Vollbild verlassen") : t("Vollbild")} shortcut={{ aria: "V", display: "V" }} onClick={toggleFullscreen}/>
@@ -2117,16 +2035,17 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         type="button"
         aria-controls="archive-navigation"
         aria-expanded={archiveOpen}
-        aria-label={archiveOpen ? t("Unterricht schließen") : t("Unterricht öffnen")}
-        title={archiveOpen ? t("Unterricht schließen") : t("Unterricht öffnen")}
+        inert={!archiveOpen}
+        aria-label={t("Unterricht schließen")}
+        title={t("Unterricht schließen")}
         onClick={toggleArchive}
       >
-        <span className="archive-toggle-icon archive-toggle-icon-close" aria-hidden="true">
-          <Icon name="archiveClose"/>
-        </span>
-        <span className="archive-toggle-icon archive-toggle-icon-open" aria-hidden="true">
-          <Icon name="archiveOpen"/>
-        </span>
+        <Icon name="archiveClose"/>
+      </button>
+      <button ref={archiveEdgeRef} className="archive-edge" type="button" inert={archiveOpen}
+        aria-controls="archive-navigation" aria-expanded={archiveOpen}
+        aria-label={t("Unterricht öffnen")} title={t("Unterricht öffnen")} onClick={toggleArchive}>
+        <Archive size={17} aria-hidden="true"/><span>{t("Unterrichtsarchiv")}</span>
       </button>
 
       <section
@@ -2377,6 +2296,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
 
       <nav
         data-ui="toolbar"
+        id="teacher-tools"
+        data-preview={pendingDock ?? undefined}
         ref={toolbarRef}
         className={`toolbar${dragPoint ? " is-dragging" : ""}${!toolbarVisible ? " is-concealed" : ""}${!dragPoint && (openColorTool || activeTool === "shape" || insertMenu) ? " has-context-options" : ""}`}
         aria-label={t("Werkzeuge")}
@@ -2388,8 +2309,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           className="drag-handle"
           type="button"
           aria-label={t("Werkzeugleiste verschieben")}
-          onPointerDown={startToolbarDrag}
-          onKeyDown={dockToolbarWithKeyboard}
+          aria-expanded={dockMenu}
+          {...gripHandlers}
         >
           <GripVertical aria-hidden="true" strokeWidth={2}/>
         </button>
@@ -2474,7 +2395,8 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           </button>
         )}
         {!compactDock && visibilityButton}
-        {toolbarVisible && <ToolbarTooltip dock={toolbar}/>}
+        {toolbarVisible && !dockMenu && !dragPoint && <ToolbarTooltip dock={toolbar}/>}
+        {toolbarVisible && chooser}
         {insertMenu && (
           <div
             ref={insertPopoverRef}
@@ -2525,15 +2447,19 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         )}
       </nav>
 
-      {!toolbarVisible && <button
+      {previewLabel}
+      <button
         ref={toolbarRecallRef}
+        inert={toolbarVisible}
+        aria-controls="teacher-tools"
+        aria-expanded={toolbarVisible}
         className="toolbar-recall"
         type="button"
         aria-label={t("Werkzeugleiste einblenden")}
         aria-keyshortcuts="^"
         title={t("Werkzeugleiste einblenden (^)")}
         onClick={toggleToolbarVisibility}
-      ><FluentToolbarIcon name="toolbarToggle"/></button>}
+      ><PencilRuler aria-hidden="true" size={17}/>{t("Werkzeugleiste")}</button>
 
       <input
         ref={materialInputRef}

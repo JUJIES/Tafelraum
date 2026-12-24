@@ -1,4 +1,11 @@
 {
+  "Werkzeugleiste": "Toolbar",
+  "Oben": "Top",
+  "Unten": "Bottom",
+  "Links": "Left",
+  "Rechts": "Right",
+  "Tag / Nacht": "Day / Night",
+  "Unterrichtsarchiv": "Lesson archive",
   "HTML wird geprüft …": "Checking HTML…",
   "Bild wird erstellt …": "Creating image…",
   "HTML wird vorbereitet …": "Preparing HTML…",

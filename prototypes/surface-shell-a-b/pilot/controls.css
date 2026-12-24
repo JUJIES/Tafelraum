@@ -50,6 +50,11 @@
   white-space: nowrap;
   gap: 2px;
 }
+.lesson-controls-bar > [role="status"] {
+  font-size: 13px;
+  color: var(--lesson-controls-ink);
+  padding-inline: 10px;
+}
 .lesson-controls button {
   border: 0;
   background: none;
@@ -183,7 +188,7 @@
   color: var(--toolbar);
 }
 @media (max-width: 1170px) {
-  .lesson-controls .lesson-controls-exit span {
+  .lesson-controls-bar:not(:has(> [role="status"])) .lesson-controls-exit span {
     display: none;
   }
   .lesson-controls .lesson-controls-exit {

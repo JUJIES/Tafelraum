@@ -19,11 +19,11 @@ export function guideActions({ until, glide, press, release, sleep, hide }: Time
     return button;
   }
 
-  async function activate(button: HTMLElement) {
+  async function activate(button: HTMLElement, level = 1) {
     press();
     await sleep(115);
     button.click();
-    release();
+    release('click', level);
   }
 
   async function click(target: HTMLElement | string, keepVisible = false) {
@@ -31,7 +31,7 @@ export function guideActions({ until, glide, press, release, sleep, hide }: Time
     if (button.closest(targets.toolbarItems)) revealTool(button);
     else button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     await glide(() => middle(button));
-    await activate(button);
+    await activate(button, 0.78);
     await sleep(220);
     if (!keepVisible) hide();
     await sleep(230);

@@ -162,7 +162,8 @@ try {
         assert.ok(Math.abs(during.left - during.archive) < 1 && Math.abs(during.right - during.chat) < 1);
         assert.equal(during.content, after.content);
       };
-      for (let i = 0; i < 2; i++) await checkSlide('.archive-toggle', '--archive-progress');
+      await checkSlide('.archive-toggle', '--archive-progress');
+      await checkSlide('.archive-edge', '--archive-progress');
       await checkSlide('.lesson-chat-edge', '--lesson-chat-progress');
       await checkSlide('[aria-label="Assistent einklappen"]', '--lesson-chat-progress');
       await edge.focus();
@@ -292,8 +293,11 @@ try {
       assert.equal(await page.locator('.archive-toggle').getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('.lesson-chat-panel').getAttribute('data-open'), 'true');
       const dock = page.locator('.toolbar');
-      const settleDock = () => page.evaluate(() => new Promise(resolve =>
-        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+      const settleDock = async () => {
+        await settleMotion(page.locator('.workspace'));
+        await settleMotion(dock);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      };
       assert.equal(await page.locator('.topbar .live-clip-tool, .topbar .laser-tool-wrap').count(), 0);
       const pointer = dock.getByRole('button', {name:'Zeiger', exact:true});
       const clip = dock.getByRole('button', {name:'Clip aufnehmen', exact:true});
@@ -310,11 +314,11 @@ try {
             const top = rect('.topbar').bottom;
             const vertical = side === 'left' || side === 'right';
             const fits = vertical
-              ? bar.top === top && bar.bottom === innerHeight && board.top === top && board.bottom === innerHeight
+              ? bar.top === top && bar.bottom === innerHeight && board.top === top && board.bottom === innerHeight - 10
                 && (side === 'left' ? bar.left === left && bar.right === board.left && board.right === right
                   : board.left === left && board.right === bar.left && bar.right === right)
               : bar.left === left && bar.right === right && board.left === left && board.right === right
-                && (side === 'top' ? bar.top === top && bar.bottom === board.top && board.bottom === innerHeight
+                && (side === 'top' ? bar.top === top && bar.bottom === board.top && board.bottom === innerHeight - 10
                   : board.top === top && board.bottom === bar.top && bar.bottom === innerHeight);
             const buttons = [...document.querySelectorAll('.toolbar-items button')];
             const invalid = buttons.filter(button => {
@@ -380,13 +384,40 @@ try {
       await handle.press('ArrowDown');
       await settleDock();
       await dock.locator('.toolbar-visibility-button').click();
-      assert.equal((await page.locator('.workspace').boundingBox()).height, 900 - 68);
+      await settleDock();
+      assert.equal((await page.locator('.workspace').boundingBox()).height, 900 - 68 - 48);
+      assert.equal(await page.locator('.toolbar-recall').innerText(), 'Werkzeugleiste');
       await page.locator('.toolbar-recall').click();
+      await settleDock();
+      await handle.click();
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await settleDock();
+      assert.equal(await page.locator('html').getAttribute('data-toolbar'), 'right');
+      await page.getByRole('button', {name:'Assistent einklappen'}).click();
+      await settleMotion(page.locator('.app-shell'));
+      await dock.locator('.toolbar-visibility-button').click();
+      await settleDock();
+      const recall = page.locator('.toolbar-recall');
+      await settleMotion(recall);
+      const upper = await edge.boundingBox(), lower = await recall.boundingBox();
+      assert.equal(upper.x, lower.x);
+      assert.equal(upper.y + upper.height, lower.y);
+      await recall.click();
+      await settleDock();
+      await edge.click();
+      await settleMotion(page.locator('.app-shell'));
+      await handle.press('ArrowDown');
+      await settleDock();
       const bounds = await page.locator('.workspace').boundingBox();
       const boxHandle = await handle.boundingBox();
       await page.mouse.move(boxHandle.x + 24, boxHandle.y + 24);
       await page.mouse.down();
       await page.mouse.move(bounds.x + 2, bounds.y + 180, {steps:6});
+      await page.waitForFunction(() => document.documentElement.dataset.toolbar === 'left');
+      assert.equal(await page.evaluate(() => localStorage.getItem('surface-lab-toolbar')), 'bottom');
+      await page.mouse.move(bounds.x + bounds.width/2, bounds.y + bounds.height/2);
+      assert.equal(await page.locator('.dock-preview').getAttribute('data-side'), 'left');
       await page.mouse.up();
       await page.waitForFunction(()=>document.documentElement.dataset.toolbar === 'left');
       await page.setViewportSize({width:960, height:620});

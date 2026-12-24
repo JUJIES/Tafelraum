@@ -2,7 +2,10 @@ import type { ComponentProps, ComponentType } from 'react';
 import type { App } from '../src/App';
 import type { Timeline } from './timeline';
 
+import type { LessonEffects } from './voice';
+
 export type Tutorial = {
+  effects?: LessonEffects;
   order?: number;
   format?: 'demo' | 'practice';
   initialLessonId?: string;
@@ -14,6 +17,7 @@ export type Tutorial = {
   images: { src: string; alt: string }[];
   lines: Record<string, string>;
   audio: Record<string, string>;
+  pauseAfterMs?: Partial<Record<string, number>>;
   chapters: { id: string; title: string; cues: string[] }[];
   create: () => TutorialSession;
 };
@@ -21,9 +25,10 @@ export type Tutorial = {
 export type CueState = { step: string; beat: string };
 export type Highlight = {
   surface?: HTMLElement | null;
+  pulse?: 'once' | 'twice';
   // Canvas objects share a DOM surface but have distinct projected bounds.
-  region?: { id: string; rect: DOMRect };
-  icon?: HTMLElement | null;
+  region?: { id: string; rect: DOMRect; borderRadius: string };
+  icon?: HTMLElement | readonly HTMLElement[] | null;
   canvas?: boolean;
   dim?: boolean;
 };
@@ -39,7 +44,7 @@ export type TutorialSession = {
   run: (timeline: Timeline) => Promise<void>;
   caption?: (state: CueState) => string | undefined;
   highlight?: (state: CueState) => Highlight;
-  pointerMaterial?: (state: CueState) => { source: Element | null; title: string; kind: string } | undefined;
+  pointerMaterial?: (state: CueState) => { source: Element | null; title: string; kind: string; pixels?: ImageBitmap } | undefined;
   Overlay?: ComponentType<CueState & { showHint: boolean }>;
   // A demonstration without a handoff finishes after run(). Otherwise evaluate
   // real workspace state on handoff and every subsequent relevant mutation.

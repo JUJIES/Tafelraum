@@ -23,10 +23,11 @@ type Props = {
   muted: boolean;
   toggleMute: () => void;
   exit: () => void;
+  ended: boolean;
   paused: boolean;
   togglePause: () => void;
   text: string;
-  open: boolean;
+  open: boolean | 'preview';
   show: (value: boolean) => void;
   reset: () => void;
 };
@@ -49,9 +50,11 @@ export default function Controls({
   muted,
   toggleMute,
   exit,
+  ended,
   paused,
   togglePause,
 }: Props) {
+  const playback = paused ? 'Fortsetzen' : 'Pause';
   const bar = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   function close() {
@@ -61,7 +64,7 @@ export default function Controls({
   useEffect(() => {
     if (!open) return;
     const active = bar.current?.querySelector<HTMLButtonElement>('[aria-current=step]');
-    active?.focus({ preventScroll: true });
+    if (open === true) active?.focus({ preventScroll: true });
     active?.scrollIntoView({ block: 'nearest' });
     function outside(e: PointerEvent) {
       if (!bar.current?.contains(e.target as Node)) show(false);
@@ -107,7 +110,7 @@ export default function Controls({
           </div>
         </nav>
       )}
-      {caption && !open && (
+      {caption && !open && !ended && (
         <p key={text} aria-live="polite">
           {text}
         </p>
@@ -119,52 +122,57 @@ export default function Controls({
             Lektion: <strong>{title}</strong>
           </span>
         </div>
-        <button
-          disabled={busy}
-          ref={trigger}
-          className="lesson-controls-switch" data-guide-control="steps"
-          aria-expanded={open}
-          onClick={() => show(!open)}
-          title="Schritte anzeigen"
-        >
-          <strong>{steps[step]}</strong>
-          <span>
-            ({step + 1} von {steps.length})
-          </span>
-          {open ? <ChevronUp /> : <ChevronDown />}
-        </button>
-        <button
-          disabled={busy}
-          data-guide-control="pause"
-          title={paused ? 'Fortsetzen' : 'Pause'}
-          aria-label={paused ? 'Fortsetzen' : 'Pause'}
-          onClick={togglePause}
-        >
-          {paused ? <Play /> : <Pause />}
-        </button>
-        {hasAudio && (
-          <button
-            disabled={busy}
-            title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-            aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
-            onClick={toggleMute}
-          >
-            {muted ? <VolumeX /> : <Volume2 />}
-          </button>
+        {ended ? <strong role="status">Vorführung beendet</strong> : (
+          <>
+            <button
+              disabled={busy}
+              ref={trigger}
+              className="lesson-controls-switch" data-guide-control="steps"
+              aria-expanded={!!open}
+              onClick={() => show(!open)}
+              title="Schritte anzeigen"
+            >
+              <strong>{steps[step]}</strong>
+              <span>
+                ({step + 1} von {steps.length})
+              </span>
+              {open ? <ChevronUp /> : <ChevronDown />}
+            </button>
+            <button
+              disabled={busy}
+              data-guide-control="pause"
+              title={playback}
+              aria-label={playback}
+              onClick={togglePause}
+            >
+              {paused ? <Play /> : <Pause />}
+            </button>
+            {hasAudio && (
+              <button
+                disabled={busy}
+                title={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+                aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+                onClick={toggleMute}
+              >
+                {muted ? <VolumeX /> : <Volume2 />}
+              </button>
+            )}
+            <button
+              title="Erklärtext"
+              aria-label="Erklärtext"
+              aria-pressed={caption}
+              onClick={() => {
+                show(false);
+                read(!caption);
+              }}
+            >
+              <Captions />
+            </button>
+          </>
         )}
         <button
-          title="Erklärtext"
-          aria-label="Erklärtext"
-          aria-pressed={caption}
-          onClick={() => {
-            show(false);
-            read(!caption);
-          }}
-        >
-          <Captions />
-        </button>
-        <button
           className="lesson-controls-exit" data-guide-control="exit"
+          data-lesson-ready={ended ? '' : undefined}
           title={endTitle}
           aria-label={endTitle}
           onClick={() => {
@@ -173,7 +181,7 @@ export default function Controls({
           }}
         >
           <X />
-          <span>Beenden</span>
+          <span>{ended ? endTitle : 'Beenden'}</span>
         </button>
       </div>
     </section>

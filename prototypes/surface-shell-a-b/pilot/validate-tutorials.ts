@@ -28,6 +28,16 @@ export function validateTutorials(modules: Record<string, Tutorial>) {
     );
     const cues = lesson.chapters.flatMap((c) => c.cues);
     checkIds(cues, lesson.id);
+    const { pauseAfterMs } = lesson;
+    if (pauseAfterMs !== undefined) {
+      if (
+        !pauseAfterMs || typeof pauseAfterMs !== 'object' || Array.isArray(pauseAfterMs) ||
+        Object.entries(pauseAfterMs).some(([cue, ms]) =>
+          !cues.includes(cue) || typeof ms !== 'number' || !Number.isInteger(ms) || ms < 0 || ms > 10000
+        )
+      )
+        throw Error('Invalid pauseAfterMs in ' + lesson.id);
+    }
     if (cues.some((id) => ['welcome', 'preparing', 'error'].includes(id)))
       throw Error('Reserved player cue in ' + lesson.id);
     if (lesson.chapters.some((c) => !c.cues.length) || cues.some((cue) => !Object.hasOwn(lesson.lines, cue)))

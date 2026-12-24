@@ -1,5 +1,6 @@
 // Separate onboarding check. Exercise translated controls, renamed archive
 // records and real overflow in a docked toolbar on the disposable origin.
+import welcome from './tutorials/welcome/chapters.json' with { type: 'json' };
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 import { chooseMaterials, waitForReplacement, withTeacher } from './check-preview.mjs';
@@ -9,7 +10,8 @@ async function verify(engine) {
   const dock = engine === chromium ? 'left' : 'right';
   try {
     // Each concurrent teacher needs its own archive, including on first desktop launch.
-    await Promise.all(['materials', 'welcome'].map((lesson) => withTeacher(engine, async (_, url) => {
+    const lessons = process.argv.includes('--reference') ? ['materials', 'welcome'] : ['welcome'];
+    await Promise.all(lessons.map((lesson) => withTeacher(engine, async (_, url) => {
       const page = await browser.newPage({ viewport: { width: 1024, height: 560 } });
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -48,8 +50,8 @@ async function verify(engine) {
           const json = await response.json();
           for (const group of json.classes) if (group.id === 'class-8b') group.label = '8c';
           for (const subject of json.catalog.subjects) if (subject.id === 'subject-physics') subject.label = 'Science';
-          for (const series of json.catalog.series) if (series.id === 'series-motion') series.label = 'Motion';
-          for (const item of json.catalog.lessons) if (item.id === 'lesson-speed') item.title = 'Race day';
+          for (const series of json.catalog.series) if (series.id === 'series-heat') series.label = 'Heat';
+          for (const item of json.catalog.lessons) if (item.id === 'lesson-water') item.title = 'The cold glass';
           return Response.json(json);
         };
       }, dock);
@@ -67,7 +69,7 @@ async function verify(engine) {
         await page.goto(url);
         await page.getByRole('button', { name: 'Lektionen', exact: true }).click();
         if (lesson === 'materials') await chooseMaterials(page);
-        else await page.getByRole('button', { name: /Willkommen bei Tafelraum/ }).click();
+        else await page.getByRole('button', { name: /Willkommen im Tafelraum/ }).click();
         await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();
         const material = frame.locator('button[data-chat-archive]');
         await frame.locator('button[aria-label="Fit to content"]').waitFor();
@@ -79,11 +81,12 @@ async function verify(engine) {
         await frame.getByRole('button', { name: /Übung starten|Vorführung starten/ }).click();
         await frame.locator('.pil.goal').waitFor();
         if (lesson === 'welcome') {
-          await jump(3, 'archive');
-          await frame.locator('.pil.archive[data-beat="subject"]').waitFor();
-          await frame.locator('.archive-subject > summary', { hasText: 'Science' }).waitFor();
-          await frame.locator('.lesson-link[aria-current="page"]', { hasText: 'Race day' }).waitFor();
-          await jump(8, 'library');
+          await jump(welcome.findIndex((chapter) => chapter.id === 'archive') + 1, 'archive');
+          // Only the class is highlighted during navigation. Observe the actual
+          // open folder rather than the earlier overview's subject pulse.
+          await frame.locator('.archive-subject[open] > summary', { hasText: 'Science' }).waitFor();
+          await frame.locator('.lesson-link[aria-current="page"]', { hasText: 'The cold glass' }).waitFor();
+          await jump(welcome.findIndex((chapter) => chapter.id === 'library') + 1, 'library');
         } else await jump(3, 'open');
         const close = frame.locator('button[aria-label="Close materials"]');
         await close.waitFor();

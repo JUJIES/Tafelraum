@@ -1,7 +1,9 @@
+import "./archive-path.css";
 import { navigateMenu } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Check, ClipboardPaste, Copy, CopyPlus, Folder, FolderOpen, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { AgentActivityMark, type LessonActivities } from "./agent-activity";
 import { ClassPicker } from "./ClassPicker";
 import { canPasteArchiveItem, archiveTrashDecision, type ArchiveMutableTarget, reorderSiblingGroupIds, reorderSiblingIds, type ArchiveClipboardItem, type ArchivePasteTarget, type ArchiveTrashItem, type CatalogDropPosition, type CatalogOrderLevel, type LessonClass, type LessonSeries, type LessonSubject, type TestLesson } from "./lesson-catalog";
 import { formatLessonDate, nextPlanningDate } from "./lesson-labels";
@@ -226,7 +228,140 @@ function InlineLessonTitle({ initialValue = "", scheduledFor, onCancel, onSubmit
   );
 }
 
-import {AgentActivityMark,type LessonActivities} from './agent-activity';
+// Measure the rendered tree, including wrapped labels, editors and dates. Only
+// this decorative layer animates: focus and the selected lesson remain native.
+function ArchiveTree({ children }: { children: ReactNode }) {
+  const ref = useRef<SVGSVGElement>(null);
+  useLayoutEffect(() => {
+    const svg = ref.current!;
+    const tree = svg.parentElement!;
+    const [head, tail] = svg.querySelectorAll("path");
+    const pin = svg.querySelector("circle")!;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    const iconRadius = 10;
+    const turnRadius = 6;
+    const inset = iconRadius + turnRadius;
+
+    const probe = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    function length(d: string) {
+      probe.setAttribute("d", d);
+      return probe.getTotalLength();
+    }
+
+    function measure() {
+      const row = tree.querySelector<HTMLElement>('.lesson-link[aria-current="page"]');
+      const series = row?.closest<HTMLDetailsElement>(".archive-series");
+      const subject = series?.closest<HTMLDetailsElement>(".archive-subject");
+      if (!row || !series || !subject?.open) return null;
+      const bounds = svg.getBoundingClientRect();
+      const folder = (branch: HTMLElement) => {
+        const r = branch.querySelector(".archive-folder-icon")!.getBoundingClientRect();
+        return { x: r.x + r.width / 2 - bounds.x, y: r.y + r.height / 2 - bounds.y };
+      };
+      const parent = folder(subject);
+      const branch = folder(series);
+      const title = row.querySelector(".lesson-link-title")!;
+      const endX = row.getBoundingClientRect().left - bounds.x + 1;
+      const endY = title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).lineHeight) / 2 - bounds.y;
+      const turn = ({ x, y }: { x: number; y: number }, toX: number, toY: number) =>
+        `M${x} ${y + iconRadius} V${toY - turnRadius} q0 ${turnRadius} ${turnRadius} ${turnRadius} H${toX}`;
+      const first = turn(parent, branch.x - iconRadius, branch.y);
+      const last = series.open ? turn(branch, endX, endY) : "";
+      const split = length(first);
+      return { subject, series, row, parent, branch, first, last, endX, endY, split, length: split + (last ? length(last) : 0) };
+    }
+
+    type Route = ReturnType<typeof measure>;
+    let current: Route = null;
+    let destination: Route = null;
+    let distance = 0;
+    let alpha = 0;
+
+    function paint(route: Route, amount: number, opacity: number) {
+      current = route;
+      distance = amount;
+      alpha = opacity;
+      const draw = (path: SVGPathElement, d: string, visible: number) => {
+        const shape = visible > 0 ? d : "";
+        if (path.getAttribute("d") !== shape) path.setAttribute("d", shape);
+        if (route && visible > 0) path.setAttribute("stroke-dasharray", visible + " " + route.length);
+      };
+      draw(head, route?.first ?? "", amount);
+      draw(tail, route?.last ?? "", amount - (route?.split ?? 0));
+      if (route?.last && opacity) {
+        pin.setAttribute("cx", String(route.endX));
+        pin.setAttribute("cy", String(route.endY));
+      }
+      pin.setAttribute("opacity", String(opacity));
+    }
+
+    function update() {
+      const next = measure();
+      if (!reduced.matches && next?.row === destination?.row && next?.first === destination?.first && next?.last === destination?.last) return;
+      const switching = destination?.row !== next?.row || Boolean(destination?.last) !== Boolean(next?.last);
+      destination = next;
+      cancelAnimationFrame(frame);
+      const finish = () => paint(next, next?.length ?? 0, next?.last ? 1 : 0);
+      if (reduced.matches || !switching || !tree.clientWidth) return finish();
+
+      // Retract only to the common part of the old and new paths. Restart
+      // interrupted switches at their visible length, without moving the dot.
+      const old = current;
+      let shared = 0;
+      if (old && next && old.subject === next.subject) {
+        if (old.series !== next.series) shared = Math.min(old.branch.y, next.branch.y) - old.parent.y - inset;
+        else if (old.last && next.last) shared = old.split + Math.min(old.endY, next.endY) - old.branch.y - inset;
+        else shared = old.split;
+      }
+      const from = distance;
+      const end = next?.length ?? 0;
+      shared = Math.max(0, Math.min(from, end, shared));
+      const travel = from + end - 2 * shared;
+      const initialAlpha = alpha;
+      const fade = 48 * initialAlpha;
+      const move = Math.min(196, 102 + travel * .29);
+      const start = performance.now();
+      function tick(time: number) {
+        const t = Math.max(0, time - start);
+        if (t < fade) paint(old, from, initialAlpha * (1 - t / fade));
+        else if (t < fade + move) {
+          const p = (t - fade) / move;
+          const step = travel * p * p * (3 - 2 * p);
+          paint(step < from - shared ? old : next, shared + Math.abs(from - shared - step), 0);
+        } else if (next?.last && t < fade + move + 78) paint(next, end, (t - fade - move) / 78);
+        else return finish();
+        frame = requestAnimationFrame(tick);
+      }
+      frame = requestAnimationFrame(tick);
+    }
+
+    current = destination = measure();
+    paint(current, current?.length ?? 0, current?.last ? 1 : 0);
+    const resize = new ResizeObserver(update);
+    resize.observe(tree);
+    const changes = new MutationObserver(update);
+    changes.observe(tree, { subtree: true, childList: true, attributeFilter: ["aria-current", "open"] });
+    reduced.addEventListener("change", update);
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+      reduced.removeEventListener("change", update);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return (
+    <div className="archive-tree">
+      <div className="archive-branches">
+        <svg ref={ref} className="archive-path" aria-hidden="true">
+          <path/><path/><circle r="3.3"/>
+        </svg>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, isOpen, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
   activities: LessonActivities;
   classesEditable: boolean;
@@ -266,31 +401,8 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
   const [dropTarget, setDropTarget] = useState<(ArchiveDragItem & { position: CatalogDropPosition }) | null>(null);
   const draggedItemRef = useRef<ArchiveDragItem | null>(null);
   const subjectSelectionAnchorRef = useRef<string | null>(null);
-  const openingTimersRef = useRef(new Map<HTMLDetailsElement, number>());
   const activeClass = lessonClasses.find((lessonClass) => lessonClass.id === activeClassId) ?? lessonClasses[0];
   const archiveEditing = Boolean(createTarget || renamingLessonId || renamingFolder);
-
-  useEffect(() => () => {
-    openingTimersRef.current.forEach((timer) => window.clearTimeout(timer));
-    openingTimersRef.current.clear();
-  }, []);
-
-  const cueArchiveOpening = (event: ReactMouseEvent<HTMLElement>) => {
-    if (event.defaultPrevented) return;
-    const branch = event.currentTarget.parentElement;
-    if (!(branch instanceof HTMLDetailsElement)) return;
-    const previousTimer = openingTimersRef.current.get(branch);
-    if (previousTimer !== undefined) window.clearTimeout(previousTimer);
-    openingTimersRef.current.delete(branch);
-    branch.classList.remove("is-opening");
-    if (branch.open || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // Native <details> remains the source of truth; this class only cues the brief reveal.
-    branch.classList.add("is-opening");
-    openingTimersRef.current.set(branch, window.setTimeout(() => {
-      branch.classList.remove("is-opening");
-      openingTimersRef.current.delete(branch);
-    }, 360));
-  };
 
   useLayoutEffect(() => {
     if (contextMenu && menuTrigger.current) {
@@ -638,7 +750,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
 
       {copyModeError && <p className="archive-copy-error" role="alert">{t(copyModeError)}</p>}
 
-      <div className="archive-tree">
+      <ArchiveTree>
         {activeClass.subjects.map((subject) => {
           const subjectDragItem: ArchiveDragItem = { level: "subject", id: subject.id, parentId: activeClass.id };
           const subjectDragState = dragStateFor(subjectDragItem);
@@ -653,10 +765,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                 data-subject-id={subject.id}
                 data-drop-position={subjectDragState.dropPosition}
                 data-selected={subjectSelected || undefined}
-                onClick={(event) => {
-                  selectSubjectFromPointer(event, subject.id, subjectIds);
-                  cueArchiveOpening(event);
-                }}
+                onClick={(event) => selectSubjectFromPointer(event, subject.id, subjectIds)}
                 onDragStart={(event) => beginArchiveDrag(event, subjectDragItem)}
                 onDragOver={(event) => updateArchiveDropTarget(event, subjectDragItem)}
                 onDragLeave={clearDropTarget}
@@ -705,18 +814,17 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                     }}
                   />
                 )}
-                {subject.series.map((series, seriesIndex) => {
+                {subject.series.map((series) => {
                   const seriesDragItem: ArchiveDragItem = { level: "series", id: series.id, parentId: subject.id };
                   const seriesDragState = dragStateFor(seriesDragItem);
                   const seriesIds = subject.series.map((candidate) => candidate.id);
                   return (
-                    <details className="archive-branch archive-series" key={series.id} open style={{ "--archive-series-step": Math.min(seriesIndex, 4) } as CSSProperties}>
+                    <details className="archive-branch archive-series" key={series.id} open>
                       <summary
                         className={`archive-sortable${seriesDragState.dragging ? " is-archive-dragging" : ""}${isClipboardSource("series", series.id) ? " is-copy-source" : ""}`}
                         draggable={!archiveEditing}
                         data-series-id={series.id}
                         data-drop-position={seriesDragState.dropPosition}
-                        onClick={cueArchiveOpening}
                         onDragStart={(event) => beginArchiveDrag(event, seriesDragItem)}
                         onDragOver={(event) => updateArchiveDropTarget(event, seriesDragItem)}
                         onDragLeave={clearDropTarget}
@@ -780,7 +888,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                             }}
                           />
                         )}
-                        {series.lessons.map((lesson, lessonIndex) => {
+                        {series.lessons.map((lesson) => {
                           const lessonDragItem: ArchiveDragItem = { level: "lesson", id: lesson.id, parentId: series.id };
                           const lessonDragState = dragStateFor(lessonDragItem);
                           const lessonIds = series.lessons.map((candidate) => candidate.id);
@@ -803,7 +911,6 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
                               draggable={!archiveEditing}
                               data-lesson-id={lesson.id}
                               data-drop-position={lessonDragState.dropPosition}
-                              style={{ "--archive-lesson-step": Math.min(lessonIndex, 4) } as CSSProperties}
                               aria-current={lesson.id === activeLessonId ? "page" : undefined}
                               onClick={() => onLessonSelect(lesson)}
                               onDragStart={(event) => beginArchiveDrag(event, lessonDragItem)}
@@ -880,7 +987,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
             </div>
           </details>
         )}
-      </div>
+      </ArchiveTree>
     </aside>
     {contextMenu && (
       <div

@@ -1,20 +1,21 @@
 # Select checks by impact
 
-Start with the changed action, cue ID or recording. Trace its use in the
-lesson before widening scope. Keep normal app checks independent.
+Start with the changed action, cue ID or recording. Combine applicable rows
+for the affected work. Keep normal app checks independent.
 
 | Change | Proportionate evidence |
 |---|---|
 | Ordinary build, consolidation, unrelated styling | Usual app checks only. No automatic tutorial suite, screenshots, speech generation or audio review. |
 | Icon, name or layout mentioned in a cue | Check the relevant wording and target. Inspect the affected step if meaning, geometry or visibility changed. |
-| Single caption or pronunciation | Review only the affected take, with adjacent context if needed. Verify fingerprints and play the transition. |
+| Single caption or pronunciation | Review only the affected take, with adjacent context if needed. Verify fingerprints and review the transition as described under [One recording](#one-recording). |
 | Interaction, timing or progression | Exercise the affected route, handoff, completion and exit with synthetic data. Check both engines for shared behaviour. |
 | Step navigation | Jump ahead, back and to the same step during playback. Verify entry state, current label, collapsed controls, no stale effects and no duplicate external calls. |
-| New lesson | Accept that lesson end to end, including speech/action timing, pointer motion, recordings, restart, cancellation and return. |
+| New lesson | Check that lesson end to end, including speech/action timing, pointer motion, recordings, restart, cancellation and return. |
+| New lesson, substantial rewrite or requested editorial review | Include [editorial review](lesson-review.md) for the affected story. For a concept or transcript alone, identify what remains unverified in playback. |
 | Explicit full tutorial acceptance | Run all available lesson routes separately from app acceptance. Reuse unchanged audio approvals unless a fresh listening audit is requested or evidence warrants it. |
 
 Escalate only for a demonstrated dependency or failure. No automatic suite hook
-in app builds. Use `node pilot/check-welcome.mjs` for the live overview, adding `--full` for all cues from the chapter list. The separate `check.mjs` exercises material placement. For a narrow visual review navigate directly through the preview.
+in app builds. Use `node pilot/check-welcome.mjs` for the live overview, adding `--full` for all cues from the chapter list. The separate `check.mjs` exercises material placement on an authoring preview started with `node pilot/start.mjs --reference`. For a narrow visual review navigate directly through the preview.
 
 ## Speech and action timing
 
@@ -25,7 +26,9 @@ for timecodes. Ordinary product builds stay separate.
 1. Listen to the accepted local recording. For a cue with one subject, use
    clip-level focus by default. For changes within a line, identify the spoken
    nouns and verbs and listen around each boundary. Save only needed offsets
-   in milliseconds from decoded audio start. Avoid estimating from word count.
+   in milliseconds from decoded audio start. After cuts or retakes, check
+   the marks against the actual words in the final decoded clip. Source
+   offsets and estimated word counts cannot establish sync.
 2. Trace the full sequence. Reveal the relevant target when it is named.
    Allow a short pointer approach before a click. Align press, hold, drag,
    release, opening and closing to the verbs. Verify the visible result before
@@ -45,7 +48,7 @@ for timecodes. Ordinary product builds stay separate.
 
 ## Pointer motion
 
-For each new lesson or revised motion, list the demonstrated approaches,
+For each new lesson or revised motion, identify the demonstrated approaches,
 presses, drags and releases. Watch each at normal speed with the narration.
 Check that the tip arrives before the click, holds at pickup and releases at
 the intended spot. Look for unexplained turns, apparent jumps from a previous
@@ -57,8 +60,8 @@ highlights fade without a full-window flash. When a sidebar opens, check
 captions and controls against its bounds in both window sizes. For the archive
 sequence run `node pilot/check-welcome.mjs --full`.
 
-Run `node pilot/check-motion.mjs` against the running preview for the current
-lesson. Extend the cue and target mapping for new demonstrations. Sample the
+Run `node pilot/check-motion.mjs` against the running preview for material
+placement. Extend the cue and target mapping for new demonstrations. Sample the
 visible tip on animation frames, including fade-in. Compare travelled length
 with the start-to-end distance and measure the final error against live controls
 or the drop event. Check acceleration and braking, not just endpoint accuracy.
@@ -72,10 +75,17 @@ ordinary app builds. Judge naturalness visually as well as numerically.
 
 From `prototypes/surface-shell-a-b/`, keep the ID in `pilot/tutorials/<id>/narration.json`.
 For pronunciation only, preserve its text. For changed wording, update text
-and take together. Use an authorised speech workflow outside the browser.
-Check the audible ending against the final words of the caption. Fingerprints alone cannot detect a truncated take. The pilot uses German speech with OpenAI Marin. Listen for accent, vowels,
-endings, pace, pauses, clipping and consistent tone. Accept only a reviewed
-take. Example for the cue `open` with FFmpeg and ffprobe available:
+and take together. Follow the [voiceover workflow](../../../../scripts/voiceover/README.md)
+for authorised capture, editing and retakes. Match the lesson’s German voice.
+**Willkommen im Tafelraum** uses GPT-Live (`gpt-live-1.2`, `flitz`) and
+**Materialien platzieren** uses Marin. Choose the voice for each new lesson.
+
+Do not play narration through system speakers. Use isolated audio review
+or provide local files for manual listening. Check the first and last sounds
+of each edit against the caption, then review adjacent cuts and pauses in
+context. Check accent, vowels, pace, clipping and consistent tone. If listening
+is pending, report it and leave approval open. Run `--accept` only after
+manual review. Example for the cue `open` with FFmpeg and ffprobe available:
 
 ```sh
 node pilot/recordings.mjs --lesson materials --accept open /path/to/reviewed.wav

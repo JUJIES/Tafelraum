@@ -12,27 +12,34 @@ editing. If the current checkout lacks the pilot, locate the onboarding worktree
 with `git worktree list` in the shared product repo. Never switch an unrelated
 working tree or copy a private archive into the pilot.
 
-- For a discussion, capture recommendations and tradeoffs without building features.
-- For lesson changes, start with the affected cue and its observable outcome.
-  Use [product decisions](references/product.md) for authoring, control, isolation or AI.
-- For every new lesson or demonstration, own the [speech and action review](references/checks.md#speech-and-action-timing)
-  and [pointer review](references/checks.md#pointer-motion) without waiting for a separate request.
-  Derive timing from the actual take. Include all focus changes, UI actions,
-  their visible results, handoff and completion, even without a pointer.
-  Repeat the affected section after narration or action changes.
-- Show the actual operation from start to finish. Open the real panel or menu.
-  Feed approved examples into that UI. Never draw a substitute chat history or
-  simulate an edit by revealing its final image. For ink, inspect the moving tip,
-  growing stroke and saved result at the same time. See [gesture checks](references/checks.md#continuous-gestures).
-- For audio, maintenance or acceptance, use [targeted checks](references/checks.md).
-  Ordinary builds and cosmetic app edits do not trigger tutorial acceptance or listening.
+Teach a practical classroom task in the live application. Help teachers
+understand why a feature matters, how to use it and how to recognise the result.
+For a discussion or concept, stop at recommendations or a plan.
+
+## Choose the relevant guidance
+
+- Plan a lesson, select materials or write German narration with
+  [didactics](references/didactics.md).
+- Stage the live demonstration with [direction](references/direction.md).
+  Use [product decisions](references/product.md) for UI behaviour, control,
+  navigation, isolation and assistant sessions.
+- For every new lesson include [speech and action timing](references/checks.md#speech-and-action-timing),
+  [pointer motion](references/checks.md#pointer-motion) and the applicable
+  [gesture checks](references/checks.md#continuous-gestures). For revisions
+  start with the changed cue and its observable outcome. Use the
+  [impact table](references/checks.md) to select checks and editorial scope.
+- For an editorial assessment use [lesson review](references/lesson-review.md).
 - For classroom explanations shown to students, use the [HTML workflow](../../../docs/agent-video/README.md).
 
 ## Reference standard
 
-Use [Materialien platzieren](../../../prototypes/surface-shell-a-b/pilot/README.md#reference-and-scope)
-as the evolving interaction reference. Keep lesson-specific examples separate
-from shared behaviour. For storage, session lifecycle or a second lesson read
+- [Willkommen im Tafelraum](../../../prototypes/surface-shell-a-b/pilot/README.md#willkommen-im-tafelraum)
+  models a connected classroom story, live demonstration and closing recap.
+- [Materialien platzieren](../../../prototypes/surface-shell-a-b/pilot/README.md#reference-and-scope)
+  models guided interaction, handoff, feedback and success. This authoring reference is available via `node pilot/start.mjs --reference` only.
+
+Borrow the relevant pattern. Choose the subject, duration and chapter count
+for the new goal. For storage, session lifecycle or adding a lesson read
 the [practice architecture](../../../prototypes/surface-shell-a-b/pilot/PRACTICE.md).
 Follow [tutorial authoring](../../../prototypes/surface-shell-a-b/pilot/README.md#adding-a-tutorial). Keep new content in one automatically discovered module. Declare required
 sample contributions in `sample.json`. Keep optional `seed.mjs` and `assets/`
@@ -41,8 +48,7 @@ recovery and must only modify the supplied template, catalogue and index.
 
 ## Find the owner
 
-Work from `prototypes/surface-shell-a-b/`. The current reference is the German
-practice lesson **Materialien platzieren** (sample lesson **Tag und Nacht**). Check these files before assuming a capability exists.
+Work from `prototypes/surface-shell-a-b/`. Check these files before assuming a capability exists.
 
 | Change | Entry point under `pilot/` |
 |---|---|
@@ -50,7 +56,7 @@ practice lesson **Materialien platzieren** (sample lesson **Tag und Nacht**). Ch
 | Sample archive, loopback isolation and lifetime | `practice-archive.mjs`, `practice-server.mjs`, `bootstrap.ts` |
 | Contract and discovery | `tutorial.ts`, `registry.ts`, `validate-tutorials.ts` |
 | Cues, demonstration, handoff and completion | `tutorials/<id>/index.ts`, shared `guide.tsx` |
-| Speech clock, reviewed offsets and browser observations | `voice.ts`, `tutorials/<id>/timing.json`, `check-sync.mjs` via `check.mjs` |
+| Speech clock, reviewed offsets and browser observations | `voice.ts`, `tutorials/<id>/timing.json`, `check-sync.mjs` via `check.mjs` or `check-welcome.mjs` |
 | Shared UI targets and actions | `targets.ts`, `actions.ts`. Reuse app roles and record IDs. Avoid labels, style classes and fixed coordinates. Reveal clipped toolbar items before measuring live bounds. |
 | Pointer movement and path checks | `timeline.ts` (glide), `check-motion.mjs` |
 | Highlights, pointer styling and dialogs | `highlights.ts`, `guide.css` |

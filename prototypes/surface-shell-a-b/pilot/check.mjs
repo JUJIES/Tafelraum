@@ -69,7 +69,7 @@ async function check(engine, drag) {
       'try',
     ];
     const surfaces = {
-      canvas: '.workspace', compare: '.workspace', tools: 'nav.toolbar',
+      canvas: '.workspace', compare: '.workspace',
       library: '.lesson-material-panel', panel: '.lesson-material-panel',
       purpose: '[data-material-path="Morgen.png"]', pick: '[data-material-path="Morgen.png"]',
       try: '[data-material-path="Nacht.png"]',
@@ -77,7 +77,15 @@ async function check(engine, drag) {
     for (const [index, name] of steps.entries()) {
       await frame.locator('.pil.' + name).waitFor({ timeout: 22000 });
       assert.equal(ended, index, 'Playback before ' + name);
-      if (name === 'open' || name === 'placed') {
+      if (name === 'tools') {
+        const icons = frame.locator('[data-tool][data-guide-icon]');
+        await icons.first().waitFor();
+        await page.waitForTimeout(600);
+        assert.equal(await icons.count(), await frame.locator('[data-ui="toolbar-items"] [data-tool]').count());
+        assert.ok(await icons.evaluateAll(nodes => nodes.every(node =>
+          getComputedStyle(node).filter === 'none' && getComputedStyle(node.firstElementChild).animationName === 'guide-icon-pulse')));
+        assert.equal(await frame.locator('.guide-spot').evaluate(el => getComputedStyle(el).opacity), '0');
+      } else if (name === 'open' || name === 'placed') {
         const icon = frame.locator(name === 'placed'
           ? '[data-material-path="Morgen.png"] .lesson-material-used[data-guide-icon] svg'
           : 'button[data-chat-archive][data-guide-icon] .fluent-toolbar-icon');

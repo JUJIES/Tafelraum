@@ -213,14 +213,11 @@ test('retire a generation with a slow archive operation without deleting its act
 test('welcome uses only bundled teaching materials in the disposable frame', async (t) => {
   const { parent } = await setup(t);
   const { url } = await json(parent, '/new-lesson', 'POST');
-  const base = '/api/archive/lessons/lesson-speed/';
-  const video = base + 'materials/interactive/laufvergleich/index.html';
-  const calculation = base + 'materials/interactive/tempo-rechenweg-v3/index.html';
+  const base = '/api/archive/lessons/lesson-water/';
+  const video = base + 'materials/interactive/wasserwelten-v12/index.html';
   const get = (page, path) => fetch(new URL(path, page));
-  for (const path of [video, calculation]) {
-    assert.equal((await get(parent, path)).status, 403);
-    assert.equal((await get(url, path)).status, 403);
-  }
+  assert.equal((await get(parent, video)).status, 403);
+  assert.equal((await get(url, video)).status, 403);
   assert.ok((await fetch(url)).ok);
   const worker = await get(url, '/pilot/pdf.worker.min.mjs');
   assert.equal(worker.status, 200);
@@ -236,30 +233,30 @@ test('welcome uses only bundled teaching materials in the disposable frame', asy
   for (const kind of ['script', 'style']) {
     assert.ok(policy.includes(`${kind}-src ${directory.href} 'unsafe-inline'`));
   }
-  const script = await fetch(new URL('app.js', directory), { headers: { 'Sec-Fetch-Site': 'cross-site' } });
-  assert.equal(script.status, 200);
-  assert.equal(script.headers.get('x-content-type-options'), 'nosniff');
-  assert.match(await script.text(), /tafelraumLive/);
   const html = await response.text();
   assert.match(html, /<style>/);
+  assert.match(html, /tafelraumLive/);
   assert.match(html, /welcomeDemo/);
-  const explanation = await get(url, calculation);
-  assert.equal(explanation.status, 200);
-  assert.match(explanation.headers.get('content-security-policy'), /sandbox allow-scripts/);
-  const steps = await explanation.text();
-  assert.match(steps, /welcomeDemo/);
-  assert.match(steps, /getElementById\('next'\).click\(\)/);
-  assert.doesNotMatch(await (await get(url, calculation + '?chat-preview=1')).text(), /welcomeDemo/);
+  assert.match(html, /next\.click\(\)/);
+  assert.doesNotMatch(await (await get(url, video + '?chat-preview=1')).text(), /welcomeDemo/);
   assert.equal((await get(url, base + 'board')).status, 403);
   assert.equal((await get(url, video.replace('index.html', 'manifest.json'))).status, 403);
   const snapshot = await json(url, base + 'board');
-  assert.deepEqual(snapshot.elements.map((e) => e.id), ['intro', 'video', 'calculation']);
+  assert.deepEqual(snapshot.elements.map((e) => e.id), ['intro', 'video', 'observation', 'intro-cover', 'video-cover']);
+  const [question, film, photo, ...covers] = snapshot.elements;
+  assert.ok(photo.x + photo.width < question.x && photo.y === question.y);
+  for (const [i, target] of [question, film].entries()) {
+    const cover = covers[i];
+    assert.equal(cover.customData.role, 'image-cover');
+    assert.equal(cover.customData.imageId, target.id);
+    assert.deepEqual(cover.groupIds, target.groupIds);
+    for (const key of ['x', 'y', 'width', 'height']) assert.equal(cover[key], target[key]);
+  }
   assert.equal(snapshot.elements[0].customData.sourceFileName, 'einstieg.png');
-  assert.equal(snapshot.elements[1].customData.interactiveHtmlId, 'laufvergleich');
-  assert.equal(snapshot.elements[2].customData.interactiveHtmlId, 'tempo-rechenweg-v3');
+  assert.equal(snapshot.elements[1].customData.interactiveHtmlId, 'wasserwelten-v12');
   const list = await json(url, base + 'materials');
-  assert.deepEqual(list.materials.map((m) => m.path).sort(), ['einstieg.png', 'interaktiv/laufvergleich', 'interaktiv/tempo-rechenweg-v3', 'uebung.pdf']);
-  for (const [file, type] of [['einstieg.png', 'image/png'], ['uebung.pdf', 'application/pdf']]) {
+  assert.deepEqual(list.materials.map((m) => m.path).sort(), ['beobachtung.png', 'einstieg.png', 'interaktiv/glasbogen', 'interaktiv/wasserwelten-v12', 'loesungen.pdf']);
+  for (const [file, type] of [['beobachtung.png', 'image/png'], ['einstieg.png', 'image/png'], ['loesungen.pdf', 'application/pdf']]) {
     const path = base + 'materials/file?path=' + file;
     assert.equal((await get(url, path)).status, 403);
     const response = await request(url, path);

@@ -26,3 +26,11 @@ test('reject ambiguous identity and incomplete chapters', () => {
   assert.throws(() => check({ chapters: [{ id: 'goal', cues: ['welcome'] }] }), /Reserved/);
   assert.throws(() => check({ lines: {} }), /Missing/);
 });
+
+test('only known cues can override their pause with whole milliseconds from 0 to 10000', () => {
+  assert.equal(check({ pauseAfterMs: { [cues[0]]: 0, [cues[1]]: 10000 } }).length, 1);
+  for (const ms of [-1, 10001, 1.5, NaN, Infinity, '500', null, undefined])
+    assert.throws(() => check({ pauseAfterMs: { [cues[0]]: ms } }), /pauseAfterMs/);
+  for (const pauseAfterMs of [{ unknown: 500 }, null, [], 42])
+    assert.throws(() => check({ pauseAfterMs }), /pauseAfterMs/);
+});

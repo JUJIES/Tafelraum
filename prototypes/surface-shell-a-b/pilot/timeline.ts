@@ -1,4 +1,5 @@
-import { find, targets } from './targets';
+import { find, targets } from './targets.ts';
+import type { Tutorial } from './tutorial';
 import type { Narrator } from './voice';
 const rect = (el: HTMLElement) => el.getBoundingClientRect();
 export const middle = (el: HTMLElement) => {
@@ -11,9 +12,11 @@ type Playback = {
   player: Narrator;
   pointer: HTMLElement;
   stopped: { current: boolean };
-  lines: Record<string, string>;
+  lines: Tutorial['lines'];
+  pauseAfterMs?: Tutorial['pauseAfterMs'];
   chapterOf: (cue: string) => number;
   from: number;
+  previewSteps: (open: boolean) => void;
   mark: (beat: string) => void;
   setStep: (cue: string) => void;
   play: (cue: string) => void;
@@ -25,9 +28,11 @@ export function createTimeline({
   pointer,
   stopped,
   lines,
+  pauseAfterMs = {},
   chapterOf,
   from,
   mark,
+  previewSteps,
   setStep,
   play,
 }: Playback) {
@@ -83,7 +88,7 @@ export function createTimeline({
     do {
       line = player.finished();
       await line;
-      await sleep(900);
+      await sleep(Object.hasOwn(pauseAfterMs, name) ? pauseAfterMs[name]! : 900);
     } while (line !== player.finished());
   }
 
@@ -153,14 +158,23 @@ export function createTimeline({
     from,
     chapterOf,
     mark,
+    previewSteps,
     sleep,
     until,
     at,
     present,
     move,
     glide,
+    effect: (name: Parameters<Narrator['effect']>[0], level = 1) => {
+      check();
+      player.effect(name, level);
+    },
     press: () => pointer.classList.add('tap'),
-    release: () => pointer.classList.remove('tap'),
+    release: (sound: 'click' | 'drop' | null = 'click', level = 1) => {
+      check();
+      pointer.classList.remove('tap');
+      if (sound) player.effect(sound, level);
+    },
     hide: () => {
       pointer.classList.remove('arrive');
       pointer.style.opacity = '0';

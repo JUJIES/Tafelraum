@@ -110,7 +110,7 @@ try {
     page.on('pageerror', error => errors.push(`${mode}: ${error.message}`));
     const observedDemoImages = [];
     page.on('response', response => {
-      if (/\.woff2(?:\?|$)/.test(response.url()) && !response.ok()) errors.push(`${mode} font ${response.status()}: ${response.url()}`);
+      if (/\.woff2(?:\?|$)/.test(response.url()) && !response.ok() && response.status() !== 304) errors.push(`${mode} font ${response.status()}: ${response.url()}`);
       if (/transport-set.*\.png(?:\?|$)/.test(response.url()) && response.headers()['content-type']?.startsWith('image/png')) observedDemoImages.push(response.url());
     });
     await page.goto(origin);
@@ -245,7 +245,9 @@ try {
       assert.deepEqual(images.map(({x,y,width,height})=>({x,y,width,height})),[
         {x:40,y:140,width:920,height:720},{x:1016,y:350,width:200,height:300}]);
       assert.equal(images[0].roundness.value,20);
-      assert.equal(images[1].roundness,null);
+      assert.deepEqual(images[1].roundness,{type:3,value:14});
+      assert.deepEqual(images[1].roundness,media[2].roundness);
+      assert.deepEqual(restored[1].roundness,images[1].roundness);
       assert.equal(images[1].customData.sourcePageNumber,3);
       assert.deepEqual(media.map(item=>item.customData.materialKind ?? item.customData.surfaceKind),['audio','video','interactive-html','youtube','embedded-app']);
       assert.equal(media[2].customData.interactiveHtmlPageOrientation,'landscape');

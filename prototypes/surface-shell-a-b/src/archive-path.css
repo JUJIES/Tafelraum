@@ -1,0 +1,67 @@
+.archive-branches {
+  position: relative;
+}
+
+.archive-path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--highlight, var(--accent));
+  fill: currentColor;
+  z-index: 1;
+}
+
+.archive-path path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.75;
+}
+
+.archive-branch > summary:focus-visible {
+  outline: 2px solid var(--highlight, var(--accent));
+  outline-offset: -2px;
+}
+
+.archive-tree .lesson-link[aria-current="page"] .lesson-link-title::before {
+  display: none;
+}
+
+.archive-tree .lesson-link[aria-current="page"] .lesson-link-title,
+.archive-branch:not([open]):has([aria-current="page"]) > summary .archive-branch-label {
+  color: color-mix(in srgb, var(--highlight, var(--accent)) 72%, var(--text));
+}
+
+.archive-series:has([aria-current="page"]) > summary .archive-branch-label {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .archive-branch-label, .lesson-link-title {
+    transition: color var(--control-select);
+  }
+
+  /* Keep the native summary toggle, keyboard activation and open state.
+     Older engines without intrinsic-size interpolation toggle immediately. */
+  @supports (interpolate-size: allow-keywords) {
+    .archive-branch::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      overflow-clip-margin: 16px;
+      block-size: 0;
+      opacity: 0;
+      transition: block-size 185ms cubic-bezier(.4,0,.7,1), opacity 150ms ease,
+        content-visibility 185ms allow-discrete;
+    }
+
+    .archive-branch[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+      transition: block-size 230ms cubic-bezier(.22,.7,.25,1), opacity 175ms ease,
+        content-visibility 230ms allow-discrete;
+    }
+  }
+}

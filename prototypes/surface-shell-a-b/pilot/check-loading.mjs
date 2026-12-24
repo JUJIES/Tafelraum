@@ -2,7 +2,7 @@
 // No child may start before the board is ready and its writes have settled.
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { chooseMaterials, withTeacher } from './check-preview.mjs';
+import { chooseWelcome, withTeacher } from './check-preview.mjs';
 
 async function verify(engine, url) {
   const browser = await engine.launch();
@@ -23,8 +23,8 @@ async function verify(engine, url) {
     await page.goto(url);
     await loading;
     await page.getByRole('button', { name: 'Lektionen', exact: true }).click();
-    await chooseMaterials(page);
-    await page.getByText('Übung wird vorbereitet …', { exact: true }).waitFor({ timeout: 2000 });
+    await chooseWelcome(page);
+    await page.getByText('Lektion wird vorbereitet …', { exact: true }).waitFor({ timeout: 2000 });
     assert.equal(launches, 0);
     gate.resolve();
     await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();

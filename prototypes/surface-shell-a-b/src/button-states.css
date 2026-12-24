@@ -23,7 +23,7 @@ button:focus-visible {
     .text-formatting-font-button, .text-formatting-size-button, .context-formatting-button,
     .image-crop-mode-menu button, .live-host-trigger, .live-host-icon,
     .live-target-clear, .live-host-copy, .live-host-error button,
-    .student-preview-header > button, .clip-context-menu button, .clip-undo button,
+    .student-preview-header > button, .clip-context-menu button,
     .clip-frame button:not(.clip-resize):not(.clip-number),
     .room-video-controller button,
     :is(dialog, [role="dialog"]) button:not(:is(

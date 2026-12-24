@@ -5,7 +5,7 @@ import { servePractice } from './practice-server.mjs';
 
 const run = await createPracticeRun();
 try {
-  await build({ logLevel: 'error', build: { outDir: run.web } });
+  await build({ mode: process.argv.includes('--reference') ? 'practice-reference' : 'production', logLevel: 'error', build: { outDir: run.web } });
   const preview = await servePractice(run, Number(process.env.PILOT_PORT ?? 51985));
   console.log(preview.launcher);
   await new Promise((resolve) => {

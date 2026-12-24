@@ -166,8 +166,31 @@ try {
   await Promise.all([confirmedCatalog(c => c.lessons.some(l => l.title === b)), title.press("Enter")]);
   await current(b);
   const bId = (await catalog()).lessons.find(l => l.title === b).id;
+  async function checkArchivePin() {
+    await page.waitForFunction(() => {
+      const pin = document.querySelector('.archive-path circle[opacity="1"]');
+      const title = document.querySelector('.lesson-link[aria-current="page"] .lesson-link-title');
+      if (!pin || !title) return false;
+      const dot = pin.getBoundingClientRect();
+      const line = title.getBoundingClientRect();
+      return dot.width > 0 && dot.right < line.left &&
+        Math.abs(dot.top + dot.height / 2 - line.top - parseFloat(getComputedStyle(title).lineHeight) / 2) < 1;
+    });
+  }
+  await checkArchivePin();
   await row(a).click();
   await current(a);
+  await checkArchivePin();
+  // Native keyboard toggles must not change the active lesson. With reduced
+  // motion the path ends at the closed series and resumes at its title.
+  await page.emulateMedia({reducedMotion: "reduce"});
+  const branch = page.locator(".archive-series > summary").first();
+  await branch.press("Enter");
+  await page.locator('.archive-path circle[opacity="0"]').waitFor({state: "attached"});
+  assert.equal(await page.locator('.lesson-link[aria-current="page"]').getAttribute("data-lesson-id"), aId);
+  await branch.press("Enter");
+  await checkArchivePin();
+  await page.emulateMedia({reducedMotion: "no-preference"});
   await trash(a, false);
   assert.deepEqual((await catalog()).trash, []);
 

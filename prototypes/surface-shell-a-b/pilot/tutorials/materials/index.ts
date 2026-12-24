@@ -2,7 +2,7 @@ import type { CanvasPort, CanvasViewportPoint } from '../../../src/canvas/canvas
 import type { Tutorial, TutorialSession } from '../../tutorial';
 import { middle } from '../../timeline';
 import { guideActions, materialGrip, setArchiveOpen } from '../../actions';
-import { find, targets } from '../../targets';
+import { find, targets, toolbarIcons } from '../../targets';
 import lines from './narration.json';
 import timing from './timing.json';
 import morning from './assets/Morgen.png';
@@ -220,6 +220,7 @@ function create(): TutorialSession {
       mark('');
     },
     highlight({ step, beat }) {
+      if (step === 'tools') return { icon: toolbarIcons() };
       const iconHost =
         step === 'placed' && beat === 'check'
           ? row('Morgen')?.querySelector<HTMLElement>(targets.materialUsed)
@@ -230,8 +231,6 @@ function create(): TutorialSession {
         switch (step) {
           case 'canvas':
             return board();
-          case 'tools':
-            return find(targets.toolbar);
           case 'open':
             return beat === 'expanded' ? find(panel) : null;
           case 'library':

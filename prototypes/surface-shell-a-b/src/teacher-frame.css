@@ -1,0 +1,119 @@
+/* One continuous surface. Panel progress also drives the light falloff. */
+.app-shell {
+  --archive-panel-width: clamp(214px, 22vw - 12px, 304px);
+  --highlight: var(--accent);
+  --hover-fill: color-mix(in srgb, var(--text) 8%, transparent);
+  --dim: rgb(88 72 57 / 15%);
+  --lit: rgb(255 255 253 / 90%);
+  --rim: rgb(255 255 255 / 62%);
+  --contact: rgb(49 35 17 / 19%);
+  --right-edge: var(--lesson-chat-width, 0px);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(var(--lit), color-mix(in srgb, var(--lit) 82%, transparent) 44px, transparent 174px),
+    linear-gradient(to right, var(--dim) calc(var(--archive-offset) - 78px), transparent calc(var(--archive-offset) + 68px)),
+    linear-gradient(to left, var(--dim) calc(var(--right-edge) - 78px), transparent calc(var(--right-edge) + 68px));
+}
+:root[data-theme=dark] .app-shell {
+  --highlight: #82dabb;
+  --dim: rgb(0 0 0 / 20%);
+  --lit: rgb(255 255 255 / 7%);
+  --rim: rgb(255 255 255 / 8%);
+  --contact: rgb(0 0 0 / 42%);
+  background-color: color-mix(in srgb, var(--canvas) 78%, var(--toolbar));
+}
+.app-shell::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto calc(var(--right-edge) - 40px) 0 calc(var(--archive-offset) - 40px);
+  height: 112px;
+  background: radial-gradient(ellipse 50% 100% at 50% 100%, var(--lit), transparent);
+}
+.app-shell :is(.topbar, .archive-panel, .toolbar, .lesson-chat-panel:not([data-workspace])) {
+  background: transparent;
+  border: none;
+}
+.app-shell .workspace { border-radius: 28px; box-shadow: 0 1px var(--rim); }
+.app-shell .workspace::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 3px var(--contact), inset 0 5px 13px -3px var(--contact);
+}
+.archive-panel, .archive-toggle { opacity: var(--archive-progress); }
+.archive-edge {
+  position: absolute;
+  inset: 68px auto 0 0;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  opacity: clamp(0, 1 - var(--archive-progress) * 3, 1);
+}
+.archive-edge svg { transform: rotate(90deg); }
+.app-shell .lesson-chat-edge {
+  left: auto;
+  right: 0;
+  opacity: clamp(0, 1 - var(--lesson-chat-progress) * 3, 1);
+}
+.app-shell :is(.archive-edge,.lesson-chat-edge) { width:48px; isolation:isolate; }
+.app-shell :is(.archive-edge,.lesson-chat-edge):is(:hover,:focus-visible) { background:transparent; }
+.app-shell :is(.archive-edge,.lesson-chat-edge):is(:hover,:focus-visible)::before {
+  content:"";
+  position:absolute;
+  inline-size:min(196px, 96%);
+  block-size:36px;
+  border-radius:13px;
+  background:var(--hover-fill);
+  z-index:-1;
+}
+.app-shell :is(.archive-edge,.lesson-chat-edge,.archive-toggle)[inert] {
+  visibility:hidden;
+  transition:visibility var(--panel-motion);
+}
+.app-shell .lesson-chat-panel:not([data-workspace]) .lesson-chat-header {border-bottom:none}
+.app-shell .lesson-chat-panel:not([data-workspace]) .lesson-chat-content {width:var(--lesson-chat-expanded-width)}
+.lesson-chat-resize:not(:hover,:focus-visible)::before {background:transparent}
+.app-shell .lesson-chat-question {background:color-mix(in srgb,var(--highlight) 25%,var(--surface))}
+[data-theme=dark] .app-shell .lesson-chat-question {background:color-mix(in srgb,var(--highlight) 14%,var(--surface))}
+.app-shell .lesson-chat-composer {
+  background:color-mix(in srgb,var(--toolbar) 68%,var(--surface));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--highlight) 33%,var(--line)),0 3px 10px #0000000a;
+}
+.app-shell .lesson-chat-composer:focus-within {
+  box-shadow:inset 0 0 0 1.5px var(--highlight),0 0 0 3px color-mix(in srgb,var(--highlight) 10%,transparent);
+}
+@media (max-width:1130px) {
+  .archive-panel {padding-inline:9px}
+  .archive-branch summary {gap:5px}
+  .archive-branch .archive-add-button {width:36px;min-width:36px;flex-basis:36px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .app-shell { --panel-motion: 0s; }
+}
+@media (max-width:1130px) {
+  .archive-panel-header {gap:2px}
+  .class-picker-trigger {gap:4px;padding-inline:5px;font-size:14px}
+}
+@container (max-width:350px) {
+  .app-shell .lesson-chat-header .action-button.icon-only {width:40px;min-width:40px;flex:0 0 40px;padding-inline:0}
+  .app-shell .lesson-chat-title {font-size:13px}
+}
+@container (max-width:307px) {
+  .app-shell .lesson-chat-header .action-button.icon-only {width:36px;min-width:36px;flex-basis:36px}
+  .app-shell .lesson-chat-header {gap:0}
+}

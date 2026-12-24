@@ -5,37 +5,24 @@ import './welcome.css';
 
 // The preview reuses the actual worksheet with a fixed camera while the teacher
 // moves across the canvas. No display discovery or external presentation here.
-function Worksheet() {
+function Worksheet({ enlarged }: { enlarged: boolean }) {
+  const page = board.sheetFrame()?.src;
   return (
-    <aside className="welcome-preview welcome-room" data-guide-target="room-preview">
+    <aside className="welcome-preview welcome-room" data-guide-target="room-preview" data-enlarged={enlarged}>
       <strong>
         <Monitor size={18} /> Raumansicht · Vorschau
       </strong>
-      <img alt="Arbeitsblatt in der Vorschau" src={board.worksheetImage()} />
+      <div className="welcome-page"><iframe title="Arbeitsblatt in der Vorschau" sandbox="allow-scripts" src={page} /></div>
     </aside>
   );
 }
 
 export function Overlay({ step, beat }: CueState) {
-  if (step === 'view' && beat === 'projection') return <Worksheet />;
-  const mac = /Mac/.test(navigator.platform);
-  if (step === 'zoom' || (step === 'tools' && beat === 'marker'))
-    return (
-      <div className="welcome-hint">
-        {beat === 'pan' ? (
-          <>
-            <kbd>Leertaste</kbd> halten und ziehen
-          </>
-        ) : beat === 'zoom' ? (
-          <>
-            <kbd>{mac ? '⌘' : 'Strg'}</kbd> + Scrollen zum Zoomen
-          </>
-        ) : (
-          <>
-            <kbd>M</kbd> Marker
-          </>
-        )}
-      </div>
-    );
+  if ((step === 'view' && ['projection', 'preview', 'frame', 'private'].includes(beat)) || step === 'answers' || step === 'student')
+    return <Worksheet enlarged={step === 'student' && beat !== 'back'} />;
+  if (beat === 'uncover')
+    return <div className="welcome-hint">Abdeckung entfernen</div>;
+  if (step === 'tools' && beat === 'marker')
+    return <div className="welcome-hint"><kbd>M</kbd> Marker</div>;
   return null;
 }

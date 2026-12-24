@@ -24,6 +24,26 @@ const server = await createServer({
     s.middlewares.use((request,response,next) => archive(request,response,next));
   }}],
 });
+// Inspect the contour itself. The wrapper must never animate the number or handles.
+async function checkClipOutline(page, kind, reduced = false) {
+  const active = page.locator('.clip-frame.is-active');
+  await active.waitFor();
+  const lines = await page.locator('.clip-frame').evaluateAll(frames => frames.map(frame => {
+    const material = frame.querySelector('.clip-material-outline');
+    const line = material ? getComputedStyle(material) : getComputedStyle(frame, '::before');
+    return { kind: material ? 'material' : 'area', live: frame.classList.contains('is-active'),
+      style: line.borderTopStyle, weight: parseFloat(line.borderTopWidth),
+      motion: line.animationName, wrapper: getComputedStyle(frame).animationName };
+  }));
+  assert.equal(lines.find(line => line.live)?.kind, kind);
+  for (const line of lines) {
+    assert.equal(line.style, 'solid');
+    assert.equal(line.weight, line.live ? 3 : 1);
+    assert.equal(line.motion, line.live && !reduced ? 'clip-breathe' : 'none');
+    assert.equal(line.wrapper, 'none');
+  }
+}
+
 async function checkRoomCameraReturn(page) {
   const ready = kind => page.waitForFunction(kind => {
     const {state} = window.clipFixture.room;
@@ -62,6 +82,7 @@ async function checkRoomCameraReturn(page) {
 
     await page.keyboard.press('1');
     await ready('clip');
+    await checkClipOutline(page, 'area', true);
     const clipPixels = await roomPixels();
     assert.ok(clipPixels !== sharedPixels, 'The receiver shows the selected clip');
     await page.mouse.move(850,760);
@@ -196,6 +217,7 @@ try {
       // Room renders from local asset URLs like the teacher preview, but a
       // zoomed Room clip has its own bounded, interactive camera.
       await page.waitForFunction(() => window.clipFixture.room.state.ready && window.clipFixture.room.state.target.kind==='clip');
+      await checkClipOutline(page, 'area');
       const roomFrame=page.frameLocator('#clip-fixture-room');
       await roomFrame.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
       const hand=roomFrame.getByRole('button',{name:'Hand',exact:true});
@@ -235,7 +257,8 @@ try {
       await material.focus(); await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelector('[aria-label="Materialclip 99 zeigen"]').getAttribute('aria-pressed') === 'true');
       await page.waitForFunction(() => window.clipFixture.room.state.ready && document.querySelector('.clip-frame.is-active'));
-      await page.screenshot({path:out + engine + '-active-overview.png'});
+      await checkClipOutline(page, 'material');
+      await page.screenshot({path:out + engine + '-active-overview.png', animations:'disabled'});
       // Menu remains reachable at overview zoom; Escape and deletion/undo retain
       // the existing clip data path.
       await material.locator('..').click({button:'right'});
@@ -250,7 +273,11 @@ try {
       await material.locator('..').click({button:'right'});
       await page.getByRole('menuitem', {name:'Entfernen',exact:true}).click();
       assert.equal(await material.count(),0);
-      await page.getByRole('button', {name:'Clip-Änderung rückgängig',exact:true}).click();
+      await page.evaluate(() => window.clipFixture.port.undo());
+      await material.waitFor();
+      await page.evaluate(() => window.clipFixture.port.redo());
+      await material.waitFor({state:'detached'});
+      await page.evaluate(() => window.clipFixture.port.undo());
       await material.waitFor();
 
       // The first room document opens but never runs its receiver, as with a
@@ -297,9 +324,30 @@ try {
       const layer = await page.locator('.clip-layer').boundingBox();
       const pageX = layer.x + pdf.x, pageY = layer.y + pdf.y;
       await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
+      const hover = page.locator('.clip-layer > .clip-material-outline.is-preview');
       await page.mouse.move(pageX+50,pageY+55);
+      await hover.waitFor();
+      const bounds = await hover.boundingBox();
+      assert.ok(Math.abs(bounds.x - pageX) < 1 && Math.abs(bounds.y - pageY) < 1);
+      await page.mouse.move(layer.x+15,layer.y+20);
+      await hover.waitFor({state:'detached'});
+      await page.mouse.move(pageX+50,pageY+55);
+      await hover.waitFor();
       await page.mouse.down();
+      // A held click and a small tremor must not paint an area badge over the page.
+      const areaFrames = page.locator('.clip-frame:not(.is-material)');
+      const painted = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await painted();
+      assert.equal(await areaFrames.count(), 1, 'No provisional clip on press');
+      await page.mouse.move(pageX+54,pageY+58);
+      await painted();
+      assert.equal(await areaFrames.count(), 1, 'No provisional clip within click tolerance');
+      assert.deepEqual(await hover.boundingBox(), bounds);
       await page.mouse.move(pageX+250,pageY+170,{steps:10});
+      await painted();
+      assert.equal(await hover.count(), 0);
+      assert.equal(await areaFrames.count(), 2, 'A deliberate drag previews the area before release');
       await page.mouse.up();
       const pdfClip = page.getByRole('button', {name:'Clip 2 zeigen',exact:true});
       const frame = pdfClip.locator('xpath=../..');

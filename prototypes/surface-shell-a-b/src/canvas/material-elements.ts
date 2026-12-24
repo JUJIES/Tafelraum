@@ -1,5 +1,6 @@
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
 import { displaySize } from "./material-drop-size";
+import { interactiveHtmlCornerRadius } from "./interactive-html-embed";
 import { convertToExcalidrawElements, FONT_FAMILY, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, FileId, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { CanvasAudioAsset, CanvasImageAsset, CanvasInteractiveHtmlAsset, CanvasLink, CanvasTheme, CanvasVideoAsset, CanvasYouTubeAsset } from "./canvas-port";
@@ -34,7 +35,7 @@ export function createImageElements(assets: readonly CanvasImageAsset[], x: numb
             height: size.height,
             fileId: asset.id as FileId,
             status: "saved" as const,
-            roundness: asset.source.kind === "image" ? { type: 3 as const, value: 20 } : null,
+            roundness: { type: 3 as const, value: asset.source.kind === "pdf-page" ? interactiveHtmlCornerRadius : 20 },
             customData: {
               archiveMaterialPath: asset.source.archiveMaterialPath,
               assetId: asset.id,
@@ -120,7 +121,7 @@ export function createInteractiveHtmlElement(
     fillStyle: "solid" as const,
     opacity: 100,
     roughness: 0,
-    roundness: { type: 3 as const, value: 14 },
+    roundness: { type: 3 as const, value: interactiveHtmlCornerRadius },
     strokeColor: "transparent",
     strokeWidth: 1,
   }]);

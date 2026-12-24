@@ -1,6 +1,41 @@
 [
   {
-    "frage": "Ich möchte die Stunde für die 8b klarer aufbauen. Bitte erstelle mir zur gleichen Frage „Wer ist schneller?“ mit Mika (60 m in 12 s) und Lina (100 m in 25 s) drei neue Materialien. Lass die alten unverändert und speichere die neuen direkt in dieser Stunde ohne Platzierung.\n1. Ein schönes, ruhiges Einstiegsbild im Querformat mit zwei illustrierten Laufbahnen, Namen und den Angaben groß nebeneinander, Mika links, Lina rechts, ohne Lösung. Bitte als eigenständige Bilddatei, wenn möglich PNG, sonst SVG.\n2. Ein einziges zweiteiliges HTML-Material „Laufvergleich“ (laufvergleich), 16:9. Zuerst eine anschauliche startbare Simulation mit gemeinsamer Meter- und Zeitskala, die beide Läufe in etwa 6 Sekunden zeigt. Zweiter Reiter „Rechenweg“ mit einer animierten Schritt-für-Schritt-Erklärung, wie man beide Geschwindigkeiten berechnet und vergleicht. Beim Wechsel bitte direkt starten, Mika nach spätestens 5 Sekunden fertig rechnen, Gesamtdauer ca. 12 Sekunden, pausierbar. \n3. Ein übersichtliches Arbeitsblatt (uebung) mit genau zwei neuen Übungsaufgaben zur Durchschnittsgeschwindigkeit mit glatten Ergebnissen und Platz zum Rechnen. Eine druckbare A4-Seite als PDF.\nBitte groß und gut lesbar, helle deckende Hintergründe, farblich abgestimmt wie bisher, ohne Ton. Wenn du Bild oder PDF technisch nicht direkt speichern kannst, lege sie als statisches HTML mit eingebettetem SVG bzw. als druckbares HTML ab. Bitte kurz antworten.",
-    "antwort": "- **Einstiegsbild (PNG)** – illustriert, 16:9, ohne Lösung.\n- **Laufvergleich (HTML)** – Simulation mit 6 Sekunden und pausierbarer Rechenweg mit 12 Sekunden. Mikas Rechnung ist nach 4 Sekunden vollständig.\n- **uebung.pdf** – eine A4-Seite mit genau zwei neuen Aufgaben und Platz zum Rechnen."
+    "frage": "Ich möchte in der 8b eine anschauliche Stunde zu den Aggregatzuständen von Wasser machen. Entwickle bitte zuerst eine kurze Stundenidee mit einer überraschenden Alltagsfrage.",
+    "antwort": "## Stundenidee für die 8b – Woher kommt das Wasser?\n\n**Überraschende Einstiegsfrage**\n\n> „Warum wird ein eiskaltes Glas außen nass, obwohl es absolut dicht ist?“\n\nDie Frage eignet sich, weil die Schülerinnen und Schüler das Phänomen kennen, aber häufig keine Erklärung dafür haben. Gleichzeitig lassen sich daran alle drei Aggregatzustände von Wasser erarbeiten."
+  },
+  {
+    "frage": "Das Glas ist eine gute Idee! Hier ist mein Foto dazu. Bitte erstelle mir für die 8b die drei Materialien zur Frage „Warum wird ein kaltes Glas außen nass?“ und lege sie in dieser Stunde ab.",
+    "antwort": "Alle drei Materialien für die **8b** sind fertig und in der aktuellen Stunde gespeichert.\n\nDie Aufgaben im **Arbeitsbogen** passen zu den Beispielen aus der **Präsentation**.",
+    "materialien": [
+      {
+        "path": "einstieg.png",
+        "title": "Einstiegsfolie"
+      },
+      {
+        "path": "interaktiv/wasserwelten-v12",
+        "title": "Wasserwelten"
+      },
+      {
+        "path": "interaktiv/glasbogen",
+        "title": "Arbeitsbogen"
+      }
+    ],
+    "anhaenge": [
+      "glas.png"
+    ]
+  },
+  {
+    "frage": "Ergänze vor der Leitfrage noch „Was fällt euch an diesem Glas auf?“ als eigene Folie und erstelle mir ein Lösungsblatt.",
+    "antwort": "Beide Ergänzungen sind im Stundenmaterial gespeichert.",
+    "materialien": [
+      {
+        "path": "beobachtung.png",
+        "title": "Beobachtungsfolie"
+      },
+      {
+        "path": "loesungen.pdf",
+        "title": "Lösungsblatt"
+      }
+    ]
   }
 ]

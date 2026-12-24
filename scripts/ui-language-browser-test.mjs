@@ -1,6 +1,7 @@
 // Isolated preference + real teacher/Room regression, with an empty test archive.
 import {canvasAgentPlugin,teachingAgentPlugin} from '../prototypes/surface-shell-a-b/canvas-agent-server.mjs';
 import assert from 'node:assert/strict';
+import {settle as settleMotion} from './browser-animation.mjs';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -67,10 +68,10 @@ try{
   assert.equal(await page.getByRole('combobox',{name:'Language',exact:true}).inputValue(),'en');
   assert.deepEqual(await page.locator('.settings-language option').allTextContents(),['Deutsch 🇩🇪','English 🇬🇧']);
   await page.getByRole('button',{name:'Pen',exact:true}).waitFor();
-  await page.getByRole('combobox',{name:'Light theme',exact:true}).waitFor();
+  await page.locator('html[data-theme-variant=calm]').waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to dark theme',exact:true}).click();
-  await page.getByRole('combobox',{name:'Dark theme',exact:true}).waitFor();
+  await page.locator('html[data-theme-variant=clear]').waitFor();
   await page.screenshot({path:path.join(output,name+'-settings-en-dark.png'),animations:'disabled'});
   await page.getByRole('switch',{name:'Switch to light theme',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Connect local agent',exact:true}).count(),0);
@@ -88,6 +89,7 @@ try{
   await grip.press('ArrowLeft');
   await page.waitForFunction(()=>document.documentElement.dataset.toolbar==='left');
   const dragAcross=async()=>{
+    await settleMotion(page.locator('.toolbar'));
     const rect=await grip.boundingBox();
     await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
     await page.mouse.down();
@@ -105,6 +107,7 @@ try{
   for (const [side,key] of Object.entries(dockKeys)) {
     await grip.press(key);
     await page.waitForFunction(edge=>document.documentElement.dataset.toolbar===edge,side);
+    await settleMotion(page.locator('.toolbar'));
     await pen.click();
     const palette=page.getByRole('dialog',{name:'Adjust Pen',exact:true});
     await palette.waitFor({timeout:3000});
