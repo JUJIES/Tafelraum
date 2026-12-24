@@ -154,12 +154,13 @@ async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, "utf8"));
 }
 
+function boardRevision(contents) {
+  return `"sha256-${createHash("sha256").update(contents).digest("hex")}"`;
+}
+
 async function readBoard(filePath) {
   const contents = await readFile(filePath);
-  return {
-    snapshot: JSON.parse(contents.toString("utf8")),
-    revision: `"sha256-${createHash("sha256").update(contents).digest("hex")}"`,
-  };
+  return { snapshot: JSON.parse(contents.toString("utf8")), revision: boardRevision(contents) };
 }
 
 function requireCurrentBoardRevision(request, currentRevision) {
@@ -233,11 +234,20 @@ function createWriteQueue() {
   };
 }
 
+function jsonBytes(value) {
+  return Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+}
+
 async function writeAtomicJson(filePath, value, options = {}) {
-  const nextContents = `${JSON.stringify(value, null, 2)}\n`;
-  if (await exists(filePath)) {
-    const currentContents = await readFile(filePath, "utf8");
-    if (currentContents === nextContents && !options.preserveIdentical) return false;
+  return writeAtomicJsonBytes(filePath, jsonBytes(value), options);
+}
+
+async function writeAtomicJsonBytes(filePath, nextContents, options) {
+  const currentContents = await exists(filePath) ? await readFile(filePath) : null;
+  const identical = currentContents?.equals(nextContents) ?? false;
+  options.checkCurrent?.(currentContents, identical);
+  if (currentContents) {
+    if (identical && !options.preserveIdentical) return false;
     if (options.historyRoot) {
       await preserveCurrent(
         filePath,
@@ -246,14 +256,14 @@ async function writeAtomicJson(filePath, value, options = {}) {
         options.minimumHistoryIntervalMs ?? 0,
       );
     }
-    if (currentContents === nextContents) return false;
+    if (identical) return false;
   }
   await mkdir(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.tmp-${randomUUID()}`;
   const temporary = await open(temporaryPath, "wx");
   try {
     try {
-      await temporary.writeFile(nextContents, "utf8");
+      await temporary.writeFile(nextContents);
     } finally {
       await temporary.close();
     }
@@ -1881,17 +1891,27 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
   }
   if (method === "PUT") {
-    if (await exists(boardPath)) requireCurrentBoardRevision(request, (await readBoard(boardPath)).revision);
-    else requireNewBoardRevision(request);
     const snapshot = pruneRemovedMaterials(body, await readMaterialRemovals(archiveRoot), lessonId);
     const recovery = request.headers["x-tafelraum-recovery"] === "1";
-    await writeAtomicJson(boardPath, snapshot, {
+    const bytes = jsonBytes(snapshot);
+    await writeAtomicJsonBytes(boardPath, bytes, {
+      checkCurrent(current, identical) {
+        if (!current) return requireNewBoardRevision(request);
+        // Matching bytes are already valid JSON. Reject malformed older files before replacement.
+        if (!identical) JSON.parse(current.toString("utf8"));
+        requireCurrentBoardRevision(request, boardRevision(current));
+      },
       historyRoot: path.join(root, ".history", "board"),
       historyPrefix: "scene",
       minimumHistoryIntervalMs: recovery ? 0 : boardHistoryIntervalMs,
       preserveIdentical: recovery,
     });
-    const { revision } = await readBoard(boardPath);
+    // Confirm the exact serialized scene without rebuilding its point arrays.
+    const committed = await readFile(boardPath);
+    if (!committed.equals(bytes)) {
+      throw new ArchiveHttpError(409, "board_revision_conflict", "Canvasstand wurde nicht gespeichert: Im Archiv liegt bereits ein neuerer Stand.");
+    }
+    const revision = boardRevision(committed);
     response.setHeader("ETag", revision);
     return jsonResponse(response, 200, { saved: true, revision });
   }

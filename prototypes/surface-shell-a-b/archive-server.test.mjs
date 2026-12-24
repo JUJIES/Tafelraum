@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
 import { link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
@@ -1630,6 +1631,39 @@ test("stale catalog edits keep unrelated trash and hidden IDs across delete and 
   assert.deepEqual((await put({ ...initial, trash: [series] }, ["series:series-start"])).trash, [lesson, series]);
   assert.deepEqual((await put(initial, ["lesson:lesson-start"])).trash, [series]);
   assert.deepEqual((await put(deleted, [])).trash, [series]);
+});
+
+test("dense board saves confirm the exact bytes and still guard identical retries", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const board = { schemaVersion: 1, elements: [
+    { id: "label", type: "text", text: "Größe 📐" },
+    { id: "ink", type: "freedraw", points: Array.from({ length: 4096 }, (_, i) => [i / 8, Math.sin(i)]) },
+  ] };
+  const saved = await api(url, "PUT", board, { "If-None-Match": "*" });
+  assert.equal(saved.status, 200);
+  const { revision } = await saved.json();
+  const bytes = await readFile(file);
+  assert.deepEqual(bytes, Buffer.from(`${JSON.stringify(board, null, 2)}\n`));
+  assert.equal(revision, `"sha256-${createHash("sha256").update(bytes).digest("hex")}"`);
+  assert.deepEqual(await (await api(url)).json(), board);
+  const retry = await api(url, "PUT", board, { "If-Match": revision });
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).revision, revision);
+  assert.equal((await api(url, "PUT", board, { "If-Match": '"stale"' })).status, 409);
+
+  // Simulate different, valid JSON reaching disk. Never confirm it as the requested scene.
+  const handle = await open(file, "r");
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const write = prototype.writeFile;
+  t.mock.method(prototype, "writeFile", function () {
+    return write.call(this, JSON.stringify({ elements: [], external: true }));
+  }, { times: 1 });
+  const changed = await api(url, "PUT", { elements: [] }, { "If-Match": revision });
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).code, "board_revision_conflict");
 });
 
 test("interrupted board writes leave room for retry and preserve the confirmed revision", async t => {

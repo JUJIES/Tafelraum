@@ -1,5 +1,16 @@
 # Public edition decisions
 
+## 2026-12-24 · Dense board writes
+
+Use the same file bytes for the board revision guard and the atomic writer's
+identity check. Validate changed previous JSON before replacing it. Identical
+retries still require the matching revision and recovery still preserves the
+previous file. Keep the existing indented UTF-8 representation and history
+policy. After writing, compare the file bytes with the serialized scene before
+acknowledging the revision. This avoids parsing every stroke again and rejects
+a different valid scene as a conflict. See the dense board regression in
+archive-server.test.mjs.
+
 ## 2026-12-24 · Class and lesson switches
 
 Reuse the rendered archive after saving only if catalog and class definitions
