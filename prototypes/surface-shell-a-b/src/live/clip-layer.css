@@ -35,19 +35,18 @@
   }
 }
 @keyframes clip-breathe { 0%, 100% { opacity:1; } 50% { opacity:.76; } }
-.clip-frame.is-material .clip-frame-status { top:calc(6px * var(--clip-number-scale,1)); left:calc(6px * var(--clip-number-scale,1)); }
-.clip-frame-status, .clip-frame-actions { position:absolute; top:4px; display:flex; align-items:center; pointer-events:auto; border-radius:8px; background:var(--surface,#fffefa); box-shadow:0 2px 8px #0001; color:var(--text,#263442); }
-.clip-frame-status { top:calc(4px * var(--clip-number-scale,1)); left:calc(4px * var(--clip-number-scale,1)); background:transparent; box-shadow:none; }
-.clip-frame-actions { right:4px; }
+.clip-frame.is-material .clip-frame-status { top:calc(6px * var(--clip-control-scale,1)); left:calc(6px * var(--clip-control-scale,1)); }
+.clip-frame-status, .clip-frame-actions { position:absolute; top:calc(4px * var(--clip-control-scale,1)); display:flex; align-items:center; pointer-events:auto; color:var(--text,#263442); }
+.clip-frame-status { left:calc(4px * var(--clip-control-scale,1)); }
+.clip-frame-actions { right:calc(4px * var(--clip-control-scale,1)); }
 .clip-frame button { border:0; background:transparent; color:inherit; width:48px; height:48px; cursor:pointer; display:grid; place-items:center; border-radius:5px; touch-action:none; }
-.clip-frame button:hover { background:var(--toolbar-strong,#edf1f4); }
-.clip-frame :is(.clip-number,.clip-resize):focus-visible { outline:2px solid var(--accent,#2385bd); outline-offset:-2px; }
+.clip-frame :is(.clip-number,.clip-move,.clip-resize):focus-visible { outline:2px solid var(--accent,#2385bd); outline-offset:-2px; }
 .clip-frame button svg { width:17px; height:17px; }
 .clip-frame .clip-number { position:relative; font-size:24px; line-height:1; font-weight:700; font-variant-numeric:tabular-nums; }
 /* Scale only the visible badge; its touch target stays 48px at every zoom. */
-.clip-number-badge { position:absolute; inset:0; display:grid; place-items:center; border-radius:8px; background:var(--surface,#fffefa); box-shadow:0 2px 8px #0001; transform:scale(var(--clip-number-scale,1)); transform-origin:top left; pointer-events:none; }
-.clip-frame .clip-number:hover { background:transparent; }
-.clip-frame .clip-number:hover .clip-number-badge { background:var(--toolbar-strong,#edf1f4); }
+.clip-number-badge, .clip-move-badge { position:absolute; inset:0; display:grid; place-items:center; border-radius:8px; background:var(--surface,#fffefa); box-shadow:0 2px 8px #0001; transform:scale(var(--clip-control-scale,1)); transform-origin:top left; pointer-events:none; }
+.clip-move-badge { transform-origin:top right; }
+.clip-frame .clip-number:hover .clip-number-badge, .clip-frame .clip-move:hover .clip-move-badge { background:var(--toolbar-strong,#edf1f4); }
 .clip-frame .clip-number[aria-disabled="true"] { opacity:.85; cursor:not-allowed; }
 .clip-frame.is-selected .clip-number-badge {
   color:var(--highlight-ink);
@@ -67,7 +66,7 @@
 .clip-resize::before { right:5px; bottom:5px; width:18px; height:18px; }
 .clip-resize::after { right:16px; bottom:16px; width:11px; height:11px; }
 .clip-resize:hover::before, .clip-resize:hover::after, .clip-resize:focus-visible::before, .clip-resize:focus-visible::after { transform:translate(3px,3px); }
-.clip-move { cursor:move!important; }
+.clip-move { position:relative; cursor:move!important; }
 .clip-pending { position:absolute; width:5px; height:5px; border-radius:50%; background:currentColor; bottom:4px; }
 .canvas-engine .clip-layer.is-creating { cursor:crosshair!important; }
 .canvas-engine .clip-layer button { cursor:pointer!important; }

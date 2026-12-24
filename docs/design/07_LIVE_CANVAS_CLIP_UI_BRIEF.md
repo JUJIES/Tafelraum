@@ -33,7 +33,7 @@ D-311: Ausschnitt- und Materialclipnummern verwenden dieselbe sichtbare Kachel:
 bei 100 Prozent Canvaszoom 48 × 48 px mit 24-px-Ziffer, darüber keine weitere
 Vergrößerung. Unter 100 Prozent schrumpfen Ziffer, Hintergrund und Innenabstand
 proportional zum Canvaszoom. Die unsichtbare Trefferfläche bleibt 48 × 48 px;
-Hover erzeugt keine größere Hintergrundkachel. Aktivzustand, Tastaturfokus,
+das gilt auch für die Kachel des Verschiebegriffs rechts oben. Hover vergrößert keine der beiden Kacheln. Aktivzustand, Tastaturfokus,
 Zeigen und Nummernmenü bleiben am vorhandenen Button. Reine Lehreranzeige,
 keine gespeicherte Nummerngröße oder Änderung der Clipgeometrie.
 

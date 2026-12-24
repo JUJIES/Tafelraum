@@ -163,7 +163,7 @@ try {
         if (theme === 'dark') await page.getByRole('button', {name:'Theme wechseln',exact:true}).click();
         for (const zoom of [.1,.25,.5,1,2,3]) {
           await page.evaluate(zoom => window.clipFixture.api.updateScene({appState:{zoom:{value:zoom},scrollX:0,scrollY:0}}), zoom);
-          await page.waitForFunction(zoom => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-number-scale') === Math.min(1,zoom), zoom);
+          await page.waitForFunction(zoom => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-control-scale') === Math.min(1,zoom), zoom);
           const metrics = await page.locator('.clip-number').evaluateAll(buttons => buttons.map(button => {
             const hit = button.getBoundingClientRect(), badge = button.querySelector('.clip-number-badge'), rect = badge.getBoundingClientRect();
             const style = getComputedStyle(badge);
@@ -176,7 +176,20 @@ try {
             assert.ok(Math.abs(item.height - item.width) < .01);
             assert.equal(item.fontSize,24);
           }
-          results.push({engine,theme,zoom,metrics});
+          const moveButton = page.locator('.clip-move');
+          if (zoom === .5) {
+            await moveButton.hover();
+            assert.equal(await moveButton.evaluate(button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)');
+          }
+          const grip = await moveButton.evaluate(button => {
+            const hit = button.getBoundingClientRect();
+            const tile = button.querySelector('.clip-move-badge').getBoundingClientRect();
+            return [hit.width, hit.height, tile.width, tile.height, tile.right - hit.right, tile.top - hit.top];
+          });
+          assert.deepEqual(grip.slice(0,2), [48,48]);
+          assert.ok(Math.abs(grip[2] - metrics[0].width) < .01 && Math.abs(grip[3] - metrics[0].height) < .01);
+          assert.ok(grip.slice(4).every(offset => Math.abs(offset) < .01));
+          results.push({engine,theme,zoom,metrics,grip});
           if ([.25,.5,1,2].includes(zoom)) await page.screenshot({path:out + `${engine}-${theme}-${zoom}.png`});
         }
       }
@@ -308,7 +321,7 @@ try {
       await page.evaluate(() => window.clipFixture.api.updateScene({
         appState:{zoom:{value:1},scrollX:0,scrollY:0,selectedElementIds:{}},
       }));
-      await page.waitForFunction(() => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-number-scale') === 1);
+      await page.waitForFunction(() => +document.querySelector('.clip-layer').style.getPropertyValue('--clip-control-scale') === 1);
       const pdf = await page.evaluate(async () => {
         const {api,port} = window.clipFixture;
         const image = api.getSceneElements().find(element => element.type === 'image');

@@ -244,7 +244,7 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
   }, [api, active, editingActive, frameX, frameY, frameWidth, frameHeight, shown, scrollMatches]);
   const visible: PresentationClip[] = draft ? [...clips.filter(clip => clip.id !== draft.id), draft] : clips;
   return <div ref={layer} className={`clip-layer ${controls.creating ? 'is-creating' : ''}`}
-    style={{'--clip-number-scale': Math.min(1, camera.zoom.value)} as CSSProperties}
+    style={{'--clip-control-scale': Math.min(1, camera.zoom.value)} as CSSProperties}
     onPointerOver={hover}
     onPointerLeave={() => setHoverId(null)}
     onPointerDown={event => {
@@ -327,7 +327,7 @@ export function ClipLayer({api, clips, onChange: commit, controls, externalCommi
           onClick={event => {event.stopPropagation(); if (suppressClick.current) {suppressClick.current = false; return;} if (canShow) controls.show(output ?? clip,isMaterialClip(clip) ? undefined : areaClipScrollAnchor(clip));}}><span className="clip-number-badge">{clip.number}{selected && controls.pending && <span className="clip-pending"/>}</span></button>
       </div>
       {frame && <div className="clip-frame-actions">
-        <button aria-label={t("Clip {0} verschieben", clip.number)} title={t("Verschieben")} className="clip-move" onPointerDown={event => begin(event,frame,'move')}><Grip/></button>
+        <button aria-label={t("Clip {0} verschieben", clip.number)} title={t("Verschieben")} className="clip-move" onPointerDown={event => begin(event,frame,'move')}><span className="clip-move-badge"><Grip/></span></button>
       </div>}
       {frame && <button className="clip-resize" aria-label={t("Clip {0} Größe ändern", clip.number)} onPointerDown={event => begin(event,frame,'resize')}/>}
     </div>;})}
