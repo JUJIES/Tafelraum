@@ -147,7 +147,12 @@ try {
           const rect = selector => document.querySelector(selector).getBoundingClientRect();
           const geometry = () => {
             const board = rect('.workspace');
-            return {left: board.left, right: board.right, archive: rect('.archive-panel').right,
+            // A moving shell must not propagate new dimensions to every lesson.
+            const row = getComputedStyle(document.querySelector('.lesson-link'));
+            const rowLayout = ['--archive-progress', '--archive-offset', '--lesson-chat-progress',
+              '--lesson-chat-expanded-width', '--lesson-chat-width', '--canvas-right', '--right-edge']
+              .map(name => row.getPropertyValue(name));
+            return {rowLayout, left: board.left, right: board.right, archive: rect('.archive-panel').right,
               chat: rect('.lesson-chat-panel').left, content: rect('.lesson-chat-content').width};
           };
           const before = geometry();
@@ -166,6 +171,8 @@ try {
         assert.ok((during[side] - before[side]) * (after[side] - during[side]) > 0, JSON.stringify(sample));
         assert.ok(Math.abs(during.left - during.archive) < 1 && Math.abs(during.right - during.chat) < 1);
         assert.equal(during.content, after.content);
+        assert.deepEqual(during.rowLayout, before.rowLayout);
+        assert.deepEqual(after.rowLayout, before.rowLayout);
       };
       await checkSlide('.archive-toggle', '--archive-progress');
       await checkSlide('.archive-edge', '--archive-progress');

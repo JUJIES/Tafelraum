@@ -1,5 +1,16 @@
 # Public edition decisions
 
+## 2026-12-24 · Archive sidebar animation on large catalogs
+
+The archive scrollport takes the remaining height of the flex column. Contain
+its layout and reset inherited panel progress and derived widths at this
+boundary. Otherwise WebKit updates styles throughout long lesson lists while
+only the surrounding panels move. Preserve intrinsic row sizes, scroll range,
+keyboard focus, inert state and the shared 280 ms transition. The panel test
+in lesson-chat-shell.browser.mjs checks row styles at both endpoints and
+mid-slide for both panels. Compare pointer clicks and keyboard activation
+separately because only the latter transfers focus explicitly.
+
 ## 2026-12-24 · Archive, canvas and desktop performance
 
 Integrate the applicable December 16–17 changes from 41a5e67, 5c9ea78,

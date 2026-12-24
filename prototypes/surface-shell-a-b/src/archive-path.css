@@ -1,3 +1,17 @@
+/* The panel moves as one unit. The scrollport takes the remaining flex
+   space regardless of list length. Keep changing shell and chat dimensions
+   out of each row's inherited style during either panel transition. */
+.archive-tree {
+  contain: strict;
+  --archive-progress: initial;
+  --archive-offset: initial;
+  --lesson-chat-progress: initial;
+  --lesson-chat-expanded-width: initial;
+  --lesson-chat-width: initial;
+  --canvas-right: initial;
+  --right-edge: initial;
+}
+
 .archive-branches {
   position: relative;
 }
