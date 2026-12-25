@@ -9,7 +9,6 @@
   --right-edge: var(--lesson-chat-width, 0px);
   background-color: var(--surface);
   background-image:
-    linear-gradient(transparent 67px, var(--line) 67px 68px, transparent 68px),
     linear-gradient(var(--lit), color-mix(in srgb, var(--lit) 82%, transparent) 44px, transparent 174px),
     linear-gradient(to right, var(--dim) calc(var(--archive-offset) - 78px), transparent calc(var(--archive-offset) + 68px)),
     linear-gradient(to left, var(--dim) calc(var(--right-edge) - 78px), transparent calc(var(--right-edge) + 68px));
@@ -34,6 +33,8 @@
   background: transparent;
   border: none;
 }
+/* Continue the archive seam up the header. Its bottom edge starts at the archive. */
+.app-shell .topbar { box-shadow: -1px 0 var(--line), inset 0 -1px var(--line); }
 /* Draw the rail seams outside the moving canvas. They follow the panel
    offsets even when a folded dock shares one of the rails. */
 .app-shell::after {

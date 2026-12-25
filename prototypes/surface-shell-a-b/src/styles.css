@@ -1299,7 +1299,7 @@ button {
   flex: 1 1 auto;
   overflow-x: hidden;
   overflow-y: auto;
-  padding-top: 18px;
+  margin-top: 14px;
 }
 
 .archive-branch summary {
