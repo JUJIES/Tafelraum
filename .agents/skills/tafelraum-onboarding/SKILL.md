@@ -19,10 +19,9 @@ For a discussion or concept, stop at recommendations or a plan.
 ## Choose the relevant guidance
 
 - For narration, use the target checkout’s `scripts/voiceover/README.md`.
-  A linked skill can belong to a different worktree. For the Welcome B+
-  development baseline locate `scripts/voiceover/welcome-bplus-v1.json` in
-  the requested source and follow its offline preparation, contextual retakes
-  and chapter review. Keep it provisional. Run playback checks with isolated
+  A linked skill can belong to a different worktree. For Welcome use the profile named by that
+  checkout’s voiceover guide. Compare complete passages for drift and
+  review transitions on both sides of any edit. Run playback checks with isolated
   audio output. Keep the user's system volume unchanged.
 
 - Plan a lesson, select materials or write German narration with

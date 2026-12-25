@@ -76,9 +76,10 @@ ordinary app builds. Judge naturalness visually as well as numerically.
 From `prototypes/surface-shell-a-b/`, keep the ID in `pilot/tutorials/<id>/narration.json`.
 For pronunciation only, preserve its text. For changed wording, update text
 and take together. Follow the [voiceover workflow](../../../../scripts/voiceover/README.md)
-for authorised capture, editing and retakes. For Welcome use the provisional
-B+ profile and retain direction notes during pickups. Check both the continuous
-master and the independently encoded clips against the speech clock. Run
+for authorised capture, editing and retakes. For Welcome use the current
+Flitz profile and retain direction notes during pickups. Listen before
+consulting similarity metrics, then replay flagged joins in context.
+Check the rendered master and encoded clips against the speech clock. Run
 `check-welcome.mjs --full` and chapter jumps with the silent test output.
 Match the lesson’s German voice.
 **Willkommen im Tafelraum** uses GPT-Live (`gpt-live-1.2`, `flitz`) and

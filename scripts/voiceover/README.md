@@ -6,19 +6,21 @@ separate production folder. Only publish reviewed clips and lesson timings
 through the [pilot workflow](../../prototypes/surface-shell-a-b/pilot/README.md#voice).
 A browser demo never needs the production key, microphone or models.
 
-## Welcome B+ v1 (provisional)
+## Welcome Flitz
 
-Use this baseline for **Willkommen im Tafelraum**. Keep it revisable. The
-[delivery profile](welcome-bplus-v1.json) stores the voice and direction for
-future requests. It summarises the reviewed B+ performance. A future recording
-can sound different even with the same profile. Preserve approved source audio.
+Use [welcome-flitz.json](welcome-flitz.json) for **Willkommen im Tafelraum**.
+This is the direction used for the continuity takes. Prepare one request per
+chapter. Use a fixed approved reference and compare complete passages before
+editing. Keep the current per-cue pauses and the single-lesson introduction
+and exit. The placement reference is absent from the normal lesson picker.
+A voice profile alone cannot reproduce a performance.
 
 Prepare chapter requests offline from the current lesson in a clean production
 folder. Set V as below and LESSON to the tutorial directory. An optional final
 argument names a JSON object of cue IDs and short unspoken delivery notes.
 
 ```sh
-node "$V/prepare.mjs" "$LESSON" requests "$V/welcome-bplus-v1.json"
+node "$V/prepare.mjs" "$LESSON" requests "$V/welcome-flitz.json"
 node "$V/retake.mjs" requests/02-overview.json organize pickup.json
 ```
 
@@ -30,7 +32,10 @@ locally, leave quiet samples intact and avoid a global gate or tempo pass.
 Record take hashes, cut positions, gain, quiet gaps and the listening decision
 in the production folder. Keep the edit independent of UI timing.
 
-For a single original take use continuous segmentation below. For an edited,
+For the current edition use the default cue cuts and check both joins when
+changing a clip. For a **continuous chapter** use the optional continuous
+workflow below. The earlier [B+ profile](welcome-bplus-v1.json) remains
+available to reproduce requests from that edition. For an edited,
 auditioned chapter export a mono 24 kHz PCM16 `master.wav` and keep its signed-off
 selection in `review.json` beside it. Include the exact `cues` array of IDs and
 texts, `sha256` of the WAV, `reviewed` set to true after listening, and `pauseMs`
@@ -116,6 +121,54 @@ gate. Its event times are diagnostic only. Local alignment estimates words and
 quiet edit points. Inspect warnings, initial consonants, final syllables and
 both sides of every boundary. Forced alignment alone cannot prove the wording.
 
+## Choose complete passages offline
+
+For voice continuity, prefer two or three complete takes per passage when
+authorised. Record each as one uninterrupted reading with the same direction.
+Keep one approved reference throughout, e.g. the opening greeting as
+`goal.wav` (24 kHz mono PCM16). Set `SPEAKER_MODEL` to a local CAMPPlus ONNX
+file. This comparison uses sherpa-onnx and needs no API key.
+
+In the production directory, list one to three take folders per block in
+`variants.json`. Use unique folder names and relative paths. Each folder needs
+`take.json` and `original.wav`. Keep the model and voice fixed, use identical
+cue IDs, order and text within each block, and distinct IDs across blocks.
+
+```json
+{"reference":"goal.wav","blocks":[["introA","introB"],["demoA","demoB"]]}
+```
+
+```sh
+python "$V/variants.py" variants.json > manifest.json
+python "$V/passage_metrics.py" manifest.json "$SPEAKER_MODEL" > metrics.json
+python "$V/select_passages.py" metrics.json > selection.json
+python "$V/audition.py" manifest.json metrics.json selection.json audition.wav > audition.json
+```
+
+The ranking combines similarity to the reference, the weakest adjacent
+windows within each take and the joins between takes. A single window has
+no internal comparison (`internal=1`). Listen on isolated output to the
+reference, the excerpts in `audition.wav` and the selected takes in sequence.
+The default reel covers up to eight weak spots. See `audition.json` for
+source times. Check voice, pace,
+pronunciation and transitions. If a take fails, remove it from a copy of
+`variants.json` and rerun all four steps with fresh output names. Keep the
+original reports. Audition verifies the selection and recording hashes.
+
+Align only the approved folders in script order. For example, if the
+reviewed selection is `introB`, `demoA`, use the local CTC model and
+vocabulary in `MODEL` and `VOCAB`.
+
+```sh
+for take in introB demoA; do
+  python "$V/align.py" "$take" "$MODEL" "$VOCAB" || exit 1
+  python "$V/segment.py" "$take" || exit 1
+done
+python "$V/assemble.py" introB demoA > master.json
+node "$V/render.mjs" master.json mix
+python "$V/qc.py" mix "$SPEAKER_MODEL" > review.json
+```
+
 ## Continuous narration trial
 
 For linear narration recorded in one take per chapter, use
@@ -140,7 +193,9 @@ passage with context. For a bad join fix the edit locally.
 
 ## Revise and synchronise
 
-Edit a copy of the plan. Clip bounds are half-open sample indices in the hashed
+For voice drift, compare replacements of the whole passage in context.
+Reserve a single-cue edit for a local correction with a matching voice on
+both sides. Keep the unchanged original takes. Edit a copy of the plan. Clip bounds are half-open sample indices in the hashed
 24 kHz mono WAV. gainDb, fadeMs and pauseMs are nondestructive. Rendering writes
 a listening master, individual cues without trailing pauses and edit.json.
 Copy the generated pauseAfterMs.json into the lesson and bind it to Tutorial.pauseAfterMs for custom gaps (0–10000 integer ms).
@@ -172,6 +227,38 @@ At the exact cue boundary the reduction holds through the cut. This preserves
 sample counts and existing gesture times. Recheck edits after changing a take.
 Listen across adjacent clips and check the decoded delivery files with qc.py.
 
+## Native listening and measurement review
+
+For Tafelraum narration, have Astra 6.3 listen natively on isolated output
+before seeing rankings or filenames that identify a version. If unavailable,
+leave listening pending. Record audible concerns with timestamps. Then disclose
+CAMPPlus and Praat measurements and replay disagreements in context. Include
+ordinary passages as well as weak spots. Keep both judgments and explain
+changes. A measurement alone neither clears a concern nor triggers a retake.
+Do not require a second embedding model for production.
+
+For a dedicated benchmark only, use separate listeners with shuffled IDs,
+identical audio controls (0), known distinct voices (3) and hidden repeats.
+Score 0 same, 1 natural variation, 2 audible discontinuity worth checking,
+3 clearly different voice. Freeze the blind round before disclosing scores.
+Example input for `python "$V/blind_review.py" votes.json`:
+
+```json
+{
+  "rounds": {
+    "blind": {"A":{"x":2,"c":0,"r":2},"B":{"x":1,"c":0,"r":1}},
+    "assisted": {"A":{"x":2,"c":0,"r":2},"B":{"x":2,"c":0,"r":1}}
+  },
+  "controls":{"c":0},
+  "repeats":{"r":"x"}
+}
+```
+
+Exclude controls and repeats from agreement on real cases. Agreement at
+the review boundary (2 or higher) is not accuracy. Keep human judgments
+separate. To isolate the effect of metrics, include a second blind listen
+without metrics in a matched comparison group.
+
 ## Acceptance
 
 Inspect LUFS, true peak, clipping, silence and pitch. Optional CAMPPlus speaker
@@ -201,3 +288,12 @@ different days. Include questions, numbers, abbreviations and long sentences.
 Keep a reference take. Compare blind with multiple listeners across lessons.
 Track all attempts, timeouts and billed usage. Divide actual invoice cost by
 approved spoken minutes. Leave unknown usage and costs unreported until verified.
+
+
+## Deferred experiment
+
+Multi-turn dialogue is a research idea only. Compare independent scripted
+takes, two sessions with text context and two sessions with paced PCM
+handoff on the same dialogue. Check turn control, voice continuity, cost
+and replacement of one reply before considering classroom integration.
+Keep that experiment separate from single-speaker capture.

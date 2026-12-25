@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-25 · Welcome voice continuity
+
+The [Flitz passage workflow](../../scripts/voiceover/README.md#welcome-flitz)
+supersedes the provisional B+ welcome baseline. Keep the single-lesson UI,
+35 local clips and cue-specific pauses. Compare full passages against a
+fixed reference and check delivery by ear before reviewing metrics.
+
 ## 2026-12-25 · Laser trail stability
 
 Teacher, preview and Room taper the same temporary path by sample age.
