@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-25 · Personal 0.2.4
+
+Combine the teacher frame refinements, archive and pen performance work, laser and Flitz onboarding. Room retries a failed local video start once, retains pending controls and reports persistent errors to the teacher. Keep queued Room edits on the existing shared path.
+
 ## 2026-12-25 · Welcome voice continuity
 
 The [Flitz passage workflow](../../scripts/voiceover/README.md#welcome-flitz)
