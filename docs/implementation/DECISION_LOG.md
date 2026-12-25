@@ -1,5 +1,13 @@
 # Public edition decisions
 
+## 2026-12-25 · Laser trail stability
+
+Teacher, preview and Room taper the same temporary path by sample age.
+Keep smoothing in screen space behind the tip and assign spark positions
+by stable sample sequence. Closing a loop must leave the older arc fading.
+The laser hold browser test checks pixel coverage there. Pointer transport,
+clip bounds and saved content remain unchanged.
+
 ## 2026-12-24 · Pen preview and material overlays
 
 Keep native freehand paths, all samples and pressure values. The sampler
