@@ -292,9 +292,11 @@ function ArchiveTree({ children }: { children: ReactNode }) {
     const pin = svg.querySelector("circle")!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
-    const iconRadius = 10;
+    const style = getComputedStyle(tree);
+    const folderClearance = parseFloat(style.getPropertyValue("--archive-icon-half"))
+      + parseFloat(style.getPropertyValue("--archive-folder-gap"));
     const turnRadius = 6;
-    const inset = iconRadius + turnRadius;
+    const inset = folderClearance + turnRadius;
 
     const probe = document.createElementNS("http://www.w3.org/2000/svg", "path");
     function length(d: string) {
@@ -318,8 +320,8 @@ function ArchiveTree({ children }: { children: ReactNode }) {
       const endX = row.getBoundingClientRect().left - bounds.x + 1;
       const endY = title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).lineHeight) / 2 - bounds.y;
       const turn = ({ x, y }: { x: number; y: number }, toX: number, toY: number) =>
-        `M${x} ${y + iconRadius} V${toY - turnRadius} q0 ${turnRadius} ${turnRadius} ${turnRadius} H${toX}`;
-      const first = turn(parent, branch.x - iconRadius, branch.y);
+        `M${x} ${y + folderClearance} V${toY - turnRadius} q0 ${turnRadius} ${turnRadius} ${turnRadius} H${toX}`;
+      const first = turn(parent, branch.x - folderClearance, branch.y);
       const last = series.open ? turn(branch, endX, endY) : "";
       const split = length(first);
       return { subject, series, row, parent, branch, first, last, endX, endY, split, length: split + (last ? length(last) : 0) };

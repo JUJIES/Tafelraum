@@ -103,7 +103,8 @@ handles distinct.
 
 Archive and conversation entries retain their row shape. Use 5% text
 colour for hover. In the archive, use a theme-accent path from subject through
-series to lesson, ending in a stationary dot. Fade the dot out before retracting
+series to lesson, ending in a stationary dot. Leave 3 px of clearance around
+folder icon boxes along the active path. Fade the dot out before retracting
 the path. Keep a text-weight cue and visible keyboard focus.
 When a pointer crosses onto a separate add or restore button, clear the
 parent hover immediately. A labelled action remains a single target.

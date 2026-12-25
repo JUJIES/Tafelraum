@@ -1291,6 +1291,7 @@ button {
 .archive-tree {
   --archive-row-inset: 8px;
   --archive-icon-half: 10px;
+  --archive-folder-gap: 3px;
   --archive-arm-length: 12px;
   --archive-arm-gap: 8px;
   --archive-level-step: calc(var(--archive-icon-half) + var(--archive-arm-length) + var(--archive-arm-gap));
@@ -1592,7 +1593,7 @@ button {
 }
 
 .archive-series:first-of-type::before {
-  top: -14px;
+  top: calc(-14px + var(--archive-folder-gap));
 }
 
 .archive-series:last-of-type::before {
@@ -1601,7 +1602,7 @@ button {
 }
 
 .archive-series:first-of-type:last-of-type::before {
-  height: 38px;
+  height: calc(38px - var(--archive-folder-gap));
 }
 
 .archive-series::after {
@@ -1804,7 +1805,7 @@ button {
 
 .lesson-list::before {
   position: absolute;
-  top: -16px;
+  top: calc(-16px + var(--archive-folder-gap));
   bottom: 0;
   left: -1px;
   width: 1px;
