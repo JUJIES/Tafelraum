@@ -11,7 +11,18 @@ export function validRoomVideoStatus(value:unknown):value is RoomVideoStatus {
     &&s.position>=0&&s.position<=86400&&s.duration>=0&&s.duration<=86400&&s.volume>=0&&s.volume<=1;
 }
 export function reportRoomVideoStatus(id:string,status:RoomVideoStatus){values.set(id,status);listeners.forEach(fn=>fn());}
-export function pauseRoomVideoStatus(id:string){const value=values.get(id);if(value)reportRoomVideoStatus(id,{...value,playing:false});}
+// A failed or detached player may never report a status. Drop its optimistic
+// controls immediately without inventing a confirmed duration or position.
+const interruptions=new Set<(id:string)=>void>();
+export function subscribeRoomVideoInterruptions(listener:(id:string)=>void){
+  interruptions.add(listener);
+  return ()=>{interruptions.delete(listener);};
+}
+export function pauseRoomVideoStatus(id:string){
+  const value=values.get(id);
+  if(value)reportRoomVideoStatus(id,{...value,playing:false});
+  interruptions.forEach(listener=>listener(id));
+}
 export function clearRoomVideoStatus(){values.clear();listeners.forEach(fn=>fn());}
 export function getRoomVideoStatus(id:string){return values.get(id)??null;}
 export function useRoomVideoStatus(id:string){

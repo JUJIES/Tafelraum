@@ -8,7 +8,7 @@ import { Lock } from "lucide-react";
 import {htmlPageProjection, type HtmlPageOrientation} from "./interactive-html-pages";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ExternalLink, LoaderCircle, TriangleAlert } from "lucide-react";
-import { registerInteractiveHtmlFrame, interactiveHtmlFrameLoaded, subscribeHtmlPlaybackMode, teacherHtmlPlaybackUrl,htmlPlaybackRestoring } from "./interactive-html-live";
+import { registerInteractiveHtmlFrame, interactiveHtmlFrameLoaded, subscribeHtmlPlaybackMode, teacherHtmlPlaybackUrl,htmlPlaybackRestoring,htmlPlaybackFailed } from "./interactive-html-live";
 import { NativePenPath } from "./NativePenPath";
 import {
   getInteractiveHtmlCoverProjection,
@@ -324,6 +324,10 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
           </>}
         </div>,controlsLayer)}
       <div className="interactive-html-canvas-frame__visibility" style={visibilityStyle}>
+        {!frame.embeddedApp && htmlPlaybackFailed(frame.elementId) && <span
+          className="interactive-html-canvas-frame__app-status is-unavailable is-overlay" role="alert" style={{pointerEvents:"none"}}>
+          <TriangleAlert aria-hidden="true"/>{t("Wiedergabe im Room fehlgeschlagen. Bitte erneut starten.")}
+        </span>}
         {appAllowed && frame.embeddedApp && appLoadState !== "ready" && <span
           className={`interactive-html-canvas-frame__app-status is-${appLoadState} is-overlay`} role="status">
           {appLoadState === "loading" ? <LoaderCircle aria-hidden="true"/> : <TriangleAlert aria-hidden="true"/>}

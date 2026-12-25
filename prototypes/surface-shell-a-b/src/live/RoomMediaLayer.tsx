@@ -25,6 +25,25 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
   const readyRef=useRef(false);
   const [,refresh]=useState(0);
   const appliedSequence=useRef(0),initialized=useRef(false),requestedPlaying=useRef(false);
+  // One retry per mounted source. Keep commands queued until loadeddata.
+  const retried=useRef(false);
+  const retryTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  useEffect(()=>{
+    retried.current=false;
+    return ()=>clearTimeout(retryTimer.current);
+  },[media.sourceUrl,media.attempt]);
+  const videoFailed=(player:HTMLVideoElement)=>{
+    if(!initialized.current&&!retried.current){
+      retried.current=true;
+      retryTimer.current=setTimeout(()=>{
+        if(video.current===player&&player.error&&!readyRef.current)player.load();
+      },400);
+      return;
+    }
+    const message=t("Video konnte im Raumfenster nicht geladen werden.");
+    setLoadError(message);
+    errorCallback.current?.(message);
+  };
   const youtubeStatus=useRef<RoomVideoStatus>({playing:false,position:0,duration:0,volume:1});
   const youtubeOrigin='https://www.youtube-nocookie.com';
   const youtubeUrl=useMemo(()=>{
@@ -79,7 +98,12 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
       if(player?.ended)player.currentTime=0;
       if(player?.paused)void player.play().then(()=>{
         if(!requestedPlaying.current||video.current!==player)player.pause();
-      }).catch(()=>{if(requestedPlaying.current&&video.current===player)errorCallback.current?.(t("Wiedergabe blockiert. Bitte erneut auf Abspielen klicken."));});
+      }).catch(error=>{
+        if(!requestedPlaying.current||video.current!==player)return;
+        errorCallback.current?.(error?.name==='NotAllowedError'
+          ?t("Wiedergabe blockiert. Klicke einmal ins Raumfenster und dann hier auf „Abspielen“.")
+          :t("Wiedergabe blockiert. Bitte erneut auf Abspielen klicken."));
+      });
     };
     const pause=()=>{requestedPlaying.current=false;if(media.kind==='youtube')sendYouTube('pauseVideo');else player?.pause();};
     const seek=(position:number)=>{if(media.kind==='youtube')sendYouTube('seekTo',[position,true]);else if(player)player.currentTime=position;};
@@ -88,7 +112,9 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
     const initializing=!initialized.current;
     const pendingValue=<T,>(entry:{sequence:number;value:T}|undefined)=>
       entry&&entry.sequence>appliedSequence.current?entry.value:undefined;
-    const position=pendingValue(commands?.position)??(initializing?roomMediaPosition(media):undefined);
+    // The local file has not played while loading. Do not skip its opening frames.
+    const initialPosition=media.kind==='video'?media.position:roomMediaPosition(media);
+    const position=pendingValue(commands?.position)??(initializing?initialPosition:undefined);
     const gain=pendingValue(commands?.volume)??(initializing?media.volume??1:undefined);
     const playing=pendingValue(commands?.playing)??(initializing?media.playing:undefined);
     initialized.current=true;
@@ -122,7 +148,7 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
       {!output&&media.kind!=='audio'&&<div className="room-media__audio"><strong>{media.title}</strong><span>{t("Wiedergabe im Room")}</span></div>}
       {output&&media.kind==='video'&&<video ref={video} src={media.sourceUrl} muted={!output} playsInline preload="auto"
         onLoadedData={()=>{if(!readyRef.current){readyRef.current=true;setLoaded(true);onReady?.();}}}
-        onError={()=>{const message=t("Video konnte im Raumfenster nicht geladen werden.");setLoadError(message);errorCallback.current?.(message);}}/>}
+        onError={event=>videoFailed(event.currentTarget)}/>}
       {output&&media.kind==='youtube'&&<iframe ref={iframe} src={youtubeUrl} title={media.title}
         allow="autoplay; encrypted-media; picture-in-picture"
         onLoad={()=>iframe.current?.contentWindow?.postMessage(JSON.stringify({event:'listening',id:media.id}),youtubeOrigin)}/>}

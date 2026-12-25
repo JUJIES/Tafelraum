@@ -349,7 +349,7 @@ export default function CanvasViewer({ scene, renderVersion=0, hostPointer, prev
       {api&&ready&&roomTimers.length>0&&<TimerWidgetLayer api={api} widgets={roomTimers}
         onAction={onTimerAction} onTransform={onTimerTransform}/>}
       </div>
-      {api && roomMedia ? <RoomMediaLayer key={`${roomMedia.id}:${roomMedia.attempt??0}`} media={roomMedia} api={api}
+      {api && roomMedia ? <RoomMediaLayer key={`${scene.generation}:${roomMedia.id}:${roomMedia.attempt??0}:${roomMedia.sourceUrl??roomMedia.videoId}`} media={roomMedia} api={api}
         output={roomPlaybackOutput} onStatus={(status,sequence)=>onRoomVideoStatus?.(roomMedia.id,status,sequence)} onReady={mediaLoaded} onError={message=>onRoomMediaError?.(roomMedia.id,message)}/> : null}
     </div>
     {api && <HostPointerOverlay api={api} channel={hostPointer} generation={scene.generation} enabled={live} bounds={clip}/>}

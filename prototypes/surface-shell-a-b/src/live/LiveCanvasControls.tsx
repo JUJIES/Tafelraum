@@ -183,6 +183,10 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
   const roomStartupLabel=roomState.startup==='waiting'?t("Wird vorbereitet …"):roomState.startup==='failed'?t("Nicht bereit"):null;
   const roomLabel=blockedChannel ? t("Touchboard gesperrt") : roomStartupLabel??targetModeLabel;
   const roomError=roomState.startup==='failed'?"Room Canvas konnte nicht starten.":roomState.error;
+  // A failed player cannot recover through its normal controls alone.
+  useEffect(()=>{
+    if(roomState.active&&roomState.mediaError)live.setOpen(true);
+  },[roomState.active,roomState.mediaError,live.setOpen]);
   const hasTarget=target.kind!=='waiting'&&(target.kind!=='canvas'||roomState.active);
   useEffect(() => {
     if (!live.open) return;

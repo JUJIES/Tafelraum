@@ -12,7 +12,7 @@ import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } fro
 import {validPlaybackCommand,type PlaybackCommand,type PlaybackStatus} from '../../interactive-html-playback.mjs';
 
 type FrameDescriptor = { lessonId:string; materialId:string; sourceUrl:string; title:string };
-type FrameEntry = FrameDescriptor & { instance: symbol; iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
+type FrameEntry = FrameDescriptor & { playbackFailed?:boolean; instance: symbol; iframe:HTMLIFrameElement; initialState:JsonValue | null; state:JsonValue | null; stateRevision:number; roomEchoId?:string };
 export type InteractiveHtmlPrintCapability = {
   entry:string;
   page:'A4';
@@ -86,8 +86,17 @@ export function interactiveHtmlFrameLoaded(id:string){
 }
 const playbackListeners=new Set<(id:string,command:PlaybackCommand,state?:JsonValue)=>void>();
 export function subscribeHtmlPlayback(listener:(id:string,command:PlaybackCommand,state?:JsonValue)=>void){playbackListeners.add(listener);return()=>{playbackListeners.delete(listener);};}
+export function htmlPlaybackFailed(id:string){return playbackRoomActive&&frames.get(id)?.playbackFailed;}
 export function reportHtmlPlayback(id:string,status:PlaybackStatus|null){
-  frames.get(id)?.iframe.contentWindow?.postMessage({type:'tafelraum:playback-status',connected:Boolean(status),status},'*');
+  const entry=frames.get(id);
+  if(!entry)return;
+  // Only surface the failure locally. Package-provided text may include private data.
+  const failed=Boolean(status?.error);
+  if(Boolean(entry.playbackFailed)!==failed){
+    entry.playbackFailed=failed;
+    playbackModeListeners.forEach(listener=>listener());
+  }
+  entry.iframe.contentWindow?.postMessage({type:'tafelraum:playback-status',connected:Boolean(status),status},'*');
 }
 const packageDescriptors = new Map<string,Promise<PackageDescriptor>>();
 const printCapabilities = new Map<string,InteractiveHtmlPrintCapability>();
@@ -153,7 +162,10 @@ if (typeof window !== "undefined") {
         try{const state=event.data.state===undefined?undefined:cloneState(event.data.state);
           if(state!==undefined){
             commitFrameState(found[0],found[1],state);
-            found[1].iframe.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state},'*');
+            // A legacy player already owns the snapshot it just reported. Applying it
+            // back pauses native video and can send a second, unintended Pause to Room.
+            if(event.data.fromPlayer!==true)
+              found[1].iframe.contentWindow?.postMessage({type:'tafelraum:interactive-apply',state},'*');
           }
           playbackListeners.forEach(listener=>listener(found[0],event.data.command,state));
         }catch{/* Oversized or invalid state cannot accompany playback. */}

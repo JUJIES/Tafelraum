@@ -75,3 +75,17 @@ Room-Canvas und Vorschau zeigen in der bisher titeltragenden oberen Zone keinen 
 ## D-295 – HTML-Inhalt, Video-Fernsteuerung
 
 HTML vollständig auf Lehrer/Room bedienbar und zustandsgekoppelt; laufende HTML-Ausgabe/Ton einmal über die bestehende Lease. Nur native MP4-/YouTube-Objekte entladen im Room-Modus den Lehrerplayer und zeigen Play/Pause, Zeitleiste, Lautstärke und Room-Vollbild. Vorne läuft ein hörbarer Player; passive Vorschau zeigt den Medienstatus ohne weiteren Decoder. Lautstärke ändert keine Position, schnelles Pause→Seek darf nicht Play auslösen. Clip/Vollbild erhält denselben Player. Room-Ende stellt lokale Pause mit bestätigter Position/Lautstärke her; neue Quelle startet nie von selbst.
+
+### Videostart im Room · 16.12.2026
+
+Bei einem Ladefehler vor dem ersten Bild lädt der lokale MP4-Player nach
+400 ms einmal neu. Position, Lautstärke und die letzte Play-/Pause-Absicht
+bleiben erhalten. Ein Wechsel zu einem anderen Inhalt beendet den offenen
+Start. Bereits laufender Ton darf beim Wechsel zum Arbeitsblatt weiterlaufen.
+Bei erneutem Fehler öffnet sich die Raumansicht am Lehrergerät mit der
+Fehlermeldung. „Abspielen“ und „Erneut versuchen“ laden den Player neu.
+Verweigert der Browser die Wiedergabe mit `NotAllowedError`, weist die
+Lehreransicht auf den Klick ins Raumfenster vor dem nächsten Start hin.
+
+Bei HTML-Material erscheint ein Wiedergabefehler direkt am Lehrerrahmen.
+Die öffentliche Ansicht bleibt beim Originalinhalt des Pakets.

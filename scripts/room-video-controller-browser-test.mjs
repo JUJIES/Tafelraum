@@ -44,6 +44,7 @@ try {
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
   browser = await chromium.launch({headless:true, args:['--autoplay-policy=no-user-gesture-required']});
   const context = await browser.newContext({viewport:{width:1440,height:1000}, hasTouch:true});
+  let failuresLeft = 1;
   const mp4Load = Promise.withResolvers();
   const youtubeLoad = Promise.withResolvers();
   context.setDefaultTimeout(15000);
@@ -55,7 +56,13 @@ try {
     return route.abort();
   });
   await context.route('**/api/archive/lessons/synthetic-clips/materials/file**', async route => {
-    if (new URL(route.request().frame().url()).pathname === '/room.html') await mp4Load.promise;
+    if (new URL(route.request().frame().url()).pathname === '/room.html') {
+      await mp4Load.promise;
+      if (failuresLeft > 0) {
+        failuresLeft--;
+        return route.fulfill({status:503,body:'Unavailable'});
+      }
+    }
     await route.continue();
   });
   await context.route('https://www.youtube-nocookie.com/embed/**', async route => {
@@ -153,7 +160,8 @@ try {
     const v = document.querySelector('.room-media video');
     return Math.abs(v.currentTime-13)<.3 && !v.seeking && Math.abs(v.volume-.25)<.01;
   });
-  record('Delayed MP4 applies seek, pause and volume before playback');
+  assert.equal(failuresLeft,0);
+  record('A failed initial MP4 load retries with queued seek, pause and volume intact');
   await button(controls,'Abspielen').tap();
   await room.waitForFunction(() => {
     const v = document.querySelector('.room-media video');
@@ -255,6 +263,50 @@ try {
   await host.evaluate(() => { window.clipFixture.room.channel.postMessage = window.originalPost; });
   record('An expired host lease pauses the output before the video ends');
 
+  const expiredPosition = await video.evaluate(v=>v.currentTime);
+  const resetOutput = async () => {
+    await host.evaluate(() => window.clipFixture.room.waitForClip());
+    await waitForTarget('waiting');
+    await video.waitFor({state:'detached'});
+  };
+  await resetOutput();
+  failuresLeft = 1;
+  await button(controls,'Abspielen').click();
+  await waitForTarget('material');
+  await room.waitForFunction(() => document.querySelector('.room-media video')?.currentTime > 0
+    && !document.querySelector('.room-media video').paused);
+  assert.equal(failuresLeft,0);
+  assert.ok(Math.abs(await video.evaluate(v=>v.currentTime)-expiredPosition)<.5,'retry preserves the paused position');
+  record('A transient failure recovers from a single teacher Play');
+
+  await resetOutput();
+  failuresLeft = 5;
+  await button(controls,'Abspielen').click();
+  await room.waitForFunction(() => Boolean(document.querySelector('.room-media video')?.error));
+  await showWorksheet();
+  await video.waitFor({state:'detached'});
+  await host.waitForTimeout(600);
+  assert.equal(failuresLeft,4,'a clip switch cancels the pending retry');
+  record('Switching to another clip during a failed start leaves no hidden player');
+
+  failuresLeft = 3;
+  await button(controls,'Abspielen').click();
+  const alert = host.locator('.live-host-error');
+  await alert.waitFor();
+  assert.match(await alert.innerText(),/Video konnte im Raumfenster/);
+  await host.waitForTimeout(700);
+  assert.equal(failuresLeft,1,'stop after one retry');
+  assert.ok(await button(controls,'Abspielen').isVisible(),'a failed start must clear the pending Pause button');
+  await host.screenshot({path:out+'teacher-load-error.png'});
+  failuresLeft = 0;
+  await button(controls,'Abspielen').click();
+  await waitForTarget('material');
+  await room.waitForFunction(() => !document.querySelector('.room-media video')?.paused);
+  await alert.waitFor({state:'hidden'});
+  record('Permanent failure opens teacher feedback and Play reloads the same video');
+
+  await button(controls,'Pausieren').click();
+  await room.waitForFunction(() => document.querySelector('.room-media video')?.paused);
   const pausedPosition = await video.evaluate(v=>v.currentTime);
   await button(host,'Test-YouTube').click();
   const yt = host.locator('.room-video-controller').filter({hasText:'Test YouTube'});

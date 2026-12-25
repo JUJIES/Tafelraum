@@ -48,7 +48,7 @@ function displayTransition(channel:string, action:DisplayAction,selection?:[stri
   return invoke<boolean|DisplayChoice>('room_display_transition',{channel,action,selection});
 }
 
-export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; error:string|null; screen:{width:number;height:number}|null };
+export type RoomState = { active:boolean; ready:boolean; startup:'waiting'|'failed'|null; target:RoomTarget; mediaId:string|null; mediaFullscreenId:string|null; mediaError?:boolean; error:string|null; screen:{width:number;height:number}|null };
 type RoomSceneCommand = RoomInkCommand|RoomHistoryCommand|RoomObjectCommand|RoomTimerCommand;
 type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'media-status';channel:string;generation:number;revision:number;id:string;sequence:number;status:unknown}
@@ -125,6 +125,7 @@ export class RoomCanvasHost {
   private sharedViewport:Viewport|null = null;
   private mediaPlayback = new Map<string,RoomMediaPlayback>();
   private mediaAttempt = 0;
+  private mediaLoading = false;
   private pendingActions:{command:RoomSceneCommand;receivedAt:number}[]=[];
   private actionFlushTimer:ReturnType<typeof setTimeout>|undefined;
   private roomHistory=new RoomActionHistory();
@@ -181,6 +182,8 @@ export class RoomCanvasHost {
   private update(patch:Partial<RoomState>) {
     const wasActive=this.state.active;
     if(patch.error===null)patch={...patch,error:this.failedClose ? this.state.error : this.displayChoiceError};
+    if(patch.error!==undefined)patch={mediaError:false,...patch};
+    if(patch.mediaId!==undefined&&patch.mediaId!==this.state.mediaId)this.mediaLoading=patch.mediaId!==null;
     this.state={...this.state,...patch};
     if(wasActive!==this.state.active)setAppMirrorRoomActive(this.state.active);
     if(patch.ready===false&&this.state.active)this.channel?.postMessage({
@@ -358,6 +361,7 @@ export class RoomCanvasHost {
         const preview=this.pendingPreview?.revision===message.revision?this.pendingPreview.value:null;
         if(preview&&this.inkWire&&preview.scene.elements.some(element=>element.id===this.inkWire?.id))this.inkWire=null;
         clearTimeout(this.startupTimer);this.startupTimer=undefined;
+        if(preview?.roomMedia?.id===this.state.mediaId)this.mediaLoading=false;
         if(!wasReady||this.state.error)this.update({ready:true,startup:null,error:null});
         if(preview&&this.preview?.scene.revision!==message.revision)this.setPreview(preview);
         this.channel?.postMessage({type:'input-ready',channel:this.channelId,generation:this.generation,revision:message.revision,ready:true});
@@ -377,8 +381,10 @@ export class RoomCanvasHost {
       if(message.type==='media-fullscreen-exit'&&message.generation===this.generation
         &&message.id===this.state.mediaFullscreenId)this.setMediaFullscreen(message.id,false);
       if (message.type==='media-error' && message.generation===this.generation
-        && this.state.mediaId===message.id)
-        this.update({ready:false,error:message.message});
+        && this.state.mediaId===message.id){
+        pauseRoomVideoStatus(message.id);
+        this.update({ready:false,mediaError:true,error:message.message});
+      }
       if(message.type==='ink-commit'&&validRoomInkCommand(message))this.queueRoomAction(message);
       if(message.type==='history'&&validRoomHistoryCommand(message))this.queueRoomAction(message);
       if(message.type==='object-edit'&&validRoomObjectCommand(message))this.queueRoomAction(message);
@@ -796,14 +802,18 @@ export class RoomCanvasHost {
     if(!this.state.active||!this.api||!validRoomVideoCommand(action))return;
     const element=this.api.getSceneElements().find(e=>e.id===id&&isRoomMediaElement(e));if(!element)return;
     if(action.type==='play')this.startMedia(element);
+    const reload=action.type==='play'&&this.state.mediaId===id&&this.state.mediaError&&element.customData?.materialKind==='video';
+    const advancing=!reload&&!(this.mediaLoading&&this.state.mediaId===id);
     const previous=this.mediaPlayback.get(id)??{playing:false,position:0,updatedAt:Date.now(),volume:1};
     const sequence=(previous.commandSequence??0)+1;
     const position=action.type==='seek'?Math.max(0,Math.min(86400,action.value))
-      :previous.position+(previous.playing?Math.max(0,(Date.now()-previous.updatedAt)/1000):0);
+      :previous.position+(previous.playing&&advancing?Math.max(0,(Date.now()-previous.updatedAt)/1000):0);
     const next={playing:action.type==='play'?true:action.type==='pause'?false:action.type==='seek'?action.playing:previous.playing,
       position,volume:action.type==='volume'?Math.max(0,Math.min(1,action.value)):previous.volume??1,
       updatedAt:Date.now(),commandSequence:sequence};
     this.mediaPlayback.set(id,next);
+    // A replacement player receives the intent in its initial frame. Never command the failed one.
+    if(reload){this.retry();return;}
     if(this.state.mediaId===id)this.channel?.postMessage({type:'media-command',channel:this.channelId,generation:this.generation,id,sequence,action});
   }
   playMedia(id:string,playing:boolean,position:number,volume?:number) {
@@ -827,7 +837,7 @@ export class RoomCanvasHost {
       if(previous?.playing){
         const now=Date.now();
         this.mediaPlayback.set(previousId,{...previous,playing:false,
-          position:previous.position+Math.max(0,(now-previous.updatedAt)/1000),updatedAt:now});
+          position:previous.position+(this.mediaLoading?0:Math.max(0,(now-previous.updatedAt)/1000)),updatedAt:now});
       }
       pauseRoomVideoStatus(previousId);
     }
@@ -839,6 +849,8 @@ export class RoomCanvasHost {
     const playback={playing,position,updatedAt:Date.now(),volume:Math.max(0,Math.min(1,volume??this.mediaPlayback.get(id)?.volume??1))};
     this.mediaPlayback.set(id,playback);
     if(this.state.mediaId!==id)return;
+    // Direct player reports describe actual playback, unlike a pending Play command.
+    if(playing)this.mediaLoading=false;
     this.channel?.postMessage({type:'media-playback',channel:this.channelId,generation:this.generation,id,...playback});
     if(this.preview?.roomMedia?.id===id)this.setPreview({...this.preview,roomMedia:{...this.preview.roomMedia,...playback}});
     if(this.pendingPreview?.value.roomMedia?.id===id)this.pendingPreview={...this.pendingPreview,
@@ -861,6 +873,7 @@ export class RoomCanvasHost {
     if(this.displayChoiceError)return this.chooseDisplay();
     if(this.state.startup==='failed')return this.startAttempt(true);
     if(this.missingTarget)return;
+    this.mediaLoading=this.state.mediaId!==null;
     this.mediaAttempt++;
     this.fullProjection=null;this.materialProjection=null;
     this.update({ready:false,error:null});this.schedule(0);
@@ -903,7 +916,10 @@ export class RoomCanvasHost {
     const visibleMedia=roomTargetMedia(elements,target,this.state.mediaId);
     // A clip changes the view. Keep the selected output available for Pause/Play
     // even when its video is outside the crop. Opening a specific video selects it.
-    const keepOutput=currentMedia&&(!targetChanged||this.mediaPlayback.get(currentMedia.id)?.playing);
+    const playback=currentMedia&&this.mediaPlayback.get(currentMedia.id);
+    // A queued Play is not yet a running soundtrack. Leave it behind on a clip switch.
+    const running=playback?.playing&&!(this.mediaLoading&&currentMedia?.customData?.materialKind==='video');
+    const keepOutput=currentMedia&&(!targetChanged||running);
     this.selectMedia(target.kind==='waiting'?null:target.kind==='material'&&visibleMedia?visibleMedia.id
       :keepOutput?currentMedia.id:visibleMedia?.id??null);
     this.update({target,mediaFullscreenId:null,ready:targetChanged?false:this.state.ready,error:null});

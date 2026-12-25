@@ -54,13 +54,30 @@ pausieren. Start/Ende übergeben pausierten Zustand weiterhin über den bestehen
 Handshake; Wiederherstellung startet nichts automatisch. Laufzeitstatus und
 Medienuhr gehören nicht ins Archiv.
 
+**Fehler beim Filmstart · 16.12.2026**
+
+Bei älteren Playern meldet die Lehreransicht ihren eigenen aktuellen Zustand.
+Die Brücke übernimmt ihn ohne Rückanwendung an denselben Player, weil eine
+Wiederherstellung das Video pausieren kann. Explizite Mirror-Befehle behalten
+die bisherige Zustandsübergabe.
+
+Bei einem vom Paket über `getFullscreenTarget()` ausgewiesenen Video mit
+`<source>` kann WebKit nach einem Quellenfehler trotz offener Play-Anfrage
+`paused=false` melden. Bei erschöpften Quellen versucht die Ausgabe nach
+400 ms einmal den Start über die Paket-API. Dafür müssen Freigabe, Befehl
+und Video noch aktuell sein. Bei erneutem Fehler pausiert die Ausgabe und
+meldet den Fehler über den vorhandenen Status. Die Lehreransicht zeigt
+einen lokalisierten Hinweis ohne paketgelieferte Fehlertexte.
+Der Test mit zwei Filmszenen in `interactive-html-playback.test.mjs` prüft auch
+Szenenwechsel, Pause und Ablauf der Freigabe mit synthetischen Daten.
+
 **Ausnahme sind native Materialobjekte `video` (MP4) und `youtube`:** Im Room-Modus
 wird der Lehrerdecoder/Anbieterframe entfernt und durch gemeinsame Controls ersetzt.
 Genau ein hörbarer Player läuft im Room. Nummerierte Play/Pause/Seek/Volume-Befehle
 und bestätigter Status mit Generation/Ziel/Revision/Sequenz benutzen den vorhandenen
 lokalen Room-Kanal. Seek benennt die gewünschte Play/Pause-Lage ausdrücklich;
 Volume verursacht keinen Seek. Rückmeldungen sind keine neuen Playbefehle. Eine
-2,5s-Output-Lease begrenzt Verbindungsverlust, Zielwechsel pausiert alte Ausgabe,
+2,5s-Output-Lease begrenzt Verbindungsverlust, laufender MP4-Ton bleibt beim Wechsel zum Arbeitsblatt erhalten,
 Wiederverbinden/Room-Ende starten nicht automatisch. Passive Vorschauen laden keinen
 weiteren Videodecoder. Clip-/Vollbildziel, Geometrie und Archivpfade bleiben bestehen.
 Audio-Material allein bleibt am Lehrer und ändert kein Room-Ziel. Anbieter-Apps
