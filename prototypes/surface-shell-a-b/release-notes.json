@@ -1,4 +1,10 @@
 {
+  "0.2.4": [
+    "Klassen und Stunden wechseln schneller. Auch beim Schreiben und Speichern großer Tafelbilder gibt es weniger Wartezeit.",
+    "Aktive Werkzeuge leuchten jadegrün. Der Laser zieht eine feinere Spur und das Menü Präsentieren bleibt über der Werkzeugleiste sichtbar.",
+    "Die Einführung hat eine gleichmäßigere Stimme und hebt die Bereiche mit einem feinen Rahmen hervor.",
+    "Bei einem Ladefehler versucht die Raumansicht einmal, das Video erneut zu starten. Bleibt der Fehler bestehen, siehst du einen Hinweis am Pult."
+  ],
   "0.2.3": [
     "Die Einführung begleitet dich mit überarbeiteter Sprache und präziser abgestimmten Aktionen durch alle elf Kapitel.",
     "Beim Verschieben auf dem Mac bleibt die Hand sichtbar. Abgebrochene Bewegungen von Videos und Formleisten lassen sich zuverlässiger zurücknehmen."
