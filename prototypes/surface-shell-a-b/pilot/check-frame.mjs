@@ -21,9 +21,21 @@ async function verify(engine, url) {
         return [css.backgroundColor,css.backgroundImage,css.getPropertyValue('--icon-tint')];
       });
     };
+    const checkSelection = async root => {
+      const icon = root.locator('.toolbar [data-tool="hand"][aria-pressed="true"] > .fluent-toolbar-icon');
+      await icon.waitFor();
+      const { color, edge } = await icon.evaluate(el => {
+        const mark = getComputedStyle(el.parentElement, '::after');
+        return { color: getComputedStyle(el).color, edge: [mark.width, mark.height, mark.backgroundColor] };
+      });
+      assert.equal(color, dark ? 'rgb(101, 198, 159)' : 'rgb(45, 139, 103)');
+      assert.deepEqual(edge.slice(0, 2), ['20px', '3px']);
+      assert.notEqual(edge[2], 'rgba(0, 0, 0, 0)');
+    };
     const cap = page.locator('[data-ui="lessons"]');
     const reference = await paint(cap);
     assert.match(reference[1],/radial-gradient/);
+    await checkSelection(page);
     await cap.click();
     assert.deepEqual(await paint(page.locator('.lesson-picker-card header button')),reference);
     await chooseWelcome(page);
@@ -35,6 +47,7 @@ async function verify(engine, url) {
     await frame.getByRole('button',{name:'Vorführung starten'}).click();
     await frame.locator('.pil.goal').waitFor();
     assert.deepEqual(await paint(frame.locator('[data-guide-control="pause"]')),reference);
+    await checkSelection(frame);
     await screen('pause');
     const old = await iframe.getAttribute('src');
     await frame.locator('.lesson-controls-switch').click();

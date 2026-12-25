@@ -4452,7 +4452,7 @@ dialog.html-replacement-dialog {
 
 .tool-button:is(:hover, :focus-visible, [data-guide-hover]) .tool-pencil-icon-body,
 .tool-button[aria-pressed="true"] .tool-pencil-icon-body {
-  fill: var(--text);
+  fill: currentColor;
 }
 
 .tool-highlighter-icon path {
@@ -4474,7 +4474,7 @@ dialog.html-replacement-dialog {
 
 .tool-button:is(:hover, :focus-visible, [data-guide-hover]) .tool-highlighter-icon-body,
 .tool-button[aria-pressed="true"] .tool-highlighter-icon-body {
-  fill: var(--text);
+  fill: currentColor;
 }
 
 .tool-button.has-tool-color[aria-pressed="true"] .tool-highlighter-icon-tip {
@@ -4634,8 +4634,13 @@ dialog.html-replacement-dialog {
 :root[data-toolbar="right"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 10px auto 10px 0; width: 3px; }
 .toolbar .tool-button[aria-pressed="true"] {
   position: relative;
-  color: var(--text);
+  color: var(--success);
   --icon-tint: var(--row-hover);
+}
+
+/* Keep the chosen shape colours visible under the selection cue. */
+.toolbar .tool-button[aria-pressed="true"] .fluent-shape-icon {
+  filter: drop-shadow(0 0 2px var(--success));
 }
 
 .student-notes-trigger {

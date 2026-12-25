@@ -92,8 +92,9 @@ Teacher and Room controls use `src/button-states.css`. Keep the hit area
 independent of the painted hover surface. Teacher top bar, toolbar and
 sidebar icon controls use a centred 32 px circle with 8% text colour.
 Keyboard focus uses the same circle with stronger contrast. Keep at least
-48 × 48 CSS pixels available for input. Selected tools retain the dock edge
-marker. Keep semantic actions such as Send, destructive actions and canvas
+48 × 48 CSS pixels available for input. Selected teacher tools use jade
+(`--success`) and retain the dock edge marker in normal and guided use.
+Preserve ink tips and shape colours. Use a jade shadow for the shape icon. Keep semantic actions such as Send, destructive actions and canvas
 handles distinct.
 
 Archive and conversation entries retain their row shape. Use 5% text
