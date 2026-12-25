@@ -63,23 +63,15 @@ body:has(.pil[data-canvas]) .workspace::before {
   opacity: var(--guide-canvas-light, 1);
   animation: guide-light var(--guide-pulse-duration) ease-in-out 2 both;
 }
-/* Panel light follows the measured surface and fades beyond its edges.
-   Keep the quiet base wash after the pulse, until the cue fades away. */
+/* Keep the thin rim visible between pulses. Both paints stay inside the
+   measured panel, including edges shared with another dock or the viewport. */
 .guide-spot[data-panel] {
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--guide-line);
 }
-.guide-spot[data-panel]::before,
 .guide-spot[data-panel]::after {
-  content: '';
-  position: absolute;
-  inset: -35px -45px;
-  background: linear-gradient(90deg, transparent, var(--guide-light) 28% 72%, transparent);
-  mask-image: linear-gradient(transparent, #000 21%, #0009 72%, transparent);
-  border-radius: 0;
-  box-shadow: none;
+  background: color-mix(in srgb, var(--guide-wash) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--guide-line);
 }
-.guide-spot[data-panel]::before { opacity: .055; }
-.guide-spot[data-panel]::after { --guide-canvas-light: .115; }
 .pil[data-pulse='once'] .guide-spot::after,
 body:has(.pil[data-canvas][data-pulse='once']) .workspace::before {
   animation-iteration-count: 1;

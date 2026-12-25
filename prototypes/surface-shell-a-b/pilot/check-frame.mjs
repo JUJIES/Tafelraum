@@ -41,17 +41,30 @@ async function verify(engine, url) {
     await frame.locator('.lesson-controls-list div button').last().click();
     await waitForReplacement(page,old);
     await page.mouse.move(0,0);
+    const guide = await (await iframe.elementHandle()).contentFrame();
     for(const beat of ['archive','panel','toolbar','assistant']) {
-      const area = frame.locator('.pil[data-beat="'+beat+'"] .guide-spot[data-panel]');
-      await area.waitFor();
-      await page.waitForTimeout(510);
-      const style = await area.evaluate(el => {
-        const glow = getComputedStyle(el,'::after');
-        return [glow.backgroundImage,glow.boxShadow,Number(getComputedStyle(el).opacity)];
-      });
-      assert.match(style[0],/gradient/);
-      assert.equal(style[1],'none');
-      assert.ok(style[2]>.5);
+      // The material panel closes quickly. Sample the live pulse on a paint
+      // frame instead of sleeping after a locator poll.
+      const sample = await guide.waitForFunction(beat => {
+        const el = document.querySelector('.pil[data-beat="'+beat+'"] .guide-spot[data-panel]');
+        if (!el) return false;
+        const panel = getComputedStyle(el);
+        const pulse = getComputedStyle(el,'::after');
+        if (Number(panel.opacity) < .95 || Number(pulse.opacity) < .85) return false;
+        return {
+          rim: panel.boxShadow, pulse: pulse.boxShadow, opacity: Number(panel.opacity),
+          edges: [pulse.top, pulse.right, pulse.bottom, pulse.left],
+          wash: pulse.backgroundImage, radius: [panel.borderRadius, pulse.borderRadius],
+        };
+      }, beat);
+      const style = await sample.jsonValue();
+      assert.match(style.rim, /inset/);
+      assert.match(style.rim, /0px 0px 0px 1px/);
+      assert.equal(style.pulse, style.rim);
+      assert.deepEqual(style.edges, Array(4).fill('0px'));
+      assert.equal(style.wash, 'none');
+      assert.equal(style.radius[0], style.radius[1]);
+      assert.ok(style.opacity > .5);
       await screen(beat);
       if (beat === 'archive') {
         // The highlight only lasts until the simulated click. Observe the
