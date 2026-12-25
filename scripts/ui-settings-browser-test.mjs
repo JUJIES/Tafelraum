@@ -216,6 +216,8 @@ try {
   await nativePage.goto(origin+'/?dev=1');
   const nativeSettings=nativePage.getByRole('button',{name:'Einstellungen',exact:true});await nativeSettings.waitFor();
   if(process.platform==='darwin'){
+   // The canvas takes initial focus on mount, which can interrupt the grip keypress in WebKit.
+   await nativePage.locator('.excalidraw canvas').first().waitFor();
    await nativePage.locator('.toolbar .drag-handle').press('ArrowUp');
    await nativePage.locator('html[data-toolbar="top"]').waitFor();
    await nativePage.getByRole('button',{name:'Präsentieren',exact:true}).click();
