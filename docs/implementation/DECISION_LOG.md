@@ -5,7 +5,7 @@
 Teacher, preview and Room taper the same temporary path by sample age.
 Keep smoothing in screen space behind the tip and assign spark positions
 by stable sample sequence. Closing a loop must leave the older arc fading.
-The laser hold browser test checks pixel coverage there. Pointer transport,
+The laser hold browser test checks pixel coverage there. A narrow light core tapers faster than the body. Space drifting points by time and screen distance, only for the held comet and the spark style. Pointer transport,
 clip bounds and saved content remain unchanged.
 
 ## 2026-12-24 · Pen preview and material overlays

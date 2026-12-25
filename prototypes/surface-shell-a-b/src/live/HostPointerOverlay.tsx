@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { HostPointer, Viewport } from '../../../../shared/live-canvas/protocol';
 import type { HostPointerChannel } from './host-pointer-channel';
-import { laserStyles, maxTrailPoints, trailStrength, visibleTrail, type TrailPoint } from './laser-trail';
+import { laserStyles, maxTrailPoints, trailDrift, trailStrength, visibleTrail, type TrailPoint } from './laser-trail';
 import './laser.css';
 
 /** One bounded ephemeral renderer for Room and preview. Never engine elements. */
@@ -15,19 +15,22 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
     const node = canvas.current!, ctx = node.getContext('2d')!;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0, expiry: ReturnType<typeof setTimeout>, points: TrailPoint[] = [];
-    let lastSample: TrailPoint | null = null;
+    let lastSample: TrailPoint | null = null, driftAnchor: TrailPoint | null = null;
     let target: HostPointer | null = null, current: {x:number;y:number} | null = null;
     let from = {x:0,y:0}, started = 0, stroke = 0, sequence = 0, pulse = -Infinity;
     const clear = () => {
       cancelAnimationFrame(frame); frame = 0; clearTimeout(expiry);
-      points = []; lastSample = null; target = null; current = null; node.hidden = true;
+      points = []; lastSample = driftAnchor = null; target = null; current = null; node.hidden = true;
     };
     const sample = (position: {x: number; y: number}, pointer: HostPointer, at: number, zoom: number) => {
       if (lastSample?.stroke === stroke &&
           Math.hypot(position.x - lastSample.x, position.y - lastSample.y) * zoom <= 1.5) return;
-      lastSample = {x: position.x, y: position.y, at, sequence: sequence++, stroke,
+      const point: TrailPoint = {x: position.x, y: position.y, at, sequence: sequence++, stroke,
         pressed: pointer.pressed, style: pointer.style ?? 'comet'};
-      points.push(lastSample);
+      point.drift = trailDrift(point, driftAnchor, zoom);
+      if (point.drift || driftAnchor?.stroke !== stroke) driftAnchor = point;
+      lastSample = point;
+      points.push(point);
       if (points.length > maxTrailPoints) points.shift();
     };
     const draw = (now: number) => {
@@ -73,17 +76,20 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
         });
         // Both sides use the same normals. One fill per layer avoids bright
         // seams, including when a pressed stroke doubles back over itself.
-        const fill = (spread: number, ink: string, alpha: number) => {
+        const fill = (spread: number, ink: string, alpha: number, core = false) => {
           ctx.beginPath();
           ctx.moveTo(centers[0].x, centers[0].y);
           for (const side of [1, -1]) {
             const start = side === 1 ? 0 : centers.length - 1;
             const end = side === 1 ? centers.length - 1 : 0;
-            const factor = spread * side;
+            // The highlight narrows faster than the body as it leaves the tip.
+            const width = (i: number) => spread * side * (core ? edges[i].strength : 1);
+            let factor = width(start);
             let x = centers[start].x + edges[start].x * factor;
             let y = centers[start].y + edges[start].y * factor;
             for (let i = start; i !== end;) {
               i += side;
+              factor = width(i);
               const nextX = centers[i].x + edges[i].x * factor;
               const nextY = centers[i].y + edges[i].y * factor;
               ctx.quadraticCurveTo(x, y, (x + nextX)/2, (y + nextY)/2);
@@ -97,17 +103,27 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
           ctx.fillStyle = ink;
           ctx.fill();
         };
-        fill(3.2, color, .12);
+        fill(4.4, color, .055);
+        fill(2.35, color, .14);
         if (style === 'ribbon') fill(1.35, '#40bbdc', .7);
-        fill(1, color, .92);
-        if (style === 'spark') group.forEach((point, i) => {
-          // Buffer indices shift as the tail expires. Keep each spark on its sample.
-          if (point.sequence % 4) return;
-          const p = samples[i], age = edges[i].strength, life = 1 - age, angle = point.sequence * 2.39996;
-          ctx.globalAlpha = age * .8;
+        fill(1, color, .91);
+        fill(.38, '#ffffff', .64, true);
+        group.forEach((point, i) => {
+          if (!point.drift) return;
+          const p = samples[i], age = edges[i].strength;
+          const travel = 1 - age;
+          const light = 4 * age * travel;
+          const x = p.x + point.drift.x * travel, y = p.y + point.drift.y * travel;
+          const radius = (style === 'spark' ? 1.35 : 1.05) * Math.sqrt(light);
+          ctx.globalAlpha = light * .16;
           ctx.fillStyle = color;
           ctx.beginPath();
-          ctx.arc(p.x + Math.cos(angle)*life*18, p.y + Math.sin(angle)*life*18, 1.2*age+.2, 0, Math.PI*2);
+          ctx.arc(x, y, radius * 2.5, 0, Math.PI*2);
+          ctx.fill();
+          ctx.globalAlpha = light * .82;
+          ctx.fillStyle = style === 'spark' ? color : '#a9efff';
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI*2);
           ctx.fill();
         });
       }
@@ -144,7 +160,7 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
       from=current??next;target=next;started=performance.now();
       clearTimeout(expiry);expiry=setTimeout(schedule,3005);schedule();
     };
-    const unsub=channel.subscribe(receive), scroll=api.onScrollChange(()=>{current=null;points=[];lastSample=null;schedule();}), resize=api.onChange(schedule);
+    const unsub=channel.subscribe(receive), scroll=api.onScrollChange(()=>{current=null;points=[];lastSample=driftAnchor=null;schedule();}), resize=api.onChange(schedule);
     receive();return()=>{unsub();scroll();resize();clear();};
   },[api,channel,generation,enabled,bounds,local]);
   return <canvas ref={canvas} className="live-laser-overlay" hidden aria-hidden="true"/>;

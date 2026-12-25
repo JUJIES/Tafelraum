@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {trailStrength,visibleTrail,withinClip} from './laser-trail.ts';
+import {trailDrift,trailStrength,visibleTrail,withinClip} from './laser-trail.ts';
 import {boundedCamera} from './viewer-camera.ts';
 import {parseHostPointer} from '../../../../shared/live-canvas/protocol.ts';
 
@@ -37,4 +37,19 @@ test('laser taper stays continuous through a hold and expires without a residual
   assert.equal(trailStrength(point, 1350), 0);
   const next = {...point, sequence: 5, at: 140};
   assert.equal(visibleTrail([point, next], 1351)[0].sequence, 5);
+});
+
+test('light motes require a moving held comet and remain sparse at any zoom', () => {
+  const start = {x: 0, y: 0, at: 0, sequence: 0, stroke: 1, style: 'comet' as const, pressed: true};
+  const point = {...start, x: 32, at: 125, sequence: 8};
+  const drift = trailDrift(point, start, 1);
+  assert.ok(drift && Math.abs(drift.y) <= 15 && Math.abs(drift.y) >= 7);
+  assert.deepEqual(trailDrift(point, start, 1), drift);
+  assert.equal(trailDrift(point, start, .5), undefined);
+  assert.equal(trailDrift({...point, at: 124}, start, 1), undefined);
+  assert.equal(trailDrift({...point, x: 0}, start, 1), undefined);
+  assert.equal(trailDrift({...point, stroke: 2}, start, 1), undefined);
+  assert.equal(trailDrift({...point, pressed: false}, start, 1), undefined);
+  assert.equal(trailDrift({...point, style: 'ribbon'}, start, 1), undefined);
+  assert.ok(trailDrift({...point, style: 'spark', pressed: false, at: 65}, start, 1));
 });
