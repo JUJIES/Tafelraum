@@ -78,10 +78,6 @@
   font-weight: 650;
   cursor: pointer;
 }
-.lesson-chat-edge:is(:hover, :focus-visible) {
-  outline: none;
-  background: var(--button-hover-bg, var(--toolbar-strong));
-}
 .lesson-chat-edge small { color: var(--text-muted); font-size: 12px; font-weight: 500; }
 .lesson-chat-content, .lesson-chat-conversation { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .lesson-chat-panel [hidden] { display: none; }

@@ -73,7 +73,7 @@ button {
   transition: background-color 180ms ease;
 }
 
-.topbar:has(.desktop-update-popover, .settings-popover) { z-index: 32; }
+.topbar:has(.desktop-update-popover, .settings-popover, .live-host-panel) { z-index: 32; }
 
 .topbar-leading {
   display: flex;
@@ -555,7 +555,7 @@ button {
 .workspace {
   position: absolute;
   inset: calc(68px + var(--dock-top, 0px)) calc(var(--canvas-right, 0px) + var(--dock-right, 0px))
-    max(10px, var(--dock-bottom, 0px)) calc(var(--archive-offset) + var(--dock-left, 0px));
+    var(--dock-bottom, 0px) calc(var(--archive-offset) + var(--dock-left, 0px));
   /* WebKit can auto-scroll overflow:hidden during native drags. Only the
      canvas viewport owns panning, even when an outline exceeds the board. */
   overflow: clip;
@@ -4148,7 +4148,6 @@ dialog.html-replacement-dialog {
 }
 
 .toolbar-visibility-button:is(:hover, :focus-visible) { color: var(--text); }
-.toolbar-recall:is(:hover, :focus-visible) { color: var(--text); background: var(--toolbar-strong); }
 
 .toolbar-visibility-button .fluent-toolbar-icon,
 .toolbar-recall .fluent-toolbar-icon { width: 22px; height: 22px; }

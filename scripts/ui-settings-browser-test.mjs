@@ -202,6 +202,7 @@ try {
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:fn=>fn,invoke:async(cmd,args)=>{
     window.testCommands.push(cmd);
     if(cmd==='plugin:event|listen'){window.testHandlers[args.event]=args.handler;return 1;}
+    if(cmd==='room_display_inventory')return {pair:'test',selected:'2',devices:[{id:'1',name:'Pult'},{id:'2',name:'Klasse'}]};
     if(cmd==='plugin:app|version')return 'settings-test';
     if(cmd==='desktop_update_overview')return window.testOverview;
     if(cmd==='request_desktop_update_check'&&window.testUpdateError)throw Error('Synthetic update failure');
@@ -214,6 +215,22 @@ try {
   nativePage.on('pageerror',error=>errors.push(name+' native boundary: '+error.message));
   await nativePage.goto(origin+'/?dev=1');
   const nativeSettings=nativePage.getByRole('button',{name:'Einstellungen',exact:true});await nativeSettings.waitFor();
+  if(process.platform==='darwin'){
+   await nativePage.locator('.toolbar .drag-handle').press('ArrowUp');
+   await nativePage.locator('html[data-toolbar="top"]').waitFor();
+   await nativePage.getByRole('button',{name:'Präsentieren',exact:true}).click();
+   const panel=nativePage.locator('.live-host-panel');
+   await panel.locator('select').waitFor();
+   const overlap=await panel.evaluate(el=>{
+    const bar=document.querySelector('.toolbar').getBoundingClientRect();
+    const heading=el.querySelector('h2').getBoundingClientRect();
+    const x=Math.max(bar.left,heading.left),right=Math.min(bar.right,heading.right);
+    const y=Math.max(bar.top,heading.top),bottom=Math.min(bar.bottom,heading.bottom);
+    return x<right && y<bottom && el.contains(document.elementFromPoint((x+right)/2,(y+bottom)/2));
+   });
+   assert.ok(overlap,'Presentation heading must be in front of the top toolbar');
+   await panel.getByRole('button',{name:'Schließen'}).click();
+  }
   await nativeSettings.click();
   if(process.platform==='darwin'){
    await nativePage.getByRole('region',{name:'Unterrichtsassistent',exact:true}).getByRole('button',{name:'Medien-API',exact:true}).waitFor();

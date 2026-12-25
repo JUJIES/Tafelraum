@@ -10,7 +10,7 @@ button:focus-visible {
 }
 :root :is(.action-button, .tool-button, .settings-option, .desktop-update-close,
     .archive-toggle, .toolbar-visibility-button, .toolbar-overflow-button,
-    .toolbar-recall, .student-notes-trigger, .room-tools button,
+    .student-notes-trigger, .room-tools button,
     .room-fullscreen, dialog header button, .class-picker button,
     .student-notes-popup button, .canvas-link-label-editor button,
     .canvas-history-actions > button, .embedded-app-popover button,
@@ -73,7 +73,7 @@ button:focus-visible {
 /* Text actions keep the shape of the entry, including labelled plus actions. */
 :is(.class-picker-trigger, .class-picker-option, .class-picker-actions button,
     .archive-subject-create, .archive-context-menu button, .lesson-chat-title button,
-    .lesson-chat-menu button, .lesson-chat-row, .lesson-chat-edge, .chat-model-list button) {
+    .lesson-chat-menu button, .lesson-chat-row, .chat-model-list button) {
   --button-hover-bg: var(--row-hover);
 }
 

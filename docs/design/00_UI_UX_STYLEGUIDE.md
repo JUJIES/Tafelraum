@@ -80,8 +80,10 @@ available in the name field. Chat and class editors share `RenameActions`.
 Use Warm for day and Graphite for night. Keep legacy palettes readable for
 existing scenes and Room. The header, sidebars and dock share a continuous
 background. Apply the inset and corner radius only to the teacher viewport.
-Neither export nor Room should gain a frame. Reserve a 48 px labelled rail
-for each folded panel. Folded tools and a folded sidebar on the same side
+Neither export nor Room should gain a frame. Keep open header menus above
+the toolbar at every dock position. Reserve a 48 px labelled rail
+for each folded panel. On hover and keyboard focus, highlight only the icon
+and label together. Keep the full rail clickable. Folded tools and a folded sidebar on the same side
 share a rail with independent targets. Keep the last previewed edge through
 the centre and restore the previous scroll position on cancellation. See
 `teacher-frame.css`, `archive-path.css`, `useToolbarDock.tsx` and `toolbar-motion.css`.
