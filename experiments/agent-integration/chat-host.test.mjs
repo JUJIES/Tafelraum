@@ -6,6 +6,7 @@ import {mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, w
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {testPhases} from './test-support/phases.mjs';
 import {createPoll} from './test-support/poll.mjs';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
@@ -1741,7 +1742,25 @@ test('earlier chat text is readable after restart only in its original thread an
   await sendText(differentRecipient, textChat, 'Earlier text denied ' + textFile.id);
 });
 
-test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 45_000}, async t => {
+test('host process loss keeps acknowledged private results and confirmed effects', async t => {
+  // All steps use the same restarted host, conversation history and archive.
+  const phase = testPhases(t);
+  const session = await phase('recover the interrupted turn, retry and reopen scoped offers', 45_000,
+    () => recoverPrivateTurn(t));
+  await phase('page through 26 private offers, reject a damaged copy and revise the selected one', 45_000,
+    () => checkOfferContinuity(session));
+  await phase('reject access from another account after restart', 15_000, async () => {
+    const {launch, body, id, conversationId} = session;
+    const differentRecipient = await launch('unrelated-synthetic-account');
+    const different = await differentRecipient.send({...body, clientTurnId: randomUUID(), text: 'Unavailable ' + id});
+    assert.equal(different.status, 200, await different.text());
+    const denied = await differentRecipient.post('artifact-preview', {conversationId, artifactId: id},
+      (await differentRecipient.get()).connectionId);
+    assert.equal(denied.status, 409);
+  });
+});
+
+async function recoverPrivateTurn(t) {
   const {launch, archive, workspace, png} = await privateHostFixture(t);
   const original = await launch();
   const {conversationId} = await original.get();
@@ -1819,7 +1838,10 @@ test('host process loss keeps acknowledged private results and confirmed effects
       text: 'Reopen ordinary offer ' + scoped.id});
     assert.equal(reopen.status, 200, await reopen.text(), label);
   }
+  return {launch, archive, reopened, body, id, conversationId, other, after, png};
+}
 
+async function checkOfferContinuity({archive, reopened, body, other, after, png}) {
   const continuityId = other.conversationId;
   async function continuityTurn(text) {
     const response = await reopened.send({...body, conversationId: continuityId, clientTurnId: randomUUID(), text});
@@ -1837,15 +1859,7 @@ test('host process loss keeps acknowledged private results and confirmed effects
     const response = await reopened.post('artifact-preview', {conversationId: continuityId, artifactId: original.id}, after.connectionId);
     assert.equal((await response.json()).data, png);
   }
-
-  const differentRecipient = await launch('unrelated-synthetic-account');
-  const different = await differentRecipient.send({...body, clientTurnId: randomUUID(), text: 'Unavailable ' + id});
-  assert.equal(different.status, 200, await different.text());
-  const denied = await differentRecipient.post('artifact-preview', {conversationId, artifactId: id},
-    (await differentRecipient.get()).connectionId);
-  assert.equal(denied.status, 409);
-
-});
+}
 
 for (const partial of [false, true]) test(partial
   ? 'partial speech survives normal chat completion and restart without replay'

@@ -6,6 +6,7 @@ import {cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, wr
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+import {testPhases} from './test-support/phases.mjs';
 import test from 'node:test';
 import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {closeServer, fixtureCleanup, lessonFixture} from './test-support/lesson-fixture.mjs';
@@ -254,19 +255,9 @@ async function success(response) {
   return body;
 }
 
-// Keep one real conversation and archive. Node reports failed subtests without
-// rejecting t.test(), so never run dependent checks after an incomplete phase.
+// Keep one real conversation and archive across all phases.
 test('private results survive generation and host replacement and adopt via the regular archive', async t => {
-  async function phase(name, timeout, run) {
-    let completed = false, result;
-    await t.test(name, {timeout}, async step => {
-      result = await run();
-      completed = !step.signal.aborted;
-    });
-    assert.ok(completed, 'Incomplete prerequisite: ' + name);
-    return result;
-  }
-
+  const phase = testPhases(t);
   const session = await phase('generate eight private offers without archive writes', 45_000,
     () => generatePrivateOffers(t));
   await phase('check board dependencies before replacement', 45_000, session.checkBoardOffers);

@@ -104,6 +104,12 @@ revision, previews, adoption and recovery. Each phase has its own deadline.
 A failure stops dependent checks. Run the parent to preserve the original
 offers, host replacement and receipts across these boundaries.
 
+Run `node --test --test-name-pattern='host process loss' experiments/agent-integration/chat-host.test.mjs`
+for process recovery. It keeps the same restarted host across recovery,
+pagination of 26 offers with a damaged copy, and a final account switch.
+Both lifecycle tests use `test-support/phases.mjs` to stop on an incomplete
+prerequisite. Keep the fixture cleanup on the parent.
+
 For host polling, use `test-support/poll.mjs` with the suite's existing attempt
 count and interval. Label the expected event without including request data.
 For one-shot browser requests, use `holdChatRoute` in the shell's
