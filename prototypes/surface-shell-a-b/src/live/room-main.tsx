@@ -358,13 +358,12 @@ function RoomView() {
         if(current&&message.generation===current.generation&&(!message.ready||message.revision===current.revision))setHtmlInputReady(message.ready===true);
         return;
       }
-      if(message.type==='wheel-state'){
+      if(message.type==='wheel-state'||message.type==='timer-state'){
         const current=sceneRef.current;
-        if(current&&message.generation===current.generation&&message.revision===current.revision)setWheels(message.wheels);
-      }
-      if(message.type==='timer-state'){
-        const current=sceneRef.current;
-        if(current&&message.generation===current.generation&&message.revision===current.revision)setTimers(message.timers);
+        if(!current||message.generation!==current.generation||message.revision!==current.revision)return;
+        if(message.type==='wheel-state')setWheels(message.wheels);
+        else setTimers(message.timers);
+        return;
       }
       if(message.type==='timer-error'&&message.generation===sceneRef.current?.generation)setInkError(message.error);
       if(message.type==='frame'){

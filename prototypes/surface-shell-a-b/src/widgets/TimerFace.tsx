@@ -1,10 +1,11 @@
 import { t, useUiLocale } from "../i18n";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useTimerDialGesture } from './useTimerDialGesture';
 import { useTimerDisplay } from './useTimerDisplay';
 import { Check, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 import { timerDisplayTime, timerRemainingMs, type TimerAction, type TimerWidget } from './timer';
-import { parseTimerDuration, timerDialAngleAtPoint, timerDialArc, timerDialDuration, timerDialFraction, timerDialFractionAtPoint,
-  timerDialLabels, timerDialLocalPoint, timerDialPoint, timerDialStops, timerDurationLabel } from './timer-dial';
+import { parseTimerDuration, timerDialArc, timerDialFraction,
+  timerDialLabels, timerDialPoint, timerDialStops, timerDurationLabel } from './timer-dial';
 
 type Props = { widget: TimerWidget; onAction?(id: string, action: TimerAction, revision: number): void;
   disabled: boolean; configurationDisabled: boolean; readOnly?: boolean; jade?: boolean };
@@ -16,21 +17,20 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const [draft, setDraft] = useState<number | null>(null);
-  const gesture = useRef<{ pointerId: number; revision: number; seconds: number; angle: number } | null>(null);
-  const latest = useRef({ widget, disabled, configurationDisabled, onAction });
-  latest.current = { widget, disabled, configurationDisabled, onAction };
-  const cancelGesture = () => { gesture.current = null; setDraft(null); };
   useEffect(() => {
-    cancelGesture(); setEditing(false); setInvalid(false);
-  }, [widget.id, widget.revision, disabled, configurationDisabled]);
-  useEffect(() => {
-    const cancel = () => { gesture.current = null; setDraft(null); };
-    window.addEventListener('blur', cancel);
-    return () => window.removeEventListener('blur', cancel);
-  }, []);
+    setEditing(false); setInvalid(false);
+  }, [widget.id, widget.revision, disabled, configurationDisabled, readOnly]);
   const running = widget.status === 'running';
-  const blocked = readOnly || disabled || configurationDisabled || running || editing;
+  const configLocked = disabled || configurationDisabled;
+  const blocked = readOnly || configLocked || running || editing;
+  const commit = (seconds: number, revision = widget.revision) => {
+    if (readOnly || configLocked || running || widget.revision !== revision) return;
+    if (seconds === widget.durationSeconds && widget.status === 'ready') return;
+    onAction?.(widget.id, { type: 'duration', seconds }, revision);
+  };
+  const { draft, handlers } = useTimerDialGesture(widget, blocked, commit);
+  const actionsLocked = disabled || editing || draft !== null;
+  const soundLabel = widget.soundEnabled ? t("Ton ausschalten") : t("Ton einschalten");
   const now = Date.now();
   const remaining = timerRemainingMs(widget, now);
   const typedDuration = editing ? parseTimerDuration(text) : null;
@@ -48,39 +48,9 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
   const previousDisplay = useRef(display);
   useLayoutEffect(() => { previousDisplay.current = display; }, [display]);
   const action = (value: TimerAction, revision = widget.revision) => onAction?.(widget.id, value, revision);
-  const commit = (seconds: number, revision = widget.revision) => {
-    const current = latest.current;
-    if (current.disabled || current.configurationDisabled || current.widget.status === 'running' || current.widget.revision !== revision) return;
-    if (seconds === current.widget.durationSeconds && current.widget.status === 'ready') return;
-    current.onAction?.(current.widget.id, { type: 'duration', seconds }, revision);
-  };
-  const pointerDuration = (event: ReactPointerEvent<HTMLDivElement>, previousAngle?: number) => {
-    const point = timerDialLocalPoint({ x: event.clientX, y: event.clientY }, event.currentTarget.getBoundingClientRect(), widget.angle);
-    return { seconds: timerDialDuration(timerDialFractionAtPoint(point, previousAngle)), angle: timerDialAngleAtPoint(point, previousAngle) };
-  };
   return <>
     <div ref={dial} className={`timer-widget__dial${running ? ' is-running' : ''}${widget.status === 'finished' && !editing ? ' is-finished' : ''}`}
-      onPointerDown={event => {
-        if (blocked || gesture.current || !event.isPrimary || event.button !== 0
-          || (event.target as Element).closest('.timer-widget__time, .timer-widget__editor')) return;
-        event.preventDefault(); event.stopPropagation();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        const stop = (event.target as Element).closest<HTMLButtonElement>('[data-duration]');
-        const selected = stop ? { seconds: Number(stop.dataset.duration), angle: -225 + timerDialFraction(Number(stop.dataset.duration)) * 270 } : pointerDuration(event);
-        gesture.current = { pointerId: event.pointerId, revision: widget.revision, ...selected };
-        setDraft(selected.seconds);
-      }} onPointerMove={event => {
-        const current = gesture.current;
-        if (!current || current.pointerId !== event.pointerId) return;
-        const next = pointerDuration(event, current.angle);
-        current.seconds = next.seconds; current.angle = next.angle; setDraft(current.seconds);
-      }} onPointerUp={event => {
-        const current = gesture.current;
-        if (!current || current.pointerId !== event.pointerId) return;
-        gesture.current = null; setDraft(null);
-        event.currentTarget.releasePointerCapture(event.pointerId);
-        commit(current.seconds, current.revision);
-      }} onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}>
+      {...handlers}>
       {jade && <canvas ref={surface} className="timer-widget__glass" width={600} height={584} aria-hidden="true"/>}
       <svg viewBox="0 0 300 292" aria-hidden="true">
         <circle className="timer-widget__face" cx="150" cy="146" r="91"/>
@@ -122,14 +92,14 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
       }} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { setEditing(false); setInvalid(false); } }}>
         <input aria-label={t("Dauer in Minuten:Sekunden")} aria-invalid={invalid} aria-describedby={invalid ? `${timeId}-error` : undefined}
           className={text.length > 5 ? 'is-long' : undefined} autoFocus value={text} maxLength={7} onFocus={event => event.currentTarget.select()}
-          disabled={disabled || configurationDisabled} onChange={event => { setText(event.target.value); setInvalid(false); }}/>
+          disabled={configLocked} onChange={event => { setText(event.target.value); setInvalid(false); }}/>
         <div className="timer-widget__editor-actions">
-          <button type="submit" aria-label={t("Übernehmen")} disabled={disabled || configurationDisabled}><Check aria-hidden="true"/></button>
+          <button type="submit" aria-label={t("Übernehmen")} disabled={configLocked}><Check aria-hidden="true"/></button>
           <button type="button" aria-label={t("Abbrechen")} onClick={() => { setEditing(false); setInvalid(false); }}><X aria-hidden="true"/></button>
         </div>
         {invalid && <span id={`${timeId}-error`} className="timer-widget__validation" role="alert">{t("1 Sekunde bis 24 Stunden · Minuten:Sekunden")}</span>}
       </form> : <button type="button" className="timer-widget__time" role={readOnly?'timer':undefined} aria-label={readOnly?t("Verbleibende Zeit"):t("Dauer einstellen")} aria-describedby={timeId}
-        disabled={readOnly || disabled || configurationDisabled || running || draft !== null} onClick={() => {
+        disabled={readOnly || configLocked || running || draft !== null} onClick={() => {
           setText(`${Math.floor(widget.durationSeconds / 60)}:${String(widget.durationSeconds % 60).padStart(2, '0')}`); setEditing(true);
         }}>
         <span id={timeId} role={readOnly?undefined:'timer'} aria-live="off" className={display.length > 5 ? 'is-long' : undefined}>
@@ -141,15 +111,15 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
     </div>
     {!readOnly && <div className="timer-widget__actions">
       <button className="timer-widget__secondary" type="button" aria-label={t("Zurücksetzen")} title={t("Zurücksetzen")}
-        disabled={disabled || editing || draft !== null} onClick={() => action({ type: 'reset' })}><RotateCcw aria-hidden="true"/></button>
-      <button className="timer-widget__start" type="button" disabled={disabled || editing || draft !== null}
+        disabled={actionsLocked} onClick={() => action({ type: 'reset' })}><RotateCcw aria-hidden="true"/></button>
+      <button className="timer-widget__start" type="button" disabled={actionsLocked}
         onClick={() => action({ type: running ? 'pause' : 'start' })}>
         <StartIcon size={16} fill="currentColor" aria-hidden="true"/>
         {running ? 'Pause' : widget.status === 'paused' ? t("Weiter") : t("Starten")}
       </button>
-      <button className="timer-widget__secondary" type="button" aria-label={widget.soundEnabled ? t("Ton ausschalten") : t("Ton einschalten")}
-        title={widget.soundEnabled ? t("Ton ausschalten") : t("Ton einschalten")} aria-pressed={widget.soundEnabled}
-        disabled={disabled || configurationDisabled || editing || draft !== null}
+      <button className="timer-widget__secondary" type="button" aria-label={soundLabel}
+        title={soundLabel} aria-pressed={widget.soundEnabled}
+        disabled={actionsLocked || configurationDisabled}
         onClick={() => action({ type: 'sound', enabled: !widget.soundEnabled })}>
         {widget.soundEnabled ? <Volume2 aria-hidden="true"/> : <VolumeX aria-hidden="true"/>}
       </button>

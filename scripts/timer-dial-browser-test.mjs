@@ -56,6 +56,11 @@ try {
   await touch('touchStart',a);await touch('touchMove',b);
   assert.equal(await getDuration(),before,'drag preview must not persist');
   assert.equal(await page.locator('.timer-widget__time span').textContent(),'10:00');
+  // A second finger can lose implicit capture while the original finger still turns the dial.
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    await page.locator('.timer-widget__dial').dispatchEvent(type, { pointerType:'touch', pointerId:999, isPrimary:false });
+    assert.equal(await page.locator('.timer-widget__time span').textContent(),'10:00',type+' from another pointer must preserve the draft');
+  }
   await touch('touchEnd',b);await waitDuration(600);
   record('Touch drag previews without writes and commits on release');
   await page.evaluate(()=>window.clipFixture.port.undo());await waitDuration(300);
