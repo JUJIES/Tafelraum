@@ -161,7 +161,9 @@ test('an unanswered native question pauses the turn deadline and interrupt sends
   t.mock.timers.tick(1_200_000);
   assert.equal(liveTurn.snapshot('conversation').pending.id, pending.id);
   liveTurn.stop();
-  assert.equal((await turn).interrupted, true);
+  const result = await turn;
+  assert.equal(result.interrupted, true);
+  assert.equal(result.nativeInterrupted, undefined);
   assert.equal(liveTurn.snapshot('conversation').pending, undefined);
 });
 
@@ -199,6 +201,7 @@ test('the turn deadline stops local waits and retains confirmed work as interrup
   t.mock.timers.tick(360_000);
   const result = await turn;
   assert.equal(result.interrupted, true);
+  assert.equal(result.nativeInterrupted, undefined);
   assert.match(result.text, /Zeitgrenze des Auftrags erreicht/);
   assert.equal(result.applied, applied);
   assert.equal(agent.stopped, true);

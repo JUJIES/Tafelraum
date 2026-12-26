@@ -23,7 +23,7 @@ import {createMediaTurn, generatedMediaFile, previewMedia} from './media-tools.m
 import {installedReferences, resolveReference} from './lesson-references.mjs';
 import {createMaterialResults, materialAdoption, projectMaterialResult, recordMaterialAdoption, recoverableMaterial} from './material-results.mjs';
 import {
-  completeExchange, eligibleRecall, proofVersion, recalledQuestion, selectAutomaticRecall, validCollectionDependencies,
+  completeExchange, eligibleCheckpoint, eligibleRecall, proofVersion, recalledQuestion, selectAutomaticRecall, validCollectionDependencies,
 } from './automatic-recall.mjs';
 
 import {archiveMaterialPath, bindMaterialDirectory} from './workspace-material.mjs';
@@ -395,7 +395,7 @@ export async function createLessonChatHost({
           const last = persisted?.messages?.at(-1);
           const checkpoint = last?.nativeThread;
           if (checkpoint?.binding === binding && uuid.test(checkpoint.id)
-            && eligibleRecall(last, {collection})
+            && eligibleCheckpoint(last, {collection, recipient: account.recipient})
             && await verifyRecallSources(last.dependencies, await visibleCatalog())) {
             try {
               const native = await nativeHistory.open(conversationId, checkpoint.generation);
@@ -791,7 +791,7 @@ export async function createLessonChatHost({
     }
     if (!running || running.revoked || running !== liveTurn || startLogin !== login
       || value.turnId !== running.id || value.conversationId !== running.conversationId) return json(409, {error: 'Dieser Auftrag ist bereits beendet.'});
-    if (action === 'interrupt') running.stop();
+    if (action === 'interrupt') running.stopByUser();
     else if (!running.answer(value.requestId, value.value)) return json(409, {error: 'Diese Rückfrage ist bereits beantwortet.'});
     return json(200, {ok: true});
   }
@@ -1538,8 +1538,8 @@ export async function createLessonChatHost({
   }
 
   async function saveTurnThread(current, completed) {
-    if (!current.native || !completeExchange(completed)
-      || !validCollectionDependencies(completed.dependencies) || !completed.dependencies.shareable
+    if (!current.native
+      || !eligibleCheckpoint(completed, {collection: current.collection, recipient: current.login.recipient})
       || !uuid.test(current.agent.persistentThreadId)) return;
     // A failed snapshot must never turn a completed edit into a retry.
     const saved = !current.agent.save || await current.agent.save().then(() => true, () => false);
@@ -1701,7 +1701,7 @@ export async function createLessonChatHost({
         const verified = new Map();
         let visible;
         const automatic = await selectAutomaticRecall(conversation,
-          {collection: current.collection}, async dependencies => {
+          {collection: current.collection, recipient: startingLogin.recipient}, async dependencies => {
             const key = JSON.stringify(dependencies);
             if (!verified.has(key)) {
               visible ??= await visibleCatalog();
@@ -1711,9 +1711,9 @@ export async function createLessonChatHost({
           });
         await conversationChange;
         if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
-        for (const {question, answer, dependencies} of automatic) {
-          trackDependencies(dependencies);
-          recalled.push({question, answer});
+        for (const {dependencies, ...entry} of automatic) {
+          if (dependencies) trackDependencies(dependencies);
+          recalled.push(entry);
         }
       }
       if (navigation && saved.length) trackContext(contextLessonId, saved);
@@ -1981,10 +1981,11 @@ export async function createLessonChatHost({
       const completed = {...exchange, ...steeringFields(), answer: [result.text, result.applied?.statusNote, logWarning].filter(Boolean).join('\n'),
         sources, references: unique, progress, interrupted, status: interrupted ? 'interrupted' : 'completed',
         effects: [...effects.values()], dependencies: sourceDependencies(current)};
-      const thread = await saveTurnThread(current, completed);
+      const confirmedStop = interrupted && result.nativeInterrupted && activeTurn.stoppedByUser;
+      const thread = !interrupted || confirmedStop ? await saveTurnThread(current, completed) : undefined;
       if (current !== connection) throw Error('Der Quellenzugriff wurde widerrufen.');
       // An interrupt can arrive while the native rollout is being copied.
-      if (activeTurn.signal.aborted) {
+      if (activeTurn.signal.aborted && !confirmedStop) {
         completed.interrupted = true;
         completed.status = 'interrupted';
       } else if (thread) completed.nativeThread = thread;
@@ -2017,7 +2018,7 @@ export async function createLessonChatHost({
       }
       if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
       const responseData = turnResponse(conversationId, exchange, chatVersion + 1);
-      if (completed.nativeThread && result.turnId && current.agent.suggest && !current.temporaryRights) {
+      if (!completed.interrupted && completed.nativeThread && result.turnId && current.agent.suggest && !current.temporaryRights) {
         current.suggestion = {turnId, nativeId: result.turnId, version: accessVersion,
           mode: assignedWorkModeVersion, controller: new AbortController()};
         responseData.canSuggest = true;
@@ -2046,7 +2047,7 @@ export async function createLessonChatHost({
         if (current) {
           current.turn = undefined;
           if (current.temporaryRights || current.agent.stopped
-            || !completeExchange(exchange)) retire(current);
+            || (!completeExchange(exchange) && !exchange?.nativeThread)) retire(current);
           else if (action === 'turn') current.hasHistory = true;
         }
         liveTurn = undefined;

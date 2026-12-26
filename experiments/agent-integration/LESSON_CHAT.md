@@ -782,9 +782,12 @@ lesson while the original authorized connection is still available.
 Ordinary Canvas inspection, selection and editing leave the thread eligible
 for reuse under the current source rights. Old Canvas states are historical
 observations. Mutations still require a fresh revision and Undo a live proof.
-Interrupted work, manually selected history and captures outside normal source
-authorization cannot produce a checkpoint. The text fallback checks the
-same source rights. The visible local conversation can still show those
+A teacher stop confirmed by the native thread may preserve the checkpoint
+without completing the turn or offering suggestions. Timeouts, revocation,
+late stops during save, manually selected history and captures outside normal
+source authorization cannot establish one. The text fallback can include the
+teacher questions from a contiguous interrupted tail for the same recipient
+after verifying source rights. It never supplies a partial assistant reply. The visible local conversation can still show those
 exchanges. Ordinary chat uploads stay with the native conversation.
 Selecting a lesson or work mode leaves this conversation history intact.
 Native checkpoints saved before the binding change use the verified text

@@ -631,7 +631,7 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             threadId: thread.id,
             items: recall.flatMap(({question, answer}) => [
               {type: 'message', role: 'user', content: [{type: 'input_text', text: question}]},
-              {type: 'message', role: 'assistant', content: [{type: 'output_text', text: answer}]},
+              ...(answer === undefined ? [] : [{type: 'message', role: 'assistant', content: [{type: 'output_text', text: answer}]}]),
             ]),
           });
           if (checkAccess && !await checkAccess()) throw Error('Der Quellenzugriff wurde widerrufen.');
@@ -675,7 +675,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
         if (completed.status === 'timeout' || (liveTurn?.signal.aborted && completed.status !== 'completed')) {
           const partial = liveTurn?.snapshot(conversationId)?.answer;
           return {text: [partial, completed.status === 'timeout' ? 'Zeitgrenze des Auftrags erreicht.' : ''].filter(Boolean).join('\n\n'),
-            applied, interrupted: true};
+            applied, interrupted: true,
+            ...(completed.status === 'interrupted' && interruptionSent && liveTurn?.stoppedByUser && {nativeInterrupted: true})};
         }
         if (applied && completed.status !== 'completed') {
           const saved = applied.archiveOnly ? 'Arbeitsblatt und Lösung archiviert.' : 'Canvas gespeichert.';

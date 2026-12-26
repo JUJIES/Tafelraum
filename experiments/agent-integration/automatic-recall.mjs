@@ -23,10 +23,24 @@ export function completeExchange(message) {
     && message.status === 'completed' && !message.interrupted;
 }
 
-export function eligibleRecall(message, {collection, scope, restrictToLesson}) {
+export function eligibleRecall(message, access) {
+  return completeExchange(message) && authorizedSources(message, access);
+}
+
+export function eligibleCheckpoint(message, access) {
+  return (completeExchange(message) || interruptedRequest(message, access)) && authorizedSources(message, access);
+}
+
+function interruptedRequest(message, {recipient}) {
+  return message?.status === 'interrupted' && message.interrupted === true
+    && Boolean(recipient) && message.recipient === recipient
+    && typeof message.question === 'string' && Boolean(message.question.trim());
+}
+
+function authorizedSources(message, {collection, scope, restrictToLesson}) {
   const dependencies = message?.dependencies;
   if (typeof message?.turnId !== 'string' || !uuid.test(message.turnId)
-    || !completeExchange(message) || dependencies?.shareable !== true
+    || dependencies?.shareable !== true
     || !validCollectionDependencies(dependencies)) return false;
   const destination = message.destination ?? undefined;
   const attachments = message.attachments ?? [];
@@ -54,13 +68,20 @@ export async function selectAutomaticRecall(conversation, access, verify) {
   if (!['active', 'archived'].includes(conversation?.status)) return selected;
   // Reserve room for current inputs, system instructions and tool calls.
   let remaining = 128 * 1024;
+  // Only a contiguous tail of interruptions can refer to the current unfinished task.
+  let inInterruptedTail = true;
   for (let index = conversation.messages.length - 1; index >= (conversation.legacyMessageCount ?? 0); index--) {
     const message = conversation.messages[index];
-    if (!eligibleRecall(message, access)) continue;
-    const question = recalledQuestion(message);
-    const length = Buffer.byteLength(JSON.stringify([question, message.answer]));
+    // A missing checkpoint can still leave the original teacher input. Never
+    // manufacture an assistant response from interrupted output.
+    const inputOnly = inInterruptedTail && interruptedRequest(message, access) && authorizedSources(message, access);
+    inInterruptedTail = false;
+    if (!inputOnly && !eligibleRecall(message, access)) continue;
+    const question = inputOnly ? message.question : recalledQuestion(message);
+    const length = Buffer.byteLength(JSON.stringify(inputOnly ? [question] : [question, message.answer]));
     if (length > remaining || !await verify(message.dependencies)) continue;
-    selected.push({question, answer: message.answer, dependencies: message.dependencies});
+    inInterruptedTail = inputOnly;
+    selected.push(inputOnly ? {question} : {question, answer: message.answer, dependencies: message.dependencies});
     remaining -= length;
     if (remaining === 0) break;
   }

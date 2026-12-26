@@ -23,6 +23,7 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
   const drafts = new Map();
   let pending;
   let revoked = false;
+  let stoppedByUser = false;
   let progress = 'Auftrag läuft …';
   return {
     id, conversationId,
@@ -66,6 +67,12 @@ export function createLiveTurn(conversationId, question, attachments, id = rando
       revoked = true;
       controller.abort();
       messages.clear();
+    },
+    get stoppedByUser() { return stoppedByUser; },
+    stopByUser() {
+      if (controller.signal.aborted) return;
+      stoppedByUser = true;
+      controller.abort();
     },
     stop() { controller.abort(); },
     recordPreview(kind) {

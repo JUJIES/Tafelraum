@@ -1,5 +1,12 @@
 # Public edition decisions
 
+## 2026-12-26 · Continue after an acknowledged teacher stop
+
+Preserve the validated native checkpoint after an explicit teacher interrupt
+confirmed by Codex. Keep the local turn interrupted and the recovery files
+intact. Resume checks the same account and source proofs. Late cancellation
+during a save still discards that checkpoint.
+
 ## 2026-12-26 · Let the lesson model delegate
 
 Replace the optional review switch and custom reviewer with native single-level

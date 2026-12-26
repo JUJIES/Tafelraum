@@ -239,7 +239,8 @@ private local copy of model history including tool outputs. The copy is under
 `_private/lesson-agent/native-threads`, backed up with the archive and removed
 on permanent conversation deletion. Before reuse, the host checks the same
 verified account, tool configuration and current source rights. The saved
-history can include sensitive tool results and audio.
+history can include sensitive tool results and audio. A teacher stop
+confirmed by Codex may keep the thread available after restart.
 
 The model can delegate parts of a lesson task to native agents. They may
 receive previous messages and tool outputs, including sound, and share the
@@ -275,7 +276,9 @@ the current conversation to the newly connected ChatGPT account. The same
 rules apply after restarting the app or changing accounts. Current access
 and the recorded source proofs still govern which text can be restored.
 The cold start has a 128 KiB text budget. Raw tool traces and old attachment
-payloads are excluded from this restoration.
+payloads are excluded from this restoration. For consecutive interruptions
+at the end of the chat, only the original teacher messages can be restored
+as text, and only for the same verified recipient.
 For imported V1 text the selection explicitly identifies
 the current ChatGPT account as recipient and warns that the previous recipient
 and quoted sources are unknown. Changing connections clears this choice.

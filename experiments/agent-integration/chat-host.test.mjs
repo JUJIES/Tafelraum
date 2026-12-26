@@ -102,7 +102,7 @@ test('the offline starter exercises native tool dispatch for a worksheet and its
   assert.deepEqual(revisions, [false, true]);
 });
 
-test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_000}, async t => {
+test('Codex forwards the selected model and injects fallback input without inventing a reply', {skip: !nativeMac, timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-model-')));
   const home = join(root, 'home');
   const kit = join(root, 'kit');
@@ -128,7 +128,8 @@ test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_00
     navigation: true, personal: true, checkAccess: () => true,
     chatgpt: {model}, modelEndpoint: 'http://127.0.0.1:' + fixture.address().port,
   });
-  const result = await agent.turn({conversationId: randomUUID(), effort: 'medium', text: 'Synthetische Modellwahl prüfen.', context: {},
+  const result = await agent.turn({conversationId: randomUUID(), effort: 'medium', text: 'Welcher Auftrag ist offen?',
+    context: {recall: [{question: 'Färbe die Karte blau.'}, {question: 'Weiter.'}]},
     author: {evidence() {}, close() {}}, progress() {}});
   assert.equal(result.text, 'Synthetische Modellantwort.');
   assert.equal(result.model, model);
@@ -138,6 +139,11 @@ test('Codex forwards the selected model slug', {skip: !nativeMac, timeout: 30_00
   assert.equal(requests[0].store, false);
   assert.equal(requests[0].stream, true);
   assert.equal(requests[0].reasoning.effort, 'medium');
+  const input = requests[0].input.filter(item => item.role === 'user')
+    .flatMap(item => item.content.map(part => part.text)).join('\n');
+  assert.match(input, /Färbe die Karte blau\.[\s\S]*Weiter\./);
+  assert.ok(!requests[0].input.some(item => item.role === 'assistant'));
+  assert.match(input, /Auftrag: Welcher Auftrag ist offen\?/);
 });
 
 test('native fixture retries retain confirmed results, revocation blocks the next turn', {skip: !nativeMac, timeout: 45_000}, async t => {
@@ -589,6 +595,20 @@ test('native model requests follow the host connection and current source rights
     assert.equal(diagnostic.continuation, 'warm');
     assert.equal(diagnostic.events.find(row => row.kind === 'native-thread').threadId, beforeRestart.id);
     assert.doesNotMatch(JSON.stringify(diagnostic), /extra stored exchange/);
+    const stageBeforeStop = staged.at(-1);
+    for (const prompt of ['stream until map change', 'stream until continue']) {
+      const turnId = randomUUID();
+      heldResponse = undefined;
+      const response = turn(prompt, {clientTurnId: turnId});
+      await until('user interruption before follow-up', () => heldResponse);
+      assert.equal((await post('interrupt', {conversationId, turnId})).status, 200);
+      const stopped = await (await response).json();
+      assert.equal(stopped.interrupted, true);
+      assert.equal(stopped.canSuggest, undefined);
+      assert.equal(staged.at(-1), stageBeforeStop);
+      assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    }
+    assert.match(requests.at(-1).body, /Auftrag: stream until map change/);
     await chat.close();
     chat = await createLessonChatHost(options);
     const rec = await get('', conversationId);
@@ -613,6 +633,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('fresh after restart')).status, 200);
     const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
     assert.deepEqual(await checkpoint(conversationId), beforeRestart);
+    assert.match(coldRequest.body, /Auftrag: stream until map change.*Auftrag: stream until continue.*Auftrag: fresh after restart/);
     const nativeSkills = [
       'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
       'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
@@ -1428,7 +1449,8 @@ test('authorized material revisions remain available across recall, collection s
           }
           if (text.startsWith('List title: ')) {
             const query = text.slice('List title: '.length);
-            assert.equal(context.recall, undefined);
+            assert.deepEqual(context.recall, query === 'standalone'
+              ? [{question: 'Save standalone title'}, {question: 'Save private title from archive'}] : undefined);
             const listed = await call('reopen_material_result', {query});
             assert.equal(listed.length, 1);
             assert.match(listed[0].title.toLowerCase(), new RegExp(query));
