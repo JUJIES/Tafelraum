@@ -53,7 +53,7 @@ button:focus-visible {
     .archive-create-row button, .archive-trash-item > button,
     .toolbar .tool-button, .toolbar .action-button.icon-only, .toolbar .drag-handle,
     .toolbar-visibility-button, .toolbar-overflow-button, .lesson-notes-trigger,
-    .lesson-chat-panel .action-button.icon-only:not(.lesson-chat-send, .chat-review[aria-pressed="true"])) {
+    .lesson-chat-panel .action-button.icon-only:not(.lesson-chat-send)) {
   --button-hover-bg: transparent;
   background-image: radial-gradient(circle, var(--icon-tint, transparent) 15px, transparent 16px);
   transition: --icon-tint var(--control-hover), color var(--control-hover), transform var(--control-select);

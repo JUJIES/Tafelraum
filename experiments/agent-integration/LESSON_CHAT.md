@@ -63,15 +63,13 @@ a pending drawing target before the applied outline. Each optional early batch
 is a real edit with a separate confirmation and undo boundary.
 
 Show a single animated status line. Prefer the latest running activity,
-then the current plan text or “Auftrag läuft …”. A finished review must
-not keep its live label. When activity history exists, the same line
+then the current plan text or “Auftrag läuft …”. When activity history exists, the same line
 expands it. Keep focus and expansion through polling and step changes.
 Keep the status inside the active reply directly below its provisional
 preview. Omit the provisional type caption. The finished result keeps its
 title and relevant source. The selected running turn can disclose up to
 five recent material activities, grouping consecutive repeats. Only
-allowlisted categories and their state cross this boundary, including the
-isolated AI review when invoked. Tool return is not proof of adoption. Hide
+allowlisted categories and their state cross this boundary. Tool return is not proof of adoption. Hide
 these ephemeral steps for questions, approvals, cancellation or loss of access.
 Never project private artifacts from a running turn.
 Completed replies omit the plan and
@@ -108,7 +106,7 @@ check to the headline after 1.2 seconds.
 Native image generation, generate_image, worksheet staging or revision, and
 inspection of a workspace HTML package or preparation of an interactive offer
 supply the category. Kit and canvas inspection do not. This is a loading
-indicator, not a result guarantee. It survives proof and review even when the
+indicator, not a result guarantee. It survives proof inspection even when the
 first activity rolls out of history. Hide it on questions, stop, revocation
 and switches to another conversation. Clear the provisional tile on failure (after the retry window for
 worksheets), direct archive or placement. The hint carries no content, ID or path and grants no
@@ -358,7 +356,7 @@ Ask questions when a decision is needed. Respect requested detail and retain
 relevant teaching choices, citations, warnings and outstanding checks.
 Apply this guidance at generation time. Models may still announce skill
 use during a live turn. The host keeps the full reply and
-continues to surface independent review and delivery warnings.
+continues to surface delivery warnings.
 
 Each explicit `view_proof` request returns the verified image, even for
 a repeated selection. A grid contains one primary view plus up to three
@@ -368,8 +366,7 @@ specific version. Integrity checks still run on each request.
 
 Codex chooses the work sequence, examples and checks. The host exposes
 the requested output and available capabilities. Tool-specific instructions
-belong to the deferred tool. An explicitly requested independent review
-retains its own read-only scope and handoff checks.
+belong to the deferred tool.
 
 Worksheet drafts and revisions have no live write phase. Private drafts can
 start without an open lesson. Standalone drafts and archive revisions retain
@@ -502,55 +499,35 @@ the HTML skill describe stable identifiers for existing answer fields.
 Exported templates contain no answers from the live canvas. The teacher
 canvas matches compatible controls and handles possible loss locally.
 
-The development and desktop staging pin is Codex 0.180.0. Keep
-`agents.enabled=false`. Native V2 spawning inherits scratch write access.
-**Agentenrechte → KI-Zusatzprüfung** shows a magnifying glass with a
-check mark in the composer action row. Hover or focus the button for the
-next action, the AI reviewer’s role and the time and token cost. The setting is off by default. An old enabled
-preference exposes the button without requesting a review. The button
-stays pressed across sends until switched off. Disabling the setting
-also clears the button. Neither control grants additional source rights.
+### Native delegation
 
-Only the device permission (`reviewAllowed`) changes the native tool
-catalogue and conversation binding. The button (`review`) applies to the
-next request, is checked at dispatch and is part of the retry receipt.
-Toggling it keeps the same writing thread. Off prevents delegation even
-when the tool is visible. On requires an additional review for substantive
-work. The author chooses timing, scope, context and which advice to use.
-For simple recall, `noSubject: true` skips the worker even if the model
-also supplied a question. Staging a worksheet or attempting a material
-handoff takes precedence and still requires review. Progress indicates
-the check. The author should focus on teaching outcomes and explain
-relevant limitations in plain language. If a text answer omits review,
-ask for a brief addendum and label it as not yet incorporated. Never
-replay the author's turn or retry a failed review automatically.
+The parent decides whether and how to delegate. Its instructions point to
+[optional examples](../../docs/agent-examples/SUBAGENTS.md) in the kit.
+They are loaded on demand, with no automatic review step.
 
-At most one review per turn runs on the selected model and effort. The ephemeral
-`isolatedDynamicTools` thread receives the review question, explicit
-instructions and a restricted read catalogue. Require no environments,
-the verified read-only `tafelraum_search` profile and disabled networking.
-Bind every call to the review thread and turn. Dispatch on a separate
-queue through Studio's existing source checks and tracking. Allow archive
-lookup, lesson and Kit reads, proof inspection and isolated material previews.
-Do not forward parent history, write tools, media generation or further
-delegation. Only the main answer and normal activity appear in chat.
+Codex 0.180.0 owns delegation. The account defaults to agents off. Only
+managed lesson authoring threads enable agents and multi_agent_v2, to one
+level. The assistant decides whether to split work. No review setting,
+per-turn flag, separate reviewer service or automatic second opinion.
+Old device preferences are inert. A changed tool fingerprint uses checked
+text restoration on the next turn.
 
-For retrospective review, `inspect_chat_result` lists authorized private
-results in the current conversation, paginated in groups of 20. A listed
-title does not count as an inspection. Read each ID through the same
-source, account and revision checks used to reopen results. Use verified
-print images for worksheet pairs and disposable snapshots for interactive
-actions. Inspect supported files subject to preview limits and model
-capabilities. Links, unavailable results and other chats are excluded.
-Reading cannot register an editable copy or a revision. The private
-review-end event counts distinct successfully delivered IDs.
+Children share writable lesson scratch and its sandbox. A fresh task
+(fork_turns="none") excludes parent messages, not workspace files.
+Temporary threads need a fresh task because they have no saved rollout.
+The app accepts dynamic tools, confirmations, chat output and handoffs
+only from the current parent thread and turn. The parent can inspect
+authorized earlier results with inspect_chat_result without opening an
+editable copy. Keep the existing source and revision checks on every read.
 
-Stop the worker on cancellation, loss of access or its two-minute deadline.
-Report failure without automatic replay. On parent failure preserve a
-checked worksheet through the normal private offer path when still allowed.
-Record reviewer tool events separately. Combine complete usage deltas in
-`tokens`, keep `tokenBreakdown` in private diagnostics and logs, and retain
-only the parent baseline across turns.
+For a blind listening task share the finished WAV and learner questions
+without the key. See the [dialogue guide](../../docs/agent-examples/dialogue/GUIDE.md).
+A fork with prior messages can inherit earlier audio but is not blind.
+A spawn, measurements or transcript alone do not prove a listening check.
+
+native-agents.mjs tracks parent-reported child activity, interrupts remaining
+child turns at completion and aggregates attributable token deltas. Keep
+breakdowns private. Missing counters yield an unknown total.
 
 Codex owns the history, tool context, prompt cache and compaction. Tool
 definitions persist with the native thread. A changed tool contract uses
@@ -563,17 +540,16 @@ establishes the baseline from total minus last. Invalid counters stay unknown.
 `chat-host.mjs` resolves the start lesson, grants and bound write destination.
 `app-server.mjs` sends the teacher's request and attachments in `input`.
 Each `turn/start` replaces the complete `additionalContext` map. Session
-settings, mode and review policy are application fragments. Lesson metadata,
+settings and mode are application fragments. Lesson metadata,
 earlier fixture material and connected sites are untrusted observations.
 Codex records changes and retains previous observations in history.
 Removing a fragment cannot withdraw access. Keep the existing source
 checks, thread retirement and checked text fallback. `lesson_status` reads
 the live view. A manual view change never grants a different write destination.
 
-The authorized flat tool list feeds Studio, diagnostics and the isolated
-read-only reviewer. `nativeCatalogue` projects the main thread list into
+The authorized flat tool list feeds Studio and diagnostics. `nativeCatalogue` projects the main thread list into
 direct `search_materials` and `read_material` tools, applicable
-approval and review tools, and
+approval tools, and
 deferred namespaces. Thread binding hashes the projected contract.
 In Code Mode discover specialist names through `ALL_TOOLS`.
 

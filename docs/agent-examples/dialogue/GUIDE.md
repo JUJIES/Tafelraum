@@ -10,6 +10,44 @@ For an optional listening reference, see [A change of plans · edits A–E](READ
 Compare a local tempo edit with a fresh take and hear how the teacher’s
 preferred version combines both. Use the example only when helpful.
 
+## Independent listening with native agents
+
+In a child without listen_to_audio, use this complete Code Mode example
+for a short assigned mono PCM WAV. Read blocks even for a 20-second file.
+A single large shell result can be truncated. Never print the bytes.
+
+```js
+const file = "dialog.wav"
+if (!/^[A-Za-z0-9_-]+[.]wav$/.test(file)) throw Error("Use a simple WAV name")
+let data = ""
+for (let i = 0; i < 16; i++) {
+  const part = await tools.exec_command({
+    cmd: `dd if=${file} bs=600000 count=1 skip=${i} 2>/dev/null | base64`,
+    max_output_tokens: 1100000
+  })
+  const block = part.output.trim()
+  if (part.exit_code !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(block)) throw Error("Incomplete WAV")
+  data += block
+  if (block.length < 800000 || block.endsWith("=")) break
+  if (i === 15) throw Error("Use a shorter excerpt")
+}
+if (!data.startsWith("UklGR")) throw Error("Expected WAV")
+audio({type:"audio", mimeType:"audio/wav", data})
+```
+
+For a blind check, a fresh agent (fork_turns="none") can hear the finished
+mix and answer just the learner questions. Give it the relative WAV name,
+level and listening goal. Withhold the script, keys and earlier messages.
+The workspace is shared, so this is instructional separation, not a private
+sandbox. Ask for audible evidence, time positions and uncertainty. Compare
+answers with the key yourself. For delivery or edit feedback where the script
+is useful, a context fork can instead inherit a clip already heard by the
+parent. Recheck changed joins after edits.
+
+Longer recordings may need excerpts around the relevant transitions.
+An omitted or rejected audio item is not evidence that the file was heard.
+
+
 ## Script and scene
 
 Decide what each person knows and wants, what changes and which words

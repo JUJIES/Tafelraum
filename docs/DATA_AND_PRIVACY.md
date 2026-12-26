@@ -32,7 +32,7 @@ origin can make a pending draft unavailable even when the saved archive remains.
 
 ## What does “private lesson notes” mean?
 
-Each lesson has one private text field. Any names you type are part of that text. Notes are stored under
+Course names and lesson notes are stored separately under
 `_private/student-notes/` inside the archive. They are excluded from Room Canvas,
 canvas/material exports and ordinary canvas-agent inspection. Copying a lesson
 does not copy its private notes. A **complete archive backup includes them**.
@@ -240,6 +240,12 @@ private local copy of model history including tool outputs. The copy is under
 on permanent conversation deletion. Before reuse, the host checks the same
 verified account, tool configuration and current source rights. The saved
 history can include sensitive tool results and audio.
+
+The model can delegate parts of a lesson task to native agents. They may
+receive previous messages and tool outputs, including sound, and share the
+same writable temporary folder. A fresh task omits the conversation history
+but does not isolate files. Delegation can increase ChatGPT usage. Only the
+writing thread can request Tafelraum tools and teacher approvals.
 
 The personal Mac assistant uses Codex sign-in and the macOS Keychain.
 Closing the app keeps the login. A private profile outside the archive

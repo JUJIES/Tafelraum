@@ -7,6 +7,11 @@ Eintrag [Medien-API](29_SENTENCE_CHECK_SETTINGS_UI_BRIEF.md) verwaltet den
 Schlüssel für unterstützte Funktionen. Die Anmeldung über Codex benötigt
 keinen API-Schlüssel.
 
+Der Unterrichtsassistent entscheidet innerhalb eines Auftrags selbst über
+native Teilaufgaben. In der Eingabezeile, in den Agentenrechten und in der
+Vorführung entfällt die Prüflupe. Rückfragen und Freigaben bleiben beim
+Hauptgespräch. Interne Teilantworten erscheinen dort nicht separat.
+
 Der ChatGPT-Schalter startet die Browseranmeldung. Im Mac-Lehrerprofil
 steht bei getrennter Verbindung darunter „Mit Gerätecode anmelden“.
 Die Lehrkraft öffnet die angezeigte OpenAI-Adresse auf einem zweiten Gerät

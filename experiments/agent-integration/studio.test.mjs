@@ -1637,18 +1637,6 @@ test('search_kit compares curated first pages in a single draft call', async t =
   for (const image of images) assert.match(image.imageUrl, /^data:image\/png;base64,iVBOR/);
   await assert.rejects(search({overview:true, previewPaths}), /separat/);
 });
-
-test('reviewing a media attachment never creates a working copy in the author workspace', async () => {
-  const studio = withStudioTools({}, {}, undefined, '/missing-workspace', undefined, {
-    attached: [{id:'file', name:'Ton.mp3', size:1, type:'audio/mpeg'}], attachmentStaging:'/missing-staging',
-  });
-  const result = await studio.call('lesson_context', {action:'read', id:'file'}, AbortSignal.timeout(1000),
-    undefined, {reviewer:true});
-  assert.match(result[0].text, /Ton.mp3/);
-  assert.doesNotMatch(result[0].text, /Arbeitskopie: /);
-  assert.equal(studio.toolCalls[0].reviewer, true);
-});
-
 test('optional canvas image is explicit, version tracked and scoped to the current lesson', async () => {
   const catalog = [{kind:'image',path:'x.png'},{kind:'interactive',path:'html'}];
   let active = 'a', reads = 0, allowed = true, change = () => {};

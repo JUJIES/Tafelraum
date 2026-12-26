@@ -63,7 +63,7 @@ export function chatWebSources(value: unknown) {
 type ChatTurnIdentity = {id: string; conversationId: string; pendingRequestId?: string; pendingApprovalId?: string};
 export type ActiveChatTurn = ChatTurnIdentity & Pick<ChatExchange, 'question' | 'answer' | 'attachments' | 'steering'> & {
   previewKinds?: import('./ChatPreviewLoading').PreviewKind[];
-  activities?: {kind: 'boardRead' | 'boardView' | 'boardEdit' | 'boardUndo' | 'boardClip' | 'inspection' | 'image' | 'interactive' | 'read' | 'worksheet' | 'revision' | 'proof' | 'offer' | 'archive' | 'place' | 'review';
+  activities?: {kind: 'boardRead' | 'boardView' | 'boardEdit' | 'boardUndo' | 'boardClip' | 'inspection' | 'image' | 'interactive' | 'read' | 'worksheet' | 'revision' | 'proof' | 'offer' | 'archive' | 'place';
     status: 'running' | 'ended' | 'failed'}[];
   progress: string; pending?: ChatRequest; steerable?: boolean;
 };
@@ -99,13 +99,12 @@ type ConversationChange =
   | {op: 'rename' | 'archive' | 'restore' | 'trash' | 'purge'; conversationId: string; revision: number; title?: string; confirmed?: boolean};
 type TurnReply = {conversationId: string; turnId: string; canSuggest?: boolean};
 type SendAttempt = {
-  review: 'off' | 'allowed' | 'active';
   draft: ChatDraft; model?: string; effort?: string; connectionId?: string; lessonId?: string; recall: number[]; revision?: number;
 };
 type ChangeResult = {conversationId?: string; revision?: number; draftVersion?: number};
 export type WorkMode = 'draft' | 'confirm' | 'prepare';
 type ChatState = {
-  lessonId: string; status: {phase: string; attemptId?: string; device?: {verificationUrl: string; userCode: string}; detail?: string; model?: string; effort?: string; reviewAvailable?: boolean; searchAvailable?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; email?: string; canDisconnect?: boolean}; busy: boolean;
+  lessonId: string; status: {phase: string; attemptId?: string; device?: {verificationUrl: string; userCode: string}; detail?: string; model?: string; effort?: string; searchAvailable?: boolean; models?: {slug: string; label: string; efforts?: string[]}[]; email?: string; canDisconnect?: boolean}; busy: boolean;
   chatVersion: number; suggestionTurnId?: string; collection?: boolean; workMode?: WorkMode; undoEffectId?: string; workModeError?: boolean; skippedLegacy?: number; connectionId?: string; bootstrap?: boolean; running?: ChatTurnIdentity | ActiveChatTurn;
   conversations?: Conversation[]; conversationId?: string; revision?: number; draftVersion?: number; draft?: ChatDraft | null;
   messages?: ChatExchange[]; context?: ContextFile[]; automation?: import('./ChatAutomation').AutomationState;
@@ -116,7 +115,7 @@ function canRetrySend(previous: SendAttempt | undefined, next: SendAttempt, fres
     && previous.connectionId === next.connectionId && fresh.connectionId === next.connectionId
     && fresh.status.phase === 'connected' && previous.model === next.model
     && (!next.model || next.model === fresh.status.model)
-    && previous.review === next.review && previous.effort === next.effort && fresh.status.effort === next.effort
+    && previous.effort === next.effort && fresh.status.effort === next.effort
     && previous.revision === next.revision && (!next.recall.length || fresh.revision === next.revision)
     && previous.recall.join(',') === next.recall.join(',');
 }
@@ -206,26 +205,12 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       ? example.prompt : undefined;
   const preview = ((practiceMessages || practicePrompt) && example?.modelPreview) ?? noModelPreview;
   const practiceModels = useSyncExternalStore(preview.subscribe, preview.getSnapshot);
-  // Session-only presentation state. The host remains the sole authority for every grant.
-  const [reviewMode, setReviewMode] = useState<SendAttempt['review']>(() => {
-    try {
-      const mode = localStorage.getItem('tafelraum.chat.review');
-      return mode === 'active' ? mode : mode === 'allowed' || mode === 'on' ? 'allowed' : 'off';
-    } catch { return 'off'; }
-  });
-  function changeReview(mode: SendAttempt['review']) {
-    setReviewMode(mode);
-    try { localStorage.setItem('tafelraum.chat.review', mode); }
-    catch { /* The preference still applies in this window. */ }
-  }
   const [suggestions, setSuggestions] = useState(() => {
     try { return localStorage.getItem('tafelraum.chat.suggestions') !== 'off'; }
     catch { return true; }
   });
   const [manualConnection, setManualConnection] = useState<string>();
   const [snapshot, setSnapshot] = useState<ChatState>();
-  const review = snapshot?.status.phase === 'connected'
-    && snapshot.status.reviewAvailable ? reviewMode : 'off';
   const [selection, setSelection] = useState<string>();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [modelChangeConnection, setModelChangeConnection] = useState<string>();
@@ -569,7 +554,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     const revision = recall.length ? snapshot.revision : undefined;
     const clientTurnId = draft.clientTurnId ?? crypto.randomUUID();
     const turnDraft = draft.clientTurnId ? draft : {...draft, clientTurnId};
-    const attempt = {review, draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
+    const attempt = {draft: turnDraft, model, effort, connectionId, lessonId: viewLessonId, recall, revision};
     const {text, attachments, saved, contextLessonId} = turnDraft;
     const hasLessonContext = saved.length > 0;
     pendingRef.current = id;
@@ -591,7 +576,6 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
       if (recipient.current?.lessonId !== viewLessonId) throw Error('Die Stunde wurde gewechselt. Prüfe das Ziel und sende erneut.');
       attempts.current.set(clientTurnId, attempt);
       const request = chatAction<TurnReply>('turn', {
-        ...(review !== 'off' && {reviewAllowed: true, review: review === 'active'}),
         ...(lessonChatMode === 'personal' && embeddedApps.length
           ? {browserApps: embeddedApps.map(({name, directUrl}) => ({name, directUrl}))} : {}),
         conversationId: id, text: text.trim(), clientTurnId, ...(model && {model, effort}), lessonId: viewLessonId, attachments, saved, keep: false,
@@ -628,9 +612,6 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
   return {
     enabled: Boolean(lessonChatMode),
     suggestionTurnId: snapshot?.suggestionTurnId,
-    reviewAllowed: review !== 'off', review: review === 'active',
-    toggleReviewPermission() { changeReview(review === 'off' ? 'allowed' : 'off'); },
-    toggleReview() { if (review !== 'off') changeReview(review === 'active' ? 'allowed' : 'active'); },
     suggestions, toggleSuggestions() {
       setSuggestions(!suggestions);
       try { localStorage.setItem('tafelraum.chat.suggestions', suggestions ? 'off' : 'on'); }

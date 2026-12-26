@@ -319,10 +319,9 @@ async function generatePrivateOffers(t) {
             assert.ok(listed.some(item => item.id === beforeImageOffer));
             assert.ok(listed.some(item => item.id === afterImageOffer));
             assert.ok(!listed.some(item => item.id === protectedOffer));
-            const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal, undefined, {reviewer:true});
+            const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal);
             assert.deepEqual(JSON.parse((await inspect({}))[0].text), listed);
             await assert.rejects(inspect({id:protectedOffer}), /nicht zur Weiterbearbeitung/);
-            await assert.rejects(author.call('inspect_chat_result', {}, liveTurn.signal), /autorisierte Zusatzprüfung/);
             assert.equal((await inspect({id:beforeImageOffer}))[1].type, 'inputImage');
             await assert.rejects(call('reopen_material_result', {id: protectedOffer}), /nicht zur Weiterbearbeitung/);
             for (const id of [beforeImageOffer, afterImageOffer]) {
@@ -367,7 +366,7 @@ async function generatePrivateOffers(t) {
             const listed = JSON.parse((await call('reopen_material_result', {}))[0].text);
             assert.ok(listed.some(result => result.id === revisionSource && result.kind === 'worksheet'));
             assert.ok(listed.every(result => result.kind !== 'link' && !result.path && !result.files));
-            const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal, undefined, {reviewer:true});
+            const inspect = args => author.call('inspect_chat_result', args, liveTurn.signal);
             const before = await readdir(scratch);
             const inspectedPair = await inspect({id:revisionSource});
             assert.equal(inspectedPair.filter(item => item.type === 'inputImage').length, 2);

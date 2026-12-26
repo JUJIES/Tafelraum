@@ -1,5 +1,15 @@
 # Public edition decisions
 
+## 2026-12-26 · Let the lesson model delegate
+
+Replace the optional review switch and custom reviewer with native single-level
+delegation on managed lesson threads. Parent-only Studio dispatch preserves
+teacher approvals. Native agents share writable scratch. A fresh context can
+test hearing without inheriting the key. Link [optional examples](../agent-examples/SUBAGENTS.md)
+from the managed prompt. Keep listening mechanics in the
+[dialogue guide](../agent-examples/dialogue/GUIDE.md).
+See [runtime and accounting](../../experiments/agent-integration/LESSON_CHAT.md#native-delegation).
+
 ## 2026-12-26 · Reuse confirmed canvas results in Code Mode
 
 Keep inspect_canvas and view_canvas in materials. Access to the board alone

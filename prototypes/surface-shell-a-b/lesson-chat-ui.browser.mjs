@@ -284,7 +284,7 @@ async function connectedFixture(page, origin) {
       const current = records.get(url.searchParams.get('conversationId') ?? selected);
       if (!current) return route.fulfill({status: 404, json: {error: 'Missing synthetic conversation'}});
       return route.fulfill({json: {
-        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, reviewAvailable: true, email: connectionId + '@example.invalid'},
+        lessonId: 'lesson', status: {phase: 'connected', model, effort, models, searchAvailable, email: connectionId + '@example.invalid'},
         busy, connectionId, chatVersion, suggestionTurnId, workMode, workModeError, collection, automation, conversationId: current.id,
         revision: current.revision, draftVersion: current.draftVersion, draft: current.draft, messages: current.messages, context,
         conversations: [...records.values()].map(({id, title, revision, status}) => ({id, title, revision, status})),
@@ -795,40 +795,15 @@ try {
       await settingsEntry.click();
       await rightsDialog.getByText('alpha@example.invalid', {exact: false}).waitFor();
       const review = rightsDialog.getByRole('switch', {name: de ? 'KI-Zusatzprüfung' : 'Additional AI review'});
-      assert.equal(await review.isChecked(), false);
-      await review.click();
-      assert.equal(await review.isChecked(), true);
-      await review.click();
-      assert.equal(await review.isChecked(), false);
+      assert.equal(await review.count(), 0);
       const reviewButton = composer.getByRole('button', {name:de ? 'Zusatzprüfung' : 'Additional review', exact:true});
       assert.equal(await reviewButton.count(), 0);
-      await review.click();
       await button('Schließen', 'Close').click();
       await rightsDialog.waitFor({state:'hidden'});
-      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'false');
-      const hint = composer.getByRole('tooltip');
-      await reviewButton.hover();
-      await hint.waitFor();
-      assert.match(await hint.innerText(), de ? /einschalten/ : /Enable/);
-      assert.match(await hint.innerText(), de ? /zweite KI.*Zeit und Tokens/s : /second AI.*time and tokens/s);
-      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await hint.screenshot({
-        path: join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'ReviewHint-' + lang + '.png')});
-      await reviewButton.click();
-      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'true');
-      await page.mouse.move(10, 10);
-      // WebKit can skip buttons in Tab order depending on keyboard settings.
-      await reviewButton.press('Space');
-      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'false');
-      await reviewButton.press('Space');
-      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'true');
-      await hint.waitFor();
-      assert.match(await hint.innerText(), de ? /ausschalten/ : /Disable/);
-      await field.focus();
-      await hint.waitFor({state:'hidden'});
       const row = await composer.locator('.lesson-chat-actions').boundingBox();
       assert.equal(row.height, 48);
       assert.ok(await composer.evaluate(el => el.scrollWidth <= el.clientWidth));
-      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await composer.screenshot({path:join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Review-' + lang + '.png')});
+      if (process.env.TAFELRAUM_CHAT_SCREENSHOTS) await composer.screenshot({path:join(process.env.TAFELRAUM_CHAT_SCREENSHOTS, 'Composer-' + lang + '.png')});
       await settingsEntry.click();
       const predictions = rightsDialog.getByRole('switch', {name: de ? 'Eingabevorschläge' : 'Message suggestions'});
       assert.equal(await predictions.getAttribute('aria-checked'), 'true');
@@ -1071,11 +1046,8 @@ try {
       ]);
       assert.equal('canvasRevision' in fixture.turns.at(-1), false);
       assert.equal(fixture.turns.at(-1).keep, false);
-      assert.equal(fixture.turns.at(-1).reviewAllowed, true);
-      assert.equal(fixture.turns.at(-1).review, true);
-      await reviewButton.waitFor();
-      assert.equal(await reviewButton.getAttribute('aria-pressed'), 'true');
-      await reviewButton.click();
+      assert.equal(fixture.turns.at(-1).reviewAllowed, undefined);
+      assert.equal(fixture.turns.at(-1).review, undefined);
       assert.deepEqual(fixture.turns.at(-1)?.recall, [0]);
       assert.equal(fixture.turns.at(-1)?.legacyRecallConfirmed, true);
       await message.fill('Zeige mir ein Beispiel.');
@@ -1084,8 +1056,8 @@ try {
         button('Senden', 'Send').click(),
       ]);
       assert.equal('canvasRevision' in fixture.turns.at(-1), false);
-      assert.equal(fixture.turns.at(-1).reviewAllowed, true);
-      assert.equal(fixture.turns.at(-1).review, false);
+      assert.equal(fixture.turns.at(-1).reviewAllowed, undefined);
+      assert.equal(fixture.turns.at(-1).review, undefined);
       assert.equal('legacyRecallConfirmed' in fixture.turns.at(-1), false);
       assert.equal('recall' in fixture.turns.at(-1), false);
 

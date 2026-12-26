@@ -335,7 +335,7 @@ export async function createLessonChatHost({
     return false;
   }
 
-  async function connectAgent(conversationId, durable, review) {
+  async function connectAgent(conversationId, durable) {
     const account = login;
     const collection = await collectionGranted(account);
     if (closing || !account || account !== login || contextRemoval || collectionChange) {
@@ -348,7 +348,7 @@ export async function createLessonChatHost({
     const directSearch = () => searchAvailable && automation?.allowsSearch() === true;
     if (connection?.imageApproval !== directImages() || connection?.nativeSearch !== directSearch() || connection?.agent?.stopped || connection?.collection !== collection
       || connection?.conversationId !== conversationId || connection?.login !== account
-      || connection?.review !== review || connection?.durable !== durable) retire(connection);
+      || connection?.durable !== durable) retire(connection);
     if (connection && navigation) await checkAccess(connection);
     // One authenticated process serves successive, separately sandboxed threads.
     // Wait until the last thread is unloaded before reopening its snapshot.
@@ -361,7 +361,7 @@ export async function createLessonChatHost({
           item.slug === account.chatgpt?.model && item.imageInput)),
         audioInput: Boolean(navigation && authoring && session?.status().models?.some(item =>
           item.slug === account.chatgpt?.model && item.audioInput)),
-        conversationId, login: account, collection, durable, review, nativeSearch, imageApproval: directImages(), sources: new Map(),
+        conversationId, login: account, collection, durable, nativeSearch, imageApproval: directImages(), sources: new Map(),
         chatSources: new Set(), materialRevocations: new Map(),
         rightsVersion: 0, materials: new Map(), worksheetHistory: new Map(), previews: new Map(),
       };
@@ -381,7 +381,7 @@ export async function createLessonChatHost({
         const options = {
           binary, home: runtimeHome, workspace: scratch, kit: lessons.kit, authoring, navigation, personal,
           canvasCapture: Boolean(captureCanvas), labCanvas: Boolean(lab?.page),
-          review, imageApproval: current.imageApproval, imageInput: current.imageInput, audioInput: current.audioInput,
+          imageApproval: current.imageApproval, imageInput: current.imageInput, audioInput: current.audioInput,
           mediaEnabled: Boolean(media && navigation && authoring),
           browserEnabled: Boolean(current.login.browser), searchEnabled: searchAvailable, nativeSearch,
           chatgpt: current.login.chatgpt, modelEndpoint: current.login.modelEndpoint,
@@ -501,7 +501,7 @@ export async function createLessonChatHost({
     const model = login?.chatgpt?.model;
     const effort = login?.effort ?? status.models?.find(item => item.slug === model)?.defaultEffort;
     return {...status, model, effort, ...(status.phase === 'connected' && {
-      searchAvailable, reviewAvailable: Boolean(personal && navigation && authoring && login?.chatgpt?.openIsolated),
+      searchAvailable,
     })};
   }
 
@@ -1509,9 +1509,6 @@ export async function createLessonChatHost({
       conversationId, clientTurnId, text, lessonId, contextLessonId, revision, canvasRevision, recall = [], legacyRecallConfirmed,
       test, browserApps, model: selectedModel, effort: selectedEffort, attachments = [], saved = [], keep = false,
     } = body ?? {};
-    const review = body?.reviewAllowed === true && connectionStatus().reviewAvailable === true;
-    const reviewRequested = body?.review === true;
-    if (reviewRequested && !review) return {error: 'Die Zusatzprüfung ist nicht freigeschaltet.'};
     if (canvasRevision !== undefined) return {error: 'Tafelrechte werden über die Arbeitsweise festgelegt.'};
     if ([lessonId, contextLessonId].some(id => id != null && (typeof id !== 'string' || id.length > 200))) {
       return {error: 'Ungültige Stunde.'};
@@ -1535,8 +1532,8 @@ export async function createLessonChatHost({
     const turnId = clientTurnId.toLowerCase();
     const requestHash = digest([action, text, lessonId ?? null, uploads.map(({id, name}) => [id, name]),
       saved, keep, contextLessonId ?? null, recall, recall.length ? revision : null, test ?? null,
-      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort]), ...(review ? ['review-v2', reviewRequested] : [])]);
-    return {conversationId, turnId, requestHash, review, reviewRequested, text, lessonId, contextLessonId, revision, recall,
+      ...(selectedModel === undefined ? [] : [selectedModel]), ...(selectedEffort === undefined ? [] : [selectedEffort])]);
+    return {conversationId, turnId, requestHash, text, lessonId, contextLessonId, revision, recall,
       legacyRecallConfirmed, test, browserApps, selectedModel, selectedEffort, uploads, saved, keep};
   }
 
@@ -1678,7 +1675,7 @@ export async function createLessonChatHost({
       }
       if (recall.length) retire(connection);
       const durable = Boolean(nativeHistory && action === 'turn' && !recall.length);
-      current = await connectAgent(conversationId, durable, request.review);
+      current = await connectAgent(conversationId, durable);
       current.turnFinished = completion.promise;
       if (assignedWorkModeVersion !== workModeVersion) {
         retire(current);
@@ -1956,7 +1953,7 @@ export async function createLessonChatHost({
           progress: text => progress.push(text),
         })}
         : await current.agent.turn({
-          effort: connectionStatus().effort, reviewRequested: request.reviewRequested, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
+          effort: connectionStatus().effort, conversationId, text, log, diagnostics, liveTurn, attachments: inputs, context, author, progress: reportProgress,
           place: (revision, signal) => scopedLessons.place({revision, signal, progress: reportProgress}),
         });
       } catch (error) {

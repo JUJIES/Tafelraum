@@ -10,16 +10,17 @@ test('material activity stays bounded, transient and local to the visible turn',
   for (const tool of ['read_material', 'stage_worksheet', 'view_proof', 'revise_worksheet', 'view_proof', 'view_proof']) {
     turn.beginActivity(tool)(true);
   }
-  const finish = turn.beginActivity('review');
+  assert.equal(turn.beginActivity('review'), undefined);
+  const finish = turn.beginActivity('archive_file');
   const snapshot = steps();
-  assert.deepEqual(snapshot.map(step => step.kind), ['worksheet', 'proof', 'revision', 'proof', 'review']);
+  assert.deepEqual(snapshot.map(step => step.kind), ['worksheet', 'proof', 'revision', 'proof', 'archive']);
   assert.equal(turn.snapshot('b').activities, undefined);
   const pending = turn.ask({kind: 'approval'});
   assert.equal(steps(), undefined);
   turn.answer(turn.snapshot('a').pending.id, true);
   await pending;
   finish(false);
-  assert.deepEqual(snapshot.at(-1), {kind: 'review', status: 'running'});
+  assert.deepEqual(snapshot.at(-1), {kind: 'archive', status: 'running'});
   assert.equal(steps().at(-1).status, 'failed');
   turn.stop();
   assert.equal(steps(), undefined);
@@ -40,7 +41,7 @@ test('one provisional preview survives review without disclosing any material', 
   turn.beginActivity('inspect_interactive')(true);
   assert.equal(kind(), 'interactive');
   turn.beginActivity('offer_interactive')(true);
-  for (const tool of ['review', 'read_material', 'view_proof', 'read_material', 'view_proof']) turn.beginActivity(tool)(true);
+  for (const tool of ['read_material', 'view_proof', 'read_material', 'view_proof']) turn.beginActivity(tool)(true);
   assert.equal(kind(), 'interactive');
   assert.equal(turn.snapshot('b').previewKinds, undefined);
   const pending = turn.ask({kind: 'approval'});

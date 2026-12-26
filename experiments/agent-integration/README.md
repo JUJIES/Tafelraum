@@ -254,7 +254,7 @@ Lessons without materials remain discoverable through archive navigation.
 `hasMore` indicates another batch. Each call checks current access and rereads
 the inventory. Within a turn, an identical query with the same result
 returns `unchanged: true` and keeps the references without repeating
-excerpts. The author and reviewer have separate result fingerprints.
+excerpts.
 HTML uses the static package entry
 (up to 200,000 bytes), omitting scripts and styles. PDF extraction is bounded
 to 2 MiB of text. Scans need a separate visual read. Search never runs HTML.

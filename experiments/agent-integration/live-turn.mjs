@@ -9,7 +9,7 @@ const activities = new Map([
   ['search_materials', 'read'], ['read_material', 'read'], ['reopen_material_result', 'read'], ['read_worksheet_source', 'read'],
   ['stage_worksheet', 'worksheet'], ['stage_worksheet_pair', 'worksheet'], ['revise_worksheet', 'revision'],
   ['view_proof', 'proof'], ['offer_material', 'offer'], ['archive_file', 'archive'], ['import_package', 'archive'],
-  ['archive_worksheet', 'archive'], ['place_worksheet', 'place'], ['review', 'review'],
+  ['archive_worksheet', 'archive'], ['place_worksheet', 'place'],
 ]);
 
 export function createLiveTurn(conversationId, question, attachments, id = randomUUID(), deliverHint) {

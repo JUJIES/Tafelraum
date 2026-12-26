@@ -24,8 +24,8 @@ function searchFixture({collection = true, entries = [], files, checkAccess, cat
     personal: true, accountSession: true, collection, workMode: 'draft', files, checkAccess,
     trackMaterial(id, path) { tracked.push([id, path]); },
   });
-  async function search(query, options = {}, signal = AbortSignal.timeout(3000), reviewer = false) {
-    const [item] = await studio.call('search_materials', {query, ...options}, signal, undefined, {reviewer});
+  async function search(query, options = {}, signal = AbortSignal.timeout(3000)) {
+    const [item] = await studio.call('search_materials', {query, ...options}, signal);
     return JSON.parse(item.text);
   }
   return {search, reads, tracked};
@@ -129,8 +129,6 @@ test('short excerpts keep headings and a repeated query still observes changed c
   await search('Seilbahn');
   const repeated = await search('Fahrzeit');
   assert.deepEqual(repeated.matches, first.matches);
-  const review = await search('Fahrzeit', {}, undefined, true);
-  assert.equal(review.matches[0].excerpt, first.matches[0].excerpt);
   body = 'Fähre Fahrzeit';
   const second = await search('Fahrzeit');
   assert.ok(second.matches[0].excerpt.startsWith(body));

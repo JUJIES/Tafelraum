@@ -1,6 +1,6 @@
 import {RenameActions} from './RenameActions';
-import {memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
-import {Archive, SearchCheck, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
+import {memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent} from 'react';
+import {Archive, ArrowLeft, ArrowUp, ChevronDown, ExternalLink, Bot, Maximize, Minimize, PanelLeft, PanelRightClose, Pencil, Plus, RotateCcw, Trash2, X} from 'lucide-react';
 import {ChatConversationList} from './ChatConversationList';
 import {t, useUiLocale} from './i18n';
 import {navigateMenu} from './menu-navigation';
@@ -45,14 +45,12 @@ const activityLabels = {
   offer: {step: 'Material bereitstellen', running: 'Material wird vorbereitet …'},
   archive: {step: 'Material ablegen', running: 'Material wird abgelegt …'},
   place: {step: 'Arbeitsblatt platzieren', running: 'Arbeitsblatt wird platziert …'},
-  review: {step: 'KI-Zusatzprüfung', running: 'KI prüft den Entwurf …'},
 };
 
 function TurnProgress({turn}: {turn: ActiveChatTurn}) {
   const steps = turn.activities;
   const current = steps?.slice().reverse().find(step => step.status === 'running')?.kind;
-  // The host can still report the last review message after its step ends.
-  const fallback = turn.progress === activityLabels.review.running && steps?.length ? 'Auftrag läuft …' : turn.progress;
+  const fallback = turn.progress;
   // Brief proof calls belong to worksheet preparation. Show a separate
   // headline only for a sustained check. History always updates immediately.
   const worksheet = turn.previewKinds?.at(-1) === 'worksheet';
@@ -477,7 +475,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const canvas = useMemo(() => lessonId && canvasUsage && load
     ? {lessonId, load, lookup: lessonMaterialUsageLookup(canvasUsage)} : undefined, [lessonId, canvasUsage, load]);
   const [overview, setOverview] = useState(false);
-  const reviewHint = useId();
   const panel = useRef<HTMLElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const collapseButton = useRef<HTMLButtonElement>(null);
@@ -1091,17 +1088,6 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
             <button className="action-button icon-only chat-attach" type="button" title={t('Kontextdatei anhängen')} aria-label={t('Kontextdatei anhängen')}
               disabled={!editing} onClick={attach}><Plus size={18} aria-hidden="true"/></button>
             {(hasRights || chat.practiceModels) && <AgentRightsEntry chat={chat} onOpen={onAgentRights} iconOnly/>}
-            {(chat.reviewAllowed || chat.practiceModels) && <>
-              <button className="action-button icon-only chat-review" type="button" aria-pressed={chat.review}
-                aria-label={t('Zusatzprüfung')} aria-describedby={reviewHint}
-                disabled={!editing || !!draft.clientTurnId} onClick={chat.toggleReview}>
-                <SearchCheck size={18} aria-hidden="true"/>
-              </button>
-              <span id={reviewHint} className="chat-review-hint" role="tooltip">
-                {chat.review ? t('Zusatzprüfung ausschalten') : t('Zusatzprüfung einschalten')}
-                <small>{t('Eine zweite KI prüft den Entwurf. Der Assistent kann Hinweise einarbeiten. Das kostet zusätzliche Zeit und Tokens.')}</small>
-              </span>
-            </>}
             <ChatModelChoice chat={chat} disabled={!editing}/>
             <div className="chat-composer-end">
               <ChatDictation input={input} disabled={!editing} preview={!!chat.practiceModels}/>

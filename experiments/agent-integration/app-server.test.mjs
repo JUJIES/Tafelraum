@@ -403,139 +403,55 @@ test('native image tool is scoped to the image-capable personal thread and compl
   }
 });
 
-test('review toggle gates the tool and a failed review cannot retry or lose the parent reply', {
+test('native delegation keeps effects, questions and replies on the writing thread', {
   skip: process.platform !== 'darwin' || process.arch !== 'arm64',
 }, async t => {
-  const workspace = await mkdtemp(join(tmpdir(), 'lesson-review-'));
+  const workspace = await mkdtemp(join(tmpdir(), 'lesson-delegation-'));
   t.after(() => rm(workspace, {recursive:true, force:true}));
-  const kit = {root:workspace, revision:'test'};
-  await writeFile(join(workspace, 'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
-  for (const [review, requested] of [[false,false], [true,false], [true,true]]) {
-    const events = new EventEmitter();
-    let attempts = 0;
-    const turn = {id:'turn', status:'completed'};
-    const threadId = 'main';
-    const ask = id => rpc.activeTurn({id, method:'item/tool/call', params:{threadId, turnId:turn.id,
-      tool:'review_material', arguments:{question:'Test'}}});
-    const rpc = {events, provider:'openai', async request(method, p) {
+  await writeFile(join(workspace,'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
+  const events = new EventEmitter();
+  const turn = {id:'turn',status:'completed'};
+  const rejected = [];
+  const rpc = {events, provider:'openai', send(response) { rejected.push(response); },
+    async request(method, params) {
       if (method === 'thread/start') {
-        assert.equal(p.dynamicTools.some(tool => tool.name === 'review_material'), review);
-        return {model:'test', modelProvider:'openai', cwd:workspace, thread:{id:threadId},
-          activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
+        assert.equal(params.config.agents.enabled, true);
+        assert.equal(params.config.features.multi_agent_v2, true);
+        assert.equal(params.config.agents.max_depth, 1);
+        assert.ok(params.developerInstructions.includes('docs/agent-examples/SUBAGENTS.md'));
+        assert.equal(params.dynamicTools.some(tool => tool.name === 'review_material'), false);
+        assert.ok(params.dynamicTools.some(tool => tool.name === 'inspect_chat_result'));
+        assert.ok(params.dynamicTools.find(tool => tool.name === 'canvas').tools.some(tool => tool.name === 'edit_canvas'));
+        return {model:'test',modelProvider:'openai',cwd:workspace,thread:{id:'main'},
+          activePermissionProfile:{id:'tafelraum_lesson'},sandbox:{type:'workspaceWrite',networkAccess:false}};
       }
       if (method === 'turn/start') {
-        events.emit('rpc:turn/started', {threadId, turn});
-        void ask(1);
+        assert.equal(params.additionalContext.mode.kind, 'application');
+        assert.equal(params.additionalContext.active.kind, 'untrusted');
+        assert.equal(Object.hasOwn(params.additionalContext, 'review'), false);
+        events.emit('rpc:turn/started',{threadId:'main',turn});
+        const emit = (threadId,item) => events.emit('rpc:item/completed',{threadId,turnId:'turn',item});
+        emit('main',{type:'subAgentActivity',kind:'started',agentThreadId:'child'});
+        events.emit('rpc:turn/started',{threadId:'child',turn});
+        for (const method of ['item/tool/call','item/tool/requestUserInput']) {
+          await rpc.activeTurn({id:randomUUID(),method,params:{threadId:'child',turnId:'turn',tool:'synthesize_speech',arguments:{}}});
+        }
+        emit('main',{type:'agentMessage',text:'Fertig'});
+        emit('child',{type:'agentMessage',text:'Intern'});
+        events.emit('rpc:turn/completed',{threadId:'child',turn});
+        events.emit('rpc:turn/completed',{threadId:'main',turn});
         return {turn};
       }
       assert.equal(method,'thread/unsubscribe');
-    }, send({id, result}) {
-      assert.equal(result.success,false);
-      setImmediate(() => {
-        if (id === 1) return void ask(2);
-        events.emit('rpc:item/completed', {threadId, turnId:turn.id, item:{type:'agentMessage', text:'Entwurf'}});
-        events.emit('rpc:turn/completed', {threadId, turn});
-      });
     }};
-    const chatgpt = {model:'test', rpc, verifyAccount(){}, async openIsolated() { attempts++; throw Error('offline'); }};
-    const agent = await connectAppServer({workspace, kit, chatgpt, review, personal:true, navigation:true, checkAccess:async () => true});
-    const result = await agent.turn({reviewRequested: requested, conversationId:'test', context:{}, text:'test', author:{evidence(){},close(){}}});
-    assert.equal(attempts, Number(requested));
-    assert.match(result.text, /^Entwurf/);
-    assert.equal(result.text.includes('nicht verfügbar'), requested);
-    await agent.close();
-  }
-});
-
-test('one writing thread handles review gates, clarification and a missed concept review', {
-  skip: process.platform !== 'darwin' || process.arch !== 'arm64',
-}, async t => {
-  const workspace = await mkdtemp(join(tmpdir(), 'lesson-review-switch-'));
-  t.after(() => rm(workspace, {recursive:true, force:true}));
-  const kit = {root:workspace, revision:'test'};
-  await writeFile(join(workspace, 'agent-kit.json'), JSON.stringify({revision:'test', files:[]}));
-  const events = new EventEmitter();
-  let starts = 0, workers = 0, writes = 0, turn;
-  const threadId = 'main';
-  const ask = (id, tool, args) => rpc.activeTurn({id, method:'item/tool/call',
-    params:{threadId, turnId:turn.id, tool, arguments:args}});
-  const handoff = 'Die Klasse vergleicht zwei Gläser, um Kondensation zu erklären. Die Lösung enthält die Auswertung.\n\nDie Druckansicht wurde geprüft. Der Ausdruck vor Ort steht noch aus.';
-  function finish() {
-    events.emit('rpc:item/completed', {threadId, turnId:turn.id, item:{type:'agentMessage', text:turn.id === 'material' ? handoff : 'Antwort'}});
-    events.emit('rpc:turn/completed', {threadId, turn});
-  }
-  const rpc = {events, provider:'openai', async request(method, p) {
-    if (method === 'thread/start') {
-      starts++;
-      assert.ok(p.dynamicTools.some(tool => tool.name === 'review_material'));
-      assert.match(p.developerInstructions, /Fortschrittsanzeige meldet die Zusatzprüfung/);
-      return {model:'test', modelProvider:'openai', cwd:workspace, thread:{id:threadId},
-        activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
-    }
-    if (method === 'turn/start') {
-      const mode = p.input.at(-1).text;
-      turn = {id:mode, status:'completed'};
-      events.emit('rpc:turn/started', {threadId, turn});
-      if (mode === 'off') void ask(7,'browser',{target:'kit'});
-      else if (mode === 'package') void ask(8,'browser',{target:'workspace'});
-      else if (mode === 'material') void ask(1,'offer_material',{});
-      else if (mode === 'clarify') void ask(4,'review_material',{noSubject:true});
-      else if (mode === 'mixed') void ask(6,'review_material',{noSubject:true,question:'Wie viele Minuten?'});
-      else finish();
-      return {turn};
-    }
-    assert.equal(method,'thread/unsubscribe');
-  }, send({id, result}) {
-    setImmediate(() => {
-      if (id === 7) return void ask(5,'review_material',{question:'Test'});
-      if (id === 1) {
-        assert.equal(result.success,false);
-        assert.equal(writes,0);
-        // An attempted handoff must still get its review even with contradictory arguments.
-        return void ask(2,'review_material',{noSubject:true,question:'Test'});
-      }
-      if (id === 2) {
-        assert.equal(result.contentItems[0].text,'Fachhinweis');
-        return void ask(3,'offer_material',{});
-      }
-      assert.equal(result.success,id !== 5);
-      finish();
-    });
-  }};
-  const chatgpt = {model:'test', rpc, verifyAccount(){}, async openIsolated() {
-    workers++;
-    if (turn.id === 'failure') throw Error('unavailable');
-    return {events, cwd:'/empty', provider:'openai', close(){}, async request(method) {
-      if (method === 'thread/start') return {model:'test', modelProvider:'openai', cwd:this.cwd,
-        thread:{id:'worker', ephemeral:true}, activePermissionProfile:{id:'tafelraum_search'},
-        sandbox:{type:'readOnly',networkAccess:false}, instructionSources:[]};
-      const review = {id:'check',status:'completed'};
-      events.emit('rpc:turn/started',{threadId:'worker',turn:review});
-      events.emit('rpc:item/completed',{threadId:'worker',turnId:review.id,item:{type:'agentMessage',text:'Fachhinweis'}});
-      events.emit('rpc:turn/completed',{threadId:'worker',turn:review});
-      return {turn:review};
-    }};
-  }};
-  const agent = await connectAppServer({workspace, kit, chatgpt, review:true, personal:true, navigation:true, checkAccess:async () => true});
-  t.after(() => agent.close());
-  for (const [text, expected] of [['off',0],['material',1],['clarify',1],['mixed',1],['concept',2],['failure',3],['off',3],['package',3]]) {
-    const liveTurn = createLiveTurn('same', text, []);
-    const reply = await agent.turn({liveTurn, conversationId:'same', reviewRequested:!['off','package'].includes(text), context:{},text,
-      author:{evidence(){},close(){},async call(tool) {if (tool !== 'browser') writes++;return [];}}});
-    assert.equal(workers,expected);
-    const steps = liveTurn.snapshot('same').activities;
-    if (text === 'material') assert.deepEqual(steps, [{kind:'review', status:'ended'}, {kind:'offer', status:'ended'}]);
-    if (text === 'failure') assert.deepEqual(steps, [{kind:'review', status:'failed'}]);
-    if (text === 'off') assert.equal(steps, undefined);
-    if (text === 'off' || text === 'package') {
-      assert.equal(liveTurn.snapshot('same').previewKinds?.[0], text === 'package' ? 'interactive' : undefined);
-    }
-    if (text === 'concept') assert.equal(reply.text, 'Antwort\n\n**Zusatzprüfung im Nachgang · noch nicht eingearbeitet**\n\nFachhinweis');
-    else if (text === 'failure') assert.match(reply.text, /Zusatzprüfung war nicht verfügbar/);
-    else assert.equal(reply.text, text === 'material' ? handoff : 'Antwort');
-  }
-  assert.equal(starts,1);
-  assert.equal(writes,1);
+  const agent = await connectAppServer({workspace, kit:{root:workspace,revision:'test'}, navigation:true,
+    chatgpt:{rpc,model:'test',async verifyAccount() {}}, checkAccess:async () => true});
+  const result = await agent.turn({conversationId:'test',context:{active:{id:'lesson'}},text:'Test',
+    liveTurn:createLiveTurn('test','test',[]),author:{evidence(){},close(){},call(){assert.fail();}}});
+  assert.equal(result.text,'Fertig');
+  assert.equal(rejected.length,2);
+  assert.ok(rejected.every(reply => reply.error));
+  await agent.close();
 });
 
 test('native namespaces preserve the authorized catalogue and version the exact tool surface', () => {
@@ -598,6 +514,5 @@ test('native namespaces preserve the authorized catalogue and version the exact 
   const subset = nativeCatalogue(threadTools(restricted)).find(t => t.name === 'media').tools;
   assert.ok(!subset.some(t => ['generate_image', 'synthesize_speech', 'listen_to_audio'].includes(t.name)));
   assert.notEqual(nativeToolVersion(options), nativeToolVersion(restricted));
-  assert.notEqual(nativeToolVersion(options), nativeToolVersion({...options, review:true}));
   assert.deepEqual(nativeCatalogue([]), []);
 });

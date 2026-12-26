@@ -83,6 +83,8 @@ migration on a compatible app. The sample CSS is optional.
 ## Optional checks in the lesson assistant
 
 Choose a likely learner action or a risky layout for the intended display.
+For a first impression, a fresh agent could predict the first action from
+a screenshot before seeing the intended solution.
 When available, `browser` can replay a wrong answer, correction and reset
 with `expect` checks, or compare the same state across `viewports`.
 Review scrolling in context. For worksheets try synthetic `testAnswers`

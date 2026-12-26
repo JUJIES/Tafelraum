@@ -60,7 +60,8 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
   entwickeln. Bei gegebenem Arbeitsbogen die Lösungshinweise zuerst klären,
   dann das Skript darauf abstimmen. In beiden Richtungen die fertige Aufnahme
   ohne Lösungsschlüssel gegen die Aufgaben prüfen und mit dem Schlüssel
-  vergleichen. Nur die beauftragten Ergebnisse anbieten.
+  vergleichen. Eine unabhängige [Hörprobe](../../../docs/agent-examples/dialogue/GUIDE.md#independent-listening-with-native-agents)
+  kann mehrdeutige Fragen aufdecken. Nur die beauftragten Ergebnisse anbieten.
 - **Änderungen** — Vor der Aufnahme Original und Folgeauftrag abgleichen.
   Nur die beauftragten Fakten und ihre notwendigen Folgen ändern. Rechne
   abhängige Angaben nach. Behalte sonstige Vorgaben, Fragen und Reihenfolge
@@ -71,7 +72,8 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
   gewünschte Darbietung ändern. Vergleiche die Rolle im Original und beide
   Schnittstellen im Kontext, soweit vorhanden. Nach abgelehnter Aufnahme
   keinen Ersatz aus Wortschnipseln bauen.
-- **Hörprobe und Messung** — `listen_to_audio` macht auf Wunsch auch
+- **Hörprobe und Messung** — Nur tatsächlich gehörte Stellen als geprüft
+  bezeichnen. `listen_to_audio` macht auf Wunsch auch
   einzelne Stellen hörbar. `measure_speech` misst Dauer und Ruhephasen,
   mit Wortzahl auch das Tempo. Beispiel E dient als Orientierung für
   Englisch in Klasse 9/10 (ca. 2,1–2,5 Wörter/s im gesamten Dialog,

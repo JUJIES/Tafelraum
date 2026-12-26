@@ -70,7 +70,7 @@ async function verify(engine, previewUrl, teacherTitle) {
   };
   const checkComposer = async (frame) => {
     const composer = frame.locator('[data-ui="chat-composer"][inert]');
-    for (const control of ['chat-attach', 'agent-rights-shield', 'chat-review', 'chat-model-trigger', 'chat-dictation', 'lesson-chat-send']) {
+    for (const control of ['chat-attach', 'agent-rights-shield', 'chat-model-trigger', 'chat-dictation', 'lesson-chat-send']) {
       assert.ok(await composer.locator('.' + control).isVisible(), control);
     }
     assert.ok(await composer.locator('button[type="submit"]').isDisabled());

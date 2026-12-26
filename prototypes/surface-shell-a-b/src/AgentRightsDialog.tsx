@@ -217,10 +217,6 @@ function Rights({chat}: {chat: LessonChat}) {
           {t('Passende Inhalte an ChatGPT · bis zum Widerruf')}
         </AgentRightRow>}
         {chat.automation && <ChatAutomation chat={chat}/>}
-        {chat.status?.reviewAvailable && <AgentRightRow label={t('KI-Zusatzprüfung')} checked={chat.reviewAllowed}
-          onChange={chat.toggleReviewPermission} help={t('Zeigt die Lupe im Chat. Dort schaltest du die Zusatzprüfung für folgende Aufträge ein oder aus. Die prüfende KI darf freigegebene Inhalte nur lesen.')}>
-          {chat.reviewAllowed && <span role="status">{t('Eine zweite KI prüft den Entwurf. Der Assistent kann Hinweise einarbeiten. Das kostet zusätzliche Zeit und Tokens.')}</span>}
-        </AgentRightRow>}
         {chat.automation && <AgentRightRow label={t('Eingabevorschläge')} checked={chat.suggestions}
           onChange={chat.toggleSuggestions}
           help={t('Nach einer Antwort kann Codex über deinen ChatGPT-Plan eine nächste Nachricht vorschlagen. Enter übernimmt den Text, ein zweites Enter sendet ihn.')}/>}

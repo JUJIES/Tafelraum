@@ -50,8 +50,8 @@ export function startLog(record, {model, test, lessonId}) {
     },
     async finish(author, result, destination) {
       const calls = author?.toolCalls ?? [];
-      const tools = calls.map(({name, args, reviewer, browser, selectionOnly, ok, durationMs, responseBytes, repeated}) => {
-        return {name, ...(reviewer && {reviewer}), browser, selectionOnly, action: name === 'archive_request' ? args.action : undefined, ok, durationMs, responseBytes, repeated};
+      const tools = calls.map(({name, args, browser, selectionOnly, ok, durationMs, responseBytes, repeated}) => {
+        return {name, browser, selectionOnly, action: name === 'archive_request' ? args.action : undefined, ok, durationMs, responseBytes, repeated};
       });
       const summary = {...entry, durationMs: Math.round(performance.now() - start), destination,
         outcome: !result ? 'failed' : tools.some(tool => !tool.ok) ? 'review' : 'completed',

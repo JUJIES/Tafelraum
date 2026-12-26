@@ -55,7 +55,7 @@ const canvasCommand = {type: 'object', required: ['type', 'expectedRevision'], a
     number: {type: 'integer'}, elementId: string, replace: {type: 'boolean'},
     rect: {type: 'object', properties: rect},
   }};
-// One contract for the main thread and reviewer. Code Mode can select a
+// Tool contract for the main thread. Code Mode can select a
 // single image without printing encoded pixels or parsing a mixed string.
 const images = {type: 'array', items: string, description: 'Data URLs in source order. Use image(url).'};
 const visualReport = {report: string, images};
@@ -779,7 +779,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     }
   }
 
-  async function lessonContext(args, signal, reviewer) {
+  async function lessonContext(args, signal) {
     if (!contextFiles) throw Error('Stundenkontext ist nicht erreichbar.');
     const {files, attached} = contextFiles;
     if (args.action === 'list') {
@@ -793,8 +793,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     if (typeof args.id !== 'string' || !args.id) throw Error('Wähle die ID einer Kontextdatei.');
     if (args.action === 'read') {
       const uploaded = !args.lesson && (attached.find(item => item.id === args.id) ?? await contextFiles.readChatText?.(args.id, signal));
-      // A reviewer may inspect documents but must never trigger a media working copy.
-      const options = {...args, signal, workspace: reviewer ? undefined : workspace, staging: contextFiles.attachmentStaging};
+      const options = {...args, signal, workspace, staging: contextFiles.attachmentStaging};
       if (uploaded) return attachmentInput(uploaded, options);
       return readSource(args.lesson || lessons.originId, 'context', signal, async id =>
         attachmentInput(await files.readContext(id, args.id), {...options, lesson: id}));
@@ -1180,7 +1179,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         throw new Declined('Importierte Altbeiträge sind von der automatischen Suche ausgeschlossen.');
       }
       case 'lesson_context':
-        return await lessonContext(args, signal, record.reviewer);
+        return await lessonContext(args, signal);
       case 'reference_lesson_object': {
         const reference = await resolveReference(lessons, {kind: args.kind, lessonId: args.lesson, path: args.locator, clipId: args.locator},
           (lesson, type) => authorize(lesson, type, signal));
@@ -1217,7 +1216,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
         return input(result);
       }
       case 'inspect_chat_result':
-        if (!record.reviewer || !contextFiles?.inspectResult) throw Error('Keine autorisierte Zusatzprüfung.');
+        if (!contextFiles?.inspectResult) throw Error('Material nicht verfügbar.');
         return contextFiles.inspectResult(args, signal);
       case 'reopen_material_result':
         return reopenMaterial(args, signal);
@@ -1332,10 +1331,10 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     offerNativeImages: signal => explicitOffer ? 0 : pictures.offer(signal),
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
-    async call(name, args, signal, progress = () => {}, {reviewer = false} = {}) {
+    async call(name, args, signal, progress = () => {}) {
       const loggedArgs = name === 'archive_request' && args.action === 'update-style' ? {action: args.action} : isMediaTool(name) || ['search_materials', 'image_assets', 'read_transcript', 'view_video', 'web_browser', 'request_material_deletion', 'archive_file', 'listen_to_audio', 'edit_speech', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = createHash('sha256').update(JSON.stringify([name, args])).digest('hex');
-      const record = {name, ...(reviewer && {reviewer}), repeated: seen.has(signature), args: loggedArgs, ok: false};
+      const record = {name, repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);
       toolCalls.push(record);
       const start = performance.now();
