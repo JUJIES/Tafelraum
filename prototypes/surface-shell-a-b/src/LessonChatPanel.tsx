@@ -434,6 +434,27 @@ function ResizeChat({width, onResize}: {width: number; onResize(value: number): 
 
 const noPracticePrompt = {subscribe: () => () => {}, getSnapshot: () => undefined};
 
+function turnPresentation(chat: LessonChat, stoppingKey: string | undefined) {
+  const {running, activeTurn: active} = chat;
+  const conversationId = chat.conversation?.id;
+  const request = active?.pending;
+  const requestId = (running && 'pending' in running ? running.pending?.id : undefined)
+    ?? running?.pendingRequestId ?? running?.pendingApprovalId;
+  const requestKey = JSON.stringify([chat.connectionId, running?.conversationId, running?.id, requestId]);
+  const otherTurn = !!running && running.conversationId !== conversationId;
+  const runningKey = running && JSON.stringify([chat.connectionId, running.id]);
+  const stopping = !!runningKey && (runningKey === stoppingKey || active?.progress === stoppingTask);
+  const progressTurn = chat.connected && !requestId && !stopping ? active : undefined;
+  // One keyed list preserves the live reply when its first saved snapshot
+  // arrives together with the final answer.
+  const exchanges: readonly ChatExchange[] = active && !chat.messages.some(message => message.turnId === active.id)
+    ? [...chat.messages, {turnId: active.id, question: active.question, answer: active.answer,
+        attachments: active.attachments, status: 'running', steering: active.steering}]
+    : chat.messages;
+  const runningLabel = stopping ? stoppingTask : requestId ? 'Antwort nötig' : 'Auftrag läuft …';
+  return {request, requestId, requestKey, otherTurn, runningKey, stopping, progressTurn, exchanges, runningLabel};
+}
+
 export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, lessonName, open, width, onResize, onOpenChange, workspace, onWorkspaceChange, onFollow, onAgentRights, materialActions}: {
   canvasUsage?: LessonMaterialUsage;
   materialRevision?: number;
@@ -492,23 +513,10 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   const showList = workspace ? !collapsed : overview;
   const conversationLayout = !overview || workspace;
   const showConversation = open && conversationLayout;
-  const request = active?.pending;
-  const requestId = (running && 'pending' in running ? running.pending?.id : undefined)
-    ?? running?.pendingRequestId ?? running?.pendingApprovalId;
-  const requestKey = JSON.stringify([chat.connectionId, running?.conversationId, running?.id, requestId]);
+  const {request, requestId, requestKey, otherTurn, runningKey, stopping, progressTurn, exchanges, runningLabel}
+    = turnPresentation(chat, stoppingKey);
   const reply = useQuestionReply(requestKey);
   const requestIsVisible = !!request && visibleRequest === request.id;
-  const otherTurn = !!running && running.conversationId !== conversationId;
-  const runningKey = running && JSON.stringify([chat.connectionId, running.id]);
-  const stopping = !!runningKey && (runningKey === stoppingKey || active?.progress === stoppingTask);
-  const progressTurn = chat.connected && !requestId && !stopping ? active : undefined;
-  // One keyed list preserves the live reply when its first saved snapshot
-  // arrives together with the final answer.
-  const exchanges: readonly ChatExchange[] = active && !chat.messages.some(message => message.turnId === active.id)
-    ? [...chat.messages, {turnId: active.id, question: active.question, answer: active.answer,
-        attachments: active.attachments, status: 'running', steering: active.steering}]
-    : chat.messages;
-  const runningLabel = stopping ? stoppingTask : requestId ? 'Antwort nötig' : 'Auftrag läuft …';
   const errorKey = conversationId ?? '';
   const draftReady = conversation?.status === 'active' && chat.pending !== conversationId && !chat.changing;
   const editing = draftReady && !draft.clientTurnId;

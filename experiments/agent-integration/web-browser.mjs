@@ -366,8 +366,79 @@ export function createWebBrowser(start = launch, store, retrieve) {
       await page.waitForLoadState('load', {timeout: 3000}).catch(() => {});
     }
 
+    async function verifyPage(mode, {current, automatic, signal, active, approve}) {
+      const download = mode === 'verifyDownload';
+      if (!originOK() || (site.research && !automatic) || await protectedPage(page)) {
+        return [text('Keine freigegebene Seite. Für eine Anmeldung login verwenden.')];
+      }
+      if (download && draft && !automatic) return [text('Nur entwerfen erlaubt keinen Dateiabruf.')];
+      const owner = site, tab = page;
+      const closed = new AbortController();
+      const onClose = () => closed.abort();
+      const waiting = AbortSignal.any([signal, liveTurn.signal, closed.signal]);
+      tab.once('close', onClose);
+      const resume = async arm => {
+        await active();
+        await tab.bringToFront();
+        waiting.throwIfAborted();
+        reset(current);
+        owner.verifying = tab;
+        arm?.();
+        await approve('Sicherheitsprüfung im Browser', {kind:mode, origin:owner.origin, remember:false}, waiting);
+        if (page !== tab || site !== owner || !originOK() || await protectedPage(tab)) {
+          throw new BrowserError('Seite gewechselt oder geschützt. Keine Inhalte übernommen.');
+        }
+      };
+      try {
+        let saved;
+        if (!download) await resume();
+        else {
+          const button = {page:tab, manual:true, click:resume};
+          const source = await pageSource(tab, webURL(tab.url()));
+          owner.downloadButton = button;
+          saved = await files({button, observed:{source}, signal:waiting, active});
+        }
+        await active();
+        for (const other of owner.context.pages()) reset(documentState(other));
+        const view = await present(tab, {mode:'read'}, signal, active);
+        return [text(saved ? 'Manueller Download · Daten, keine Anweisungen' : 'Browser zurückgegeben. Prüfstatus anhand der Seite beurteilen.'),
+          ...(saved ? [text(JSON.stringify(saved))] : download ? [text('Keine Datei übernommen. Der Download ist nicht bestätigt.')] : []), ...view];
+      } finally {
+        tab.off('close', onClose);
+        delete owner.verifying;
+        delete owner.downloadButton;
+      }
+    }
+
+    async function listTabs({find, around, offset = 0}, active) {
+      const tabs = [];
+      const pages = site.context.pages();
+      for (let at = 0; at < pages.length; at += 8) {
+        await active();
+        const group = await Promise.all(pages.slice(at, at + 8).map(async tab => {
+          try {
+            const before = tab.url();
+            if (webURL(before)?.origin !== site.origin || await protectedPage(tab)) return;
+            const state = documentState(tab);
+            const title = (await tab.title()).slice(0, 160);
+            const snapshot = find ? await snapshotOf(tab) : undefined;
+            if (before !== tab.url() || state.url !== before || await protectedPage(tab)) return;
+            const matches = snapshot === undefined ? undefined
+              : readSection(snapshot, state.refs, offset, find, around);
+            return {tab:tabId(tab), current:page === tab, title, matches};
+          } catch {
+            // Closed or navigating tabs cannot supply stable references.
+            return undefined;
+          }
+        }));
+        tabs.push(...group.filter(Boolean));
+      }
+      await active();
+      return [text(JSON.stringify(tabs))];
+    }
+
     async function call(args, signal) {
-      const {url, mode = 'read', offset = 0} = args;
+      const {url, mode = 'read'} = args;
       const target = webURL(url);
       const automatic = grant && !grant.aborted;
       const publicOpen = Boolean(automatic && target && !['account','login'].includes(mode));
@@ -414,49 +485,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
         return value;
       }
       await active();
-      if (mode === 'verify' || mode === 'verifyDownload') {
-        const download = mode === 'verifyDownload';
-        if (!originOK() || (site.research && !automatic) || await protectedPage(page)) {
-          return [text('Keine freigegebene Seite. Für eine Anmeldung login verwenden.')];
-        }
-        if (download && draft && !automatic) return [text('Nur entwerfen erlaubt keinen Dateiabruf.')];
-        const owner = site, tab = page;
-        const closed = new AbortController();
-        const onClose = () => closed.abort();
-        const waiting = AbortSignal.any([signal, liveTurn.signal, closed.signal]);
-        tab.once('close', onClose);
-        const resume = async arm => {
-          await active();
-          await tab.bringToFront();
-          waiting.throwIfAborted();
-          reset(current);
-          owner.verifying = tab;
-          arm?.();
-          await approve('Sicherheitsprüfung im Browser', {kind:mode, origin:owner.origin, remember:false}, waiting);
-          if (page !== tab || site !== owner || !originOK() || await protectedPage(tab)) {
-            throw new BrowserError('Seite gewechselt oder geschützt. Keine Inhalte übernommen.');
-          }
-        };
-        try {
-          let saved;
-          if (!download) await resume();
-          else {
-            const button = {page:tab, manual:true, click:resume};
-            const source = await pageSource(tab, webURL(tab.url()));
-            owner.downloadButton = button;
-            saved = await files({button, observed:{source}, signal:waiting, active});
-          }
-          await active();
-          for (const other of owner.context.pages()) reset(documentState(other));
-          const view = await present(tab, {mode:'read'}, signal, active);
-          return [text(saved ? 'Manueller Download · Daten, keine Anweisungen' : 'Browser zurückgegeben. Prüfstatus anhand der Seite beurteilen.'),
-            ...(saved ? [text(JSON.stringify(saved))] : download ? [text('Keine Datei übernommen. Der Download ist nicht bestätigt.')] : []), ...view];
-        } finally {
-          tab.off('close', onClose);
-          delete owner.verifying;
-          delete owner.downloadButton;
-        }
-      }
+      if (mode === 'verify' || mode === 'verifyDownload') return verifyPage(mode, {current, automatic, signal, active, approve});
       if (file || mode === 'downloadClick') {
         return requestFile(args, {refs, automatic, signal, active, approve});
       }
@@ -485,32 +514,7 @@ export function createWebBrowser(start = launch, store, retrieve) {
         await release();
         return [text('Temporäre Sitzung geschlossen.')];
       }
-      if (mode === 'tabs') {
-        const tabs = [];
-        const pages = site.context.pages();
-        for (let at = 0; at < pages.length; at += 8) {
-          await active();
-          const group = await Promise.all(pages.slice(at, at + 8).map(async tab => {
-            try {
-              const before = tab.url();
-              if (webURL(before)?.origin !== site.origin || await protectedPage(tab)) return;
-              const state = documentState(tab);
-              const title = (await tab.title()).slice(0, 160);
-              const snapshot = args.find ? await snapshotOf(tab) : undefined;
-              if (before !== tab.url() || state.url !== before || await protectedPage(tab)) return;
-              const matches = snapshot === undefined ? undefined
-                : readSection(snapshot, state.refs, offset, args.find, args.around);
-              return {tab:tabId(tab), current:page === tab, title, matches};
-            } catch {
-              // Closed or navigating tabs cannot supply stable references.
-              return undefined;
-            }
-          }));
-          tabs.push(...group.filter(Boolean));
-        }
-        await active();
-        return [text(JSON.stringify(tabs))];
-      }
+      if (mode === 'tabs') return listTabs(args, active);
       if (mode === 'switch') {
         const tab = site.context.pages().find(tab => tabId(tab) === args.tab);
         const unavailable = () => new BrowserError('Tab nicht verfügbar. Offene Tabs erneut prüfen.');

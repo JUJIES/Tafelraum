@@ -1522,6 +1522,18 @@ export async function createLessonChatHost({
       binding: current.native.binding};
   }
 
+  async function replayTurn({conversationId, requestHash}, startingLogin, previous, pending, json) {
+    if (previous && (startingLogin !== login || previous.recipient !== startingLogin.recipient)) {
+      return json(409, {error: 'Dieser Auftrag gehört zu einer anderen Verbindung.'});
+    }
+    if ((previous ?? pending).requestHash !== requestHash) {
+      return json(409, {error: 'Diese Auftrags-ID wurde bereits für einen anderen Inhalt verwendet.'});
+    }
+    const entry = previous ?? await pending.accepted;
+    if (!entry || startingLogin !== login) return json(409, {error: 'Der Auftrag konnte nicht angenommen werden.'});
+    return json(200, turnResponse(conversationId, entry, chatVersion));
+  }
+
   async function handleTurn({action, req, json}) {
     if (live && action === 'external-check') return json(404, {error: 'Diese Gegenprobe gehört zur Offline-Vorschau.'});
     const startingLogin = login;
@@ -1541,15 +1553,7 @@ export async function createLessonChatHost({
     const previous = conversation.messages.find(message => message.turnId === turnId);
     const pending = turnReservation;
     if (previous || (pending?.conversationId === conversationId && pending.turnId === turnId)) {
-      if (previous && (startingLogin !== login || previous.recipient !== startingLogin.recipient)) {
-        return json(409, {error: 'Dieser Auftrag gehört zu einer anderen Verbindung.'});
-      }
-      if ((previous ?? pending).requestHash !== requestHash) {
-        return json(409, {error: 'Diese Auftrags-ID wurde bereits für einen anderen Inhalt verwendet.'});
-      }
-      const entry = previous ?? await pending.accepted;
-      if (!entry || startingLogin !== login) return json(409, {error: 'Der Auftrag konnte nicht angenommen werden.'});
-      return json(200, turnResponse(conversationId, entry, chatVersion));
+      return replayTurn(request, startingLogin, previous, pending, json);
     }
     // A new request must reserve the turn synchronously after the last ownership check.
     if (busy || enabling || contextRemoval || collectionChange || workModeChange || conversationChange || startingLogin !== login || closing) {
