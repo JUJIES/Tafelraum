@@ -368,10 +368,13 @@ try {
               return button.title || !button.getAttribute('aria-label') || button.innerText.trim()
                 || box.width < 48 || box.height < 48;
             });
-            return {fits, invalid:invalid.map(b=>b.getAttribute("aria-label")), actions: document.querySelectorAll('.toolbar .canvas-history-actions button').length,
+            return {fits, invalid:invalid.map(b=>b.getAttribute("aria-label")), actions:
+              [...document.querySelectorAll('.toolbar .canvas-history-actions button')].map(button => button.getAttribute('aria-label')),
               usable:rect('.toolbar-items').width >= 48 && rect('.toolbar-items').height >= 48};
           },side);
-          assert.deepEqual(result, {fits:true, invalid:[], actions:6, usable:true}, width + ' ' + side + JSON.stringify(result));
+          assert.deepEqual(result, {fits:true, invalid:[], actions:[
+            'Zeiger', 'Clip aufnehmen', 'Abdecken', 'Inhalt finden', 'Stundennotizen', 'Rückgängig', 'Wiederholen',
+          ], usable:true}, width + ' ' + side + JSON.stringify(result));
           if (width === 1500) {
             const selection = dock.getByRole('button', {name:'Auswahl', exact:true});
             const hint = dock.getByRole('tooltip');
