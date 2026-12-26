@@ -102,6 +102,11 @@ test('the offline starter exercises native tool dispatch for a worksheet and its
   assert.deepEqual(revisions, [false, true]);
 });
 
+function userTexts(request) {
+  return request.input.filter(item => item.role === 'user')
+    .flatMap(item => item.content.filter(part => part.type === 'input_text').map(part => part.text));
+}
+
 test('Codex forwards the selected model and injects fallback input without inventing a reply', {skip: !nativeMac, timeout: 30_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-model-')));
   const home = join(root, 'home');
@@ -139,11 +144,9 @@ test('Codex forwards the selected model and injects fallback input without inven
   assert.equal(requests[0].store, false);
   assert.equal(requests[0].stream, true);
   assert.equal(requests[0].reasoning.effort, 'medium');
-  const input = requests[0].input.filter(item => item.role === 'user')
-    .flatMap(item => item.content.map(part => part.text)).join('\n');
-  assert.match(input, /Färbe die Karte blau\.[\s\S]*Weiter\./);
+  assert.deepEqual(userTexts(requests[0]).slice(-3),
+    ['Färbe die Karte blau.', 'Weiter.', 'Welcher Auftrag ist offen?']);
   assert.ok(!requests[0].input.some(item => item.role === 'assistant'));
-  assert.match(input, /Auftrag: Welcher Auftrag ist offen\?/);
 });
 
 test('native fixture retries retain confirmed results, revocation blocks the next turn', {skip: !nativeMac, timeout: 45_000}, async t => {
@@ -608,7 +611,8 @@ test('native model requests follow the host connection and current source rights
       assert.equal(staged.at(-1), stageBeforeStop);
       assert.deepEqual(await checkpoint(conversationId), beforeRestart);
     }
-    assert.match(requests.at(-1).body, /Auftrag: stream until map change/);
+    assert.deepEqual(userTexts(JSON.parse(requests.at(-1).body)).slice(-2),
+      ['stream until map change', 'stream until continue']);
     await chat.close();
     chat = await createLessonChatHost(options);
     const rec = await get('', conversationId);
@@ -633,7 +637,8 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('fresh after restart')).status, 200);
     const coldRequest = requests.find(item => item.prompt === 'fresh after restart');
     assert.deepEqual(await checkpoint(conversationId), beforeRestart);
-    assert.match(coldRequest.body, /Auftrag: stream until map change.*Auftrag: stream until continue.*Auftrag: fresh after restart/);
+    assert.deepEqual(userTexts(JSON.parse(coldRequest.body)).slice(-3),
+      ['stream until map change', 'stream until continue', 'fresh after restart']);
     const nativeSkills = [
       'tafelraum-unterricht-organisieren', 'tafelraum-unterrichtsmaterial',
       'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
