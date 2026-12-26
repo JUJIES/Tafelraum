@@ -10,9 +10,9 @@ button:focus-visible {
 }
 :root :is(.action-button, .tool-button, .settings-option, .desktop-update-close,
     .archive-toggle, .toolbar-visibility-button, .toolbar-overflow-button,
-    .student-notes-trigger, .room-tools button,
+    .toolbar-recall, .lesson-notes-trigger, .room-tools button,
     .room-fullscreen, dialog header button, .class-picker button,
-    .student-notes-popup button, .canvas-link-label-editor button,
+    .lesson-notes-popup button, .canvas-link-label-editor button,
     .canvas-history-actions > button, .embedded-app-popover button,
     .archive-context-menu button, .archive-folder-edit-action,
     .archive-add-button, .archive-subject-create, .archive-create-row button,
@@ -52,7 +52,7 @@ button:focus-visible {
     .archive-toggle, .archive-add-button, .archive-folder-edit-action, .rename-action,
     .archive-create-row button, .archive-trash-item > button,
     .toolbar .tool-button, .toolbar .action-button.icon-only, .toolbar .drag-handle,
-    .toolbar-visibility-button, .toolbar-overflow-button, .student-notes-trigger,
+    .toolbar-visibility-button, .toolbar-overflow-button, .lesson-notes-trigger,
     .lesson-chat-panel .action-button.icon-only:not(.lesson-chat-send, .chat-review[aria-pressed="true"])) {
   --button-hover-bg: transparent;
   background-image: radial-gradient(circle, var(--icon-tint, transparent) 15px, transparent 16px);

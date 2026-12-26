@@ -23,7 +23,7 @@ function PreviewContent({preview,pointer}:{preview:RoomPreview;pointer:HostPoint
   useLayoutEffect(()=>{if(ready) lastReady.current=preview;},[ready,preview]);
   const frame=ready ? preview : lastReady.current;
   if(!frame || !urls)return null;
-  return <Suspense fallback={null}><CanvasViewer isPreview key={frame.scene.presentation?.mode} scene={frame.scene} renderVersion={frame.renderVersion} hostPointer={pointer} previewAssets={urls} roomMedia={frame.roomMedia} roomTimers={frame.roomTimers}/></Suspense>;
+  return <Suspense fallback={null}><CanvasViewer isPreview key={frame.scene.presentation?.mode} scene={frame.scene} renderVersion={frame.renderVersion} hostPointer={pointer} previewAssets={urls} roomMedia={frame.roomMedia} roomTimers={frame.roomTimers} roomWheels={frame.roomWheels}/></Suspense>;
 }
 export function StudentPreview({preview,pointer,onClose,onFocus,screen}:{preview:RoomPreview|null;pointer:HostPointerChannel;onClose():void;onFocus(bounds:Viewport):void;screen?:{width:number;height:number}|null}) {
   useUiLocale();

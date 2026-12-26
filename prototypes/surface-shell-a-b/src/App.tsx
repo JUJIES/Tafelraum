@@ -8,6 +8,10 @@ import {LessonChatPanel, lessonChatWidth} from './LessonChatPanel';
 import {AgentRightsDialog} from './AgentRightsDialog';
 import {LessonChatSettings} from './LessonChatSettings';
 import {lessonChatMode, lessonChatSettingsReturn, useLessonChat, type LessonChat} from './lesson-chat-client';
+import { useToolbarMotion } from "./useToolbarMotion";
+import { MaterialGlyph, CenterGlyph, PuzzleGlyph } from "./ToolbarIcons";
+import { PrimaryArt } from "./PrimaryGestures";
+import {CoverButton,useCoverControls} from "./canvas/CoverButton";
 import { useLessonCatalog } from "./useLessonCatalog";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
 import { NativeUiLanguage } from "./NativeUiLanguage";
@@ -52,6 +56,7 @@ import {
   Redo2,
   RectangleHorizontal,
   Settings,
+  Dices,
   Timer,
   Square,
   SquareSlash,
@@ -82,8 +87,8 @@ import { readImageClipboardScene, type ImageClipboardScene } from "./canvas/arch
 import { LessonMaterialPanel } from "./LessonMaterialPanel";
 import { useMaterialPosition } from "./useMaterialPosition";
 import { MobileCaptureControls, useMobileCapture } from "./MobileCaptureControls";
-import { CourseStudentsEditor, StudentNotes, type NotesAnchor } from "./StudentNotes";
-import { flushNotes, notesStatus, subscribeNotes } from "./student-notes";
+import { LessonNotes, type NotesAnchor } from "./LessonNotes";
+import { flushNotes, notesStatus, subscribeNotes } from "./lesson-notes";
 import { DesktopUpdateMenu, useDesktopUpdate } from "./DesktopUpdateMenu";
 import {
   buildLessonClasses,
@@ -131,7 +136,7 @@ import { isDocxFileName, wordDocumentImportHint } from "../material-upload.mjs";
 import { useToolbarDock } from "./useToolbarDock";
 import { type ToolbarPosition } from "./toolbar-docking";
 import { toolbarWindow, toolbarOverflowState, toolbarScrollDistance, type ToolbarOverflowState } from "./toolbar-overflow";
-import { desktopClipShortcutDecision, desktopFullscreenShortcutDecision, desktopSelectionRotationShortcutDecision, desktopToolbarShortcutDecision, desktopToolShortcutDecision, desktopToolShortcuts } from "./tool-shortcuts";
+import { desktopClipShortcutDecision, desktopFullscreenShortcutDecision, desktopSelectionRotationShortcutDecision, desktopToolShortcutDecision, desktopToolShortcuts } from "./tool-shortcuts";
 import { planWorkspaceChromeLayout, type WorkspaceChromeLayout } from "./workspace-chrome-layout";
 import { ColoredPencilIcon } from "./icons/ColoredPencilIcon";
 import {
@@ -140,6 +145,7 @@ import {
   FluentToolbarIcon,
   type FluentToolbarIconName,
 } from "./icons/FluentToolbarIcon";
+import type { WheelRuntime } from "./widgets/wheel/runtime";
 import type { TimerRuntime } from "./widgets/timer";
 import { embeddedApps } from "./embedded-apps";
 import {
@@ -187,7 +193,7 @@ const tools: Array<{ id: ToolId; label: string }> = [
 
 function isToolShortcutTextTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  return Boolean(target.closest("input, textarea, select, [contenteditable='true'], dialog[open], .student-notes-popup"));
+  return Boolean(target.closest("input, textarea, select, [contenteditable='true'], dialog[open], .lesson-notes-popup"));
 }
 
 const icons: Record<IconName, LucideIcon> = {
@@ -359,12 +365,13 @@ function ToolButton({ id, label, active, color, optionsOpen, shapeAppearance, on
       data-shortcut={shortcut?.mode === "temporary" ? t("Leertaste halten") : shortcut?.display}
       onClick={(event) => onSelect(id, event.currentTarget)}
     >
-      {color && (id === "pen" || id === "marker")
+      {id === "hand" ? null : color && (id === "pen" || id === "marker")
         ? <ToolInkIcon name={id}/>
         : shapeAppearance
           ? <ShapeToolIcon {...shapeAppearance}/>
           : <ToolbarToolIcon id={id as Exclude<ToolId, InkTool | "shape">}/>
       }
+      <PrimaryArt tool={id} shape={shapeAppearance?.shape} color={shapeAppearance?.color}/>
     </button>
   );
 }
@@ -373,7 +380,8 @@ function ActionButton({ icon, fluentIcon, label, shortcut, disabled = false, exp
   useUiLocale();
   return (
     <button data-action={icon} data-chat-archive={fluentIcon === 'material' || undefined} className="action-button icon-only" type="button" aria-expanded={expanded} aria-keyshortcuts={shortcut?.aria} aria-label={t(label)} data-shortcut={shortcut?.display} title={icon === "fullscreen" ? `${t(label)} (${shortcut?.display})` : undefined} disabled={disabled} onClick={onClick}>
-      {fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>} 
+      {fluentIcon === "material" ? <MaterialGlyph/> : fluentIcon === "widgets" ? <PuzzleGlyph/>
+        : icon === "fit" ? <CenterGlyph/> : fluentIcon ? <FluentToolbarIcon name={fluentIcon}/> : <Icon name={icon}/>}
     </button>
   );
 }
@@ -646,6 +654,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     if (canvasPort && liveApi && onPracticeCanvas) return onPracticeCanvas(activeLesson.id, canvasPort, liveApi);
   }, [activeLesson.id, canvasPort, liveApi, onPracticeCanvas]);
   const liveCanvas = useLiveCanvas(liveApi, activeLesson.id);
+  const onWheelRuntimeReady = useCallback((runtime: WheelRuntime | null) => liveCanvas.room.attachWheels(runtime), [liveCanvas.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => liveCanvas.room.attachTimers(runtime), [liveCanvas.room]);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [isImportingMaterial, setIsImportingMaterial] = useState(false);
@@ -675,8 +684,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     if (!lessonChat.enabled) setChatWorkspace(false);
   }, [lessonChat.enabled]);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
-  const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
-  useEffect(() => { setNotesAnchor(null); setStudentsEditor(null); }, [activeLesson.id]);
+  useEffect(() => { setNotesAnchor(null); }, [activeLesson.id]);
   const [insertMenu, setInsertMenu] = useState<"apps" | "widgets" | null>(null);
   const [insertMenuAnchor, setInsertMenuAnchor] = useState<InsertMenuAnchor | null>(null);
   const [compactDock, setCompactDock] = useState(false);
@@ -765,7 +773,18 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       setOpenColorTool(null);
       laser.setOptions(false);
     }, workspaceRef, toolbarRef, toolbarDragHandleRef, toolbarItemsRef);
+  useToolbarMotion(toolbarRef);
   const isToolbarDragging = dragPoint !== null;
+  const covers = useCoverControls({
+    api: liveApi, lessonId: activeLesson.id, tool: activeTool, pan: temporaryHandActive,
+    disabled: !canvasPort || isToolbarDragging || liveCanvas.creatingClip || laser.active,
+    select: tool => {
+      setOpenColorTool(null);
+      setInsertMenu(null);
+      setActiveTool(tool);
+      canvasPort?.selectTool(tool, toolContext);
+    },
+  });
 
   useEffect(() => {
     if (!insertMenu) return;
@@ -900,6 +919,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     const focusIsInToolbar = toolbarRef.current?.contains(document.activeElement);
     const focusIsOnRecall = document.activeElement === toolbarRecallRef.current;
     setToolbarVisible((current) => !current);
+    closeDockMenu();
     laser.setOptions(false);
     setInsertMenu(null);
     setOpenColorTool(null);
@@ -939,12 +959,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     }
     if (event.ctrlKey) return;
 
-    const toolbar = desktopToolbarShortcutDecision(event);
-    if (toolbar.suppress && !dialogOpen && !isToolbarDragging) {
-      consume();
-      if (toolbar.toggle) toggleToolbarVisibility();
-      return;
-    }
     const clip = desktopClipShortcutDecision(event);
     if (clip.suppress && !dialogOpen) {
       consume();
@@ -1910,7 +1924,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       aria-label={t("Werkzeugleiste ausblenden")}
       aria-controls="teacher-tools"
       aria-expanded={toolbarVisible}
-      aria-keyshortcuts="^"
       onClick={toggleToolbarVisibility}
     >
       <PanelRightClose size={20} aria-hidden="true"/>
@@ -2004,15 +2017,10 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         </div>
       </header>
 
-      {studentsEditor && <CourseStudentsEditor key={studentsEditor.classId} classId={studentsEditor.classId} anchor={studentsEditor.anchor}
-        onClose={() => setStudentsEditor(null)}/>}
-      {notesAnchor && <StudentNotes key={activeLesson.id} lessonId={activeLesson.id} anchor={notesAnchor}
-        onClose={() => setNotesAnchor(null)} onEditStudents={classId => {
-          setStudentsEditor({ classId, anchor: notesAnchor }); setNotesAnchor(null);
-        }}/>}
+      {notesAnchor && <LessonNotes key={activeLesson.id} lessonId={activeLesson.id} anchor={notesAnchor}
+        onClose={() => setNotesAnchor(null)}/>}
       <ArchiveNavigation
         activities={activity.byLesson}
-        onEditStudents={(classId, anchor) => { setNotesAnchor(null); setMaterialPanelOpen(false); setStudentsEditor({ classId, anchor }); }}
         classesEditable={archiveClassDefinitions !== null}
         onClassSave={async (id, label, previousLabel) => {
           const classes = await saveFileArchiveClass(id, label, previousLabel);
@@ -2093,8 +2101,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           onMaterialUsageChange={setCanvasMaterialUsage}
           onPortReady={setCanvasPort}
           onLiveApiReady={setLiveApi}
-          onTimerRuntimeReady={onTimerRuntimeReady}
+          onTimerRuntimeReady={onTimerRuntimeReady} onWheelRuntimeReady={onWheelRuntimeReady}
           onLiveInkPreviewChange={liveCanvas.room.setInkPreview}
+          coverControls={covers}
           clipControls={liveCanvas.clipControls}
           materialControls={liveCanvas.materialControls}
           laserControls={laser}
@@ -2323,13 +2332,13 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
               <ToolButton
                 key={tool.id}
                 {...tool}
-                active={!laser.active && !liveCanvas.creatingClip && (temporaryHandActive ? "hand" : activeTool) === tool.id}
+                active={!covers.armed && !laser.active && !liveCanvas.creatingClip && (temporaryHandActive ? "hand" : activeTool) === tool.id}
                 color={tool.id === "pen" ? penColor.value : tool.id === "marker" ? markerColor.value : undefined}
                 optionsOpen={openColorTool === tool.id}
                 shapeAppearance={tool.id === "shape"
                   ? { color: shapeColor.value, fillMode: shapeFill, shape: activeShape }
                   : undefined}
-                onSelect={(tool, trigger) => {laser.cancel(); liveCanvas.setCreatingClip(false); selectTool(tool, trigger);}}
+                onSelect={(tool, trigger) => {covers.cancel();laser.cancel(); liveCanvas.setCreatingClip(false); selectTool(tool, trigger);}}
               />
             ))}
           </div>
@@ -2362,16 +2371,16 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           <div className="canvas-history-actions" role="group" aria-label={t("Canvasaktionen")}>
             <LaserToolButton laser={laser} disabled={!liveApi} dock={toolbar}/>
             <LiveClipTool live={liveCanvas} iconOnly/>
-            <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
-            <button type="button" className="student-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
-              onClick={event => {
-                const {left, top, right, bottom} = event.currentTarget.getBoundingClientRect();
-                setMaterialPanelOpen(false);
-                setStudentsEditor(null);
-                setNotesAnchor(current => current ? null : { left, top, right, bottom, dock: toolbar });
-              }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
-            <ActionButton icon="undo" shortcut={{ aria: `${mac ? "Meta" : "Control"}+Z`, display: `${command} Z` }} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
-            <ActionButton icon="redo" shortcut={{ aria: `${mac ? "Meta" : "Control"}+Shift+Z`, display: `${command} ⇧ Z` }} label={t("Wiederholen")} disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
+            <CoverButton controls={covers}/>
+          <ActionButton icon="fit" label={t("Inhalt finden")} disabled={!canvasPort} onClick={() => canvasPort?.fitToContent()} />
+          <button type="button" className="lesson-notes-trigger" aria-label={t("Stundennotizen")} aria-expanded={Boolean(notesAnchor)}
+            onClick={event => {
+              const anchor = event.currentTarget.getBoundingClientRect();
+              setMaterialPanelOpen(false);
+              setNotesAnchor(current => current ? null : {left:anchor.left,top:anchor.top,right:anchor.right,bottom:anchor.bottom,dock:toolbar});
+            }}><NotebookPen size={20} strokeWidth={1.8} aria-hidden="true"/></button>
+          <ActionButton icon="undo" shortcut={{aria:`${mac?"Meta":"Control"}+Z`,display:`${command} Z`}} label={t("Rückgängig")} disabled={!canvasPort} onClick={() => canvasPort?.undo()} />
+          <ActionButton icon="redo" shortcut={{aria:`${mac?"Meta":"Control"}+Shift+Z`,display:`${command} ⇧ Z`}} label={t("Wiederholen")} disabled={!canvasPort} onClick={() => canvasPort?.redo()} />
           </div>
           {compactDock && visibilityButton}
         </div>
@@ -2397,9 +2406,12 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
             aria-label={insertMenu === "apps" ? t("Apps auswählen") : t("Widgets auswählen")}
             style={insertMenuStyle}
           >
-            {insertMenu === "widgets" ? <button type="button" role="menuitem" aria-label={t("Timer einfügen")} onClick={() => {
+            {insertMenu === "widgets" ? <><button type="button" role="menuitem" aria-label={t("Timer einfügen")} onClick={() => {
               canvasPort?.placeTimer(); setInsertMenu(null);
-            }}><Timer aria-hidden="true"/><span>Timer</span></button> : embeddedApps.map((app) => (
+            }}><Timer aria-hidden="true"/><span>Timer</span></button>
+            <button type="button" role="menuitem" aria-label={t("Glücksrad einfügen")} onClick={() => {
+              canvasPort?.placeWheel(); setInsertMenu(null);
+            }}><Dices aria-hidden="true"/><span>{t("Glücksrad")}</span></button></> : embeddedApps.map((app) => (
               <button
                 type="button"
                 role="menuitem"
@@ -2448,8 +2460,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
         className="toolbar-recall"
         type="button"
         aria-label={t("Werkzeugleiste einblenden")}
-        aria-keyshortcuts="^"
-        title={t("Werkzeugleiste einblenden (^)")}
+        title={t("Werkzeugleiste einblenden")}
         onClick={toggleToolbarVisibility}
       ><PencilRuler aria-hidden="true" size={17}/>{t("Werkzeugleiste")}</button>
 

@@ -826,7 +826,7 @@ async function checkImageActionsAfterLeaving(page) {
     return images.map(e=>({id:e.id,x:(e.x+100+s.scrollX)*s.zoom.value+s.offsetLeft,
       y:(e.y+100+s.scrollY)*s.zoom.value+s.offsetTop}));
   });
-  const action = page.locator('.image-material-quick-actions .image-cover-button');
+  const action = page.locator('.cover-tool');
   await page.mouse.move(first.x,first.y);
   await page.mouse.move(second.x,second.y);
   await button('Testbild').hover();
@@ -837,16 +837,16 @@ async function checkImageActionsAfterLeaving(page) {
   assert.deepEqual((await coverTargets()).map(id=>id===first.id?'A':id===second.id?'B':id), ['A'],
     'After leaving the canvas the visible action must cover only the selected image A');
 
-  await page.mouse.move(second.x,second.y);
+  await page.mouse.click(second.x,second.y);
   await action.click();
   await page.waitForFunction(()=>window.clipFixture.api.getSceneElements().filter(e=>e.customData?.role==='image-cover').length===2);
-  assert.deepEqual((await coverTargets()).sort(), [first.id,second.id].sort(), 'Moving to the hovered image action keeps its target');
+  assert.deepEqual((await coverTargets()).sort(), [first.id,second.id].sort(), 'Selecting B covers only B');
   await page.evaluate(({first,second})=>{
     const {api}=window.clipFixture;
     api.updateScene({elements:api.getSceneElements().filter(e=>e.id!==second.id && e.customData?.imageId!==second.id),
       appState:{selectedElementIds:{[first.id]:true},selectedGroupIds:{}}});
   },{first,second});
-  const frame = page.locator('.image-cover-controls');
+  const frame = page.locator('.cover-hit');
   await frame.waitFor();
   const bounds = await frame.boundingBox();
   assert.ok(bounds.x < first.x && first.x < bounds.x+bounds.width, 'The surviving frame encloses A');
@@ -862,10 +862,9 @@ async function checkImageActionsAfterLeaving(page) {
   assert.deepEqual(await coverTargets(), [first.id], 'Cancelling trim preserves the cover');
 
   await button('Stift').click();
-  assert.equal(await action.count(),0,'Pen mode hides image actions');
+  assert.equal(await frame.count(),0,'Pen mode hides cover handles');
   await button('Auswahl').click();
-  await page.mouse.move(first.x,first.y);
-  await action.click();
+  await page.mouse.click(first.x,first.y);
   await page.waitForFunction(()=>!window.clipFixture.api.getSceneElements().some(e=>e.customData?.role==='image-cover'));
   assert.deepEqual(await coverTargets(), [], 'Returning to selection reveals the surviving image');
 }
@@ -909,9 +908,10 @@ async function checkVideoCoverHandle(page) {
     const video = api.getSceneElements().find(e => e.customData?.materialKind === 'video');
     api.updateScene({appState:{selectedElementIds:{[video.id]:true},selectedGroupIds:{}}});
   });
-  await page.locator('.video-material-quick-actions .image-cover-button').click();
+  await page.locator('.cover-tool').click();
   const grip = page.getByRole('button',{name:'Rechte Kante der Abdeckung ziehen',exact:true});
   await grip.waitFor();
+  await page.locator('.cover-face').last().hover();
   await grip.hover();
   assert.ok(await grip.isVisible(), 'The cover grip must remain reachable as the pointer arrives');
 }
@@ -1266,8 +1266,8 @@ async function createCoveredTestImage(page) {
   await page.waitForFunction(() => window.clipFixture.api.getSceneElements().some(e => e.customData?.sourceFileName === 'Testbild.png'));
   await button('Auswahl').click();
   await page.mouse.click(330, 310);
-  await button('Abdeckung hinzufügen').click();
-  await button('Inhalt verschieben').waitFor();
+  await button('Abdecken').click();
+  await button('Objekt aufdecken').waitFor();
   return page.evaluate(() => {
     const elements = window.clipFixture.api.getSceneElements();
     const image = elements.find(e => e.customData?.sourceFileName === 'Testbild.png');
@@ -1301,11 +1301,13 @@ async function checkCoverGripHistory(page) {
   }, ids);
   const full = await snapshot();
   assert.equal(full.cover.rect.width, 1);
+  await page.locator('.cover-face').hover();
   await drag(button('Rechte Kante der Abdeckung ziehen'), -32, async () => {
     assert.ok((await snapshot()).cover.rect.width < 1);
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   });
   assert.deepEqual(await snapshot(), full, 'Window blur must discard a cover resize even after a late pointerup');
+  await page.locator('.cover-face').hover();
   await drag(button('Rechte Kante der Abdeckung ziehen'), -64);
   const partial = await snapshot();
   assert.ok(Math.abs(partial.cover.rect.width - 0.9) < 1e-8);
@@ -1319,7 +1321,7 @@ async function checkCoverGripHistory(page) {
   await page.evaluate(id => window.clipFixture.api.updateScene({
     appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {} },
   }), ids[0]);
-  const surface = button('Abdeckung verschieben');
+  const surface = button('Objekt aufdecken');
   await surface.waitFor();
   await surface.evaluate(el => el.addEventListener('pointerdown', event => {
     el.dataset.testPointerId = String(event.pointerId);
@@ -1347,8 +1349,8 @@ async function checkCoveredPlayerCopy(page, copiedIds, positions) {
   await page.evaluate(id => window.clipFixture.api.updateScene({
     appState: {selectedElementIds: {[id]: true}, selectedGroupIds: {}},
   }), copiedIds.videoId);
-  await page.locator('.video-material-quick-actions .image-cover-button').click();
-  const surface = page.getByRole('button', {name:'Inhalt verschieben', exact:true});
+  await page.locator('.cover-tool[aria-label="Abdecken"]').click();
+  const surface = page.getByRole('button', {name:'Objekt aufdecken', exact:true});
   await surface.waitFor({timeout:5000});
   const before = await positions();
   const box = await surface.boundingBox();
@@ -1374,7 +1376,7 @@ async function checkCoveredImageMoveHistory(page) {
     return element ? { id, x: element.x, y: element.y } : null;
   }), ids);
   const before = await snapshot();
-  const surface = page.getByRole('button', { name: 'Inhalt verschieben', exact: true });
+  const surface = page.getByRole('button', { name: 'Objekt aufdecken', exact: true });
   const box = await surface.boundingBox();
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
@@ -1461,7 +1463,7 @@ async function checkRapidImageCovers(page) {
   for (const reducedMotion of ['no-preference', 'reduce']) {
     await page.emulateMedia({ reducedMotion });
     await selectImage(ids[0]);
-    const add = page.locator('.image-cover-button[aria-label="Abdeckung hinzufügen"]');
+    const add = page.locator('.cover-tool[aria-label="Abdecken"]');
     if (reducedMotion === 'no-preference') {
       // Hold the sweep open across browser round trips, even on a busy runner.
       await add.hover();
@@ -1484,22 +1486,12 @@ async function checkRapidImageCovers(page) {
     await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
     const covered = await covers();
     assert.deepEqual(covered.map(list => list.length), [1, 1], 'Both cover commands must commit once');
-    const glass = page.locator('.projected-material-cover-display-layer .frosted-cover');
-    await expect(glass).toHaveCount(2);
+    await expect(page.locator(".jade-layer .jade-mask:not(.leaving)")).toHaveCount(2);
     await selectImage(ids[0]);
-    await button('Pigment').click();
-    await expect(glass.locator('canvas.pigment-cover')).toHaveCount(1);
-    await expect(button('Pigment')).toHaveAttribute('aria-pressed', 'true');
-    const finish = button('Blickdicht');
-    await finish.click();
-    await expect(glass).toHaveCount(1);
-    await expect(finish).toHaveAttribute('aria-pressed', 'true');
-    await button('Mattglas').click();
-    await expect(glass).toHaveCount(2);
-    await button('Abdeckung entfernen').click();
+    await button('Aufdecken').click();
     assert.deepEqual(await covers(), [[], covered[1]], 'Revealing the first image must preserve the second cover');
     await selectImage(ids[1]);
-    await button('Abdeckung entfernen').click();
+    await button('Aufdecken').click();
     await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });

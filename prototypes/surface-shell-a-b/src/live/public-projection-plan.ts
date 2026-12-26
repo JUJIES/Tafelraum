@@ -1,7 +1,5 @@
 import { t } from "../i18n/translate.ts";
 import {canMirrorEmbeddedApp} from "../embedded-apps.ts";
-import { isCoverRect } from "../canvas/canvas-cover-geometry.ts";
-import { readCoverFinish, initialImageCoverRect, constrainImageCoverRect, isTranslucentCover, glassTintOpacity } from "../canvas/image-cover.ts";
 import { coverPolygonBounds } from "../canvas/cover-sweep-geometry.ts";
 import type {
   ExcalidrawElement,
@@ -131,7 +129,7 @@ export function planPublicProjection(source: readonly ExcalidrawElement[]) {
       // Reject malformed geometry rather than publish a misleading overlay.
       if (!(element.type === "rectangle" || element.type === "ellipse" || element.type === "diamond" || element.type === "line")
         || element.width <= 0 || element.height <= 0
-        || (element.opacity !== 100 && !(isTranslucentCover(element) && element.opacity === glassTintOpacity) && !(element.type === "line" && element.opacity === 0)) || element.fillStyle !== "solid"
+        || (element.opacity !== 100 && !(element.type === "line" && element.opacity === 0)) || element.fillStyle !== "solid"
         || !/^#[0-9a-f]{6}$/i.test(element.backgroundColor) || element.roughness !== 0
         || ((element.type === "ellipse" || element.type === "diamond") && element.roundness !== null)
         || (element.type === "line" && (element.points.length < 5 || element.points.length > 512
@@ -218,14 +216,6 @@ export function sanitizePublicElements(
         ...(element.roundness.value === undefined ? {} : { value: element.roundness.value }),
       } : null,
       roughness: element.roughness, opacity: element.opacity, seed: element.seed,
-      // Unknown viewers keep an opaque shape. Only the local Room renderer
-      // understands this flag. No source ID or customData crosses the boundary.
-      ...(isTranslucentCover(element) && element.opacity === glassTintOpacity ? {
-        roomGlass: true, opacity: 100,
-        ...(readCoverFinish(element) === "pigment" ? {
-          roomPigment: isCoverRect(element.customData?.coverRect) ? constrainImageCoverRect(element.customData.coverRect) : initialImageCoverRect,
-        } : {}),
-      } : {}),
       version: element.version, versionNonce: element.versionNonce,
       index: null, isDeleted: false, updated: 0, link: null, locked: true,
       groupIds: element.groupIds.map((id) => publicId("group", id)),

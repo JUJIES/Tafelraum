@@ -1,5 +1,6 @@
 import {canMirrorEmbeddedApp} from "../embedded-apps.ts";
 /** Lesson-owned presentation sequence: area geometry or a reference to a canvas material. */
+import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget } from '../widgets/timer.ts';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import { getInteractiveHtmlAnnotationScrollTranslation, type InteractiveHtmlScrollOffset } from './interactive-html-embed.ts';
@@ -91,7 +92,7 @@ export function isMaterialClip(clip: PresentationClip): clip is MaterialClip {
   return 'kind' in clip && clip.kind === 'material';
 }
 export function canBeMaterialClipElement(element: ExcalidrawElement): boolean {
-  return !element.isDeleted && (canMirrorEmbeddedApp(element) || isTimerWidget(element) || (element.type === 'image' && element.customData?.role !== 'rich-text-rendition-v1')
+  return !element.isDeleted && (canMirrorEmbeddedApp(element) || isTimerWidget(element) || isWheelWidget(element) || (element.type === 'image' && element.customData?.role !== 'rich-text-rendition-v1')
     || ['interactive-html', 'video', 'youtube'].includes(String(element.customData?.materialKind)));
 }
 export function readClipFrames(value: unknown): PresentationClip[] {

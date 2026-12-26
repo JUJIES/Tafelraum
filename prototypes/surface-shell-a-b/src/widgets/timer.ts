@@ -51,6 +51,16 @@ export function timerConfig(element: TimerElement): TimerConfig | null {
     soundEnabled: element.customData?.timerSoundEnabled === true };
 }
 
+/** Avoid allocating an empty array per unrelated stroke on every canvas change. */
+export function timerConfigs(elements: readonly TimerElement[]): TimerConfig[] {
+  const configs: TimerConfig[] = [];
+  for (const element of elements) {
+    const config = timerConfig(element);
+    if (config) configs.push(config);
+  }
+  return configs;
+}
+
 type RuntimeOptions = {
   now?: () => number;
   schedule?: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;

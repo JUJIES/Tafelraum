@@ -3999,74 +3999,6 @@ dialog.html-replacement-dialog {
   pointer-events: none;
 }
 
-.projected-material-cover-display-layer {
-  position: absolute;
-  z-index: 12;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.projected-material-cover-display-surface {
-  position: absolute;
-  overflow: visible;
-  transform-origin: center;
-}
-
-.image-cover-controls {
-  position: absolute;
-  z-index: 13;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: 0;
-  transform-origin: center;
-  pointer-events: none;
-}
-
-.image-cover-finish {
-  position: absolute;
-  z-index: 1;
-  right: 10px;
-  top: 10px;
-  pointer-events: auto;
-  display: flex;
-  padding: 3px;
-  background: var(--canvas);
-  color: var(--text);
-  border-radius: 10px;
-  box-shadow: 0 1px 5px #0003;
-}
-.image-cover-controls.is-compact .image-cover-finish { top: calc(100% + 17px); right: 0; }
-.image-cover-finish button {
-  display: grid; place-items: center; width: 31px; height: 31px; padding: 0;
-  border: none; background: transparent; color: inherit; border-radius: 7px;
-}
-.image-cover-finish button:disabled { opacity: .35; cursor: not-allowed; }
-.image-cover-finish button:enabled:hover { background: color-mix(in srgb,var(--accent) 18%,transparent); }
-.image-cover-finish button[aria-pressed=true]:enabled { background: var(--accent); color: var(--canvas); }
-@media (pointer:coarse) {
-  .image-cover-finish button { width:48px; height:48px; }
-}
-
-.image-cover-move-surface {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  cursor: grab;
-  pointer-events: auto;
-  touch-action: none;
-  user-select: none;
-}
-
-.image-cover-move-surface:active {
-  cursor: grabbing;
-}
-
 .image-cover-resize-handle {
   position: absolute;
   z-index: 1;
@@ -4660,16 +4592,6 @@ dialog.html-replacement-dialog {
   font-size: 12px;
 }
 
-.toolbar .tool-button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  border-radius: 2px;
-  background: var(--accent-strong);
-}
-:root[data-toolbar="bottom"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 0 10px auto; height: 3px; }
-:root[data-toolbar="top"] .toolbar .tool-button[aria-pressed="true"]::after { inset: auto 10px 0; height: 3px; }
-:root[data-toolbar="left"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 10px 0 10px auto; width: 3px; }
-:root[data-toolbar="right"] .toolbar .tool-button[aria-pressed="true"]::after { inset: 10px auto 10px 0; width: 3px; }
 .toolbar .tool-button[aria-pressed="true"] {
   position: relative;
   color: var(--success);
@@ -4681,7 +4603,7 @@ dialog.html-replacement-dialog {
   filter: drop-shadow(0 0 2px var(--success));
 }
 
-.student-notes-trigger {
+.lesson-notes-trigger {
   border: 0;
   background: transparent;
   cursor: pointer;

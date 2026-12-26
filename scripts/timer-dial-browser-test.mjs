@@ -69,6 +69,24 @@ try {
   // Disabled controls ignore unrelated actions during a held draft.
   assert.equal(await page.getByRole('button',{name:'Ton einschalten',exact:true}).isDisabled(),true);
   await touch('touchCancel',c);
+  const timeButton = page.getByRole('button', { name: 'Dauer einstellen', exact: true });
+  const durationField = page.getByRole('textbox', { name: 'Dauer in Minuten:Sekunden' });
+  const activeStop = page.locator('.timer-widget__stop[aria-pressed=true]');
+  await timeButton.tap();
+  await page.keyboard.type('3');
+  assert.equal(await activeStop.getAttribute('data-duration'), '180');
+  assert.equal(await getDuration(), 600);
+  await durationField.press('Escape');
+  assert.equal(await activeStop.getAttribute('data-duration'), '600');
+  await timeButton.click();
+  await durationField.fill('2:60');
+  await page.getByRole('button', { name: 'Übernehmen', exact: true }).click();
+  await page.locator('.timer-widget__validation').waitFor();
+  assert.equal(await getDuration(), 600);
+  await page.keyboard.type('2:15');
+  await page.keyboard.press('Enter');
+  await waitDuration(135);
+  record('Typed duration previews locally, Escape discards it and invalid input can be replaced immediately');
   await page.getByRole('button',{name:'Dauer einstellen',exact:true}).click();
   await page.getByRole('textbox',{name:'Dauer in Minuten:Sekunden'}).fill('1440:00');await page.getByRole('button',{name:'Übernehmen',exact:true}).click();await waitDuration(86400);
   await page.getByRole('button',{name:'Dauer einstellen',exact:true}).click();await page.getByRole('textbox').fill('0:01');await page.getByRole('button',{name:'Übernehmen',exact:true}).click();await waitDuration(1);
@@ -76,6 +94,20 @@ try {
   await page.getByRole('button',{name:'2 Minuten',exact:true}).click();await waitDuration(120);
   await page.locator('.timer-widget__start').click();await page.waitForTimeout(1100);
   assert.equal(await page.locator('.timer-widget__stop').count(),0,'running countdown hides selection scale');
+  // Check real presentation frames without requiring a particular refresh rate.
+  // A browser without WebGL must advance the SVG on the same deadline.
+  const rendered = await page.locator('.timer-widget__dial').evaluate(async dial => {
+    const glass = dial.querySelector('.timer-widget__glass');
+    const arc = dial.querySelector('.timer-widget__progress');
+    const painted = dial.hasAttribute('data-painted');
+    const sample = () => painted ? glass.toDataURL() : arc.getAttribute('stroke-dashoffset');
+    const before = sample();
+    await new Promise(resolve => setTimeout(resolve, 180));
+    return { changed: sample() !== before, painted, svg: getComputedStyle(arc.parentElement).opacity };
+  });
+  assert.equal(rendered.changed, true);
+  assert.equal(rendered.svg, rendered.painted ? '0' : '1');
+  record('Countdown advances between printed seconds on the active renderer');
   const runningBefore=await geometry(), runningBox=await page.locator('.timer-widget').boundingBox();
   await touch('touchStart',{x:runningBox.x+10,y:runningBox.y+10});await touch('touchMove',{x:runningBox.x+35,y:runningBox.y+30});await touch('touchEnd',{});
   await page.waitForFunction(x=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget').x>x,runningBefore.x);
@@ -101,14 +133,26 @@ try {
   await page.waitForFunction(()=>document.querySelector('.timer-widget__time span')?.textContent==='3:00');
   record('Room touch selection updates the canonical teacher timer');
   await page.waitForTimeout(500); // Let the confirmed Room projection catch up with the latest duration revision.
+  const teacherBox=await page.locator('.timer-widget').boundingBox();
   const roomBefore=await geometry(), roomBox=await room.locator('.timer-widget').boundingBox();
   await room.mouse.move(roomBox.x+10,roomBox.y+10);await room.mouse.down();await room.mouse.move(roomBox.x+55,roomBox.y+45,{steps:5});await room.mouse.up();
   await page.waitForFunction(x=>window.clipFixture.api.getSceneElements().find(e=>e.customData?.surfaceKind==='timer-widget').x>x,roomBefore.x);
   assert.equal((await geometry()).duration,180);
   record('Room moves the shared timer from free space without changing its time');
-  const d=await dialPoint(.4);await touch('touchStart',d);await touch('touchMove',c);
+  // The host scene updates before React repositions the dial. Resolve both
+  // touches against its new location so this holds a time draft, not a move.
+  const movedBy = (await geometry()).x - roomBefore.x;
+  await page.waitForFunction(expected => {
+    const rect = document.querySelector('.timer-widget').getBoundingClientRect();
+    return Math.abs(rect.x - expected) < 1;
+  }, teacherBox.x + movedBy * teacherBox.width / 300);
+  const draftStart = await dialPoint(.4), draftEnd = await dialPoint(.3);
+  await touch('touchStart',draftStart);
+  await touch('touchMove',draftEnd);
+  assert.equal(await page.locator('.timer-widget__time > span').textContent(),'2:00');
+  assert.equal(await getDuration(),180);
   await room.getByRole('button',{name:'4 Minuten',exact:true}).tap();await waitDuration(240);
-  await touch('touchEnd',c);assert.equal(await getDuration(),240,'stale teacher draft cannot replace a newer Room revision');
+  await touch('touchEnd',draftEnd);assert.equal(await getDuration(),240,'stale teacher draft cannot replace a newer Room revision');
   record('Competing Room revision cancels a held teacher draft');
   await room.close();
   await page.evaluate(()=>{const api=window.clipFixture.api;api.updateScene({elements:api.getSceneElements().map(e=>({...e,angle:Math.PI/4,version:e.version+1,versionNonce:1001})),appState:{zoom:{value:1.3},selectedElementIds:{}}});});

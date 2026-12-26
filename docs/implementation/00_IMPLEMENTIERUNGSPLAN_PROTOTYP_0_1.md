@@ -8,7 +8,7 @@ und Testkorpora unten sind nur zusammen mit den späteren Entscheidungen zu lese
 
 D-304 ergänzt den lokalen Organisationsskill und gezielte Befehle zur bestehenden Archiv-/Lehreransicht. Kein neues Planungsmodell; Zielauflösung aus jedem Chat, Arbeitsblattpipeline unverändert. Umfang und Aktivierung: `47_TEACHING_AGENT.md`.
 
-D-302 ergänzt auf ausdrücklichen Auftrag ausschließlich Kursnamen und private Stundennotizen als kleinen lokalen Slice. Dieser ersetzt den Schülerdaten-Ausschluss für die beschriebene Namens-/Notizdomäne; alle übrigen Verwaltungsfunktionen bleiben außerhalb des Scopes. Browser- und getrennte native ARM64-Abnahme bestanden; seit 0.1.84 lokal in der normalen App aktiviert. [Vertrag und Prüfung46](46_STUDENT_NOTES.md).
+Private [Stundennotizen](46_LESSON_NOTES.md) sind ein Freitext je Stunde. Die frühere Personenverwaltung aus D-302 entfällt.
 
 D-301: ausdrücklich beauftragter lokaler Agentanschluss für die Vorbereitung der geöffneten Lehrerfläche, über bestehenden Canvas-Port und Speicherung. Kein Archiv-/Canvas-Parallelmodell, keine Remote-Steuerung. [Vertrag und Prüfstand](45_CANVAS_AGENT.md).
 

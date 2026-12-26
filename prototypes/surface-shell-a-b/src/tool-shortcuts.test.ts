@@ -4,7 +4,7 @@ import {
   desktopClipShortcutDecision,
   desktopFullscreenShortcutDecision,
   desktopSelectionRotationShortcutDecision,
-  desktopToolbarShortcutDecision,
+  desktopCoverShortcutDecision,
   desktopToolShortcuts,
   desktopToolShortcutDecision,
   isSuppressedEngineToolShortcut,
@@ -12,20 +12,20 @@ import {
   shouldPrepareTemporaryPan,
 } from "./tool-shortcuts.ts";
 
-test("toggles the toolbar with circumflex on German and US layouts, once per press", () => {
-  assert.deepEqual(desktopToolbarShortcutDecision({ code: "Backquote", key: "Dead", repeat: false }), {
+test("controls covers with circumflex on German and US layouts, once per press", () => {
+  assert.deepEqual(desktopCoverShortcutDecision({ code: "Backquote", key: "Dead", repeat: false }), {
     suppress: true, toggle: true,
   });
-  assert.deepEqual(desktopToolbarShortcutDecision({ code: "Digit6", key: "^", repeat: true }), {
+  assert.deepEqual(desktopCoverShortcutDecision({ code: "Digit6", key: "^", repeat: true }), {
     suppress: true, toggle: false,
   });
-  assert.deepEqual(desktopToolbarShortcutDecision({ code: "IntlBackslash", key: "Dead", repeat: false }), {
+  assert.deepEqual(desktopCoverShortcutDecision({ code: "IntlBackslash", key: "Dead", repeat: false }), {
     suppress: true, toggle: true,
   });
-  assert.deepEqual(desktopToolbarShortcutDecision({ code: "IntlBackslash", key: "<", repeat: false }), {
+  assert.deepEqual(desktopCoverShortcutDecision({ code: "IntlBackslash", key: "<", repeat: false }), {
     suppress: false, toggle: false,
   });
-  assert.deepEqual(desktopToolbarShortcutDecision({ code: "Backquote", key: "`", repeat: false }), {
+  assert.deepEqual(desktopCoverShortcutDecision({ code: "Backquote", key: "`", repeat: false }), {
     suppress: false, toggle: false,
   });
 });

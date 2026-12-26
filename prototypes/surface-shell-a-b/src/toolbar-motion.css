@@ -138,17 +138,6 @@
 }
 :root:is([data-toolbar="left"],[data-toolbar="right"]) .toolbar[data-pages] .toolbar-items { margin-block: auto; }
 :root:is([data-toolbar="top"],[data-toolbar="bottom"]) .toolbar[data-pages] .toolbar-items { margin-inline: auto; }
-.app-shell .toolbar .tool-button[aria-pressed="true"]::after {
-  margin: auto;
-  transform: none;
-  background: var(--highlight, var(--accent));
-}
-:root:is([data-toolbar="top"],[data-toolbar="bottom"]) .app-shell .toolbar .tool-button[aria-pressed="true"]::after {
-  left: 0; right: 0; width: 20px; height: 3px;
-}
-:root:is([data-toolbar="left"],[data-toolbar="right"]) .app-shell .toolbar .tool-button[aria-pressed="true"]::after {
-  top: 0; bottom: 0; height: 20px; width: 3px;
-}
 :root[data-toolbar="left"] .toolbar-visibility-button svg { transform: rotate(180deg); }
 :root[data-toolbar="top"] .toolbar-visibility-button svg { transform: rotate(-90deg); }
 :root[data-toolbar="bottom"] .toolbar-visibility-button svg { transform: rotate(90deg); }
@@ -202,4 +191,117 @@
   .app-shell .lesson-chat-teacher-shell > .workspace, .app-shell .toolbar, .app-shell .toolbar.is-concealed,
   :root .app-shell .toolbar-recall, :root .app-shell .toolbar-recall[inert],
   .app-shell :is(.archive-edge,.lesson-chat-edge), .app-shell .drag-handle svg { transition: none; }
+}
+
+.toolbar .tool-group {
+  position: relative;
+}
+.tool-indicator {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  left: 0;
+  bottom: 0;
+  width: 22px;
+  height: 3px;
+  border-radius: 20px;
+  background: var(--highlight, var(--accent));
+  transform-origin: center;
+}
+:root[data-toolbar="bottom"] .tool-indicator {
+  top: 0;
+  bottom: auto;
+}
+:root:is([data-toolbar="left"], [data-toolbar="right"]) .tool-indicator {
+  top: 0;
+  bottom: auto;
+  width: 3px;
+  height: 22px;
+}
+:root[data-toolbar="left"] .tool-indicator {
+  left: auto;
+  right: 0;
+}
+.toolbar .tool-button.live-clip-tool[aria-pressed="true"] {
+  color: var(--success);
+}
+.toolbar .laser-tool-wrap button svg.wand-gesture {
+  overflow: visible;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.55;
+}
+.wand-gesture path,
+.cover-tool .lids,
+.canvas-history-actions circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wand-gesture .stick {
+  transform-box: view-box;
+  transform-origin: 4.4px 19.8px;
+}
+.cover-tool .slash,
+.lesson-notes-trigger path[pathLength] {
+  stroke-dasharray: 1;
+}
+nav.toolbar button svg:is(.clip-gesture, .puzzle-gesture) {
+  overflow: visible;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.5;
+}
+nav.toolbar button svg.center-gesture {
+  overflow: visible;
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.75;
+}
+nav.toolbar button svg.camera {
+  stroke-width: 1.65;
+}
+.camera circle {
+  vector-effect: non-scaling-stroke;
+}
+.toolbar .tool-group [data-tool] {
+  position: relative;
+}
+.toolbar .tool-group svg.primary-art {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  overflow: visible;
+  opacity: 0;
+  pointer-events: none;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.55;
+}
+.toolbar .tool-group [data-tool] > .primary-art {
+  z-index: 0;
+}
+.toolbar .tool-group [data-tool]:not([data-tool="hand"]) > :first-child {
+  position: relative;
+  z-index: 1;
+}
+[data-tool="selection"] .primary-art rect {
+  transform-box: fill-box;
+  transform-origin: left top;
+}
+[data-tool="eraser"] .primary-art path {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+nav.toolbar button svg.material-gesture {
+  overflow: visible;
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.5;
+}
+.material-gesture g path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.toolbar [data-tool="hand"] svg.primary-art {
+  opacity: 1;
 }

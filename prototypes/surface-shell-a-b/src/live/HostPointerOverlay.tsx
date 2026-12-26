@@ -139,7 +139,7 @@ export function HostPointerOverlay({ api, channel, generation, enabled, bounds, 
       ctx.restore();node.hidden=!target && points.length===0;
       if(moving || points.length) frame=requestAnimationFrame(draw);
     };
-    const schedule=()=>{if(!frame) frame=requestAnimationFrame(draw);};
+    const schedule=()=>{if(!frame&&(target||points.length||!node.hidden))frame=requestAnimationFrame(draw);};
     const receive=()=>{
       const message=channel.current;
       if(!enabled || (message && message.generation!==generation)) return clear();

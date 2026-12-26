@@ -20,7 +20,9 @@ A single **Add material** button is enough when its effect is clear. A confirmat
 
 ## Icons and layout
 
-Use `lucide-react` for shell and contextual actions. The teacher dock groups Lucide canvas commands separately from the primary tools. The tools use official Microsoft Fluent System Icons with their original 24-pixel geometry. Keep one icon family within a control group. Do not redraw an available standard icon. Semantic colour may be applied to existing separate fills or unchanged masks. A custom product icon needs an identifiable meaning and a documented reason.
+Use `lucide-react` for shell and contextual actions. The teacher toolbar combines Fluent icons and colour previews with purpose-built SVGs for gestures that require separate moving parts. Keep the resting shapes legible at 20–22 px.
+
+The active teacher tool has a short indicator on the canvas-facing edge. Preserve ink and shape previews. The indicator follows exclusive tools, including the pointer, clip and cover modes. One-shot actions leave it in place. Respect reduced motion. Room keeps its own controls.
 
 The teacher dock uses icons on all four edges. Give each command a 48 × 48 CSS pixel target, a delayed tooltip with any available shortcut and an accessible name. Separate tools, insertions and canvas commands with two subtle dividers. Mark the active tool on the edge facing the canvas. Keep active tools identifiable without relying on colour alone. Room Canvas retains its floating toolbar and existing labels. Icon-only global actions also need accessible names.
 
@@ -44,7 +46,7 @@ Core interactions must be discoverable without onboarding. Teach unfamiliar conc
 
 The original 0.1 study used a single working shell for the canvas and for testing touch, pen input and toolbar placement. It was not the final planning or presentation interface. It had a central workspace, concise lesson date and save status, and tools for hand, selection, pen, highlighter, eraser, text and shapes. Undo, redo, adding material, finding content and fullscreen had to remain reachable.
 
-The prototype toolbar docks to any of four edges using a sufficiently large handle. Reserve the entire edge of the teacher workspace, bottom by default. Keep the icon order when switching between a row and a column. Light and dark are states of the same shell. Working fullscreen hides browser chrome and does not start a presentation. Docking experiments do not establish a final hardware placement. Later surfaces require their own briefs.
+The teacher toolbar occupies a dedicated slot. Drag the grip to any edge, click for a position menu or use arrow keys on the grip. Light and dark are states of the same shell. Fullscreen hides browser chrome and does not start a presentation.
 
 ## Briefs, mockups and review
 

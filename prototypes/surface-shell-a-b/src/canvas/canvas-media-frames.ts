@@ -7,7 +7,6 @@ import type { AudioCanvasPlayerFrame } from "./AudioCanvasPlayer";
 import type { InteractiveHtmlCanvasFrameData } from "./InteractiveHtmlCanvasFrame";
 import type { VideoCanvasPlayerFrame } from "./VideoCanvasPlayer";
 import type { YouTubeCanvasPlayerFrame } from "./YouTubeCanvasPlayer";
-import { isTranslucentCover } from "./image-cover";
 import { coverRectForTarget } from "./canvas-cover-geometry";
 import { materialAnnotationGroupIds, pendingAnnotationsByTarget } from "./image-annotation-selection";
 import { withoutTemporaryEraserState } from "./eraser-policy";
@@ -124,7 +123,6 @@ function getInteractiveHtmlFrame(
     contentZoom: normalizeInteractiveHtmlContentZoom(element.customData.interactiveHtmlContentZoom),
     contentOnly: hasContentOnlyHtmlFrame(element),
     pageOrientation: readHtmlPageOrientation(element.customData.interactiveHtmlPageOrientation),
-    glass: isTranslucentCover(cover),
     coverRect: cover ? coverRectForTarget(element, cover) : null,
     elementId: element.id,
     height: Math.abs(element.height) * appState.zoom.value,
@@ -178,7 +176,6 @@ function getEmbeddedAppFrame(
     centerY: center.y - appState.offsetTop,
     contentZoom: normalizeInteractiveHtmlContentZoom(element.customData?.embeddedAppContentZoom),
     contentOnly: hasContentOnlyHtmlFrame(element),
-    glass: isTranslucentCover(cover),
     coverRect: cover ? coverRectForTarget(element, cover) : null,
     elementId: element.id,
     embeddedApp: app,
@@ -285,7 +282,6 @@ export function sameInteractiveHtmlFrames(
       && frame.annotationKey === nextFrame.annotationKey
       && frame.sourceUrl === nextFrame.sourceUrl
       && frame.title === nextFrame.title
-      && frame.glass === nextFrame.glass
       && sameCoverRect
       && Math.abs(frame.contentZoom - nextFrame.contentZoom) < 0.001
       && sameMediaBounds(frame, nextFrame)

@@ -11,7 +11,6 @@ import {
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
-  isTranslucentCover,
   nearestImageCoverEdge,
   recallImageCover,
   rememberImageCover,
@@ -27,18 +26,6 @@ const image: ImageGeometry = {
   x: 100,
   y: 50,
 };
-
-test("only explicit effects show through and material memory preserves the cover finish", () => {
-  const data = {role:"image-cover", imageId:"sheet"};
-  assert.equal(isTranslucentCover({customData:data}), false);
-  assert.equal(isTranslucentCover({customData:{...data, coverFinish:"pigment"}}), true);
-  const pigment = rememberImageCover({}, initialImageCoverRect, "right", "pigment");
-  assert.equal(recallImageCover({ customData: pigment })?.finish, "pigment");
-  assert.equal(isTranslucentCover({customData:{...data, coverFinish:"glass"}}), true);
-  assert.equal(isTranslucentCover({customData:{...data, coverFinish:"unknown"}}), false);
-  const customData = rememberImageCover({}, initialImageCoverRect, "left", "opaque");
-  assert.equal(recallImageCover({customData})?.finish, "opaque");
-});
 
 test("starts a first cover across the complete image from a stable edge", () => {
   assert.deepEqual(initialImageCoverRect, { x: 0, y: 0, width: 1, height: 1 });
@@ -199,4 +186,14 @@ test("cover previews preserve target order, duplicate and orphan covers, excludi
   for (const element of scene) indexImageCover(covers, element);
   assert.deepEqual(coverSceneElements(scene, covers).map(item => item.id), ["front", "target", "back", "orphan"]);
   assert.equal(covers.get("target"), scene[0]);
+});
+
+test("Jade keeps the crop and dock edge of earlier finishes when reopening a board", () => {
+  const rect = { x: 0.25, y: 0, width: 0.75, height: 1 };
+  for (const finish of [undefined, "glass", "opaque", "pigment"]) {
+    const memory = { version: 1, edge: "right", rect, finish };
+    const customData = { tafelraumImageCoverMemory: memory };
+    assert.deepEqual(recallImageCover({ customData }), { edge: "right", rect });
+    assert.equal(memory.finish, finish);
+  }
 });

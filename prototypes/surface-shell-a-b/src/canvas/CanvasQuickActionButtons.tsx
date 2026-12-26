@@ -1,4 +1,4 @@
-import { Eye, EyeOff, LoaderCircle, LocateFixed, MonitorUp, Printer } from "lucide-react";
+import { LoaderCircle, LocateFixed, MonitorUp, Printer } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "../i18n";
 
@@ -38,15 +38,6 @@ export function QuickActionButton({ position, className, label, title = label, c
   );
 }
 
-export function CoverButton({ covered, ...action }: Action & { covered: boolean }) {
-  const Icon = covered ? EyeOff : Eye;
-  return (
-    <QuickActionButton {...action} className="image-cover-button" aria-pressed={covered}
-      label={covered ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}>
-      <Icon aria-hidden="true" strokeWidth={1.9}/>
-    </QuickActionButton>
-  );
-}
 
 export function MaterialFocusButton({ focused, label, ...action }: Action & { focused: boolean; label: string }) {
   return (

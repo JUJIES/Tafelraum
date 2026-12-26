@@ -502,10 +502,9 @@ const LessonRows = memo(function LessonRows({ series, activeLessonId, archiveEdi
   });
 });
 
-export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
+export function ArchiveNavigation({ activities, classesEditable, onClassSave, activeClassId, activeLessonId, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
   activities: LessonActivities;
   classesEditable: boolean;
-  onEditStudents(id: string, anchor: DOMRect): void;
   onClassSave(id: string, label: string, previousLabel?: string): Promise<void>;
   activeClassId: string;
   activeLessonId: string;
@@ -868,7 +867,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     <>
     <ArchivePanel>
       <div className="archive-panel-header">
-        <ClassPicker onEditStudents={onEditStudents} classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
+        <ClassPicker classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
           getTrashUnavailableReason={() => archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason}
           onTrash={() => onArchiveItemTrash({ kind: "class", lessonClass: activeClass })}
           onSelect={(id) => {

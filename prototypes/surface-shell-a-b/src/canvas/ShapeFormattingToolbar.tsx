@@ -1,6 +1,6 @@
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { Blend, Check, Eye, EyeOff, GripVertical, Square, SquareSlash } from "lucide-react";
+import { Blend, Check, GripVertical, Square, SquareSlash } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { t } from "../i18n";
 import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
@@ -15,11 +15,11 @@ type ShapeFormattingToolbarProps = {
   context: ShapeFormattingContext | null;
   onShapeColorChange(color: string): void;
   onShapeFillChange(fillMode: ShapeFillMode): void;
-  onToggleCover(elementId: string): void;
+
 };
 
 export function ShapeFormattingToolbar({
-  api, rootRef, context, onShapeColorChange, onShapeFillChange, onToggleCover,
+  api, rootRef, context, onShapeColorChange, onShapeFillChange,
 }: ShapeFormattingToolbarProps) {
   const [shapeToolbarPosition, setShapeToolbarPosition] = useState<{ x: number; y: number } | null>(null);
   const [shapeToolbarDock, setShapeToolbarDock] = useState<ShapeToolbarDock | null>(null);
@@ -232,17 +232,6 @@ export function ShapeFormattingToolbar({
             );
           })}
         </div>
-        <span className="context-formatting-divider" aria-hidden="true"/>
-        <button
-          className="context-formatting-button"
-          type="button"
-          aria-label={context.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-          aria-pressed={context.hasCover}
-          title={context.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-          onClick={() => onToggleCover(context.elementId)}
-        >
-          {context.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-        </button>
       </div>
     </>
   );

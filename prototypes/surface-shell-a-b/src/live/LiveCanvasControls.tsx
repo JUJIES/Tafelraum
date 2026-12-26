@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t, useUiLocale } from "../i18n";
+import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget } from '../widgets/timer';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
-import { FluentToolbarIcon } from "../icons/FluentToolbarIcon";
+import { ClipGlyph } from "../ToolbarIcons";
 import { canBeMaterialClipElement, isMaterialClip, type ClipScrollAnchor, type ClipFrame, type PresentationClip } from "../canvas/clip-frames";
 import { StudentPreview } from "./StudentPreview";
 import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, Square, X } from "lucide-react";
@@ -41,7 +42,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
     previewOpen, setPreviewOpen, room, roomState, presenting: active,
     open, setOpen, pendingLesson, creatingClip, setCreatingClip,
     materialControls: {
-      showTimer: (id:string) => { if (active) room.showMaterial(id,'Timer'); },
+      showWidget: (id:string, title:string) => { if (active) room.showMaterial(id,title); },
       active,
       activeId: target.kind === 'material' ? target.id : null,
       show: (elementId:string) => {
@@ -63,7 +64,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
         if (isMaterialClip(clip)) {
           const element = api?.getSceneElements().find(candidate => candidate.id === clip.elementId && canBeMaterialClipElement(candidate));
           if (!element) return;
-          const title = isTimerWidget(element) ? 'Timer' : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
+          const title = isTimerWidget(element) ? 'Timer' : isWheelWidget(element) ? t('Glücksrad') : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
           room.showMaterial(clip.elementId, title, clip.id, clip.number);
         } else room.showClip(clip,scrollAnchor);
       },
@@ -98,9 +99,9 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
 
 export function LiveClipTool({ live, iconOnly = false }: {live: ReturnType<typeof useLiveCanvas>; iconOnly?: boolean}) {
   useUiLocale();
-  return <button type="button" className="tool-button live-clip-tool" title={iconOnly ? undefined : t("Clip aufnehmen (C)")} data-hint={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : undefined} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
+  return <button type="button" className="tool-button live-clip-tool" data-hint={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : undefined} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
     onClick={() => live.setCreatingClip(!live.creatingClip)}>
-    <FluentToolbarIcon name="clip"/>{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
+    <ClipGlyph/>{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
   </button>;
 }
 

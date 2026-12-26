@@ -57,7 +57,7 @@ export function isPlainCanvasCoverTarget(element: CanvasCoverElement) {
   if (element.isDeleted) return false;
   if (element.type === "text") return !element.containerId && !element.customData?.role;
   return basicShapeTypes.has(element.type)
-    && (!element.customData || Object.keys(element.customData).length === 0);
+    && (!element.customData || Object.keys(element.customData).every(key=>key==="tafelraumImageCoverMemory"));
 }
 
 export function canvasCoverTargetMembers<T extends CanvasCoverElement>(

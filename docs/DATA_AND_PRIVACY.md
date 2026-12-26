@@ -32,7 +32,7 @@ origin can make a pending draft unavailable even when the saved archive remains.
 
 ## What does “private lesson notes” mean?
 
-Course names and lesson notes are stored separately under
+Each lesson has one private text field. Any names you type are part of that text. Notes are stored under
 `_private/student-notes/` inside the archive. They are excluded from Room Canvas,
 canvas/material exports and ordinary canvas-agent inspection. Copying a lesson
 does not copy its private notes. A **complete archive backup includes them**.

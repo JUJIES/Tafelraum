@@ -1,5 +1,9 @@
 # Public edition decisions
 
+## 2026-12-26 · Integrate the teacher shell and Jade controls
+
+Keep the integrated dock and shared edge controls. Tool gestures and the active indicator follow selection. The central eye owns `^`. Jade replaces the earlier cover finishes. Restore bound covers from the target ID and local geometry. Keep native opaque contours for projection fallback. Lesson notes retain the private storage boundary. Material revisions continue to use `material.replaceElementId`.
+
 ## 2026-12-26 · Stage Live speech and local audio revisions
 
 The assistant selects delivery and teaching content. The trusted media host
@@ -1290,6 +1294,14 @@ display only after Room confirms fullscreen. Deliver events to the Room
 webview so the desk keeps its cursor and keyboard focus. The interface
 also exposes board keys, so activation requires an explicit display UUID.
 See the [hardware test and limitations](23_ROOM_CANVAS_INPUT_TEST.md).
+
+## 2026-12-26 · Edge teacher toolbar
+
+The teacher toolbar reserves its own workspace slot. The grip selects or drags
+the dock side. Pointer, clip, cover, fit, notes and history share the strip.
+The framed eye and `^` use the existing cover controls. Pressed state drives
+the indicator, so motion can stop or be disabled without changing the tool.
+Room controls, scene data and archive format remain independent.
 
 ## 2026-12-07 · Retry a rolled-back macOS Room fullscreen request
 

@@ -15,7 +15,7 @@ export function ShortcutHelp() {
   const groups = [
     { title: t("Werkzeuge"), rows: [
       ...Object.entries(desktopToolShortcuts).map(([tool, shortcut]) => [toolNames[tool as CanvasTool]!, `${shortcut.display}${shortcut.mode === "temporary" ? t(" halten") : ""}`]),
-      [t("Clip aufnehmen"), "C"],
+      [t("Clip aufnehmen"), "C"], [t("Abdecken / Aufdecken"), "^"],
       [t("Zeiger"), t("Y halten")],
     ] },
     { title: t("Bearbeiten"), rows: [
@@ -24,7 +24,7 @@ export function ShortcutHelp() {
       [t("Auswahl löschen"), mac ? "⌫" : t("Entf")], [t("Auswahl drehen"), "Q / E"],
     ] },
     { title: t("Ansicht"), rows: [
-      [t("Vollbild an / aus"), "V"], [t("Werkzeugleiste ein / aus"), "^"],
+      [t("Vollbild an / aus"), "V"],
       [t("Fläche zoomen"), t("{0} + Mausrad", command)], [t("Clip zeigen"), "1–9"],
       [t("Markiertes Material als Clip zuweisen"), mac ? "⌃ 1–9" : t("Strg 1–9")],
     ] },

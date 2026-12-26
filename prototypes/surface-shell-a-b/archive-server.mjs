@@ -1,5 +1,5 @@
 import {youtubeLink} from "./youtube-link.mjs";
-import { createStudentNotesMiddleware } from './student-notes-server.mjs';
+import { createLessonNotesMiddleware } from './lesson-notes-server.mjs';
 import {createVideoLabSentenceGateway,createDirectSentenceGateway,sentenceCheckBridgeScript} from './interactive-html-sentence-check.mjs';
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
@@ -1930,7 +1930,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
 
 export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.join(path.dirname(archiveRoot),'sentence-check.json'),sentenceGateway,directSentenceGateway,onSourcesRemoved} = {}) {
   const matchContent = createContentMatcher();
-  const studentNotes = createStudentNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
+  const lessonNotes = createLessonNotesMiddleware({ archiveRoot, readArchive: () => readArchive(archiveRoot), writeJson: writeAtomicJson });
   const companion=sentenceGateway??createVideoLabSentenceGateway({configPath:sentenceConfigPath});
   const direct=directSentenceGateway??createDirectSentenceGateway();
   const assessSentence=(capability,data,signal,context)=>{
@@ -2268,7 +2268,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
     }
     try {
       let privateHandled = true;
-      await studentNotes(request, response, () => { privateHandled = false; });
+      await lessonNotes(request, response, () => { privateHandled = false; });
       if (privateHandled) return;
       if (request.method === "GET" && requestUrl.pathname === "/api/archive/status") {
         await stat(path.join(archiveRoot, "archive.json"));

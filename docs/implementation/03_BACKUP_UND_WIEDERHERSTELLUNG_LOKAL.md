@@ -97,9 +97,9 @@ Die Standardablage `data/unterrichtsarchiv-backups/` liegt auf demselben Gerät.
 ### Private Stundennotizen (D-302)
 
 Vollständige Archivbackups müssen `_private/student-notes/` einschließlich der
-Personenlisten, Stundennotizen und Historien erhalten. Bei Wiederherstellung
+Stundennotizen, Historien und für Altbestände benötigten Namenslisten erhalten. Bei Wiederherstellung
 zusammen mit derselben `archive.json` restaurieren; keine einzelnen Notizdateien
 in einen anderen Kurs übertragen. Canvas-/Materialkopien und Exporte enthalten
 diese privaten Daten absichtlich nicht. Unbestätigte Browserentwürfe sind eine
 originlokale Outbox, kein Bestandteil des bestätigten Archivbackups. Details in
-[Vertrag46](46_STUDENT_NOTES.md).
+[Vertrag46](46_LESSON_NOTES.md).

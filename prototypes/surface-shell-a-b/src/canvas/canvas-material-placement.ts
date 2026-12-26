@@ -3,6 +3,7 @@ import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, scene
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { embeddedAppById } from "../embedded-apps";
+import { defaultNames, wheelHeight, wheelWidth } from "../widgets/wheel/runtime";
 import { defaultTimerDuration, timerHeight, timerWidth } from "../widgets/timer";
 import { audioPlayerHeight, audioPlayerWidth } from "./audio-embed";
 import { saveCanvasFiles } from "./canvas-persistence";
@@ -15,7 +16,7 @@ import {
 import { videoPlayerHeight, videoPlayerWidth } from "./video-embed";
 import { youtubePlayerHeight, youtubePlayerWidth } from "./youtube-embed";
 
-type PlacementCommands = Pick<CanvasPort, "anchorMaterialDrop" | "placeImages" | "placeTimer" | "placeAudio" | "placeVideo"
+type PlacementCommands = Pick<CanvasPort, "anchorMaterialDrop" | "placeImages" | "placeTimer" | "placeWheel" | "placeAudio" | "placeVideo"
   | "placeInteractiveHtml" | "placeEmbeddedApp" | "placeLink" | "placeYouTube">;
 
 export function canvasMaterialPlacement({
@@ -70,6 +71,17 @@ export function canvasMaterialPlacement({
     onSelectionTool();
   }
 
+  function placeWidget(point: CanvasViewportPoint | undefined, width: number, height: number, customData: Record<string, unknown>) {
+    clearFocus();
+    const { x, y } = placementAnchor(point);
+    const [element] = convertToExcalidrawElements([{
+      type: "rectangle", x: x - width / 2, y: y - height / 2, width, height,
+      backgroundColor: "transparent", strokeColor: "transparent",
+      strokeWidth: 0, roughness: 0, roundness: null, fillStyle: "solid",
+    }]);
+    insertSelected([{ ...element, customData }], true);
+  }
+
   return {
     anchorMaterialDrop(point) {
       const {x, y} = placementAnchor(point);
@@ -96,18 +108,15 @@ export function canvasMaterialPlacement({
       placed(target, images[0]);
     },
     placeTimer(point) {
-      clearFocus();
       prepareTimerSound();
-      const { x, y } = placementAnchor(point);
-      const [element] = convertToExcalidrawElements([{
-        type: "rectangle", x: x - timerWidth / 2, y: y - timerHeight / 2,
-        width: timerWidth, height: timerHeight, backgroundColor: "transparent", strokeColor: "transparent",
-        strokeWidth: 0, roughness: 0, roundness: null, fillStyle: "solid",
-      }]);
-      const timer = { ...element, customData: {
+      placeWidget(point, timerWidth, timerHeight, {
         surfaceKind: "timer-widget", timerDurationSeconds: defaultTimerDuration, timerSoundEnabled: false,
-      } };
-      insertSelected([timer], true);
+      });
+    },
+    placeWheel(point) {
+      placeWidget(point, wheelWidth, wheelHeight, {
+        surfaceKind: "wheel-widget", wheelEntries: [...defaultNames], wheelOnce: true, wheelSoundEnabled: false,
+      });
     },
     placeAudio(asset, point) {
       clearFocus();

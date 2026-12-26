@@ -150,24 +150,14 @@ try {
   };
   await expect.poll(centrePixel).toEqual([255,0,255]);
 
-  const actions = host.locator('.interactive-material-quick-actions');
-  await button(actions, 'Abdeckung hinzufügen').click();
-  await expect(button(host,'Pigment')).toBeDisabled();
-  const glass = room.locator('.frosted-cover');
-  await glass.waitFor();
-  assert.equal(await iframe.isVisible(), true);
-  await expect.poll(centrePixel).not.toEqual([255,0,255]);
-  await button(actions, 'Abdeckung entfernen').click();
-  await room.locator('.frosted-cover.is-reveal').waitFor();
-  await glass.waitFor({state:'detached'});
-  await expect.poll(centrePixel).toEqual([255,0,255]);
-  await button(actions, 'Abdeckung hinzufügen').click();
-  await glass.waitFor();
-  await button(host, 'Blickdicht').click();
+  await button(host, 'Abdecken').click();
   await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
   assert.equal(await iframe.isVisible(), false);
-  await expect.poll(centrePixel).toEqual([62,72,84]);
-  await button(actions, 'Abdeckung entfernen').click();
+  await expect.poll(async () => {
+    const [red,green,blue] = await centrePixel();
+    return green > red && blue > red && green < 245;
+  }, {message:'Opaque jade must replace the magenta worksheet in Room'}).toBe(true);
+  await button(host, 'Aufdecken').click();
   await iframe.contentFrame().locator('main').waitFor();
   await expect.poll(centrePixel).toEqual([255,0,255]);
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');
@@ -188,6 +178,7 @@ try {
   assert.deepEqual(legacyCover, {x:0.5,y:0,width:0.5,height:1});
   console.log(engine.name()+': native HTML cover and reveal repaint the same Room clip; legacy bounds still project.');
 
+  const actions = host.locator('.interactive-material-quick-actions');
   const showMaterial = button(actions, 'Material zeigen');
   await showMaterial.press('Space');
   const showing = button(actions, 'Material wird gezeigt');
@@ -244,12 +235,11 @@ try {
     const image = api.getSceneElements().find(e => e.type === 'image');
     api.updateScene({appState:{selectedElementIds:{[image.id]:true},selectedGroupIds:{}}});
   });
-  await button(host, 'Abdeckung hinzufügen').click();
-  await button(host, 'Pigment').click();
-  await room.locator('.has-pigment canvas.pigment-cover').waitFor();
-  await button(host, 'Abdeckung entfernen').click();
-  await room.locator('.has-pigment.is-reveal').waitFor();
-  await glass.waitFor({state:'detached'});
+  await button(host, 'Abdecken').click();
+  const jade = room.locator('.jade-layer .jade-mask:not(.leaving)');
+  await jade.waitFor();
+  await button(host, 'Aufdecken').click();
+  await jade.waitFor({state:'detached'});
   await expect.poll(centrePixel).toEqual([18,168,100]);
   const initialURLs = await imageURL();
   assert.equal(initialURLs.length,1);

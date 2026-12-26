@@ -1,4 +1,3 @@
-import { GlassInputMask, GlassNote } from "./HtmlGlass";
 import { useInteractiveHtmlInputGate } from "./useInteractiveHtmlInputGate";
 import { t, useUiLocale } from "../i18n";
 import {registerAppMirrorFrame,appMirrorFrameReady,receiveAppMirror} from "./embedded-app-mirror";
@@ -50,7 +49,6 @@ export type InteractiveHtmlCanvasFrameData = {
   centerX: number;
   centerY: number;
   contentZoom: number;
-  glass?: boolean;
   coverRect: ImageCoverRect | null;
   elementId: string;
   height: number;
@@ -159,7 +157,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     if (!layer) return;
     const bounds=layer.getBoundingClientRect();
     const workspace=layer.closest(".workspace");
-    const nodes=[workspace?.querySelector(".canvas-history-actions"),workspace?.querySelector('.lesson-material-panel[data-state="open"]'),
+    const nodes=[workspace?.querySelector(".activity-anchor"),workspace?.querySelector('.lesson-material-panel[data-state="open"]'),
       layer.ownerDocument.querySelector('.toolbar:not(.is-concealed)')];
     const occupied=nodes.flatMap(node=>{
       if(!node)return [];
@@ -202,7 +200,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
     width: frame.width,
   } as CSSProperties;
-  const visibilityStyle = { clipPath: frame.glass ? undefined : cover.clipPath } as CSSProperties;
+  const visibilityStyle = { clipPath: cover.clipPath } as CSSProperties;
   const contentStyle = {
     height: content.surfaceHeight,
     top: titlebar.viewportHeight,
@@ -300,7 +298,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
   const controlsLayer = iframeRef.current?.closest(".interactive-html-canvas-layer");
   return (
     <div
-      className={`interactive-html-canvas-frame is-borderless${frame.embeddedApp ? " is-embedded-app" : ""}${frame.selected ? " is-selected" : ""}${frame.locked ? " is-locked" : ""}${materialShadow ? " has-material-shadow" : ""}${cover.fullyCovered && !frame.glass ? " is-fully-covered" : ""}${canvasToolActive ? " defers-to-canvas-tool" : ""}${hasSelectedAnnotation && !annotationDragActive ? " has-selected-annotation" : ""}`}
+      className={`interactive-html-canvas-frame is-borderless${frame.embeddedApp ? " is-embedded-app" : ""}${frame.selected ? " is-selected" : ""}${frame.locked ? " is-locked" : ""}${materialShadow ? " has-material-shadow" : ""}${cover.fullyCovered ? " is-fully-covered" : ""}${canvasToolActive ? " defers-to-canvas-tool" : ""}${hasSelectedAnnotation && !annotationDragActive ? " has-selected-annotation" : ""}`}
       data-canvas-element-id={frame.elementId}
       inert={cover.fullyCovered}
       aria-hidden={cover.fullyCovered || undefined}
@@ -362,11 +360,6 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
         />}
         </div>
       </div>
-      {frame.glass && frame.coverRect && !cover.fullyCovered && <GlassInputMask rect={frame.coverRect} />}
-      {frame.annotations.map(note => note.kind === "stroke" && note.glass &&
-        <GlassNote key={note.id} note={note} anchor={note.scrollAnchor} scroll={scrollOffset}
-          zoom={frame.zoom} contentZoom={frame.contentZoom}
-          pageScale={frame.pageOrientation ? content.scale / frame.zoom : undefined} />)}
       {frame.annotations.length > 0 && (
         <svg
           className="interactive-html-canvas-frame__annotations"

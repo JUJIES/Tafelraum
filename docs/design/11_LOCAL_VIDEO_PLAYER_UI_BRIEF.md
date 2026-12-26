@@ -21,7 +21,7 @@
 - Die Videofläche selbst, ein zentraler Play-/Pause-Button sowie eine ruhige untere Bedienleiste mit Zeitleiste, Zeit, 10-Sekunden-Sprüngen, Lautstärke und Vollbild.
 - Der Dateiname erscheint knapp in der unteren Leiste und wird bei Platzmangel gekürzt.
 - Neutrale Videoflächen wählen und verschieben das Canvasobjekt; Controls reagieren beim ersten Klick.
-- Auswahl bietet dieselben externen Aktionen wie YouTube: Zentrieren, Fokus und Abdeckung.
+- Auswahl bietet dieselben externen Aktionen wie YouTube: Zentrieren und Fokus. Abdecken erfolgt über die zentrale Werkzeugleiste.
 - Wiedergabezeit, Lautstärke, Vollbild und Abspielzustand bleiben flüchtig und werden nicht in der Stunde gespeichert.
 - HTTP-Byte-Ranges werden direkt aus der Datei gestreamt, damit große Videos nicht vollständig im Serverspeicher landen und Sprünge möglich bleiben.
 
@@ -47,8 +47,7 @@
 - `Video zentrieren`
 - `Videofokus aktivieren`
 - `Videofokus deaktivieren`
-- `Abdeckung hinzufügen`
-- `Abdeckung entfernen`
+- `Abdecken` und `Aufdecken` über die zentrale Werkzeugleiste
 
 Dateinamen und Zeitwerte sind reale Inhalts- beziehungsweise Laufzeitdaten.
 

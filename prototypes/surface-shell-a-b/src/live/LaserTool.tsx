@@ -3,8 +3,9 @@ import { createPortal, flushSync } from 'react-dom';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { LaserStyle } from '../../../../shared/live-canvas/protocol';
+import { Wand } from '../ToolbarIcons';
 import type { ToolbarPosition } from '../toolbar-docking';
-import { FluentToolbarIcon } from '../icons/FluentToolbarIcon';
+
 import { createHostPointerChannel } from './host-pointer-channel';
 import { laserStyles } from './laser-trail';
 import './laser.css';
@@ -66,8 +67,8 @@ export function LaserToolButton({laser, disabled, dock}:{laser:LaserToolState;di
     return()=>{window.removeEventListener('resize',update);window.removeEventListener('pointerdown',close,true);};
   },[laser.options,laser.setOptions,dock]);
   return <div className="laser-tool-wrap">
-    <button ref={button} className="tool-button" aria-label={t("Zeiger")} title={dock ? undefined : t("Zeiger (Y halten)")} data-shortcut={t("Y halten")} aria-keyshortcuts="Y" aria-pressed={laser.active} aria-expanded={laser.options} disabled={disabled} onClick={laser.choose}>
-      <FluentToolbarIcon name="laser"/>{!dock && <span className="tool-button-label">{t("Zeiger")}</span>}
+    <button ref={button} className="tool-button" aria-label={t("Zeiger")} title={dock ? undefined : t("Zeiger (Y halten)")} data-shortcut={t("Y halten")} aria-keyshortcuts="Y" data-held={laser.held||undefined} aria-pressed={laser.active} aria-expanded={laser.options} disabled={disabled} onClick={laser.choose}>
+      <Wand/>{!dock && <span className="tool-button-label">{t("Zeiger")}</span>}
     </button>
     {laser.options && createPortal(<div ref={panel} className="laser-options" role="group" aria-label={t("Zeigerstil")} style={position}>
       {laserStyles.map(style=><button key={style.id} data-style={style.id} aria-pressed={laser.style===style.id} onClick={()=>laser.setStyle(style.id)} style={{'--laser-color':style.color} as CSSProperties}><span className="laser-style-swatch" aria-hidden="true"/>{t(style.label)}</button>)}
