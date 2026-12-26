@@ -112,7 +112,7 @@ export async function createLessonChatHost({
   if (nativeHistory) {
     for (const {id} of chats.list()) {
       // A crashed model process may have written more than the last committed
-      // turn. Only a completed checkpoint may be considered for resume.
+      // turn. Only a committed checkpoint may be considered for resume.
       const {inFlight, generation} = chats.nativeState(id);
       if (!inFlight) await nativeHistory.prune(id, generation).catch(() => {});
     }

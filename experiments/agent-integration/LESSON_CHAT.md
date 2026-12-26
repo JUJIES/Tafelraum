@@ -1523,7 +1523,8 @@ selected workspace ID form the recipient digest. Recheck identity before
 new work and on account changes. Codex uses a dedicated home. The chat
 login uses neither the teacher’s CLI profile nor the media API key.
 
-The Mac teacher settings also offer device code sign-in. An empty login
+The Mac teacher chooses browser or device code sign-in before an attempt
+starts. The QR contains only the validated device URL. An empty login
 body requests the browser. Only the Mac teacher profile accepts the alternative
 `{"type":"chatgptDeviceCode"}`. Codex owns polling, credentials and renewal.
 The teacher's transient state carries the verification address and code only

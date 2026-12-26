@@ -104,7 +104,9 @@ test('the offline starter exercises native tool dispatch for a worksheet and its
 
 function userTexts(request) {
   return request.input.filter(item => item.role === 'user')
-    .flatMap(item => item.content.filter(part => part.type === 'input_text').map(part => part.text));
+    .flatMap(item => item.content.filter(part => part.type === 'input_text').map(part => part.text))
+    // Codex also sends interruption and workspace records in the user role.
+    .filter(text => !/^<(turn_aborted|environment_context)>\n[\s\S]+\n<\/\1>$/.test(text));
 }
 
 test('Codex forwards the selected model and injects fallback input without inventing a reply', {skip: !nativeMac, timeout: 30_000}, async t => {
@@ -884,7 +886,16 @@ test('removing lesson context invalidates pending file reads and state snapshots
   assert.deepEqual((await poll()).context, []);
 });
 
-test('Native account replacement drains the old connection and isolates archive access without read prompts', {timeout: 30_000}, async t => {
+test('Native account replacement drains the old connection and isolates archive access without read prompts', async t => {
+  const phase = testPhases(t);
+  const replaceAccount = await phase('verify access, revocation and logout for account A', 30_000,
+    () => exerciseFirstAccount(t));
+  await phase('reject stale access, restart and verify accounts B and C', 30_000, replaceAccount);
+});
+
+// Keep the first account's server, archive and outstanding request IDs alive
+// across the account switch. Cleanup belongs to the parent test.
+async function exerciseFirstAccount(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-chat-accounts-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -1217,145 +1228,147 @@ test('Native account replacement drains the old connection and isolates archive 
   assert.doesNotMatch(JSON.stringify(results.get('collection lookup A')), new RegExp(oldChatMarker));
   assert.equal((await post('logout', {}, repeated.connectionId)).status, 200);
 
-  await signIn('Account B', false);
-  const recoveringB = await waitForPhase('error');
-  assert.equal(recoveringB.connectionId, undefined);
-  assert.equal(recoveringB.status.email, undefined);
-  await signIn('Account B');
-  const second = await waitForPhase('connected');
-  assert.equal(second.status.email, 'b@example.test');
-  assert.notEqual(second.connectionId, repeated.connectionId);
-  assert.equal(second.status.model, 'gpt-6.2-sol');
-  assert.equal(second.status.searchAvailable, true);
-  assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
-  assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
-  assert.equal((await post('model', {model: 'gpt-6.1-terra'}, second.connectionId)).status, 400);
-  assert.equal(second.collection, false);
-  assert.equal(second.workMode, 'confirm');
-  assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 409);
-  assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
-  assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
-  assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
-  for (const action of [
-    'turn', 'answer', 'interrupt', 'steer', 'logout', 'context-read', 'context-remove', 'reference',
-    'collection', 'work-mode', 'automation', 'media-preview', 'model', 'suggest', 'website-access',
-    'artifact-open', 'artifact-preview', 'artifact-adopt',
-  ]) {
-    const rejected = await post(action, staleQuestion, first.connectionId);
-    assert.equal(rejected.status, 409, action);
-    assert.equal((await rejected.json()).error, 'Die ChatGPT-Verbindung wurde geändert.', action);
-  }
-  for (const action of ['unknown', 'constructor', 'toString', '__proto__']) {
-    assert.equal((await post(action, {}, second.connectionId)).status, 404, action);
-  }
-  assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
-  const searchB = turn(second.connectionId, 'search B');
-  const pendingSearch = await nextQuestion();
-  assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft')).status, 409);
-  assert.equal((await state()).workMode, 'draft');
-  assert.equal((await post('answer', pendingSearch, second.connectionId)).status, 200);
-  assert.equal((await searchB).status, 200);
-  assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
-  assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
+  return async function replaceAccount() {
+    await signIn('Account B', false);
+    const recoveringB = await waitForPhase('error');
+    assert.equal(recoveringB.connectionId, undefined);
+    assert.equal(recoveringB.status.email, undefined);
+    await signIn('Account B');
+    const second = await waitForPhase('connected');
+    assert.equal(second.status.email, 'b@example.test');
+    assert.notEqual(second.connectionId, repeated.connectionId);
+    assert.equal(second.status.model, 'gpt-6.2-sol');
+    assert.equal(second.status.searchAvailable, true);
+    assert.deepEqual(second.status.models.map(({slug, label}) => ({slug, label})), [{slug: 'gpt-6.2-sol', label: 'GPT 6.2 Sol'}]);
+    assert.equal((await post('model', {model: 'gpt-6.1-terra'}, first.connectionId)).status, 409);
+    assert.equal((await post('model', {model: 'gpt-6.1-terra'}, second.connectionId)).status, 400);
+    assert.equal(second.collection, false);
+    assert.equal(second.workMode, 'confirm');
+    assert.equal((await setWorkMode(first.connectionId, 'prepare', 'confirm')).status, 409);
+    assert.equal((await setWorkMode(second.connectionId, 'draft', 'confirm')).status, 200);
+    assert.match(JSON.stringify(second.messages), new RegExp(oldChatMarker));
+    assert.match(JSON.stringify(second.messages), /SYNTHETIC_TURN_OF_A/);
+    for (const action of [
+      'turn', 'answer', 'interrupt', 'steer', 'logout', 'context-read', 'context-remove', 'reference',
+      'collection', 'work-mode', 'automation', 'media-preview', 'model', 'suggest', 'website-access',
+      'artifact-open', 'artifact-preview', 'artifact-adopt',
+    ]) {
+      const rejected = await post(action, staleQuestion, first.connectionId);
+      assert.equal(rejected.status, 409, action);
+      assert.equal((await rejected.json()).error, 'Die ChatGPT-Verbindung wurde geändert.', action);
+    }
+    for (const action of ['unknown', 'constructor', 'toString', '__proto__']) {
+      assert.equal((await post(action, {}, second.connectionId)).status, 404, action);
+    }
+    assert.equal((await turn(second.connectionId, 'SYNTHETIC_TURN_OF_A', sent)).status, 409);
+    const searchB = turn(second.connectionId, 'search B');
+    const pendingSearch = await nextQuestion();
+    assert.equal((await setWorkMode(second.connectionId, 'prepare', 'draft')).status, 409);
+    assert.equal((await state()).workMode, 'draft');
+    assert.equal((await post('answer', pendingSearch, second.connectionId)).status, 200);
+    assert.equal((await searchB).status, 200);
+    assert.doesNotMatch(JSON.stringify(results.get('search B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A'));
+    assert.notEqual(agents.at(-1).scratch, oldAgent.scratch);
 
-  assert.match(JSON.stringify(results.get('search B')), /ausgeschlossen/);
-  const local = await state();
-  const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
-  assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 200);
+    assert.match(JSON.stringify(results.get('search B')), /ausgeschlossen/);
+    const local = await state();
+    const index = local.messages.findIndex(message => message.question === 'SYNTHETIC_TURN_OF_A');
+    assert.equal((await turn(second.connectionId, 'recall from A', {recall: [index], revision: local.revision})).status, 200);
 
-  const legacySelection = {recall: [0], revision: (await state()).revision};
-  assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
-  const informed = {...legacySelection, legacyRecallConfirmed: true};
-  assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);
-  assert.equal((await turn(second.connectionId, 'legacy with consent', {...informed,
-    browserApps: [{name: 'Words', directUrl: 'https://school.invalid/teacher', secret: 'ignored'}]})).status, 200);
+    const legacySelection = {recall: [0], revision: (await state()).revision};
+    assert.equal((await turn(second.connectionId, 'legacy without consent', legacySelection)).status, 409);
+    const informed = {...legacySelection, legacyRecallConfirmed: true};
+    assert.equal((await turn(first.connectionId, 'legacy stale recipient', informed)).status, 409);
+    assert.equal((await turn(second.connectionId, 'legacy with consent', {...informed,
+      browserApps: [{name: 'Words', directUrl: 'https://school.invalid/teacher', secret: 'ignored'}]})).status, 200);
 
-  const contextB = turn(second.connectionId, 'context without consent');
-  assert.equal((await contextB).status, 200);
-  assert.match(JSON.stringify(results.get('context without consent')), /ohne Rückfrage/);
-  assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
-  assert.equal((await post('collection', {granted: true}, second.connectionId)).status, 200);
-  assert.equal((await turn(second.connectionId, 'collection lookup B')).status, 200);
-  assert.match(JSON.stringify(results.get('collection lookup B')), /context without consent/);
-  assert.doesNotMatch(JSON.stringify(results.get('collection lookup B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|legacy with consent'));
-  assert.equal((await turn(second.connectionId, 'context with archive')).status, 200);
-  assert.match(JSON.stringify(results.get('context with archive')), new RegExp(attachmentMarker));
-  assert.equal((await post('collection', {granted: false}, second.connectionId)).status, 200);
-  assert.equal((await turn(second.connectionId, 'context after revocation')).status, 200);
-  assert.match(JSON.stringify(results.get('context after revocation')), /ohne Rückfrage/);
-  assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
-  const pendingLookup = turn(second.connectionId, 'search before shutdown');
-  const atExit = await nextQuestion();
-  await host.close();
-  assert.equal((await pendingLookup).status, 409);
-  assert.ok(agents.at(-1).stopped);
-  assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
+    const contextB = turn(second.connectionId, 'context without consent');
+    assert.equal((await contextB).status, 200);
+    assert.match(JSON.stringify(results.get('context without consent')), /ohne Rückfrage/);
+    assert.doesNotMatch(JSON.stringify(results.get('context without consent')), new RegExp(attachmentMarker));
+    assert.equal((await post('collection', {granted: true}, second.connectionId)).status, 200);
+    assert.equal((await turn(second.connectionId, 'collection lookup B')).status, 200);
+    assert.match(JSON.stringify(results.get('collection lookup B')), /context without consent/);
+    assert.doesNotMatch(JSON.stringify(results.get('collection lookup B')), new RegExp(oldChatMarker + '|SYNTHETIC_TURN_OF_A|legacy with consent'));
+    assert.equal((await turn(second.connectionId, 'context with archive')).status, 200);
+    assert.match(JSON.stringify(results.get('context with archive')), new RegExp(attachmentMarker));
+    assert.equal((await post('collection', {granted: false}, second.connectionId)).status, 200);
+    assert.equal((await turn(second.connectionId, 'context after revocation')).status, 200);
+    assert.match(JSON.stringify(results.get('context after revocation')), /ohne Rückfrage/);
+    assert.equal(await readFile(legacy.path, 'utf8'), legacy.original);
+    const pendingLookup = turn(second.connectionId, 'search before shutdown');
+    const atExit = await nextQuestion();
+    await host.close();
+    assert.equal((await pendingLookup).status, 409);
+    assert.ok(agents.at(-1).stopped);
+    assert.ok(!(await readdir(workspace)).some(name => name.startsWith('connection-')));
 
-  host = await createLessonChatHost(hostOptions);
-  const restarted = await state();
-  assert.equal(restarted.messages.find(message => message.turnId === atExit.turnId).status, 'interrupted');
-  assert.equal(restarted.status.phase, 'disconnected');
-  const persisted = restarted.messages.find(message => message.turnId === staleQuestion.turnId);
-  assert.equal(persisted.status, 'interrupted');
-  assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
-  await signIn('Account B');
-  const reopened = await waitForPhase('connected');
-  assert.equal(reopened.workMode, 'draft');
-  assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
-  const afterRestart = turn(reopened.connectionId, 'search after restart');
-  assert.equal((await afterRestart).status, 200);
-  assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
+    host = await createLessonChatHost(hostOptions);
+    const restarted = await state();
+    assert.equal(restarted.messages.find(message => message.turnId === atExit.turnId).status, 'interrupted');
+    assert.equal(restarted.status.phase, 'disconnected');
+    const persisted = restarted.messages.find(message => message.turnId === staleQuestion.turnId);
+    assert.equal(persisted.status, 'interrupted');
+    assert.deepEqual(persisted.effects.map(effect => effect.status), ['confirmed', 'uncertain']);
+    await signIn('Account B');
+    const reopened = await waitForPhase('connected');
+    assert.equal(reopened.workMode, 'draft');
+    assert.match(JSON.stringify(reopened.messages), new RegExp(oldChatMarker));
+    const afterRestart = turn(reopened.connectionId, 'search after restart');
+    assert.equal((await afterRestart).status, 200);
+    assert.doesNotMatch(JSON.stringify(results.get('search after restart')), /SYNTHETIC_TURN_OF_A/);
 
-  // Personal startup opens local history before loading the signed kit at login.
-  await host.close();
-  let revoke;
-  const proof = 'sk-' + randomUUID();
-  const searchApproval = {
-    onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
-    async confirm(_id, hash, _signal, protocol) {
-      assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, protocol === 'search-v1' ? 'research-v3' : 'automation-v2', connected.connectionId])).digest('hex'));
-      return protocol === 'media-v1' ? proof : true;
-    },
+    // Personal startup opens local history before loading the signed kit at login.
+    await host.close();
+    let revoke;
+    const proof = 'sk-' + randomUUID();
+    const searchApproval = {
+      onMediaRevoke(callback) { revoke = callback; return () => { revoke = undefined; }; },
+      async confirm(_id, hash, _signal, protocol) {
+        assert.equal(hash, createHash('sha256').update(JSON.stringify([protocol, protocol === 'search-v1' ? 'research-v3' : 'automation-v2', connected.connectionId])).digest('hex'));
+        return protocol === 'media-v1' ? proof : true;
+      },
+    };
+    host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
+      prepareRuntime: async () => ({lessons})});
+    assert.equal((await state()).automation, undefined);
+    await signIn('Account B');
+    const connected = await waitForPhase('connected');
+    const enable = {enabled: true, kind: 'media', action: randomUUID()};
+    assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
+    assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
+    assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
+    assert.equal((await post('automation', {kind: 'image', enabled: true, action: randomUUID()}, connected.connectionId)).status, 200);
+    assert.deepEqual((await state()).automation.media, {enabled: true, imageOnly: true, needsDecision: false});
+    assert.equal((await post('automation', {kind: 'media', enabled: false}, connected.connectionId)).status, 200);
+    assert.equal((await state()).automation.media.enabled, false);
+    assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
+    assert.equal((await state()).automation.media.imageOnly, undefined);
+    assert.equal((await state()).automation.media.enabled, true);
+    assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft')).status, 200);
+    assert.equal((await state()).automation.media.enabled, true);
+    assert.ok(!JSON.stringify(await state()).includes(proof));
+    revoke();
+    assert.equal((await state()).automation.media.enabled, false);
+    assert.equal((await post('automation', {enabled: true, kind: 'search', action: randomUUID()}, connected.connectionId)).status, 200);
+    assert.equal((await state()).automation.search.enabled, true);
+    assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
+    assert.equal(revoke, undefined);
+    await signIn('Account C');
+    const other = await waitForPhase('connected');
+    assert.equal(other.automation.search.enabled, false);
+    assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
+    const modes = (await readdir(workspace)).filter(name => name.startsWith('work-mode-'));
+    for (const name of modes) {
+      const path = join(workspace, name);
+      if (JSON.parse(await readFile(path, 'utf8')).mode === 'draft') await writeFile(path, '{');
+    }
+    const locked = await state();
+    assert.equal(locked.workMode, undefined);
+    assert.equal(locked.workModeError, true);
+    assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
   };
-  host = await createLessonChatHost({...hostOptions, lessons: undefined, authoring: true, media: {}, searchApproval,
-    prepareRuntime: async () => ({lessons})});
-  assert.equal((await state()).automation, undefined);
-  await signIn('Account B');
-  const connected = await waitForPhase('connected');
-  const enable = {enabled: true, kind: 'media', action: randomUUID()};
-  assert.equal((await post('automation', enable, reopened.connectionId)).status, 409);
-  assert.equal((await post('automation', {...enable, key: proof}, connected.connectionId)).status, 400);
-  assert.equal((await post('automation', {...enable, limitCents: 50}, connected.connectionId)).status, 400);
-  assert.equal((await post('automation', {kind: 'image', enabled: true, action: randomUUID()}, connected.connectionId)).status, 200);
-  assert.deepEqual((await state()).automation.media, {enabled: true, imageOnly: true, needsDecision: false});
-  assert.equal((await post('automation', {kind: 'media', enabled: false}, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.media.enabled, false);
-  assert.equal((await post('automation', enable, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.media.imageOnly, undefined);
-  assert.equal((await state()).automation.media.enabled, true);
-  assert.equal((await setWorkMode(connected.connectionId, 'prepare', 'draft')).status, 200);
-  assert.equal((await state()).automation.media.enabled, true);
-  assert.ok(!JSON.stringify(await state()).includes(proof));
-  revoke();
-  assert.equal((await state()).automation.media.enabled, false);
-  assert.equal((await post('automation', {enabled: true, kind: 'search', action: randomUUID()}, connected.connectionId)).status, 200);
-  assert.equal((await state()).automation.search.enabled, true);
-  assert.equal((await post('logout', {}, connected.connectionId)).status, 200);
-  assert.equal(revoke, undefined);
-  await signIn('Account C');
-  const other = await waitForPhase('connected');
-  assert.equal(other.automation.search.enabled, false);
-  assert.equal((await setWorkMode(other.connectionId, 'draft', 'confirm')).status, 200);
-  const modes = (await readdir(workspace)).filter(name => name.startsWith('work-mode-'));
-  for (const name of modes) {
-    const path = join(workspace, name);
-    if (JSON.parse(await readFile(path, 'utf8')).mode === 'draft') await writeFile(path, '{');
-  }
-  const locked = await state();
-  assert.equal(locked.workMode, undefined);
-  assert.equal(locked.workModeError, true);
-  assert.equal((await turn(other.connectionId, 'stored mode is damaged')).status, 409);
-});
+}
 
 test('authorized material revisions remain available across recall, collection search and renaming', {timeout: 45_000}, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-collection-')));
