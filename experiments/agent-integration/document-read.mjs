@@ -35,8 +35,12 @@ export function htmlSource(html) {
 }
 
 export function htmlSearchText(html) {
-  const entities = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: ''};
-  return htmlSource(html).replace(/<!--[\s\S]*?-->|<[^<>]+>/g, ' ')
+  const entities = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '',
+    auml: 'ä', Auml: 'Ä', ouml: 'ö', Ouml: 'Ö', uuml: 'ü', Uuml: 'Ü', szlig: 'ß'};
+  // Preserve comparisons such as x < 5 and y > 3. Inline markup can split
+  // a single search term (H<sub>2</sub>O), while paragraphs separate words.
+  return htmlSource(html).replace(/<!--[\s\S]*?-->|<![^<>]*>|<\/?([a-z][\w:-]*)\b[^<>]*>/gi,
+    (_, tag) => /^(?:b|i|u|em|strong|span|sub|sup|mark)$/i.test(tag) ? '' : ' ')
     .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (original, key) => {
       if (!key.startsWith('#')) return Object.hasOwn(entities, key) ? entities[key] : original;
       const code = /^#x/i.test(key) ? parseInt(key.slice(2), 16) : Number(key.slice(1));

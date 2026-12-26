@@ -476,11 +476,22 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     await writing;
   }
 
+  function canManageDraft(id: string) {
+    const item = edits.current.get(id);
+    return pendingRef.current !== id && !fileReads.current.has(id) && !item?.error && !item?.value.clientTurnId;
+  }
+
   async function changeConversation(change: ConversationChange) {
     if (changingRef.current) return;
     changingRef.current = true;
     setChanging(true);
     try {
+      // A file read can finish after selection moves on. Its draft write must
+      // succeed before moving that conversation to the bin, where edits are rejected.
+      if (change.op === 'trash' && change.conversationId !== selected) {
+        const writer = edits.current.get(change.conversationId)?.writing;
+        if (writer) await writer;
+      }
       const current = selected ? edits.current.get(selected) : undefined;
       // Preserve the draft before an explicit switch. In-flight model work is
       // independent and can continue while another conversation is selected.
@@ -638,7 +649,7 @@ export function useLessonChat(lessonId: string, viewLessonId?: string) {
     practiceModels, practicePrompt,
     messages: practiceMessages ?? (selected ? snapshot?.messages ?? [] : []),
     context: snapshot?.lessonId === viewLessonId ? snapshot?.context ?? [] : [],
-    queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),
+    canManageDraft, queueDraftFiles, readingFiles: (id: string) => fileReads.current.has(id),
     readDraft, subscribeDraft: draftChanges.subscribe, draftsSaved, draftError: edit?.error, retryingDraft: Boolean(edit?.error && edit.writing),
     draftConflict: edit?.conflictVersion !== undefined, pending, recall, toggleRecall,
     editDraft: (id: string, patch: (value: ChatDraft) => Partial<ChatDraft>) => {

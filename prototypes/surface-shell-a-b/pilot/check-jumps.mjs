@@ -1,11 +1,11 @@
-import { previewUrl, chooseMaterials, waitForReplacement } from './check-preview.mjs';
+import { previewUrl, chooseMaterials, waitForReplacement, newPracticePage } from './check-preview.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 async function verify(engine) {
   const browser = await engine.launch();
   try {
     const errors = [];
-    const page = await browser.newPage({
+    const page = await newPracticePage(browser, {
       viewport: engine === webkit ? { width: 960, height: 680 } : { width: 1320, height: 840 },
       colorScheme: engine === webkit ? 'dark' : 'light',
     });
@@ -18,6 +18,10 @@ async function verify(engine) {
     });
     page.setDefaultTimeout(7500);
     await page.goto(previewUrl);
+    await page.getByRole('heading', { name: 'Meine Tafel', exact: true }).waitFor();
+    // Narrow teacher windows start with the archive folded.
+    const openArchive = page.locator('[aria-controls="archive-navigation"][aria-expanded="false"]:not([inert])');
+    if (await openArchive.isVisible()) await openArchive.click();
     await page.getByRole('button', { name: 'Meine Tafel', exact: true }).waitFor();
     const archiveList = page.locator('.archive-series .lesson-list').first();
     await archiveList.waitFor();
@@ -36,7 +40,7 @@ async function verify(engine) {
     const loading = page.locator('.lesson-dialog iframe[inert]');
     await loading.waitFor({ state: 'attached' });
     assert.equal(await loading.evaluate((el) => getComputedStyle(el).opacity), '0');
-    assert.ok(await page.getByText('Übung wird vorbereitet …').isVisible());
+    assert.ok(await page.getByText('Lektion wird vorbereitet …').isVisible());
     release();
     const f = page.frameLocator('.lesson-dialog iframe[aria-label="Materialien platzieren"]');
     await page.locator('.lesson-dialog.running iframe:not([inert])').waitFor();

@@ -3,10 +3,10 @@ import {Pencil, RotateCcw, Trash2} from 'lucide-react';
 import {t, uiLanguageTag} from './i18n';
 import {reorderSiblingIds, type CatalogDropPosition} from './lesson-catalog';
 import type {Conversation, LessonChat} from './lesson-chat-client';
-import {navigateMenu} from './menu-navigation';
+import {mountContextMenu, navigateMenu, type MenuAnchor} from './menu-navigation';
 
 type Target = {id: string; position: CatalogDropPosition};
-type Anchor = {item: Conversation; trigger: HTMLButtonElement; x: number; y: number};
+type Anchor = MenuAnchor & {item: Conversation};
 type Props = {
   chat: LessonChat;
   runningLabel?: string;
@@ -37,20 +37,9 @@ export function ChatConversationList({chat, runningLabel, canManage, onSelect, o
     const node = menu.current;
     if (!anchor) return;
     if (!node) { setAnchor(undefined); return; }
-    node.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - node.offsetWidth - 8)) + 'px';
-    node.style.top = Math.max(8, Math.min(anchor.y, window.innerHeight - node.offsetHeight - 8)) + 'px';
+    const cleanup = mountContextMenu(node, anchor, () => setAnchor(undefined));
     (node.querySelector<HTMLElement>('button:enabled') ?? node).focus({preventScroll: true});
-    function close(event: Event) {
-      if (!(event.target instanceof Node && node?.contains(event.target))) setAnchor(undefined);
-    }
-    window.addEventListener('pointerdown', close, true);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
+    return cleanup;
   }, [anchor, !!target]);
 
   function dismiss() {

@@ -11,7 +11,6 @@ type Playback = {
   signal: AbortSignal;
   player: Narrator;
   pointer: HTMLElement;
-  stopped: { current: boolean };
   lines: Tutorial['lines'];
   pauseAfterMs?: Tutorial['pauseAfterMs'];
   chapterOf: (cue: string) => number;
@@ -26,7 +25,6 @@ export function createTimeline({
   signal,
   player,
   pointer,
-  stopped,
   lines,
   pauseAfterMs = {},
   chapterOf,
@@ -37,15 +35,12 @@ export function createTimeline({
   play,
 }: Playback) {
   const check = () => signal.throwIfAborted();
-  let silentStart = 0;
   const sleep = async (ms: number) => {
-    while (ms > 0 || stopped.current) {
+    while (ms > 0 || player.paused) {
       check();
       const delay = Math.min(60, Math.max(1, ms || 60));
-      const before = performance.now();
       await new Promise((r) => setTimeout(r, delay));
-      if (!stopped.current) ms -= delay;
-      else silentStart += performance.now() - before;
+      if (!player.paused) ms -= delay;
     }
     check();
   };
@@ -59,15 +54,10 @@ export function createTimeline({
     throw Error('Tutorial target unavailable');
   }
   // Marks are relative to decoded speech, never to the start of a fetch.
-  // If playback fails, continue on a pausable silent timeline.
-  const elapsedTime = () => {
-    const elapsed = player.elapsed();
-    return elapsed === null ? performance.now() - silentStart : elapsed;
-  };
   async function at(ms: number) {
     while (true) {
       check();
-      if (!stopped.current && (elapsedTime() ?? -1) >= ms) return;
+      if (!player.paused && (player.elapsed() ?? -1) >= ms) return;
       await sleep(16);
     }
   }
@@ -80,7 +70,6 @@ export function createTimeline({
     setStep(name);
     if (before) await before();
     check();
-    silentStart = performance.now();
     play(name);
     const readingTime = Math.max(3000, lines[name].split(/\s+/).length * 350);
     await Promise.all([sleep(readingTime), motion?.()]);
@@ -140,16 +129,15 @@ export function createTimeline({
     while (!reduced && elapsed < duration) {
       const now = await new Promise<number>((resolve) => requestAnimationFrame(resolve));
       check();
-      if (!stopped.current) {
-        const clock = drag ? elapsedTime() : null;
+      if (!player.paused) {
+        const clock = drag ? player.elapsed() : null;
         elapsed =
           clock == null
             ? elapsed + Math.min(50, Math.max(0, now - previous))
             : Math.max(0, clock - drag!.move);
       }
-      if (stopped.current && drag) silentStart += Math.max(0, now - previous);
       previous = now;
-      if (stopped.current) continue;
+      if (player.paused) continue;
       // Minimum-jerk easing starts and ends with zero speed and acceleration.
       const t = Math.min(elapsed / duration, 1);
       const progress = t ** 3 * (10 + t * (-15 + 6 * t));

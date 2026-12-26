@@ -95,6 +95,58 @@ async function checkDraftRevert(browser, origin, lang) {
   await page.close();
 }
 
+async function checkBackgroundDraft(browser, origin, lang, workspace) {
+  const {page, issues, fixture} = await newConnectedPage(browser, origin, {width: 1190, height: 760});
+  await page.goto(origin + '/?lang=' + lang + (workspace ? '&workspace' : ''));
+  const overview = page.locator('.lesson-chat-overview');
+  const current = overview.locator('[data-conversation-id="current"]');
+  const older = overview.locator('[data-conversation-id="older"]');
+  const openList = async () => {
+    if (!workspace) await page.getByRole('button', {name: lang === 'de' ? 'Gespräche öffnen' : 'Open conversations'}).click();
+  };
+  await holdFileRead(page);
+  await page.locator('form.lesson-chat-composer input[type="file"]').setInputFiles({
+    name: 'Pending.txt', mimeType: 'text/plain', buffer: Buffer.from('Pending'),
+  });
+  await page.waitForFunction(() => window.finishFirstFile);
+  await openList();
+  await older.click();
+  await page.getByRole('heading', {name: 'Früherer Chat', exact: true}).waitFor();
+  await openList();
+  await current.click({button: 'right'});
+  const trash = overview.getByRole('menuitem', {name: lang === 'de' ? 'In den Papierkorb' : 'Move to bin'});
+  assert.ok(await trash.isDisabled(), 'The source conversation must stay protected during a background read');
+  const save = await holdChatRoute(page, 'conversation', () => page.evaluate(() => window.finishFirstFile()));
+  assert.equal(save.request().postDataJSON().conversationId, 'current');
+  // A bin request during the final write must stop if that write fails.
+  await trash.click();
+  await overview.locator('[data-conversation-id="current"][aria-disabled="true"]').waitFor();
+  await save.fulfill({status: 500, json: {error: 'Disk full'}});
+  await page.getByRole('alert').filter({hasText: 'Disk full'}).waitFor();
+  assert.ok(!fixture.mutations.some(change => change.op === 'trash'));
+  await current.click();
+  await page.locator('.chat-draft-files .chat-file-name').filter({hasText: 'Pending.txt'}).waitFor({state: 'attached'});
+  const retry = page.getByRole('button', {name: lang === 'de' ? 'Entwurf erneut speichern' : 'Retry saving draft'});
+  await retry.waitFor();
+  await openList();
+  await older.click();
+  await page.getByRole('heading', {name: 'Früherer Chat', exact: true}).waitFor();
+  await openList();
+  await current.click({button: 'right'});
+  assert.ok(await trash.isDisabled(), 'A failed background draft must remain recoverable');
+  await page.keyboard.press('Escape');
+  await current.click();
+  await retry.click();
+  await retry.waitFor({state: 'hidden'});
+  await page.reload();
+  await page.locator('.chat-draft-files .chat-file-name').filter({hasText: 'Pending.txt'}).waitFor({state: 'attached'});
+  await openList();
+  await current.click({button: 'right'});
+  assert.ok(await trash.isEnabled());
+  assert.deepEqual(issues, []);
+  await page.close();
+}
+
 async function checkDraftExit(browser, origin, lang) {
   const {page, issues} = await newConnectedPage(browser, origin);
   await page.addInitScript(() => {
@@ -486,6 +538,7 @@ try {
   for (const [engine, lang, workspace] of [[chromium, 'de', true], [webkit, 'en', false]]) {
     const browser = await engine.launch();
     try {
+      await checkBackgroundDraft(browser, origin, lang, workspace);
       await checkTouchShortcut(browser, origin, lang);
       const de = lang === 'de';
       const qaPreview = await newConnectedPage(browser, origin, {width: 860, height: 800});

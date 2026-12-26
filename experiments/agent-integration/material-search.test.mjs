@@ -31,6 +31,20 @@ function searchFixture({collection = true, entries = [], files, checkAccess, cat
   return {search, reads, tracked};
 }
 
+test('worksheet search preserves German entities, comparisons and inline formulas', async () => {
+  const {search} = searchFixture({entries: [
+    page('entities', '<p>Gr&ouml;&szlig;e der Fl&auml;che</p>'),
+    page('math', '<p>Wenn x < 5 und gleichzeitig y > 3 ist</p>'),
+    page('chemistry', '<p>H<sub>2</sub>O</p><p>Wasser</p>'),
+  ]});
+  for (const [query, path] of [['Größe der Fläche', 'entities'], ['gleichzeitig', 'math'], ['H2O', 'chemistry']]) {
+    const {matches} = await search(query);
+    assert.deepEqual(matches.map(item => item.path), [path], query);
+    assert.ok(matches[0].excerpt.includes(query));
+  }
+  assert.deepEqual((await search('H2OWasser')).matches, []);
+});
+
 test('photo clues find text beyond previews, exact phrase first, no markup or full source', async () => {
   const {search, tracked} = searchFixture({entries: [
     page('another', '<p>Leni fährt mit der Feldbahn</p>'),

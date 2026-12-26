@@ -66,7 +66,6 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
   const demo = !session.practice;
   const ended = demo && complete;
   const endTitle = ended ? 'Zur Tafel' : demo ? 'Vorführung beenden' : 'Übung beenden';
-  const stopped = useRef(false);
 
   const [destination, seek] = useState(initialStep ?? 0);
   const chapter = step === 'preparing' ? destination : chapterOf(step);
@@ -122,7 +121,6 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
 
   useEffect(() => () => player.stop(), [player]);
   useEffect(() => {
-    stopped.current = frozen;
     player.pause(frozen);
     session.pause?.(frozen);
     const animations = cursor.current?.getAnimations({ subtree: true }) ?? [];
@@ -135,7 +133,7 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
     const enabled = !audio || problem;
     player.mute(!enabled);
     setAudio(enabled);
-    if (enabled && player.elapsed() === null) {
+    if (enabled && player.usingFallback) {
       player.unlock();
       play(step);
     }
@@ -237,7 +235,6 @@ function Guide({ session }: { session: ReturnType<typeof lesson.create> }) {
       signal: control.signal,
       player,
       pointer,
-      stopped,
       lines,
       pauseAfterMs: lesson.pauseAfterMs,
       chapterOf,

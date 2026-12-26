@@ -1,10 +1,10 @@
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
-import { withTeacher, waitForReplacement } from './check-preview.mjs';
+import { withTeacher, waitForReplacement, newPracticePage } from './check-preview.mjs';
 
 async function verify(engine, url) {
   const browser = await engine.launch();
-  const page = await browser.newPage({
+  const page = await newPracticePage(browser, {
     viewport: engine === webkit ? { width: 960, height: 680 } : { width: 1320, height: 840 },
     colorScheme: engine === webkit ? 'dark' : 'light',
   });

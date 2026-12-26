@@ -112,8 +112,10 @@ When a pointer crosses onto a separate add or restore button, clear the
 parent hover immediately. A labelled action remains a single target.
 
 Other neutral buttons use the internal `--button-hover-bg` surface for
-pointer and keyboard. Keep focus visible inside the control. Check the
-toolbar, both sidebars and keyboard focus with `lesson-chat-shell.browser.mjs`
+pointer and keyboard. Keep focus visible inside the control. With forced system colours, use
+an inset system highlight outline because background cues can disappear.
+Keep toolbar masks visible in the parent button’s system text colour.
+Check the toolbar, both sidebars and keyboard focus with `lesson-chat-shell.browser.mjs`
 after building, and run `npm run test:button-states` for shared controls.
 
 Selected material quick actions use `--on-accent` on `--accent`. Hover and keyboard focus change the background to `--accent-strong` while keeping the icon legible. Disabled actions keep their resting appearance on hover.

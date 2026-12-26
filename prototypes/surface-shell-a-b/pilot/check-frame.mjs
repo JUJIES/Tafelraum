@@ -1,13 +1,13 @@
 // Compare actual pointer paints across the teacher and isolated practice frame.
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { withTeacher, chooseWelcome, waitForReplacement } from './check-preview.mjs';
+import { withTeacher, chooseWelcome, waitForReplacement, newPracticePage } from './check-preview.mjs';
 
 async function verify(engine, url) {
   const browser = await engine.launch();
   try {
     const dark = engine === webkit;
-    const page = await browser.newPage({ viewport: dark ? {width:960,height:680} : {width:1320,height:840}, colorScheme:dark?'dark':'light' });
+    const page = await newPracticePage(browser, { viewport: dark ? {width:960,height:680} : {width:1320,height:840}, colorScheme:dark?'dark':'light' });
     const screen = async name => {
       if (process.env.PILOT_SCREEN) await page.screenshot({path:process.env.PILOT_SCREEN+'-'+engine.name()+'-'+name+'.png'});
     };

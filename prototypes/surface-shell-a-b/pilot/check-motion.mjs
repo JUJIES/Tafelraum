@@ -1,4 +1,4 @@
-import { previewUrl, chooseMaterials, waitForReplacement } from './check-preview.mjs';
+import { previewUrl, chooseMaterials, waitForReplacement, newPracticePage } from './check-preview.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 
@@ -7,7 +7,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 async function verify(engine, width, height) {
   const browser = await engine.launch();
   try {
-    const page = await browser.newPage({ viewport: { width, height } });
+    const page = await newPracticePage(browser, { viewport: { width, height } });
     page.setDefaultTimeout(10000);
     await page.goto(previewUrl);
     await page.getByRole('button', { name: 'Lektionen' }).click();

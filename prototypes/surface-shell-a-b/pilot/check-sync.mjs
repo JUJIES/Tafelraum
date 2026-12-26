@@ -1,23 +1,8 @@
 // Browser probe for the integrated lesson check. Observe rendered targets and
 // dispatched events on the actual audio clock, independent of the guide timers.
-import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-const timing = JSON.parse(readFileSync(new URL('./tutorials/materials/timing.json', import.meta.url)));
-
 export async function watchSync(page) {
   await page.addInitScript(() => {
-    // Silence only the hardware output. Keep the lesson clock, mute control
-    // and effects upstream of this test-only gain in each preview frame.
-    const connect = AudioNode.prototype.connect;
-    AudioNode.prototype.connect = function (destination, ...ports) {
-      if (destination !== this.context.destination) return connect.call(this, destination, ...ports);
-      const silent = this.context.createGain();
-      silent.gain.value = 0;
-      connect.call(this, silent, ...ports);
-      connect.call(silent, destination);
-      window.lessonOutputMuted = silent.gain.value === 0;
-      return destination;
-    };
     const start = AudioBufferSourceNode.prototype.start;
     const marks = (window.lessonMarks = {});
     let clock;
@@ -159,7 +144,7 @@ export async function watchSync(page) {
     };
   });
 }
-export async function checkSync(frame, engine, expectedTiming = timing) {
+export async function checkSync(frame, engine, expectedTiming) {
   const marks = await frame.locator('.pil').evaluate(() => window.lessonMarks);
   console.log(engine.name(), marks);
   for (const [cue, entries] of Object.entries(expectedTiming)) {

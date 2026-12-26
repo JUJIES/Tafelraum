@@ -3,7 +3,7 @@
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withTeacher, waitForReplacement } from './check-preview.mjs';
+import { withTeacher, waitForReplacement, newPracticePage } from './check-preview.mjs';
 import { watchSync, checkSync } from './check-sync.mjs';
 
 const timing = JSON.parse(readFileSync(new URL('./tutorials/welcome/timing.json', import.meta.url)));
@@ -48,7 +48,7 @@ async function expectSilentOutput(frame) {
 
 async function verify(engine, previewUrl, teacherTitle) {
   const browser = await engine.launch();
-  const page = await browser.newPage({
+  const page = await newPracticePage(browser, {
     viewport: engine === webkit ? { width: 960, height: 680 } : { width: 1320, height: 840 },
     colorScheme: engine === webkit ? 'dark' : 'light',
   });
@@ -164,9 +164,10 @@ async function verify(engine, previewUrl, teacherTitle) {
         }), 'The demo bar must pulse once or hold a steady outline with reduced motion');
         await bar.waitFor({ state: 'detached' });
         const list = frame.getByRole('navigation', { name: 'Schritte' });
-        await list.locator('[aria-current="step"]').waitFor();
-        assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
-        assert.equal(await frame.locator('.pil.bar').getAttribute('data-paused'), 'false');
+        // The narrated peek closes on its own. Observe all three conditions
+        // in one frame so the menu cannot close between browser round trips.
+        const preview = frame.locator('body:has(.pil.bar[data-paused="false"]):has([data-guide-control="steps"][aria-expanded="true"])');
+        await preview.getByRole('navigation', { name: 'Schritte' }).locator('[aria-current="step"]').waitFor();
         await screen('steps');
         await list.waitFor({ state: 'detached' });
         await frame.locator('[data-guide-control="exit"][data-guide-icon]').waitFor();

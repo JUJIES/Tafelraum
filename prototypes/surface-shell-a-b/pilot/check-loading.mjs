@@ -2,13 +2,13 @@
 // No child may start before the board is ready and its writes have settled.
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { chooseWelcome, withTeacher } from './check-preview.mjs';
+import { chooseWelcome, withTeacher, newPracticePage } from './check-preview.mjs';
 
 async function verify(engine, url) {
   const browser = await engine.launch();
   const gate = Promise.withResolvers();
   try {
-    const page = await browser.newPage();
+    const page = await newPracticePage(browser);
     page.setDefaultTimeout(9000);
     let launches = 0;
     page.on('request', (req) => {

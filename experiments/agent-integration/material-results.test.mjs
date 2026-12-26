@@ -241,7 +241,39 @@ function loseAcknowledgements(lessons, method, onWrite) {
   return () => { lessons.forTeacher = bind; };
 }
 
-test('private results survive generation and host replacement and adopt via the regular archive', {timeout: 90_000}, async t => {
+async function success(response) {
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  return body;
+}
+
+// Keep one real conversation and archive. Node reports failed subtests without
+// rejecting t.test(), so never run dependent checks after an incomplete phase.
+test('private results survive generation and host replacement and adopt via the regular archive', async t => {
+  async function phase(name, timeout, run) {
+    let completed = false, result;
+    await t.test(name, {timeout}, async step => {
+      result = await run();
+      completed = !step.signal.aborted;
+    });
+    assert.ok(completed, 'Incomplete prerequisite: ' + name);
+    return result;
+  }
+
+  const session = await phase('generate eight private offers without archive writes', 45_000,
+    () => generatePrivateOffers(t));
+  await phase('check board dependencies before replacement', 45_000, session.checkBoardOffers);
+  const revision = await phase('replace host, verify recipient and revise the worksheet', 60_000,
+    () => restartAndRevise(session));
+  await phase('verify isolated previews, media ranges and expired URLs', 30_000,
+    () => checkPrivatePreviews(session, revision));
+  const receipts = await phase('adopt once and recover lost acknowledgements', 60_000,
+    () => adoptPrivateOffers(session));
+  await phase('check source changes, interrupted reuse and purge after restart', 45_000,
+    () => checkResultRecovery(session, receipts));
+});
+
+async function generatePrivateOffers(t) {
   const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
   const {cleanup, archive, workspace, lessons, destination} = await lessonFixture(t);
   let host;
@@ -417,11 +449,6 @@ test('private results survive generation and host replacement and adopt via the 
     method: 'POST', headers: {Origin: apiOrigin, 'Content-Type': 'application/json', 'X-Tafelraum-Chat-Connection': connectionId},
     body: JSON.stringify({conversationId, ...data}),
   });
-  async function success(response) {
-    const body = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(body));
-    return body;
-  }
   for (const text of ['Dateien und Link', 'Arbeitsblatt und Karte', 'Freies Arbeitsblatt']) {
     const attachments = text === 'Dateien und Link' ? [
       {name: 'Quelle.txt', data: Buffer.from('Beispiel').toString('base64')},
@@ -435,39 +462,56 @@ test('private results survive generation and host replacement and adopt via the 
   assert.ok(offered.every(item => !item.files && !item.url));
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 0);
 
-  await lessons.archiveCommand('open', {lesson: destination});
   const runOnBoard = async text => success(await post('turn', {clientTurnId: randomUUID(), text, lessonId: destination}));
-  async function makeBoardOffer(text) {
-    await runOnBoard(text);
-    return (await state()).messages.at(-1).artifacts[0].id;
+  async function checkBoardOffers() {
+    await lessons.archiveCommand('open', {lesson: destination});
+    async function makeBoardOffer(text) {
+      await runOnBoard(text);
+      return (await state()).messages.at(-1).artifacts[0].id;
+    }
+    beforeImageOffer = await makeBoardOffer('Vor der Aufnahme');
+    await runOnBoard('Nur betrachten');
+    afterImageOffer = await makeBoardOffer('Nach der Aufnahme');
+    protectedOffer = await makeBoardOffer('Bildabhängiges Ergebnis');
+    await runOnBoard('Angebote wieder öffnen');
   }
-  beforeImageOffer = await makeBoardOffer('Vor der Aufnahme');
-  await runOnBoard('Nur betrachten');
-  afterImageOffer = await makeBoardOffer('Nach der Aufnahme');
-  protectedOffer = await makeBoardOffer('Bildabhängiges Ergebnis');
-  await runOnBoard('Angebote wieder öffnen');
-
-  await host.close();
-  host = await createLessonChatHost(options);
-  await host.startFixture(apiOrigin + '/different-fixture');
-  connectionId = (await state()).connectionId;
-  assert.ok((await state()).messages.flatMap(message => message.artifacts ?? []).every(item => item.status === 'unavailable'));
+  async function replaceHost() {
+    await host.close();
+    host = await createLessonChatHost(options);
+  }
+  async function connect(model) {
+    await host.startFixture(model);
+    connectionId = (await state()).connectionId;
+  }
+  const preview = artifactId => post('artifact-preview', {artifactId}).then(success);
+  const openPackage = async (artifactId, role) => apiOrigin + (await success(await post('artifact-open', {artifactId, role}))).path;
+  const adopt = (artifactId, lessonId = destination) => post('artifact-adopt', {artifactId, lessonId});
   const [image, audio, document, film, link, worksheet, interactive, freeWorksheet] = offered;
+  revisionSource = freeWorksheet.id;
+  return {archive, lessons, destination, conversationId, apiOrigin, lessonChatPrefix, localModel,
+    state, post, runOnBoard, checkBoardOffers, replaceHost, connect, preview, openPackage, adopt,
+    offers: {image, audio, document, film, link, worksheet, interactive, freeWorksheet}};
+}
+
+async function restartAndRevise({lessons, destination, apiOrigin, localModel, state, post, runOnBoard,
+  replaceHost, connect, preview, offers}) {
+  const {image, audio, worksheet, interactive, freeWorksheet} = offers;
+  await replaceHost();
+  await connect(apiOrigin + '/different-fixture');
+  assert.ok((await state()).messages.flatMap(message => message.artifacts ?? []).every(item => item.status === 'unavailable'));
   assert.equal(interactive.hasAudio, true);
-  assert.equal(offered.filter(item => item.hasAudio).length, 1);
+  assert.equal(Object.values(offers).filter(item => item.hasAudio).length, 1);
   assert.ok((await state()).messages.flatMap(message => message.artifacts ?? []).every(item => !item.hasAudio));
   assert.equal((await post('artifact-preview', {artifactId: image.id})).status, 409);
-  await host.startFixture(localModel);
-  connectionId = (await state()).connectionId;
+  await connect(localModel);
   await runOnBoard('Angebote wieder öffnen');
-  const preview = artifactId => post('artifact-preview', {artifactId}).then(success);
   assert.deepEqual(Buffer.from((await preview(image.id)).data, 'base64'), png);
   assert.deepEqual(Buffer.from((await preview(audio.id)).data, 'base64'), wav);
   assert.equal((await preview(worksheet.id)).type, 'image/png');
   assert.equal((await preview(interactive.id)).type, 'image/png');
   const originalThumbnail = await preview(freeWorksheet.id);
   assert.equal(originalThumbnail.type, 'image/png');
-  revisionSource = freeWorksheet.id;
+  const revisionSource = freeWorksheet.id;
   const beforeRevision = (await state()).messages.map(message => message.turnId);
   await success(await post('turn', {clientTurnId: randomUUID(), text: 'Arbeitsblatt nach Neustart überarbeiten'}));
   const {messages: afterRevision} = await state();
@@ -481,9 +525,12 @@ test('private results survive generation and host replacement and adopt via the 
   assert.notEqual(revisedThumbnail.data, originalThumbnail.data);
   assert.deepEqual(await preview(revisionSource), originalThumbnail);
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, 0);
+  return revision;
+}
 
+async function checkPrivatePreviews({apiOrigin, post, openPackage, offers}, revision) {
+  const {image, film, interactive, worksheet, freeWorksheet} = offers;
   assert.equal((await post('artifact-open', {artifactId: image.id})).status, 409);
-  const openPackage = async (artifactId, role) => apiOrigin + (await success(await post('artifact-open', {artifactId, role}))).path;
   const openEmbedded = async artifactId => apiOrigin + (await success(await post('artifact-open', {artifactId, embedded: true}))).path;
   const filmUrl = await openEmbedded(film.id);
   const frame = await fetch(filmUrl, {headers: {range: 'bytes=4-7'}});
@@ -545,10 +592,12 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal((await fetch(browserUrl + '.unknown')).status, 404);
   assert.equal((await fetch(browserUrl, {method: 'POST'})).status, 404);
   assert.equal((await fetch(browserUrl.replace(/__[a-z_]+\/[^/]+/, '__chat_material/' + randomUUID()))).status, 404);
+}
 
+async function adoptPrivateOffers({archive, lessons, destination, conversationId, state, post, adopt, offers}) {
+  const {image, audio, document, film, link, worksheet, freeWorksheet, interactive} = offers;
   await lessons.archiveCommand('open', {lesson: destination});
   const before = await lessons.inspectCanvas(destination);
-  const adopt = (artifactId, lessonId = destination) => post('artifact-adopt', {artifactId, lessonId});
   assert.equal((await adopt(image.id, lessons.seed.previousID)).status, 409);
   const simultaneous = await Promise.all([adopt(image.id), adopt(image.id)]);
   assert.ok(simultaneous.some(response => response.status === 200));
@@ -598,7 +647,12 @@ test('private results survive generation and host replacement and adopt via the 
   for (const [name, source] of [['Bild.png', png], ['Ton.wav', wav], ['Messung.pdf', await readFile(pdf)], ['Erklärung.mp4', await readFile(video)]]) {
     assert.deepEqual(await readFile(join(archive, inventory.basis.archivePath, name)), source);
   }
+  return {before, inventory, savedImage};
+}
 
+async function checkResultRecovery({archive, lessons, destination, conversationId, apiOrigin, lessonChatPrefix,
+  state, post, runOnBoard, preview, adopt, openPackage, replaceHost, offers}, {before, inventory, savedImage}) {
+  const {interactive, image} = offers;
   await success(await post('turn', {clientTurnId: randomUUID(), text: 'Ergebnis aus Quelle', lessonId: destination}));
   const sourced = (await state()).messages.at(-1).artifacts[0];
   const archiveSource = join(archive, inventory.basis.archivePath, 'Messung.pdf');
@@ -649,13 +703,12 @@ test('private results survive generation and host replacement and adopt via the 
   assert.equal(await readFile(privateImage, 'utf8'), 'Substituted');
   await rm(privateDirectory);
   await rename(displaced, privateDirectory);
-  await host.close();
-  host = await createLessonChatHost(options);
+  await replaceHost();
   await assert.rejects(readFile(privateImage), {code: 'ENOENT'});
   await success(await post('conversation', {op: 'purge', revision: trash.revision, confirmed: true}));
   // The interrupted turn added a link. Its image reused the earlier identical PNG.
   assert.equal((await lessons.archiveCommand('materials', {lesson: destination})).materials.length, inventory.materials.length + 1);
-});
+}
 
 test('private uploads and generated files retain independent lesson receipts across removal and restart', {timeout: 45_000}, async t => {
   const {createLessonChatHost, lessonChatPrefix} = await import('./chat-host.mjs');
@@ -675,11 +728,6 @@ test('private uploads and generated files retain independent lesson receipts acr
   await conversations.putTurn(conversationId, {turnId: randomUUID(), requestHash: 'synthetic', status: 'completed',
     question: 'Bild?', answer: 'Fertig.', recipient, artifacts: [image], uploads: [{...upload, index: 0}],
     dependencies: {contexts: [], materials: [], conversations: [], collection: false, shareable: true}});
-  async function success(response) {
-    const body = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(body));
-    return body;
-  }
   const state = (lesson = '') => fetch(apiOrigin + lessonChatPrefix + 'state?lesson=' + encodeURIComponent(lesson),
     {headers: {'X-Tafelraum-Agent': '1'}}).then(success);
   async function start() {

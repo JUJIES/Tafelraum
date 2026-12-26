@@ -10,13 +10,43 @@ import {chromium, webkit} from 'playwright';
 import {createDesktopServer} from './desktop-server.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'teacher-chat-shell-'));
-const server = await createDesktopServer({archiveRoot: join(root, 'archive'), webRoot: fileURLToPath(new URL('./dist', import.meta.url))});
-const origin = 'http://127.0.0.1:' + server.address().port;
 const evidence = process.env.TAFELRAUM_CHAT_SCREENSHOTS;
+const webRoot = fileURLToPath(new URL('./dist', import.meta.url));
+
+async function checkRepeatedDrop(page, sent, draft, archivePath) {
+  const canvas = page.locator('.canvas-engine').first();
+  const dialog = page.locator('dialog[open][aria-labelledby="material-duplicate-title"]');
+  const repeat = () => draft.dragTo(canvas, {targetPosition:{x:320,y:280}});
+  const board = new URL('/api/archive/lessons/lesson-start/board', page.url()).href;
+  const copies = snapshot => snapshot.elements.filter(element =>
+    !element.isDeleted && element.type === 'image' && element.customData?.archiveMaterialPath === archivePath);
+
+  // The toolbar is already enabled while the first transfer is in flight.
+  const pending = await holdChatRoute(page, 'artifact-adopt', () =>
+    sent.dragTo(canvas, {targetPosition:{x:240,y:240}}));
+  await repeat();
+  assert.equal(await dialog.count(), 0, 'No duplicate prompt before the first placement');
+  await Promise.all([
+    page.waitForResponse(response => response.url() === board && response.ok()
+      && response.request().method() === 'PUT' && copies(response.request().postDataJSON()).length === 1),
+    pending.fallback(),
+  ]);
+  await repeat();
+  await dialog.getByText('Abbrechen', {exact:true}).click();
+  await dialog.waitFor({state:'detached'});
+  const saved = await page.request.get(board);
+  assert.ok(saved.ok());
+  assert.equal(copies(await saved.json()).length, 1, 'Cancelling must keep just the original image');
+}
+
 try {
   for (const engine of [chromium, webkit]) {
-    const browser = await engine.launch();
+    // The uploads have different names but identical bytes. Each run needs a fresh board.
+    const server = await createDesktopServer({archiveRoot: join(root, engine.name()), webRoot});
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    let browser;
     try {
+      browser = await engine.launch();
       const {page, issues} = await newChatPage(browser, {
         viewport: {width: 1360, height: 850}, colorScheme: 'dark', locale: 'de-DE',
       });
@@ -326,11 +356,11 @@ try {
             const top = rect('.topbar').bottom;
             const vertical = side === 'left' || side === 'right';
             const fits = vertical
-              ? bar.top === top && bar.bottom === innerHeight && board.top === top && board.bottom === innerHeight - 10
+              ? bar.top === top && bar.bottom === innerHeight && board.top === top && board.bottom === innerHeight
                 && (side === 'left' ? bar.left === left && bar.right === board.left && board.right === right
                   : board.left === left && board.right === bar.left && bar.right === right)
               : bar.left === left && bar.right === right && board.left === left && board.right === right
-                && (side === 'top' ? bar.top === top && bar.bottom === board.top && board.bottom === innerHeight - 10
+                && (side === 'top' ? bar.top === top && bar.bottom === board.top && board.bottom === innerHeight
                   : board.top === top && board.bottom === bar.top && bar.bottom === innerHeight);
             const buttons = [...document.querySelectorAll('.toolbar-items button')];
             const invalid = buttons.filter(button => {
@@ -630,13 +660,7 @@ try {
       await sent.dragTo(panel.locator('.lesson-material-header'));
       await page.getByText('Bereits im Materialarchiv',{exact:true}).waitFor();
       await panel.getByLabel('Material schließen').click();
-      const canvasTarget = page.locator('.canvas-engine').first();
-      await sent.dragTo(canvasTarget, {targetPosition:{x:240,y:240}});
-      await page.waitForFunction(() => document.querySelector('.canvas-history-actions button:not(:disabled)'));
-      await draft.dragTo(canvasTarget, {targetPosition:{x:320,y:280}});
-      const duplicate = page.locator('dialog[open][aria-labelledby="material-duplicate-title"]');
-      await duplicate.waitFor();
-      await duplicate.getByText('Abbrechen').click();
+      await checkRepeatedDrop(page, sent, draft, stored.archiveMaterialPath);
       await page.setViewportSize({width: 1100, height: 800});
       await page.getByRole('button', {name:'Arbeitsbereich öffnen'}).click();
       await page.locator('.lesson-chat-panel[data-workspace]').waitFor();
@@ -656,10 +680,12 @@ try {
       await targets.waitFor({state:'detached'});
       assert.deepEqual(issues, []);
       console.log(engine.name(), 'connection, docks, Room isolation, zoom, drafts and material previews passed');
-    } finally { await browser.close(); }
+    } finally {
+      server.close();
+      server.closeAllConnections();
+      await browser?.close();
+    }
   }
 } finally {
-  server.close();
-  server.closeAllConnections();
   await rm(root, {recursive: true, force: true});
 }

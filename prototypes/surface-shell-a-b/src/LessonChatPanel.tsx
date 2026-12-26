@@ -549,7 +549,7 @@ export function LessonChatPanel({chat, canvasUsage, materialRevision, lessonId, 
   }), [materialActions, chat, lessonId, lessonName, undoHintEffectId, conversationId, onFollow, onWorkspaceChange]);
   const saved = chat.context;
   const manageable = (item: Conversation) => !chat.changing && chat.running?.conversationId !== item.id
-    && chat.pending !== item.id && !reading && !chat.draftError && (item.id !== conversationId || !draft.clientTurnId);
+    && chat.canManageDraft(item.id);
   const canManage = conversation && manageable(conversation);
   const edit = (patch: Partial<ChatDraft>) => {
     if (conversationId) chat.editDraft(conversationId, () => patch);

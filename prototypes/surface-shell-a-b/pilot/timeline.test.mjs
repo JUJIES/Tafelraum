@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Narrator } from './voice.ts';
 import { createTimeline } from './timeline.ts';
 
 test('present waits for reading and motion even after a short clip, then applies the cue pause', async (t) => {
@@ -9,7 +10,6 @@ test('present waits for reading and motion even after a short clip, then applies
   const timeline = createTimeline({
     signal: new AbortController().signal,
     player: { finished: () => finished, elapsed: () => Date.now() - start },
-    stopped: { current: false },
     lines: { first: 'Eins', second: 'Zwei', third: 'Drei' },
     pauseAfterMs: { first: 0, second: 450 },
     chapterOf: () => 0,
@@ -50,4 +50,41 @@ test('demonstrated releases play one cue, strokes and aborted actions stay quiet
   controller.abort();
   assert.throws(() => timeline.release(), { name: 'AbortError' });
   assert.deepEqual(events, [['click', 1], ['click', 0.75], ['drop', 1]]);
+});
+
+test('muted chapter entry counts a pause once across simultaneous reading and motion', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(performance, 'now', () => Date.now());
+  const lines = { first: 'Eins' };
+  const player = new Narrator(lines, { './audio/first.mp3': 'local' }, true);
+  const timeline = createTimeline({
+    signal: new AbortController().signal,
+    player,
+    lines,
+    chapterOf: () => 0,
+    from: 0,
+    mark() {},
+    setStep() {},
+    play: name => player.play(name, () => {}),
+  });
+  const start = Date.now();
+  let arrival;
+  const run = timeline.present('first', async () => {
+    await timeline.at(960);
+    arrival = Date.now() - start;
+  });
+  async function advance(ms) {
+    for (let i = 0; i < ms; i += 4) {
+      t.mock.timers.tick(4);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  }
+  await advance(240);
+  player.pause(true);
+  await advance(1200);
+  assert.equal(arrival, undefined);
+  player.pause(false);
+  await advance(4000);
+  await run;
+  assert.equal(arrival, 2160);
 });

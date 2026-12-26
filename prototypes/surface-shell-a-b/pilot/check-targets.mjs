@@ -3,7 +3,7 @@
 import welcome from './tutorials/welcome/chapters.json' with { type: 'json' };
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
-import { chooseMaterials, waitForReplacement, withTeacher } from './check-preview.mjs';
+import { chooseMaterials, waitForReplacement, withTeacher, newPracticePage } from './check-preview.mjs';
 
 async function verify(engine) {
   const browser = await engine.launch();
@@ -12,7 +12,7 @@ async function verify(engine) {
     // Each concurrent teacher needs its own archive, including on first desktop launch.
     const lessons = process.argv.includes('--reference') ? ['materials', 'welcome'] : ['welcome'];
     await Promise.all(lessons.map((lesson) => withTeacher(engine, async (_, url) => {
-      const page = await browser.newPage({ viewport: { width: 1024, height: 560 } });
+      const page = await newPracticePage(browser, { viewport: { width: 1024, height: 560 } });
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.setDefaultTimeout(16000);

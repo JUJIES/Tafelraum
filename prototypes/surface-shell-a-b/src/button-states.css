@@ -78,7 +78,10 @@ button:focus-visible {
 }
 
 @media (forced-colors: active) {
-  :root :is(.app-shell button, button.icon-hover-button):focus-visible { outline: 2px solid Highlight; }
+  /* The mask uses its background as ink. Keep the button's system text color. */
+  .fluent-toolbar-icon { forced-color-adjust: preserve-parent-color; }
+  /* System colors suppress the usual background cues. Override local outline resets. */
+  button:focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px; }
 }
 
 /* Semantic actions keep their color; pointer and keyboard use the same emphasis. */

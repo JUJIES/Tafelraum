@@ -96,6 +96,14 @@ fresh synthetic archive, desktop server and teacher page per test. Register
 dependent resources with the fixture's `cleanup` function. It runs callbacks
 in reverse order before removing the archive, even if a close fails.
 
+Run the private result lifecycle from the repository root with
+`node --test --test-name-pattern='private results survive' experiments/agent-integration/material-results.test.mjs`.
+Its six sequential subtests share one conversation, archive and teacher.
+Read the phase times separately for generation, board access, restart and
+revision, previews, adoption and recovery. Each phase has its own deadline.
+A failure stops dependent checks. Run the parent to preserve the original
+offers, host replacement and receipts across these boundaries.
+
 For host polling, use `test-support/poll.mjs` with the suite's existing attempt
 count and interval. Label the expected event without including request data.
 For one-shot browser requests, use `holdChatRoute` in the shell's
@@ -225,6 +233,8 @@ its own search. Each call checks at most 16 lessons and 40 entries, returning
 up to 10 matches with excerpts of at most 300 characters. Exact phrases rank
 first within that batch. Pass `next` as `after` with unchanged filters.
 Restart after catalogue changes. `unavailable` counts failed extractions.
+HTML search decodes German umlaut and ß entities, preserves comparisons
+and joins inline text such as `H<sub>2</sub>O` into `H2O`.
 Lesson titles and names can match even without readable text. A full
 lesson-title match (`match: "lesson"`) returns the material without opening
 its document. Mixed hits are labelled `lesson+name` or `lesson+text`.

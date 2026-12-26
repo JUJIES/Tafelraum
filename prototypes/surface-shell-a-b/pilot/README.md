@@ -47,6 +47,17 @@ Reuse existing examples by listing their folder IDs in `sample.json` (for exampl
 
 ## Targeted checks
 
+Use `newPracticePage` from [check-preview.mjs](check-preview.mjs) for automated
+playback. It silences the hardware output in every replacement frame while
+leaving the audio clock and controls active. Each lesson check supplies its
+own timing table to `checkSync`. Keep lesson-specific observations in the
+browser probes and the actual sequence in the lesson module.
+
+Run `node --test pilot/timeline.test.mjs` for the shared cue clock. After a
+muted jump or unavailable recording, `Narrator` measures silent time and
+accounts for each pause once. Concurrent reading, motion and drag waits
+must never adjust that clock. Muting a running clip keeps its audio clock.
+
 Run `node pilot/check-targets.mjs` for translated labels, renamed records and a clipped side toolbar at 1024 × 560. Run `node pilot/check-loading.mjs` for a delayed initial board. Use a running preview or append `--desktop` after building. To include placement too, run `node pilot/check-targets.mjs --reference` against the reference preview.
 
 ## Placement reference only

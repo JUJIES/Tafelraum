@@ -34,7 +34,9 @@ export class Narrator {
   private readonly lines: Record<string, string>;
   private readonly clips: Record<string, string>;
   private muted: boolean;
-  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false, private readonly effects: LessonEffects = {}) {
+  private readonly effects: LessonEffects;
+  constructor(lines: Record<string, string>, clips: Record<string, string>, muted = false, effects: LessonEffects = {}) {
+    this.effects = effects;
     this.lines = lines;
     this.clips = clips;
     this.muted = muted;
@@ -55,19 +57,26 @@ export class Narrator {
   private end: Promise<void> = Promise.resolve();
   private cancel?: () => void;
 
-  private paused = false;
+  // Reading, cue marks and dragging can wait concurrently. Only the player
+  // accounts for pauses, including when a chapter starts without Web Audio.
+  private pausedAt?: number;
+  private silentStart = 0;
+  get paused() { return this.pausedAt !== undefined; }
+  get usingFallback() { return this.failed; }
   // Keep the clip clock running when muted. Pausing suspends the entire clock.
   mute(value: boolean) {
     this.muted = value;
     if (this.output) this.output.gain.value = value ? 0 : 1;
   }
   elapsed() {
-    if (this.failed) return null;
+    if (this.failed) return (this.pausedAt ?? performance.now()) - this.silentStart;
     if (this.started === undefined || !this.context) return undefined;
     return (this.context.currentTime - this.started) * 1000;
   }
   pause(value: boolean) {
-    this.paused = value;
+    if (value === this.paused) return;
+    if (this.pausedAt !== undefined) this.silentStart += performance.now() - this.pausedAt;
+    this.pausedAt = value ? performance.now() : undefined;
     if (!this.context) return;
     if (value) void this.context.suspend();
     else void this.context.resume();
@@ -84,17 +93,20 @@ export class Narrator {
   }
   play(name: string, onProblem: (error: boolean) => void) {
     this.stop();
+    const silent = (problem: boolean) => {
+      this.silentStart = this.pausedAt ?? performance.now();
+      this.failed = true;
+      onProblem(problem);
+    };
     const url = this.clips['./audio/' + name + '.mp3'];
     // A replacement frame after a muted seek has no user activation. Safari
     // can keep resume() pending indefinitely. Use the silent clock immediately.
     if ((this.muted && !this.context) || !Object.hasOwn(this.lines, name) || !url) {
-      this.failed = true;
-      onProblem(false);
+      silent(false);
       return;
     }
     if (this.blocked && this.context?.state === 'suspended') {
-      this.failed = true;
-      onProblem(true);
+      silent(true);
       return;
     }
     const automatic = !this.context;
@@ -115,8 +127,7 @@ export class Narrator {
       const fallback = () => {
         if (!current()) return;
         this.stop();
-        this.failed = true;
-        onProblem(true);
+        silent(true);
       };
       const timer = window.setTimeout(fallback, 10000);
       // A seek creates a new frame without a user gesture. WebKit may leave
@@ -152,10 +163,7 @@ export class Narrator {
         onProblem(false);
       })().catch(() => {
         finish();
-        if (current()) {
-          this.failed = true;
-          onProblem(true);
-        }
+        if (current()) silent(true);
       });
     });
   }

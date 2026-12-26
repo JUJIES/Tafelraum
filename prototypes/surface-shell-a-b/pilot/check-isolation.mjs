@@ -2,7 +2,7 @@
 // different generations and the real teacher shell's normal archive operations.
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { withTeacher, chooseWelcome, chooseMaterials, waitForReplacement } from './check-preview.mjs';
+import { withTeacher, chooseWelcome, chooseMaterials, waitForReplacement, newPracticePage } from './check-preview.mjs';
 
 const reference = process.argv.includes('--reference');
 const button = (ui, name) => ui.getByRole('button', { name, exact: true });
@@ -29,7 +29,7 @@ async function checkOfflineChat(ui) {
 async function check(engine, previewUrl, teacherTitle) {
   const browser = await engine.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
+    const page = await newPracticePage(browser, { viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(11000);
     const errors = [];
     page.on('request', request => {

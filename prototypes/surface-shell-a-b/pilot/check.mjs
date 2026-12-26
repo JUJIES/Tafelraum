@@ -1,12 +1,13 @@
-import { previewUrl, chooseMaterials } from './check-preview.mjs';
+import { previewUrl, chooseMaterials, newPracticePage } from './check-preview.mjs';
 import { watchSync, checkSync } from './check-sync.mjs';
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
+import timing from './tutorials/materials/timing.json' with { type: 'json' };
 
 async function check(engine, drag) {
   const browser = await engine.launch();
   try {
-    const page = await browser.newPage({
+    const page = await newPracticePage(browser, {
       viewport: drag ? { width: 1280, height: 800 } : { width: 1024, height: 690 },
     });
     const errors = [];
@@ -130,7 +131,7 @@ async function check(engine, drag) {
         await page.screenshot({ path: process.env.PILOT_SCREEN + '-' + engine.name() + '-' + name + '.png' });
       }
     }
-    await checkSync(frame, engine);
+    await checkSync(frame, engine, timing);
     const night = frame.locator('[data-material-path="Nacht.png"]');
     assert.equal(await night.getAttribute('data-used'), null);
     if (drag) {

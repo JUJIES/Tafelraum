@@ -101,6 +101,30 @@ try {
   await page.keyboard.press("Escape");
   await menu.waitFor({state:"hidden"});
   assert.ok(await row(a).evaluate(element => document.activeElement === element));
+
+  // Simulate a long archive by restricting the real tree's scroll area.
+  const tree = page.locator(".archive-tree");
+  await tree.evaluate(el => { el.style.maxHeight = "120px"; });
+  await row(a).click({button: "right"});
+  await menu.waitFor();
+  await page.locator(".topbar").dispatchEvent("scroll");
+  assert.ok(await menu.isVisible(), "Unrelated scrolling must not dismiss the menu");
+  const distance = await tree.evaluate(el => {
+    const start = el.scrollTop;
+    el.scrollTop = start === 0 ? 20 : 0;
+    return Math.abs(el.scrollTop - start);
+  });
+  assert.ok(distance > 0, "The archive row must actually move");
+  await menu.waitFor({state: "detached", timeout: 3000});
+  await tree.evaluate(el => { el.style.removeProperty("max-height"); el.scrollTop = 0; });
+  await row(a).press("Shift+F10");
+  await menu.waitFor();
+  await page.setViewportSize({width: 1024, height: 600});
+  await menu.waitFor({state: "detached", timeout: 3000});
+  assert.ok(await row(a).evaluate(el => el === document.activeElement));
+  await page.setViewportSize({width: 1440, height: 1000});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
   await row(a).press("Shift+F10");
   await menu.locator("button:focus").press("Enter");
   await menu.waitFor({state:"hidden"});

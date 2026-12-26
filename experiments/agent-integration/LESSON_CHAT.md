@@ -381,7 +381,13 @@ decision. Keep the conflict visible and disable its actions while a replacement
 write awaits acknowledgement.
 
 File batches are read in selection order per conversation. Sending waits for
-file reads to finish. A transcript can only be attached once per submission.
+file reads to finish. Each row checks its own pending reads, unresolved sends
+and draft errors before enabling management actions, even after switching
+conversations. Moving a row to the bin waits for its last draft write.
+If that write fails, reopen the source conversation and retry saving there.
+Keep this sequence covered by `checkBackgroundDraft` in the chat UI browser test.
+
+A transcript can only be attached once per submission.
 Discard late preview results when the selection, source file, lesson or
 connection changes. Closing the saved context list cancels previews still
 loading from that list. Draft attachment previews remain independent.
@@ -750,6 +756,14 @@ fullscreen Canvas target resolve the same entry before placement.
 A repeated placement uses the regular canvas duplicate dialog. Show placement
 errors only for their target lesson. A newer reference click cancels the
 previous lookup and any pending focus on the canvas.
+
+While a transfer is pending, the canvas declines another drop. In
+`lesson-chat-shell.browser.mjs`, hold the first adoption to check that
+boundary. Before repeating the placement, wait for the successful board
+write containing the image at its archive path. Toolbar buttons can already
+be enabled. Use a fresh archive per browser because identical file contents
+can trigger the duplicate check even when the file names differ.
+
 A worksheet offer adopts both roles and places the student copy.
 Confirmed references can be dragged separately. Each private result keeps
 confirmed receipts per lesson. The current lesson selects the receipt.
@@ -1233,6 +1247,7 @@ uses pdftoppm. The ordinary 1400 px reading preview is unchanged. Extraction
 does not reconstruct masks or labels. A blank offline renderer in the
 material sandbox handles photos, perspective, crops, white border removal,
 grids, visual previews, effective print resolution and pixel comparisons.
+Scaling and rotation sample each crop independently of neighbouring cells.
 The optional teaching reference is .agents/skills/tafelraum-unterrichtsmaterial/references/vorlagen.md.
 HTML output uses the existing shared-page worksheet and proof contract.
 

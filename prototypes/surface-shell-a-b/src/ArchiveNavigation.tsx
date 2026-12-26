@@ -1,5 +1,5 @@
 import "./archive-path.css";
-import { navigateMenu } from "./menu-navigation";
+import { mountContextMenu, navigateMenu, type MenuAnchor } from "./menu-navigation";
 import { t, useUiLocale } from "./i18n";
 import { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { readBrowserCache, writeBrowserCache } from "./browser-cache.ts";
@@ -23,7 +23,7 @@ type ArchiveDragItem = {
   ids?: string[];
 };
 
-type ArchiveContextMenu = ArchiveMutableTarget & { x: number; y: number };
+type ArchiveContextMenu = MenuAnchor & { target: ArchiveMutableTarget; keyboard: boolean };
 type ArchiveFolderRename = { kind: "subject" | "series"; id: string };
 export type ArchiveDuplicatePlacement = {
   target: ArchivePasteTarget;
@@ -529,8 +529,8 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
   const [renamingLessonId, setRenamingLessonId] = useState<string | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<ArchiveFolderRename | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const menuTrigger = useRef<HTMLElement | null>(null);
-  const [contextMenu, setContextMenu] = useState<ArchiveContextMenu | null>(null);
+  const [anchor, setAnchor] = useState<ArchiveContextMenu | null>(null);
+  const contextMenu = anchor?.target;
   const [clipboardItem, setClipboardItem] = useState<ArchiveClipboardItem | null>(null);
   const [copyModeError, setCopyModeError] = useState<string | null>(null);
   const [isPasting, setIsPasting] = useState(false);
@@ -543,22 +543,20 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
   const archiveEditing = Boolean(createTarget || renamingLessonId || renamingFolder);
 
   useLayoutEffect(() => {
-    if (contextMenu && menuTrigger.current) {
-      menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-    }
-  }, [contextMenu]);
+    const node = menuRef.current;
+    if (!node || !anchor) return;
+    const cleanup = mountContextMenu(node, anchor, () => setAnchor(null));
+    if (anchor.keyboard) node.querySelector<HTMLButtonElement>("button:enabled")?.focus({preventScroll: true});
+    return cleanup;
+  }, [anchor]);
 
   function dismissMenu() {
-    setContextMenu(null);
-    menuTrigger.current?.focus();
+    setAnchor(null);
+    if (anchor?.keyboard) anchor.trigger.focus({preventScroll: true});
   }
 
   useEffect(() => {
     if (!contextMenu && !clipboardItem && selectedSubjectIds.length === 0) return;
-    const closeOnPointer = (event: PointerEvent) => {
-      if (event.target instanceof Element && event.target.closest(".archive-context-menu")) return;
-      setContextMenu(null);
-    };
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (contextMenu) {
@@ -576,13 +574,11 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
       setClipboardItem(null);
       setCopyModeError(null);
     };
-    if (contextMenu) window.addEventListener("pointerdown", closeOnPointer);
     window.addEventListener("keydown", closeOnEscape, true);
     return () => {
-      window.removeEventListener("pointerdown", closeOnPointer);
       window.removeEventListener("keydown", closeOnEscape, true);
     };
-  }, [clipboardItem, contextMenu, selectedSubjectIds.length]);
+  }, [clipboardItem, anchor, selectedSubjectIds.length]);
 
   useEffect(() => {
     const visibleSubjectIds = new Set(activeClass.subjects.map((subject) => subject.id));
@@ -607,17 +603,13 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
     setCreateTarget(target);
   };
 
-  const openArchiveMenu = (target: ArchiveMutableTarget, x: number, y: number) => {
+  const openArchiveMenu = (menu: ArchiveContextMenu) => {
     setSelectedSubjectIds([]);
     subjectSelectionAnchorRef.current = null;
     setCreateTarget(null);
     setRenamingLessonId(null);
     setRenamingFolder(null);
-    setContextMenu({
-      ...target,
-      x: Math.min(x, window.innerWidth - 180),
-      y: Math.max(8, Math.min(y, window.innerHeight - 310)),
-    });
+    setAnchor(menu);
   };
 
   const clipboardItemForContext = (context: ArchiveMutableTarget): ArchiveClipboardItem | null => {
@@ -734,8 +726,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
   const openContextMenuFromPointer = (event: ReactMouseEvent<HTMLElement>, target: ArchiveMutableTarget) => {
     event.preventDefault();
     event.stopPropagation();
-    menuTrigger.current = null;
-    openArchiveMenu(target, event.clientX, event.clientY);
+    openArchiveMenu({target, trigger: event.currentTarget, keyboard: false, x: event.clientX, y: event.clientY});
   };
 
   const openContextMenuFromKeyboard = (event: KeyboardEvent<HTMLElement>, target: ArchiveMutableTarget) => {
@@ -743,8 +734,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
     event.preventDefault();
     event.stopPropagation();
     const bounds = event.currentTarget.getBoundingClientRect();
-    menuTrigger.current = event.currentTarget;
-    openArchiveMenu(target, bounds.right - 8, bounds.top + 8);
+    openArchiveMenu({target, trigger: event.currentTarget, keyboard: true, x: bounds.right - 8, y: bounds.top + 8});
   };
 
   const selectSubjectFromPointer = (event: ReactMouseEvent<HTMLElement>, subjectId: string) => {
@@ -791,7 +781,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
     draggedItemRef.current = dragItem;
     setDraggedItem(dragItem);
     setDropTarget(null);
-    setContextMenu(null);
+    setAnchor(null);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", ids.join(","));
   };
@@ -876,7 +866,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
             setRenamingFolder(null);
             setSelectedSubjectIds([]);
             subjectSelectionAnchorRef.current = null;
-            setContextMenu(null);
+            setAnchor(null);
             onClassSelect(id);
           }}
           onContextMenu={(event) => {
@@ -1093,11 +1083,10 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
         className="archive-context-menu"
         onKeyDown={navigateMenu}
         onBlur={event => {
-          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setContextMenu(null);
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAnchor(null);
         }}
         role="menu"
         aria-label={t("Aktionen für {0}", contextLabel(contextMenu))}
-        style={{ left: contextMenu.x, top: contextMenu.y }}
       >
         {contextCanPaste && (
           <button
@@ -1152,7 +1141,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
               onClick={() => {
                 if (contextMenu.kind === "lesson") setRenamingLessonId(contextMenu.lesson.id);
                 else setRenamingFolder({ kind: contextMenu.kind, id: contextMenu.kind === "subject" ? contextMenu.subject.id : contextMenu.series.id });
-                setContextMenu(null);
+                setAnchor(null);
               }}
             >
               <Pencil aria-hidden="true" strokeWidth={1.8}/>
@@ -1166,7 +1155,7 @@ export function ArchiveNavigation({ activities, classesEditable, onClassSave, ac
               role="menuitem"
               onClick={() => {
                 const target = contextMenu;
-                setContextMenu(null);
+                setAnchor(null);
                 onArchiveItemTrash(target);
               }}
             >

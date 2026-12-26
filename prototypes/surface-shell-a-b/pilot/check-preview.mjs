@@ -4,6 +4,25 @@ export const chooseMaterials = (page) => page.getByRole('button', { name: /Mater
 
 export const chooseWelcome = (page) => page.getByRole('button', { name: /Willkommen im Tafelraum/ }).click();
 
+export async function newPracticePage(browser, options) {
+  const page = await browser.newPage(options);
+  await page.addInitScript(() => {
+    // Silence only the hardware output. Keep the lesson clock, mute control
+    // and effects upstream of this test-only gain in each preview frame.
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (destination, ...ports) {
+      if (destination !== this.context.destination) return connect.call(this, destination, ...ports);
+      const silent = this.context.createGain();
+      silent.gain.value = 0;
+      connect.call(this, silent, ...ports);
+      connect.call(silent, destination);
+      window.lessonOutputMuted = silent.gain.value === 0;
+      return destination;
+    };
+  });
+  return page;
+}
+
 export async function waitForReplacement(page, previous) {
   await page.waitForFunction((old) => {
     const next = document.querySelector('.lesson-dialog.running iframe:not([inert])');

@@ -44,6 +44,51 @@ async function assertButtonStates(page,button){
  assert.deepEqual(await button.evaluate(inspect),focused,await button.textContent());
 }
 
+async function checkRoomSystemColors(room,hide) {
+ await room.emulateMedia({forcedColors:'active'});
+ await hide.focus();
+ await room.keyboard.press('Shift+Tab');
+ await room.keyboard.press('Tab');
+ assert.ok(await hide.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle==='solid'));
+ await hide.screenshot({animations:'disabled',path:path.join(output,'chromium-room-forced-focus.png')});
+ // The focus ring can survive while the mask itself disappears.
+ const glyph=await hide.locator('.fluent-toolbar-icon').screenshot({animations:'disabled'});
+ assert.ok(await room.evaluate(async encoded=>{
+  const image=await createImageBitmap(new Blob([Uint8Array.fromBase64(encoded)],{type:'image/png'}));
+  const ctx=new OffscreenCanvas(image.width,image.height).getContext('2d');
+  ctx.drawImage(image,0,0);
+  const pixels=ctx.getImageData(0,0,image.width,image.height).data;
+  return pixels.some((channel,index)=>Math.abs(channel-pixels[index%4])>100);
+ },glyph.toString('base64')),'The chevron must remain visible inside the focused button');
+ await room.emulateMedia({forcedColors:'none'});
+}
+
+async function checkNotesToggle(page,engine) {
+ const trigger=page.getByRole('button',{name:'Stundennotizen',exact:true});
+ const notes=page.getByRole('dialog',{name:'Stundennotizen'});
+ let reads=0;
+ const count=request=>{if(request.url().endsWith('/student-notes')&&request.method()==='GET')reads++;};
+ page.on('request',count);
+ await trigger.click();
+ await notes.getByRole('button',{name:'Namen hinterlegen'}).waitFor();
+ const initial=reads;
+ assert.ok(initial>0);
+ await trigger.locator('svg').click();
+ assert.equal(await trigger.getAttribute('aria-expanded'),'false',engine+' second click must close notes');
+ assert.equal(await notes.count(),0);
+ assert.equal(reads,initial);
+ page.off('request',count);
+ await trigger.press('Enter');
+ await notes.waitFor();
+ await page.keyboard.press('Escape');
+ await notes.waitFor({state:'detached'});
+ assert.ok(await trigger.evaluate(el=>el===document.activeElement));
+ await trigger.click();
+ await notes.getByRole('button',{name:'Namen hinterlegen'}).waitFor();
+ await page.mouse.click(5,5);
+ await notes.waitFor({state:'detached'});
+}
+
 try {
  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
  // Import once. WebKit reopens that archive and places the same entry a second time.
@@ -58,6 +103,7 @@ try {
   await page.goto(origin+'/?dev=1');
   const settings=page.getByRole('button',{name:'Einstellungen',exact:true});await settings.waitFor();
   assert.equal(await page.locator('.topbar-utility-group > .desktop-update-menu, .topbar-utility-group > .desktop-update-trigger').count(),0);
+  await checkNotesToggle(page,name);
   const boardSaved=()=>page.waitForResponse(response=>response.url().endsWith('/lesson-start/board')&&response.request().method()==='PUT'&&response.status()===200);
   const shadow=page.locator('.material-shadow-frame.has-material-shadow').first();
   if(!placements){
@@ -190,6 +236,7 @@ try {
   await room.screenshot({path:path.join(output,name+'-room-toolbar.png'),animations:'disabled'});
   await hide.click();await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   assert.deepEqual(await room.locator('.room-tools').boundingBox(),position);
+  if(name==='chromium')await checkRoomSystemColors(room,hide);
   if(!await page.getByRole('region',{name:'Präsentieren',exact:true}).isVisible())await page.locator('.live-host-trigger').click();
   await page.getByRole('button',{name:'Beenden',exact:true}).click();
   await context.close();
