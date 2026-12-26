@@ -1,5 +1,5 @@
 import {tmpdir} from 'node:os';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {mkdtemp, open, readFile, realpath, rm, stat} from 'node:fs/promises';
 import {basename, isAbsolute, join, relative, sep} from 'node:path';
 import {
@@ -135,7 +135,18 @@ function describePages(member, kind) {
     : undefined;
 }
 
-export async function worksheetProofReply(proofs, signal) {
+export async function verifyWorksheetProofs({workspace, members}, signal) {
+  for (const member of members) {
+    await verifySource(workspace, member, signal);
+    for (const image of member.images) {
+      if (!await matchingPreviewSize(workspace, image.path, image.version, maxImageBytes, signal)) {
+        throw Error('Prüfbild fehlt oder wurde verändert. Prüfe das Paar erneut.');
+      }
+    }
+  }
+}
+
+export async function worksheetProofReply(proofs, signal, previews = new Map(), previous) {
   signal?.throwIfAborted();
   const {workspace, members} = proofs;
   const checkWorkspace = await bindMaterialDirectory(workspace);
@@ -148,14 +159,24 @@ export async function worksheetProofReply(proofs, signal) {
   const labels = [];
   for (const member of members) {
     for (const kind of ['screen', 'print']) {
-      // Keep the existing two-image budget per role. Surface a flagged view
-      // in the corresponding slot only if it meets the automatic image limits.
+      // One screen slot per role. Prefer evidence of actual field use.
+      // Keep the blank screen available on demand and the print cover intact.
       const preferred = kind === 'screen' ? 'filled' : 'print';
       const image = member.images.find(item => item.kind === preferred && item.attention && item.automatic)
+        ?? member.images.find(item => item.kind === preferred && item.page === 1 && item.automatic)
         ?? member.images.find(item => item.kind === kind && item.page === 1);
       if (image?.automatic) {
-        images.push(await readProofImage(workspace, image, signal));
-        labels.push(`${roleLabels[member.role]} ${kindLabels[image.kind]} ${image.page}`);
+        const block = await readProofImage(workspace, image, signal);
+        const label = `${roleLabels[member.role]} ${kindLabels[image.kind]} ${image.page}`;
+        // File versions include generated filenames. Compare the verified PNG itself.
+        const digest = createHash('sha256').update(block.imageUrl).digest('hex');
+        previews.set(label, digest);
+        if (previous?.get(label) === digest) {
+          summary.push(label + ' unverändert, vorige Ansicht gilt weiter.');
+        } else {
+          images.push(block);
+          labels.push(label);
+        }
       }
     }
     await verifySource(workspace, member, signal);
@@ -165,13 +186,13 @@ export async function worksheetProofReply(proofs, signal) {
   return [{type: 'inputText', text: [
     'Technische Vorprüfung und verfügbare Renderbelege.',
     ...summary,
-    `Beleg-ID ${proofs.id}. Für fehlende Ansichten oder Details nutze view_proof mit page und number.`,
+    `Beleg-ID ${proofs.id}. Beigefügte Bilder direkt prüfen. Für fehlende Details view_proof mit einer Hauptansicht und höchstens drei weiteren Ansichten nutzen.`,
     labels.length ? 'Beigefügte Bilder in Reihenfolge: ' + labels.join(', ') + '.' : 'Dieser Antwort sind keine Bilder beigefügt.',
     'Beurteile Lesbarkeit, Seitengestaltung, Schreibflächen, Aufgabenstruktur, Vollständigkeit und Übereinstimmung von Arbeitsblatt und Lösung an den relevanten Ansichten.',
   ].join('\n')}, ...images];
 }
 
-export async function viewWorksheetProof(proofs, args, signal, review) {
+export async function viewWorksheetProof(proofs, args, signal) {
   signal?.throwIfAborted();
   if (!proofs || (args.proofId !== undefined && args.proofId !== proofs.id)) {
     throw Error('Diese Prüffassung ist nicht verfügbar. Verwende die Beleg-ID des aktuellen oder zuletzt gespeicherten Paars.');
@@ -194,12 +215,7 @@ export async function viewWorksheetProof(proofs, args, signal, review) {
   for (const member of members) await verifySource(proofs.workspace, member, signal);
   const blocks = [];
   for (const {image} of selected) blocks.push(await readProofImage(proofs.workspace, image, signal));
-  // Remember only the most recent selection, never pixels or an integrity verdict.
-  const grid = additional.length ? JSON.stringify([proofs.id, ...selected.map(({image}) => image.path)]) : undefined;
-  if (grid && !args.proofId && review?.lastGrid === grid) {
-    blocks.splice(0, blocks.length, {type: 'inputText',
-      text: `Übersicht unverändert. Für eine erneute Bildausgabe denselben Aufruf mit proofId="${proofs.id}" senden.`});
-  } else if (crop || additional.length) {
+  if (crop || additional.length) {
     // Only decode verified snapshots in the existing offline raster sandbox.
     const {raster} = await import('./image-raster.mjs');
     const work = await mkdtemp(join(await realpath(tmpdir()), 'tafelraum-proof-'));
@@ -216,7 +232,6 @@ export async function viewWorksheetProof(proofs, args, signal, review) {
   for (const member of members) await verifySource(proofs.workspace, member, signal);
   await checkWorkspace();
   signal?.throwIfAborted();
-  if (review) review.lastGrid = grid;
   return blocks;
 }
 

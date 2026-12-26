@@ -66,9 +66,9 @@ try {
     pages += count;
   }
   for (const [content,reason] of [
-    ['<p>First</p><p style="break-before:page">Unexpected</p>',/statt 1 Seiten/],
+    ['<p>First</p><p style="break-before:page">Unexpected</p>',/statt 1 Seiten.*Feldhöhen/],
     ['',/Leere Seite/],
-    ['<p style="margin:0">Too close</p>',/A4-Rand/],
+    ['<p style="margin:0">Too close</p>',/A4-Rand.*13 mm.*10 mm.*Gemessen in mm/],
   ]) {
     await page.setContent('<style>@page{size:A4;margin:0}body{margin:0}</style>'+content);
     await page.pdf({path:pdf,preferCSSPageSize:true});
@@ -145,7 +145,7 @@ try {
   await check(fixture,1);
   await page.addStyleTag({content:'@page{size:A4 landscape;margin:15mm 13mm !important}'});
   await page.pdf({path:pdf,preferCSSPageSize:true});
-  await assert.rejects(check(fixture,1),/statt 1 Seiten/);
+  await assert.rejects(check(fixture,1),/statt 1 Seiten.*Feldhöhen/);
   manifest.print.orientation='portrait';
   await save();
   await rm(pdf);

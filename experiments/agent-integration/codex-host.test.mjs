@@ -1,6 +1,6 @@
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {EventEmitter, once} from 'node:events';
-import {mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -25,13 +25,19 @@ test('managed teacher session resumes the right thread, fences workspaces and st
 test('personal Keychain profile restores the verified account and thread with a fresh process, then forgets it on logout',
   macHost, t => managedTeacher(t, true));
 
-async function managedTeacher(t, persistent) {
+test('Astra separates source data, chains structured reads and emits verified worksheet images',
+  macHost, t => managedTeacher(t, false, true));
+
+async function managedTeacher(t, persistent, exerciseTools = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-codex-host-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
   const kit = join(root, 'kit');
   const binary = await realpath(runtime);
   const lesson = {id: 'lesson', classId: 'group', seriesId: 'series', subjectId: 'english', title: 'Synthetische Stunde'};
+  const basis = {archivePath: 'faecher/english/reihen/series/material', archiveSeriesId: 'series', scope: 'series'};
+  const materials = [{path: 'probe.html', displayName: 'Dreisatz', kind: 'html'}];
+  if (exerciseTools) lesson.materialBasis = basis;
   let host, rpc, held, workspaceId = 'SYNTHETIC_A';
   const calls = [];
   const prompts = [];
@@ -44,6 +50,9 @@ async function managedTeacher(t, persistent) {
         subjects: [{id: lesson.subjectId, classId: lesson.classId, label: 'Englisch'}],
         series: [{id: lesson.seriesId, subjectId: lesson.subjectId, label: 'Reihe'}], lessons: [lesson], trash: []},
     }));
+    if (exerciseTools && url.pathname === '/api/archive/lessons/lesson/materials') {
+      return res.end(JSON.stringify({lessonId:lesson.id, basis, materials}));
+    }
     if (url.pathname !== '/responses') return host.handle(req, res, url);
     const body = await readJson(req, 2 * 1024 * 1024);
     prompts.push(JSON.stringify(body.input));
@@ -54,7 +63,36 @@ async function managedTeacher(t, persistent) {
       return;
     }
     const id = randomUUID();
-    const item = {id: randomUUID(), role: 'assistant', type: 'message', content: [{type: 'output_text', text: 'SYNTHETIC_REPLY'}]};
+    const item = exerciseTools && prompts.length === 1 ? {
+      type: 'custom_tool_call', namespace: 'functions', name: 'exec', call_id: randomUUID(),
+      input: `
+        const examples = await tools.kit__search_kit({overview:true});
+        const ref = examples.structuredContent.references[0];
+        const sample = await tools.kit__search_kit({previewPaths:ref.previewPaths});
+        image(sample.structuredContent.images[0]);
+        const catalog = await tools.sources__archive_request({action:'find', options:{series:'series'}});
+        const lesson = catalog.structuredContent.lessons[0].id;
+        const status = await tools.sources__lesson_status({});
+        const canvas = await tools.materials__inspect_canvas({lesson:status.structuredContent.active.id});
+        const clip = canvas.structuredContent.state.clips[0].number;
+        const result = await tools.sources__archive_request({action:'materials', options:{lesson, compact:true}});
+        const title = result.structuredContent.materials[0].title;
+        const qr = ALL_TOOLS.find(t => t.name === 'media__generate_qr_code');
+        const qrResult = await tools[qr.name]({text:title});
+        const page = body => '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Probe</title><link rel="stylesheet" href="style.css"></head><body><main data-tafelraum-page><h1>Probe</h1><p>Berechne 1 + 1.</p>' + body + '</main></body></html>';
+        const resultPair = await tools.worksheets__stage_worksheet({
+          title:'Probe', solutionTitle:'Lösung',
+          worksheetHtml:page('<label for="sum">Summe</label><textarea id="sum"></textarea>'),
+          solutionHtml:page('<p>Die Summe ist 2.</p>'),
+          css:'@page{size:A4 portrait;margin:13mm}body{margin:0;color:#111;background:white}textarea{display:block;height:28mm}'
+        });
+        if (resultPair.isError) throw Error(resultPair.errorMessage);
+        const {report, images} = resultPair.structuredContent;
+        text(report);
+        for (const url of images) image(url);
+        text({lesson, title, clip, examples:ref.summary.includes('SYNTHETIC_KIT_ROW'), browser:ALL_TOOLS.some(t => t.name === 'websites__web_browser'), created:qrResult.includes('.png')});
+      `,
+    } : {id: randomUUID(), role: 'assistant', type: 'message', content: [{type: 'output_text', text: 'SYNTHETIC_REPLY'}]};
     for (const event of [
       {type: 'response.created', response: {id}},
       {type: 'response.output_item.done', item},
@@ -72,16 +110,39 @@ async function managedTeacher(t, persistent) {
     await rm(root, {recursive: true, force: true});
   });
   await Promise.all([mkdir(archive), mkdir(workspace), mkdir(kit)]);
-  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files: []}));
+  const files = [];
+  if (exerciseTools) {
+    await mkdir(join(kit, 'docs/agent-references'), {recursive:true});
+    const path = 'docs/agent-references/README.md';
+    const row = '| [SYNTHETIC_KIT_ROW](sample/manifest.json) | Compare |';
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQD6sFAAGKAPP3WdHFAAAAAElFTkSuQmCC', 'base64');
+    for (const [file, bytes] of [['sample/manifest.json', Buffer.from('{}')], ['previews/sample.png', png]]) {
+      const path = 'docs/agent-references/' + file;
+      await mkdir(join(kit, path, '..'), {recursive:true});
+      await writeFile(join(kit, path), bytes);
+      files.push({path, bytes:bytes.length, sha256:createHash('sha256').update(bytes).digest('hex')});
+    }
+    await writeFile(join(kit, path), row);
+    files.push({path, bytes:Buffer.byteLength(row), sha256:createHash('sha256').update(row).digest('hex')});
+    await mkdir(join(kit, 'scripts'));
+    await symlink(new URL('../../scripts/check-interactive-material.mjs', import.meta.url), join(kit, 'scripts/check-interactive-material.mjs'));
+  }
+  await writeFile(join(kit, 'agent-kit.json'), JSON.stringify({revision: 'synthetic', files}));
   const accounts = new Set();
   const persistentAccountDir = persistent ? join(root, 'account') : undefined;
   const start = () => createLessonChatHost({persistentAccountDir,
     previewOrigin: origin, archive, workspace, binary, live: true, personal: true, navigation: true, authoring: true,
     lessons: {
-      kit: {appUrl: origin, root: kit, revision: 'synthetic'},
+      kit: {appUrl: origin, root: kit, revision: 'synthetic', nodeBinary: process.execPath},
       context: async () => ({...lesson, ready: true}),
+      authoringContext: async () => ({active: {id: lesson.id, ready: true}, canvasSessions: 1}),
+      inspectCanvas: async id => {
+        assert.equal(id, lesson.id);
+        return {state: {revision: 'r1', objects: [], clips: [{id: 'clip-3', number: 3}]}};
+      },
       withWorkspace() { return this; },
-      archiveCommand: async () => ({lesson}),
+      archiveCommand: async action => action === 'find' ? {lessons:[lesson]}
+        : action === 'materials' ? {lesson, lessonId:lesson.id, materials} : {lesson},
     },
     async openAccount(options) {
       const account = rpc = await openCodexAccount({binary, workspace, modelEndpoint: origin, ...options});
@@ -140,6 +201,39 @@ async function managedTeacher(t, persistent) {
   assert.equal(answer.status, 200);
   const receipt = await answer.json();
   assert.equal(receipt.text, 'SYNTHETIC_REPLY');
+  if (exerciseTools) {
+    const firstInput = JSON.parse(prompts[0]);
+    assert.deepEqual(firstInput.at(-1).content.map(part => part.text), ['SYNTHETIC_QUESTION']);
+    const titles = input => input.filter(item => item.namespace === 'agent' && item.name === 'active')
+      .map(item => JSON.parse(item.output).active.title);
+    assert.deepEqual(titles(firstInput), [lesson.title]);
+    assert.doesNotMatch(JSON.stringify(firstInput.filter(item => item.role === 'developer')), /Synthetische Stunde/);
+    const tools = JSON.stringify(firstInput.find(item => item.type === 'additional_tools'));
+    const initial = JSON.stringify(firstInput);
+    assert.doesNotMatch(initial, /SYNTHETIC_KIT_ROW/);
+    assert.match(initial, /- sources: Find/);
+    assert.match(initial, /- kit: Search/);
+    assert.match(tools, /search_materials/);
+    assert.match(tools, /read_material/);
+    assert.doesNotMatch(tools, /lesson_status|archive_request|inspect_canvas|search_kit|generate_qr_code|web_browser/);
+    const output = JSON.parse(prompts[1]).at(-1);
+    assert.equal(output.type, 'custom_tool_call_output');
+    const report = output.output.map(part => part.text).join(' ');
+    assert.match(report, /Beleg-ID/);
+    assert.doesNotMatch(report, /base64/);
+    const previews = output.output.filter(part => part.type === 'input_image');
+    assert.equal(previews.length, 5);
+    for (const part of previews) assert.match(part.image_url, /^data:image\/png;base64,/);
+    assert.deepEqual(JSON.parse(output.output.at(-1).text), {lesson:lesson.id, title:'Dreisatz', clip:3, examples:true, browser:true, created:true});
+    const old = lesson.title;
+    assert.equal((await turn(first.connectionId, 'SAME')).status, 200);
+    assert.deepEqual(titles(JSON.parse(prompts.at(-1))), [old]);
+    lesson.title = 'Geänderte Stunde';
+    assert.equal((await turn(first.connectionId, 'CHANGED')).status, 200);
+    assert.deepEqual(titles(JSON.parse(prompts.at(-1))), [old, lesson.title]);
+    assert.equal(calls.filter(method => method === 'thread/start').length, 1);
+    return;
+  }
   if (persistent) {
     assert.equal(receipt.canSuggest, true);
     const suggest = (turnId, account = first.connectionId) => post('suggest', {conversationId, turnId}, account);
@@ -325,7 +419,7 @@ test('a broken native stream after dispatch cannot repeat a product operation', 
     await readJson(req, 2 * 1024 * 1024);
     attempts++;
     res.writeHead(200, {'Content-Type': 'text/event-stream'});
-    const item = {type: 'function_call', name: 'inspect_canvas', call_id: randomUUID(), arguments: '{}'};
+    const item = {type: 'function_call', namespace: 'materials', name: 'inspect_canvas', call_id: randomUUID(), arguments: '{}'};
     res.write('data: ' + JSON.stringify({type: 'response.output_item.done', item}) + '\n\n');
     drop = () => res.end();
     if (attempts > 1) res.end();
@@ -348,7 +442,7 @@ test('a broken native stream after dispatch cannot repeat a product operation', 
     author: {call() {
       effects++;
       drop();
-      return [{type: 'inputText', text: 'confirmed'}];
+      return [{type: 'inputText', text: JSON.stringify({state:{objects:[]}})}];
     }, evidence() {}, close() {}}}), /Agentenauftrag/);
   assert.equal(effects, 1);
   assert.equal(attempts, 1);

@@ -132,6 +132,10 @@ must return 404.
 A restart reopens the synthetic archive and requires a new sign-in.
 Use **ChatGPT trennen** before switching accounts.
 
+Live checks use the connected preview's model catalogue and connection
+ID and compare the selected model with the recorded turn. They require
+no separate login probe file.
+
 While the signed-in teacher view is open, run the focused live check with the
 record directory printed by the launcher:
 
@@ -158,7 +162,9 @@ When the index lacks the requested subject but matches the remaining activity,
 `relatedBy` flags a cross-subject suggestion after stronger matches.
 The original is never edited. For an archive package, inspect an exported
 working copy. [Worksheet checks and handoff](LESSON_CHAT.md#worksheet-checks-and-handoff)
-describe both authoring inputs and the role-specific print evidence.
+cover both authoring inputs, reuse of verified previews and the explicit
+source selection for archived revisions.
+For visual tool results see the [Code Mode contracts](LESSON_CHAT.md#native-context-and-tools-codex-01800).
 Live tests can consume [ChatGPT usage](https://chatgpt.com/settings/usage).
 
 The reference workflow can also be rehearsed with `--authoring-fixture` and
@@ -260,7 +266,10 @@ separately. Do not equate exports with visual inspection or code reuse.
 
 Each new lesson thread receives the active class, subject, series, lesson,
 local date and the four skill descriptions from the verified Kit. The host
-points to the read-only Kit root and optional reference index. Native shell
+points to the read-only Kit root. Codex loads the [tool schemas](LESSON_CHAT.md#native-context-and-tools-codex-01800)
+for archive navigation, examples and canvas operations on demand.
+Material search and reading stay directly callable. Use
+`kit__search_kit` with `overview=true` in Code Mode for curated examples. Native shell
 reads and `read_kit` are available. For [compact Kit and archive results](../../docs/AGENT_WORKFLOW.md#explore-sources-on-demand)
 use the existing Studio tools. Use `search_kit` for path discovery and bounded excerpts of
 contracts, examples and the bundled CLI or protocol source. It cannot inspect
@@ -277,8 +286,9 @@ material clipping, archive order, a targeted revision and swapping both frames i
 uses a second isolated archive and the same short request in an external
 archive chat. Record actual evidence separately from claims in the reply.
 A tool failure sets the run status to `review` even if the model recovered.
-Duplicate staging of an unchanged draft within a turn reuses the initial
-visual proof. Headless A4 PDFs remain preliminary until the target print
+An unchanged reopened pair can reuse verified proofs. For new pairs the
+[Code Mode proof contract](LESSON_CHAT.md#native-context-and-tools-codex-01800)
+separates reports from images. Headless A4 PDFs remain preliminary until the target print
 dialog has been checked at both zoom levels.
 
 ## macOS desktop test bundle

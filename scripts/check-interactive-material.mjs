@@ -56,7 +56,7 @@ export async function checkPrintedPdf(filename, expectedPages, orientation, { si
   const { stdout } = await exec("pdfinfo", ["-f", "1", "-l", String(expectedPages), filename], command);
   const actualPages = Number(/^Pages:\s+(\d+)\s*$/m.exec(stdout)?.[1]);
   if (!Number.isSafeInteger(actualPages) || actualPages < 1) throw new Error("Druck-PDF: Seitenzahl konnte nicht gelesen werden.");
-  if (actualPages !== expectedPages) throw new Error(`Druck-PDF: ${actualPages} statt ${expectedPages} Seiten. Prüfe Seitenumbrüche und Überläufe.`);
+  if (actualPages !== expectedPages) throw new Error(`Druck-PDF: ${actualPages} statt ${expectedPages} Seiten. Prüfe Umbrüche, Feldhöhen und doppelte Ränder. Im Druck die Seitenhöhe dem Inhalt anpassen.`);
   const sizes = [...stdout.matchAll(/^Page\s+(\d+)\s+size:\s+(\S+) x (\S+) pts/mg)];
   if (sizes.length !== actualPages) throw new Error("Druck-PDF: Seitenabmessungen konnten nicht gelesen werden.");
   for (const [, number, width, height] of sizes) {
@@ -91,11 +91,12 @@ export async function checkPrintedPdf(filename, expectedPages, orientation, { si
     }
     if (right < 0) throw new Error(`${page}: Leere Seite.`);
     const margins = { left: mm(left), right: mm(width - 1 - right), top: mm(top), bottom: mm(height - 1 - bottom) };
+    const measured = Object.fromEntries(Object.entries(margins).map(([edge, value]) => [edge, Number(value.toFixed(1))]));
     // One millimetre allows for raster rounding and strokes centred on a border.
     if (Math.min(margins.left, margins.right) < 12 || Math.min(margins.top, margins.bottom) < 9) {
-      throw new Error(`${page}: Inhalt reicht in den vorgesehenen A4-Rand. ${JSON.stringify(margins)}`);
+      throw new Error(`${page}: Inhalt reicht in den vorgesehenen A4-Rand. Plane links/rechts je 13 mm und oben/unten je 10 mm ein. Gemessen in mm: ${JSON.stringify(measured)}`);
     }
-    results.push(Object.fromEntries(Object.entries(margins).map(([edge, value]) => [edge, Number(value.toFixed(1))])));
+    results.push(measured);
   }
   return results;
 }

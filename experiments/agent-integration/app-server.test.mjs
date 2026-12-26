@@ -7,7 +7,8 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createPoll} from './test-support/poll.mjs';
 import {test} from 'node:test';
-import {connectAppServer, toolDiagnostic} from './app-server.mjs';
+import {connectAppServer, nativeCatalogue, threadTools, nativeToolVersion, toolDiagnostic} from './app-server.mjs';
+import {mediaRuntime} from './host-layout.mjs';
 import {createLiveTurn} from './live-turn.mjs';
 
 const server = `import assert from 'node:assert/strict';
@@ -283,11 +284,16 @@ test('image authoring only grants read access to bundled imagegen documents', {
       async request(method, params) {
         assert.equal(method, 'thread/start');
         settings = params.config.permissions.tafelraum_lesson;
-        assert.equal(params.developerInstructions.includes('imagegen'), mediaEnabled);
+        assert.doesNotMatch(params.developerInstructions, /imagegen|VideoToolbox|libmp3lame|MJPEG/);
+        assert.equal(params.developerInstructions.includes('automation.media.enabled'), mediaEnabled);
+        const generate = params.dynamicTools.find(group => group.name === 'media')?.tools.find(tool => tool.name === 'generate_image');
+        assert.equal(Boolean(generate), mediaEnabled);
+        if (generate) assert.match(generate.description, /imagegen.*No CLI or API fallback.*references/);
         assert.equal(settings.filesystem[kit.root], 'read');
         assert.ok(params.developerInstructions.includes(JSON.stringify(kit.root)));
-        assert.match(params.developerInstructions, /overview=true/);
-        const search = params.dynamicTools.find(tool => tool.name === 'search_kit');
+        assert.doesNotMatch(params.developerInstructions, /overview=true/);
+        const search = params.dynamicTools.find(group => group.name === 'kit').tools.find(tool => tool.name === 'search_kit');
+        assert.match(search.description, /overview=true/);
         assert.equal(search.inputSchema.properties.paths.maxItems, 6);
         assert.equal(search.inputSchema.properties.previewPaths.maxItems, 4);
         assert.deepEqual(search.inputSchema.required, []);
@@ -366,7 +372,7 @@ test('native image tool is scoped to the image-capable personal thread and compl
     const rpc={events,provider:'openai',send(){},async request(method,params){
       if (method==='thread/start') {
         assert.equal(params.config.features?.image_generation,enabled || undefined);
-        assert.equal(params.dynamicTools.some(tool=>tool.name==='image_assets'),imageInput);
+        assert.equal(params.dynamicTools.some(group=>group.tools?.some(tool=>tool.name==='image_assets')),imageInput);
         return {model:'test',modelProvider:'openai',cwd:workspace,thread:{id:'main'},
           activePermissionProfile:{id:'tafelraum_lesson'},sandbox:{type:'workspaceWrite',networkAccess:false}};
       }
@@ -467,7 +473,7 @@ test('one writing thread handles review gates, clarification and a missed concep
         activePermissionProfile:{id:'tafelraum_lesson'}, sandbox:{type:'workspaceWrite', networkAccess:false}};
     }
     if (method === 'turn/start') {
-      const mode = p.input.at(-1).text.split('Auftrag: ').at(-1);
+      const mode = p.input.at(-1).text;
       turn = {id:mode, status:'completed'};
       events.emit('rpc:turn/started', {threadId, turn});
       if (mode === 'off') void ask(7,'browser',{target:'kit'});
@@ -530,4 +536,63 @@ test('one writing thread handles review gates, clarification and a missed concep
   }
   assert.equal(starts,1);
   assert.equal(writes,1);
+});
+
+test('native namespaces preserve the authorized catalogue and version the exact tool surface', () => {
+  const options = {navigation:true, authoring:true, mediaEnabled:true, imageInput:true, audioInput:true, canvasCapture:true};
+  const tools = threadTools(options);
+  const registered = nativeCatalogue(tools);
+  assert.ok(!registered.some(t => t.name === 'websites'));
+  const browser = nativeCatalogue(threadTools({...options, browserEnabled:true})).find(t => t.name === 'websites');
+  assert.deepEqual(browser.tools.map(t => [t.name, t.deferLoading]), [['web_browser', true]]);
+  const edit = registered.find(t => t.name === 'materials').tools.find(t => t.name === 'edit_canvas');
+  assert.equal(edit.inputSchema.properties.command.type, 'object');
+  const state = edit.outputSchema.properties.state.properties;
+  assert.equal(edit.outputSchema.properties.created.additionalProperties.items.type, 'string');
+  assert.equal(edit.outputSchema.properties.selectionOnly.type, 'boolean');
+  assert.equal(state.selectedIds.items.type, 'string');
+  assert.ok(state.revision && state.clips.items.properties.number && state.objects.items.properties.materialPath);
+  const sources = registered.find(group => group.name === 'sources').tools;
+  const archive = sources.find(tool => tool.name === 'archive_request').outputSchema.properties;
+  assert.ok(archive.context.properties.lessonId && archive.lessons.items.properties.breadcrumb);
+  assert.ok(sources.find(tool => tool.name === 'lesson_status').outputSchema.properties.active.properties.ready);
+  const flat = registered.flatMap(group => group.tools ?? [group]);
+  assert.ok(!flat.some(t => t.name === 'begin_worksheet'));
+  assert.ok(!threadTools({authoring:true}).some(t => t.name === 'begin_worksheet'));
+  const visual = [...flat, ...browser.tools].filter(t => t.outputSchema?.properties.images);
+  assert.deepEqual(visual.map(t => t.name).sort(), ['image_assets', 'lesson_context', 'read_material',
+    'revise_worksheet', 'search_kit', 'stage_worksheet', 'stage_worksheet_pair', 'view_canvas', 'view_proof', 'web_browser']);
+  assert.ok(visual.every(t => t.outputSchema.required.includes('images')));
+  assert.deepEqual(flat.map(t => t.name).sort(), tools.map(t => t.name).sort());
+  assert.ok(flat.every(t => t.type === 'function'));
+  for (const [group, names] of Object.entries({
+    sources: ['lesson_status', 'archive_request', 'export_material', 'search_lesson_chats', 'lesson_context'],
+    kit: ['search_kit', 'read_kit'],
+    materials: ['inspect_canvas', 'view_canvas'],
+  })) {
+    const members = registered.find(t => t.name === group).tools;
+    for (const name of names) assert.ok(members.some(t => t.name === name), name);
+  }
+  for (const name of ['search_materials', 'read_material']) {
+    assert.ok(registered.some(t => t.name === name && !t.deferLoading), name);
+  }
+  for (const group of registered.filter(t => t.type === 'namespace')) {
+    assert.ok(group.tools.length && group.tools.every(t => t.deferLoading));
+  }
+  const media = registered.find(t => t.name === 'media').tools;
+  for (const name of ['generate_image', 'synthesize_speech', 'listen_to_audio']) assert.ok(media.some(t => t.name === name));
+  const localMedia = nativeCatalogue(threadTools({...options, mediaEnabled:false}))
+    .find(t => t.name === 'media').tools;
+  for (const name of ['listen_to_audio', ...(mediaRuntime ? ['edit_speech'] : [])]) {
+    const tool = localMedia.find(t => t.name === name);
+    assert.ok(tool?.deferLoading && tool.description.includes('tools.media__' + name));
+  }
+  assert.equal(media.some(t => t.name === 'edit_speech'), Boolean(mediaRuntime));
+  assert.equal(localMedia.some(t => t.name === 'edit_speech'), Boolean(mediaRuntime));
+  const restricted = {...options, mediaEnabled:false, audioInput:false};
+  const subset = nativeCatalogue(threadTools(restricted)).find(t => t.name === 'media').tools;
+  assert.ok(!subset.some(t => ['generate_image', 'synthesize_speech', 'listen_to_audio'].includes(t.name)));
+  assert.notEqual(nativeToolVersion(options), nativeToolVersion(restricted));
+  assert.notEqual(nativeToolVersion(options), nativeToolVersion({...options, review:true}));
+  assert.deepEqual(nativeCatalogue([]), []);
 });

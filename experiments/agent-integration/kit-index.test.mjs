@@ -142,7 +142,7 @@ test('browse verified cases, rank phrases and continue excerpts across long line
   await assert.rejects(lookup({paths: [key, page]}), /verändert/);
 });
 
-test('orientation and related search use curated rows only, first pages stay verified and ordered', async t => {
+test('overview and related search use curated rows only, first pages stay verified and ordered', async t => {
   const root = await mkdtemp(join(tmpdir(), 'kit-previews-'));
   t.after(() => rm(root, {force:true, recursive:true}));
   const files = [];
@@ -161,7 +161,8 @@ test('orientation and related search use curated rows only, first pages stay ver
   }
   await writeFile(join(root, 'agent-kit.json'), JSON.stringify({revision:'demo',files}));
   const index = await kitIndex({root, revision:'demo'});
-  assert.equal(await index.orientation(), 'Physik · Rechnen · Skizze und gestufte Hilfen\nBiologie · Kreuzworträtsel · Pfeilnavigation');
+  assert.deepEqual((await index.lookup({overview:true})).references.map(row => row.summary),
+    ['Physik · Rechnen · Skizze und gestufte Hilfen', 'Biologie · Kreuzworträtsel · Pfeilnavigation']);
   for (const query of ['Zeit berechnen','Physik Arbeitsblatt','Rechenweg mit visueller Unterstützung']) {
     const result = await index.lookup({query, overview:true});
     assert.equal(result.referenceTotal, 1);

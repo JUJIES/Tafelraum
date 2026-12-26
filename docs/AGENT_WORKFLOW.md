@@ -55,10 +55,16 @@ is available, describe the photo as the source of the reconstruction.
 
 Use `lesson_context` for attachments and authorised context files.
 For continuity, look up the unit with `archive_request` and `find`.
-Compare dates and titles before choosing a previous lesson. A visible
+Use `query` for a literal substring of the lesson breadcrumb. Class, subject
+and series filters match exact labels or IDs. Compare dates and titles before
+choosing a previous lesson. A `search_materials` hit already carries the
+lesson ID and source. In Code Mode, `sources__lesson_status` checks the live
+view when it is uncertain. A visible
 catalogue entry does not grant access to materials. For a selected lesson,
 `materials` accepts e.g. `{"lesson":"demo","compact":true,"query":"map pdf"}`
-in `optionsJson`. Omit the query to browse. The response includes provenance,
+in the `options` object. In Code Mode, check `result.isError` and use
+`result.structuredContent` for archive, material and chat search results.
+Omit the query to browse. The response includes provenance,
 up to 20 items and a continuation offset. Use `read_material` for content.
 The same route works for older authorised lessons in other units.
 Use `search_lesson_chats` for past decisions in the conversation or, with

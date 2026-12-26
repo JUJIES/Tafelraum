@@ -70,7 +70,7 @@ async function fixture({write = false} = {}) {
   const reviewer = createReview({chatgpt:{model, openIsolated:async () => rpc},
     effort:'medium', tools:threadTools({authoring:true, navigation:true}), signal:controller.signal,
     checkAccess:async () => state.allowed, send:packet => state.sent.push(packet),
-    author:{async call(name) {state.calls.push(name); return [{type:'inputText', text:'synthetic'}];}}});
+    author:{async call(name) {state.calls.push(name); return [{type:'inputText', text:name === 'archive_request' ? '{"lessons":[]}' : 'synthetic'}];}}});
   const started = once(events, 'rpc:turn/started');
   const result = reviewer.run('Test');
   if (!write) await started;
@@ -111,4 +111,19 @@ test('reject writable profiles, abort on revocation or parent stop without leaki
     assert.deepEqual(state.calls, []);
     assert.equal(state.closed, true);
   }
+});
+
+test('structured review reads use the restricted catalogue and refuse writes before dispatch', async () => {
+  const {state, result, call, events, threadId, turnId} = await fixture();
+  const native = {supportedResultFormat: 'structuredContent'};
+  call('archive_request', {action: 'find', options: {}}, native);
+  call('archive_request', {action: 'rename', options: {lesson: 'a'}}, native);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(state.calls, ['archive_request']);
+  assert.deepEqual(state.sent[0].result, {success: true, structuredContent: {lessons: []}});
+  assert.equal(state.sent[1].result.success, false);
+  assert.match(state.sent[1].result.errorMessage, /nicht verfügbar/);
+  events.emit('rpc:item/completed', {threadId, turnId, item:{type:'agentMessage', text:'Geprüft'}});
+  events.emit('rpc:turn/completed', {threadId, turn:{id:turnId, status:'completed'}});
+  assert.equal(await result, 'Geprüft');
 });

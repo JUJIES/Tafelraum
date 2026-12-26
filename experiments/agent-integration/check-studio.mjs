@@ -68,15 +68,7 @@ if (process.argv.includes('--wait-for-login')) {
   }
 }
 assert.equal((await recordedTurns()).length, 0, 'Use a fresh test profile.');
-const plan = await readRecord('plan-proof.json');
-assert.equal(plan.terminalEvent, 'response.completed');
-assert.equal(plan.markerMatched, true);
-const model = plan.model;
-const session = await json('session');
-assert.equal(session.phase, 'connected');
-assert.ok(session.models.some(entry => entry.slug === model));
-assert.equal(session.model, model);
-const {headers, conversationId} = await previewConnection(address);
+const {headers, conversationId, model} = await previewConnection(address);
 connection = headers;
 assert.equal((await json('/api/archive/status')).archiveRoot, preview.archive);
 
@@ -128,11 +120,11 @@ usedTool(canvasTurn, 'archive_request', args => args.action === 'find');
 usedTool(canvasTurn, 'read_material', args => args.lesson === notes.id && args.path === protocol.path);
 usedTool(canvasTurn, 'archive_request', args => {
   if (args.action !== 'open') return false;
-  const {lesson} = JSON.parse(args.optionsJson);
+  const {lesson} = args.options;
   return lesson === evaluation.id || lesson === evaluation.title;
 });
 for (const type of ['apply', 'clip']) {
-  usedTool(canvasTurn, 'edit_canvas', args => args.lesson === evaluation.id && JSON.parse(args.commandJson).type === type);
+  usedTool(canvasTurn, 'edit_canvas', args => args.lesson === evaluation.id && args.command.type === type);
 }
 assert.equal((await json('lesson', {})).id, evaluation.id);
 const prepared = await board(evaluation);

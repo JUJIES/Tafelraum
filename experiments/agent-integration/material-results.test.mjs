@@ -349,7 +349,7 @@ async function generatePrivateOffers(t) {
             const first = 'docs/agent-references/physik-fahrzeit/index.html';
             await call('read_kit', {paths: [first]});
             const staged = await call('stage_worksheet', {
-              title: 'Messung', solutionTitle: 'Messung · Lösung', revision: false,
+              title: 'Messung', solutionTitle: 'Messung · Lösung',
               worksheetHtml: page('<label for="observation">Beobachtung</label><textarea id="observation" name="observation"></textarea><label for="why">Begründung</label><textarea id="why" name="why"></textarea>'),
               solutionHtml: page('<p>29 Grad.</p>').replace('</body>', '<main data-tafelraum-page><h2>Weitere Hinweise</h2><p>Begründung zur Messung.</p></main></body>'),
               css: '@page{size:A4 portrait;margin:15mm}body{margin:0;color:#111;background:#fff}main{padding:15mm;min-height:297mm;box-sizing:border-box}textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}main+main{break-before:page}}',
@@ -369,7 +369,7 @@ async function generatePrivateOffers(t) {
             await offer('interactive', 'Messkarte', 'messkarte');
           } else if (text === 'Freies Arbeitsblatt') {
             const [sheet, solution] = await worksheetPair(scratch, 'frei', [2, 1]);
-            await call('stage_worksheet_pair', {worksheetPath: sheet.path, solutionPath: solution.path, revision: false});
+            await call('stage_worksheet_pair', {worksheetPath: sheet.path, solutionPath: solution.path});
             savedProof = (await call('view_proof', {page: 'worksheet-print', number: 2}))[0].imageUrl;
             await offer('worksheet', 'Freies Arbeitsblatt und Lösung');
           } else if (text === 'Arbeitsblatt nach Neustart überarbeiten') {
@@ -392,7 +392,7 @@ async function generatePrivateOffers(t) {
             const copy = JSON.parse((await call('reopen_material_result', {id: revisionSource}))[0].text);
             assert.equal(copy.id, revisionSource);
             assert.equal(copy.staged, false);
-            const pair = {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath, revision: false};
+            const pair = {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath};
             const restored = await call('stage_worksheet_pair', pair);
             assert.equal(restored.length, 1);
             assert.ok(restored[0].text.includes(copy.proofId));
@@ -416,7 +416,9 @@ async function generatePrivateOffers(t) {
             const changed = await call('stage_worksheet_pair', pair);
             assert.ok(changed.some(block => block.type === 'inputImage'));
             assert.ok(!changed[0].text.includes(copy.proofId));
-            await call('stage_worksheet_pair', {...pair, revision: true});
+            const repeated = await call('stage_worksheet_pair', pair);
+            assert.equal(repeated.length, 1);
+            assert.match(repeated[0].text, /Unverändert geprüft/);
             assert.equal((await call('view_proof', pageTwo))[0].imageUrl === savedProof, true);
             await call('offer_material', revisedOffer);
           } else if (text === 'Fertiges Teilergebnis') {
@@ -425,7 +427,7 @@ async function generatePrivateOffers(t) {
             const receiptOptions = {lesson: destination, title: 'Synthetische Wirkung'};
             liveTurn.ask = async () => true;
             await call('archive_request', {action: 'link',
-              optionsJson: JSON.stringify({...receiptOptions, link: 'https://example.invalid/tafelraum-recovery'})});
+              options: {...receiptOptions, link: 'https://example.invalid/tafelraum-recovery'}});
             return {text: 'Zeitgrenze', interrupted: true};
           } else if (text === 'Ergebnis aus Quelle') {
             await call('read_material', {lesson: destination, path: 'Messung.pdf'});

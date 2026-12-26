@@ -69,7 +69,7 @@ function relatedCase(query, row) {
   return {score, reasons};
 }
 
-function findReferences(markdown, query, files, compact = false) {
+function findReferences(markdown, query, files) {
   const matches = [];
   const rows = [...markdown.split('\n').entries()].filter(([, row]) => row.startsWith('|'));
   const literal = rankedMatches(rows, query, ([, row]) => row);
@@ -90,7 +90,7 @@ function findReferences(markdown, query, files, compact = false) {
       return label;
     });
     if (paths.size) {
-      const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).slice(0, compact ? 2 : undefined).join(' · ');
+      const summary = text.split('|').map(cell => cell.trim()).filter(Boolean).join(' · ');
       const packages = new Set();
       for (const path of paths) {
         const directory = posix.dirname(path);
@@ -126,22 +126,11 @@ export async function kitIndex(kit) {
   async function read(path) {
     return (await verifiedBytes(path, files.get(path))).toString('utf8');
   }
-  async function cases(compact = false) {
-    return files.has(referenceIndex) ? findReferences(await read(referenceIndex), '', files, compact) : [];
-  }
-  async function orientation() {
-    const lines = [];
-    for (const {summary: title} of await cases(true)) {
-      const label = title.length > 105 ? title.slice(0, 102).replace(/ [^ ]*$/, '') + '…' : title;
-      if (lines.join('\n').length + label.length + 1 > 1500) break;
-      lines.push(label);
-    }
-    return lines.join('\n');
-  }
   async function previews(paths) {
     if (!Array.isArray(paths) || !paths.length || paths.length > 4 || new Set(paths).size !== paths.length)
       throw Error('Wähle ein bis vier verschiedene Referenzen.');
-    const allowed = new Set((await cases()).flatMap(item => item.previewPaths ?? []));
+    const cases = files.has(referenceIndex) ? findReferences(await read(referenceIndex), '', files) : [];
+    const allowed = new Set(cases.flatMap(item => item.previewPaths ?? []));
     return Promise.all(paths.map(async path => {
       if (!allowed.has(path)) throw Error('Unbekannte Referenz.');
       const name = 'docs/agent-references/previews/' + posix.basename(path) + '.png';
@@ -240,5 +229,5 @@ export async function kitIndex(kit) {
       }
     }
   }
-  return {files, read, verifiedSkillRoot, lookup, orientation, previews, verifyReference};
+  return {files, read, verifiedSkillRoot, lookup, previews, verifyReference};
 }

@@ -19,7 +19,7 @@ function materialProof(lesson, result) {
   if (material) return {path: material.path, title: material.title};
 }
 
-const archiveOptions = {
+export const archiveOptions = {
   find: ['query', 'class', 'subject', 'series'], resolve: ['lesson', 'class', 'subject', 'series'],
   materials: ['lesson'], open: ['lesson', 'from-lesson'], create: ['title', 'date', 'series', 'class', 'subject'],
   rename: ['lesson', 'path', 'name', 'previous-name'], link: ['lesson', 'link', 'title'],
@@ -168,12 +168,12 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
     }};
   }
 
-  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, replaceElementId, sourceMaterialPath, expectedRevision, expectedLesson, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
+  async function place({revision, external, authored, versions, phase, signal, archiveOnly = false, position, replaceElementId, sourceMaterialPath, expectedRevision, expectedLesson, expectedSession, verify, beforeWrite, progress = () => {}}, stagingRoot, mutation = untrackedMutation) {
     signal?.throwIfAborted();
     if (replaceElementId !== undefined && (!replaceElementId || !expectedRevision || archiveOnly)) {
       throw Error('Zum Ersetzen werden ein Canvasziel und die aktuelle Canvasrevision benötigt.');
     }
-    const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas', expectedLesson);
+    const order = phase ?? await beginWork(signal, archiveOnly ? 'archive' : 'canvas', expectedLesson, expectedSession);
     const {lesson, session, workId, work} = order;
     const installed = [];
     let newImports = 0;

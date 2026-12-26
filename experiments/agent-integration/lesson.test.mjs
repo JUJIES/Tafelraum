@@ -201,6 +201,8 @@ test('reads, copies, exports and inspects synthetic archive material through pro
   }
   receipts.length = 0;
   await assert.rejects(lessons.beginWork(signal, 'canvas', target, 'stale-session'), /Lehreransicht/);
+  await assert.rejects(lessons.place({external, expectedLesson: target, expectedSession: 'stale-session', signal}), /Lehreransicht/);
+  assert.deepEqual(receipts, []);
   const approved = await lessons.beginWork(signal, 'canvas', target);
   const worksheet = await lessons.place({external, phase: approved, expectedRevision: current.state.revision, signal});
   assert.equal(worksheet.installed.length, 2);
@@ -347,7 +349,7 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
   const changes = watch(root, {signal: AbortSignal.timeout(8000)});
   const order = {previousPaths: ['A.pdf'], paths: ['A.pdf']};
   const pending = adapter.call('archive_request', {action: 'order',
-    optionsJson: JSON.stringify({lesson: 'target', order})}, controller.signal);
+    options: {lesson: 'target', order}}, controller.signal);
   const rejected = assert.rejects(pending, {name: 'AbortError'});
   for await (const event of changes) {
     if (event.filename !== 'phase') continue;

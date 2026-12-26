@@ -29,7 +29,6 @@ async function worksheetFixture(kit) {
           return [{type: 'inputText', text: 'Archiv und Canvas bestätigt. Frühere Stunde: ' + applied.earlier.lesson}];
         },
         evidence: () => ({applied}),
-        close() {},
       };
     },
   };

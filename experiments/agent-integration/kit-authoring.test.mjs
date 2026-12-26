@@ -63,7 +63,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   const basis = {archivePath: 'lesson/material', scope: 'lesson'};
   await mkdir(join(archiveRoot, basis.archivePath, 'interaktiv'), {recursive: true});
   const placements = [];
-  let phases = 0;
+  let handoffs = 0;
   let interruptedPlacement;
   let interruptNextPlacement = false;
   const lessons = {
@@ -74,13 +74,10 @@ test('revises only unique text of the latest confirmed pair in the active lesson
       assert.equal(action, 'materials');
       return {lessonId: active.id, basis, materials: active.id === 'synthetic-lesson' ? materials : []};
     },
-    beginWork: async () => {
-      phases++;
-      return {lesson: active.id, close: async () => {}};
-    },
-    async place({authored, versions, phase, revision, replaceElementId, expectedRevision, sourceMaterialPath}) {
+    async place({authored, versions, expectedLesson, revision, replaceElementId, expectedRevision, sourceMaterialPath}) {
+      assert.equal(expectedLesson, active.id);
+      handoffs++;
       assert.deepEqual(versions, await Promise.all(authored.map(path => packageVersion(path))));
-      assert.equal(phase.lesson, active.id);
       const installed = authored.map(source => ({path: 'interaktiv/' + basename(source)}));
       for (const [index, {path}] of installed.entries()) {
         if (materials.some(item => item.path === path)) continue;
@@ -110,9 +107,8 @@ test('revises only unique text of the latest confirmed pair in the active lesson
     + 'main{padding:15mm;min-height:297mm;box-sizing:border-box}'
     + 'textarea{display:block;width:90%;height:28mm}@media print{main{padding:0;min-height:0}}';
   await assert.rejects(() => first.call('read_worksheet_source', {}), /kein vollständiges/);
-  await first.call('begin_worksheet', {});
   const initialDraft = {
-    title, solutionTitle: 'Lösung · ' + title, worksheetHtml, solutionHtml, css, revision: false,
+    title, solutionTitle: 'Lösung · ' + title, worksheetHtml, solutionHtml, css,
   };
   const references = [{path: reference, adaptation: 'Beschriftete Eingabefelder.'}];
   await assert.rejects(first.call('stage_worksheet', {...initialDraft,
@@ -122,19 +118,37 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   const inlineTool = authoringTools.find(item => item.name === 'stage_worksheet');
   assert.ok(!inlineTool.inputSchema.required.includes('references'));
   for (const name of ['stage_worksheet','stage_worksheet_pair']) {
-    assert.ok(!authoringTools.find(item => item.name === name).inputSchema.required.includes('testAnswers'));
+    const {inputSchema} = authoringTools.find(item => item.name === name);
+    assert.ok(!inputSchema.required.includes('testAnswers'));
+    assert.ok(!('revision' in inputSchema.properties));
   }
-  const initialProof = await first.call('stage_worksheet', {...initialDraft, references,
-    testAnswers: [{id:'reason', value:'Der zweite Messwert ist größer.'}]});
+  const draft = {...initialDraft, references,
+    testAnswers: [{id:'reason', value:'Der zweite Messwert ist größer.'}]};
+  const initialProof = await first.call('stage_worksheet', draft);
+  const proofRoot = first.evidence().proof;
+  const repeated = await first.call('stage_worksheet', draft);
+  assert.equal(first.evidence().proof, proofRoot);
+  assert.equal(repeated.length, 1);
+  assert.match(repeated[0].text, /Unverändert geprüft/);
   assert.deepEqual(first.evidence().references, references);
   assert.match(initialProof[0].text, /native Druckabnahme.*steht aus/);
   assert.deepEqual(first.evidence().filesRead, []);
-  await assert.rejects(first.releaseEmptyWorksheet(active.id), /Arbeitsblattentwurf/);
+  assert.equal(handoffs, 0);
+  active.id = 'other-lesson';
+  await assert.rejects(first.call('place_worksheet', {}), /Zielstunde wurde gewechselt/);
+  assert.equal(handoffs, 0);
+  active.id = 'synthetic-lesson';
   assert.deepEqual(await first.call('view_proof', {page: 'solution-print'}), [initialProof[4]]);
+  const blank = await first.call('view_proof', {page: 'worksheet-screen'});
   const grid = {page:'worksheet-print', additional:[{page:'solution-print'}]};
   assert.equal((await first.call('view_proof', grid))[0].type, 'inputImage');
-  assert.match((await first.call('view_proof', grid))[0].text, /unverändert.*proofId/);
+  assert.equal((await first.call('view_proof', grid))[0].type, 'inputImage');
   assert.equal(initialProof.filter(item => item.type === 'inputImage').length, 4);
+  const changed = await first.call('stage_worksheet', {...draft, testAnswers:[{id:'reason', value:'Andere Antwort.'}]});
+  assert.notEqual(first.evidence().proof, proofRoot);
+  assert.equal(changed.filter(item => item.type === 'inputImage').length, 1);
+  assert.deepEqual(await first.call('view_proof', {page:'worksheet-filled'}), [changed[1]]);
+  assert.deepEqual(await first.call('view_proof', {page:'solution-print'}), [initialProof[4]]);
   assert.equal(worksheetHistory.size, 0);
   await first.call('place_worksheet', {});
 
@@ -145,7 +159,8 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   for (const [index, proof] of [sheet, solution].entries()) {
     assert.equal(proof.materialVersion, await materialVersion(archiveRoot, basis.archivePath, materials[index], true));
   }
-  assert.deepEqual(await next.call('view_proof', {page: 'worksheet-screen'}), [initialProof[1]]);
+  assert.deepEqual(await next.call('view_proof', {page: 'worksheet-screen'}), blank);
+  assert.deepEqual(await next.call('view_proof', {page: 'worksheet-filled'}), [changed[1]]);
   await assert.rejects(next.call('view_proof', {page: '../other'}));
   const readSource = async () => JSON.parse((await next.call('read_worksheet_source', {}))[0].text);
   const source = await readSource();
@@ -156,7 +171,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   const recoveredSource = async (args = {}) => JSON.parse((await fresh.call('read_worksheet_source', args))[0].text);
   assert.deepEqual(await recoveredSource(), source);
   const edit = (find, replace, target = 'worksheet') => ({target, find, replace});
-  const phasesBeforeRevision = phases;
+  const handoffsBeforeRevision = handoffs;
   await assert.rejects(fresh.call('revise_worksheet', {
     sourceId: source.sourceId, edits: [edit(title, 'Messorte vergleichen')],
   }), /2 Treffer.*h1, b/);
@@ -164,7 +179,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
     sourceId: source.sourceId, edits: [{...edit(title, 'Messorte vergleichen'), element: 'h1'}],
   });
   assert.equal(recoveredProof.filter(item => item.type === 'inputImage').length, 4);
-  assert.equal(phases, phasesBeforeRevision);
+  assert.equal(handoffs, handoffsBeforeRevision);
   assert.ok((await fresh.call('view_proof', {page: 'worksheet-print'}))[0].imageUrl);
   assert.deepEqual(fresh.evidence().references, []);
   const {files} = await fresh.worksheetOffer();
@@ -172,13 +187,11 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   assert.equal(await staged(0, 'index.html'), worksheetHtml.replace('<h1>' + title, '<h1>Messorte vergleichen'));
   assert.equal(await staged(1, 'index.html'), solutionHtml);
   for (const index of [0, 1]) assert.equal(await staged(index, 'style.css'), css);
-  await fresh.call('begin_worksheet', {});
   assert.deepEqual((await fresh.worksheetOffer()).files, files);
   const originalIndex = join(archiveRoot, basis.archivePath, source.sourceId, 'index.html');
   await writeFile(originalIndex, worksheetHtml.replace('Ort &amp; Zeit', 'Ort und Zeit'));
   await assert.rejects(() => fresh.call('place_worksheet', {}), /Quelle.*geändert/);
   await writeFile(originalIndex, worksheetHtml);
-  await fresh.close();
   const revise = (...edits) => next.call('revise_worksheet', {sourceId: source.sourceId, edits});
   await assert.rejects(() => revise(edit('Wiederholung', 'Neu')), /genau einmal/);
   await assert.rejects(() => revise(edit('Unbekannt', 'Neu')), /genau einmal/);
@@ -194,11 +207,11 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   assert.equal(proof.filter(item => item.type === 'inputImage').length, 4);
   assert.deepEqual(next.evidence().filesRead, [reference]);
   assert.equal((await readSource()).sourceId, source.sourceId);
-  const phasesBeforeHandoff = phases;
+  const beforePlacement = handoffs;
   active.id = 'other-lesson';
   await assert.rejects(readSource, /kein vollständiges/);
   await assert.rejects(() => next.call('place_worksheet', {}), /Zielstunde wurde gewechselt/);
-  assert.equal(phases, phasesBeforeHandoff);
+  assert.equal(handoffs, beforePlacement);
   assert.equal(placements.length, 1);
   active.id = 'synthetic-lesson';
   interruptNextPlacement = true;
@@ -206,7 +219,7 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   assert.equal((await readSource()).sourceId, source.sourceId);
   await assert.rejects(next.call('place_worksheet', {replaceElementId: 'original'}), /expectedRevision/);
   const [receipt] = await next.call('place_worksheet', {replaceElementId: 'original', expectedRevision: 'current'});
-  assert.equal(phases, phasesBeforeHandoff + 2);
+  assert.equal(handoffs, beforePlacement + 2);
 
   assert.equal(placements.length, 2);
   const [original, revised] = placements;
@@ -261,8 +274,6 @@ test('revises only unique text of the latest confirmed pair in the active lesson
   assert.deepEqual(single.candidates.map(item => item.sourceId), [other]);
   const [chosen] = await next.call('read_worksheet_source', {sourceId: other});
   assert.equal(JSON.parse(chosen.text).sourceId, other);
-  await first.close();
-  await next.close();
 });
 
 test('stages complete local packages as a versioned pair and checks their full content again before placement', {timeout: 60_000}, async t => {
@@ -313,15 +324,9 @@ test('stages complete local packages as a versioned pair and checks their full c
   await mkdir(join(archiveRoot, basis.archivePath, 'interaktiv'), {recursive: true});
   const materials = [];
   const placements = [];
-  let phases = 0;
-  let closedPhases = 0;
   const lessons = {
     get targetId() { return active.id; },
     context: async () => ({...active}),
-    beginWork: async () => {
-      phases++;
-      return {lesson: active.id, close: async () => { closedPhases++; }};
-    },
     archiveCommand: async action => action === 'resolve'
       ? {archiveRoot, lesson: {id: active.id}} : {lessonId: active.id, basis, materials},
     async place({authored, versions, revision}) {
@@ -339,7 +344,7 @@ test('stages complete local packages as a versioned pair and checks their full c
   };
   const author = await createKitAuthoring({kit: {root, revision: 'synthetic', nodeBinary: process.execPath}, workspace,
     sourceWorkspace, lessons, allowPrivateDraft: true, navigation: true});
-  const args = {worksheetPath, solutionPath, revision: false};
+  const args = {worksheetPath, solutionPath};
   await assert.rejects(author.call('stage_worksheet_pair', {...args, worksheetPath: '../protected'}), /relative Paketunterordner/);
   await symlink(join(sourceWorkspace, worksheetPath), join(sourceWorkspace, 'linked'));
   await assert.rejects(author.call('stage_worksheet_pair', {...args, worksheetPath: 'linked'}), /Links/);
@@ -347,11 +352,12 @@ test('stages complete local packages as a versioned pair and checks their full c
   const originalVersion = await packageVersion(source);
   const manifestPath = join(source, 'manifest.json');
   const originalManifest = await readFile(manifestPath, 'utf8');
-  await author.call('begin_worksheet', {});
   active.id = 'other-synthetic-lesson';
   const reply = await author.call('stage_worksheet_pair', args);
-  assert.equal(closedPhases, 1);
-  assert.equal(phases, 1);
+  const originalProof = author.evidence().proof;
+  assert.equal((await author.call('stage_worksheet_pair', args)).length, 1);
+  assert.equal(author.evidence().proof, originalProof);
+  assert.equal(placements.length, 0);
   assert.match(reply[0].text, /Arbeitsblatt.*geplante A4-Seiten 2, gerenderte A4-Seiten 2/);
   assert.match(reply[0].text, /Lösung.*geplante A4-Seiten 1, gerenderte A4-Seiten 1/);
   const [pageTwo] = await author.call('view_proof', {page: 'worksheet-print', number: 2});
@@ -406,7 +412,7 @@ test('stages complete local packages as a versioned pair and checks their full c
   const copy = await results.workingCopy(conversation, artifact, sourceWorkspace, signal);
   author.rememberWorksheetCopy(copy, artifact, (directory, signal) =>
     results.restoreWorksheetProofs(conversation, artifact, directory, signal));
-  const pair = {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath, revision: false};
+  const pair = {worksheetPath: copy.worksheetPath, solutionPath: copy.solutionPath};
   const restored = await author.call('stage_worksheet_pair', pair, signal);
   assert.equal(restored.length, 1);
   assert.ok(restored[0].text.includes(offer.proofs.id));
@@ -422,7 +428,6 @@ test('stages complete local packages as a versioned pair and checks their full c
   const checked = await author.call('stage_worksheet_pair', pair, signal);
   assert.ok(checked.some(item => item.type === 'inputImage'));
   assert.notEqual((await author.worksheetOffer()).proofs.id, offer.proofs.id);
-  await author.close();
 });
 
 test('kit search distinguishes excerpt paths and explains how to split a large group', async t => {

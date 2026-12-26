@@ -1,5 +1,94 @@
 # Public edition decisions
 
+## 2026-12-26 · Reuse confirmed canvas results in Code Mode
+
+Expose created IDs and selection in the deferred canvas contract. Let Codex
+group reads and continue from a confirmed revision without requiring another
+inspection after each save. Keep clip commits independent and recheck when
+the session, revision or outcome is uncertain. No host-side task sequence.
+
+## 2026-12-26 · Preserve unaffected idle threads
+
+Use the existing per-lesson source IDs when removing an unseen context file
+from an idle navigation session. Keep broader invalidation during a turn.
+Codex owns caching. A cache hit never establishes access or continuity.
+
+## 2026-12-26 · Keep teaching guidance discoverable through Codex
+
+Use the verified native skill catalogue on start and resume. Avoid repeating
+the Kit path or tool recipes in thread instructions. Keep format defaults,
+access boundaries and reporting there. Put codec details in the media guide
+and image editing guidance on the tool. Worksheet print and proof validation
+remain deterministic host responsibilities regardless of which skills run.
+
+## 2026-12-26 · Open worksheet work phases only for handoff
+
+Codex chooses the authoring sequence. Keep Kit discovery and proof guidance
+on their tools. Remove the model-operated worksheet start step and the
+turn-wide work phase. Only the requested archive or placement operation
+opens a write phase. Pass approved target, session, revision and verification
+directly to that operation. Private drafts, targeted revisions, explicit
+review, source rights and external CLI work phases keep their existing scope.
+
+## 2026-12-26 · Reuse resolved lesson targets and canvas receipts
+
+Defer live lesson status to the native sources namespace. Expose search
+provenance, navigation receipts and object and clip bounds for Code Mode.
+Use the active ID check after target resolution. Reuse that resolution for
+canvas reads, retaining source authorization and post-read verification.
+An edit receipt describes its own commit only when the revisions match.
+
+## 2026-12-26 · Let Codex select visual results
+
+Studio owns the output schemas for archive and visual tools. Give Code
+Mode ordered image URLs separate from metadata or text, including for
+canvas captures. Remove the worksheet-only schema and canvas string
+splitting instructions. Drop the search digest cache that hid excerpts
+on repeated queries. Only the agent knows which results it displayed.
+Source verification, thread binding and media permissions remain in force.
+
+## 2026-12-26 · Reuse pending worksheet proofs
+
+Codex keeps earlier images in the thread. Send only changed previews on
+correction and keep every verified view available on request. Reuse an
+identical pending pair only after verifying its sources and proof files.
+The host derives revision placement from an explicitly selected and
+verified archive source. Drop the model-supplied staging flag. Archive
+versions, teacher approval and canvas replacement checks stay in force.
+
+## 2026-12-26 · Load lesson tools and examples on demand
+
+Keep lesson state, grants and verified skill discovery at the start of the
+thread. Keep material search and reading directly callable to avoid two
+extra discovery steps on a common path. Delegate archive navigation, Kit
+and canvas tool discovery to Codex. The existing
+Kit overview replaces the eager sample of reference rows. Archive reads may
+need an extra lookup, so compare whole turns as well as first requests.
+The host continues to check access on every operation.
+[Thread contract](../../experiments/agent-integration/LESSON_CHAT.md#native-context-and-tools-codex-01800).
+
+## 2026-12-26 · Worksheet evidence in Code Mode
+
+Keep verification, permissions and immutable proof versions in Tafelraum.
+Send reports and image URLs separately to Code Mode so the native image
+helper can show the checked views without printing encoded data. Prefer
+the filled screen and blank print within the existing preview budget.
+New inline worksheets need no explicit revision flag or authored manifest.
+Staging describes the Kit page margins. The PDF gate reports measured
+margins and targets while applying the same unrounded thresholds.
+[Protocol](../../experiments/agent-integration/LESSON_CHAT.md#native-context-and-tools-codex-01800).
+
+## 2026-12-26 · Native lesson chat context
+
+Codex owns context deltas and specialist tool discovery. The host supplies
+the complete current context each turn and checks permissions on every read
+and write. Archive options and canvas commands are objects. The online browser
+uses deferred discovery. Explicit worksheet proof reads always return
+verified images, including repeat requests. Live QA binds to the current
+connection and checks the selected model against the actual turn. Selected operations support structured
+Code Mode results. Incompatible tool catalogues use the existing checked text
+fallback once. [Contract and tests](../../experiments/agent-integration/LESSON_CHAT.md#native-context-and-tools-codex-01800).
+
 ## 2026-12-26 · Integrate the teacher shell and Jade controls
 
 Keep the integrated dock and shared edge controls. Tool gestures and the active indicator follow selection. The central eye owns `^`. Jade replaces the earlier cover finishes. Restore bound covers from the target ID and local geometry. Keep native opaque contours for projection fallback. Lesson notes retain the private storage boundary. Material revisions continue to use `material.replaceElementId`.

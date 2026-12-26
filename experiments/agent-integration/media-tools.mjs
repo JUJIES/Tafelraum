@@ -12,7 +12,7 @@ const tool = (name, description, properties, required = Object.keys(properties))
 });
 const speechResult = 'Code Mode success is JSON text. Parse once with JSON.parse(result) for files[i].path. On error read the message, never rerun a paid call to recover paths.';
 export const mediaTools = [
-  tool('generate_image', 'Generate or edit a PNG through native ChatGPT. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
+  tool('generate_image', 'Generate or edit a PNG in a separate ChatGPT request. Use the imagegen skill for guidance. No CLI or API fallback. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
     prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: imageSizes},
     references: {type: 'array', maxItems: 4, items: {type: 'string'}},
     background: {type: 'string', enum: ['auto', 'transparent']},

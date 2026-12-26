@@ -903,7 +903,10 @@ export async function createLessonChatHost({
         if (artifactAction?.dependencies.contexts.some(([id, known]) => id === lesson.id && known.includes(value.id))) {
           artifactAction.controller.abort();
         }
-        if (connection?.sources.has(lesson.id) || !navigation) retire(connection);
+        // A running read may not have registered its file yet. At rest the
+        // tracked IDs include both listed and opened context files.
+        const observed = connection?.sources.get(lesson.id);
+        if (!navigation || (observed && (busy || observed.has(value.id)))) retire(connection);
         await files.removeContext(lesson.id, value.id);
         chatVersion++;
         return json(200, {ok: true});
@@ -2011,7 +2014,7 @@ export async function createLessonChatHost({
       if (current !== connection) return respond(409, {error: 'Der Quellenzugriff wurde widerrufen.'});
       try {
         if (record) await writeFile(join(record, 'turn-' + ++run + '.json'), JSON.stringify({...result, progress, destination,
-          conversationId, turnId, sources, toolCalls: author?.toolCalls.map(call => ['browser', 'import_package'].includes(call.name) ? {...call, args: {}} : call)}, null, 2));
+          conversationId, turnId, sources, toolCalls: author?.toolCalls?.map(call => ['browser', 'import_package'].includes(call.name) ? {...call, args: {}} : call)}, null, 2));
       } catch {
         progress.push('Prüfprotokoll konnte nicht geschrieben werden.');
       }

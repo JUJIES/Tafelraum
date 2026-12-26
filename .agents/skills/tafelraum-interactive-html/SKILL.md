@@ -1,6 +1,6 @@
 ---
 name: tafelraum-interactive-html
-description: Create, revise, validate, or integrate local Tafelraum interactive HTML packages, including printable worksheets, local explanations, tutorials, quizzes, games, and simulations, under one subject-neutral technical contract. Use for local Tafelraum HTML material work in a checkout or bundled agent kit; do not decide subject content or pedagogy unless the user asks.
+description: Build, revise, validate or integrate local Tafelraum HTML packages for printable worksheets, explanations, tutorials, quizzes, games and simulations.
 ---
 
 # Local Tafelraum HTML

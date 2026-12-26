@@ -159,7 +159,7 @@ test('only an unchanged generated file can be imported after separate target con
     liveTurn: {ask: async () => approved},
   });
   const submit = path => studio.call('archive_request', {action: 'import_media',
-    optionsJson: JSON.stringify({lesson: lesson.id, name: 'Richtung', path})}, f.liveTurn.signal);
+    options: {lesson: lesson.id, name: 'Richtung', path}}, f.liveTurn.signal);
   await assert.rejects(submit('../other.wav'), /unveränderte/);
   await submit(files[0].path);
   assert.deepEqual(imported, []);

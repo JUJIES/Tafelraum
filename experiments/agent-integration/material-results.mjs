@@ -431,7 +431,7 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
         staging => workingCopy({staging, artifact, workspace, signal}));
       if (artifact.kind !== 'worksheet') return copy;
       return {...copy, staged: false,
-        hint: 'Arbeitskopie. Vor der Platzierung beide Pfade mit stage_worksheet_pair prüfen. Unverändertes Original mit revision=false kann vorhandene Belege nutzen.',
+        hint: 'Arbeitskopie. Vor der Platzierung beide Pfade mit stage_worksheet_pair prüfen. Unveränderte Originale können vorhandene Belege nutzen.',
         ...(artifact.proofs ? describeStoredProofs(artifact.proofs) : {proofsAvailable: false})};
     },
     async restoreWorksheetProofs(conversationId, artifact, destination, signal) {

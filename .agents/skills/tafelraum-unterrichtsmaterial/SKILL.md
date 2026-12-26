@@ -1,6 +1,6 @@
 ---
 name: tafelraum-unterrichtsmaterial
-description: Develop a lesson, continue a unit or create and revise teaching materials for Tafelraum across formats. Use for learning design and content, including reconstruction from photos, scans or PDFs, worksheets, explanations and activities. Skip for archive operations or purely technical fixes.
+description: Plan or continue lessons. Design or revise Tafelraum worksheets, activities and explanations, including from photos, scans or PDFs.
 ---
 
 # Unterricht und Materialien entwickeln
@@ -26,7 +26,7 @@ Beispiel, seine gerenderte Ansicht oder ein Quelltextausschnitt weiterhilft.
 Suche auch fachübergreifend nach Lernhandlung oder Gestaltung. Im Stundenchat
 zeigt `search_kit` mit `overview=true` die Auswahl. Für den Anschluss an
 eine Reihe helfen `archive_request` mit `find` und `materials` (optional
-`compact:true` in `optionsJson`) oder `search_lesson_chats` für freigegebene
+`compact:true` im Objekt `options`) oder `search_lesson_chats` für freigegebene
 Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 
 ## Nur den passenden Weg hinzunehmen
@@ -37,7 +37,7 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 - **Erklärung oder Tutorial** — [lokaler Leitfaden](../../../docs/agent-video/README.md).
 - **Simulation, Lernspiel oder eigene Aktivität** — bei Bedarf
   [Interaktionsideen](../../../docs/agent-examples/README.md).
-- **Bild oder Ton** — den passenden [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md)
+- **Bild, Ton oder Video** — den passenden [Medienabschnitt](../../../docs/agent-examples/MEDIEN.md)
   für verfügbare Werkzeuge und Freigaben nutzen. Für neu erzeugte Einzelmotive
   direkt auf dem Seitenpapier bei `generate_image` den Parameter
   `background: "transparent"` setzen. Nur bei `hasTransparentPixels: true`

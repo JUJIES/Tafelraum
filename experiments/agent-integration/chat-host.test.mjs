@@ -152,7 +152,7 @@ test('native fixture retries retain confirmed results, revocation blocks the nex
   let effects = 0;
   let reportAttempt;
   let dropToolStream;
-  const tool = id => ({type: 'function_call', call_id: id, name: 'inspect_canvas', arguments: '{"lesson":"synthetic"}'});
+  const tool = id => ({type: 'function_call', call_id: id, namespace: 'materials', name: 'inspect_canvas', arguments: '{"lesson":"synthetic"}'});
   const answer = {id: 'answer', type: 'message', role: 'assistant', content: [{type: 'output_text', text: 'Recovered'}]};
   const fixture = createServer(async (req, res) => {
     const body = await readJson(req, 2 * 1024 * 1024);
@@ -196,7 +196,7 @@ test('native fixture retries retain confirmed results, revocation blocks the nex
       author: {call() {
         effects++;
         dropToolStream?.();
-        return [{type: 'inputText', text: 'synthetic product effect confirmed'}];
+        return [{type: 'inputText', text: JSON.stringify({state: {objects: []}})}];
       }, evidence() {}, close() {}}});
   }
   assert.equal((await turn()).text, 'Recovered');
@@ -254,11 +254,13 @@ test('native model requests follow the host connection and current source rights
     if (url.pathname.startsWith('/api/archive')) return archiveMiddleware(req, res, () => res.writeHead(404).end());
     if (!['/model/responses', '/other-model/responses'].includes(url.pathname)) return chat.handle(req, res, url);
     const body = await readJson(req, 2 * 1024 * 1024);
-    const user = body.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
-    const prompt = user.content.find(item => item.text?.includes('Auftrag:')).text.split('\nAuftrag: ').at(-1);
-    const toolResults = body.input.slice(body.input.lastIndexOf(user) + 1).filter(item => item.type === 'function_call_output');
+    const user = body.input.findLast(item => item.role === 'user');
+    const prompt = user.content[0].text;
+    const toolResults = body.input.slice(body.input.lastIndexOf(user) + 1).filter(item =>
+      item.type === 'function_call_output' || item.type === 'custom_tool_call_output');
     const toolResult = toolResults.length > 0;
-    const call = (name, args) => ({type: 'function_call', call_id: randomUUID(), name, arguments: JSON.stringify(args)});
+    const call = (name, args) => ({type: 'function_call', namespace: ['exec_command', 'read_material'].includes(name) ? undefined
+      : ['browser', 'inspect_canvas', 'view_canvas'].includes(name) ? 'materials' : 'sources', call_id: randomUUID(), name, arguments: JSON.stringify(args)});
     const shell = script => call('exec_command', {cmd: "node -e '" + script + "'", login: false, yield_time_ms: 5000});
     requests.push({prompt, body: JSON.stringify(body)});
     if (prompt.startsWith('stream until ') || (prompt === 'search collection then trash' && toolResult)) {
@@ -272,7 +274,7 @@ test('native model requests follow the host connection and current source rights
     if (!toolResult && prompt.startsWith('read foreign')) {
       item = {type: 'function_call', call_id: id, name: 'read_material', arguments: JSON.stringify({lesson: b.id, path: 'foreign.pdf'})};
     } else if (!toolResult && prompt === 'confirm link') {
-      item = call('archive_request', {action: 'link', optionsJson: JSON.stringify({lesson: a.id, link: 'https://example.org'})});
+      item = call('archive_request', {action: 'link', options: {lesson: a.id, link: 'https://example.org'}});
     } else if (!toolResult && prompt === 'search collection then trash') {
       item = call('search_lesson_chats', {scope: 'collection', query: 'SYNTHETIC_OTHER_CHAT'});
     } else if (!toolResult && prompt === 'browser structured actions') {
@@ -281,11 +283,16 @@ test('native model requests follow the host connection and current source rights
     } else if (!toolResult && prompt === 'inspect before restart') {
       item = call('inspect_canvas', {lesson: a.id});
     } else if (!toolResult && ['private canvas pixels', 'external canvas pixels'].includes(prompt)) {
-      item = call('view_canvas', {lesson: a.id, elementId: prompt === 'private canvas pixels' ? 'fixture-material' : 'external'});
+      const args = {lesson: a.id, elementId: prompt === 'private canvas pixels' ? 'fixture-material' : 'external'};
+      item = {type: 'custom_tool_call', namespace: 'functions', name: 'exec', call_id: id,
+        input: `const result = await tools.materials__view_canvas(${JSON.stringify(args)});
+          const {revision, images} = result.structuredContent;
+          text(revision);
+          image(images[0]);`};
     } else if (!toolResult && prompt === 'fresh after restart') {
       item = call('search_lesson_chats', {scope: 'conversation', query: 'SYNTHETIC_RECALL_AFTER_RESTART'});
     } else if (!toolResult && prompt.startsWith('search old chat')) {
-      item = {type: 'function_call', call_id: id, name: 'search_lesson_chats',
+      item = {type: 'function_call', call_id: id, namespace: 'sources', name: 'search_lesson_chats',
         arguments: JSON.stringify({scope: 'lesson', query: 'Alter vertraulicher Verlauf'})};
     } else if (prompt === 'export and read own material' && toolResults.length < 2) {
       item = !toolResult ? call('export_material', {lesson: a.id, path: removedPath})
@@ -387,12 +394,18 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('warm start', boardTurn)).status, 200);
     assert.equal((await turn('warm start', boardTurn)).status, 200);
     assert.equal((await turn('changed request', boardTurn)).status, 409);
+    const unused = attachment({name: 'Unseen.txt', type: 'text/plain', data: Buffer.from('unused context').toString('base64')});
+    await files.saveContext(a.id, unused);
     const oldStage = staged.at(-1);
+    assert.equal((await post('context-remove', {lessonId: a.id, id: unused.id})).status, 200);
     await writeFile(join(oldStage, 'private-proof.txt'), oldChatMarker);
     assert.equal((await turn('legitimate follow-up')).status, 200);
     assert.equal(staged.at(-1), oldStage);
     assert.ok(!requests.some(item => item.body.includes(oldChatMarker)));
     assert.match(requests.find(item => item.prompt === 'legitimate follow-up').body, /warm start/);
+    const cacheKey = prompt => JSON.parse(requests.find(item => item.prompt === prompt).body).prompt_cache_key;
+    assert.ok(cacheKey('warm start'));
+    assert.equal(cacheKey('warm start'), cacheKey('legitimate follow-up'));
 
     assert.equal((await turn('read foreign without archive')).status, 200);
     assert.ok(requests.some(item => item.prompt === 'read foreign without archive' && item.body.includes('ohne Rückfrage')));
@@ -446,6 +459,7 @@ test('native model requests follow the host connection and current source rights
     assert.ok(requests.find(item => item.prompt === 'stream until revoked').body.includes(attachmentMarker));
     assert.equal((await turn('after removal')).status, 200);
     assert.ok(!requests.find(item => item.prompt === 'after removal').body.includes(attachmentMarker));
+    assert.notEqual(cacheKey('stream until revoked'), cacheKey('after removal'));
 
     trash.length = 0;
     await persistCatalog();
@@ -603,6 +617,8 @@ test('native model requests follow the host connection and current source rights
       'tafelraum-interactive-html', 'tafelraum-canvas-vorbereiten',
     ];
     const originalRequest = requests.find(item => item.prompt === 'SYNTHETIC_RECALL_AFTER_RESTART');
+    assert.equal(cacheKey(originalRequest.prompt), cacheKey(coldRequest.prompt));
+    assert.notEqual(cacheKey(originalRequest.prompt), cacheKey('SYNTHETIC_OTHER_CHAT'));
     for (const packet of [originalRequest, coldRequest]) {
       const modelInput = JSON.parse(packet.body).input;
       const catalog = modelInput.find(item => {
@@ -610,12 +626,15 @@ test('native model requests follow the host connection and current source rights
         return nativeSkills.every(skill => value.includes(skill + '/SKILL.md'));
       });
       assert.ok(catalog, 'Codex should supply its native skill catalogue for ' + packet.prompt);
-      for (const skill of nativeSkills) assert.ok(JSON.stringify(catalog).includes(skill));
-      const contextual = modelInput.flatMap(item => item.content ?? []).find(part => part.text?.startsWith('Tafelraum-Kontext: '));
+      const inputText = JSON.stringify(modelInput);
+      for (const skill of nativeSkills) assert.equal(inputText.split(skill + '/SKILL.md').length, 2);
+      assert.doesNotMatch(inputText, /Agent Kit \(nativ lesbar\)|# Unterricht und Materialien entwickeln|# Tafelraum-Canvas vorbereiten|# Local Tafelraum HTML|# Unterricht organisieren/);
+      const contextual = modelInput.find(item => item.type === 'function_call_output' && item.output?.includes('"active":'));
       assert.ok(contextual);
-      assert.equal(Object.hasOwn(JSON.parse(contextual.text.split('\nAuftrag:')[0].slice('Tafelraum-Kontext: '.length)), 'skills'), false);
+      assert.equal(Object.hasOwn(JSON.parse(contextual.output), 'skills'), false);
+      assert.equal(modelInput.findLast(item => item.role === 'user').content[0].text, packet.prompt);
     }
-    assert.match(coldRequest.body, /Auftrag: SYNTHETIC_RECALL_AFTER_RESTART/);
+    assert.match(coldRequest.body, /SYNTHETIC_RECALL_AFTER_RESTART/);
     const toolReply = JSON.parse(requests.filter(item => item.prompt === 'fresh after restart').at(-1).body);
     assert.match(JSON.stringify(toolReply.input.filter(item => item.type === 'function_call_output').at(-1)),
       /question.*SYNTHETIC_RECALL_AFTER_RESTART/);
@@ -642,7 +661,7 @@ test('native model requests follow the host connection and current source rights
     assert.equal((await turn('warm after restart')).status, 200);
     assert.equal(staged.at(-1), coldStage);
     const warmRequest = JSON.parse(requests.find(item => item.prompt === 'warm after restart').body);
-    const currentInput = warmRequest.input.findLast(item => item.role === 'user' && JSON.stringify(item).includes('Auftrag:'));
+    const currentInput = warmRequest.input.findLast(item => item.role === 'user');
     assert.doesNotMatch(JSON.stringify(currentInput), /SYNTHETIC_RECALL_AFTER_RESTART/);
     active = b;
     assert.equal((await turn('new lesson without new source access')).status, 200);
@@ -661,7 +680,8 @@ test('native model requests follow the host connection and current source rights
     const fallback = JSON.parse(requests.find(item => item.prompt === 'different account fallback').body);
     assert.ok(fallback.input.some(item => item.role === 'user'
       && item.content.some(part => part.text === 'checkpoint before account change')));
-    assert.ok(!fallback.input.some(item => item.type === 'function_call_output'));
+    assert.deepEqual(fallback.input.filter(item => item.type === 'function_call_output')
+      .map(item => [item.namespace, item.name, item.call_id]), [['agent', 'active', undefined]]);
 
     assert.equal((await turn('recall expired')).status, 200);
     assert.notEqual(staged.at(-1), coldStage);
@@ -697,9 +717,16 @@ test('native model requests follow the host connection and current source rights
     assert.match(requests.find(item => item.prompt === 'resume after canvas work').body, /SYNTHETIC_OLD_CANVAS_REVISION/);
     assert.equal((await turn('private canvas pixels')).status, 200);
     const imageRequest = JSON.parse(requests.filter(item => item.prompt === 'private canvas pixels').at(-1).body);
-    const outputs = imageRequest.input.filter(item => item.type === 'function_call_output').at(-1)?.output;
+    const outputs = imageRequest.input.findLast(item => item.type === 'custom_tool_call_output')?.output;
+    const advertised = imageRequest.input.filter(item => item.type === 'additional_tools').flatMap(item => item.tools);
+    const names = advertised.flatMap(tool => tool.tools?.map(member => tool.name + '.' + member.name) ?? [tool.name]);
+    assert.ok(names.includes('functions.exec'), JSON.stringify(names));
+    assert.ok(!names.includes('materials.view_canvas'), JSON.stringify(names));
     assert.ok(Array.isArray(outputs) && outputs.some(item => item.type === 'input_image'),
-      JSON.stringify(outputs).slice(0, 300));
+      JSON.stringify(outputs)?.slice(0, 300));
+    const captions = outputs.filter(item => item.type === 'input_text').map(item => item.text).join('\n');
+    assert.match(captions, /snapshot:1/);
+    assert.doesNotMatch(captions, /base64/);
     assert.equal((await checkpoint(conversationId)).id, canvasThread.id);
     await writeFile(join(htmlRoot, 'index.html'), '<p>Zweite Fassung</p>');
     assert.equal((await turn('warm after pixels')).status, 200);
@@ -1417,12 +1444,12 @@ test('authorized material revisions remain available across recall, collection s
             args = {lesson: a.id, path: retainedPath};
           } else if (text === listing) {
             name = 'archive_request';
-            args = {action: 'materials', optionsJson: JSON.stringify({lesson: a.id})};
+            args = {action: 'materials', options: {lesson: a.id}};
           } else if (text === renameFirst || text === renameSecond) {
             name = 'archive_request';
-            args = {action: 'rename', optionsJson: JSON.stringify({lesson: a.id, path: retainedPath,
+            args = {action: 'rename', options: {lesson: a.id, path: retainedPath,
               name: text === renameFirst ? 'Neue Anzeige' : 'Zweite Anzeige',
-              'previous-name': text === renameFirst ? retainedPath : 'Neue Anzeige'})};
+              'previous-name': text === renameFirst ? retainedPath : 'Neue Anzeige'}};
           }
           results.set(text, (await author.call(name, args, liveTurn.signal, () => {}))[0].text);
           return {text: 'Synthetische Antwort'};
@@ -1845,7 +1872,7 @@ for (const partial of [false, true]) test(partial
     wire.push(body);
     const id = randomUUID();
     modelReply(res, wire.length === 1
-      ? {type: 'function_call', call_id: id, name: 'synthesize_speech', arguments: JSON.stringify({voice: 'marin', segments})}
+      ? {type: 'function_call', call_id: id, namespace: 'media', name: 'synthesize_speech', arguments: JSON.stringify({voice: 'marin', segments})}
       : {type: 'message', id, role: 'assistant', content: [{type: 'output_text', text: 'Probe beendet.'}]});
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -1908,7 +1935,9 @@ for (const partial of [false, true]) test(partial
   assert.equal(effects[0].batchId, effects[1].batchId);
   assert.equal(effects[0].reservedUsd, 0.22);
   assert.equal(effects[1].reservedUsd, undefined);
-  for (const tool of ['generate_image', 'synthesize_speech']) assert.match(JSON.stringify([wire[0].tools, ...wire[0].input.filter(item => item.type === 'additional_tools')]), new RegExp(tool));
+  const definitions = JSON.stringify(wire[0].input.filter(item => item.type === 'additional_tools'));
+  assert.doesNotMatch(definitions, /(?:generate_image|synthesize_speech)\(args:/);
+  assert.match(JSON.stringify(wire[0].input), /media: Inspect and produce/);
   assert.match(JSON.stringify(wire.at(-1).input), /media-[\da-f-]+\.wav/);
   const preview = {conversationId, id: effects[0].id};
   assert.equal((await post('media-preview', preview, randomUUID())).status, 409);
@@ -2200,7 +2229,7 @@ for (const rejectAudio of [false, true]) test(rejectAudio
       return res.writeHead(400, {'content-type': 'application/json'}).end('{"error":{"code":"private-code","message":"invalid input_audio"}}');
     }
     modelReply(res, requests.length === 1
-      ? {type: 'function_call', call_id: 'sample', name: 'listen_to_audio',
+      ? {type: 'function_call', call_id: 'sample', namespace: 'media', name: 'listen_to_audio',
         arguments: JSON.stringify({path: 'mix.wav', startSeconds: 1, durationSeconds: 0.5})}
       : {id: 'answer', type: 'message', role: 'assistant', content: [{type: 'output_text', text: rejectAudio ? 'Review unavailable' : 'Sample received'}]});
   }).listen(0, '127.0.0.1');
@@ -2230,7 +2259,8 @@ for (const rejectAudio of [false, true]) test(rejectAudio
     assert.equal(author.toolCalls.filter(item => item.name === 'listen_to_audio').length, 1);
   } else assert.equal((await response).text, 'Sample received');
   assert.equal(requests.length, 2);
-  assert.match(JSON.stringify(requests[0]), /listen_to_audio/);
+  // The attachment guide can mention the tool. Its callable schema is deferred.
+  assert.doesNotMatch(JSON.stringify(requests[0].input.filter(item => item.type === 'additional_tools')), /listen_to_audio\(args:/);
   const output = requests[1].input.find(item => item.type === 'function_call_output' && item.call_id === 'sample');
   assert.equal(output.output[0].type, 'input_audio');
   const encoded = JSON.stringify(output).match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)?.[1];
@@ -2265,7 +2295,7 @@ test('native thread receives linked cues and sampled MP4 images with sound', {
     ];
     const next = calls[requests.length - 1];
     modelReply(res, next
-      ? {type:'function_call', call_id:next[0], name:next[0], arguments:JSON.stringify(next[1])}
+      ? {type:'function_call', call_id:next[0], namespace:'media', name:next[0], arguments:JSON.stringify(next[1])}
       : {id:'answer', type:'message', role:'assistant', content:[{type:'output_text',text:'Received'}]});
   }).listen(0, '127.0.0.1');
   t.after(async () => {

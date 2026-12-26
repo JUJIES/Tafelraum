@@ -49,7 +49,7 @@ test('failure record omits tool arguments and synthetic usage', async t => {
   const log = startLog(dir, {model: 'fixture', test: 'context', lessonId: 'a'});
   log.native({type: 'commandExecution', command: 'privat', aggregatedOutput: 'privat', durationMs: 35, exitCode: 0});
   log.usage({totalTokens: 1});
-  await log.finish({toolCalls: [{name: 'archive_request', args: {action: 'find', optionsJson: 'privat'}, ok: false}],
+  await log.finish({toolCalls: [{name: 'archive_request', args: {action: 'find', options: {query:'privat'}}, ok: false}],
     evidence: () => ({filesRead: []})}, undefined, 'a');
   const line = await readFile(join(dir, 'runs.jsonl'), 'utf8');
   assert.ok(!line.includes('privat'));

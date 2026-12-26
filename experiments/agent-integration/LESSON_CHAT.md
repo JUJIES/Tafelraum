@@ -252,7 +252,11 @@ input need their own hardware check.
 The bundled App Server registers the manifest-verified Kit skill directory
 with `skills/extraRoots/set` before starting or resuming a native thread.
 Codex selects and loads skills from the read-only Kit while the working
-directory stays in scratch. `search_kit` and `read_kit` remain reference
+directory stays in scratch. Keep the four descriptions specific to lesson
+organization, teaching design, local HTML and canvas work. Codex supplies
+their paths and descriptions. Only minimal test kits without skills need a
+separate root hint. Leave skill bodies and examples on disk until selected.
+`search_kit` and `read_kit` remain reference
 tools. Search reports file sizes and the supported reader. Full reads take
 up to six Markdown, HTML, CSS or JSON files totalling 70,000 bytes. Use
 search excerpts for scripts or to narrow long documents. An optional worksheet layout citation needs a verified Kit file,
@@ -319,13 +323,17 @@ The shared developer instructions keep the default worksheet format,
 authorization boundaries and honest quality reporting. Source and
 reference selection, page planning and the choice of checks follow the
 current task. An explicit format request takes precedence.
+Include media and search grant guidance only for available capabilities.
+Keep reference handling on `generate_image` and codec recipes in
+`docs/agent-examples/MEDIEN.md`. These hints never replace host checks
+for access, worksheet printing, proof integrity or revision matching.
 
 On thread start and resume, include the shared `communicationInstructions`
 section from `app-server.mjs` once in the developer prompt. Let the status
 line handle routine updates, including the initial announcement. Choose
 distinct card titles without repeating the topic. Explain how learners
 use a finished material or what changed. Default to one classroom prompt
-or a short revision summary (one or two sentences, roughly 30 words).
+or a short revision summary (one or two short sentences).
 Reserve interim notes for decisions, blockers or significant changes.
 Report checks when requested or relevant to use. Always disclose failures
 or omissions.
@@ -336,17 +344,23 @@ Apply this guidance at generation time. Models may still announce skill
 use during a live turn. The host keeps the full reply and
 continues to surface independent review and delivery warnings.
 
-Within one authoring session, repeating the last multi-page `view_proof`
-selection in the same order on the same proof returns a short reminder.
-Supplying `proofId` requests the image again. Single pages and crops
-always render and clear the selection. Source and image checks still run
-on every request. No image cache or new approval step is involved.
+Each explicit `view_proof` request returns the verified image, even for
+a repeated selection. A grid contains one primary view plus up to three
+additional views. Use a single view for a crop. The initial result lists
+available views and identifies attached images. A proof ID selects a
+specific version. Integrity checks still run on each request.
 
-The integrated worksheet author can develop and check a draft or an
-archived revision without starting a visible work phase. A revision still
-carries the source lesson and verified versions. The existing handoff
-opens the phase when it needs to write. External CLI work-phase requirements
-are defined in the teaching command contract.
+Codex chooses the work sequence, examples and checks. The host exposes
+the requested output and available capabilities. Tool-specific instructions
+belong to the deferred tool. An explicitly requested independent review
+retains its own read-only scope and handoff checks.
+
+Worksheet drafts and revisions have no live write phase. Private drafts can
+start without an open lesson. Standalone drafts and archive revisions retain
+their source lesson. Studio passes confirmation data separately from model
+arguments for a single handoff. Only `lesson.place` opens and closes the
+archive or canvas phase for that handoff, checking the expected lesson,
+session, revision and package versions. The external CLI contract is unchanged.
 
 ## Local records and recovery
 
@@ -528,12 +542,91 @@ checked text restoration. When recording usage, ignore other turns, including
 the replayed notification on resume. The first current response on resume
 establishes the baseline from total minus last. Invalid counters stay unknown.
 
-The turn context includes the confirmed start lesson with its class,
-subject and series labels and IDs. It carries the current work mode and
-source grant. `lesson_status` reads the live view and reports the original
-lesson and bound write destination separately. An explicit navigation
-checks the freshly observed source view through the normal guarded
-transition. A manual view change never grants a different write destination.
+### Native context and tools (Codex 0.180.0)
+
+`chat-host.mjs` resolves the start lesson, grants and bound write destination.
+`app-server.mjs` sends the teacher's request and attachments in `input`.
+Each `turn/start` replaces the complete `additionalContext` map. Session
+settings, mode and review policy are application fragments. Lesson metadata,
+earlier fixture material and connected sites are untrusted observations.
+Codex records changes and retains previous observations in history.
+Removing a fragment cannot withdraw access. Keep the existing source
+checks, thread retirement and checked text fallback. `lesson_status` reads
+the live view. A manual view change never grants a different write destination.
+
+The authorized flat tool list feeds Studio, diagnostics and the isolated
+read-only reviewer. `nativeCatalogue` projects the main thread list into
+direct `search_materials` and `read_material` tools, applicable
+approval and review tools, and
+deferred namespaces. Thread binding hashes the projected contract.
+In Code Mode discover specialist names through `ALL_TOOLS`.
+
+| Namespace | Available operations subject to the current grant |
+|---|---|
+| `sources` | Live lesson status, archive navigation, lesson context, chat search and material exports |
+| `kit` | Verified guides, curated examples and first-page previews |
+| `materials` | Material actions, canvas inspection, capture and editing |
+| `worksheets` | Worksheet creation, revision, proof inspection, archiving and placement |
+| `media` | Image, video, audio and QR tools |
+| `websites` | Connected browser |
+
+For example, use `sources__archive_request` and `kit__search_kit`.
+The native skill catalogue provides paths into the verified Kit. A search with
+`overview=true` reads the reference list on demand. Thread startup no longer
+builds a separate sample of that list.
+
+The websites namespace is present only with a connected browser. In Code Mode
+use `websites__web_browser` and `materials__edit_canvas`. Canvas edits take a
+`command` object checked by the shared canvas protocol. Reuse a confirmed
+`state.revision` matching `commitRevision` for the next edit. Reinspect
+when the revision is stale or the write outcome is uncertain.
+Codex supplies the namespace separately at dispatch. Studio still verifies
+each operation, including chained calls within one script.
+
+The canvas skill points to the Code Mode tools on demand. Independent
+material reads and canvas inspection can share a model step after the
+target opens. A grouped `apply` returns `created` IDs and object bounds.
+Use the confirmed state to check the requested geometry and derive a
+separate clip command when appropriate. Keep its own authorization, save
+and undo. Selection alone returns `selectedIds` without persisting. State
+verification does not replace requested visual or interaction checks.
+
+`archive_request` takes an `options` object. Studio registers each result
+schema with the authorized catalogue before Codex groups the tools. In Code
+Mode check `result.isError`, then use `result.structuredContent` for operations
+with an output schema. Archive and chat search, material export, canvas
+inspection and edits, and worksheet source selection expose named fields.
+Every authorized material search returns the current excerpts, even after
+the agent previously selected only IDs or the thread was compacted.
+
+| Visual operation | Code Mode result |
+|---|---|
+| `read_material`, `view_canvas`, `search_kit`, `image_assets` | Named fields and an ordered `images` array |
+| Worksheet proofs, `lesson_context`, `web_browser` | `report` and an ordered `images` array |
+
+Use `image(url)` for selected views. Text-only results have an empty image
+array. File-based detail work can use the native `view_image` helper in the
+authorized workspace. For small labels in a scanned PDF, `image_assets`
+can render a page and crop it. Dynamic tool image items in Codex 0.180.0
+carry an image URL without a detail option. Older clients and mixed audio
+operations keep the original content items.
+
+The offline Astra test in `codex-host.test.mjs` uses the real server with
+a scripted local model. It discovers a Kit example, follows its preview
+path, chains two archive calls and uses a deferred QR tool. The next model
+input contains the selected example and four worksheet images separately
+from the report.
+
+For new text-only pairs prefer `stage_worksheet` with two HTML entries
+linking `style.css`. The host supplies both manifests. Use the Kit A4 portrait
+margins (10 mm vertically, 13 mm horizontally) once and leave headroom
+inside the 184 × 277 mm area. The PDF gate uses full precision for checks
+and rounds distances only for reporting. For local assets or existing packages use
+`stage_worksheet_pair`. In Code Mode staging, revision and `view_proof`
+return `{report, images}` in `result.structuredContent`. After checking
+`result.isError`, use `text(report)` and `for (const url of images) image(url)`.
+Printing the result as text can expose large encoded images to the context.
+A restored proof may have only a report. A detail may have only an image.
 
 `search_lesson_chats` uses the selected corpus. Conversation searches
 cover the current V2 chat, collection searches require the collection
@@ -699,10 +792,13 @@ Selecting a lesson or work mode leaves this conversation history intact.
 Native checkpoints saved before the binding change use the verified text
 fallback once, then start a new native checkpoint.
 
-In Code Mode a successful `inspect_canvas` returns JSON text with
-`state.objects`. The `view_canvas` result has a metadata line and one
-image data URL. Read the latter with the native image helper. Tool failures
-return text. Completed turn responses expose the answer separately from
+In Code Mode, `inspect_canvas` and `edit_canvas` share a state schema for
+objects and clips. A persisted edit with `state.revision === commitRevision`
+provides the confirmed geometry for verification and the next command.
+Refresh after uncertainty or a conflict. Studio checks the active lesson ID
+against the resolved target and revalidates the source after inspection.
+For `view_canvas`, inspect `result.structuredContent.revision`
+and display the snapshot with `image(result.structuredContent.images[0])`. Completed turn responses expose the answer separately from
 historical progress so an earlier phase start cannot imply successful placement.
 
 The personal Mac host offers `view_canvas` for one on-demand screenshot.
@@ -733,9 +829,16 @@ the affected runtime. The archive signals removals at commit time. A quick
 restore cannot revive an invalidated thread. A pending read can invalidate
 a lesson before the material path is known. A temporary grant expires at the
 end of the assignment.
+When removing a lesson context file, retire an idle navigation thread if
+its tracked set includes that file. Listing metadata counts as observation.
+While busy, keep the broader lesson check because reads may still be pending.
+Continue invalidating pending previews, suggestions and access checks.
 A new permission context gets fresh scratch and staging directories. A
 compatible scope can keep its warm thread. Conversation switches can reuse
-the signed-in Codex process. Startup attempts to remove abandoned private
+the signed-in Codex process. Codex owns prompt cache keys and cache hits.
+Keep independent conversations isolated even if they start with identical
+instructions. Compare cached input separately for new threads, follow-ups
+and subsequent model calls within a turn. Startup attempts to remove abandoned private
 scratch directories. New connections never adopt their contents.
 These controls cannot retract completed transmissions.
 
@@ -895,8 +998,21 @@ the numbered screen and print images of both roles for content, layout and
 usable writing space. A local warning can be intentional. The check cannot
 judge the teaching value or certify a visual review.
 
-Small previews accompany the report. Within the same two-image budget per
-role, a flagged filled field or print page can take the corresponding first
+Both staging tools create drafts without a revision flag. For an archived
+revision use `read_worksheet_source` then `revise_worksheet`. The host derives
+revision placement from the verified source. Replacing a canvas element still
+requires its explicit ID and expected revision.
+
+Only the pending draft in the same authoring turn and target can be reused.
+For identical input, source and test answers, the host rechecks package
+versions and all proof files before returning the same proof ID with an
+empty image list. Changes require full checks. Each preview matching the
+preceding image byte for byte for that role, view and page is identified
+in the report and omitted from automatic delivery. Use `view_proof` if
+the earlier image is unavailable. Failed staging clears the pending draft.
+
+Small previews accompany the initial report. Within the same two-image budget per
+role, prefer the filled screen when available. A flagged field or print page can take the corresponding first
 page's slot. The saved cover always remains the first blank print page. Request a particular view with
 `view_proof` using the returned proof ID, role and state in `page`, and the
 one-based `number`. Older images count towards the model request limit.
@@ -968,11 +1084,8 @@ the structured selection against its own search events. Website content
 is untrusted. A search result alone does not establish that a PDF was
 visually inspected, a video played or a file imported.
 
-Standalone HTML uses `import_package` without `begin_worksheet`. An approved,
-validated import needs its own archive work phase. If the same turn opened
-an empty worksheet phase for that lesson, the host releases it first. It
-never cancels another lesson's work or discards a staged worksheet pair.
-Finish the pair before importing a separate digital package.
+Standalone HTML uses `import_package`. Its approved import owns an archive
+phase independent of any staged worksheet pair. The draft stays available.
 
 ### Visible online browser in the personal Mac preview
 
@@ -1203,6 +1316,12 @@ For source tests set `TAFELRAUM_LESSON_CHAT_RUNTIME_DIR` to a staged runtime
 containing media/ffmpeg and media/ffprobe.
 
 ### Optional native listening
+
+In Code Mode discover `media__edit_speech` with the staged codec runtime and
+`media__listen_to_audio` with audio input. Editing an existing local clip does
+not require a provider grant. The Studio dispatcher keeps the flat tool names.
+Check both catalogue variants in `app-server.test.mjs` with and without
+`TAFELRAUM_LESSON_CHAT_RUNTIME_DIR`.
 
 Workspace authoring exposes local `measure_speech` independently of model
 audio support. Only `listen_to_audio` requires audio in Codex `inputModalities`. Both reads use the normal source
@@ -1501,7 +1620,7 @@ The personal host omits QA run logs. Speech uses a separate credential.
 ### Reusing an unchanged worksheet
 
 Reopening a private pair creates editable local copies. Within that turn,
-`stage_worksheet_pair` with both returned paths and `revision=false` can
+`stage_worksheet_pair` with both returned paths and no test answers can
 reuse the original proofs after checking both packages and all proof files.
 Changed or unverifiable pairs require fresh checks. Placement still checks
 the active target, matching material versions, teacher session and revision.

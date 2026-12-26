@@ -153,13 +153,7 @@ async function run() {
   assert.ok(address.protocol === 'http:' && address.hostname === '127.0.0.1' && address.port
     && address.pathname === '/_agent-experiment/' && !address.username && !address.password,
   'Die Vorschauadresse muss auf den lokalen Versuch zeigen.');
-  const session = await json('session');
-  assert.ok(session.phase === 'connected' && !session.busy && session.model, 'Die Vorschau braucht eine freie, verbundene Testsitzung.');
-  const plan = await recordedJson('plan-proof.json');
-  assert.ok(plan.terminalEvent === 'response.completed' && plan.markerMatched && plan.model === session.model,
-    'Der Modellnachweis passt nicht zur verbundenen Vorschau.');
-  model = session.model;
-  ({headers: connection, conversationId} = await previewConnection(address));
+  ({headers: connection, conversationId, model} = await previewConnection(address));
   assert.equal((await json('/api/archive/status')).archiveRoot, preview.archive, 'Die Vorschau nutzt ein anderes Archiv.');
 
   const initial = await lessonChat();
@@ -227,7 +221,7 @@ async function run() {
 
   step = 'Arbeitsblatt als Clip 1';
   const clipped = await submit(followUp.id, 'archive', 'Mach das Arbeitsblatt zu Clip 1.');
-  tool(clipped, 'edit_canvas', args => args.lesson === followUp.id && JSON.parse(args.commandJson).type === 'clip');
+  tool(clipped, 'edit_canvas', args => args.lesson === followUp.id && args.command.type === 'clip');
   const withClip = await board(followUp.id);
   assert.ok(withClip.clips?.some(clip => clip.number === 1 && clip.kind === 'material' && clip.elementId === firstFrame.id),
     'Canvas: Clip 1 verweist nicht auf das Arbeitsblatt.');
@@ -267,8 +261,8 @@ async function run() {
   step = 'Tafel neu ordnen und Clip aktualisieren';
   const rearranged = await submit(followUp.id, 'archive',
     'Tausche die Plätze der beiden Arbeitsblätter. Zeig in Clip 1 jetzt beide Blätter zusammen.');
-  tool(rearranged, 'edit_canvas', args => JSON.parse(args.commandJson).type === 'apply');
-  tool(rearranged, 'edit_canvas', args => JSON.parse(args.commandJson).type === 'clip');
+  tool(rearranged, 'edit_canvas', args => args.command.type === 'apply');
+  tool(rearranged, 'edit_canvas', args => args.command.type === 'clip');
   const updated = await board(followUp.id);
   const items = visible(updated);
   assert.deepEqual(new Set(items.map(item => item.id)), new Set(visible(finalBoard).map(item => item.id)),

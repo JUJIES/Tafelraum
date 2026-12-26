@@ -125,17 +125,13 @@ test('short excerpts keep headings and a repeated query still observes changed c
   const {search} = searchFixture({entries: [{path: 'one', read: async () => body + ' Ende'.repeat(60)}]});
   const first = await search('Fahrzeit');
   assert.equal(first.hasMore, false);
-  assert.equal(first.unchanged, undefined);
   assert.ok(first.matches[0].excerpt.startsWith(body));
   await search('Seilbahn');
   const repeated = await search('Fahrzeit');
-  assert.equal(repeated.unchanged, true);
-  assert.equal(repeated.matches[0].excerpt, undefined);
-  assert.equal(repeated.matches[0].path, 'one');
+  assert.deepEqual(repeated.matches, first.matches);
   const review = await search('Fahrzeit', {}, undefined, true);
   assert.equal(review.matches[0].excerpt, first.matches[0].excerpt);
   body = 'Fähre Fahrzeit';
   const second = await search('Fahrzeit');
-  assert.equal(second.unchanged, undefined);
   assert.ok(second.matches[0].excerpt.startsWith(body));
 });

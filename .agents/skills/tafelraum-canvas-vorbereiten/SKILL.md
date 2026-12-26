@@ -1,6 +1,6 @@
 ---
 name: tafelraum-canvas-vorbereiten
-description: "Prepare or revise a concrete Tafelraum lesson canvas: arrange archived materials, add native text and shapes, and configure presentation clips through the local running teacher app. Use for canvas preparation, not worksheet authoring or app development."
+description: Prepare or edit a Tafelraum lesson canvas (Tafelbild) with archived materials, native text, shapes and presentation clips.
 ---
 
 # Tafelraum-Canvas vorbereiten
@@ -12,38 +12,27 @@ die [CLI-Befehle im Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS
 
 ## Im integrierten Unterrichtsassistenten
 
-Nutze die angebotenen Tafelwerkzeuge der App. Der Arbeitsmodus begrenzt die Ausführung,
-der aktuelle Auftrag bestimmt den Umfang. Bei einer offenen Zielzuordnung
-kannst du Materialien privat fertigstellen und die Zuordnung offenlassen.
-Eine bekannte Quelle ist kein Schreibziel. Prüfe vor einem Folgeschritt
-die bestätigte Revision und verwende bei unklarem Ausgang den aktuellen Stand.
+Auftrag und Arbeitsmodus bestimmen den Umfang. Kläre mehrdeutige Ziele aus
+Chat und Archiv. Eine Quelle oder die offene Stunde ist nicht automatisch
+das Schreibziel. Ohne klares Ziel können Materialien privat bleiben.
 
-Für die eigene letzte bestätigte Tafeländerung im selben Gespräch steht,
-wenn angeboten, `undo_canvas` bereit. Verwende es zur Selbstkorrektur oder
-auf Wunsch der Lehrkraft. Ein Konflikt erfordert eine neue Beurteilung.
-Versuche niemals, die Rücknahme durch allgemeines Tastatur-Undo zu erzwingen.
-Eine zurückgenommene Platzierung lässt das archivierte Material bestehen.
+Im Code Mode lassen sich zusammengehörige Schritte in einem Skript ausführen.
+Wähle die Aufteilung nach den Entscheidungen, die noch offen sind.
 
-## Ziel und bestätigter Zustand
+- `tools.sources__archive_request` findet und öffnet Stunden. Bei „Selbstständig
+  vorbereiten“ mit Archivzugriff für eine ausdrücklich beauftragte andere
+  Bestandsstunde `select_target` mit der ermittelten ID verwenden.
+- Nach dem Öffnen kannst du unabhängige Materiallektüre und
+  `tools.materials__inspect_canvas({lesson})` zusammen abrufen. Verwende
+  die Live-Objekte, IDs, Auswahl, Kamera, Clips und Revision der Zielstunde.
+  Private Schülernotizen sind keine Quelle.
+- `tools.materials__edit_canvas({lesson, command})` liefert den neuen Stand.
+  Bei `!result.isError` und `persisted === true` mit vorhandener
+  `commitRevision === state.revision` in `result.structuredContent` dient
+  dieser Stand zur Kontrolle und für Folgeschritte im selben Skript.
+  Bei Fehler oder unklarem Stand anhalten. Nach einem Sitzungswechsel neu lesen.
 
-- Auftrag und Chat bestimmen Lerngruppe, Stunde und Änderungsumfang. Löse eine
-  mehrdeutige Zuordnung anhand von Katalog/Hierarchie und dem genannten Kontext
-  auf. Private Schülernotizen sind keine Quelle des Agenten-Inspect.
-- Im integrierten Assistenten kann die Lehreransicht zu Beginn leer sein.
-  Bei „Selbstständig vorbereiten“ mit Archivzugriff für jede andere eindeutig
-  beauftragte bestehende Stunde `archive_request` mit `select_target` und der
-  ermittelten Stunden-ID verwenden. Einfaches Öffnen dient der Navigation.
-  Für Änderungen braucht die gewählte Ansicht eine aktuelle bestätigte Revision.
-- Mit `inspect_canvas` (extern `inspect`) die lebenden Objekte, Auswahl, Kamera, Clips, Materialpfade,
-  Revision und Speicherstatus lesen. IDs aus dieser Antwort verwenden.
-  `erasable` kennzeichnet radierbare Tinte, `removable` frei entfernbare
-  Objekte und `annotationTargetIds` die tatsächlich gebundenen Träger.
-  Eine Datei auf der Festplatte beschreibt nicht zuverlässig die offene Szene.
-- Die Zielstunde kann aus jedem Chat genannt werden. Aktueller ausdrücklicher
-  Auftrag vor eindeutigem Gesprächsziel; die offene App-Stunde ersetzt beides
-  nicht. Nach einem Wechsel den aktuellen Stand der gewählten Tafel verwenden. „Clippe die Materialien“ beauftragt die passende
-  Clipzuordnung, nicht automatisch erneute Platzierung oder Präsentationsstart.
-
+Extern gelten `inspect`, Sitzungsauswahl und Statusprüfung im Canvas-Agent-Vertrag.
 
 ## Darstellung und Eingriff wählen
 
@@ -71,28 +60,17 @@ Beispiele und Prüffragen bei Bedarf: [references/layout.md](references/layout.m
 
 ## Gezielten Auftrag ausführen
 
-Für einen zusammengehörigen Eingriff `edit_canvas` mit der zuletzt gelesenen
-`expectedRevision` verwenden. Der Host führt die Arbeitsphase für die Änderung bis zur bestätigten
-Speicherung. Eine reine Auswahl ist flüchtig. `persisted: true` bestätigt eine
-gespeicherte Änderung. Eine reine Auswahl kann angewendet sein, ohne gespeichert
-zu werden. `created` ordnet eigene Schlüsselnamen echten Objekt-IDs zu.
-Clips haben eigene Befehle und eine eigene Rücknahme.
+Bündle zusammengehörige Objektänderungen in einem `apply` mit aktueller
+`expectedRevision`. `created` ordnet eigene Schlüssel den erzeugten Objekt-IDs
+zu. Für einen beauftragten Clip die tatsächlichen Objektgrenzen prüfen.
+Ein Clip ist ein eigener Befehl mit eigener Rücknahme. Ein Clipauftrag
+beinhaltet weder erneutes Platzieren noch Präsentationsstart.
 
-Für externe Aufträge beschreibt der
-[Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md)
-Sitzungsauswahl, Validierung, stabile Request-ID und Statusprüfung.
-
-`select` setzt einmal am Ende des Auftrags genau die angegebenen
-`elementIds`. `[]` hebt die Auswahl auf. Für eine reine Auswahl die Kameraoption
-weglassen. Für beauftragtes Entfernen `remove` mit `mode: "erase"` für
-radierbare Tinte oder `mode: "object"` für freie Objekte verwenden. Nur die
-genannten IDs werden entfernt. Für eine entfernbare Materialplatzierung
-(`placementRemovable`) gilt `mode: "placement"`. Das Archiv bleibt erhalten.
-Für einen Quellwechsel am selben Objekt (`placementReplaceable`) kann
-`material` mit `key`, neuem Archivpfad `path` und `replaceElementId` statt
-Koordinaten verwendet werden. ID, Geometrie und Ebenenposition bleiben erhalten.
-`place_worksheet` unterstützt dafür `replaceElementId` und `expectedRevision`.
-Eine zusätzliche Fassung lässt sich ohne Ersatzziel platzieren.
+Für eigene bestätigte Änderungen im selben Gespräch gibt es, wenn angeboten,
+`undo_canvas`. Kein allgemeines Tastatur-Undo. Eine entfernte Platzierung
+lässt das Archivmaterial bestehen. Für einen Quellwechsel am selben Objekt
+erhalten `material` und `place_worksheet` mit `replaceElementId` ID, Geometrie
+und Ebenenposition. `annotationTargetIds` benennt gebundene Träger.
 
 Bei `busy` die laufende Eingabe abwarten, erneut lesen und weiterarbeiten. Bei
 veralteter Revision erneut lesen und die beabsichtigte Änderung auf den aktuellen
@@ -116,8 +94,9 @@ Bleiben Lehrerhinweise und noch verdeckte Lösungen auch an den Rändern privat?
 Sind Eingaben und geöffnete Menüs aus der vorgesehenen Entfernung lesbar?
 Betroffene Interaktionen im echten UI ausprobieren. Geräte- und Raumtests
 als offen kennzeichnen, wenn nur ein Bildschirm zur Verfügung stand.
-Mit erneutem `inspect` die beauftragten Änderungen und den Speicherstatus
-prüfen. Bei reiner Auswahl die zurückgegebenen `selectedIds` prüfen.
+Vergleiche den bestätigten Stand mit dem Auftrag. Bei fehlendem oder
+widersprüchlichem Nachweis erneut inspizieren. Bei reiner Auswahl die
+zurückgegebenen `selectedIds` prüfen. Sie ist flüchtig.
 Tests/Replays nur in einer isolierten Teststunde.
 Vorhandene vereinbarte Unterrichtsdokumentation bei einer Ablaufänderung knapp aktualisieren; keine zusätzlichen
 Planungsmodelle oder Kopien der Canvasgeometrie in Dokumentation anlegen.

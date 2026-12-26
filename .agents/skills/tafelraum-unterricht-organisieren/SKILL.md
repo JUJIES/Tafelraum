@@ -1,6 +1,6 @@
 ---
 name: tafelraum-unterricht-organisieren
-description: "Find or create Tafelraum lessons and manage their archived materials from any chat. Use for requests such as add this worksheet to lesson XYZ, füge hinzu, open that lesson, or organize its materials; also resolve the target before requested canvas preparation. Does not author worksheets or replace their existing validation pipeline."
+description: Find, create or open Tafelraum lessons. Add or organize archived material and resolve canvas targets.
 ---
 
 # Unterricht organisieren
