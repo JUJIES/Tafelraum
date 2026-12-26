@@ -1,13 +1,24 @@
+import { flushSync } from "react-dom";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { CanvasPort } from "./canvas-port";
 import { canvasZoomAtPoint, nextToolbarZoomPercent } from "./canvas-zoom";
 import { materialFocusCanvasOffsets } from "./element-focus";
+import { cancelZoomRefresh, scheduleZoomRefresh } from "./zoom-raster-cache";
 
-export function applyCanvasZoom(api: Pick<ExcalidrawImperativeAPI, "updateScene">, next: ReturnType<typeof canvasZoomAtPoint>) {
+// Wheel events forwarded by embedded pages bypass Excalidraw's native wheel
+// handler. Reuse its rasters during the gesture, then redraw at the current zoom.
+export function applyCanvasZoom(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>, isEditing?: () => boolean) {
+  // The next forwarded delta reads getAppState immediately, even in the same frame.
+  flushSync(() => updateCamera(api, next, true));
+  scheduleZoomRefresh(api, "primary", isEditing);
+}
+
+function updateCamera(api: ExcalidrawImperativeAPI, next: ReturnType<typeof canvasZoomAtPoint>, reuseRaster: boolean) {
   api.updateScene({
     appState: {
+      shouldCacheIgnoreZoom: reuseRaster,
       scrollX: next.scrollX,
       scrollY: next.scrollY,
       zoom: { value: next.zoom.value as AppState["zoom"]["value"] },
@@ -28,7 +39,8 @@ export function canvasCameraCommands(
       clientY: bounds ? bounds.top + bounds.height / 2 : state.offsetTop + state.height / 2,
     };
     const percent = step === "reset" ? 100 : nextToolbarZoomPercent(state.zoom.value, step);
-    applyCanvasZoom(api, canvasZoomAtPoint(state, point, percent / 100));
+    cancelZoomRefresh(api);
+    updateCamera(api, canvasZoomAtPoint(state, point, percent / 100), false);
   }
 
   return {

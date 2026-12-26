@@ -42,6 +42,18 @@ test('real Room command path preserves sheet/ink binding with active teacher era
   host.attach(api as any,'lesson');await host.start();host.setCanvas();const channel=Channel.current;channel.receive({type:'ready',width:800,height:600});
   const frame=async()=>{await wait(()=>channel.sent.some(m=>m.type==='frame'));return channel.sent.filter(m=>m.type==='frame').at(-1);};
   let shown=await frame();channel.receive({type:'shown',generation:shown.scene.generation,revision:shown.scene.revision});
+  // A quiet editor can send its first change only after the initial frame.
+  // Flush both the source inspection and any queued projection, then verify
+  // that the original revision still accepts the real edit below.
+  const frameCount=channel.sent.filter(m=>m.type==='frame').length;
+  mock.timers.enable({apis:['setTimeout']});
+  try {
+   listeners.forEach(fn=>fn());
+   mock.timers.tick(100);
+   mock.timers.tick(100);
+   await new Promise<void>(resolve=>setImmediate(resolve));
+   assert.equal(channel.sent.filter(m=>m.type==='frame').length,frameCount);
+  } finally { mock.timers.reset(); }
   const edit=(id:string,geometry:any,patch={})=>channel.receive({type:'object-edit',generation:shown.scene.generation,revision:shown.scene.revision,target:{mode:'free',id:null},
    action:'transform',objects:[{id:`public_${id}`,version:source.find(e=>e.id===id).version}],geometry,htmlScroll:[{materialId:'page',offset:{x:0,y:0}}],...patch});
   edit('page',{...page,x:100});await wait(()=>source.find(e=>e.id==='ink').x===120);

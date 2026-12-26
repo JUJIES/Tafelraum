@@ -345,7 +345,7 @@ test('automatic speech reaches the personal provider without a second consent di
 });
 
 test('the actual voice and direction of each line determine replay protection', async t => {
-  const {spokenLine, voices} = await import('./media-approval.mjs');
+  const {spokenLine, legacyVoices: voices} = await import('./media-approval.mjs');
   const {speechVoices} = await import('../../scripts/lesson-realtime.mjs');
   assert.deepEqual(voices, speechVoices);
   const automation = createAutomationGrants({connectionId: 'dialogue', approval: {confirm: () => 'sk-' + randomUUID()}});
@@ -565,4 +565,50 @@ test('preflight identifies the invalid field without dispatch or storing scripts
   }
   assert.deepEqual(author.toolCalls.map(item => item.repeated), [false, false, true]);
   assert.doesNotMatch(JSON.stringify(author.toolCalls), /private/);
+});
+
+test('Live script, contextual replacement and receipt stay inside the approved turn', async t => {
+  const starts = [];
+  class LiveSocket {
+    constructor(url) {
+      assert.equal(url,'wss://api.openai.com/v1/live/sessions');
+      queueMicrotask(() => this.onopen());
+    }
+    emit(e) { queueMicrotask(() => this.onmessage({data:JSON.stringify(e)})); }
+    close() { this.closed = true; }
+    send(data) {
+      const msg = JSON.parse(data);
+      if (msg.type === 'session.start') {
+        starts.push(msg.session);
+        this.emit({type:'session.started',session:{audio:msg.session.audio}});
+      } else if (msg.type === 'session.input_audio.append' && !this.sent) {
+        this.sent = true;
+        this.emit({type:'session.output_audio.delta',delta:Buffer.alloc(9600,9).toString('base64')});
+        this.emit({type:'session.output_transcript.delta',delta:['When?', 'Ten fifteen.', 'Ten fifty.'][starts.length-1]});
+      } else if (msg.type === 'session.close') {
+        this.emit({type:'session.closed',session:{usage:{seconds:4.5, private:'hidden'}}});
+      }
+    }
+  }
+  t.mock.method(globalThis,'WebSocket',function(url){return new LiveSocket(url)});
+  const automation = createAutomationGrants({connectionId:'test',approval:{confirm:()=> 'sk-'+randomUUID()}});
+  await automation.enable({kind:'media',action:randomUUID()});
+  const f = await fixture(t,{automation,media:personalMedia({})});
+  const batch = {dialogue:true, voice:'halo', profiles:{vesper:'Quiet'}, segments:['When?',{voice:'vesper',text:'Ten fifteen.'}]};
+  await assert.rejects(f.call({...batch,voice:'ash'}),/getrennten/);
+  const {files} = await f.call(batch);
+  assert.deepEqual(files.map(f=>f.transcriptCheck),['match','match']);
+  assert.match(starts[1].input[0].content[0].text,/When\?/);
+  const original = await readFile(join(f.workspace,files[1].path));
+  const args = {path:files[1].path,direction:'Stress forty',text:'Ten forty.'};
+  await assert.rejects(f.retake({...args,text:' '}),/Ersatztext/);
+  const alt = (await f.retake(args)).files[0];
+  assert.equal(alt.transcriptCheck,'review');
+  assert.notEqual(alt.path,args.path);
+  assert.deepEqual(await readFile(join(f.workspace,args.path)),original);
+  assert.deepEqual(starts.map(s=>s.audio.output.voice),['halo','vesper','vesper']);
+  assert.ok(starts.every(s=>s.model==='gpt-live-1.2' && s.store===false));
+  assert.match(starts[2].instructions,/Quiet[\s\S]*Stress forty/);
+  assert.match(starts[2].input[0].content[0].text,/Ten forty/);
+  assert.deepEqual(f.events.at(-1).usage,{seconds:4.5});
 });

@@ -35,6 +35,8 @@ try {
   await page.waitForTimeout(900); // Observe the committed state after the sweep has gone.
   assert.equal(await page.locator('.image-cover-feedback-frame').count(),0);
   assert.equal(await projectedCover.count(),1);
+  assert.equal(await page.locator('.frosted-cover').count(),1);
+  assert.equal(await page.locator('.interactive-html-canvas-frame .frosted-cover').count(),1);
   const nativeCoverCount=()=>page.evaluate(()=>window.clipFixture.api.getSceneElements().filter(e=>!e.isDeleted&&e.customData?.role==='image-cover').length);
   assert.equal(await nativeCoverCount(),1);
   await page.evaluate(()=>window.clipFixture.port.undo());
@@ -45,6 +47,7 @@ try {
   await page.reload();
   await waitForCover(true);
   assert.equal(await nativeCoverCount(),1,'reload must retain one native cover');
+  await page.locator('.interactive-html-canvas-frame .frosted-cover').waitFor();
   await mkdir('output/html-text-cover',{recursive:true});
   await page.screenshot({path:'output/html-text-cover/covered-after-reload.png'});
   assert.deepEqual(errors,[]);

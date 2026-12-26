@@ -850,6 +850,17 @@ async function checkImageActionsAfterLeaving(page) {
   await frame.waitFor();
   const bounds = await frame.boundingBox();
   assert.ok(bounds.x < first.x && first.x < bounds.x+bounds.width, 'The surviving frame encloses A');
+  await button('Bild zuschneiden').click();
+  await page.getByRole('menuitem',{name:'Ränder trimmen',exact:true}).click();
+  const crop = page.locator('.image-crop-selection-frame');
+  await crop.waitFor();
+  await expect(frame).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(crop).toHaveCount(0);
+  await page.mouse.move(first.x,first.y);
+  await expect(frame).toBeVisible();
+  assert.deepEqual(await coverTargets(), [first.id], 'Cancelling trim preserves the cover');
+
   await button('Stift').click();
   assert.equal(await action.count(),0,'Pen mode hides image actions');
   await button('Auswahl').click();
@@ -1473,7 +1484,18 @@ async function checkRapidImageCovers(page) {
     await page.locator('.image-cover-feedback-frame').first().waitFor({ state: 'hidden' });
     const covered = await covers();
     assert.deepEqual(covered.map(list => list.length), [1, 1], 'Both cover commands must commit once');
+    const glass = page.locator('.projected-material-cover-display-layer .frosted-cover');
+    await expect(glass).toHaveCount(2);
     await selectImage(ids[0]);
+    await button('Pigment').click();
+    await expect(glass.locator('canvas.pigment-cover')).toHaveCount(1);
+    await expect(button('Pigment')).toHaveAttribute('aria-pressed', 'true');
+    const finish = button('Blickdicht');
+    await finish.click();
+    await expect(glass).toHaveCount(1);
+    await expect(finish).toHaveAttribute('aria-pressed', 'true');
+    await button('Mattglas').click();
+    await expect(glass).toHaveCount(2);
     await button('Abdeckung entfernen').click();
     assert.deepEqual(await covers(), [[], covered[1]], 'Revealing the first image must preserve the second cover');
     await selectImage(ids[1]);

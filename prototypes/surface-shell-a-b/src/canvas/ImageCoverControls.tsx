@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent 
 import { CaptureUpdateAction, newElementWith, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import { Blend, Square, ScatterChart } from "lucide-react";
 import { t } from "../i18n";
 import { coverRectForTarget, isShapedCoverTarget } from "./canvas-cover-geometry";
 import { getImageCoverEdge, isCoverTarget, shapedCoverElement, type CoverTarget, type ImageCoverFrame } from "./canvas-cover-scene";
 import { canvasCoverStrokeWidth } from "./canvas-cover-target";
-import { imageCoverRectToScene, imagePointToNormalized, transformImageCoverRect, type ImageCoverHandle, type ImageCoverRect } from "./image-cover";
+import { imageCoverRectToScene, imagePointToNormalized, transformImageCoverRect, type CoverFinish, type ImageCoverHandle, type ImageCoverRect } from "./image-cover";
 import { acceptCanvasDragEvent, listenCanvasDrag } from "./canvas-drag-events";
 import { commitCanvasGesture } from "./commit-canvas-gesture";
 
@@ -141,15 +142,16 @@ export function useImageCoverGrips(
 
 type GripEvent = ReactPointerEvent<HTMLButtonElement>;
 
-export function ImageCoverControls({ frame, selectionActive, onGripDown, onMoveMaterial }: {
+export function ImageCoverControls({ frame, onFinishChange, selectionActive, onGripDown, onMoveMaterial }: {
   frame: ImageCoverFrame;
+  onFinishChange(finish: CoverFinish): void;
   selectionActive: boolean;
   onGripDown: (event: GripEvent, handle: ImageCoverHandle) => void;
   onMoveMaterial: (event: GripEvent) => void;
 }) {
   return (
     <div
-      className={`image-cover-controls${frame.isFull ? " is-full" : ""}`}
+      className={`image-cover-controls${frame.isFull ? " is-full" : ""}${frame.width < 160 || frame.height < 95 ? " is-compact" : ""}`}
       aria-label={t("Abdeckung bearbeiten")}
       style={{
         height: frame.height,
@@ -170,6 +172,19 @@ export function ImageCoverControls({ frame, selectionActive, onGripDown, onMoveM
             : (event) => onGripDown(event, "move")}
         />
       )}
+      <div className="image-cover-finish" role="group" aria-label={t("Abdeckung bearbeiten")}>
+        {([["glass",t("Mattglas"),Blend],["pigment",t("Pigment"),ScatterChart],["opaque",t("Blickdicht"),Square]] as const)
+          .map(([finish,label,Icon]) => {
+            const disabled = finish === "pigment" && frame.source === "embedded";
+            return <button type="button" key={finish} aria-label={label} aria-pressed={frame.finish === finish}
+              title={disabled ? t("Pigment ist für eingebettete Inhalte nicht verfügbar") : label}
+              disabled={disabled}
+              onPointerDown={event => {event.stopPropagation(); event.preventDefault();}}
+              onClick={event => {event.stopPropagation(); onFinishChange(finish);}}>
+              <Icon aria-hidden="true" size={16} fill={finish === "opaque" ? "currentColor" : "none"}/>
+            </button>;
+          })}
+      </div>
       {imageCoverHandles.map(({ handle, label }) => (
         <button
           className={`image-cover-resize-handle is-${handle}`}

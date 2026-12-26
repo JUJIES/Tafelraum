@@ -1410,6 +1410,10 @@ try {
       assert.deepEqual(await preview.locator('strong').allTextContents(), ['marin', 'cedar']);
       assert.match(await preview.textContent(), /Surprised/);
       assert.match(await page.locator('.lesson-chat-media-request').textContent(), /zusätzliche Kosten|cost extra/);
+      fixture.askMedia({kind: 'speech', dialogue: true, dialogueContext: 'text', voice: 'halo',
+        segments: ['When?', {voice: 'vesper', text: 'Ten forty.'}]});
+      await preview.getByText('Ten forty.').waitFor();
+      assert.match(await page.locator('.lesson-chat-media-request').textContent(), /vorherige Dialogtext|previous line/);
       fixture.askMedia({kind: 'image', prompt: 'Suitcase', size: '1536x1024', references: [{path: 'station.png'}]});
       await preview.getByText(/station.png/).waitFor();
       assert.match(await page.locator('.lesson-chat-media-request').textContent(), /ChatGPT/);

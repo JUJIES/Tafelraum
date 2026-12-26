@@ -147,3 +147,16 @@ test("material actions retain their edge gap when rotated and avoid an occupied 
     assert.ok(point.x >= 20 && point.x <= 780 && point.y >= 20 && point.y <= 580);
   }
 });
+
+test("equally obstructed sides keep the requested order until a clearer side wins", () => {
+  const input = {
+    ...base, width: 200, height: 200,
+    obstacles: [{ left: 0, top: 0, right: 800, bottom: 600 }],
+  };
+  assert.equal(getImageQuickActionLayout({ ...input, sidePreference: ["left", "right"] }).side, "left");
+  assert.equal(getImageQuickActionLayout({ ...input, sidePreference: ["right", "left"] }).side, "right");
+  assert.equal(getImageQuickActionLayout({
+    ...input, sidePreference: ["right", "left", "top"],
+    obstacles: [{ left: 0, top: 200, right: 800, bottom: 600 }],
+  }).side, "top");
+});

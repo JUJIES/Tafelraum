@@ -15,7 +15,7 @@ const scripts = [
 ];
 
 export async function stageChatScripts(experiment, personal) {
-  const entries = personal ? ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs'] : ['preview-profile.mjs', 'start.mjs', 'qa-provider.mjs', 'qa-lessons.mjs', 'model-fixture.mjs'];
+  const entries = personal ? ['personal-preview.mjs', 'personal-media.mjs', 'speech-live.mjs', 'media-image.mjs'] : ['preview-profile.mjs', 'start.mjs', 'qa-provider.mjs', 'qa-lessons.mjs', 'model-fixture.mjs'];
   for (const script of [...scripts, ...entries]) await copyFile(new URL(script, import.meta.url), join(experiment, script));
   if (!personal) await cp(new URL('fixtures/', import.meta.url), join(experiment, 'fixtures'), {recursive: true});
 }

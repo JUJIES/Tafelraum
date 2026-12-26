@@ -12,7 +12,7 @@ import {effectRecorder, exportMaterial, importPackage, materialWriteProof} from 
 import {kitIndex, rankedMatches} from './kit-index.mjs';
 import {viewVideo} from './video-context.mjs';
 import {readTranscript} from './transcript.mjs';
-import {listenToAudio, measureSpeech, maxClipSeconds} from './listen-audio.mjs';
+import {listenToAudio, editSpeech, measureSpeech, maxClipSeconds} from './listen-audio.mjs';
 import {generateQrCode, readQrCode} from './qr-code.mjs';
 import {proofFields} from './worksheet-proofs.mjs';
 import {imageAssets} from './image-assets.mjs';
@@ -47,6 +47,11 @@ const audioClip = {path: string, startSeconds: {type: 'number', minimum: 0},
 export const listenTool = tool('listen_to_audio',
   'Hear a workspace recording or first MP4 audio track. Sources include synthesis, a mix, lesson_context read, reopen_material_result and export_material. Use a relative path, up to 128 MiB and 180 s per clip. Listen for clarity, accent, voice continuity, processing time for this group and believable exchanges. Check tempo edits for flutter, stretched vowels or slow-motion delivery. Optional complements include measure_speech, local cuts, atempo and authorized retakes. Report only what you heard. In Code Mode use audio(await tools.listen_to_audio({path:"mix.wav"})). Never print bytes.',
   audioClip, ['path']);
+
+export const editSpeechTool = tool('edit_speech',
+  'Create a new local mono WAV from ordered clips without a paid request. Reopen earlier audio first. For replacement use prefix, new take, suffix. Choose cuts in quiet gaps with measure_speech. pauseAfter adds seconds beyond recorded silence. tempo is pitch-preserving (0.95 slightly slower). Keep unchanged clips at 1. Returns path and timeline. Listen across joins, check times, subtitles and dependent worksheet answers. Offer the finished result only.',
+  {clips:{type:'array', minItems:1, maxItems:48, items:{type:'object', additionalProperties:false, required:['path'],
+    properties:{...audioClip, tempo:{type:'number', minimum:0.8, maximum:1.25}, pauseAfter:{type:'number', minimum:0, maximum:30}}}}}, ['clips']);
 
 export const measureSpeechTool = tool('measure_speech',
   'Local timing measurements without sending sound. Use a relative workspace path, up to 128 MiB and 180 s per clip. Supply wordCount for the selected passage to get words per second including pauses and an activity-based estimate excluding quiet gaps. Returns actual clip duration, edge silence and internal quiet intervals (absolute seconds, low level for at least 0.15 s). Music or noise can hide pauses. For timing consider an isolated voice track and listen to the finished mix. No transcription or speaker detection. Match gaps to known turns and judge pace by ear when listening is available. Classroom examples in docs/agent-examples/dialogue/GUIDE.md.',
@@ -1034,6 +1039,8 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
       case 'read_qr_code':
         return input(await readQrCode(workspace, contextFiles?.attachmentStaging, args, signal,
           () => readWorksheet('view_proof', args, signal, progress)));
+      case 'edit_speech':
+        return input(await editSpeech(workspace, contextFiles?.attachmentStaging, args, signal, checkAccess));
       case 'measure_speech':
         if (!contextFiles?.attachmentStaging) throw Error('Kein freigegebener Arbeitsbereich für Audiomessungen.');
         return input(await measureSpeech(workspace, contextFiles.attachmentStaging, args, signal));
@@ -1243,7 +1250,7 @@ export function withStudioTools(author, lessons, chats, workspace, teacherPage, 
     get switched() { return lessons.switched; },
     get destination() { return lessons.targetId; },
     async call(name, args, signal, progress = () => {}, {reviewer = false} = {}) {
-      const loggedArgs = name === 'archive_request' && args.action === 'update-style' ? {action: args.action} : isMediaTool(name) || ['search_materials', 'image_assets', 'read_transcript', 'view_video', 'web_browser', 'request_material_deletion', 'archive_file', 'listen_to_audio', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
+      const loggedArgs = name === 'archive_request' && args.action === 'update-style' ? {action: args.action} : isMediaTool(name) || ['search_materials', 'image_assets', 'read_transcript', 'view_video', 'web_browser', 'request_material_deletion', 'archive_file', 'listen_to_audio', 'edit_speech', 'measure_speech', 'search_web', 'stage_worksheet_pair', 'read_qr_code', 'generate_qr_code'].includes(name) ? {} : ['stage_worksheet', 'offer_material'].includes(name) ? {title: args.title} : args;
       const signature = createHash('sha256').update(JSON.stringify([name, args])).digest('hex');
       const record = {name, ...(reviewer && {reviewer}), repeated: seen.has(signature), args: loggedArgs, ok: false};
       seen.add(signature);

@@ -1,36 +1,42 @@
-import { useMemo, type RefObject } from "react";
+import { memo, useMemo } from "react";
 import type { CanvasTheme } from "./canvas-port";
 import type { ElementFocusFrame, ImageAppearanceFrame, ShapeShadowFrame } from "./canvas-element-frames";
 import { getElementFocusDimPanels } from "./element-focus";
 import { shapeShadowRegion } from "./shape-shadow-region";
 
-export function CanvasShadowLayer({
-  materialShadowFrames, shapeShadowFrames, materialShadows, theme, rootRef,
+const ImageShadows = memo(function ImageShadows({ materialShadowFrames, materialShadows }: {
+  materialShadowFrames: readonly ImageAppearanceFrame[];
+  materialShadows: boolean;
+}) {
+  return materialShadowFrames.map((frame) => (
+    <div
+      className={`material-shadow-frame${materialShadows ? " has-material-shadow" : ""}${frame.cornerRadius > 0 ? " has-image-border" : ""}`}
+      key={`material-shadow-${frame.elementId}`}
+      style={{
+        borderRadius: frame.cornerRadius,
+        opacity: frame.opacity,
+        height: frame.height,
+        left: frame.centerX,
+        top: frame.centerY,
+        transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
+        width: frame.width,
+      }}
+    />
+  ));
+});
+
+export const CanvasShadowLayer = memo(function CanvasShadowLayer({
+  materialShadowFrames, shapeShadowFrames, materialShadows, theme,
 }: {
   materialShadowFrames: readonly ImageAppearanceFrame[];
   shapeShadowFrames: readonly ShapeShadowFrame[];
   materialShadows: boolean;
   theme: CanvasTheme;
-  rootRef: RefObject<HTMLDivElement | null>;
 }) {
   if (!materialShadowFrames.length && !shapeShadowFrames.length) return null;
   return (
     <div className="material-shadow-layer" aria-hidden="true">
-      {materialShadowFrames.map((frame) => (
-        <div
-          className={`material-shadow-frame${materialShadows ? " has-material-shadow" : ""}${frame.cornerRadius > 0 ? " has-image-border" : ""}`}
-          key={`material-shadow-${frame.elementId}`}
-          style={{
-            borderRadius: frame.cornerRadius,
-            opacity: frame.opacity,
-            height: frame.height,
-            left: frame.centerX,
-            top: frame.centerY,
-            transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
-            width: frame.width,
-          }}
-        />
-      ))}
+      <ImageShadows materialShadowFrames={materialShadowFrames} materialShadows={materialShadows}/>
       {shapeShadowFrames.map(frame => {
         // Use the same native box-shadow path as image materials for boxes.
         // WebKit rasterises large SVG SourceAlpha shapes before filter clipping.
@@ -47,8 +53,8 @@ export function CanvasShadowLayer({
           }}
         />;
         const region = shapeShadowRegion(frame, {
-          width: rootRef.current?.clientWidth ?? frame.width,
-          height: rootRef.current?.clientHeight ?? frame.height,
+          width: frame.viewportWidth,
+          height: frame.viewportHeight,
         });
         if (!region.width || !region.height) return null;
         const dx = region.x + region.width / 2 - frame.width / 2;
@@ -92,7 +98,7 @@ export function CanvasShadowLayer({
       })}
     </div>
   );
-}
+});
 
 export function CanvasFocusLayer({ elementFocusFrames }: {
   elementFocusFrames: readonly ElementFocusFrame[];

@@ -124,5 +124,18 @@ try {
   record('Saved config reloads without a running clock');
   await mkdir('output/timer-dial',{recursive:true});await page.screenshot({path:'output/timer-dial/teacher-dark.png'});await page.locator('.timer-widget').screenshot({path:'output/timer-dial/timer-dark.png'});
   await page.getByRole('button',{name:'Theme wechseln',exact:true}).click();await page.screenshot({path:'output/timer-dial/teacher-light.png'});await page.locator('.timer-widget').screenshot({path:'output/timer-dial/timer-light.png'});
+  await page.evaluate(()=>window.clipFixture.api.updateScene({elements:[]}));
+  await page.locator('.timer-widget').waitFor({state:'detached'});
+  await page.evaluate(()=>window.clipFixture.port.placeTimer({clientX:550,clientY:430}));
+  const inserted=page.locator('.timer-widget');
+  await inserted.waitFor();
+  const beforePan=await inserted.boundingBox();
+  const shift=await page.evaluate(()=>{
+    const api=window.clipFixture.api, state=api.getAppState();
+    api.updateScene({appState:{scrollX:state.scrollX+50}});
+    return 50*state.zoom.value;
+  });
+  await page.waitForFunction(x=>Math.abs(document.querySelector('.timer-widget').getBoundingClientRect().x-x)<1,beforePan.x+shift);
+  record('After removing the last timer, a new timer follows the camera again');
   assert.deepEqual(errors,[]);await writeFile('output/timer-dial/browser-checks.json',JSON.stringify({checks,errors},null,2)+'\n');
 } catch(error) {console.error(await page.evaluate(()=>({elements:window.clipFixture?.api?.getSceneElements().map(e=>({id:e.id,data:e.customData})),widgets:document.querySelectorAll('.timer-widget').length,text:document.body.innerText.slice(-1200)})));throw error;} finally {await browser.close();}

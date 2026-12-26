@@ -1288,6 +1288,20 @@ button {
   font-size: 12px;
 }
 
+/* The archive scrollport and the decorative shadow layer each have a
+   fixed layout boundary. Keep animated shell variables out of their rows
+   and SVG filters, while the parent boxes still resize with the panels. */
+.archive-tree, .material-shadow-layer {
+  contain: strict;
+  --archive-progress: initial;
+  --archive-offset: initial;
+  --lesson-chat-progress: initial;
+  --lesson-chat-expanded-width: initial;
+  --lesson-chat-width: initial;
+  --canvas-right: initial;
+  --right-edge: initial;
+}
+
 .archive-tree {
   --archive-row-inset: 8px;
   --archive-icon-half: 10px;
@@ -2794,7 +2808,6 @@ button {
   z-index: 2;
   inset: 0;
   overflow: hidden;
-  contain: strict;
   pointer-events: none;
 }
 
@@ -4008,6 +4021,31 @@ dialog.html-replacement-dialog {
   border-radius: 0;
   transform-origin: center;
   pointer-events: none;
+}
+
+.image-cover-finish {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  top: 10px;
+  pointer-events: auto;
+  display: flex;
+  padding: 3px;
+  background: var(--canvas);
+  color: var(--text);
+  border-radius: 10px;
+  box-shadow: 0 1px 5px #0003;
+}
+.image-cover-controls.is-compact .image-cover-finish { top: calc(100% + 17px); right: 0; }
+.image-cover-finish button {
+  display: grid; place-items: center; width: 31px; height: 31px; padding: 0;
+  border: none; background: transparent; color: inherit; border-radius: 7px;
+}
+.image-cover-finish button:disabled { opacity: .35; cursor: not-allowed; }
+.image-cover-finish button:enabled:hover { background: color-mix(in srgb,var(--accent) 18%,transparent); }
+.image-cover-finish button[aria-pressed=true]:enabled { background: var(--accent); color: var(--canvas); }
+@media (pointer:coarse) {
+  .image-cover-finish button { width:48px; height:48px; }
 }
 
 .image-cover-move-surface {

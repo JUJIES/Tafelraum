@@ -331,6 +331,21 @@ try{
   assert.equal(await page.getByRole('heading',{name:'Welche Fassung öffnen?',exact:true}).isVisible(),false);
   checks.push(name+': actual StrictMode Canvas recovery resolves once and loads the saved elements');
 
+  // Keep the old tool and its palette together until the next click commits.
+  const markerTool=page.getByRole('button',{name:'Marker',exact:true});
+  const selectionTool=page.getByRole('button',{name:'Auswahl',exact:true});
+  await markerTool.click();
+  await selectionTool.hover();
+  await page.mouse.down();
+  assert.equal(await markerTool.getAttribute('aria-expanded'),'true');
+  await page.mouse.up();
+  assert.equal(await selectionTool.getAttribute('aria-pressed'),'true');
+  assert.equal(await markerTool.getAttribute('aria-expanded'),'false');
+  await markerTool.click();
+  await page.keyboard.press('Escape');
+  assert.equal(await markerTool.getAttribute('aria-expanded'),'false');
+  assert.equal(await markerTool.getAttribute('aria-pressed'),'true');
+
   // A second writer changes the board after this teacher loaded its revision.
   const otherRead=await page.request.get(origin+'/api/archive/lessons/lesson-start/board');
   const otherBoard=await otherRead.json();otherBoard.viewport.scrollX+=133;

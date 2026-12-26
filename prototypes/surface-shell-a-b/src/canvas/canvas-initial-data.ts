@@ -3,6 +3,7 @@ import type { FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, DataURL, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-removal.mjs";
 import transportImage from "../assets/demo/transport-set.png";
+import type { OpeningBoard } from "../archive-file-persistence";
 import { t } from "../i18n/translate";
 import type { LessonSeed } from "../lesson-catalog";
 import { loadMaterialRemovals } from "../lesson-materials";
@@ -104,9 +105,10 @@ export async function buildInitialData(
   receiveRemovals: (removals: MaterialRemoval[]) => void,
   receiveStoredState: (clips: PresentationClip[], interactiveHtmlStates: StoredInteractiveHtmlStates) => void,
   resolveRecovery?: ResolveCanvasRecovery,
+  opening?: OpeningBoard,
 ): Promise<ExcalidrawInitialDataState> {
   const removalRead = loadMaterialRemovals();
-  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals));
+  const loadedSnapshot = await loadCanvasSnapshot(lessonId, resolveRecovery, removalRead.then(receiveRemovals), opening);
   const removals = await removalRead;
   const snapshot = loadedSnapshot ? pruneRemovedMaterials(loadedSnapshot, removals, lessonId) : null;
   const snapshotElements = snapshot?.elements

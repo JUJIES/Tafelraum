@@ -8,7 +8,11 @@ const speechSegmentCents = 13;
 // Dialogue also bills for partner audio and retained conversation history.
 const dialogueSegmentCents = 25;
 export const dialogueLimit = 8;
-export const voices = Object.freeze(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+export const legacyVoices = Object.freeze(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+
+export const liveTimeoutMs = 90000;
+export const liveVoices = Object.freeze(['flitz','nuri','juni','halo','vesper','pearl','ripple','willow','stone','gleam','meridian','aabha']);
+export const voices = Object.freeze([...liveVoices, ...legacyVoices]);
 
 export function visibleText(value, limit) {
   return typeof value === 'string' && value.length <= limit && value.trim().length > 0
@@ -54,6 +58,9 @@ export function speechIssue(request) {
     if (!visibleText(text, 500)) return label + ' benötigt sichtbaren Text ohne Steuerzeichen.';
     length += text.length;
   }
+  if (segments.some(part => liveVoices.includes(part.voice ?? voice) !== liveVoices.includes(voice))) {
+    return 'Live- und bisherige Stimmen in getrennten Aufträgen verwenden.';
+  }
   if (length > 1800) return 'Gesamttext hat ' + length + ' Zeichen, maximal 1800.';
   if (!dialogue) return profiles === undefined ? undefined : 'profiles erfordert dialogue=true.';
   const cast = new Set(segments.map(part => part.voice ?? voice));
@@ -77,11 +84,15 @@ function describe(request, previousUncertainCents, previousUncertain) {
   if (request?.kind === 'speech' && validSpeech(request)) {
     // The existing approval UI displays a line direction OR the default.
     // Present the effective notes whenever a profile or layering is involved.
+    const live = liveVoices.includes(request.voice);
+    // 90 seconds at five cents per active minute, rounded up per line.
+    const cents = live ? Math.ceil(liveTimeoutMs / 60000 * 5) : request.dialogue ? dialogueSegmentCents : speechSegmentCents;
     const layered = request.dialogue && (request.profiles || (request.direction && request.segments.some(part => part.direction)));
     const segments = layered ? request.segments.map((_, index) => spokenLine(request, index)) : request.segments;
     return {scopeId: randomUUID(), kind: 'speech', voice: request.voice, segments,
       ...(!layered && request.direction && {direction: request.direction}), ...(request.dialogue && {dialogue: true}),
-      estimatedCents: (request.dialogue ? dialogueSegmentCents : speechSegmentCents) * request.segments.length, ...risk};
+      ...(live && request.dialogue && {dialogueContext: 'text'}),
+      estimatedCents: cents * request.segments.length, ...risk};
   }
   throw Error('Die Medienanfrage ist ungültig.');
 }

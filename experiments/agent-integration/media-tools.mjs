@@ -17,11 +17,11 @@ export const mediaTools = [
     background: {type: 'string', enum: ['auto', 'transparent']},
   }, ['prompt', 'size']),
   tool('synthesize_speech', [
-    'Use GPT-Realtime-2.1 for exact spoken text. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
+    'Prefer GPT-Live-1.2 for new material: German flitz/nuri/juni, UK halo/vesper, US gleam/meridian, Australian pearl/ripple, Irish willow/stone, Indian English aabha. Other voices are legacy Realtime for continuity. Never mix families in one batch. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
     'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
-    'For dialogue options and listening examples see docs/agent-examples/dialogue/GUIDE.md, including “Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, a session per voice and previous partner audio as context (extra input cost).',
+    'For dialogue options and listening examples see docs/agent-examples/dialogue/GUIDE.md, including “Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, Live takes use the previous scripted line as silent context. Legacy dialogues retain per-voice sessions and partner audio.',
     'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Use profiles keyed by voice for stable roles. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
-    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Choose freely by context. No fixed sequence, pace or number of revisions.',
+    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Check facts and flagged takes, hear transitions if available. Use edit_speech for local pacing and replacement. Recheck listening questions and answers after changes.',
     'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
     'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
   ].join(' '), {
@@ -37,9 +37,9 @@ export const mediaTools = [
   }, ['voice', 'segments']),
   tool('retake_dialogue_line', [
     'Paid alternative for one original dialogue WAV from this turn with automatic speech approval (image-only does not qualify). Useful for unclear words or acting.',
-    'Pass its returned path and a revised turn direction. Keeps text, voice, scene and profile. A fresh session hears the preceding partner take if present.',
+    'Pass its returned path and a revised turn direction. Keep voice, scene and profile. Optional text replaces this line. Recheck dependent cues and worksheet answers.',
     'Compare in context for voice drift. Keep the original if better. Local pitch-preserving tempo editing is another option for rushed phrases.',
-  ].join(' '), {path: {type: 'string'}, direction}),
+  ].join(' '), {path: {type: 'string'}, direction, text: {type:'string', maxLength:500}}, ['path','direction']),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
 
@@ -79,6 +79,7 @@ function counts(usage) {
   const select = (data, keys) => Object.fromEntries(keys.filter(key => Number.isSafeInteger(data?.[key]) && data[key] >= 0)
     .map(key => [key, data[key]]));
   const result = select(usage, ['input_tokens', 'output_tokens', 'total_tokens']);
+  if (Number.isFinite(usage?.seconds) && usage.seconds >= 0) result.seconds = usage.seconds;
   for (const key of ['input_token_details', 'output_token_details', 'input_tokens_details', 'output_tokens_details']) {
     if (usage?.[key]) result[key] = select(usage[key], ['audio_tokens', 'text_tokens', 'image_tokens', 'cached_tokens']);
   }
@@ -113,11 +114,13 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
   const originals = new Map();
   async function retake(args, signal) {
     const source = originals.get(args?.path);
-    if (!source || !visibleText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction'].includes(key))) {
+    if (!source || !visibleText(args.direction, 500) || Object.keys(args).some(key => !['path', 'direction', 'text'].includes(key))) {
       throw Error('Wähle die Originaldatei aus diesem Dialog und eine neue Sprechregie.');
     }
     const {batch, index, previous} = source;
-    const {text, voice} = spokenLine(batch, index);
+    const {voice, text: originalText} = spokenLine(batch, index);
+    const {text = originalText} = args;
+    if (!visibleText(text, 500)) throw Error('Ungültiger Ersatztext.');
     const profile = batch.profiles?.[voice];
     const request = Object.freeze({kind: 'speech', dialogue: true, voice,
       ...(batch.direction && {direction: batch.direction}),

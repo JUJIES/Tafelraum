@@ -1,3 +1,4 @@
+import { isTranslucentCover } from "./image-cover";
 import { exportToBlob, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { rememberInternalImageCopy } from "./internal-image-clipboard";
@@ -24,7 +25,7 @@ export async function copyCanvasSelection(api: ExcalidrawImperativeAPI, lessonId
 
   // WebKit requires write() during the user gesture. Pass the pending PNG directly.
   const png = exportToBlob({
-    elements, files,
+    elements: elements.map(element => isTranslucentCover(element) ? { ...element, opacity: 100 } : element), files,
     appState: { exportBackground: false, exportEmbedScene: false, exportWithDarkMode: false },
     exportPadding: 0,
     mimeType: "image/png",

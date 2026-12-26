@@ -7,9 +7,11 @@ import {
   imageCoverRectToScene,
   imagePointToNormalized,
   indexImageCover,
+  coverSceneElements,
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
+  isTranslucentCover,
   nearestImageCoverEdge,
   recallImageCover,
   rememberImageCover,
@@ -25,6 +27,18 @@ const image: ImageGeometry = {
   x: 100,
   y: 50,
 };
+
+test("only explicit effects show through and material memory preserves the cover finish", () => {
+  const data = {role:"image-cover", imageId:"sheet"};
+  assert.equal(isTranslucentCover({customData:data}), false);
+  assert.equal(isTranslucentCover({customData:{...data, coverFinish:"pigment"}}), true);
+  const pigment = rememberImageCover({}, initialImageCoverRect, "right", "pigment");
+  assert.equal(recallImageCover({ customData: pigment })?.finish, "pigment");
+  assert.equal(isTranslucentCover({customData:{...data, coverFinish:"glass"}}), true);
+  assert.equal(isTranslucentCover({customData:{...data, coverFinish:"unknown"}}), false);
+  const customData = rememberImageCover({}, initialImageCoverRect, "left", "opaque");
+  assert.equal(recallImageCover({customData})?.finish, "opaque");
+});
 
 test("starts a first cover across the complete image from a stable edge", () => {
   assert.deepEqual(initialImageCoverRect, { x: 0, y: 0, width: 1, height: 1 });
@@ -173,4 +187,16 @@ test("a fresh cover index retains the first live matching cover in scene order",
   first.isDeleted = true;
   assert.equal(scan().get("a"), second);
   assert.equal(scan().get("b"), other);
+});
+
+test("cover previews preserve target order, duplicate and orphan covers, excluding unrelated or deleted elements", () => {
+  const cover = (id: string, imageId: string) => ({ id, customData: { role: "image-cover", imageId } });
+  const scene = [
+    cover("front", "target"), { id: "ink" }, { id: "target" }, cover("back", "target"),
+    { ...cover("removed", "ink"), isDeleted: true }, cover("orphan", "gone"), { id: "gone", isDeleted: true },
+  ];
+  const covers = new Map<string, typeof scene[number]>();
+  for (const element of scene) indexImageCover(covers, element);
+  assert.deepEqual(coverSceneElements(scene, covers).map(item => item.id), ["front", "target", "back", "orphan"]);
+  assert.equal(covers.get("target"), scene[0]);
 });

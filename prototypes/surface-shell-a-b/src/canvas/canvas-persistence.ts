@@ -6,6 +6,7 @@ import {
   archiveFileCanvasSnapshot,
   loadFileCanvasFiles,
   loadFileCanvasSnapshot,
+  type OpeningBoard,
   queueFileCanvasSnapshot,
   saveFileCanvasFiles,
   saveFileCanvasSnapshot,
@@ -149,9 +150,10 @@ export async function loadCanvasSnapshot(
   lessonId: string,
   resolveConflict?: ResolveCanvasRecovery,
   beforeAdoption?: Promise<void>,
+  opening?: OpeningBoard,
 ) {
   const localRead = localRecord(lessonId).catch(() => null);
-  const fileSnapshot = await loadFileCanvasSnapshot(lessonId, undefined, Promise.all([localRead, beforeAdoption]));
+  const fileSnapshot = await loadFileCanvasSnapshot(lessonId, undefined, Promise.all([localRead, beforeAdoption]), opening);
   const local = await localRead;
   const revision = fileCanvasRevision(lessonId);
   if (local?.pending) {

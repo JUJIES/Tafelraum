@@ -381,3 +381,70 @@ for (const success of [true, false]) {
     assert.deepEqual(records, [["subjects:english"], success ? ["lessons:second"] : ["subjects:english", "lessons:second"]]);
   });
 }
+
+test("opening a lesson consumes only its own board once and waits for recovery checks", async t => {
+  const archive = await freshArchive();
+  const fetchBoard = t.mock.method(globalThis, "fetch", async () =>
+    Response.json(snapshot, { headers: { ETag: '"loaded"' } }));
+  const opening = archive.beginBoardRead("target");
+  assert.equal(fetchBoard.mock.callCount(), 1);
+  const check = Promise.withResolvers<void>();
+  const load = archive.loadFileCanvasSnapshot("target", undefined, check.promise, opening);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(archive.fileCanvasRevision("target"), undefined);
+  check.resolve();
+  assert.deepEqual(await load, snapshot);
+  assert.equal(archive.fileCanvasRevision("target"), '"loaded"');
+  assert.equal(fetchBoard.mock.callCount(), 1);
+  await archive.loadFileCanvasSnapshot("target", undefined, undefined, opening);
+  assert.equal(fetchBoard.mock.callCount(), 2);
+  const unrelated = archive.beginBoardRead("other");
+  await archive.loadFileCanvasSnapshot("target", undefined, undefined, unrelated);
+  assert.equal(fetchBoard.mock.callCount(), 4);
+  assert.equal(archive.fileCanvasRevision("other"), undefined);
+});
+
+test("a prepared reset cannot replace a revision changed during startup", async t => {
+  const archive = await freshArchive();
+  archive.restoreFileCanvasRevision("target", '"base"');
+  const responses = [
+    new Response(null, { status: 404 }),
+    Response.json(snapshot, { headers: { ETag: '"new"' } }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const check = Promise.withResolvers<void>();
+  const load = archive.loadFileCanvasSnapshot("target", undefined, check.promise, archive.beginBoardRead("target"));
+  archive.acceptMaterialCleanupRevision("target", { previous: '"base"', revision: '"new"' });
+  check.resolve();
+  assert.deepEqual(await load, snapshot);
+  assert.equal(archive.fileCanvasRevision("target"), '"new"');
+});
+
+test("opening discards a stale board even when the revision changes while decoding", async t => {
+  const archive = await freshArchive();
+  const decoding = Promise.withResolvers<void>();
+  const decoded = Promise.withResolvers<typeof snapshot>();
+  const stale = Response.json(snapshot, { headers: { ETag: '"old"' } });
+  t.mock.method(stale, "json", () => { decoding.resolve(); return decoded.promise; });
+  const current = { ...snapshot, viewport: { ...snapshot.viewport, scrollX: 42 } };
+  const responses = [stale, Response.json(current, { headers: { ETag: '"new"' } })];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const load = archive.loadFileCanvasSnapshot("target", undefined, undefined, archive.beginBoardRead("target"));
+  await decoding.promise;
+  archive.restoreFileCanvasRevision("target", '"new"');
+  decoded.resolve(snapshot);
+  assert.deepEqual(await load, current);
+  assert.equal(archive.fileCanvasRevision("target"), '"new"');
+});
+
+test("a failed startup check discards a prepared board without adopting its revision", async t => {
+  const archive = await freshArchive();
+  const response = Response.json(snapshot, { headers: { ETag: '"unused"' } });
+  t.mock.method(globalThis, "fetch", async () => response);
+  const opening = archive.beginBoardRead("target");
+  const check = Promise.reject(new Error("Material list unavailable"));
+  await assert.rejects(archive.loadFileCanvasSnapshot("target", undefined, check, opening), /Material list unavailable/);
+  assert.equal(archive.fileCanvasRevision("target"), undefined);
+  assert.equal(response.bodyUsed, false);
+  assert.equal(opening.take("target"), undefined);
+});

@@ -8,6 +8,8 @@ import {
   canvasCoverTargetMembers,
   isPlainCanvasCoverTarget,
 } from "./canvas-cover-target";
+import { pigmentDuration } from "./pigment-renderer";
+import { FrostedCover } from "./FrostedCover";
 import { CoverSweep } from "./cover-sweep";
 import { isInteractiveHtmlMaterialElement } from "./interactive-html-embed";
 import { isYouTubeMaterialElement } from "./youtube-embed";
@@ -17,6 +19,7 @@ import {
   getImageCover,
   imageCoverRectToScene,
   imageCoverRole,
+  readCoverFinish, type CoverFinish, glassTintOpacity,
   initialImageCoverEdge,
   initialImageCoverRect,
   recallImageCover,
@@ -28,7 +31,7 @@ import {
   type ImageCoverFrame,
   coverBundleGroupId,
   getImageCoverEdge,
-  getImageCoverFrame,
+  getImageCoverFrame, pigmentSource,
   isCoverTarget,
   shapedCoverElement,
 } from "./canvas-cover-scene";
@@ -66,7 +69,10 @@ export function useCanvasCovers(
     const previous = coverTimers.current.get(imageId);
     if (previous) window.clearTimeout(previous.timer);
     setCoverFeedbacks(current => [...current.filter(item => item.cover.imageId !== imageId), feedback]);
-    const duration = feedback.mode === "added" ? imageCoverAddedFeedbackDuration : imageCoverRevealFeedbackDuration;
+    const duration = feedback.cover.finish === "pigment"
+      ? (feedback.mode === "added" ? pigmentDuration.cover : pigmentDuration.reveal) : feedback.cover.finish === "glass"
+      ? (feedback.mode === "added" ? 340 : 510)
+      : feedback.mode === "added" ? imageCoverAddedFeedbackDuration : imageCoverRevealFeedbackDuration;
     const timer = window.setTimeout(() => {
       coverTimers.current.delete(imageId);
       onFinish?.();
@@ -111,7 +117,7 @@ export function useCanvasCovers(
           }
           if (element.id === image.id) {
             return newElementWith(element, {
-              customData: rememberImageCover(element.customData, coverRect, coverEdge),
+              customData: rememberImageCover(element.customData, coverRect, coverEdge, readCoverFinish(existingCover)),
               groupIds: isYouTubeMaterialElement(element) || isInteractiveHtmlMaterialElement(element)
                 ? element.groupIds.filter((groupId) => groupId !== imageAnnotationGroupId(element.id))
                 : element.groupIds,
@@ -125,6 +131,7 @@ export function useCanvasCovers(
     }
 
     const rememberedCover = isPlainCanvasCoverTarget(image) ? null : recallImageCover(image);
+    const finish = rememberedCover?.finish ?? "glass";
     const coverRect = rememberedCover?.rect ?? initialImageCoverRect;
     const coverEdge = rememberedCover?.edge ?? initialImageCoverEdge;
     const sceneCover = imageCoverRectToScene(image, coverRect);
@@ -149,8 +156,8 @@ export function useCanvasCovers(
     const cover = isShapedCoverTarget(image)
       ? shapedCoverElement(image, coverRect)
       : newElementWith(convertedCover, { roundness: coverShape.roundness ?? null });
-    const groupedCover = newElementWith(cover, { groupIds: [groupId], customData: {
-      ...cover.customData, coverEdge, coverRect,
+    const groupedCover = newElementWith(cover, { opacity: finish === "opaque" ? 100 : glassTintOpacity, groupIds: [groupId], customData: {
+      ...cover.customData, coverEdge, coverRect, coverFinish: finish,
     } });
     const addCover = () => {
       const elements = api.getSceneElements();
@@ -210,12 +217,31 @@ export function useCanvasCovers(
         width: imageCoverFeedback.cover.width,
       }}
     >
-      <CoverSweep
+      {imageCoverFeedback.cover.finish !== "opaque" ?
+        <FrostedCover pigment={pigmentSource(imageCoverFeedback.cover)} transition={imageCoverFeedback.mode === "added" ? "cover" : "reveal"} width={imageCoverFeedback.cover.width} height={imageCoverFeedback.cover.height}
+          geometry={imageCoverFeedback.cover.geometry}/> : <CoverSweep
         direction={imageCoverFeedback.direction}
         geometry={imageCoverFeedback.cover.geometry}
         mode={imageCoverFeedback.mode === "added" ? "cover" : "reveal"}
-      />
+      />}
     </div>
   ));
-  return { toggleCanvasCover, coverAnimations };
+  function setCoverFinish(frame: ImageCoverFrame, coverFinish: CoverFinish) {
+    if (!api) return;
+    const elements = api.getSceneElements();
+    const cover = elements.find(item => item.id === frame.coverId);
+    if (!cover || readCoverFinish(cover) === coverFinish) return;
+    const opaque = coverFinish === "opaque";
+    api.updateScene({
+      elements: elements.map(item => {
+        if (item.id !== cover.id) return item;
+        return newElementWith(item, {
+          opacity: opaque ? 100 : glassTintOpacity,
+          customData: { ...item.customData, coverFinish },
+        });
+      }),
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }
+  return { toggleCanvasCover, setCoverFinish, coverAnimations };
 }

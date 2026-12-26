@@ -1,5 +1,77 @@
 # Public edition decisions
 
+## 2026-12-26 · Stage Live speech and local audio revisions
+
+The assistant selects delivery and teaching content. The trusted media host
+bounds Live sessions and checks transcript fidelity. Existing Realtime voices
+remain available for older material. Local timing edits and replacement use
+workspace snapshots and produce a new WAV. Onboarding and the standalone
+CLI retain their existing speech paths.
+
+## 2026-12-26 · Overlap the destination board request with editor mount
+
+Start one GET at the accepted lesson switch after source persistence and all final checks. App hands the request to the next CanvasSurface through its initial data path. Consume it once for the same lesson and known revision only. A changed revision during startup or decoding requires a fresh read, including for a prepared 404. Only the normal load path can adopt a revision after its startup checks. Keep the IndexedDB read at editor initialization so a pending draft is checked as late as before. No speculative fetch on hover, no snapshot reuse and no change to the write protocol.
+
+## 2026-12-26 · Reuse board JSON validation by content revision
+
+A successful board read or verified write establishes JSON validity for one SHA-256 revision per archive middleware. A different digest requires parsing the previous bytes unless they equal the newly serialized JSON. Keep the existing request preconditions, material removals, history, atomic replacement and readback. This is a validation hint only. Never reuse a snapshot, acknowledgement or write permission based on it.
+
+Keep full snapshots as the recovery and file contract. A future delta journal would need an ordered base revision, atomic replay of board and asset references, crash-safe compaction and comparison with full recovery after undo, deletions and failed writes. Worker parsing and a binary Rust read remain isolated experiments.
+
+## 2026-12-26 · Keep decorative shadow ownership unchanged after interaction profiling
+
+The Foundation 11 trials moved shadow state into a local layer and separately memoized individual shape shadows. Fewer surface renders did not reliably reduce input or frame delays. The individual component saved scripting during edits but added work when a moving camera changed most positions. Retain the current projection and clipping path. Revisit only with paired movement, camera and follow-up input measurements in the same scene, including the independent Room window.
+
+## 2026-12-26 · Bound decoded image lifetime during placement
+
+The preview borrows the bitmap only during the callback. Release it before reading the original bytes and on preview errors. This bounds ownership without changing archive data or claiming faster imports. Keep worker decode, overlapping PDF pages and a different IndexedDB representation experimental. Mac measurements showed later previews or inconsistent interaction times.
+
+## 2026-12-26 · Keep local preview URLs through geometry updates
+
+Moving an image can publish a fresh public scene with exactly the same projected Blobs. Preserve the list identity for the local preview in that case, without changing receiver acknowledgement or Room transfer. A list can span several revisions. Keep the last displayed public frame for the handoff to a new list, scoped to the mounted generation. This avoids URL churn. It does not merge camera rasters. Worker scan processing and WebGL sheet rendering remain separate experiments.
+
+## 2026-12-26 · Reuse interior shadow filters on teacher resize
+
+Keep viewport clipping for large or partially visible shapes. The half diagonal bounds a rotated shape, so unchanged geometry inside both viewports can reuse its full SVG filter. Use rounded renderer dimensions to preserve client-size clipping without reading layout per shape. This reduces repeated React and style work on shape boards. Paint time remains an open measurement. For WebKit pixel tests, pin the computed panel progress before capture and check geometry again afterwards. Playwright stylesheet synchronization can end a paused transition. Test live input separately.
+
+## 2026-12-26 · Keep teacher overlays in the renderer’s viewport
+
+A panel transition resizes the real canvas throughout the gesture. Use the renderer’s current viewport for local overlay coordinates. Reading a later DOM rectangle during the same change could force synchronous layout and mix two frames. Skip the text handle measurement when no text is selected. Avoid a second toolbar measurement when the unpaged dock still fits. A teacher stroke can begin one resize notification ahead of the renderer. For that stroke, map input using the moving container’s origin. Keep paging transitions, Room projection and document coordinates independent.
+
+## 2026-12-26 · Preserve viewer rasters and protect follow-up edits
+
+When a public scene is restored, fresh native identities can invalidate unrelated rasters. Compare the fully restored data within each viewer generation, ignoring only top-level import bookkeeping (`updated` and `versionNonce`). Keep version, order, coordinates, points, styles, bindings and local cover data significant. No new retained scene or change to the wire format.
+
+On the teacher’s forwarded zoom, reuse the existing edit check at the 300 ms refresh. While an edit is active, retry at most four times at 80 ms intervals. Only the cache flag is reset. Other views, native wheel handling, presentation, persistence and history stay independent.
+
+## 2026-12-26 · Separate preview and teacher raster refreshes
+
+The embedded preview shares the editor thread. Refresh its rasters after 200 ms of quiet zoom, keeping the teacher and Room at 300 ms. This separates expensive redraws without scheduling camera movement. A pause of 200–300 ms can now trigger an extra preview pass. Retain the native first rasterization of newly visible elements. Skip offscreen decorative frames with 96 CSS px overscan and reuse unchanged image shadow lists across UI renders.
+
+## 2026-12-26 · Limit work on unchanged scenes
+
+Use the existing target index to select a temporary cover subset in scene order. Include duplicate and orphan covers. A queued repair must reread the entire current scene. Room compares numeric geometry, points and pressure samples directly, preserving exact native mutation detection and image metadata checks. Empty timer layers keep their positioning root and runtime subscription while releasing geometry listeners and observers. A running timer remains active even outside the viewport.
+
+## 2026-12-26 · Isolate editor updates and save feedback
+
+Archive and private note feedback update their own status component. Keep conflict resolution in the app. Excalidraw compares tool options by reference, so share static settings and preserve callback identity until dependencies change. Derive crop control visibility from local crop state even when the editor emits no change. Build an element index on first use within a single change and read media bounds within one collection only. Native edits can mutate elements in place and layout can change between calls. Keep the existing persistence, annotation and Room revision barriers.
+
+In `room-canvas-host.ts`, sample the initial source before starting asynchronous projection if no inspection has run yet. Otherwise the first camera gesture can trigger a new full frame. Invalidate both projections and advance the scene version on editor replacement even within one lesson. Keep exact comparisons for in-place point edits and file replacements.
+
+## 2026-12-25 · Tool changes and projected zoom
+
+Keep palette dismissal and tool activation in the same click. The free Room camera may reuse raster data during zoom within one revision. Initial fits, target changes and clip geometry stay independent of the teacher's gesture timer. Refresh only the cache flag after motion. No camera messages or scene data are skipped.
+
+## 2026-12-25 · Canvas camera work
+
+Keep camera geometry live and compare only the values each layer displays. Never infer document stability from scene array identity. Forwarded wheel steps commit synchronously so a rapid reversal starts from the actual previous camera. Reset only the cache flag after 300 ms of silence. Discrete toolbar zoom stays sharp immediately. No snapshot or projection schema changes.
+
+## 2026-12-25 · Cover finishes
+
+New covers use translucent frosted glass. The teacher can switch to opaque or to animated pigment without changing the extent. Pigment uses scene or video pixels and falls back to frosted glass without WebGL2. Keep it unavailable on embedded HTML, its projected notes, and YouTube. Existing covers without a finish remain opaque. Reuse the native shape for editing and persistence, with clipped display effects in the teacher and local Room views. Use opaque fallback for PNG clipboard images and viewers without the effect. Both effects can reveal shapes or colors. Use opaque to hide answers.
+
+Scale pigment density by displayed cover size, never by the count of visible covers. Preserve particle identities and flow coordinates across zoom levels. Retain the last complete crop behind newly clipped regions to prevent dark edges during navigation. Share up to seven idle draws per frame across visible covers and keep transition timing independent of that limit.
+
 ## 2026-12-25 · Personal 0.2.4
 
 Combine the teacher frame refinements, archive and pen performance work, laser and Flitz onboarding. Room retries a failed local video start once, retains pending controls and reports persistent errors to the teacher. Keep queued Room edits on the existing shared path.

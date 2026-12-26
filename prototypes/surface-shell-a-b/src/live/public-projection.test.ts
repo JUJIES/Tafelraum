@@ -164,6 +164,16 @@ test("cover transitions expose only bounded geometry and direction, never materi
   assert.equal(publicCoverFrame(element("diamond", { type: "diamond", roundness: null }))?.shape, "diamond");
 });
 
+test("pigment projects only the crop, with a solid native fallback", () => {
+  const rect = { x: .25, y: 0, width: .75, height: 1 };
+  const mask = element("private-mask", { opacity: 1, backgroundColor: "#3e4854",
+    customData: { role:"image-cover", imageId:"private-image", coverFinish:"pigment", coverRect:{...rect, path:"private-file"} } });
+  const [projected] = sanitizePublicElements(planPublicProjection([mask]).elements, createPublicIds());
+  assert.equal(projected.opacity, 100);
+  assert.deepEqual(Reflect.get(projected, "roomPigment"), rect);
+  assert.doesNotMatch(JSON.stringify(projected), /private|customData/);
+});
+
 test("a shaped partial cover remains one validated public polygon and uses the same contour for its wipe", () => {
   const points: [number, number][] = [[0, 0], [0, 50], [50, 0], [100, 50], [50, 100], [0, 50], [0, 0]];
   const cover = element("private-cover", {

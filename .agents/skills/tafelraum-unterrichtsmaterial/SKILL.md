@@ -50,10 +50,18 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 - **Gesprochene Dialoge** — [Dialogregie](../../../docs/agent-examples/dialogue/GUIDE.md)
   enthält unter `# Spoken dialogue` und `## Listen and edit in context`
   Werkzeuge, Messbeispiele und die [Hörfassungen A–E](../../../docs/agent-examples/dialogue/README.md).
-  Wähle frei nach Szene und Zielgruppe. Bei `synthesize_speech` ermöglicht
-  `dialogue: true` gegenseitiges Zuhören. Szenenregie, Rollenprofile
+  Für neue Aufnahmen Live-Stimmen aus dem Medienleitfaden bevorzugen.
+  Bei `synthesize_speech` mit `dialogue: true` bekommt Live die vorherige
+  Zeile als Text. Ältere Stimmen nutzen weiterhin Partneraudio.
+  Wähle frei nach Szene und Zielgruppe. Szenenregie, Rollenprofile
   (`profiles`) und `direction` einzelner Beiträge können Sprechtempo,
   Ausdruck und Reaktion steuern. Andere Sprachaufträge bleiben frei.
+- **Hörverstehen** — Aus der Aufnahme lösbare Fragen und passende Lösungen
+  entwickeln. Bei gegebenem Arbeitsbogen die Lösungshinweise zuerst klären,
+  dann das Skript darauf abstimmen. In beiden Richtungen die fertige Aufnahme
+  ohne Lösungsschlüssel gegen die Aufgaben prüfen. Bei Änderungen auch
+  spätere Aussagen, Lösungen, Transkript und Zeitmarken abgleichen. Nur die
+  beauftragten Ergebnisse anbieten. Nicht geprüfte Stellen benennen.
 - **Hörprobe und Messung** — `listen_to_audio` macht auf Wunsch auch
   einzelne Stellen hörbar. `measure_speech` misst Dauer und Ruhephasen,
   mit Wortzahl auch das Tempo. Beispiel E dient als Orientierung für
@@ -65,7 +73,7 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
   Achte auf gedehnte Vokale, Flattern und einen Zeitlupeneindruck.
   Vergleiche bei Bedarf dieselben Worte in mehreren Fassungen. Achte auf
   hastige Wortgruppen, Satzenden, Reaktionszeit und Stimmwechsel. Je nach
-  Höreindruck passen lokales `atempo`, ein anderer Schnitt, eine bezahlte
+  Höreindruck passen lokale Pausen, Tempo oder Schnitt mit `edit_speech`, eine bezahlte
   Neuaufnahme mit `retake_dialogue_line` bei aktiver Medienautomatik
   oder die unveränderte Aufnahme. Weder Reihenfolge noch Anzahl der
   Vergleiche sind vorgegeben.

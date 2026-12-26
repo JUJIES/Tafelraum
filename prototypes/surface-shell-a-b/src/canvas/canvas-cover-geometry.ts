@@ -6,7 +6,7 @@ type Point = readonly [number, number];
 type ShapedTarget = ImageGeometry & CanvasCoverElement;
 type StoredCover = ImageGeometry & { customData?: Record<string, unknown> };
 
-function isRect(value: unknown): value is ImageCoverRect {
+export function isCoverRect(value: unknown): value is ImageCoverRect {
   if (!value || typeof value !== "object") return false;
   const rect = value as Partial<ImageCoverRect>;
   return [rect.x, rect.y, rect.width, rect.height].every(value => typeof value === "number" && Number.isFinite(value))
@@ -17,7 +17,7 @@ function isRect(value: unknown): value is ImageCoverRect {
  * shapes encoded it in their bounds and are read without a separate migration. */
 export function coverRectForTarget(target: ImageGeometry, cover: StoredCover): ImageCoverRect {
   const stored = cover.customData?.coverRect;
-  return isRect(stored) ? constrainImageCoverRect(stored) : constrainImageCoverRect(sceneCoverToImageRect(target, cover));
+  return isCoverRect(stored) ? constrainImageCoverRect(stored) : constrainImageCoverRect(sceneCoverToImageRect(target, cover));
 }
 
 function shapeOutline(target: ShapedTarget, outset: number): Point[] {

@@ -55,24 +55,29 @@ async function loadPdfJs() {
 }
 
 export type ImportPixels = ImageBitmap | HTMLCanvasElement;
+// Borrowed pixels. Copy them synchronously if the preview outlives this call.
 export type ImportPreview = (pixels: ImportPixels) => void;
 
 async function imageFileToAsset(file: File, preview?: ImportPreview): Promise<CanvasImageAsset> {
   const bitmap = await createImageBitmap(file);
-  preview?.(bitmap);
-  const asset: CanvasImageAsset = {
+  const { width: pixelWidth, height: pixelHeight } = bitmap;
+  try {
+    preview?.(bitmap);
+  } finally {
+    // The archive uses the original file. Release decoded pixels before FileReader runs.
+    bitmap.close();
+  }
+  return {
     id: assetId(),
     dataUrl: await blobToDataUrl(file),
     mimeType: file.type as CanvasImageAsset["mimeType"],
-    pixelHeight: bitmap.height,
-    pixelWidth: bitmap.width,
+    pixelHeight,
+    pixelWidth,
     source: {
       fileName: file.name,
       kind: "image",
     },
   };
-  bitmap.close();
-  return asset;
 }
 
 // The worker exists before PDF.js can tell us whether the document is readable.

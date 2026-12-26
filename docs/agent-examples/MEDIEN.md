@@ -58,8 +58,12 @@ For continuity or edits, pass up to four authorized workspace PNG, JPEG or
 WebP paths (4 MiB each) in `references`. Codex receives only the approved
 prompt and snapshots. Check actual dimensions and inspect the resulting PNG.
 
-Choose the voice and delivery for the teaching goal. GPT-Realtime-2.1 offers
+For new speech choose GPT-Live-1.2. German voices include flitz, juni and nuri.
+For English try halo or vesper (UK), pearl or ripple (Australia), willow or stone
+(Ireland), gleam or meridian (North America) or aabha (India). Choose for the
+teaching goal. For continuity with prior material GPT-Realtime-2.1 still offers
 `alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse`, `marin` and `cedar`.
+Keep one voice family per batch. For listening tasks and revisions use the [production guide](dialogue/GUIDE.md).
 Use optional free-form `direction` (up to 500 characters) to guide natural
 pace, accent, expression, pronunciation or pauses. Keep it separate from
 the exact spoken script. Prefer directing the performance to slowing down
@@ -97,7 +101,7 @@ material when it serves the task.
 ## Spoken dialogue
 
 For exchanges between speakers, the [multi-turn guide](dialogue/GUIDE.md)
-covers partner audio, scene and voice direction, timing, listening and local
+covers partner context, scene and voice direction, timing, listening and local
 edits. Choose what fits the task. Independent speech remains available.
 
 ## Worksheet cutouts

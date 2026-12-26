@@ -32,7 +32,11 @@ export function TimerWidgetLayer({ api, runtime, widgets = [], onAction, onMoveS
   const [, refresh] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ widget: TimerWidget; pointerId: number; startX: number; startY: number; dx: number; dy: number } | null>(null);
+  // The runtime subscription (or Room props) wakes the layer when the first
+  // timer appears. Keep its positioning root mounted for that first paint.
+  const active = runtime ? states.length > 0 : widgets.length > 0;
   useEffect(() => {
+    if (!active) return;
     const changed = () => refresh(version => version + 1);
     const change = api.onChange(changed), scroll = api.onScrollChange(changed);
     let gestureFrame = 0;
@@ -51,7 +55,8 @@ export function TimerWidgetLayer({ api, runtime, widgets = [], onAction, onMoveS
       window.removeEventListener('pointercancel', finishedGesture, true);
       window.removeEventListener('blur', finishedGesture);
     };
-  }, [api]);
+  }, [api, active]);
+  if (!active) return <div ref={root} className="timer-widget-layer" />;
   const statesById = new Map(states.map(state => [state.id, state]));
   const current = runtime ? api.getSceneElements().flatMap(element => {
     const state = statesById.get(element.id);

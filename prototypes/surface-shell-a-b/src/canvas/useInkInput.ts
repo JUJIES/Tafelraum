@@ -18,7 +18,26 @@ export type ExternalInkCommit = {
   points: readonly StrokePoint[];
 };
 
+// During a panel transition the browser may dispatch input before Excalidraw
+// receives its resize. Read the actual origin once per pointer event in that
+// case, never per coalesced sample or on the independent Room surface.
+function followsMovingPanel(target: HTMLDivElement) {
+  return [target.closest(".workspace"), target.closest(".app-shell")].some(node =>
+    node?.getAnimations().some(animation => animation instanceof CSSTransition
+      && (animation.transitionProperty.startsWith("--dock-")
+        || animation.transitionProperty === "--archive-progress"
+        || animation.transitionProperty === "--lesson-chat-progress")));
+}
+
+function inkViewport(api: ExcalidrawImperativeAPI, target: HTMLDivElement, moving: boolean) {
+  const state = api.getAppState();
+  if (!moving) return state;
+  const { left, top } = target.getBoundingClientRect();
+  return { zoom: state.zoom, scrollX: state.scrollX, scrollY: state.scrollY, offsetLeft: left, offsetTop: top };
+}
+
 type InkGesture = {
+  movingPanel: boolean;
   bounds?: InkBounds;
   kind: "pen" | "marker";
   color: string;
@@ -133,8 +152,8 @@ export function useInkInput(
 
   useEffect(() => {
     if (!api || !enabled) return;
-    const sampleEvent = (current: InkGesture, event: PointerEvent) => {
-      const point = viewportCoordsToSceneCoords(event, api.getAppState());
+    const sampleEvent = (current: InkGesture, event: PointerEvent, viewport: ReturnType<typeof inkViewport>) => {
+      const point = viewportCoordsToSceneCoords(event, viewport);
       const from = current.sampler.tip;
       const fraction = current.bounds ? inkExitFraction(current.bounds, from, point) : 1;
       const changed = sampleStrokePoint(current.sampler, fraction === 1 ? [point.x, point.y] : [
@@ -147,10 +166,11 @@ export function useInkInput(
       if (!current || event.pointerId !== current.pointerId) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      const viewport = inkViewport(api, current.target, current.movingPanel);
       const samples = event.getCoalescedEvents?.() ?? [];
       let changed = false;
       for (const sample of samples.length ? samples : [event]) {
-        const result = sampleEvent(current, sample);
+        const result = sampleEvent(current, sample, viewport);
         if (result.exited) { finish(); return; }
         changed = result.changed || changed;
       }
@@ -173,7 +193,7 @@ export function useInkInput(
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.type === "pointerup" && gesture.current) {
-        sampleEvent(gesture.current, event);
+        sampleEvent(gesture.current, event, inkViewport(api, gesture.current.target, gesture.current.movingPanel));
       }
       finish(event.type === "pointercancel");
     };
@@ -223,7 +243,8 @@ export function useInkInput(
     if (!canStart) return false;
     event.preventDefault();
     event.stopPropagation();
-    const point = viewportCoordsToSceneCoords(event, api.getAppState());
+    const movingPanel = !onExternalCommit && followsMovingPanel(event.currentTarget);
+    const point = viewportCoordsToSceneCoords(event, inkViewport(api, event.currentTarget, movingPanel));
     if (bounds && !materialContainsPoint(bounds, point)) return true;
     const startColor = tool === "pen" ? resolveStartColor?.(event, color) ?? color : color;
     const width = tool === "pen" ? penDiameter(strokeWidth) : strokeWidth * 4.25;
@@ -243,7 +264,7 @@ export function useInkInput(
       roughness: 0, roundness: null, opacity: markerOpacity,
       startArrowhead: null, endArrowhead: null, customData: { role: markerRole, markerGeometryVersion: 4 },
     }])[0] as ExcalidrawLinearElement;
-    gesture.current = { bounds, kind: tool!, color: startColor, element, geometryCache: new Map(), pointerId: event.pointerId, pointerType: event.pointerType, sampler, target: event.currentTarget,
+    gesture.current = { movingPanel, bounds, kind: tool!, color: startColor, element, geometryCache: new Map(), pointerId: event.pointerId, pointerType: event.pointerType, sampler, target: event.currentTarget,
       width, straight: false };
     previewId.current = element.id;
     onLivePreviewChange?.(element.id);
@@ -253,7 +274,7 @@ export function useInkInput(
     api.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }, captureUpdate: CaptureUpdateAction.EVENTUALLY });
     render();
     return true;
-  }, [api, color, enabled, finish, tool, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds]);
+  }, [api, color, enabled, finish, tool, onExternalCommit, onLivePreviewChange, previewId, render, strokeWidth, resolveStartColor, bounds]);
 
   const finishInkBeforeToolChange = useCallback((nextTool: CanvasTool) => {
     if (gesture.current && gesture.current.kind !== nextTool) finish();

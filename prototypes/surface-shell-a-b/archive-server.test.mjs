@@ -1633,6 +1633,30 @@ test("stale catalog edits keep unrelated trash and hidden IDs across delete and 
   assert.deepEqual((await put(deleted, [])).trash, [series]);
 });
 
+test("an externally changed scene must validate even with a matching ETag", async t => {
+  const { api, root } = await openCanvasArchive(t);
+  const url = "/lessons/lesson-start/board";
+  const file = path.join(root, "faecher/subject-start/reihen/series-start/stunden/lesson-start/board/scene.json");
+  const board = { schemaVersion: 1, elements: [] };
+  const saved = await api(url, "PUT", board, { "If-None-Match": "*" });
+  assert.equal(saved.status, 200);
+  const { revision } = await saved.json();
+  const original = await readFile(file);
+  const invalid = Buffer.from(original);
+  invalid[0] = 0x21;
+  await writeFile(file, invalid);
+  const external = `"sha256-${createHash("sha256").update(invalid).digest("hex")}"`;
+  const changed = { ...board, elements: [{ id: "edit", type: "text" }] };
+  const refused = await api(url, "PUT", changed, { "If-Match": external });
+  assert.equal(refused.status, 500);
+  assert.deepEqual(await readFile(file), invalid);
+
+  await writeFile(file, original);
+  assert.equal((await api(url, "PUT", changed, { "If-Match": external })).status, 409);
+  assert.equal((await api(url, "PUT", changed, { "If-Match": revision })).status, 200);
+  assert.deepEqual(await (await api(url, "GET")).json(), changed);
+});
+
 test("dense board saves confirm the exact bytes and still guard identical retries", async t => {
   const { api, root } = await openCanvasArchive(t);
   const url = "/lessons/lesson-start/board";

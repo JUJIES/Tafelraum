@@ -13,7 +13,7 @@ import {mkdir, mkdtemp, rm, realpath, stat, writeFile} from 'node:fs/promises';
 import {diagnosticId} from './turn-diagnostics.mjs';
 import {createReview, reviewTool, reviewUsage, keepCheckedDraft} from './review.mjs';
 import {createTurnUsage} from './run-log.mjs';
-import {studioTools, canvasViewTool, listenTool, measureSpeechTool, videoTool} from './studio.mjs';
+import {studioTools, canvasViewTool, listenTool, editSpeechTool, measureSpeechTool, videoTool} from './studio.mjs';
 import {webBrowserTool} from './web-browser.mjs';
 import {collectSearchSources, webSearchTool} from './web-search.mjs';
 import {imageAssetsTool} from './image-assets.mjs';
@@ -92,6 +92,7 @@ export function threadTools({authoring, navigation, mediaEnabled, imageInput, au
       inputSchema: {...tool.inputSchema, properties: {...tool.inputSchema.properties, target: {type: 'string', enum: ['workspace', 'kit']}}},
     } : tool) : []),
     ...(navigation && canvasCapture ? [canvasViewTool] : []),
+    ...(navigation && mediaRuntime ? [editSpeechTool] : []),
     ...(navigation ? [measureSpeechTool] : []),
     ...(navigation && imageInput ? [imageAssetsTool] : []),
     ...(navigation && imageInput && mediaRuntime ? [videoTool(audioInput)] : []),

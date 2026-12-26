@@ -106,7 +106,7 @@ export class RoomCanvasHost {
   private fullProjection:{version:number;value:PublicProjection}|null = null;
   private materialProjection:{version:number;id:string;value:PublicProjection}|null = null;
   private sceneTracker = new SceneChangeTracker();
-  private lastFiles = new Map<string,{version?:number;dataURL:string}>();
+  private lastFiles: Map<string,{version?:number;dataURL:string}> | null = null;
   private inspectionTimer:ReturnType<typeof setTimeout>|undefined;
   private lastInspectionAt:number|null=null;
   private inkPreviewId:string|null=null;
@@ -214,10 +214,13 @@ export class RoomCanvasHost {
 
   attach(api:ExcalidrawImperativeAPI|null,lessonId:string) {
     this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];
+    // A replacement editor can have the same lesson ID but a different scene.
+    // Invalidate pending projections together with the source sample.
+    this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if (lessonId !== this.lessonId) {
       this.htmlPlayback?.clear();
       this.clipHtmlScroll.clear();
-      this.generation++;this.revision=0;this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
+      this.generation++;this.revision=0;
       this.sentAssets.clear();this.missingTarget=false;
       this.neutralRevision=0;
       this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
@@ -233,7 +236,7 @@ export class RoomCanvasHost {
       if(this.state.active&&this.receiverReady)this.publishWaiting('lesson-switch');
     }
     clearTimeout(this.inspectionTimer);this.inspectionTimer=undefined;
-    this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.lastInspectionAt=null;
+    this.api=api;this.lessonId=lessonId;this.sceneTracker=new SceneChangeTracker();this.lastFiles=null;this.lastInspectionAt=null;
     if (api) {
       this.unsubscribes=[api.onChange(()=>this.changed()),api.onScrollChange(()=>this.camera())];
       // The neutral frame clears the preceding lesson immediately. Confirm
@@ -574,7 +577,7 @@ export class RoomCanvasHost {
     this.mediaPlayback.clear();clearRoomVideoStatus();
     this.mediaAttempt=0;
     this.projector.stop();this.projector=createPublicProjector(() => this.materialChanged());
-    this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles.clear();this.generation++;this.revision=0;
+    this.fullProjection=null;this.materialProjection=null;this.sceneTracker=new SceneChangeTracker();this.lastFiles=null;this.generation++;this.revision=0;
     this.update({active:false,ready:false,startup:null,target:waitingTarget,mediaId:null,mediaFullscreenId:null,screen:null,error:closeError});this.setPreview(null);
     setHtmlPlaybackRoomActive(false);
   }
@@ -935,24 +938,29 @@ export class RoomCanvasHost {
     const elapsed=this.lastInspectionAt===null?33:Math.max(0,33-(Date.now()-this.lastInspectionAt));
     this.inspectionTimer=setTimeout(()=>{this.inspectionTimer=undefined;this.lastInspectionAt=Date.now();this.inspectChanged();},elapsed);
   }
+  private sampleProjectionSource(api:ExcalidrawImperativeAPI,elements:readonly ExcalidrawElement[]) {
+    const lastFiles=this.lastFiles;
+    const fileEntries=Object.entries(api.getFiles());
+    const filesChanged=lastFiles?.size!==fileEntries.length||fileEntries.some(([id,file])=>{
+      const previous=lastFiles.get(id);
+      return !previous||previous.version!==file.version||previous.dataURL!==file.dataURL;
+    });
+    const sceneChanged=this.sceneTracker.changed(elements,api.getAppState().viewBackgroundColor);
+    if(!sceneChanged&&!filesChanged)return false;
+    this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
+    return true;
+  }
   private inspectChanged() {
     if(!this.state.active||!this.api)return;
     this.sendRoomHistoryState();
-    const elements=this.api.getSceneElements();const files=this.api.getFiles();
+    const elements=this.api.getSceneElements();
     if(this.state.mediaFullscreenId&&!elements.some(element=>element.id===this.state.mediaFullscreenId&&!element.isDeleted))
       this.setMediaFullscreen(this.state.mediaFullscreenId,false);
     const currentTarget=this.state.target;
     if(currentTarget.kind==='material'&&!elements.some(element=>element.id===currentTarget.id&&!element.isDeleted)){
       this.missingTarget=true;this.update({ready:false,error:'Das gezeigte Material wurde entfernt.'});this.setPreview(null);
     }
-    const fileEntries=Object.entries(files);
-    const filesChanged=this.lastFiles.size!==fileEntries.length||fileEntries.some(([id,file])=>{
-      const previous=this.lastFiles.get(id);
-      return !previous||previous.version!==file.version||previous.dataURL!==file.dataURL;
-    });
-    const sceneChanged=this.sceneTracker.changed(elements,this.api.getAppState().viewBackgroundColor);
-    if(!sceneChanged&&!filesChanged)return;
-    this.lastFiles=new Map(fileEntries.map(([id,file])=>[id,{version:file.version,dataURL:file.dataURL}]));
+    if(!this.sampleProjectionSource(this.api,elements))return;
     this.sceneVersion++;this.fullProjection=null;this.materialProjection=null;
     if(this.state.target.kind==='waiting')return;
     this.schedule();
@@ -1072,6 +1080,9 @@ export class RoomCanvasHost {
         this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:[],objects:[]} satisfies RoomFrame);
         return;
       }
+      // A quiet editor may never have emitted a change before Room opens.
+      // Sample before awaiting projection so edits during asset work stay visible.
+      if(!this.lastFiles)this.sampleProjectionSource(api,api.getSceneElements());
       let projection:PublicProjection;
       if(target.kind==='material') {
         if(this.materialProjection?.version===version&&this.materialProjection.id===target.id)projection=this.materialProjection.value;
@@ -1105,7 +1116,13 @@ export class RoomCanvasHost {
       this.roomObjects=projection.roomObjects??[];this.roomObjectsRevision=revision;
       this.roomTimerGeometry=projection.roomTimers??[];
       const timers=this.timerFrames();
-      this.pendingPreview={revision,value:{scene,assets:projection.assets,renderVersion:revision,roomMedia:media,roomTimers:timers}};
+      // StudentPreview owns blob URLs for the lifetime of this list. A move
+      // can change the scene while reusing every projected asset.
+      const previousAssets=this.preview?.scene.generation===scene.generation ? this.preview.assets : null;
+      const assets=previousAssets && previousAssets.length===projection.assets.length
+        && previousAssets.every(({id,blob},i)=>id===projection.assets[i].id&&blob===projection.assets[i].blob)
+        ? previousAssets : projection.assets;
+      this.pendingPreview={revision,value:{scene,assets,renderVersion:revision,roomMedia:media,roomTimers:timers}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
         inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));

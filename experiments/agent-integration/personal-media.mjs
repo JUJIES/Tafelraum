@@ -1,4 +1,5 @@
-import {approveMedia, spokenLine} from './media-approval.mjs';
+import {recordSpeech} from './speech-live.mjs';
+import {approveMedia, liveVoices, spokenLine} from './media-approval.mjs';
 import {generateImage} from './media-image.mjs';
 import {kitRoot, packaged} from './host-layout.mjs';
 
@@ -14,8 +15,11 @@ export function personalMedia(approval, imageProvider = generateImage) {
       cancellation.throwIfAborted();
       const speech = request.kind === 'speech' ? await import(packaged
         ? new URL('scripts/lesson-realtime.mjs', kitRoot) : '../../scripts/lesson-realtime.mjs') : undefined;
+      const live = speech && liveVoices.includes(request.voice);
+      const audio = live && await import(packaged
+        ? new URL('scripts/lesson-audio.mjs', kitRoot) : '../../scripts/lesson-audio.mjs');
       const manual = reservation ? undefined : await approveMedia({...options, signal: cancellation, approval});
-      const dialogue = request.dialogue ? speech.createSpeechDialogue(cancellation, options.dialogueCue) : undefined;
+      const dialogue = !live && request.dialogue ? speech.createSpeechDialogue(cancellation, options.dialogueCue) : undefined;
       let next = 0;
       const expires = performance.now() + 8 * 60_000;
       return {
@@ -34,7 +38,11 @@ export function personalMedia(approval, imageProvider = generateImage) {
           }
           const apiKey = reservation ? reservation.begin(index) : manual.apiKey;
           const {text, voice, direction} = spokenLine(request, index);
-          const {wav, durationMs, usage, transcript} = await (dialogue ?? speech).synthesizeSpeech({apiKey, text, voice, direction, signal: cancellation});
+          const line = {apiKey, text, voice, direction, signal: cancellation};
+          const previous = request.dialogue && index ? spokenLine(request, index - 1).text : options.dialogueCue?.text;
+          const {wav, durationMs, usage, transcript} = live
+            ? await recordSpeech({...line, previous, waveHeader: audio.waveHeader})
+            : await (dialogue ?? speech).synthesizeSpeech(line);
           return {wav, durationMs, usage, transcriptCheck: !transcript ? 'unavailable'
             : speech.speechTranscriptMatches(text, transcript) ? 'match' : 'review'};
         },

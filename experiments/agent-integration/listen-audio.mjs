@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {extname, join} from 'node:path';
 import {promisify} from 'node:util';
 import {kitRoot, packaged, mediaRuntime} from './host-layout.mjs';
-import {withMaterialSnapshot, withMaterialStaging, copyMaterialSource, bindMaterialDirectory} from './workspace-material.mjs';
+import {withMaterialSnapshot, withMaterialStaging, copyMaterialSource, bindMaterialDirectory, publishMediaFile} from './workspace-material.mjs';
 
 const exec = promisify(execFile);
 export const maxClipSeconds = 180; // Bound local decoding and per-clip context size (8.64 MB PCM before base64).
@@ -188,4 +188,54 @@ export async function measureSpeech(workspace, stagingRoot, args, signal) {
     activeSeconds: seconds(active), quietIntervals,
     ...(wordCount !== undefined && {wordCount, wordsPerSecond: Number((wordCount * rate / samples).toFixed(3)),
       wordsPerActiveSecond: Number((wordCount * rate / active).toFixed(3))})};
+}
+
+// A local, non-destructive edit. All inputs go through the same bounded decoder
+// as listening. No caller-supplied paths enter the filter graph or output name.
+export async function editSpeech(workspace, staging, args, signal, checkAccess) {
+  const {clips} = args ?? {};
+  if (!mediaRuntime || !staging || !Array.isArray(clips) || !clips.length || clips.length > 48 ||
+      Object.keys(args).some(key => key !== 'clips')) throw Error('Wähle 1–48 lokale Sprachabschnitte.');
+  const checkWorkspace = await bindMaterialDirectory(workspace);
+  const rate = 24000;
+  return withMaterialStaging('speech-', async directory => {
+    const parts = [], timeline = [];
+    let samples = 0;
+    for (const [index, item] of clips.entries()) {
+      await checkAccess(signal);
+      await checkWorkspace();
+      const {tempo = 1, pauseAfter = 0, ...source} = item ?? {};
+      if (!Number.isFinite(tempo) || tempo < 0.8 || tempo > 1.25 ||
+          !Number.isFinite(pauseAfter) || pauseAfter < 0 || pauseAfter > 30) {
+        throw Error('Tempo 0,8–1,25 und zusätzliche Pause 0–30 Sekunden wählen.');
+      }
+      const {clip} = await decodeClip(workspace, staging, source, signal);
+      let pcm = clip.subarray(44);
+      if (tempo !== 1) {
+        const path = join(directory, index + '.wav');
+        await writeFile(path, clip, {flag:'wx', mode:0o600, signal});
+        const {stdout} = await exec(join(mediaRuntime, 'ffmpeg'), [
+          '-nostdin','-v','error','-protocol_whitelist','file,pipe','-f','wav','-i',path,
+          '-af','atempo=' + tempo,'-f','s16le','pipe:1',
+        ], {encoding:'buffer', signal, maxBuffer:12*1024*1024, timeout:30000, env:{PATH:'/usr/bin:/bin'}});
+        pcm = stdout;
+      }
+      if (!pcm.length || pcm.length % 2) throw Error('Leerer Sprachabschnitt.');
+      const start = samples;
+      samples += pcm.length / 2;
+      timeline.push({startSeconds:start/rate, endSeconds:samples/rate});
+      const pause = Math.round(pauseAfter * rate);
+      samples += pause;
+      if (samples > 600 * rate) throw Error('Sprachfassung länger als zehn Minuten.');
+      parts.push(pcm, Buffer.alloc(pause * 2));
+    }
+    const {waveHeader} = await import(packaged
+      ? new URL('scripts/lesson-audio.mjs', kitRoot) : '../../scripts/lesson-audio.mjs');
+    const path = 'media-' + randomUUID() + '.wav';
+    await writeFile(join(directory, path), Buffer.concat([waveHeader(rate, samples * 2), ...parts]),
+      {flag:'wx', mode:0o600, signal});
+    await checkAccess(signal);
+    await publishMediaFile(directory, path, workspace, checkWorkspace, signal);
+    return {path, durationSeconds:samples/rate, timeline};
+  }, staging);
 }

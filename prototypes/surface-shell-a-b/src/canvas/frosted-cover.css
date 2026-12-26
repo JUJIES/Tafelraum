@@ -1,0 +1,39 @@
+.frosted-cover {
+  position: absolute;
+  pointer-events: none;
+  background: #899298;
+  transform-origin: center;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .frosted-cover {
+    background: rgb(220 228 230 / 15%);
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur));
+  }
+}
+.frosted-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--glass-grain);
+  background-size: 96px 96px;
+}
+.frosted-cover.is-cover { animation: glass-clear 320ms ease-in-out reverse both; }
+.frosted-cover.is-reveal { animation: glass-clear 480ms cubic-bezier(.36,0,.24,1) both; }
+@keyframes glass-clear {
+  from { opacity: 1; -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
+  70% { opacity: .8; -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px); }
+  to { opacity: 0; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frosted-cover.is-reveal { animation: none; opacity: 0; }
+}
+.frosted-cover .pigment-cover { clip-path:inherit; display:block; width:100%; height:100%; visibility:hidden; }
+.frosted-cover.has-pigment {
+  background: transparent;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  animation:none;
+}
+.frosted-cover.has-pigment::after { content:none; }
+.frosted-cover.has-pigment .pigment-cover { visibility:visible; }

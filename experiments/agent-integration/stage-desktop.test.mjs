@@ -12,7 +12,7 @@ for (const personal of [true, false]) test('chat scripts isolate ' + (personal ?
   await stageChatScripts(dir, personal);
   const files = await readdir(dir);
   for (const file of ['material-search.mjs', 'explanation-samples.mjs', 'turn-diagnostics.mjs', 'read-json.mjs', 'chat-host.mjs', 'image-assets.mjs', 'image-raster.mjs', 'video-context.mjs', 'transcript.mjs', 'web-browser.mjs', 'website-store.mjs', 'website-page.mjs', 'browser-files.mjs', 'browser-map.mjs', 'browser-network.mjs', 'sandbox-check.mjs']) assert.ok(files.includes(file), file);
-  for (const file of ['personal-preview.mjs', 'personal-media.mjs', 'media-image.mjs']) assert.equal(files.includes(file), personal, file);
+  for (const file of ['personal-preview.mjs', 'personal-media.mjs', 'speech-live.mjs', 'media-image.mjs']) assert.equal(files.includes(file), personal, file);
   for (const file of ['fixtures', 'start.mjs', 'preview-profile.mjs', 'qa-provider.mjs', 'qa-lessons.mjs', 'model-fixture.mjs']) {
     assert.equal(files.includes(file), !personal, file);
   }

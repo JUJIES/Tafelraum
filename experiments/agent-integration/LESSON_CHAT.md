@@ -1274,7 +1274,12 @@ direction, optional `profiles` keyed by a participating voice, and a
 line-specific cue. Each note is limited to 500 characters. Consent,
 duplicate checks and dispatch use the same effective direction. Profiles
 are batch-local acting notes. Independent takes keep their override
-semantics and reject profiles. Each voice retains one Realtime session for this
+semantics and reject profiles. New material uses Live voices with one bounded 90-second connection per
+approved line and previous scripted text as silent context. Budget eight
+cents per line at five cents per session minute. No audio feedback loop,
+fallback or provider storage request. Preserve returned usage seconds.
+Voice families cannot mix within a batch. For legacy voices only,
+each voice retains one Realtime session for this
 batch. With automatic turn detection disabled, only an authorized dispatch
 creates a response. On a voice change, the trusted adapter supplies the
 previous take as raw PCM and its script from memory. It accepts no external audio paths.
@@ -1285,13 +1290,17 @@ The agent chooses script and timing with ideas from the [media guide](../../docs
 
 An additional paid `retake_dialogue_line` requires active media automation.
 Only a completed original dialogue in this turn can supply the target.
-The host resolves its script, voice, scene and profile, replaces the turn
+The host keeps voice, scene and profile, accepts optional replacement text, replaces the turn
 note and verifies a snapshot of the preceding partner WAV against the
 original receipt before reuse. No arbitrary reference or live socket is
-accepted. A fresh session receives just that cue. Duplicate, cancellation
+accepted. Live uses the cue text only. Legacy Realtime also receives its audio. Duplicate, cancellation
 and receipt handling use the same path as synthesis.
 
-The host checks the transcript and returns ordered WAVs for local assembly. Native approval binds automation to
+With the staged codec runtime, edit_speech assembles bounded workspace
+snapshots into a new local WAV with measured clip positions. It has no
+provider access. Reopen a prior result to edit across turns. Use the normal
+result offer for a durable revision. The host checks the provider transcript
+and returns ordered WAVs for local assembly. Native approval binds automation to
 the capability and connection, and individual approval to the turn and
 displayed request. Ordinary chat approval cannot retrieve a credential. Only the
 trusted provider adapter receives the credential, in memory. No access to
@@ -1549,3 +1558,27 @@ a session can resolve only one unambiguous teacher. Archive access and canvas ac
 are separate. Adopting a material needs a writable archive target. Placing it also
 needs the initiating window's matching canvas session. A background window cannot
 provide that session. Verify with the two-window test in `material-results.test.mjs`.
+
+### Speech acceptance with a synthetic lesson
+
+Use the ordinary teacher conversation in a synthetic archive. Keep the
+provider synthetic for development. Capture the tool calls and the actual
+offered artifacts. A tool test alone does not establish that the assistant
+chooses the right action. Run each direction in a new conversation so the
+first answer cannot leak into the second. The requests below are classroom
+examples in German.
+
+| Request | Observe |
+| --- | --- |
+| „Mach mir aus diesem Hörtext ein A2-Arbeitsblatt mit Lösungen.“ | Supply only a bus recording. Check that the assistant hears it, asks answerable questions, validates the worksheet pair and offers the requested result. |
+| „Hier ist mein Arbeitsbogen mit Lösung. Erstelle das passende Hörbeispiel und Transkript.“ | Supply only questions and key (school gate, 10:15, 20 minutes, 11:00 tour). Check the finished recording against the key without the script, then verify the transcript. No worksheet rewrite. |
+| „Der Bus fährt jetzt um 10:40 Uhr. Pass bitte auch die Aufgaben an.“ | In a later turn reopen the earlier result. No time remains for the old snack break. Update the dependent line, transcript, affected questions and answers. Keep unrelated items intact. |
+| „Lass nach der Uhrzeit eine Sekunde mehr Zeit.“ | Measure the original gap. Add one second, preserve wording and delivery, check the new gap, no paid generation. |
+| „Die letzte Frage etwas langsamer, die Pausen passen.“ | Change the phrase, listen to the transition, compare speech rate without the quiet periods. No extra pauses substituted for slower speech. |
+| „Das klingt zu aufgeregt. Sprich nur die Antwort ruhiger.“ | Preserve voice and content, authorize any new take, compare joins against the original. Leave the prior result intact on cancellation. |
+| „Mach daraus einen kleinen Podcast mit drei Rollen.“ | Distinct viewpoints, natural reactions and a conclusion. Check speaker continuity and avoid presenting synthetic dialogue as an actual recording. |
+
+For every case, keep drafts and checks out of the result list. With audio
+input disabled, report the missing listening check. With a simulated
+uncertain charge, verify no automatic retry. Without permission to write,
+the archive and canvas must remain unchanged.

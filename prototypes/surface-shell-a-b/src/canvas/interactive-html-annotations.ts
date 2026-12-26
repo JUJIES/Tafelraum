@@ -1,6 +1,6 @@
 import { imageAnnotationGroupId } from "./image-annotation-selection.ts";
 import { readRichText, rebaseRichText, type RichText } from "./rich-text.ts";
-import { isImageCoverElement } from "./image-cover.ts";
+import { isTranslucentCover, isImageCoverElement } from "./image-cover.ts";
 import { markerRole } from "./marker-stroke.ts";
 import { penRole } from "./pen-stroke.ts";
 import { annotationScrollAnchor, type InteractiveHtmlScrollOffset } from "./interactive-html-embed.ts";
@@ -9,6 +9,7 @@ import type { ExcalidrawFreeDrawElement } from "@excalidraw/excalidraw/element/t
 export type InteractiveHtmlStrokeAnnotation = {
   nativeInk?: Pick<ExcalidrawFreeDrawElement, "points" | "pressures" | "simulatePressure" | "lastCommittedPoint" | "strokeWidth">;
   fillColor?: string;
+  glass?: boolean;
   angle: number;
   height: number;
   id: string;
@@ -188,6 +189,7 @@ export function projectInteractiveHtmlAnnotations(
         opacity: element.opacity / 100,
         points: localAnnotationPoints(material, element, localCenter, corners),
         fillColor: element.backgroundColor,
+        ...(isTranslucentCover(element) ? { glass: true } : {}),
         strokeColor: element.strokeColor, strokeWidth: element.strokeWidth,
         ...(scrollAnchor ? { scrollAnchor } : {}),
       });

@@ -12,6 +12,7 @@ import { isEmbeddedAppElement } from "../embedded-apps";
 import {
   imageCoverRectToScene,
   imageCoverRole,
+  isTranslucentCover, glassTintOpacity, readCoverFinish, type CoverFinish,
   isImageCoverElement,
   isImageCoverFull,
   nearestImageCoverEdge,
@@ -24,16 +25,29 @@ export type CoverTarget = ExcalidrawElement;
 
 export type ImageCoverFrame = {
   angle: number;
+  sceneKey: string;
   centerX: number;
   centerY: number;
   coverId: ExcalidrawElement["id"];
   height: number;
   imageId: ExcalidrawImageElement["id"];
+  finish: CoverFinish;
+  rect: ImageCoverRect;
+  source: "canvas" | "video" | "embedded";
   isFull: boolean;
   isProjectedMaterial: boolean;
   geometry: CoverSweepGeometry;
   width: number;
 };
+
+export function pigmentSceneKey({ x, y, width, height }: ImageCoverRect) {
+  return [x, y, width, height].join(",");
+}
+
+export function pigmentSource(frame: ImageCoverFrame) {
+  if (frame.finish !== "pigment" || frame.source === "embedded") return undefined;
+  return { sceneKey: frame.sceneKey, angle: frame.angle, rect: frame.rect, videoId: frame.source === "video" ? frame.imageId : undefined };
+}
 
 export function sameImageCoverFrame(previous: ImageCoverFrame | null, next: ImageCoverFrame | null) {
   if (previous === next) return true;
@@ -42,6 +56,9 @@ export function sameImageCoverFrame(previous: ImageCoverFrame | null, next: Imag
     && Math.abs(previous.centerX - next.centerX) < 0.1
     && Math.abs(previous.centerY - next.centerY) < 0.1
     && Math.abs(previous.height - next.height) < 0.1
+    && previous.sceneKey === next.sceneKey && previous.finish === next.finish && previous.source === next.source
+    && previous.rect.x === next.rect.x && previous.rect.y === next.rect.y
+    && previous.rect.width === next.rect.width && previous.rect.height === next.rect.height
     && previous.isFull === next.isFull
     && previous.isProjectedMaterial === next.isProjectedMaterial
     && coverSweepPath(previous.geometry) === coverSweepPath(next.geometry)
@@ -72,7 +89,7 @@ export function shapedCoverElement(target: ExcalidrawElement, rect: ImageCoverRe
     strokeWidth: 0, roughness: 0, roundness: null,
     customData: { ...previous?.customData, imageId: target.id, role: imageCoverRole, coverRect: rect },
     groupIds: previous?.groupIds ?? [coverBundleGroupId(target)],
-    opacity: empty ? 0 : 100,
+    opacity: empty ? 0 : isTranslucentCover(previous) ? glassTintOpacity : 100,
   });
 }
 
@@ -90,7 +107,7 @@ export function reconcileCanvasCoverContours(elements: readonly ExcalidrawElemen
       if (element.type === "line"
         && Math.abs(element.x - geometry.x) < 0.000001 && Math.abs(element.y - geometry.y) < 0.000001
         && Math.abs(element.width - geometry.width) < 0.000001 && Math.abs(element.height - geometry.height) < 0.000001
-        && Math.abs(element.angle - geometry.angle) < 0.000001 && element.opacity === (geometry.empty ? 0 : 100)
+        && Math.abs(element.angle - geometry.angle) < 0.000001 && element.opacity === (geometry.empty ? 0 : isTranslucentCover(element) ? glassTintOpacity : 100)
         && element.strokeWidth === 0 && element.strokeColor === "transparent"
         && element.backgroundColor === "#3e4854" && element.fillStyle === "solid"
         && element.roughness === 0 && element.roundness === null
@@ -148,28 +165,38 @@ export function getImageCoverFrame(
   if (!root) return null;
   const rect = coverRectForTarget(image, cover);
   const aperture = imageCoverRectToScene(image, rect);
-  const polygon = cover.type === "line" ? coverPolygonBounds(cover.points) : null;
-  const bounds = forSweep ? { ...cover, x: cover.x + (polygon?.x ?? 0), y: cover.y + (polygon?.y ?? 0) } : aperture;
+  const surface = coverSurface(cover);
+  const bounds = forSweep ? surface : aperture;
   const center = sceneCoordsToViewportCoords({
     sceneX: bounds.x + bounds.width / 2,
     sceneY: bounds.y + bounds.height / 2,
   }, appState);
-  const rootBounds = root.getBoundingClientRect();
   return {
+    sceneKey: pigmentSceneKey(bounds),
     angle: bounds.angle,
-    centerX: center.x - rootBounds.left,
-    centerY: center.y - rootBounds.top,
+    centerX: center.x - appState.offsetLeft,
+    centerY: center.y - appState.offsetTop,
     coverId: cover.id,
     height: Math.abs(bounds.height) * appState.zoom.value,
     imageId: image.id,
+    finish: readCoverFinish(cover), rect,
+    source: isLocalVideoMaterialElement(image) ? "video"
+      : isYouTubeMaterialElement(image) || isInteractiveHtmlMaterialElement(image) || isEmbeddedAppElement(image)
+        ? "embedded" : "canvas",
     isFull: isImageCoverFull(rect),
     isProjectedMaterial: isVideoMaterialElement(image) || isInteractiveHtmlMaterialElement(image) || isEmbeddedAppElement(image),
-    geometry: cover.type === "line"
-      ? { type: "polygon", roundness: null, points: polygon!.points, strokeWidth: 0,
-          width: Math.abs(bounds.width), height: Math.abs(bounds.height) }
-      : { type: cover.type === "ellipse" || cover.type === "diamond" ? cover.type : "rectangle",
-          roundness: cover.roundness, strokeWidth: cover.strokeWidth,
-          width: Math.abs(bounds.width), height: Math.abs(bounds.height) },
+    geometry: surface.geometry,
     width: Math.abs(bounds.width) * appState.zoom.value,
   };
+}
+
+/** The renderer and Room share the same polygon origin and clipping silhouette. */
+export function coverSurface(cover: ExcalidrawElement) {
+  const polygon = cover.type === "line" ? coverPolygonBounds(cover.points) : null;
+  const width = Math.abs(cover.width), height = Math.abs(cover.height);
+  const geometry: CoverSweepGeometry = polygon
+    ? { type: "polygon", roundness: null, points: polygon.points, strokeWidth: 0, width, height }
+    : { type: cover.type === "ellipse" || cover.type === "diamond" ? cover.type : "rectangle",
+        roundness: cover.roundness, strokeWidth: cover.strokeWidth, width, height };
+  return {x: cover.x + (polygon?.x ?? 0), y: cover.y + (polygon?.y ?? 0), width, height, angle: cover.angle, geometry};
 }

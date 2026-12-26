@@ -1881,12 +1881,13 @@ async function handleCanvasAssets(root, method, body, response) {
   return jsonResponse(response, 404, { error: "Unbekannter Archivpfad." });
 }
 
-async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response) {
+async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard) {
   const method = request.method;
   const boardPath = path.join(root, "board", "scene.json");
   if (method === "GET") {
     if (!(await exists(boardPath))) return jsonResponse(response, 404, { error: "Kein archivierter Canvasstand." });
     const board = await readBoard(boardPath);
+    validatedBoard.revision = board.revision;
     response.setHeader("ETag", board.revision);
     return jsonResponse(response, 200, pruneRemovedMaterials(board.snapshot, await readMaterialRemovals(archiveRoot), lessonId));
   }
@@ -1897,9 +1898,11 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
     await writeAtomicJsonBytes(boardPath, bytes, {
       checkCurrent(current, identical) {
         if (!current) return requireNewBoardRevision(request);
-        // Matching bytes are already valid JSON. Reject malformed older files before replacement.
-        if (!identical) JSON.parse(current.toString("utf8"));
-        requireCurrentBoardRevision(request, boardRevision(current));
+        // Always re-read and hash current bytes. Unfamiliar older files must
+        // still parse before replacement, even if the request supplies their ETag.
+        const revision = boardRevision(current);
+        if (!identical && validatedBoard.revision !== revision) JSON.parse(current.toString("utf8"));
+        requireCurrentBoardRevision(request, revision);
       },
       historyRoot: path.join(root, ".history", "board"),
       historyPrefix: "scene",
@@ -1912,6 +1915,7 @@ async function handleCanvasBoard(archiveRoot, lessonId, root, request, body, res
       throw new ArchiveHttpError(409, "board_revision_conflict", "Canvasstand wurde nicht gespeichert: Im Archiv liegt bereits ein neuerer Stand.");
     }
     const revision = boardRevision(committed);
+    validatedBoard.revision = revision;
     response.setHeader("ETag", revision);
     return jsonResponse(response, 200, { saved: true, revision });
   }
@@ -1939,6 +1943,9 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
   const queueCatalogWrite = createWriteQueue();
   const queueMaterialWrite = createWriteQueue();
   const lessonCanvasQueues = new Map();
+  // Only remember that these exact bytes parsed successfully. Never cache a
+  // document, a path lookup, a material decision or permission to write.
+  const validatedBoard = { revision: null };
 
   function queueLessonCanvas(lessonId, operation) {
     const previous = lessonCanvasQueues.get(lessonId) ?? Promise.resolve();
@@ -2407,7 +2414,7 @@ export function createArchiveMiddleware(archiveRoot, {sentenceConfigPath=path.jo
           const archive = await readArchive(archiveRoot);
           const root = await resolveCanvasRoot(archive.catalog, lessonId);
           if (resource === "assets") return handleCanvasAssets(root, method, body, response);
-          return handleCanvasBoard(archiveRoot, lessonId, root, request, body, response);
+          return handleCanvasBoard(archiveRoot, lessonId, root, request, body, response, validatedBoard);
         });
       }
 

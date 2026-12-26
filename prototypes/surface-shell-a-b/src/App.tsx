@@ -107,6 +107,8 @@ import {
   type TestLesson,
 } from "./lesson-catalog";
 import {
+  beginBoardRead,
+  type OpeningBoard,
   loadFileArchiveProfile,
   saveFileArchiveClass,
   subscribeArchiveFileState,
@@ -240,6 +242,73 @@ const archiveSaveFeedbackIcon: Record<ArchiveSaveFeedback, LucideIcon> = {
   error: AlertTriangle,
   recovered: CircleCheck,
 };
+
+// Routine autosaves can emit several states while the visible status stays
+// unchanged. Subscribe here so those events never invalidate the teacher shell.
+function ArchiveSaveStatus({ lessonId, catalogSaveFailed, waitingForSourceScene, onResolveConflict }: {
+  lessonId: string;
+  catalogSaveFailed: boolean;
+  waitingForSourceScene: boolean;
+  onResolveConflict(): void;
+}) {
+  useUiLocale();
+  const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
+  useEffect(() => subscribeNotes(() => setPrivateNotesStatus(notesStatus())), []);
+  const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
+  const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
+  const archiveSaveFailurePendingRef = useRef(false);
+  const [canvasRevisionConflict, setCanvasRevisionConflict] = useState(false);
+  useEffect(() => subscribeArchiveFileState(state => {
+    setArchiveFileState(state);
+    setCanvasRevisionConflict(hasCanvasRevisionConflict(lessonId));
+  }), [lessonId]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    if (archiveFileState === "error" || archiveFileState === "browser-only") {
+      archiveSaveFailurePendingRef.current = true;
+      setArchiveSaveFeedback(archiveFileState);
+    } else if (archiveFileState === "saved") {
+      if (archiveSaveFailurePendingRef.current) {
+        archiveSaveFailurePendingRef.current = false;
+        setArchiveSaveFeedback("recovered");
+        timer = window.setTimeout(() => setArchiveSaveFeedback(null), 2400);
+      } else {
+        setArchiveSaveFeedback(null);
+      }
+    } else if (!archiveSaveFailurePendingRef.current) {
+      // Fast archive checks and writes are the normal case and stay silent.
+      timer = window.setTimeout(() => setArchiveSaveFeedback(archiveFileState), 1000);
+    }
+    // While retrying after a failure, retain the warning until a write is
+    // actually confirmed instead of implying safety during the attempt.
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [archiveFileState]);
+
+  const combinedSaveFeedback = (catalogSaveFailed || privateNotesStatus === 'error') ? 'error'
+    : privateNotesStatus === 'saving' && !['error', 'browser-only'].includes(archiveSaveFeedback ?? '') ? 'saving' : archiveSaveFeedback;
+  const showSceneLoading = waitingForSourceScene && (!combinedSaveFeedback || combinedSaveFeedback === "checking");
+  const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
+  if (!ArchiveFeedbackIcon) return null;
+  return (
+    <div
+      className="save-status"
+      data-state={showSceneLoading ? "checking" : combinedSaveFeedback}
+      role={combinedSaveFeedback === "error" ? "alert" : "status"}
+      aria-label={combinedSaveFeedback === "browser-only"
+        ? t("Änderungen konnten nicht in das Unterrichtsarchiv geschrieben werden.")
+        : undefined}
+    >
+      <ArchiveFeedbackIcon aria-hidden="true"/>
+      <span>{showSceneLoading ? t("Tafel wird geladen …") : combinedSaveFeedback && t(archiveSaveFeedbackCopy[combinedSaveFeedback])}</span>
+      {canvasRevisionConflict && <button className="action-button" type="button"
+        title={t("Aktuellen Entwurf sichern, Stunde neu laden und eine Fassung wählen")}
+        onClick={onResolveConflict}>{t("Konflikt lösen")}</button>}
+    </div>
+  );
+}
 
 function Icon({ name }: { name: IconName }) {
   const LucideIcon = icons[name];
@@ -542,6 +611,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     () => buildLessonClasses(localLessonCatalog, archiveClassDefinitions ?? browserStartClasses),
     [archiveClassDefinitions, browserStartClasses, localLessonCatalog],
   );
+  const [openingBoard, setOpeningBoard] = useState<OpeningBoard>();
   const [activeLesson, setActiveLesson] = useState(() => initialStoredLessonId ? findLesson(initialStoredLessonId, lessonClasses) : defaultLesson);
   const visibleLesson = useMemo(
     () => findVisibleLesson(activeLesson.id, lessonClasses),
@@ -606,8 +676,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   }, [lessonChat.enabled]);
   const [notesAnchor, setNotesAnchor] = useState<NotesAnchor | null>(null);
   const [studentsEditor, setStudentsEditor] = useState<{ classId: string; anchor: NotesAnchor } | null>(null);
-  const [privateNotesStatus, setPrivateNotesStatus] = useState(notesStatus);
-  useEffect(() => subscribeNotes(() => setPrivateNotesStatus(notesStatus())), []);
   useEffect(() => { setNotesAnchor(null); setStudentsEditor(null); }, [activeLesson.id]);
   const [insertMenu, setInsertMenu] = useState<"apps" | "widgets" | null>(null);
   const [insertMenuAnchor, setInsertMenuAnchor] = useState<InsertMenuAnchor | null>(null);
@@ -647,9 +715,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const [linkDraft, setPendingCanvasLink] = useState<PendingCanvasLink | null>(null);
   const pendingCanvasLink = linkDraft?.lessonId === activeLesson.id ? linkDraft : null;
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
-  const [archiveFileState, setArchiveFileState] = useState<ArchiveFileState>("checking");
-  const [archiveSaveFeedback, setArchiveSaveFeedback] = useState<ArchiveSaveFeedback | null>(null);
-  const archiveSaveFailurePendingRef = useRef(false);
   const activePlacement = useRef<MaterialPlacement | null>(null);
   const [waitingForSourceScene, setWaitingForSourceScene] = useState(false);
   const lessonSwitch = useRef<LessonSwitchState | null>(null);
@@ -723,16 +788,23 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     };
   }, [insertMenu]);
 
-  const updateToolbarOverflow = useCallback(() => {
+  const measureToolbar = useCallback(() => {
     const node = toolbarItemsRef.current;
-    if (!node) return;
-    const vertical = toolbar === "left" || toolbar === "right";
     const dock = toolbarRef.current;
-    if (!dock) return;
-    // At the narrowest split, let the hide button scroll with the actions.
+    if (!node || !dock) return;
+    const vertical = toolbar === "left" || toolbar === "right";
+    const extent = vertical ? dock.clientHeight : dock.clientWidth;
     // Keep room for the grip, both paging buttons and one full touch target.
-    setCompactDock(!vertical && dock.clientWidth < 5 * 48 + 10);
-    const pageSize = toolbarWindow(vertical ? dock.clientHeight : dock.clientWidth, node.querySelectorAll("button").length, compactDock);
+    const compact = !vertical && extent < 5 * 48 + 10;
+    const pageSize = toolbarWindow(extent, node.querySelectorAll("button").length, compactDock);
+    return { node, dock, vertical, compact, pageSize };
+  }, [toolbar, compactDock]);
+
+  const updateToolbarOverflow = useCallback(() => {
+    const layout = measureToolbar();
+    if (!layout) return;
+    const { node, dock, vertical, compact, pageSize } = layout;
+    setCompactDock(compact);
     dock.toggleAttribute("data-pages", !!pageSize);
     dock.style.setProperty("--tool-page", pageSize + "px");
     const next = pageSize ? toolbarOverflowState({
@@ -743,7 +815,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     setToolbarOverflow((current) => (
       current.backward === next.backward && current.forward === next.forward ? current : next
     ));
-  }, [toolbar, compactDock]);
+  }, [measureToolbar]);
 
   useLayoutEffect(() => {
     const node = toolbarItemsRef.current;
@@ -756,6 +828,11 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     let frame = window.requestAnimationFrame(updateToolbarOverflow);
     const observer = new ResizeObserver(() => {
       window.cancelAnimationFrame(frame);
+      // The observer runs after layout. If everything still fits, avoid
+      // measuring the next animation frame before its layout has run.
+      const layout = measureToolbar();
+      if (layout && !layout.pageSize && !layout.dock.hasAttribute("data-pages")
+        && layout.compact === compactDock) return;
       frame = window.requestAnimationFrame(updateToolbarOverflow);
     });
     observer.observe(node);
@@ -775,7 +852,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
       node.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", updateToolbarOverflow);
     };
-  }, [updateToolbarOverflow, compactDock]);
+  }, [measureToolbar, updateToolbarOverflow, compactDock]);
 
   useEffect(() => {
     if (requestedMaterial && (!materialPanelOpen || requestedMaterial.lessonId !== activeLesson.id)) {
@@ -935,36 +1012,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     }
   };
 
-  const [canvasRevisionConflict, setCanvasRevisionConflict] = useState(false);
-  useEffect(() => subscribeArchiveFileState(state => {
-    setArchiveFileState(state);
-    setCanvasRevisionConflict(hasCanvasRevisionConflict(activeLesson.id));
-  }), [activeLesson.id]);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    if (archiveFileState === "error" || archiveFileState === "browser-only") {
-      archiveSaveFailurePendingRef.current = true;
-      setArchiveSaveFeedback(archiveFileState);
-    } else if (archiveFileState === "saved") {
-      if (archiveSaveFailurePendingRef.current) {
-        archiveSaveFailurePendingRef.current = false;
-        setArchiveSaveFeedback("recovered");
-        timer = window.setTimeout(() => setArchiveSaveFeedback(null), 2400);
-      } else {
-        setArchiveSaveFeedback(null);
-      }
-    } else if (!archiveSaveFailurePendingRef.current) {
-      // Fast archive checks and writes are the normal case and stay silent.
-      timer = window.setTimeout(() => setArchiveSaveFeedback(archiveFileState), 1000);
-    }
-    // While retrying after a failure, retain the warning until a write is
-    // actually confirmed instead of implying safety during the attempt.
-    return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [archiveFileState]);
-
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -1024,7 +1071,9 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     if (!openColorTool) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest(".tool-ink-options")) return;
-      if (event.target instanceof Element && event.target.closest(".tool-button[data-color-tool]")) return;
+      // ToolButton handles the palette and tool together on click. Closing it
+      // on pointerdown would commit an intermediate state with the old tool.
+      if (event.target instanceof Element && event.target.closest(".tool-button[data-tool]")) return;
       setOpenColorTool(null);
     };
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
@@ -1385,6 +1434,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
     // The teacher can keep browsing other classes while the source lesson saves.
     setActiveClassId(current => current === classIdAtStart ? lesson.classId : current);
     setMaterialImportError(null);
+    setOpeningBoard(beginBoardRead(lesson.id));
     setActiveLesson(lesson);
     return true;
   };
@@ -1850,10 +1900,6 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
   const activeLessonDate = activeLesson.metadata
     ? activeLesson.metadata.scheduledFor
     : findLesson(activeLesson.id, lessonClasses).metadata.scheduledFor;
-  const combinedSaveFeedback = (catalogSaveFailed || privateNotesStatus === 'error') ? 'error'
-    : privateNotesStatus === 'saving' && !['error', 'browser-only'].includes(archiveSaveFeedback ?? '') ? 'saving' : archiveSaveFeedback;
-  const showSceneLoading = waitingForSourceScene && (!combinedSaveFeedback || combinedSaveFeedback === "checking");
-  const ArchiveFeedbackIcon = showSceneLoading ? LoaderCircle : combinedSaveFeedback ? archiveSaveFeedbackIcon[combinedSaveFeedback] : null;
 
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const command = mac ? "⌘" : t("Strg");
@@ -1927,30 +1973,22 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           <div className="presentation-actions" role="group" aria-label={t("Präsentationswerkzeuge")}>
             <LiveCanvasControls live={liveCanvas}/>
           </div>
-          {ArchiveFeedbackIcon && <div
-              className="save-status"
-              data-state={showSceneLoading ? "checking" : combinedSaveFeedback}
-              role={combinedSaveFeedback === "error" ? "alert" : "status"}
-              aria-label={combinedSaveFeedback === "browser-only"
-                ? t("Änderungen konnten nicht in das Unterrichtsarchiv geschrieben werden.")
-                : undefined}
-            >
-              <ArchiveFeedbackIcon aria-hidden="true"/>
-              <span>{showSceneLoading ? t("Tafel wird geladen …") : combinedSaveFeedback && t(archiveSaveFeedbackCopy[combinedSaveFeedback])}</span>
-              {canvasRevisionConflict && <button className="action-button" type="button"
-                title={t("Aktuellen Entwurf sichern, Stunde neu laden und eine Fassung wählen")}
-                onClick={async () => {
-                  try {
-                    if (!canvasPort || isImportingMaterial) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
-                    if (canvasPort.getUnsavedInteractiveHtmlChanges().size > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
-                    liveCanvas.room.stop();
-                    await flushNotes();
-                    if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
-                    await canvasPort.cacheRecoveryDraft();
-                    window.location.reload();
-                  } catch (error) { window.alert(error instanceof Error ? error.message : t("Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.")); }
-                }}>{t("Konflikt lösen")}</button>}
-            </div>}
+          <ArchiveSaveStatus
+            lessonId={activeLesson.id}
+            catalogSaveFailed={catalogSaveFailed}
+            waitingForSourceScene={waitingForSourceScene}
+            onResolveConflict={async () => {
+              try {
+                if (!canvasPort || isImportingMaterial) throw new Error(t("Eine Canvasaktion läuft noch. Bitte danach erneut versuchen."));
+                if (canvasPort.getUnsavedInteractiveHtmlChanges().size > 0 && !window.confirm(t("Nicht gespeicherte Eingaben in interaktiven Materialien verwerfen und neu laden?"))) return;
+                liveCanvas.room.stop();
+                await flushNotes();
+                if (hasPendingCatalogWrite()) throw new Error(t("Die Unterrichtsorganisation ist noch nicht gespeichert."));
+                await canvasPort.cacheRecoveryDraft();
+                window.location.reload();
+              } catch (error) { window.alert(error instanceof Error ? error.message : t("Entwurf konnte nicht gesichert werden. Die Stunde bleibt geöffnet.")); }
+            }}
+          />
           <span className="topbar-utility-divider" aria-hidden="true"/>
           <div className="topbar-utility-group">
             <SettingsMenu
@@ -2041,6 +2079,7 @@ export function App({ lessonButton: LessonButton, materialDropGuide, onPracticeC
           canvasBackgroundColor={canvasBackgroundColor}
           lessonId={activeLesson.id}
           lessonSeed={activeLesson.seed}
+          openingBoard={openingBoard}
           markerColor={markerColor.value}
           markerStrokeWidth={toolContext.markerStrokeWidth}
           materialShadows={true}

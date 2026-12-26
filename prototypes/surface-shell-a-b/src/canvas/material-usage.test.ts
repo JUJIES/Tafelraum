@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canvasMaterialUsageFromElements, sameCanvasMaterialUsage } from "./material-usage.ts";
+import { canvasMaterialUsageFromElements, createMaterialUsageReader, isCanvasMaterialElement, sameCanvasMaterialUsage } from "./material-usage.ts";
 
 test("derives archive material usage from live canvas materials", () => {
   const usage = canvasMaterialUsageFromElements([
@@ -80,4 +80,26 @@ test("archive navigation resolves live instances and cycles deterministically wi
   assert.equal(nextArchiveMaterialElement([], "page1"), null);
   assert.deepEqual(archiveMaterialElements(scene, "lesson/a.pdf", "a.pdf").map(e => e.id), ["page1", "page2", "legacy"]);
   assert.deepEqual(archiveMaterialElements(scene, "lesson/html").map(e => e.id), ["html"]);
+});
+
+test("camera and geometry changes reuse usage while in-place relinking, removal and undo invalidate it", () => {
+  const read = createMaterialUsageReader();
+  const image = { type: "image", x: 5, isDeleted: false, customData: { archiveMaterialPath: "a.pdf", sourceFileName: "old.pdf" } };
+  const page = { type: "rectangle", customData: { materialKind: "interactive-html", archiveMaterialPath: "page" } };
+  const current = () => read([image, page].filter(isCanvasMaterialElement));
+  const first = current();
+  image.x = 100;
+  assert.equal(current(), first);
+  image.customData.archiveMaterialPath = "b.pdf";
+  assert.deepEqual(current().archivePaths, ["b.pdf", "page"]);
+  image.customData.archiveMaterialPath = "";
+  assert.deepEqual(current().legacyFileNames, ["old.pdf"]);
+  image.customData.sourceFileName = "new.pdf";
+  assert.deepEqual(current().legacyFileNames, ["new.pdf"]);
+  image.isDeleted = true;
+  assert.deepEqual(current(), { archivePaths: ["page"], legacyFileNames: [] });
+  image.isDeleted = false;
+  image.customData.archiveMaterialPath = "a.pdf";
+  assert.deepEqual(current(), first);
+  assert.deepEqual(read([]), { archivePaths: [], legacyFileNames: [] });
 });

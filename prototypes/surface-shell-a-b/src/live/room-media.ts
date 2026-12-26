@@ -2,7 +2,7 @@ import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { RoomMaterialAnnotation } from '../canvas/interactive-html-live.ts';
 import { lessonMaterialFileUrl } from '../lesson-materials.ts';
 import { imageAnnotationGroupId } from '../canvas/image-annotation-selection.ts';
-import { imageCoverBelongsTo, sceneCoverToImageRect, constrainImageCoverRect, type ImageCoverRect } from '../canvas/image-cover.ts';
+import { readCoverFinish, isTranslucentCover, imageCoverBelongsTo, sceneCoverToImageRect, constrainImageCoverRect, type ImageCoverRect } from '../canvas/image-cover.ts';
 import { projectInteractiveHtmlAnnotations } from '../canvas/interactive-html-annotations.ts';
 
 export type RoomMediaPlayback = { playing: boolean; position: number; updatedAt: number; volume?:number;commandSequence?:number };
@@ -18,7 +18,7 @@ export type RoomMedia = RoomMediaPlayback & {
   attempt?: number;outsideTarget?:boolean;suspended?:boolean;commands?:RoomMediaCommands;
   x: number; y: number; width: number; height: number; angle: number;
   sourceUrl?: string; videoId?: string;
-  cover?: ImageCoverRect; annotations: RoomMaterialAnnotation[];
+  pigment?: boolean; glass?: boolean; cover?: ImageCoverRect; annotations: RoomMaterialAnnotation[];
 };
 
 /** Audio stays audible at the teacher device and never controls the Room target. */
@@ -53,6 +53,7 @@ export function roomMediaFromElement(
     kind: 'stroke', x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height,
     angle: annotation.angle, opacity: annotation.opacity, strokeColor: annotation.strokeColor,
     strokeWidth: annotation.strokeWidth, points: annotation.points.map(point => [point.x, point.y]),
+    ...(annotation.glass ? {roomGlass:true} : {}),
     ...(annotation.nativeInk ? { nativeInk: annotation.nativeInk } : {}),
     ...(annotation.fillColor ? { fillColor: annotation.fillColor } : {}),
   } : {
@@ -62,7 +63,7 @@ export function roomMediaFromElement(
   });
   return { id: element.id, kind, title, x: element.x, y: element.y, width: element.width, height: element.height,
     angle: element.angle, ...(sourceUrl ? { sourceUrl } : {}), ...(videoId ? { videoId } : {}),
-    ...(cover ? { cover } : {}), annotations, ...playback };
+    ...(cover ? { cover } : {}), ...(readCoverFinish(coverElement)==="pigment"?{pigment:true}:{}), ...(isTranslucentCover(coverElement)?{glass:true}:{}), annotations, ...playback };
 }
 
 export function roomMediaPosition(playback:RoomMediaPlayback,now=Date.now()) {

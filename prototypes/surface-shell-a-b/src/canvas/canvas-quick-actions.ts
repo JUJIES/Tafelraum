@@ -67,31 +67,39 @@ function getMaterialQuickActionObstacles(
   appState: AppState,
   rootBounds: DOMRect,
 ) {
-  return elements.flatMap((candidate) => {
+  const obstacles = [];
+  for (const candidate of elements) {
     if (
       candidate.id === elementId
       || candidate.isDeleted
       || (candidate.type !== "image" && !isYouTubeMaterialElement(candidate) && !isInteractiveHtmlMaterialElement(candidate) && !isEmbeddedAppElement(candidate))
-    ) return [];
-    const candidateCenter = {
-      x: candidate.x + candidate.width / 2,
-      y: candidate.y + candidate.height / 2,
-    };
-    const corners = [
-      { x: candidate.x, y: candidate.y },
-      { x: candidate.x + candidate.width, y: candidate.y },
-      { x: candidate.x + candidate.width, y: candidate.y + candidate.height },
-      { x: candidate.x, y: candidate.y + candidate.height },
-    ].map((corner) => rotateAroundCenter(corner, candidateCenter, candidate.angle))
-      .map((corner) => sceneCoordsToViewportCoords({ sceneX: corner.x, sceneY: corner.y }, appState))
-      .map((corner) => ({ x: corner.x - rootBounds.left, y: corner.y - rootBounds.top }));
-    return [{
-      bottom: Math.max(...corners.map((corner) => corner.y)),
-      left: Math.min(...corners.map((corner) => corner.x)),
-      right: Math.max(...corners.map((corner) => corner.x)),
-      top: Math.min(...corners.map((corner) => corner.y)),
-    }];
-  });
+    ) continue;
+    // Most worksheets are axis-aligned. Project only the two bounds of
+    // the scene rectangle, keeping all four corners for rotated materials.
+    const { x, y, width, height, angle } = candidate;
+    let left = Math.min(x, x + width);
+    let top = Math.min(y, y + height);
+    let right = Math.max(x, x + width);
+    let bottom = Math.max(y, y + height);
+    if (angle) {
+      const center = { x: x + width / 2, y: y + height / 2 };
+      const a = rotateAroundCenter({ x, y }, center, angle);
+      const b = rotateAroundCenter({ x: x + width, y }, center, angle);
+      const c = rotateAroundCenter({ x: x + width, y: y + height }, center, angle);
+      const d = rotateAroundCenter({ x, y: y + height }, center, angle);
+      left = Math.min(a.x, b.x, c.x, d.x);
+      top = Math.min(a.y, b.y, c.y, d.y);
+      right = Math.max(a.x, b.x, c.x, d.x);
+      bottom = Math.max(a.y, b.y, c.y, d.y);
+    }
+    const min = sceneCoordsToViewportCoords({ sceneX: left, sceneY: top }, appState);
+    const max = sceneCoordsToViewportCoords({ sceneX: right, sceneY: bottom }, appState);
+    obstacles.push({
+      left: min.x - rootBounds.left, top: min.y - rootBounds.top,
+      right: max.x - rootBounds.left, bottom: max.y - rootBounds.top,
+    });
+  }
+  return obstacles;
 }
 
 export function getImageQuickActions(

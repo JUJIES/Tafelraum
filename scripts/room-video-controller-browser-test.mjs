@@ -185,6 +185,16 @@ try {
     api.updateScene({appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{},editingGroupId:null}});
   });
   await button(host, 'Abdeckung hinzufügen').click();
+  await room.locator('.room-media .frosted-cover').waitFor();
+  assert.equal(await video.isVisible(), true);
+  await button(host, 'Pigment').click();
+  await room.locator('.room-media .has-pigment canvas').waitFor();
+  await button(host, 'Abdeckung entfernen').click();
+  await room.locator('.room-media .has-pigment.is-reveal').waitFor();
+  await room.locator('.room-media .pigment-cover').waitFor({state:'detached'});
+  await button(host, 'Abdeckung hinzufügen').click();
+  await room.locator('.room-media .has-pigment canvas').waitFor();
+  await button(host, 'Blickdicht').click();
   await room.locator('.room-media.is-fully-covered').waitFor();
   assert.equal(await video.isVisible(), false);
   await button(host, 'Abdeckung entfernen').click();

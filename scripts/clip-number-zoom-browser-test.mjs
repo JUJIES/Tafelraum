@@ -44,6 +44,44 @@ async function checkClipOutline(page, kind, reduced = false) {
   }
 }
 
+async function checkCameraRendering(page) {
+  const result = await page.evaluate(async () => {
+    const {sameImageAppearanceFrames, sameElementFocusFrames, sameShapeShadowFrames} =
+      await import('/src/canvas/canvas-element-frames.ts');
+    const box = {elementId:'a', angle:0, centerX:55, centerY:62, width:100, height:50,
+      viewportWidth:800, viewportHeight:600, cornerRadius:5, opacity:1, shapeType:'ellipse'};
+    const resized = {...box, viewportWidth:900};
+    const {applyCanvasZoom} = await import('/src/canvas/canvas-camera-commands.ts');
+    const {getInteractiveHtmlCanvasZoom} = await import('/src/canvas/interactive-html-embed.ts');
+    const {api} = window.clipFixture;
+    const start = api.getAppState();
+    const point = {clientX:start.offsetLeft+140, clientY:start.offsetTop+100};
+    const camera = () => {
+      const {zoom,scrollX,scrollY,shouldCacheIgnoreZoom} = api.getAppState();
+      return [zoom.value, scrollX, scrollY, shouldCacheIgnoreZoom];
+    };
+    const initial = camera();
+    for (const deltaY of [3,3,-3,-3]) {
+      applyCanvasZoom(api, getInteractiveHtmlCanvasZoom({deltaY}, point, api.getAppState()));
+    }
+    return {
+      initial, current:camera(),
+      image:sameImageAppearanceFrames([box],[resized]),
+      focus:sameElementFocusFrames([box],[resized]),
+      shape:sameShapeShadowFrames([box],[resized]),
+      changes:[{centerX:60},{cornerRadius:0},{angle:1},{opacity:0},{elementId:'b'},{width:120}]
+        .map(change => sameImageAppearanceFrames([box],[{...box,...change}])),
+    };
+  });
+  assert.equal(result.image,true);
+  assert.equal(result.shape,false);
+  assert.equal(result.focus,false);
+  assert.ok(result.changes.every(same => !same));
+  assert.equal(result.current[3], true);
+  for (let i=0;i<3;i++) assert.ok(Math.abs(result.initial[i]-result.current[i]) < 1e-8);
+  await page.waitForFunction(() => !window.clipFixture.api.getAppState().shouldCacheIgnoreZoom);
+}
+
 async function checkRoomCameraReturn(page) {
   const ready = kind => page.waitForFunction(kind => {
     const {state} = window.clipFixture.room;
@@ -78,6 +116,10 @@ async function checkRoomCameraReturn(page) {
     const shared = await camera();
     assert.ok(shared.zoom > previousZoom);
     assert.equal(shared.zoom > 3, aboveToolbarLimit);
+    // Compare the final raster with the immediately restored Room frame.
+    // The teacher and receiver may still be scaling different cached rasters
+    // during the last wheel event. Camera coordinates above must already match.
+    await page.waitForFunction(() => !window.clipFixture.api.getAppState().shouldCacheIgnoreZoom);
     const sharedPixels = await roomPixels();
 
     await page.keyboard.press('1');
@@ -132,6 +174,7 @@ try {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(origin + '/src/live/clip.browser.html?lesson=lesson-start&inlineRoom');
       await page.waitForFunction(() => window.clipFixture?.api && window.clipFixture.port && !window.clipFixture.api.getAppState().isLoading);
+      await checkCameraRendering(page);
       await page.getByRole('button', {name:'Testinhalt',exact:true}).click();
       await page.getByRole('button', {name:'Clip aufnehmen',exact:true}).click();
       await page.mouse.move(90,160); await page.mouse.down();

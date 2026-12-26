@@ -1,9 +1,11 @@
 import { RoomMaterialStroke } from "./RoomMaterialStroke";
 import { t, useUiLocale } from "../i18n";
 import type {RoomVideoStatus} from './room-video-status';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Volume2 } from 'lucide-react';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import { pigmentDuration } from "../canvas/pigment-renderer";
+import { FrostedCover } from "../canvas/FrostedCover";
 import { getInteractiveHtmlCoverProjection } from '../canvas/interactive-html-embed';
 import { getYouTubeEmbedUrl } from '../canvas/youtube-embed';
 import { roomMediaPosition, type RoomMedia } from './room-media';
@@ -142,9 +144,9 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
     '--room-media-zoom':zoom,
     transform:`rotate(${media.angle}rad)`} as CSSProperties;
   const cover=getInteractiveHtmlCoverProjection(width,height,media.cover??null);
-  return <div className={`room-media${docked?' is-docked':''}${hidden?' is-offscreen':''}${!docked&&cover.fullyCovered?' is-fully-covered':''}`}
+  return <div className={`room-media${docked?' is-docked':''}${hidden?' is-offscreen':''}${!docked&&!media.glass&&cover.fullyCovered?' is-fully-covered':''}`}
     style={docked?undefined:style} aria-hidden={hidden||undefined} aria-label={media.title}>
-    <div className="room-media__visibility" style={docked?undefined:{clipPath:cover.clipPath}}>
+    <div className="room-media__visibility" style={docked||media.glass?undefined:{clipPath:cover.clipPath}}>
       {!output&&media.kind!=='audio'&&<div className="room-media__audio"><strong>{media.title}</strong><span>{t("Wiedergabe im Room")}</span></div>}
       {output&&media.kind==='video'&&<video ref={video} src={media.sourceUrl} muted={!output} playsInline preload="auto"
         onLoadedData={()=>{if(!readyRef.current){readyRef.current=true;setLoaded(true);onReady?.();}}}
@@ -165,5 +167,32 @@ export function RoomMediaLayer({media,api,onReady,onError,output=false,onStatus}
           <div className="room-media__annotation-text" style={{color:annotation.color,fontSize:annotation.fontSize,
             lineHeight:annotation.lineHeight,textAlign:annotation.textAlign}}>{annotation.text}</div>
         </foreignObject>)}</svg>}
+    {!docked && media.annotations.map((note,index) => note.roomGlass &&
+      <FrostedCover key={index} width={note.width*zoom} height={note.height*zoom}
+        style={{left:note.x*zoom, top:note.y*zoom, zIndex:3, transform:`translate(-50%, -50%) rotate(${note.angle}rad)`}}/>)}
+    {!docked && !hidden && <RoomMediaCover key={media.id} media={media} width={width} height={height}/>}
   </div>;
+}
+
+function RoomMediaCover({media,width,height}: {media: RoomMedia; width: number; height: number}) {
+  const previous = useRef<RoomMedia["cover"]>(undefined);
+  const [leaving,setLeaving] = useState<RoomMedia["cover"]>();
+  // Keep the same video decoder alive while the last pigment settles.
+  const covered = Boolean(media.cover);
+  useLayoutEffect(() => {
+    if (covered) {
+      previous.current = media.pigment ? media.cover : undefined;
+      setLeaving(undefined);
+    } else if (previous.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setLeaving(previous.current);
+      const timer = window.setTimeout(() => setLeaving(undefined),pigmentDuration.reveal);
+      return () => window.clearTimeout(timer);
+    }
+  },[covered,media.cover,media.pigment]);
+  const rect = media.cover ?? leaving;
+  if (!rect || (covered && !media.glass)) return null;
+  return <FrostedCover transition={covered ? undefined : "reveal"}
+    pigment={media.pigment || !covered ? {rect, angle:media.angle,videoId:media.id} : undefined}
+    width={width*rect.width} height={height*rect.height}
+    style={{left:width*rect.x,top:height*rect.y,zIndex:3}}/>;
 }

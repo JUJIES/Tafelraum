@@ -5,7 +5,7 @@ import { readHtmlPageOrientation, type HtmlPageOrientation } from "./interactive
 import { LIMITS, type JsonValue, type LiveInteractiveMaterial, type LiveMaterialAnnotation } from "../../../../shared/live-canvas/protocol";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { materialAnnotationGroupIds } from "./image-annotation-selection";
-import { getImageCover } from "./image-cover";
+import { getImageCover, isTranslucentCover } from "./image-cover";
 import { coverRectForTarget } from "./canvas-cover-geometry";
 import { projectInteractiveHtmlAnnotations, type InteractiveHtmlStrokeAnnotation, type MaterialTextFormatting } from "./interactive-html-annotations";
 import { readInteractiveHtmlTextPresence, type InteractiveHtmlTextPresence } from "./interactive-html-focus";
@@ -26,12 +26,13 @@ type PackageDescriptor = {
   print:InteractiveHtmlPrintCapability|null;
 };
 export type RoomMaterialAnnotation = LiveMaterialAnnotation & {
+  roomGlass?: boolean;
   roomTextFormatting?: MaterialTextFormatting;
   nativeInk?: InteractiveHtmlStrokeAnnotation["nativeInk"];
   roomScrollAnchor?: {x:number;y:number}; roomObjectId?: string;
 };
 
-export type RoomInteractiveMaterial = Omit<LiveInteractiveMaterial,'annotations'> & { roomEchoId?:string; roomAppChannel?:string; roomPlayback?:boolean; roomSourceUrl?: string; roomContentZoom?: number; roomPageOrientation?:HtmlPageOrientation|null; roomContentOnly?: boolean; roomLocalId?:string;
+export type RoomInteractiveMaterial = Omit<LiveInteractiveMaterial,'annotations'> & { roomGlass?:boolean; roomEchoId?:string; roomAppChannel?:string; roomPlayback?:boolean; roomSourceUrl?: string; roomContentZoom?: number; roomPageOrientation?:HtmlPageOrientation|null; roomContentOnly?: boolean; roomLocalId?:string;
   annotations?: RoomMaterialAnnotation[] };
 
 const frames = new Map<string,FrameEntry>();
@@ -357,6 +358,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
           kind:"stroke",x:annotation.x,y:annotation.y,width:annotation.width,height:annotation.height,angle:annotation.angle,
           opacity:annotation.opacity,strokeColor:annotation.strokeColor,strokeWidth:annotation.strokeWidth,
           points:annotation.points.map(point => [point.x,point.y]),...(annotation.fillColor?{fillColor:annotation.fillColor}:{}),
+          ...(annotation.glass ? {roomGlass:true} : {}),
           ...(annotation.nativeInk?{nativeInk:annotation.nativeInk}:{}),
           ...(annotation.scrollAnchor?{roomScrollAnchor:annotation.scrollAnchor}:{}),
           roomObjectId:roomAnnotationId(annotation.id),
@@ -370,7 +372,7 @@ export function createInteractiveMaterialSource(onChange:(change:LiveMaterialSta
         });
         materials.push({instanceId:publicId(element.id,entry?.instance),title:entry?.title??app!.app.name,
           x:element.x,y:element.y,width:element.width,height:element.height,angle:element.angle,
-          stateRevision:entry?.stateRevision??0,state,...(cover?{cover}:{}),...(annotations.length?{annotations}:{}),
+          stateRevision:entry?.stateRevision??0,state,...(cover?{cover}:{}),...(isTranslucentCover(coverElement)?{roomGlass:true}:{}),...(annotations.length?{annotations}:{}),
           ...(entry?.roomEchoId?{roomEchoId:entry.roomEchoId}:{}),
           roomPlayback:playbackFrames.has(element.id),
           roomPageOrientation:readHtmlPageOrientation(element.customData?.interactiveHtmlPageOrientation),

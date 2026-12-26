@@ -16,3 +16,30 @@ export function shapeShadowRegion(
   const bottom=Math.min(frame.height+pad,Math.max(...corners.map(p=>p.y))+pad);
   return {x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};
 }
+
+/** Only the decorative layer is clipped. Include the rotated box and leave
+ * room for the dark theme's 30px blur, 12px offset and viewport rounding. */
+export function intersectsShadowViewport(frame: {
+  centerX: number; centerY: number; width: number; height: number; angle: number;
+  viewportWidth: number; viewportHeight: number;
+}) {
+  if (frame.viewportWidth <= 0 || frame.viewportHeight <= 0) return true;
+  const c = Math.abs(Math.cos(frame.angle)), s = Math.abs(Math.sin(frame.angle));
+  const pad = 96;
+  const halfWidth = (frame.width * c + frame.height * s) / 2 + pad;
+  const halfHeight = (frame.height * c + frame.width * s) / 2 + pad;
+  return frame.centerX >= -halfWidth && frame.centerX <= frame.viewportWidth + halfWidth
+    && frame.centerY >= -halfHeight && frame.centerY <= frame.viewportHeight + halfHeight;
+}
+
+// A fully visible shape uses its complete filter including blur padding.
+// The half diagonal bounds every rotation. Be conservative near the edges.
+export function usesFullShadowRegion(frame: {
+  centerX: number; centerY: number; width: number; height: number;
+  viewportWidth: number; viewportHeight: number;
+}) {
+  const radius = Math.hypot(frame.width, frame.height) / 2;
+  return frame.centerX >= radius && frame.centerY >= radius
+    && frame.centerX + radius <= frame.viewportWidth
+    && frame.centerY + radius <= frame.viewportHeight;
+}

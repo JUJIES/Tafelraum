@@ -3,6 +3,7 @@ import type { ExcalidrawElement, ExcalidrawImageElement } from "@excalidraw/exca
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { getImageCornerRadius } from "./material-appearance";
 import { getShapeFillMode, isBasicShapeElement } from "./shape-colors";
+import { intersectsShadowViewport, usesFullShadowRegion } from "./shape-shadow-region";
 import type { FocusFrameGeometry } from "./element-focus";
 
 export type ElementFocusFrame = FocusFrameGeometry & {
@@ -19,7 +20,14 @@ export type ShapeShadowFrame = ElementFocusFrame & {
 
 const elementFocusPadding = 10;
 
-export function getElementFocusFrame(element: ExcalidrawElement, appState: AppState, rootBounds: DOMRectReadOnly, paddingOverride?: number): ElementFocusFrame {
+// .canvas-engine and its absolute Excalidraw child share the same inset.
+// Keep decorations in the renderer’s coordinate space even during a resize.
+// Pointer hit tests and floating controls still need live DOM bounds.
+function canvasViewport({ offsetLeft: left, offsetTop: top, width, height }: AppState) {
+  return { left, top, width, height };
+}
+
+export function getElementFocusFrame(element: ExcalidrawElement, appState: AppState, rootBounds: Pick<DOMRectReadOnly, "left" | "top" | "width" | "height">, paddingOverride?: number): ElementFocusFrame {
   const center = sceneCoordsToViewportCoords({
     sceneX: element.x + element.width / 2,
     sceneY: element.y + element.height / 2,
@@ -39,22 +47,32 @@ export function getElementFocusFrame(element: ExcalidrawElement, appState: AppSt
 
 export function getShapeShadowFrames(elements: readonly ExcalidrawElement[], appState: AppState, root: HTMLDivElement | null): ShapeShadowFrame[] {
   if (!root) return [];
-  let bounds: DOMRectReadOnly | undefined;
-  return elements.flatMap(element => {
+  const bounds = canvasViewport(appState);
+  const frames: ShapeShadowFrame[] = [];
+  for (const element of elements) {
     if (!isBasicShapeElement(element) || element.isDeleted || element.link || element.opacity <= 0
-      || getShapeFillMode(element) === "empty") return [];
-    const frame = getElementFocusFrame(element, appState, bounds ??= root.getBoundingClientRect(), 0);
-    if (frame.width <= 0 || frame.height <= 0) return [];
-    return [{
+      || getShapeFillMode(element) === "empty") continue;
+    const frame = getElementFocusFrame(element, appState, bounds, 0);
+    if (frame.width <= 0 || frame.height <= 0 || !intersectsShadowViewport(frame)) continue;
+    frames.push({
       ...frame,
+      // Preserve the integer CSS pixels of clientWidth/clientHeight for SVG
+      // filter clipping, without sampling a newer layout during React render.
+      viewportWidth: Math.round(bounds.width),
+      viewportHeight: Math.round(bounds.height),
       cornerRadius: element.roundness ? Math.min(24 * appState.zoom.value, frame.width / 8, frame.height / 8) : 0,
       opacity: element.opacity / 100,
       shapeType: element.type as ShapeShadowFrame["shapeType"],
-    }];
-  });
+    });
+  }
+  return frames;
 }
 
 export function sameElementFocusFrames(previous: readonly ElementFocusFrame[], next: readonly ElementFocusFrame[]) {
+  return sameFrameGeometry(previous, next, true);
+}
+
+function sameFrameGeometry(previous: readonly ElementFocusFrame[], next: readonly ElementFocusFrame[], includeViewport: boolean) {
   if (previous === next) return true;
   if (previous.length !== next.length) return false;
   return previous.every((frame, index) => {
@@ -64,8 +82,8 @@ export function sameElementFocusFrames(previous: readonly ElementFocusFrame[], n
       && Math.abs(frame.centerX - nextFrame.centerX) < 0.1
       && Math.abs(frame.centerY - nextFrame.centerY) < 0.1
       && Math.abs(frame.height - nextFrame.height) < 0.1
-      && Math.abs(frame.viewportHeight - nextFrame.viewportHeight) < 0.1
-      && Math.abs(frame.viewportWidth - nextFrame.viewportWidth) < 0.1
+      && (!includeViewport || (Math.abs(frame.viewportHeight - nextFrame.viewportHeight) < 0.1
+        && Math.abs(frame.viewportWidth - nextFrame.viewportWidth) < 0.1))
       && Math.abs(frame.width - nextFrame.width) < 0.1;
   });
 }
@@ -76,26 +94,30 @@ export function getImageAppearanceFrames(
   images: readonly ExcalidrawImageElement[], appState: AppState, root: HTMLDivElement | null, shadows: boolean,
 ): ImageAppearanceFrame[] {
   if (!root) return [];
-  // Read layout only for the first visible frame. Never reuse bounds across scene changes.
-  let bounds: DOMRectReadOnly | undefined;
+  const bounds = canvasViewport(appState);
   const frames: ImageAppearanceFrame[] = [];
   for (const image of images) {
     if (!shadows && !image.roundness) continue;
-    const frame = getElementFocusFrame(image, appState, bounds ??= root.getBoundingClientRect());
+    const frame = getElementFocusFrame(image, appState, bounds);
+    if (!intersectsShadowViewport(frame)) continue;
     frames.push({ ...frame, cornerRadius: getImageCornerRadius(image) * appState.zoom.value, opacity: image.opacity / 100 });
   }
   return frames;
 }
 
 export function sameImageAppearanceFrames(previous: readonly ImageAppearanceFrame[], next: readonly ImageAppearanceFrame[]) {
-  return sameElementFocusFrames(previous, next) && previous.every((frame, index) => (
+  // Image boxes use local geometry only. Focus masks and clipped SVG shadows need the viewport.
+  return sameFrameGeometry(previous, next, false) && previous.every((frame, index) => (
     Math.abs(frame.cornerRadius - next[index].cornerRadius) < 0.1 && frame.opacity === next[index].opacity
   ));
 }
 
 export function sameShapeShadowFrames(previous: readonly ShapeShadowFrame[], next: readonly ShapeShadowFrame[]) {
-  return sameElementFocusFrames(previous, next) && previous.every((frame, index) =>
+  return sameFrameGeometry(previous, next, false) && previous.every((frame, index) =>
     frame.shapeType === next[index].shapeType
     && Math.abs(frame.cornerRadius - next[index].cornerRadius) < 0.1
-    && frame.opacity === next[index].opacity);
+    && frame.opacity === next[index].opacity
+    && (frame.shapeType === "rectangle"
+      || (frame.viewportWidth === next[index].viewportWidth && frame.viewportHeight === next[index].viewportHeight)
+      || (usesFullShadowRegion(frame) && usesFullShadowRegion(next[index]))));
 }

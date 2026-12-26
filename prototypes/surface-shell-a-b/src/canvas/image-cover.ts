@@ -31,7 +31,22 @@ export type ImageCoverHandle =
 
 export type ImageCoverEdge = "left" | "right" | "top" | "bottom";
 
+// Missing finish means a legacy solid cover. The native tint keeps hit testing
+// and grouping intact while the display layer supplies the actual blur.
+export const glassTintOpacity = 1;
+export type CoverFinish = "opaque" | "glass" | "pigment";
+type CoverLike = { customData?: Record<string, unknown> } | null | undefined;
+
+export function readCoverFinish(element: CoverLike): CoverFinish {
+  const value = element?.customData?.coverFinish;
+  return element && isImageCoverElement(element) && (value === "glass" || value === "pigment") ? value : "opaque";
+}
+export function isTranslucentCover(element: CoverLike) {
+  return readCoverFinish(element) !== "opaque";
+}
+
 export type ImageCoverMemory = {
+  finish?: CoverFinish;
   edge: ImageCoverEdge;
   rect: ImageCoverRect;
 };
@@ -74,11 +89,13 @@ export function rememberImageCover(
   customData: Record<string, unknown> | null | undefined,
   rect: ImageCoverRect,
   edge: ImageCoverEdge,
+  finish: CoverFinish = "glass",
 ) {
   return {
     ...customData,
     [imageCoverMemoryKey]: {
       edge,
+      ...(finish !== "glass" ? { finish } : {}),
       rect: constrainImageCoverRect(rect),
       version: 1,
     },
@@ -88,7 +105,7 @@ export function rememberImageCover(
 export function recallImageCover(element: { customData?: Record<string, unknown> }): ImageCoverMemory | null {
   const stored = element.customData?.[imageCoverMemoryKey];
   if (!stored || typeof stored !== "object") return null;
-  const candidate = stored as { edge?: unknown; rect?: unknown; version?: unknown };
+  const candidate = stored as { finish?: unknown; opaque?: unknown; edge?: unknown; rect?: unknown; version?: unknown };
   if (candidate.version !== 1 || !isImageCoverEdge(candidate.edge) || !candidate.rect || typeof candidate.rect !== "object") {
     return null;
   }
@@ -98,6 +115,8 @@ export function recallImageCover(element: { customData?: Record<string, unknown>
   }
   return {
     edge: candidate.edge,
+    ...(candidate.finish === "pigment" ? { finish: "pigment" as const }
+      : candidate.finish === "opaque" || candidate.opaque === true ? { finish: "opaque" as const } : {}),
     rect: constrainImageCoverRect(rect as ImageCoverRect),
   };
 }
@@ -264,6 +283,14 @@ export function indexImageCover<T extends {isDeleted?: boolean; customData?: Rec
   if (element.isDeleted) return;
   const target = imageCoverTarget(element);
   if (target !== undefined && !covers.has(target)) covers.set(target, element);
+}
+
+// A cover index only retains the first cover per target. Include every live
+// cover for repair, in scene order, even when its target is absent.
+export function coverSceneElements<T extends { id: string; isDeleted?: boolean; customData?: Record<string, unknown> }>(
+  elements: readonly T[], covers: ReadonlyMap<string, T>,
+) {
+  return elements.filter(element => !element.isDeleted && (covers.has(element.id) || isImageCoverElement(element)));
 }
 
 export function getImageCover(elements: readonly ExcalidrawElement[], imageId: ExcalidrawElement["id"]) {

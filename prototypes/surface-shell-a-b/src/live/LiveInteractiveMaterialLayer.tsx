@@ -1,3 +1,4 @@
+import { GlassInputMask, GlassNote } from "../canvas/HtmlGlass";
 import { useInteractiveHtmlInputGate } from "../canvas/useInteractiveHtmlInputGate";
 import { MaterialAnnotationText } from "../canvas/MaterialAnnotationText";
 import { RoomMaterialStroke } from "./RoomMaterialStroke";
@@ -125,8 +126,8 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
     return bindSentenceCheckFrame(iframe.current,src);
   },[playbackOutput,src,cover.fullyCovered]);
   return <div inert={cover.fullyCovered} aria-hidden={cover.fullyCovered || undefined}
-    className={`live-interactive-material is-borderless-room${cover.fullyCovered?' is-fully-covered':''}`} style={style} data-room-material-id={material.roomLocalId}>
-    <div className="live-interactive-material__visibility" style={{clipPath:cover.clipPath}}>
+    className={`live-interactive-material is-borderless-room${cover.fullyCovered&&!material.roomGlass?' is-fully-covered':''}`} style={style} data-room-material-id={material.roomLocalId}>
+    <div className="live-interactive-material__visibility" style={{clipPath:material.roomGlass?undefined:cover.clipPath}}>
       <div inert={!roomEnabled} className="live-interactive-material__surface" style={surfaceStyle} aria-busy={!inputReady||undefined}>
         {material.roomAppChannel?<Suspense fallback={null}><AppMirrorSurface channel={material.roomAppChannel} onReady={()=>onReady?.(material.instanceId)}/></Suspense>:<iframe ref={iframe} src={src} title={material.title} sandbox="allow-scripts"
           allow={playbackOutput&&material.roomPlayback?'fullscreen *':undefined}
@@ -141,6 +142,10 @@ function MaterialFrame({material,api,onAction,inputReady=true,playbackOutput=fal
         }}/>}
       </div>
     </div>
+    {material.roomGlass && material.cover && !cover.fullyCovered && <GlassInputMask rect={material.cover} />}
+    {material.annotations?.map((note, index) => note.roomGlass &&
+      <GlassNote key={note.roomObjectId ?? index} note={note} anchor={note.roomScrollAnchor} scroll={roomScroll}
+        zoom={zoom} contentZoom={contentZoom} pageScale={material.roomPageOrientation ? surface.scale / zoom : undefined} />)}
     {material.annotations?.length ? <svg className="live-interactive-material__annotations" viewBox={`0 0 ${material.width} ${material.height}`} preserveAspectRatio="none">
       {material.annotations.map((annotation,index) => {
         const anchor=(annotation as LiveMaterialAnnotation & {roomScrollAnchor?:{x:number;y:number}}).roomScrollAnchor;

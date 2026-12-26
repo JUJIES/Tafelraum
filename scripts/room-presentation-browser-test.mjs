@@ -152,6 +152,18 @@ try {
 
   const actions = host.locator('.interactive-material-quick-actions');
   await button(actions, 'Abdeckung hinzufügen').click();
+  await expect(button(host,'Pigment')).toBeDisabled();
+  const glass = room.locator('.frosted-cover');
+  await glass.waitFor();
+  assert.equal(await iframe.isVisible(), true);
+  await expect.poll(centrePixel).not.toEqual([255,0,255]);
+  await button(actions, 'Abdeckung entfernen').click();
+  await room.locator('.frosted-cover.is-reveal').waitFor();
+  await glass.waitFor({state:'detached'});
+  await expect.poll(centrePixel).toEqual([255,0,255]);
+  await button(actions, 'Abdeckung hinzufügen').click();
+  await glass.waitFor();
+  await button(host, 'Blickdicht').click();
   await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
   assert.equal(await iframe.isVisible(), false);
   await expect.poll(centrePixel).toEqual([62,72,84]);
@@ -226,6 +238,18 @@ try {
       scene?.assetIds.length === 1 && room.pendingPreview?.revision === scene.revision;
   });
   const imageURL = () => room.evaluate(() => [...window.roomRasterURLs]);
+  await expect.poll(centrePixel).toEqual([18,168,100]);
+  await host.evaluate(() => {
+    const {api} = window.clipFixture;
+    const image = api.getSceneElements().find(e => e.type === 'image');
+    api.updateScene({appState:{selectedElementIds:{[image.id]:true},selectedGroupIds:{}}});
+  });
+  await button(host, 'Abdeckung hinzufügen').click();
+  await button(host, 'Pigment').click();
+  await room.locator('.has-pigment canvas.pigment-cover').waitFor();
+  await button(host, 'Abdeckung entfernen').click();
+  await room.locator('.has-pigment.is-reveal').waitFor();
+  await glass.waitFor({state:'detached'});
   await expect.poll(centrePixel).toEqual([18,168,100]);
   const initialURLs = await imageURL();
   assert.equal(initialURLs.length,1);
@@ -303,6 +327,30 @@ try {
     return room.state.ready && room.state.target.clip?.id === 'reload-image' &&
       scene?.generation === generation && scene.revision > revision && scene.assetIds[0] === assetIds[0];
   },previous);
+
+  // Moving the sheet publishes a fresh scene but must not invalidate
+  // StudentPreview's object URLs for the unchanged public raster.
+  await host.evaluate(() => window.clipFixture.room.setCanvas());
+  await host.waitForFunction(() => {
+    const {room} = window.clipFixture;
+    const preview = room.getPreviewSnapshot();
+    return room.state.ready && preview?.scene.presentation?.mode === 'free' && preview.assets.length === 1;
+  });
+  const beforeMove = await host.evaluateHandle(() => window.clipFixture.room.getPreviewSnapshot());
+  await host.evaluate(() => {
+    const {api} = window.clipFixture;
+    api.updateScene({elements:api.getSceneElements().map(element => element.type === 'image'
+      ? {...element, x:element.x + 12, version:element.version + 1, versionNonce:element.versionNonce + 1}
+      : element)});
+  });
+  await host.waitForFunction(before => {
+    const current = window.clipFixture.room.getPreviewSnapshot();
+    return current?.scene.revision > before.scene.revision &&
+      current.scene.elements[0].x === before.scene.elements[0].x + 12;
+  },beforeMove);
+  assert.equal(await host.evaluate(before =>
+    window.clipFixture.room.getPreviewSnapshot().assets === before.assets, beforeMove),true);
+  await beforeMove.dispose();
 
   await room.close();
   await host.waitForFunction(() => !window.clipFixture.room.state.active);

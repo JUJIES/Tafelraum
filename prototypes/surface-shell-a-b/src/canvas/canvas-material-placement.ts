@@ -30,13 +30,27 @@ export function canvasMaterialPlacement({
   onSelectionTool(): void;
   onError(message: string | null): void;
 }): PlacementCommands {
-  function placementAnchor(point?: CanvasViewportPoint) {
+  function placementViewport() {
     const state = api.getAppState();
+    // Focus can scroll the shell during a lesson switch without resizing the editor.
+    // Use the same live origin for both directions of a delayed placement.
     const bounds = root.current?.getBoundingClientRect();
+    const { zoom, scrollX, scrollY } = state;
+    return {
+      zoom, scrollX, scrollY,
+      offsetLeft: bounds?.left ?? state.offsetLeft,
+      offsetTop: bounds?.top ?? state.offsetTop,
+      width: bounds?.width ?? state.width,
+      height: bounds?.height ?? state.height,
+    };
+  }
+
+  function placementAnchor(point?: CanvasViewportPoint) {
+    const viewport = placementViewport();
     return viewportCoordsToSceneCoords(point ?? {
-      clientX: bounds ? bounds.left + bounds.width / 2 : state.offsetLeft + state.width / 2,
-      clientY: bounds ? bounds.top + bounds.height / 2 : state.offsetTop + state.height / 2,
-    }, state);
+      clientX: viewport.offsetLeft + viewport.width / 2,
+      clientY: viewport.offsetTop + viewport.height / 2,
+    }, viewport);
   }
 
   function placed(point: CanvasViewportPoint | undefined, element: ExcalidrawElement, waitFor?: 'html' | 'video') {
@@ -60,7 +74,7 @@ export function canvasMaterialPlacement({
     anchorMaterialDrop(point) {
       const {x, y} = placementAnchor(point);
       return () => {
-        const viewport = sceneCoordsToViewportCoords({sceneX: x, sceneY: y}, api.getAppState());
+        const viewport = sceneCoordsToViewportCoords({sceneX: x, sceneY: y}, placementViewport());
         return {...point, clientX: viewport.x, clientY: viewport.y};
       };
     },

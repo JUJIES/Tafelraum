@@ -17,7 +17,9 @@ export function readCanvasSelection<T extends {id: string; isDeleted?: boolean}>
   state: {selectedElementIds: Readonly<Record<string, boolean>>; selectedGroupIds: Readonly<Record<string, boolean>>},
 ) {
   return {
-    selectedElements: elements.filter(element => !element.isDeleted && state.selectedElementIds[element.id]),
+    selectedElements: Object.keys(state.selectedElementIds).length
+      ? elements.filter(element => !element.isDeleted && state.selectedElementIds[element.id])
+      : [],
     selectedGroupIds: Object.keys(state.selectedGroupIds).filter(id => state.selectedGroupIds[id]),
   };
 }
