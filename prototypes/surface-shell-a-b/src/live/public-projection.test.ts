@@ -330,3 +330,10 @@ test('wheel entries are excluded from the public drawing', () => {
   assert.doesNotMatch(JSON.stringify(sanitizePublicElements([wheel], createPublicIds())),
     /private-wheel|wheelEntries|Synthetic Alice|Synthetic Bob|wheelSoundEnabled/);
 });
+
+test('sanitizing a calculator rectangle removes private identifiers and widget metadata', () => {
+  const calculator = element('private-calculator', {customData:{surfaceKind:'calculator-widget'}});
+  const [clean] = sanitizePublicElements([calculator], createPublicIds());
+  assert.notEqual(clean.id, calculator.id);
+  assert.equal(clean.customData, undefined);
+});

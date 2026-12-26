@@ -1,3 +1,4 @@
+import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t, useUiLocale } from "../i18n";
@@ -64,7 +65,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
         if (isMaterialClip(clip)) {
           const element = api?.getSceneElements().find(candidate => candidate.id === clip.elementId && canBeMaterialClipElement(candidate));
           if (!element) return;
-          const title = isTimerWidget(element) ? 'Timer' : isWheelWidget(element) ? t('Glücksrad') : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
+          const title = isTimerWidget(element) ? 'Timer' : isWheelWidget(element) ? t('Glücksrad') : isCalculatorWidget(element) ? t('Taschenrechner') : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
           room.showMaterial(clip.elementId, title, clip.id, clip.number);
         } else room.showClip(clip,scrollAnchor);
       },

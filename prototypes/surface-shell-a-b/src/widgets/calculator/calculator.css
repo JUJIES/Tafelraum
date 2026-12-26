@@ -1,0 +1,230 @@
+/* The original mock-up is a sprite. Expose only the case silhouette and
+   sample each cap from the same 1024 × 1536 coordinate system. */
+.calculator-widget .timer-widget__show {
+  cursor: pointer;
+  right: -50px;
+  top: 0;
+  background: var(--toolbar, #fff);
+  border: 0;
+}
+.calculator-case {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: 46px 46px 50px 50px;
+  box-shadow:
+    1px 3px 5px #0005,
+    6px 12px 17px #0003;
+}
+.calculator-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 127.65%;
+  aspect-ratio: 2/3;
+  container-type: inline-size;
+  background: url('./housing.png') center/100% 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  & * {
+    box-sizing: border-box;
+  }
+  .lcd {
+    position: absolute;
+    left: 16.69%;
+    top: 13.32%;
+    width: 66.4%;
+    height: 15.72%;
+    border-radius: 3.3cqw 2.2cqw 2cqw 2.7cqw;
+    background: linear-gradient(120deg, #c1cec0, #b8c6b5 65%, #a7b5a5);
+    color: #152019;
+    box-shadow:
+      inset 0 0.45cqw 1.4cqw #111d16aa,
+      inset 0 0 0.35cqw #091009;
+    overflow: hidden;
+    font:
+      bold 3.2cqw Menlo,
+      monospace;
+    text-shadow: 0.1cqw 0.15cqw 0.13cqw #26392840;
+  }
+  .lcd:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(132deg, #fff1 2%, #fff5 9%, transparent 10%),
+      linear-gradient(118deg, transparent 30%, #fff1 48%, transparent 65%),
+      repeating-linear-gradient(0deg, #162e1c09 0 0.1cqw, transparent 0.1cqw 0.29cqw);
+    pointer-events: none;
+  }
+  .reflect {
+    position: absolute;
+    inset: -40%;
+    background: linear-gradient(115deg, transparent 40%, #fff2 49%, transparent 57%);
+    transition: transform 0.28s;
+  }
+  .indicators {
+    position: absolute;
+    inset: 1.35cqw 2.5cqw auto;
+    display: flex;
+    justify-content: space-between;
+    font-size: 2.9cqw;
+  }
+  .term,
+  .readout {
+    position: absolute;
+    left: 2.6cqw;
+    right: 2.6cqw;
+    white-space: nowrap;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    height: 9.6cqw;
+    top: 4.15cqw;
+    font-size: 6.4cqw;
+    letter-spacing: -0.28cqw;
+  }
+  .readout {
+    top: auto;
+    bottom: 1.05cqw;
+    font-size: 9cqw;
+    justify-content: flex-end;
+  }
+  .term > span,
+  .readout > span {
+    display: inline-block;
+    flex: none;
+    background: linear-gradient(90deg, #162019 94%, #445046 94%) 0 0/0.45cqw 0.45cqw;
+    background-clip: text;
+    color: transparent;
+  }
+  sup {
+    font-size: 0.64em;
+    vertical-align: 0.54em;
+  }
+  .root {
+    display: inline-block;
+    line-height: 1;
+    border-top: 0.42cqw solid currentColor;
+    color: #162019;
+    padding-top: 0.12cqw;
+  }
+  .cursor {
+    display: inline-block;
+    width: 0.32cqw;
+    background: #14291c;
+    height: 1em;
+    vertical-align: middle;
+  }
+  button {
+    position: absolute;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+    margin: 0;
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+    outline: none;
+    border-radius: 3cqw;
+  }
+  button:focus-visible {
+    outline: 0.38cqw solid #a2fae1;
+    outline-offset: -0.3cqw;
+  }
+  .well,
+  .cap,
+  .light,
+  .alt {
+    position: absolute;
+    pointer-events: none;
+    border-radius: inherit;
+  }
+  .well {
+    background: #090a0b;
+    box-shadow:
+      inset 0 0.65cqw 0.65cqw #000,
+      0 0.14cqw 0.16cqw #ffffff36;
+    opacity: 0;
+  }
+  .cap {
+    background-image: url('./housing.png');
+    background-size: 100cqw 150cqw;
+    transform-origin: center;
+    transition:
+      transform 155ms cubic-bezier(0.15, 1.66, 0.35, 1),
+      filter 0.14s;
+    overflow: hidden;
+  }
+  .light,
+  .alt {
+    inset: 0;
+  }
+  .light {
+    background:
+      radial-gradient(ellipse at var(--x) var(--y), #fff5, transparent 68%),
+      linear-gradient(#0006, transparent 35%, #ffffff18);
+    opacity: 0;
+    transition: opacity 0.17s;
+  }
+  .alt[hidden] {
+    display: none;
+  }
+  .alt {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(#404447, #232527);
+    box-shadow:
+      inset 0 0.19cqw 0.3cqw #ffffffa6,
+      inset 0 -0.5cqw 0.5cqw #000a;
+    color: #acedd4;
+    font: bold 3.4cqw Arial;
+  }
+  .down .cap {
+    transform: perspective(45cqw) translateY(0.62cqw) scale(0.952, 0.925) rotateX(var(--rx)) rotateY(var(--ry));
+    filter: brightness(0.85);
+    transition-duration: 38ms;
+    transition-timing-function: ease-out;
+  }
+  .down .well,
+  .down .light {
+    opacity: 1;
+    transition-duration: 35ms;
+  }
+  @media (hover: hover) {
+    button:hover:enabled:not(.down) .cap {
+      filter: brightness(1.075);
+    }
+  }
+  .speaker {
+    left: 58%;
+    top: 6.4%;
+    width: 23%;
+    height: 4.7%;
+    min-height: 48px;
+    transform: translateY(calc(3.525cqw - 50%));
+    display: grid;
+    place-items: center end;
+    padding-right: 1.5cqw;
+    color: #f8e6cead;
+  }
+  svg {
+    width: 3.5cqw;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cap,
+    .light,
+    .reflect {
+      transition: none !important;
+      transform: none !important;
+    }
+  }
+}

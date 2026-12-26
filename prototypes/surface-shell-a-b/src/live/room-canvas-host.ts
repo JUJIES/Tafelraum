@@ -1,3 +1,5 @@
+import { isCalculatorWidget, type CalculatorRuntime, type CalculatorWidget, type CalculatorState } from '../widgets/calculator/runtime.ts';
+import type { WheelState } from '../widgets/wheel/runtime.ts';
 import type { JadeScene } from "./public-projection";
 import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
@@ -7,7 +9,7 @@ import {isErasableInk,withoutTemporaryEraserState,withTemporaryEraserState} from
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
 import { isWheelWidget, type WheelRuntime, type WheelWidget } from '../widgets/wheel/runtime.ts';
-import { timerIntersectsViewport, validRoomWheelCommand, type RoomWheelCommand, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
+import { timerIntersectsViewport, validRoomCalculatorCommand, type RoomCalculatorCommand, validRoomWheelCommand, type RoomWheelCommand, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
 import { isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { hasActiveCanvasEdit } from '../canvas/canvas-edit-state.ts';
@@ -37,7 +39,7 @@ import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/inter
 
 export type RoomPreview = {
   roomWaiting?: boolean; scene: Scene & JadeScene; assets: {id:string;blob:Blob}[];
-  renderVersion:number; roomTimers?: TimerWidget[]; roomWheels?: WheelWidget[]; roomMedia?: RoomMedia | null;
+  renderVersion:number; roomTimers?: TimerWidget[]; roomWheels?: WheelWidget[]; roomCalculators?: CalculatorWidget[]; roomMedia?: RoomMedia | null;
 };
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
@@ -57,8 +59,8 @@ type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'size';channel:string;width:number;height:number}
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
   | {type:'media-error';channel:string;generation:number;id:string;message:string}
-  | {type:'shown'; channel:string; generation:number; revision:number} | RoomSceneCommand | RoomWheelCommand | RoomMaterialStateCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
-type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[]};
+  | {type:'shown'; channel:string; generation:number; revision:number} | RoomSceneCommand | RoomCalculatorCommand | RoomWheelCommand | RoomMaterialStateCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
+type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[];calculators?:CalculatorWidget[]};
 
 const waitingTarget:RoomTarget={kind:'waiting'};
 const canvasTarget:RoomTarget = {kind:'canvas'};
@@ -142,9 +144,16 @@ export class RoomCanvasHost {
     this.stopWheels=runtime?.subscribe(()=>this.sendWheels());
     this.sendWheels();
   }
-  private wheelFrames():WheelWidget[] {
+  private calculatorRuntime:CalculatorRuntime|null=null;
+  private stopCalculators?:()=>void;
+  attachCalculators(runtime:CalculatorRuntime|null) {
+    this.stopCalculators?.();
+    this.calculatorRuntime=runtime;
+    this.stopCalculators=runtime?.subscribe(()=>this.sendCalculators());
+    this.sendCalculators();
+  }
+  private projectedWidgets<T extends CalculatorState | WheelState>(runtime:{getSnapshot():readonly T[]; get(id:string):T|undefined}|null) {
     const {target}=this.state;
-    const runtime=this.wheelRuntime;
     if(!runtime?.getSnapshot().length || target.kind==='waiting')return [];
     return this.roomObjects.flatMap(({sourceId,id,x,y,width,height,angle,version})=>{
       if(target.kind==='material' && target.id!==sourceId)return [];
@@ -152,6 +161,22 @@ export class RoomCanvasHost {
       if(!state || target.kind==='clip'&&!timerIntersectsViewport({x,y,width,height,angle},target.clip))return [];
       return [{...state,id,x,y,width,height,angle,version}];
     });
+  }
+  private wheelFrames(){return this.projectedWidgets(this.wheelRuntime)}
+  private calculatorFrames(){return this.projectedWidgets(this.calculatorRuntime)}
+  private sendCalculators() {
+    const calculators=this.calculatorFrames();
+    if(this.state.active&&this.receiverReady)this.channel?.postMessage({type:'calculator-state',channel:this.channelId,
+      generation:this.generation,revision:this.revision,calculators});
+    if(this.preview)this.setPreview({...this.preview,roomCalculators:calculators});
+    if(this.pendingPreview)this.pendingPreview={...this.pendingPreview,value:{...this.pendingPreview.value,roomCalculators:calculators}};
+  }
+  private applyCalculatorCommand(message:RoomCalculatorCommand) {
+    const object=this.roomObjects.find(item=>item.id===message.id);
+    if(!this.state.active || !this.state.ready || message.generation!==this.generation || !object
+      || !this.calculatorFrames().some(item=>item.id===message.id && item.revision===message.revision)
+      || !this.api?.getSceneElements().some(element=>element.id===object.sourceId && isCalculatorWidget(element)))return;
+    void this.calculatorRuntime?.apply(object.sourceId,message.key,message.revision,message.sequence);
   }
   private sendWheels() {
     const wheels=this.wheelFrames();
@@ -426,6 +451,7 @@ export class RoomCanvasHost {
       if(message.type==='ink-commit'&&validRoomInkCommand(message))this.queueRoomAction(message);
       if(message.type==='history'&&validRoomHistoryCommand(message))this.queueRoomAction(message);
       if(message.type==='object-edit'&&validRoomObjectCommand(message))this.queueRoomAction(message);
+      if(message.type==='calculator-action'&&validRoomCalculatorCommand(message))this.applyCalculatorCommand(message);
       if(message.type==='wheel-action'&&validRoomWheelCommand(message))this.applyWheelCommand(message);
       if(message.type==='timer-action'&&validRoomTimerCommand(message)){
         if(message.action.type==='duration'||message.action.type==='sound')this.queueRoomAction(message);
@@ -618,7 +644,7 @@ export class RoomCanvasHost {
     setHtmlPlaybackRoomActive(false);
   }
 
-  dispose() {this.stop();this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];this.projector.stop();this.attachTimers(null);this.attachWheels(null);}
+  dispose() {this.stop();this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];this.projector.stop();this.attachTimers(null);this.attachWheels(null);this.attachCalculators(null);}
   private engineScene(elements:readonly ExcalidrawElement[]){
     return this.api?.getAppState().activeTool?.type==='eraser'?withTemporaryEraserState(elements):elements;
   }
@@ -1152,16 +1178,16 @@ export class RoomCanvasHost {
       const newAssets=projection.assets.filter(asset=>!this.sentAssets.has(asset.id));
       this.roomObjects=projection.roomObjects??[];this.roomObjectsRevision=revision;
       this.roomTimerGeometry=projection.roomTimers??[];
-      const timers=this.timerFrames(),wheels=this.wheelFrames();
+      const timers=this.timerFrames(),wheels=this.wheelFrames(),calculators=this.calculatorFrames();
       // StudentPreview owns blob URLs for the lifetime of this list. A move
       // can change the scene while reusing every projected asset.
       const previousAssets=this.preview?.scene.generation===scene.generation ? this.preview.assets : null;
       const assets=previousAssets && previousAssets.length===projection.assets.length
         && previousAssets.every(({id,blob},i)=>id===projection.assets[i].id&&blob===projection.assets[i].blob)
         ? previousAssets : projection.assets;
-      this.pendingPreview={revision,value:{scene,assets,renderVersion:revision,roomMedia:media,roomTimers:timers,roomWheels:wheels}};
+      this.pendingPreview={revision,value:{scene,assets,renderVersion:revision,roomMedia:media,roomTimers:timers,roomWheels:wheels,roomCalculators:calculators}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
-        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers,wheels} satisfies RoomFrame);
+        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers,wheels,calculators} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));
       if(target.kind==='canvas')this.camera();
       for(const {roomLocalId} of projection.materials){

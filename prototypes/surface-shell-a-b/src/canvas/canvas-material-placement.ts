@@ -1,3 +1,4 @@
+import { calculatorWidth, calculatorHeight } from "../widgets/calculator/runtime.ts";
 import { displaySize, interactiveHtmlMaterialSize } from "./material-drop-size";
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
@@ -16,7 +17,7 @@ import {
 import { videoPlayerHeight, videoPlayerWidth } from "./video-embed";
 import { youtubePlayerHeight, youtubePlayerWidth } from "./youtube-embed";
 
-type PlacementCommands = Pick<CanvasPort, "anchorMaterialDrop" | "placeImages" | "placeTimer" | "placeWheel" | "placeAudio" | "placeVideo"
+type PlacementCommands = Pick<CanvasPort, "anchorMaterialDrop" | "placeImages" | "placeTimer" | "placeWheel" | "placeCalculator" | "placeAudio" | "placeVideo"
   | "placeInteractiveHtml" | "placeEmbeddedApp" | "placeLink" | "placeYouTube">;
 
 export function canvasMaterialPlacement({
@@ -112,6 +113,9 @@ export function canvasMaterialPlacement({
       placeWidget(point, timerWidth, timerHeight, {
         surfaceKind: "timer-widget", timerDurationSeconds: defaultTimerDuration, timerSoundEnabled: false,
       });
+    },
+    placeCalculator(point) {
+      placeWidget(point, calculatorWidth, calculatorHeight, { surfaceKind: "calculator-widget" });
     },
     placeWheel(point) {
       placeWidget(point, wheelWidth, wheelHeight, {

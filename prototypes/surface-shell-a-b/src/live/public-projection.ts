@@ -1,3 +1,4 @@
+import { isCalculatorWidget } from "../widgets/calculator/runtime.ts";
 import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
 import {readHtmlPageOrientation} from "../canvas/interactive-html-pages";
@@ -177,7 +178,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
 
       const prepared = plan.elements.flatMap((element) => {
         if (element.customData?.materialKind === "interactive-html" || htmlProjection.projectedElementIds.has(element.id)
-          || isTimerWidget(element) || isWheelWidget(element)) return [];
+          || isTimerWidget(element) || isWheelWidget(element) || isCalculatorWidget(element)) return [];
         const kind = placeholderKind(element);
         if (!kind) return [element];
         const fontSize = Math.min(20, element.height / 4, element.width / (kind.length + 3));
@@ -317,7 +318,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         });
       }
       for(const candidate of selected){
-        if((!candidate.customData?.materialKind && !isTimerWidget(candidate) && !isWheelWidget(candidate))||roomObjects.some(object=>object.sourceId===candidate.id))continue;
+        if((!candidate.customData?.materialKind && !isTimerWidget(candidate) && !isWheelWidget(candidate) && !isCalculatorWidget(candidate))||roomObjects.some(object=>object.sourceId===candidate.id))continue;
         roomObjects.push({id:publicId('room-edit',candidate.id),sourceId:candidate.id,version:candidate.version,type:candidate.type,
           x:candidate.x,y:candidate.y,width:candidate.width,height:candidate.height,angle:candidate.angle,erasable:false});
       }

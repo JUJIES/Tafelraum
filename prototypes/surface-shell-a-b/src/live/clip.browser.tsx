@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { CaptureUpdateAction, newElementWith, convertToExcalidrawElements, sceneCoordsToViewportCoords } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { WheelRuntime } from "../widgets/wheel/runtime";
+import type { CalculatorRuntime } from "../widgets/calculator/runtime";
 import type { TimerRuntime } from '../widgets/timer';
 import { useLaserTool,LaserToolButton } from './LaserTool';
 import { useHostPointer } from './useHostPointer';
@@ -52,6 +53,7 @@ function Fixture() {
   const [temporaryPan,setTemporaryPan] = useState(false);
   const live = useLiveCanvas(api,fixtureLessonId);
   const onWheelRuntimeReady = useCallback((runtime: WheelRuntime | null) => live.room.attachWheels(runtime), [live.room]);
+  const onCalculatorRuntimeReady = useCallback((runtime: CalculatorRuntime | null) => live.room.attachCalculators(runtime), [live.room]);
   const onTimerRuntimeReady = useCallback((runtime: TimerRuntime | null) => live.room.attachTimers(runtime), [live.room]);
   const addMedia=(kind:'audio'|'video'|'youtube')=>{
     if(!api)return;
@@ -154,7 +156,7 @@ function Fixture() {
     </header>
     <output data-testid="text-geometry" style={{position:'fixed',bottom:0,left:0,zIndex:20,background:'white',color:'black'}}>{textGeometry}</output>
     <div style={{position:'absolute',inset:'70px 0 0'}}>
-      <CanvasSurface coverControls={covers} onWheelRuntimeReady={onWheelRuntimeReady} activeShape="rectangle" activeTool={tool} canvasBackgroundColor={canvasBackgrounds[fixtureTheme].calm} lessonId={fixtureLessonId} lessonSeed={{prompt:'',showTransportImage:false}}
+      <CanvasSurface coverControls={covers} onWheelRuntimeReady={onWheelRuntimeReady} onCalculatorRuntimeReady={onCalculatorRuntimeReady} activeShape="rectangle" activeTool={tool} canvasBackgroundColor={canvasBackgrounds[fixtureTheme].calm} lessonId={fixtureLessonId} lessonSeed={{prompt:'',showTransportImage:false}}
         markerColor="#ffff00" markerStrokeWidth={20} materialShadows={new URLSearchParams(location.search).has('shadows')} onMaterialUsageChange={noop} onTimerRuntimeReady={onTimerRuntimeReady} onPortReady={setPort} onLiveApiReady={setApi}
         onLiveInkPreviewChange={live.room.setInkPreview}
         onShapeColorChange={noop} onShapeFillChange={noop} onTemporaryPanChange={setTemporaryPan} onToolChange={setTool} onZoomChange={noop}
