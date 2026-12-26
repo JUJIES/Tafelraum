@@ -101,6 +101,7 @@ export interface CanvasPort {
   placeAudio(asset: CanvasAudioAsset, point?: CanvasViewportPoint): void;
   placeVideo(asset: CanvasVideoAsset, point?: CanvasViewportPoint): void;
   placeInteractiveHtml(asset: CanvasInteractiveHtmlAsset, point?: CanvasViewportPoint): void;
+  placeWheel(point?: CanvasViewportPoint): void;
   placeTimer(point?: CanvasViewportPoint): void;
   placeEmbeddedApp(appId: string, point?: CanvasViewportPoint): void;
   placeLink(link: CanvasLink, point?: CanvasViewportPoint): void;

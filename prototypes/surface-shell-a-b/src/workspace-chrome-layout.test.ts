@@ -85,3 +85,9 @@ test("reserves only the occupied dock edge for bottom and right toolbars", () =>
   assert.equal(right.materialTop, 59);
   assert.equal(right.materialHeight, 584);
 });
+
+test("uses the workspace inset once when the toolbar has its own slot", () => {
+  const layout = planWorkspaceChromeLayout({ ...base, toolbarSide: undefined, toolbarRect: undefined });
+  assert.equal(layout.materialRight, 18);
+  assert.equal(layout.materialTop, (base.workspaceHeight - 18 - layout.materialHeight) / 2);
+});

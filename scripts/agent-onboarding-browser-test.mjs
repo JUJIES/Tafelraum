@@ -199,6 +199,7 @@ try{
   assert.equal((await canvas('inspect',session)).state.objects.length,0);
   await assert.rejects(workCall('finish',failedWork));
   await workCall('cancel',failedWork);
+  await dock.getByText('Vorbereitung abgebrochen',{exact:true}).waitFor();
   checks.push('Missing material leaves no partial batch or preview and replay cannot turn failure into success');
 
   const placementWork='22222222-2222-4222-8222-222222222222';
@@ -241,6 +242,7 @@ try{
   assert.equal(stale.ok,false);assert.equal(stale.applied,false);
   await assert.rejects(workCall('finish',placementWork));
   await workCall('cancel',placementWork);
+  await dock.getByText('Abgebrochen · Teilschritte gespeichert',{exact:true}).waitFor();
   const clipWork='33333333-3333-4333-8333-333333333333';
   await workCall('start',clipWork);
   const pictureId=applied.created.picture[0];
@@ -292,8 +294,9 @@ try{
   assert.equal(afterHtml.materials.length,2);
   const worksheetSource=path.join(work,'starter-worksheet');
   await cp(path.join(kit.root,'docs/agent-examples/starter-worksheet'),worksheetSource,{recursive:true});
+  await writeFile(path.join(worksheetSource,'style.css'),'main{color:#182126}');
   const worksheetEntry=path.join(worksheetSource,'index.html');
-  await writeFile(worksheetEntry,(await readFile(worksheetEntry,'utf8')).replace('</main>','<label for="teacher-note">Weiterer Hinweis</label><textarea id="teacher-note" name="teacher-note" aria-label="Weiterer Hinweis"></textarea></main>'));
+  await writeFile(worksheetEntry,(await readFile(worksheetEntry,'utf8')).replace('</style>','</style><link rel="stylesheet" href="style.css">').replace('</main>','<label for="teacher-note">Weiterer Hinweis</label><textarea id="teacher-note" name="teacher-note" aria-label="Weiterer Hinweis"></textarea></main>'));
 
   await run(process.execPath,[path.join(kit.root,'scripts/check-interactive-material.mjs'),'--source-dir',worksheetSource,'--require-print'],{cwd:work});
   checks.push('Shipped HTML example installs through the ordinary bound archive pipeline; worksheet example passes the technical print gate (actual print acceptance remains open)');
@@ -472,6 +475,15 @@ try{
   assert.equal(JSON.stringify(await (await fetch(boardUrl)).json()).includes(saveProbe),true);
   await assert.rejects(workCall('finish',saveWork));
   await workCall('cancel',saveWork);
+  await dock.getByText('Abgebrochen · Teilschritte gespeichert',{exact:true}).waitFor();
+  inspected=await canvas('inspect',session);
+  await writeFile(commandFile,JSON.stringify({type:'apply',expectedRevision:inspected.state.revision,operations:[
+    {type:'text',key:'next',text:'Standalone save',fontSize:24,x:50,y:220}
+  ]}));
+  assert.equal((await canvas('apply',session,['--file',commandFile,'--request-id','standalone-save'])).persisted,true);
+  await dock.getByText('Canvas gespeichert',{exact:true}).waitFor();
+  await dock.locator('[data-state]').waitFor({state:'hidden',timeout:10000});
+  checks.push('A cancelled phase stays dismissed after the next standalone success fades');
   checks.push('Applied-but-unsaved changes show a persistent error; an ordinary later flush saves the existing scene without replay');
   await page.reload();
   const restoredSheet=page.frameLocator('iframe[title="Arbeitsblatt – technische Vorlage"]').locator('textarea').first();
@@ -482,6 +494,82 @@ try{
   result.worksheetReadiness={earlyInputBlocked:true,keyboardBlocked:true,roomToTeacher:true,teacherToRoom:true,savedReload:true};
 
   await waitForTeacher();
+  session=await waitForCanvasSession(lessonId);
+  async function submitRevision(name,body,failure=false){
+    const {state}=await canvas('inspect',session);
+    await writeFile(commandFile,JSON.stringify({...body,expectedRevision:state.revision}));
+    return canvas('apply',session,['--file',commandFile,'--request-id',name],{failure});
+  }
+  // A new PDF source must replace the rendered pages, not only their labels.
+  const revisedPdf=path.join(work,'revised.pdf');
+  await writeFile(revisedPdf,Buffer.concat([await readFile(path.join(source,'scripts/fixtures/agent-media/two-pages.pdf')),Buffer.from('\n% revision\n')]));
+  const pdfPath=(await teaching('import','--lesson',lessonId,'--file',revisedPdf)).result.material.path;
+  const pdfBefore=(await canvas('inspect',session)).state.objects.filter(item=>placed.created.pages.includes(item.id));
+  const rebound=await submitRevision('rebind-pdf',{type:'apply',operations:placed.created.pages.map(elementId=>({type:'replaceMaterial',elementId,path:pdfPath}))});
+  for(const old of pdfBefore){
+    const updated=rebound.state.objects.find(item=>item.id===old.id);
+    assert.ok(updated.materialPath.endsWith(pdfPath));
+    assert.deepEqual(updated,{...old,materialPath:updated.materialPath});
+  }
+  const sheets=[worksheet], extra=[];
+  for(let index=1;index<=5;index++){
+    const id='revision-sheet-'+index, directory=path.join(work,id);
+    await cp(worksheetSource,directory,{recursive:true});
+    const manifest=path.join(directory,'manifest.json');
+    await writeFile(manifest,JSON.stringify({...JSON.parse(await readFile(manifest,'utf8')),id,title:id}));
+    const installed=await teaching('install-html','--lesson',lessonId,'--source-dir',directory,'--mode','worksheet');
+    const sheet=installed.materials.find(m=>m.path==='interaktiv/'+id);
+    sheets.push(sheet);
+    extra.push({type:'material',key:id,path:sheet.path,x:1200*index,y:1800});
+  }
+  const added=await submitRevision('extra-sheets',{type:'apply',operations:extra});
+  for(const [i,item] of extra.entries()){
+    await submitRevision('extra-clip-'+i,{type:'clip',elementId:added.created[item.key][0],number:i+5});
+  }
+  const beforeRevision=await canvas('inspect',session);
+  assert.equal(beforeRevision.state.clips.length,9);
+  const css=path.join(work,'revised.css');
+  await writeFile(css,'@media print{main{min-height:0}}');
+  for(const sheet of sheets){
+    const args=['--lesson',lessonId,'--path',sheet.path];
+    const initial=await teaching('style-status',...args);
+    const updated=await teaching('update-style',...args,'--revision',initial.revision,'--file',css);
+    assert.ok(updated.verified&&updated.result.changed);
+  }
+  const afterRevision=await canvas('inspect',session);
+  assert.deepEqual(afterRevision.state.objects,beforeRevision.state.objects);
+  assert.deepEqual(afterRevision.state.clips,beforeRevision.state.clips);
+  assert.equal(afterRevision.materials.length,beforeRevision.materials.length);
+  assert.equal(await restoredSheet.inputValue(),'Nach Clipwechsel');
+  const rejected=await submitRevision('protected-input',{type:'apply',operations:[
+    {type:'replaceMaterial',elementId:worksheetPlaced.created.worksheet[0],path:sheets[1].path}
+  ]},true);
+  assert.match(rejected.error,/Eingaben/);
+  const spare=await submitRevision('spare',{type:'apply',operations:[{...extra[0],key:'spare',y:3600}]});
+  const elementId=spare.created.spare[0];
+  const swapped=await submitRevision('swap',{type:'apply',operations:[{type:'replaceMaterial',elementId,path:sheets[2].path}]});
+  assert.ok(swapped.state.objects.find(o=>o.id===elementId).materialPath.endsWith(sheets[2].path));
+  const removed=await submitRevision('remove-spare',{type:'apply',operations:[{type:'remove',elementId}]});
+  assert.ok(!removed.state.objects.some(o=>o.id===elementId));
+  assert.equal((await teaching('request-delete','--lesson',lessonId,'--path',sheets[1].path)).confirmationRequested,true);
+  await page.locator('dialog[aria-labelledby=material-remove-title]').getByRole('button',{name:'Abbrechen'}).click();
+  assert.equal((await teaching('materials','--lesson',lessonId)).materials.length,beforeRevision.materials.length);
+  await teaching('request-delete','--lesson',lessonId,'--path',operations[1].path);
+  await page.locator('dialog[aria-labelledby=material-remove-title] .is-danger').click();
+  await page.locator('dialog[aria-labelledby=material-remove-title]').waitFor({state:'hidden'});
+  assert.ok(!(await teaching('materials','--lesson',lessonId)).materials.some(item=>item.path===operations[1].path));
+  await page.reload();
+  await waitForTeacher();
+  await restoredSheet.waitFor();
+  await page.waitForFunction(()=>document.querySelector('iframe[title="Arbeitsblatt – technische Vorlage"]')!=null);
+  for(let n=0;n<100&&await restoredSheet.inputValue()!=='Nach Clipwechsel';n++)await new Promise(r=>setTimeout(r,100));
+  assert.equal(await restoredSheet.inputValue(),'Nach Clipwechsel');
+  const reopened=(await canvas('inspect',await waitForCanvasSession(lessonId))).state;
+  assert.equal(reopened.clips.length,9);
+  assert.equal(reopened.objects.filter(item=>placed.created.pages.includes(item.id)&&item.materialPath.endsWith(pdfPath)).length,2);
+  const styleUrl=origin+'/api/archive/lessons/'+lessonId+'/materials/interactive/starter-worksheet/style.css';
+  assert.equal(await (await fetch(styleUrl)).text(),await readFile(css,'utf8'));
+  checks.push('Six in-place worksheet style revisions keep input and nine clips. PDF and HTML replacement, removal and both archive confirmation outcomes verified.');
   const timeoutWork='66666666-6666-4666-8666-666666666666';
   await page.clock.install();
   await workCall('start',timeoutWork);

@@ -13,6 +13,15 @@ test('commands reject invalid geometry, arbitrary engine payloads and ambiguous 
  assert.throws(()=>readCanvasAgentCommand({type:'clip',expectedRevision:'r',number:1,rect:{x:0,y:0,width:0,height:20}}));
 });
 
+test('material revisions are targeted and reject unsafe paths or arbitrary state',()=>{
+ const apply=op=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations:[op]}).operations[0];
+ const replace={type:'replaceMaterial',elementId:'existing',path:'interaktiv/sheet'};
+ assert.deepEqual(apply({...replace,customData:{},state:{},fileId:'other'}),replace);
+ for(const path of ['../a','/absolute','a//b','a/./b','a\\b',''])assert.throws(()=>apply({...replace,path}));
+ assert.throws(()=>apply({type:'remove'}));
+ assert.deepEqual(apply({type:'remove',elementId:'one',archive:true}),{type:'remove',elementId:'one'});
+});
+
 test('broker delivers once, preserves request identity, isolates sessions and rejects foreign origins',async t=>{
  let clock=Date.now();const broker=createCanvasAgentBroker({now:()=>clock,pollMs:5,leaseMs:1000});
  const server=createServer((req,res)=>void broker.middleware(req,res,()=>{res.writeHead(404);res.end();}));await new Promise(r=>server.listen(0,'127.0.0.1',r));

@@ -5,7 +5,8 @@ import {previewRoomAnnotation,hideRoomAnnotations,type RoomObjectPreview} from '
 import {TextNoteEditor} from "../canvas/TextNoteEditor";
 import {viewportCoordsToSceneCoords} from "@excalidraw/excalidraw";
 import {roomObjectAtPoint,visibleRoomObject} from './room-object-edit';
-import type { RoomTimerCommand, RoomTimerStateMessage } from "./room-timer";
+import type { WheelWidget } from "../widgets/wheel/runtime";
+import type { RoomWheelCommand, RoomTimerCommand, RoomTimerStateMessage } from "./room-timer";
 import type { TimerAction, TimerWidget } from "../widgets/timer";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -41,7 +42,7 @@ import '@excalidraw/excalidraw/index.css';
 import './live-viewer.css';
 import './room-view.css';
 
-type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+type FrameMessage={type:'frame';roomWaiting?:boolean;inkTargetAngle?:number;channel:string;scene:Scene;assets:{id:string;blob:Blob}[];media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[]};
 type MediaPlaybackMessage={type:'media-playback';channel:string;generation:number;id:string;playing:boolean;position:number;updatedAt:number;volume?:number};
 type CameraMessage={type:'camera';channel:string;generation:number;viewport:Viewport};
 type TeacherFocusMessage={type:'teacher-html-focus';channel:string;generation:number;localId:string|null;key:string|null;active:boolean;presence:InteractiveHtmlTextPresence|null};
@@ -66,6 +67,7 @@ function RoomView() {
   const inkTargetAngle=useRef(0);
   const [waiting,setWaiting]=useState(false);
   const [scene,setScene]=useState<Scene|null>(null);
+  const [wheels,setWheels]=useState<WheelWidget[]>([]);
   const [timers,setTimers]=useState<TimerWidget[]>([]);
   const [media,setMedia]=useState<RoomMedia|null>(null);
   const [mediaFullscreen,setMediaFullscreen]=useState(false);
@@ -335,7 +337,7 @@ function RoomView() {
     const channel=new BroadcastChannel(`tafelraum-room-${channelId}`);channelRef.current=channel;
     const playback=installRoomHtmlPlaybackReceiver(channel,channelId,()=>sceneRef.current);
     let received=false;
-    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
+    channel.onmessage=(event:MessageEvent<{type:'input-ready';channel:string;generation:number;revision:number;ready:boolean}|{type:'media-command';channel:string;generation:number;id:string;sequence:number;action:RoomVideoCommand}|{type:'media-lease';channel:string;generation:number;id:string}|HostPlaybackMessage|FrameMessage|MediaPlaybackMessage|CameraMessage|RoomHtmlScrollMessage|TeacherFocusMessage|PointerMessage|InkMessage|InkClearMessage|InkResultMessage|HistoryStateMessage|HistoryErrorMessage|ObjectErrorMessage|MaterialErrorMessage|RoomTimerStateMessage|{type:'wheel-state';channel:string;generation:number;revision:number;wheels:WheelWidget[]}|{type:"timer-error";channel:string;generation:number;error:string}>)=>{
       const message=event.data;if(!message||message.channel!==channelId)return;
       if(message.type==='media-lease'){if(message.generation===sceneRef.current?.generation&&message.id===mediaRef.current?.id)mediaLease.current=Date.now();return;}
       if(message.type==='html-playback-host'){playback.receive(message);return;}
@@ -343,6 +345,10 @@ function RoomView() {
         const current=sceneRef.current;
         if(current&&message.generation===current.generation&&(!message.ready||message.revision===current.revision))setHtmlInputReady(message.ready===true);
         return;
+      }
+      if(message.type==='wheel-state'){
+        const current=sceneRef.current;
+        if(current&&message.generation===current.generation&&message.revision===current.revision)setWheels(message.wheels);
       }
       if(message.type==='timer-state'){
         const current=sceneRef.current;
@@ -392,7 +398,7 @@ function RoomView() {
         inkTargetAngle.current=message.inkTargetAngle??0;
         if(roomFocus.current&&!(nextScene.materials as RoomInteractiveMaterial[]|undefined)?.some(material=>material.instanceId===roomFocus.current?.instanceId
           &&!(material.cover?.width===1&&material.cover?.height===1)))sendRoomFocus(null);
-        setTimers(message.timers??[]);
+        setTimers(message.timers??[]);setWheels(message.wheels??[]);
         const completed=[...pendingInk.current].filter(([,entry])=>entry.afterRevision!==null
           &&message.scene.revision>entry.afterRevision).map(([id])=>id);
         if(completed.length){
@@ -669,7 +675,13 @@ function RoomView() {
       }}/>}
     {waiting?<RoomWaitingScreen/>:scene?<CanvasViewer key={scene.generation} scene={scene} renderVersion={renderVersion} hostPointer={pointer.current}
       previewAssets={urls} roomPlaybackOutput roomMedia={media} onSceneReady={onReady} onRoomMediaError={onMediaError} onRoomVideoStatus={onVideoStatus}
-      onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers}
+      onMaterialAction={onMaterialAction} roomInputReady={htmlInputReady} roomTimers={timers} roomWheels={wheels}
+      onWheelAction={(id,action,revision)=>{
+        const current=sceneRef.current;
+        if(!current||!channelRef.current||!roomReady)return false;
+        channelRef.current.postMessage({type:'wheel-action',channel:channelId,generation:current.generation,id,revision,action} satisfies RoomWheelCommand);
+        return true;
+      }}
       onTimerAction={(id:string,action:TimerAction,revision:number)=>{
         const current=sceneRef.current;
         if(!current||!channelRef.current||!roomReady)return;

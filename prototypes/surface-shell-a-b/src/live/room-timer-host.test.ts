@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import { TimerRuntime, timerConfig } from '../widgets/timer.ts';
+import { TimerRuntime, timerConfigs } from '../widgets/timer.ts';
 
 mock.module('@excalidraw/excalidraw', { namedExports: {
   CaptureUpdateAction: { NEVER: 'never', IMMEDIATELY: 'immediately' },
@@ -73,7 +73,7 @@ async function fixture() {
     api.updateScene({ elements: elements.map(element => ({ ...element, version: element.version + 1,
       customData: { ...element.customData, timerDurationSeconds: config.durationSeconds, timerSoundEnabled: config.soundEnabled } })), captureUpdate: 'never' });
   } });
-  const sync = () => runtime.reconcile(elements.flatMap(element => { const config = timerConfig(element); return config ? [config] : []; }));
+  const sync = () => runtime.reconcile(timerConfigs(elements));
   sync(); changes.add(sync);
   const host = new RoomCanvasHost(); host.attach(api as any, 'qa'); host.attachTimers(runtime);
   await host.start();host.setCanvas();

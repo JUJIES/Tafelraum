@@ -1,0 +1,44 @@
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{
+  --bg:#101416;--board:#191f21;--toolbar:#222b2e;--text:#eef3f3;--text-muted:#a5b4b6;
+  --success:#72dfbb;--on-accent:#092b20;--danger:#ff8a82;--line:#ffffff16;--line-strong:#ffffff3b;
+  min-height:100vh;background:var(--bg);color:var(--text);padding:0 4vw 26px;
+}
+[data-theme=light]{
+  --bg:#eff2f1;--board:#fafbf9;--toolbar:#e5ebe8;--text:#142f2b;--text-muted:#586965;
+  --success:#097455;--on-accent:white;--danger:#b03639;--line:#102e251a;--line-strong:#102e2544;
+}
+.wrap{max-width:1460px;margin:auto}
+button{color:inherit;background:transparent;font:inherit;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--success);outline-offset:-2px}
+main{--app-bg:var(--bg);color-scheme:dark}
+[data-theme=light]{color-scheme:light}
+.wrap{max-width:1120px}
+nav,strong,.tools,:where(nav button),header,h2,li,.board,.result,section,.edit{display:flex;align-items:center;gap:10px}
+nav,header,.switch{justify-content:space-between}
+nav{height:68px;border-bottom:1px solid var(--line)}
+strong svg,.tools [aria-pressed=true],small,.current{color:var(--success)}
+:where(nav button){justify-content:center;min-height:40px;border-radius:20px;padding:0 12px;font-weight:550;font-size:15px}
+button:disabled{cursor:default}
+.tools button,header button{background:var(--board);border:1px solid var(--line)}
+nav button:enabled:hover,header button:enabled:hover{background:var(--line)}
+.tools svg,header svg,.select svg{width:18px}
+h1{font-size:30px;letter-spacing:-1px;margin:22px 0}
+.layout{display:grid;grid-template-columns:100%;gap:20px;--height:clamp(540px,76vh,690px)}
+.compare{grid-template-columns:repeat(2,minmax(0,1fr))}
+.board{background:var(--board);border-radius:24px;border:1px solid var(--line);height:var(--height);flex-direction:column;position:relative}
+.board{justify-content:center;gap:0;isolation:isolate;overflow:hidden}
+[hidden]{display:none}
+.timer-widget.example{position:relative;width:300px;height:332px}
+.board .wheel-face{width:min(100%,396px);height:510px}
+.board .wheel{max-width:96%}
+@media(max-width:780px){
+.layout{grid-template-columns:100%;--height:540px}
+.companion{height:400px}
+nav{height:60px}
+h1{margin:12px 0;font-size:24px}
+.tools, strong{gap:4px}
+.tools button{padding:0 8px;font-size:13px}
+}

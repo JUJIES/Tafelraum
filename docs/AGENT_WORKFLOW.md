@@ -28,6 +28,14 @@ Drafting a worksheet, adding it to the archive and placing it on the board are s
 ## Contribute a teaching example
 
 Use the [selection guidance](agent-examples/README.md#adding-a-reference) only for a proposed contribution.
+For a printable revision in a development checkout, run
+`node scripts/worksheet-print-browser-test.mjs . /path/to/package` with Playwright
+Chromium and Poppler available. This checks the template and the application
+print host, then checks page counts at additional vertical margins of 15 and
+20 mm in Chromium. Keep the native printer-dialog check separate. For a
+stylesheet-only change, use the existing package's revision and keep its
+canvas instances. An archive deletion request still needs teacher confirmation.
+
 For a new worksheet file, update [the reference inventory](agent-references/files.json).
 For video scenes or animation techniques, add the selected source to
 [the kit file list](../prototypes/surface-shell-a-b/agent-kit-contract.mjs).

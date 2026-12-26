@@ -27,6 +27,8 @@ type LessonMaterialPanelProps = {
   focusedMaterialUsage: LessonMaterialUsage;
   refreshRevision: number;
   onAddLink(url: string): Promise<void>;
+  requestedRemoval?: LessonMaterial;
+  onRemovalShown?: () => void;
   onRemove(material: LessonMaterial): Promise<void>;
   onClose(): void;
   onLocate(archivePath: string, legacyFileName?: string): void;
@@ -42,7 +44,7 @@ export function LessonMaterialPanel(props: LessonMaterialPanelProps) {
   return <LessonMaterialPanelContent key={props.lessonId} {...props}/>;
 }
 
-function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, focusedMaterialUsage, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
+function LessonMaterialPanelContent({ requestedRemoval, onRemovalShown, lessonId, open, importing, materialUsage, focusedMaterialUsage, refreshRevision, onAddLink, onRemove, onClose, onLocate, onInsert, onPickDevice, onConnectPhone, style }: LessonMaterialPanelProps) {
   useUiLocale();
   const deviceImportHintId = useId();
   const [collection, setCollection] = useState<LessonMaterialCollection | null>(null);
@@ -149,6 +151,12 @@ function LessonMaterialPanelContent({ lessonId, open, importing, materialUsage, 
     else removeDialog.current?.close();
   }, [removeTarget, open]);
   useEffect(() => { setRemoveTarget(null); setRemoveError(null); }, [lessonId, open]);
+  useEffect(()=>{
+    if(!open||!requestedRemoval||removing||removeTarget)return;
+    setRemoveError(null);
+    setRemoveTarget(requestedRemoval);
+    onRemovalShown?.();
+  },[open,requestedRemoval,removing,removeTarget,onRemovalShown]);
   const confirmRemoval = async () => {
     if (!removeTarget || removing) return;
     setRemoving(true);

@@ -2,7 +2,6 @@ import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement, ExcalidrawTextElement, TextAlign } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import type { ShapeFillMode } from "./canvas-port";
-import { getImageCover } from "./image-cover";
 import { richTextAlignment } from "./rich-text";
 import { richTextOf } from "./rich-text-scene";
 import { getShapeColor, getShapeFillMode } from "./shape-colors";
@@ -26,7 +25,6 @@ export type TextFormattingContext = {
 };
 
 export type ShapeFormattingContext = {
-  hasCover: boolean;
   color: string;
   elementId: ExcalidrawElement["id"];
   fillMode: ShapeFillMode;
@@ -129,14 +127,12 @@ export function getTextFormattingContext(
 
 export function getShapeFormattingContext(
   element: ExcalidrawElement,
-  elements: readonly ExcalidrawElement[],
   appState: AppState,
   root: HTMLDivElement | null,
 ): ShapeFormattingContext | null {
   const position = getContextFormattingPosition(element, appState, root, shapeFormattingToolbarWidth);
   if (!position) return null;
   return {
-    hasCover: Boolean(getImageCover(elements, element.id)),
     color: getShapeColor(element),
     elementId: element.id,
     fillMode: getShapeFillMode(element),
@@ -170,7 +166,6 @@ export function sameShapeFormattingContext(previous: ShapeFormattingContext | nu
   return previous.elementId === next.elementId
     && previous.color === next.color
     && previous.fillMode === next.fillMode
-    && previous.hasCover === next.hasCover
     && previous.placement === next.placement
     && Math.abs(previous.x - next.x) < 0.1
     && Math.abs(previous.y - next.y) < 0.1;

@@ -20,8 +20,8 @@ export type WorkspaceChromeLayoutInput = {
   historyWidth: number;
   materialOpen: boolean;
   materialWidth: number;
-  toolbarRect: WorkspaceRect;
-  toolbarSide: ToolbarPosition;
+  toolbarRect?: WorkspaceRect;
+  toolbarSide?: ToolbarPosition;
   workspaceHeight: number;
   workspaceWidth: number;
 };
@@ -55,7 +55,7 @@ export function planWorkspaceChromeLayout({
   historyWidth,
   materialOpen,
   materialWidth,
-  toolbarRect,
+  toolbarRect = { x: 0, y: 0, width: 0, height: 0 },
   toolbarSide,
   workspaceHeight,
   workspaceWidth,

@@ -126,12 +126,14 @@ try {
   };
   await expect.poll(centrePixel).toEqual([255,0,255]);
 
-  const actions = host.locator('.interactive-material-quick-actions');
-  await button(actions, 'Abdeckung hinzufügen').click();
+  await button(host, 'Abdecken').click();
   await worksheet.and(room.locator('.is-fully-covered')).waitFor({state:'attached'});
   assert.equal(await iframe.isVisible(), false);
-  await expect.poll(centrePixel).toEqual([62,72,84]);
-  await button(actions, 'Abdeckung entfernen').click();
+  await expect.poll(async () => {
+    const [red,green,blue] = await centrePixel();
+    return green > red && blue > red && green < 245;
+  }, {message:'Opaque jade must replace the magenta worksheet in Room'}).toBe(true);
+  await button(host, 'Aufdecken').click();
   await iframe.contentFrame().locator('main').waitFor();
   await expect.poll(centrePixel).toEqual([255,0,255]);
   assert.equal(await host.evaluate(() => window.clipFixture.room.state.target.clip.id), 'html-cover');

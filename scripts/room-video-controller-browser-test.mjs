@@ -158,10 +158,11 @@ try {
     const material = api.getSceneElements().find(element => element.customData?.materialKind === 'video');
     api.updateScene({appState:{selectedElementIds:{[material.id]:true},selectedGroupIds:{},editingGroupId:null}});
   });
-  await button(host, 'Abdeckung hinzufügen').click();
+  await button(host, 'Abdecken').click();
   await room.locator('.room-media.is-fully-covered').waitFor();
   assert.equal(await video.isVisible(), false);
-  await button(host, 'Abdeckung entfernen').click();
+  await room.locator('.jade-layer .jade-mask').waitFor();
+  await button(host, 'Aufdecken').click();
   await video.waitFor();
   await waitForTarget('material');
   record('The native MP4 cover hides and reveals the Room player in the same material view');

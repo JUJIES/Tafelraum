@@ -1,3 +1,4 @@
+import type { JadeScene } from "./public-projection";
 import { canvasBackgrounds, defaultThemeVariants } from "../theme-preferences.ts";
 import { SceneChangeTracker } from "./scene-change-tracker.ts";
 import {reportRoomVideoStatus,clearRoomVideoStatus,pauseRoomVideoStatus,validRoomVideoStatus,validRoomVideoCommand,subscribeRoomVideoCommands,type RoomVideoCommand} from './room-video-status.ts';
@@ -5,7 +6,8 @@ import {setAppMirrorRoomActive} from "../canvas/embedded-app-mirror.ts";
 import {withoutTemporaryEraserState,withTemporaryEraserState} from '../canvas/eraser-policy.ts';
 import {editedTextNote} from "../canvas/text-box-transform.ts";
 import {isMaterialAnnotationTarget,materialContainsPoint} from '../canvas/material-annotation-targets.ts';
-import { timerIntersectsViewport, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
+import { isWheelWidget, type WheelRuntime, type WheelWidget } from '../widgets/wheel/runtime.ts';
+import { timerIntersectsViewport, validRoomWheelCommand, type RoomWheelCommand, validRoomTimerCommand, type RoomTimerCommand } from "./room-timer.ts";
 import { isTimerWidget, type TimerRuntime, type TimerWidget } from "../widgets/timer.ts";
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { isErasableInk } from '../canvas/eraser-policy.ts';
@@ -34,8 +36,8 @@ import {RoomHtmlPlaybackHost,type RoomPlaybackMessage} from './room-html-playbac
 import {prepareHtmlPlaybackRoom,setHtmlPlaybackRoomActive} from '../canvas/interactive-html-live.ts';
 
 export type RoomPreview = {
-  roomWaiting?: boolean; scene: Scene; assets: {id:string;blob:Blob}[];
-  renderVersion:number; roomTimers?: TimerWidget[]; roomMedia?: RoomMedia | null;
+  roomWaiting?: boolean; scene: Scene & JadeScene; assets: {id:string;blob:Blob}[];
+  renderVersion:number; roomTimers?: TimerWidget[]; roomWheels?: WheelWidget[]; roomMedia?: RoomMedia | null;
 };
 export type RoomTarget = {kind:'waiting'} | { kind:'canvas' } | { kind:'clip'; clip:ClipFrame; scrollAnchor?:ClipScrollAnchor } | { kind:'material'; id:string; title:string; cueId?:string; number?:number };
 export const nativeMacRoom = () => isTauri() && /Macintosh|Mac OS X/.test(navigator.userAgent);
@@ -54,8 +56,8 @@ type RoomMessage = {type:'ready'; channel:string;width:number;height:number}
   | {type:'size';channel:string;width:number;height:number}
   | {type:'media-fullscreen-exit';channel:string;generation:number;id:string}
   | {type:'media-error';channel:string;generation:number;id:string;message:string}
-  | {type:'shown'; channel:string; generation:number; revision:number} | RoomInkCommand | RoomHistoryCommand | RoomObjectCommand | RoomMaterialStateCommand | RoomTimerCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
-type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[]};
+  | {type:'shown'; channel:string; generation:number; revision:number} | RoomInkCommand | RoomHistoryCommand | RoomObjectCommand | RoomMaterialStateCommand | RoomTimerCommand | RoomWheelCommand | RoomHtmlFocusMessage | RoomPlaybackMessage;
+type RoomFrame = {type:'frame';roomWaiting?:boolean; channel:string; scene:Scene; assets:{id:string;blob:Blob}[]; inkTargetAngle?:number; media?:RoomMedia|null;mediaFullscreen?:boolean;objects:RoomVisibleObject[];timers?:TimerWidget[];wheels?:WheelWidget[]};
 
 const waitingTarget:RoomTarget={kind:'waiting'};
 const canvasTarget:RoomTarget = {kind:'canvas'};
@@ -130,6 +132,39 @@ export class RoomCanvasHost {
   private roomHistoryState='';
   private roomObjects:RoomObject[]=[];
   private roomObjectsRevision=0;
+  private wheelRuntime:WheelRuntime|null=null;
+  private stopWheels?:()=>void;
+  attachWheels(runtime:WheelRuntime|null) {
+    this.stopWheels?.();
+    this.wheelRuntime=runtime;
+    this.stopWheels=runtime?.subscribe(()=>this.sendWheels());
+    this.sendWheels();
+  }
+  private wheelFrames():WheelWidget[] {
+    const {target}=this.state;
+    const runtime=this.wheelRuntime;
+    if(!runtime?.getSnapshot().length || target.kind==='waiting')return [];
+    return this.roomObjects.flatMap(({sourceId,id,x,y,width,height,angle,version})=>{
+      if(target.kind==='material' && target.id!==sourceId)return [];
+      const state=runtime.get(sourceId);
+      if(!state || target.kind==='clip'&&!timerIntersectsViewport({x,y,width,height,angle},target.clip))return [];
+      return [{...state,id,x,y,width,height,angle,version}];
+    });
+  }
+  private sendWheels() {
+    const wheels=this.wheelFrames();
+    if(this.state.active&&this.receiverReady)this.channel?.postMessage({type:'wheel-state',channel:this.channelId,
+      generation:this.generation,revision:this.revision,wheels});
+    if(this.preview)this.setPreview({...this.preview,roomWheels:wheels});
+    if(this.pendingPreview)this.pendingPreview={...this.pendingPreview,value:{...this.pendingPreview.value,roomWheels:wheels}};
+  }
+  private applyWheelCommand(message:RoomWheelCommand) {
+    const object=this.roomObjects.find(item=>item.id===message.id);
+    if(!this.state.active || !this.state.ready || message.generation!==this.generation || !object
+      || !this.wheelFrames().some(wheel=>wheel.id===message.id)
+      || !this.api?.getSceneElements().some(element=>element.id===object.sourceId && isWheelWidget(element))
+      || !this.wheelRuntime?.apply(object.sourceId,message.action,message.revision))this.sendWheels();
+  }
   private timerRuntime:TimerRuntime|null=null;
   private stopTimers:(()=>void)|null=null;
   private roomTimerGeometry:NonNullable<PublicProjection['roomTimers']>=[];
@@ -406,6 +441,7 @@ export class RoomCanvasHost {
         this.pendingActions.push({command:message,receivedAt:Date.now()});
         this.flushRoomActions();
       }
+      if(message.type==='wheel-action'&&validRoomWheelCommand(message))this.applyWheelCommand(message);
       if(message.type==='timer-action'&&validRoomTimerCommand(message)){
         if(message.action.type==='duration'||message.action.type==='sound'){
           if(this.pendingActions.length>=32){
@@ -601,7 +637,7 @@ export class RoomCanvasHost {
     setHtmlPlaybackRoomActive(false);
   }
 
-  dispose() {this.stop();this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];this.projector.stop();this.attachTimers(null);}
+  dispose() {this.stop();this.unsubscribes.forEach(stop=>stop());this.unsubscribes=[];this.projector.stop();this.attachTimers(null);this.attachWheels(null);}
   private engineScene(elements:readonly ExcalidrawElement[]){
     return this.api?.getAppState().activeTool?.type==='eraser'?withTemporaryEraserState(elements):elements;
   }
@@ -1093,17 +1129,18 @@ export class RoomCanvasHost {
       const bounds:Viewport=target.kind==='clip'?target.clip:selected
         ? {x:selected.x,y:selected.y,width:selected.width,height:selected.height}:getPublicViewport(api);
       const revision=++this.revision;
-      const scene:Scene={generation:this.generation,revision,elements:projection.elements as unknown as Scene['elements'],
+      const scene:Scene & JadeScene={jade:projection.jade,jadeReveal:projection.coverTransition?.type==="reveal",
+        generation:this.generation,revision,elements:projection.elements as unknown as Scene['elements'],
         assetIds:projection.assetIds,viewport:bounds,background:projection.background,materials:projection.materials,
         presentation:target.kind==='canvas'?{mode:'free',clip:null,revision,reset:revision}
           :{mode:'clip',clip:{id:target.kind==='clip'?target.clip.id:target.id,x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height},revision,reset:revision}};
       const newAssets=projection.assets.filter(asset=>!this.sentAssets.has(asset.id));
       this.roomObjects=projection.roomObjects??[];this.roomObjectsRevision=revision;
       this.roomTimerGeometry=projection.roomTimers??[];
-      const timers=this.timerFrames();
-      this.pendingPreview={revision,value:{scene,assets:projection.assets,renderVersion:revision,roomMedia:media,roomTimers:timers}};
+      const timers=this.timerFrames(),wheels=this.wheelFrames();
+      this.pendingPreview={revision,value:{scene,assets:projection.assets,renderVersion:revision,roomMedia:media,roomTimers:timers,roomWheels:wheels}};
       this.channel?.postMessage({type:'frame',channel:this.channelId,scene,assets:newAssets,media,mediaFullscreen:Boolean(fullscreenId),
-        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers} satisfies RoomFrame);
+        inkTargetAngle:selected?.angle??0,objects:this.roomObjects.map(({sourceId:_sourceId,...object})=>object),timers,wheels} satisfies RoomFrame);
       newAssets.forEach(asset=>this.sentAssets.add(asset.id));
       if(target.kind==='canvas')this.camera();
       for(const {roomLocalId} of projection.materials){

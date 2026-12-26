@@ -70,8 +70,24 @@ Gestaltungsregeln.
   separat verbindlich. Geänderte bestehende Pakete werden nicht überschrieben.
 - **Benennen/sortieren:** zuerst `materials` lesen, dann `rename` mit bisherigem
   Namen bzw. `order` mit bisheriger vollständiger Pfadliste. Vorhandene
-  Konfliktprüfung erhalten. Löschen, Verschieben, Duplizieren und Paketupdates
-  gehören noch nicht zum neuen Befehlsumfang; nicht über Dateimanipulation emulieren.
+  Konfliktprüfung erhalten.
+- **Druckgestaltung korrigieren** bei unverändertem HTML, Manifest, Skript und
+  Bildbestand eines hybriden Pakets mit externer CSS-Datei im Paketstamm.
+  Vor Bearbeitung `style-status --lesson ID --path interaktiv/ID --name style.css`
+  lesen. Exakt die gelesene Fassung als Basis nutzen. Die neue CSS-Datei im
+  vollständigen Paket prüfen, Seitenzahl auch bei 15 und 20 mm vertikalen
+  Rändern testen. `update-style` mit denselben Zieloptionen sowie
+  `--revision SHA256 --file DATEI.css` ausführen. Bei Konflikt neu vergleichen.
+  `verified` und Druckausgabe prüfen, `previousRevision` für
+  `restore-style --revision AKTUELL --restore VORHER` am selben Ziel aufheben.
+  Keine zusätzliche Archivkopie, keine Canvasänderung. Die native Druckabnahme
+  bleibt erforderlich. Bereits offene Bildschirmansichten ggf. neu laden.
+- **Archivmaterial entfernen** nur auf eindeutigen Auftrag. In der offenen
+  Zielstunde `request-delete --lesson ID --path PFAD` nutzen. Der vorhandene
+  Dialog gehört der Lehrkraft. Erst nach ihrer Bestätigung den Bestand und die
+  betroffenen Platzierungen erneut prüfen. Bei reinem Canvasauftrag niemals
+  Archivlöschung anfordern. Fehlende Operationen nicht über Dateiänderungen
+  emulieren. Die laufende App muss die neuen Befehle unterstützen.
 
 Vor produktiven Änderungen die bestehenden Sicherungsregeln in `AGENTS.md`
 beachten. Reine Code-/Prüfarbeit und additive neue Materialdateien benötigen

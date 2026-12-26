@@ -31,6 +31,7 @@ These are starting points. Add a case for the changed behaviour.
 | Change | Follow the existing path | First checks |
 | --- | --- | --- |
 | Settings or button copy | `src/App.tsx` → `SettingsMenu` or its child. Keep German source, accessible name and `src/i18n/en.json` aligned. Check the [settings brief (German)](design/01_SURFACE_LAB_UI_BRIEF.md#geordnetes-einstellungsmenü-30102026). | `test:ui-settings`, `test:ui-language` |
+| Canvas covers | `src/canvas/CoverButton.tsx` owns the toolbar and shortcut. `CoverTool.tsx` handles picking and free areas. `useCanvasCovers.tsx` commits one native change per selection. Bound covers keep `imageId` and local geometry. Free covers store `freeFrame` on the rectangle and use a teacher-only `free-tab` when open. `Jade.tsx` overlays the opaque scene with cached lighting. Local Room gets geometry keyed by public IDs. | `scripts/canvas-cover-browser-test.mjs`, `canvas-formatting-browser-test.mjs`, `room-presentation-browser-test.mjs`, `room-video-controller-browser-test.mjs` |
 | Shape formatting | `src/canvas/ShapeFormattingToolbar.tsx` changes the scene. `CanvasSurface.tsx` saves snapshots. Check projection and allowed values before adding a property. | `src/live/public-projection.test.ts`, `test:canvas-formatting-browser`, undo and reload |
 | Room output and input | `src/live/public-projection-plan.ts` → **root** `shared/live-canvas/protocol.ts` → `LiveViewerCanvas.tsx`. Commands return via `room-canvas-host.ts`. Keep engine conversion outside the protocol. | `test:live`, `test:room-input-browser`, `test:browser:clips` for clip changes |
 | Archive navigation and titles | `src/ArchiveNavigation.tsx` → `useLessonCatalog.ts` → `lesson-catalog.ts` and `archive-file-persistence.ts` → `archive-server.mjs`. Distinguish startup recovery from confirmed refresh. Browser saves identify pending trash edits so other tabs retain unrelated entries. | `src/lesson-catalog.test.ts`, `test:hardening-browser`, `test:archive-trash-browser` |
@@ -60,7 +61,7 @@ These are starting points. Add a case for the changed behaviour.
   over the local channel. Validated commands return to the teacher with generation
   and revision checks. Clips constrain the presentation camera, not access to
   confidential board content. See [Room input contract (German)](implementation/23_ROOM_CANVAS_INPUT_TEST.md).
-- **Private notes have a separate boundary.** `student-notes-store.mjs` handles
+- **Private notes have a separate boundary.** `lesson-notes-store.mjs` handles
   `_private/student-notes/`; these files do not enter Room or canvas inspection.
   Complete backups include them. File-authorised agents remain outside that
   interface boundary. See [data and privacy](DATA_AND_PRIVACY.md).

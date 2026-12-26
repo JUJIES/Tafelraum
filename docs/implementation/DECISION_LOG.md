@@ -2,6 +2,14 @@
 
 The public repository starts with an independently reviewed source snapshot. The local teacher canvas, Room Canvas, archive and agent kit are included. The [README](../../README.md) describes how to run this edition.
 
+## 2026-12-26 · Edge teacher toolbar
+
+The teacher toolbar reserves its own workspace slot. The grip selects or drags
+the dock side. Pointer, clip, cover, fit, notes and history share the strip.
+The framed eye and `^` use the existing cover controls. Pressed state drives
+the indicator, so motion can stop or be disabled without changing the tool.
+Room controls, scene data and archive format remain independent.
+
 ## 2026-12-07 · Retry a rolled-back macOS Room fullscreen request
 
 When Room reopens immediately after a fullscreen window closes, AppKit can

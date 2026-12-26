@@ -109,7 +109,7 @@ export function desktopFullscreenShortcutDecision({
 }
 
 /** German circumflex is a dead key; WebKit may swap the two ISO key codes. */
-export function desktopToolbarShortcutDecision({
+export function desktopCoverShortcutDecision({
   code,
   key,
   repeat,

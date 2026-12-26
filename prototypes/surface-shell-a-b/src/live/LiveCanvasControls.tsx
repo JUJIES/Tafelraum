@@ -1,14 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t, useUiLocale } from "../i18n";
+import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget } from '../widgets/timer';
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
-import { FluentToolbarIcon } from "../icons/FluentToolbarIcon";
+import { ClipGlyph } from "../ToolbarIcons";
 import { canBeMaterialClipElement, isMaterialClip, type ClipScrollAnchor, type ClipFrame, type PresentationClip } from "../canvas/clip-frames";
 import { StudentPreview } from "./StudentPreview";
-import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, ScanLine, Square, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Eye, Monitor, MonitorUp, Play, Square, X } from "lucide-react";
 import { nativeMacRoom, RoomCanvasHost } from './room-canvas-host';
 import { boundedCamera } from "./viewer-camera";
 import type { Viewport } from "../../../../shared/live-canvas/protocol";
@@ -32,7 +33,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
     previewOpen, setPreviewOpen, room, roomState, presenting: active,
     open, setOpen, pendingLesson, creatingClip, setCreatingClip,
     materialControls: {
-      showTimer: (id:string) => { if (active) room.showMaterial(id,'Timer'); },
+      showWidget: (id:string, title:string) => { if (active) room.showMaterial(id,title); },
       active,
       activeId: target.kind === 'material' ? target.id : null,
       show: (elementId:string) => {
@@ -62,7 +63,7 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
         if (isMaterialClip(clip)) {
           const element = api?.getSceneElements().find(candidate => candidate.id === clip.elementId && canBeMaterialClipElement(candidate));
           if (!element) return;
-          const title = isTimerWidget(element) ? 'Timer' : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
+          const title = isTimerWidget(element) ? 'Timer' : isWheelWidget(element) ? t('Glücksrad') : typeof element.customData?.sourceTitle === 'string' ? element.customData.sourceTitle : t("Material");
           room.showMaterial(clip.elementId, title, clip.id, clip.number);
         } else room.showClip(clip,scrollAnchor);
       },
@@ -95,11 +96,11 @@ export function useLiveCanvas(api: ExcalidrawImperativeAPI | null, lessonId: str
   };
 }
 
-export function LiveClipTool({ live, iconOnly = false, header = false }: {live: ReturnType<typeof useLiveCanvas>; iconOnly?: boolean; header?: boolean}) {
+export function LiveClipTool({ live, iconOnly = false }: {live: ReturnType<typeof useLiveCanvas>; iconOnly?: boolean}) {
   useUiLocale();
-  return <button type="button" className="tool-button live-clip-tool" title={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : t("Clip aufnehmen (C)")} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
+  return <button type="button" className="tool-button live-clip-tool" data-hint={live.creatingClip ? t("Material antippen oder Ausschnitt aufziehen") : undefined} aria-label={t("Clip aufnehmen")} aria-keyshortcuts="C" aria-pressed={live.creatingClip} disabled={!live.ready}
     onClick={() => live.setCreatingClip(!live.creatingClip)}>
-    {header ? <ScanLine aria-hidden="true" strokeWidth={1.8}/> : <FluentToolbarIcon name="clip"/>}{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
+    <ClipGlyph/>{!iconOnly && <span className="tool-button-label">{t("Clip aufnehmen")}</span>}
   </button>;
 }
 
@@ -155,6 +156,7 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     setChoice(null);
     void room.start();
   };
+  const showPresentationMenu = live.presenting || Boolean(roomState.error) || roomState.startup === "failed" || (nativeMacRoom() && (!inventory || inventory.devices.length >= 2));
   const {target} = roomState;
   const targetLabel=target.kind==='clip' ? `Clip ${target.clip.number}`
     :target.kind==='material'?(target.number ? t("Clip {0} · {1}", target.number, target.title) : t("Material · {0}", target.title)):target.kind==='waiting'?t("Clip auswählen"):'Canvas';
@@ -179,15 +181,15 @@ export function LiveCanvasControls({ live }: { live: ReturnType<typeof useLiveCa
     {live.previewOpen && <RoomPreview room={room} screen={roomState.screen} onFocus={live.focusArea} onClose={()=>live.setPreviewOpen(false)}/>}
     {!live.presenting&&<button type="button" className="live-host-trigger" disabled={!live.ready} onClick={startRoom}
       aria-label={t("Raumansicht starten")} title={t("Raumansicht starten")}><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht starten")}</span></button>}
-    <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
+    {showPresentationMenu && <button ref={triggerRef} type="button" className={`live-host-trigger ${live.presenting ? "has-session" : ""} ${roomState.ready ? "is-live" : ""}`} aria-expanded={live.open} aria-controls="live-host-panel" title={t("Präsentieren")}
       aria-label={live.presenting ? `Room Canvas, ${roomStartupLabel??targetLabel}` : t("Präsentieren")}
       disabled={!live.ready}
       onClick={() => live.setOpen(!live.open)}>
       {live.presenting ? <><Monitor aria-hidden="true"/><span className="live-host-title">{t("Raumansicht")}</span></> : <ChevronDown aria-hidden="true"/>}
       {live.presenting && <span className="live-host-mode" data-mode={roomStartupLabel?'canvas':target.kind} data-empty={roomState.startup==='failed'}>{roomStartupLabel??targetModeLabel}</span>}
-    </button>
+    </button>}
     {hasTarget&&<button type="button" className="live-target-clear" aria-label={t("Inhalt ausblenden")} title={t("Inhalt ausblenden")} onClick={()=>room.waitForClip()}><X aria-hidden="true"/></button>}
-    {live.open && <div id="live-host-panel" ref={panelRef} className="live-host-panel" role="region" aria-label={t("Präsentieren")}>
+    {showPresentationMenu && live.open && <div id="live-host-panel" ref={panelRef} className="live-host-panel" role="region" aria-label={t("Präsentieren")}>
       <div className="live-host-heading"><h2>{t("Präsentieren")}</h2><button className="live-host-icon" aria-label={t("Schließen")} onClick={() => { live.setOpen(false); triggerRef.current?.focus(); }}><X/></button></div>
       {!roomState.active&&nativeMacRoom()&&inventory && inventory.devices.length>=2&&
         <label className="live-host-copy">{t("Bildschirm für die Klasse")}

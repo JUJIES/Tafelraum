@@ -226,10 +226,9 @@ function InlineLessonTitle({ initialValue = "", scheduledFor, onCancel, onSubmit
 }
 
 import {AgentActivityMark,type LessonActivities} from './agent-activity';
-export function ArchiveNavigation({ activities, classesEditable, onEditStudents, onClassSave, activeClassId, activeLessonId, isOpen, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
+export function ArchiveNavigation({ activities, classesEditable, onClassSave, activeClassId, activeLessonId, isOpen, lessonClasses, onArchiveItemTrash, onClassSelect, onDuplicateArchiveItem, onLessonCreate, onLessonRename, onLessonSelect, onOrderChange, onPasteArchiveItem, onSeriesCreate, onSeriesRename, onSubjectCreate, onSubjectRename, onTrashRestore, trashItems }: {
   activities: LessonActivities;
   classesEditable: boolean;
-  onEditStudents(id: string, anchor: DOMRect): void;
   onClassSave(id: string, label: string, previousLabel?: string): Promise<void>;
   activeClassId: string;
   activeLessonId: string;
@@ -592,7 +591,7 @@ export function ArchiveNavigation({ activities, classesEditable, onEditStudents,
     <>
     <aside className="archive-panel" id="archive-navigation" aria-label={t("Unterricht")} aria-hidden={!isOpen} inert={!isOpen}>
       <div className="archive-panel-header">
-        <ClassPicker onEditStudents={onEditStudents} classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
+        <ClassPicker classes={lessonClasses} activeId={activeClass.id} enabled={classesEditable} onSave={onClassSave}
           trashUnavailableReason={archiveTrashDecision(lessonClasses, { kind: "class", lessonClass: activeClass }, activeLessonId).unavailableReason}
           onTrash={() => onArchiveItemTrash({ kind: "class", lessonClass: activeClass })}
           onSelect={(id) => {

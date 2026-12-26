@@ -5,6 +5,21 @@ Stand: 29.10.2026; lokal in 0.1.82 installiert. Versionierter lokaler Vorbereitu
 Canvas-Port, Engine und bestehende Archivschreibqueue bleiben kanonisch.
 Kein zweites Canvas-/Material-/Planungsmodell, kein Remote- oder Room-Agent.
 
+## Materialrevisionen · Arbeitsstand 07.12.2026
+
+Die Sitzung meldet `capabilities.replaceMaterial` und `capabilities.remove`.
+Die Operationen gehören zum vorhandenen `apply` mit `expectedRevision`.
+`replaceMaterial` verwendet `elementId` und den relativen `path` aus dem
+Stundenbestand. ID, Rahmen und Clipbindung bleiben stabil. Kompatibel sind
+leere HTML-Formulare gleichen Seitenformats sowie unbeschnittene Bilder und
+PDF-Seiten derselben Art und Proportion. Die bisherige Seitennummer bestimmt
+die neue Rasterseite. Alle Seiten gemeinsam beauftragen. Bei unbekanntem
+HTML-Zustand oder Antworten wird abgelehnt. `remove` mit `elementId` entfernt
+nur eine freie Archivplatzierung ohne Clip und Gruppenbindung. Für reine
+CSS-Korrekturen gilt der [Archivweg](47_TEACHING_AGENT.md).
+Die Funktionen sind anbieterunabhängig. Die Sitzung meldet unterstützte
+Operationen, keine pauschale Berechtigung zur Datenweitergabe oder Löschung.
+
 ## Anschluss und Zuständigkeit
 
 `canvas-agent-server.mjs` ist derselbe RAM-Broker im Desktopserver und Vite.

@@ -1,6 +1,6 @@
 import { t, useUiLocale } from "./i18n";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Check, ChevronDown, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ArchiveClassDefinition } from "./lesson-catalog";
 
 type Props = {
@@ -10,13 +10,12 @@ type Props = {
   onSelect(id: string): void;
   onTrash(id: string): void;
   trashUnavailableReason?: string;
-  onEditStudents(id: string, anchor: DOMRect): void;
   onSave(id: string, label: string, previousLabel?: string): Promise<void>;
   onContextMenu(event: MouseEvent<HTMLButtonElement>): void;
   onContextKey(event: KeyboardEvent<HTMLButtonElement>): void;
 };
 
-export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, trashUnavailableReason, onEditStudents, onSave, onContextMenu, onContextKey }: Props) {
+export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, trashUnavailableReason, onSave, onContextMenu, onContextKey }: Props) {
   useUiLocale();
   const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<{ id: string; previousLabel?: string } | null>(null);
@@ -126,7 +125,6 @@ export function ClassPicker({ classes, activeId, enabled, onSelect, onTrash, tra
             </button>)}
           </div>
           <div className="class-picker-actions">
-            <button type="button" disabled={!enabled} onClick={() => { const anchor = trigger.current?.getBoundingClientRect(); close(); if (anchor) onEditStudents(active.id, anchor); }}><Users size={17} aria-hidden="true"/><span>{t("Schüler:innen bearbeiten")}</span></button>
             <button type="button" disabled={!enabled} onClick={() => {
               setName(""); setError(""); setEditor({ id: `class-${crypto.randomUUID()}` });
             }}><Plus size={18} aria-hidden="true" /><span>{t("Klasse oder Kurs anlegen")}</span></button>

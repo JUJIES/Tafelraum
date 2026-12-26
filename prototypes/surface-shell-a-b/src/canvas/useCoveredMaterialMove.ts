@@ -1,13 +1,12 @@
 import { CaptureUpdateAction, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { coverBundleGroupId, isCoverTarget, type CoverTarget, type ImageCoverFrame } from "./canvas-cover-scene";
+import { useCallback, useEffect, useRef } from "react";
+import { coverBundleGroupId, type CoverTarget } from "./canvas-cover-scene";
 import { applyMaterialBundleMove, type MaterialBundleMoveDrag, type MaterialMovePhase } from "./apply-material-bundle-move";
 
 export function useCoveredMaterialMove(
   api: ExcalidrawImperativeAPI | null,
-  imageCoverFrame: ImageCoverFrame | null,
   transformDragThreshold: number,
 ) {
   const materialBundleMoveDrag = useRef<MaterialBundleMoveDrag | null>(null);
@@ -24,6 +23,7 @@ export function useCoveredMaterialMove(
     image: CoverTarget,
     cover: ExcalidrawElement,
     elements: readonly ExcalidrawElement[],
+    firstMove?: {clientX:number;clientY:number},
   ) => {
     if (!api) return;
     if (materialBundleMoveDrag.current) {
@@ -41,7 +41,7 @@ export function useCoveredMaterialMove(
     event.preventDefault();
     event.stopPropagation();
     materialBundleMoveDrag.current = {
-      moved: false,
+      moved: Boolean(firstMove),
       pointerId: event.pointerId,
       startClientX: event.clientX,
       startClientY: event.clientY,
@@ -57,16 +57,8 @@ export function useCoveredMaterialMove(
       },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
+    if(firstMove)applyMaterialBundleMove(api,materialBundleMoveDrag.current,"move",firstMove);
   }, [api]);
-
-  const startCoveredMaterialDragFromFrame = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!api || !imageCoverFrame || !imageCoverFrame.isFull || (event.pointerType === "mouse" && event.button !== 0)) return;
-    const elements = api.getSceneElements();
-    const image = elements.find((element) => element.id === imageCoverFrame.imageId);
-    const cover = elements.find((element) => element.id === imageCoverFrame.coverId && !element.isDeleted);
-    if (!image || !isCoverTarget(image) || !cover) return;
-    startCoveredMaterialDrag(event, image, cover, elements);
-  }, [api, imageCoverFrame, startCoveredMaterialDrag]);
 
   useEffect(() => {
     const route = (phase: MaterialMovePhase, event: PointerEvent) => {
@@ -93,5 +85,5 @@ export function useCoveredMaterialMove(
     };
   }, [api, transformDragThreshold]);
 
-  return { startCoveredMaterialDrag, startCoveredMaterialDragFromFrame, isCoveredMaterialMoving };
+  return { startCoveredMaterialDrag, isCoveredMaterialMoving };
 }

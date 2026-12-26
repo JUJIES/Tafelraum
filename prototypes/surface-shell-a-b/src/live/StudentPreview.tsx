@@ -20,7 +20,7 @@ function PreviewContent({preview,pointer}:{preview:RoomPreview;pointer:HostPoint
   // Keep the current safe view mounted while preparing this generation's next
   // blob URLs. Returning null here restarted the engine on every changed tile.
   const scene=preview.scene.assetIds.every(id=>prepared.assets[id])?preview.scene:prepared.scene;
-  return <Suspense fallback={null}><CanvasViewer key={scene.presentation?.mode} scene={scene} renderVersion={preview.renderVersion} hostPointer={pointer} previewAssets={prepared.assets} roomMedia={preview.roomMedia} roomTimers={preview.roomTimers}/></Suspense>;
+  return <Suspense fallback={null}><CanvasViewer key={scene.presentation?.mode} scene={scene} renderVersion={preview.renderVersion} hostPointer={pointer} previewAssets={prepared.assets} roomMedia={preview.roomMedia} roomTimers={preview.roomTimers} roomWheels={preview.roomWheels}/></Suspense>;
 }
 export function StudentPreview({preview,pointer,onClose,onFocus,screen}:{preview:RoomPreview|null;pointer:HostPointerChannel;onClose():void;onFocus(bounds:Viewport):void;screen?:{width:number;height:number}|null}) {
   useUiLocale();
@@ -33,7 +33,7 @@ export function StudentPreview({preview,pointer,onClose,onFocus,screen}:{preview
   useLayoutEffect(()=>{
     const node=windowRef.current;
     if(!node)return;
-    const history=document.querySelector<HTMLElement>('.canvas-history-actions');
+    const history=document.querySelector<HTMLElement>('.activity-anchor');
     const ratio=screen?.width&&screen?.height?screen.width/screen.height:16/9;
     const measure=()=>{
       const historyRect=history?.getBoundingClientRect();
@@ -66,7 +66,7 @@ export function StudentPreview({preview,pointer,onClose,onFocus,screen}:{preview
     }} onPointerMove={event=>{const d=drag.current;if(!d)return;const rect=windowRef.current!.getBoundingClientRect();
       const left=Math.max(8,Math.min(innerWidth-rect.width-8,d.left+event.clientX-d.x));
       const maxTop=Math.max(8,innerHeight-rect.height-8);
-      const history=document.querySelector<HTMLElement>('.canvas-history-actions')?.getBoundingClientRect();
+      const history=document.querySelector<HTMLElement>('.activity-anchor')?.getBoundingClientRect();
       const minTop=history&&left<history.right+12&&left+rect.width>history.left-12?Math.min(maxTop,history.bottom+12):8;
       setPosition({left,top:Math.max(minTop,Math.min(maxTop,d.top+event.clientY-d.y))});}}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}>

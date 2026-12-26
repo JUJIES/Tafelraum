@@ -1,0 +1,14 @@
+.lesson-notes-popup { position: fixed; z-index: 1200; width: min(360px, calc(100vw - 24px)); overflow: auto; box-sizing: border-box; padding: 10px 18px 16px; color: var(--text, #243a35); background: var(--toolbar, #fff); border: 1px solid var(--line-strong, #dce2dd); border-radius: 16px; box-shadow: 0 12px 40px #132d2920; font-size: 14px; }
+.lesson-notes-popup header { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; }
+.lesson-notes-popup header strong { font-size: 15px; font-weight: 600; }
+.lesson-notes-popup button { color:inherit; background:transparent; border:0; border-radius:8px; min-height:48px; padding:8px 12px; cursor:pointer; font:inherit; }
+.lesson-notes-popup header button { width:48px; display:grid; place-items:center; margin-right:-10px; }
+.lesson-notes-popup button:hover { background:var(--toolbar-strong, #edf2ee); }
+.lesson-notes-popup textarea {
+  display:block; width:100%; min-height:9em; max-height:50vh; resize:vertical;
+  box-sizing:border-box; padding:10px 12px; font:inherit; line-height:1.55; color:inherit;
+  background:transparent; border:1px solid var(--line-strong, #dce2dd); border-radius:9px;
+}
+.lesson-notes-popup textarea:focus-visible { outline:2px solid var(--accent, #39786b); outline-offset:2px; }
+.lesson-notes-error { font-size:12px; color:var(--danger, #a54035); line-height:1.5; }
+.lesson-notes-error button { text-decoration:underline; min-height:36px; padding:4px; }

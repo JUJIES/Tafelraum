@@ -41,6 +41,15 @@ export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string
        show(lessonId,job.id,command.type==='clip'?'Ordnet die Clips':'Ordnet den Canvas','working',job.expiresAt);
        const materialSignal=AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,job.expiresAt-Date.now()))]);
        const placements=command.type==='apply'?command.operations.filter(op=>op.type==='material'):[];
+       if(command.type==='apply'&&command.operations.some(op=>op.type==='replaceMaterial')){
+         const {objects}=port.inspectAgentCanvas();
+         for(const op of command.operations){
+           if(op.type!=='replaceMaterial')continue;
+           const target=objects.find(item=>item.id===op.elementId);
+           if(!target||target.locked)throw new Error('Material fehlt oder ist gesperrt.');
+           placements.push({type:'material',key:'replace:'+target.id,path:op.path,x:target.x,y:target.y});
+         }
+       }
        const materials=await resolveAgentMaterials(lessonId,placements,items=>{
          if(closed||Date.now()>=job.expiresAt)return;
          if(items.length&&items.every(item=>item.kind==='image')){

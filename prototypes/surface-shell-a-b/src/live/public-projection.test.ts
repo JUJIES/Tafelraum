@@ -321,3 +321,11 @@ test("rounded HTML cover transitions use contour bounds rather than the native f
   for (const [x,y] of corner) assert.ok(Math.abs(Math.hypot(x-14,y-14)-14) < 0.000001);
   assert.equal(sanitizePublicElements([cover], createPublicIds())[0].type, "line");
 });
+
+test('wheel entries are excluded from the public drawing', () => {
+  const wheel = element('private-wheel', { customData: {
+    surfaceKind:'wheel-widget', wheelEntries:['Synthetic Alice','Synthetic Bob'], wheelSoundEnabled:true,
+  } });
+  assert.doesNotMatch(JSON.stringify(sanitizePublicElements([wheel], createPublicIds())),
+    /private-wheel|wheelEntries|Synthetic Alice|Synthetic Bob|wheelSoundEnabled/);
+});

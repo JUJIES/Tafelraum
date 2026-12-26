@@ -17,7 +17,7 @@ import React from 'react';import {createRoot} from 'react-dom/client';
 import {DocumentImageEditor} from '/src/canvas/DocumentImageEditor.tsx';
 import {CanvasRecoveryDialog} from '/src/canvas/CanvasRecoveryDialog.tsx';
 import {MobileCaptureControls} from '/src/MobileCaptureControls.tsx';
-import {StudentNotes,CourseStudentsEditor} from '/src/StudentNotes.tsx';
+import {LessonNotes} from '/src/LessonNotes.tsx';
 import {ShortcutHelp} from '/src/ShortcutHelp.tsx';
 import {DistributionSettings} from '/src/DistributionSettings.tsx';
 import '/src/styles.css';
@@ -30,15 +30,14 @@ const components={
  document:()=>h(DocumentImageEditor,{source,result,fixedRect:null,angle:0,mirrorX:false,mirrorY:false,saving:false,error:null,onCancel:noop,onApply:noop}),
  recovery:()=>h(CanvasRecoveryDialog,{resolve:noop}),
  capture:()=>h(MobileCaptureControls,{capture:{state:{session:{title:'Synthetic lesson',connected:true,savedCount:0}},busy:false,error:null,change:async()=>true},open:true,onClose:noop,lessonId:'synthetic',lessonTitle:'Synthetic lesson'}),
- notes:()=>h(StudentNotes,{lessonId:'synthetic',anchor,onClose:noop,onEditStudents:noop}),
- roster:()=>h(CourseStudentsEditor,{classId:'synthetic',anchor,onClose:noop}),
+ notes:()=>h(LessonNotes,{lessonId:'synthetic',anchor,onClose:noop}),
  shortcuts:()=>h(ShortcutHelp),ai:()=>h(DistributionSettings),
 };
 createRoot(document.getElementById('root')).render(h('div',{className:'app-shell'},h(components[kind])));
 </script></body></html>`;
 const server=await createServer({configFile:false,root:app,cacheDir:path.join(temporary,'vite'),server:{host:'127.0.0.1',port:0,watch:{ignored:['**/agent-kit/**','**/.agent-kit-*/**']}},plugins:[react(),{name:'button-audit',configureServer(vite){vite.middlewares.use((req,res,next)=>{
  if(req.url?.startsWith('/audit.html')){void vite.transformIndexHtml('/audit.html',html).then(body=>{res.setHeader('Content-Type','text/html');res.end(body);});return;}
- if(req.url?.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url.includes('sentence-check')?{supported:true,configured:true}:req.url.includes('student-notes')?{lessonId:'synthetic',classId:'synthetic',rows:[]}: {classId:'synthetic',revision:'fixture',students:[]}));return;}next();
+ if(req.url?.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url.includes('sentence-check')?{supported:true,configured:true}:{archiveKey:'test',lessonId:'synthetic',text:'',revision:null}));return;}next();
 });}}]});
 const results=[],errors=[];let browser;
 async function state(button){return button.evaluate(el=>{const s=getComputedStyle(el);return {outline:s.outlineStyle,background:s.backgroundColor,border:s.borderColor,color:s.color,filter:s.filter};});}
@@ -49,13 +48,12 @@ try{
   browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:1280,height:1000}});
   await context.route('**/*',route=>route.request().url().startsWith(origin)||/^(data:|blob:)/.test(route.request().url())?route.continue():route.abort());
   const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));
-  for(const theme of ['light','dark'])for(const kind of ['document','recovery','capture','notes','roster','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
+  for(const theme of ['light','dark'])for(const kind of ['document','recovery','capture','notes','shortcuts',...(distribution.profile==='personal'?['ai']:[])]){
    await page.goto(origin+'/audit.html?kind='+kind);await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    if(kind==='shortcuts')await page.getByRole('button',{name:'Tastenkürzel',exact:true}).click();
    if(kind==='ai')await page.getByRole('button',{name:'KI-Anschluss',exact:true}).click();
    const dialog=page.getByRole('dialog');await dialog.waitFor();
-   if(kind==='notes')await dialog.getByRole('button',{name:'Namen hinterlegen',exact:true}).waitFor();
-   if(kind==='roster')await dialog.locator('input').first().waitFor();
+   if(kind==='notes')await dialog.getByRole('textbox',{name:'Stundennotizen',exact:true}).waitFor();
    if(kind==='ai')await dialog.getByText('Hinterlegt',{exact:true}).waitFor();
    const buttons=dialog.locator('button:enabled:not(.document-image-handle):not([aria-pressed="true"])');
    let count=0;

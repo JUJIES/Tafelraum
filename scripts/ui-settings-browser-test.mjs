@@ -170,7 +170,9 @@ try {
   await room.getByRole('button',{name:'Werkzeugleiste einblenden',exact:true}).click();
   const hide=room.getByRole('button',{name:'Werkzeugleiste ausblenden',exact:true});await hide.waitFor();
   await hide.focus();assert.equal(await hide.evaluate(el=>getComputedStyle(el).outlineStyle),'none','Room shares the ring-free button focus');
-  assert.equal(await hide.locator('.fluent-toolbar-icon').getAttribute('style'),await page.locator('.toolbar-visibility-button .fluent-toolbar-icon').getAttribute('style')); 
+  assert.ok(await hide.locator('.fluent-toolbar-icon').isVisible());
+  const teacherHide = page.getByRole('button',{name:'Werkzeugleiste ausblenden',exact:true});
+  assert.ok(await teacherHide.locator('svg').isVisible());
   assert.equal(await hide.evaluate(el=>getComputedStyle(el).color),await room.locator('.room-tools__drag').evaluate(el=>getComputedStyle(el).color));
   const position=await room.locator('.room-tools').boundingBox();
   await room.screenshot({path:path.join(output,name+'-room-toolbar.png'),animations:'disabled'});

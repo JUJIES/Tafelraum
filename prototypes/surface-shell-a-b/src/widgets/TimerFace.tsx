@@ -1,17 +1,17 @@
 import { t, useUiLocale } from "../i18n";
-import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Check, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useTimerDisplay } from './useTimerDisplay';
+import { Check, Pause, Play, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 import { timerDisplayTime, timerRemainingMs, type TimerAction, type TimerWidget } from './timer';
 import { parseTimerDuration, timerDialAngleAtPoint, timerDialArc, timerDialDuration, timerDialFraction, timerDialFractionAtPoint,
   timerDialLabels, timerDialLocalPoint, timerDialPoint, timerDialStops, timerDurationLabel } from './timer-dial';
 
 type Props = { widget: TimerWidget; onAction?(id: string, action: TimerAction, revision: number): void;
-  disabled: boolean; configurationDisabled: boolean; readOnly?: boolean };
+  disabled: boolean; configurationDisabled: boolean; readOnly?: boolean; jade?: boolean };
 
 /** Shared teacher/Room surface: gestures preview locally and commit once. */
-export function TimerFace({ widget, onAction, disabled, configurationDisabled, readOnly = false }: Props) {
+export function TimerFace({ widget, onAction, disabled, configurationDisabled, readOnly = false, jade = false }: Props) {
   useUiLocale();
-  const [, refreshClock] = useState(0);
   const timeId = useId();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
@@ -29,26 +29,24 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
     window.addEventListener('blur', cancel);
     return () => window.removeEventListener('blur', cancel);
   }, []);
-  useEffect(() => {
-    if (widget.status !== 'running') return;
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    const tick = () => refreshClock(version => version + 1);
-    let interval = setInterval(tick, motion.matches ? 1000 : 50);
-    const change = () => { clearInterval(interval); interval = setInterval(tick, motion.matches ? 1000 : 50); };
-    motion.addEventListener('change', change);
-    return () => { clearInterval(interval); motion.removeEventListener('change', change); };
-  }, [widget.status, widget.deadline]);
-
   const running = widget.status === 'running';
   const blocked = readOnly || disabled || configurationDisabled || running || editing;
   const now = Date.now();
   const remaining = timerRemainingMs(widget, now);
-  const selection = draft ?? widget.durationSeconds;
+  const typedDuration = editing ? parseTimerDuration(text) : null;
+  const selection = draft ?? typedDuration ?? widget.durationSeconds;
+  const StartIcon = running ? Pause : Play;
   const fraction = timerDialFraction(selection);
+  const { dial, surface, progress } = useTimerDisplay(widget, fraction, jade);
+  const caption = widget.status === 'finished' ? t("Zeit abgelaufen") : widget.status === 'paused' && draft === null ? t("Pausiert") : t("Minuten");
+  const previousCaption = useRef(caption);
+  useLayoutEffect(() => { if (!running) previousCaption.current = caption; }, [caption, running]);
   const knob = timerDialPoint(fraction);
   const circumference = 2 * Math.PI * 96;
   const display = draft === null ? timerDisplayTime(widget, now)
     : timerDisplayTime({ ...widget, status: 'ready', remainingMs: draft * 1000, deadline: null }, now);
+  const previousDisplay = useRef(display);
+  useLayoutEffect(() => { previousDisplay.current = display; }, [display]);
   const action = (value: TimerAction, revision = widget.revision) => onAction?.(widget.id, value, revision);
   const commit = (seconds: number, revision = widget.revision) => {
     const current = latest.current;
@@ -61,7 +59,7 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
     return { seconds: timerDialDuration(timerDialFractionAtPoint(point, previousAngle)), angle: timerDialAngleAtPoint(point, previousAngle) };
   };
   return <>
-    <div className={`timer-widget__dial${running ? ' is-running' : ''}${widget.status === 'finished' ? ' is-finished' : ''}`}
+    <div ref={dial} className={`timer-widget__dial${running ? ' is-running' : ''}${widget.status === 'finished' && !editing ? ' is-finished' : ''}`}
       onPointerDown={event => {
         if (blocked || gesture.current || !event.isPrimary || event.button !== 0
           || (event.target as Element).closest('.timer-widget__time, .timer-widget__editor')) return;
@@ -83,11 +81,12 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
         event.currentTarget.releasePointerCapture(event.pointerId);
         commit(current.seconds, current.revision);
       }} onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}>
+      {jade && <canvas ref={surface} className="timer-widget__glass" width={600} height={584} aria-hidden="true"/>}
       <svg viewBox="0 0 300 292" aria-hidden="true">
         <circle className="timer-widget__face" cx="150" cy="146" r="91"/>
         {running || readOnly ? <>
           <circle className="timer-widget__trail" cx="150" cy="146" r="96"/>
-          <circle className="timer-widget__progress" cx="150" cy="146" r="96" strokeDasharray={circumference}
+          <circle ref={progress} className="timer-widget__progress" cx="150" cy="146" r="96" strokeDasharray={circumference}
             strokeDashoffset={circumference * (1 - Math.min(1, Math.max(0, remaining / (widget.durationSeconds * 1000))))}
             transform="rotate(-90 150 146)"/>
         </> : <>
@@ -100,8 +99,11 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
           <circle className="timer-widget__knob" cx={knob.x} cy={knob.y} r="8"/>
         </>}
       </svg>
-      {!running && !readOnly && timerDialStops.map((seconds, index) => {
+      {(!running || jade) && !readOnly && timerDialStops.map((seconds, index) => {
         const point = timerDialPoint(index / 10, 122);
+        if (running) return <span key={seconds} aria-hidden="true" className="timer-widget__fading-stop"
+          style={{ left: point.x, top: point.y, opacity: `clamp(0, calc(var(--scale-ink, 0) * 1.6 - ${(10-index)*.055}), 1)` }}
+          data-active={selection === seconds}>{timerDialLabels[index]}</span>;
         return <button key={seconds} type="button" className="timer-widget__stop" data-duration={seconds}
           style={{ left: point.x, top: point.y }} disabled={blocked}
           aria-label={timerDurationLabel(seconds)} aria-pressed={selection === seconds}
@@ -110,12 +112,16 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
         </button>;
       })}
       {editing ? <form className="timer-widget__editor" onSubmit={event => {
-        event.preventDefault(); const seconds = parseTimerDuration(text);
-        if (seconds === null) { setInvalid(true); return; }
-        setEditing(false); commit(seconds);
+        event.preventDefault();
+        if (typedDuration === null) {
+          setInvalid(true);
+          event.currentTarget.querySelector('input')?.select();
+          return;
+        }
+        setEditing(false); commit(typedDuration);
       }} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { setEditing(false); setInvalid(false); } }}>
         <input aria-label={t("Dauer in Minuten:Sekunden")} aria-invalid={invalid} aria-describedby={invalid ? `${timeId}-error` : undefined}
-          autoFocus value={text} maxLength={7} onFocus={event => event.currentTarget.select()}
+          className={text.length > 5 ? 'is-long' : undefined} autoFocus value={text} maxLength={7} onFocus={event => event.currentTarget.select()}
           disabled={disabled || configurationDisabled} onChange={event => { setText(event.target.value); setInvalid(false); }}/>
         <div className="timer-widget__editor-actions">
           <button type="submit" aria-label={t("Übernehmen")} disabled={disabled || configurationDisabled}><Check aria-hidden="true"/></button>
@@ -126,15 +132,21 @@ export function TimerFace({ widget, onAction, disabled, configurationDisabled, r
         disabled={readOnly || disabled || configurationDisabled || running || draft !== null} onClick={() => {
           setText(`${Math.floor(widget.durationSeconds / 60)}:${String(widget.durationSeconds % 60).padStart(2, '0')}`); setEditing(true);
         }}>
-        <span id={timeId} role={readOnly?undefined:'timer'} aria-live="off" className={display.length > 5 ? 'is-long' : undefined}>{display}</span>
-        <small>{widget.status === 'finished' ? t("Zeit abgelaufen") : widget.status === 'paused' && draft === null ? t("Pausiert") : t("Minuten")}</small>
+        <span id={timeId} role={readOnly?undefined:'timer'} aria-live="off" className={display.length > 5 ? 'is-long' : undefined}>
+          {jade && running ? [...display].map((digit, i) =>
+            <span className={previousDisplay.current.at(i - display.length) !== digit ? 'timer-widget__digit is-changing' : 'timer-widget__digit'} key={`${display.length - i}-${digit}`}>{digit}</span>) : display}
+        </span>
+        <small>{jade && running ? previousCaption.current : caption}</small>
       </button>}
     </div>
     {!readOnly && <div className="timer-widget__actions">
       <button className="timer-widget__secondary" type="button" aria-label={t("Zurücksetzen")} title={t("Zurücksetzen")}
         disabled={disabled || editing || draft !== null} onClick={() => action({ type: 'reset' })}><RotateCcw aria-hidden="true"/></button>
       <button className="timer-widget__start" type="button" disabled={disabled || editing || draft !== null}
-        onClick={() => action({ type: running ? 'pause' : 'start' })}>{running ? 'Pause' : widget.status === 'paused' ? t("Weiter") : t("Starten")}</button>
+        onClick={() => action({ type: running ? 'pause' : 'start' })}>
+        <StartIcon size={16} fill="currentColor" aria-hidden="true"/>
+        {running ? 'Pause' : widget.status === 'paused' ? t("Weiter") : t("Starten")}
+      </button>
       <button className="timer-widget__secondary" type="button" aria-label={widget.soundEnabled ? t("Ton ausschalten") : t("Ton einschalten")}
         title={widget.soundEnabled ? t("Ton ausschalten") : t("Ton einschalten")} aria-pressed={widget.soundEnabled}
         disabled={disabled || configurationDisabled || editing || draft !== null}

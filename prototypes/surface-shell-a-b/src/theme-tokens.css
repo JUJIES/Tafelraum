@@ -135,10 +135,10 @@
 [data-theme-variant="calm"] :is(.toolbar, .room-tools__items) {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line-strong));
 }
-[data-theme-variant="calm"] :is(.tool-group .tool-button, .room-tools__items > button)[aria-pressed="true"] {
+[data-theme-variant="calm"] .room-tools__items > button[aria-pressed="true"] {
   position: relative;
 }
-[data-theme-variant="calm"] :is(.tool-group .tool-button, .room-tools__items > button)[aria-pressed="true"]::after {
+[data-theme-variant="calm"] .room-tools__items > button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
   bottom: 1px;

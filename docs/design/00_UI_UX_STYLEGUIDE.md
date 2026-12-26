@@ -22,6 +22,8 @@ A single **Add material** button is enough when its effect is clear. A confirmat
 
 Use `lucide-react` for shell and contextual actions. The dockable primary toolbar is a deliberate exception. It uses official Microsoft Fluent System Icons with their original 24-pixel geometry. Keep one icon family within a control group. Do not redraw an available standard icon. Semantic colour may be applied to existing separate fills or unchanged masks. A custom product icon needs an identifiable meaning and a documented reason.
 
+In the teacher toolbar the active tool uses a slightly enlarged green icon. Preserve ink and shape colour previews. Only hover and keyboard focus add a background. Room controls keep their own selection indicator.
+
 Horizontal teaching toolbars use an icon and short label. A narrow vertical toolbar can use familiar icons alone if each has a tooltip, an accessible name and a clear active state. Icon-only global actions such as undo, redo and fullscreen also need accessible names. Keep unfamiliar symbols labelled. Maintain legibility and contrast at classroom viewing distance.
 
 Give the canvas the largest uninterrupted area. Group tools by task and distinguish tool selection from global actions. Show stroke width and colour only where relevant. Keep reset, diagnostics and infrequent settings out of the primary tool group. Use spacing for grouping before adding dividers, headings, shadows or cards.

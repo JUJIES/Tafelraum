@@ -14,6 +14,10 @@ const usage = `Tafelraum Unterricht organisieren (nur laufender lokaler Archivse
   import --lesson ... --file Datei [--work-id UUID]
   link --lesson ... --link https://... [--title Titel] [--work-id UUID]
   install-html --lesson ... --source-dir Ordner --mode worksheet|digital [--work-id UUID]
+  style-status --lesson ... --path Paketpfad [--name style.css]
+  update-style --lesson ... --path Paketpfad --revision SHA256 --file Datei.css [--name style.css]
+  restore-style --lesson ... --path Paketpfad --revision SHA256 --restore SHA256 [--name style.css]
+  request-delete --lesson ... --path Materialpfad (Bestätigung in der Lehreransicht)
   rename --lesson ... --path Materialpfad --name Name --previous-name Bisheriger-Name
   order --lesson ... --file JSON-mit-paths-und-previousPaths
   work-start --lesson ... --work-id UUID [--work-scope canvas|archive] [--work-preparation images]
@@ -26,7 +30,7 @@ Keine automatische Zielwahl, Canvasplatzierung, Löschung oder Datei-Fallbacks.`
 
 export function parseTeachingArguments(argv) {
   const [action,...rest]=argv, options={};
-  const names=new Set(['query','lesson','class','subject','series','title','date','lesson-id','file','link','source-dir','mode','path','name','previous-name','url','archive-root','session','request-id','work-id','work-scope','work-preparation']);
+  const names=new Set(['query','lesson','class','subject','series','title','date','lesson-id','file','link','source-dir','mode','path','name','previous-name','url','archive-root','session','request-id','work-id','work-scope','work-preparation','revision','restore']);
   for(let index=0;index<rest.length;index+=2){
     const key=rest[index]?.replace(/^--/,''),value=rest[index+1];
     if(!rest[index]?.startsWith('--')||!names.has(key)||typeof value!=='string'||value.startsWith('--')||key in options)throw new Error('Ungültige oder doppelte Option: '+rest[index]);
@@ -73,7 +77,7 @@ export function createTeachingClient(origin) {
 
 export async function runTeachingCommand(action,o={},log=()=>{}) {
   if(!action||action==='--help'||action==='help')return {help:usage};
-  if(!['status','find','resolve','materials','create','import','link','install-html','rename','order','open','refresh','context','job','work-start','work-heartbeat','work-finish','work-cancel'].includes(action))throw new Error('Unbekannter Befehl. --help verwenden.');
+  if(!['status','find','resolve','materials','create','import','link','install-html','style-status','update-style','restore-style','request-delete','rename','order','open','refresh','context','job','work-start','work-heartbeat','work-finish','work-cancel'].includes(action))throw new Error('Unbekannter Befehl. --help verwenden.');
   const client=createTeachingClient(o.url),{request}=client;
   const status=await request('/api/archive/status');
   if(!status.available||typeof status.archiveRoot!=='string'||!path.isAbsolute(status.archiveRoot))throw new Error('Aktive Archivbasis ist nicht verfügbar.');
@@ -118,6 +122,33 @@ export async function runTeachingCommand(action,o={},log=()=>{}) {
   }
   const base=`/api/archive/lessons/${encodeURIComponent(lesson.id)}/materials`;
   if(action==='materials')return {lesson,...await request(base)};
+  if(['style-status','update-style','restore-style'].includes(action)){
+    const [folder,id,...extra]=(o.path??'').split('/');
+    const name=o.name??'style.css';
+    if(folder!==interactiveMaterialFolderName||!id||extra.length||!(/^[a-z0-9][a-z0-9._-]*$/i.test(id))||
+       !/^[a-z0-9][a-z0-9._-]*\.css$/i.test(name))throw new Error('Exakten Paketpfad aus materials und CSS-Dateinamen angeben.');
+    const route=base+'/worksheet-style/'+encodeURIComponent(id)+'/'+encodeURIComponent(name);
+    if(action==='style-status')return {lesson,...await request(route)};
+    if(!/^[a-f0-9]{64}$/.test(o.revision??''))throw new Error('Aktuellen Stand mit style-status lesen.');
+    const body={expectedRevision:o.revision};
+    if(action==='update-style'){
+      if(!o.file||!o.file.toLowerCase().endsWith('.css'))throw new Error('CSS-Datei fehlt.');
+      body.css=await readFile(o.file,'utf8');
+    }else{
+      if(!/^[a-f0-9]{64}$/.test(o.restore??''))throw new Error('Vorherige Revision fehlt.');
+      body.restore=o.restore;
+    }
+    const result=await request(route,{method:'PUT',body});
+    return finish({lesson,result,verified:result.revision===(await request(route)).revision});
+  }
+  if(action==='request-delete'){
+    if(!o.path)throw new Error('Materialpfad fehlt.');
+    const session=await client.session(o.session);
+    const {context}=await client.command({type:'context'},{sessionId:session.id});
+    if(!context.ready||context.lessonId!==lesson.id)throw new Error('Zielstunde in der Lehreransicht öffnen.');
+    return client.command({type:'requestMaterialDeletion',lessonId:lesson.id,path:o.path,expectedRevision:context.revision},
+      {sessionId:session.id,requestId:o['request-id'],onRequest:info=>log(info)});
+  }
   if(action==='open'){
     const target=await client.session(o.session);
     const current=await client.command({type:'context'},{sessionId:target.id});

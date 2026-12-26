@@ -61,6 +61,15 @@ try{
   page.on('pageerror',error=>errors.push(name+': '+error.message));
   await page.goto(origin+'/?dev=1');
   await page.getByRole('button',{name:'Stift',exact:true}).waitFor();
+  await page.locator('.class-picker-trigger').click();
+  assert.equal(await page.locator('.class-picker-actions').getByText('Schüler:innen bearbeiten').count(),0);
+  await page.locator('.class-picker-trigger').click();
+  await page.getByRole('button',{name:'Stundennotizen',exact:true}).click();
+  const field=page.getByRole('dialog',{name:'Stundennotizen'}).getByRole('textbox');
+  const notesSaved=page.waitForResponse(r=>r.url().endsWith('/lesson-notes') && r.request().method()==='PUT');
+  await field.fill('Alex: Beispiel\nWeiterarbeiten');
+  await field.press('Escape');
+  assert.equal((await notesSaved).status(),200);
   await page.getByRole('button',{name:'Einstellungen',exact:true}).click();
   await page.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
   await page.getByRole('combobox',{name:'Language',exact:true}).waitFor();
@@ -87,6 +96,10 @@ try{
   assert.equal(await page.getByText('Tool shortcuts apply on the canvas, not while typing.',{exact:true}).count(),1);
   await page.getByRole('button',{name:'Close keyboard shortcuts',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Lesson notes',exact:true}).click();
+  const reopened=page.getByRole('dialog',{name:'Lesson notes'}).getByRole('textbox');
+  assert.equal(await reopened.inputValue(),'Alex: Beispiel\nWeiterarbeiten');
+  await reopened.press('Escape');
   // A language change must not remount the canvas or save a scene.
   await page.getByRole('button',{name:'Pen',exact:true}).click();
   await page.getByRole('dialog',{name:'Adjust Pen',exact:true}).waitFor();

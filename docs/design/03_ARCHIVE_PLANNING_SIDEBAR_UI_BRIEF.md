@@ -1,6 +1,6 @@
 # UI Brief – lokaler Archiv- und Planungsslice
 
-**Explizite Erweiterung D-302 (29.10.2026):** Die bisher ausgeschlossenen Schülerdaten sind ausschließlich als kleine lokale Kursnamensliste mit privaten Stundennotizen freigegeben. Keine allgemeine Schüler-/Klassenverwaltung. Kursaktion und Details in [Brief30](30_STUDENT_NOTES_UI_BRIEF.md).
+Private [Stundennotizen](30_LESSON_NOTES_UI_BRIEF.md) gehören zur geöffneten Stunde. Die Seitenleiste verwaltet keine Personen.
 
 **Stand:** 30. August 2026  
 **Status:** verbindlich für den bewusst vorgezogenen lokalen Planungstest vor dem ersten Unterrichtseinsatz

@@ -3,22 +3,30 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { MonitorUp } from 'lucide-react';
-import { isTimerWidget, timerHeight, timerWidth,
+import { WheelFace } from './wheel/WheelFace';
+import { widgetLayerItems } from './widget-layer';
+import { wheelWidth, wheelHeight, type WheelRuntime, type WheelAction, type WheelWidget } from './wheel/runtime';
+import { timerHeight, timerWidth,
   type TimerAction, type TimerRuntime, type TimerState, type TimerWidget } from './timer';
 import { TimerFace } from './TimerFace';
 import './timer-widget.css';
 
 const emptyStates: readonly TimerState[] = [];
+const noWheels = () => emptyWheels;
+const emptyWheels = [] as const;
 const noSubscribe = () => () => undefined;
 const emptySnapshot = () => emptyStates;
 export type TimerGeometry = Pick<TimerWidget, 'x' | 'y' | 'width' | 'height' | 'angle'>;
 type Props = {
   api: ExcalidrawImperativeAPI;
   runtime?: TimerRuntime;
+  wheelRuntime?: WheelRuntime;
+  wheels?: readonly WheelWidget[];
+  onWheelAction?(id: string, action: WheelAction, revision: number): boolean;
   widgets?: readonly TimerWidget[];
   disabled?: boolean;
   readOnly?: boolean;
-  onShow?(id:string):void;
+  onShow?(id:string, title:string):void;
   onAction?(id: string, action: TimerAction, revision: number): void;
   onMoveStart?(event: ReactPointerEvent<HTMLElement>, id: string): void;
   onTransform?(id: string, version: number, geometry: TimerGeometry): void;
@@ -26,13 +34,16 @@ type Props = {
 };
 
 /** Both windows derive every pixel from native scene geometry, never a second stored frame. */
-export function TimerWidgetLayer({ api, runtime, widgets = [], onAction, onMoveStart, onTransform, onContextMenu, disabled = false, readOnly = false, onShow }: Props) {
+export function CanvasWidgetLayer({ api, runtime, wheelRuntime, widgets = [], wheels = [], onWheelAction, onAction, onMoveStart, onTransform, onContextMenu, disabled = false, readOnly = false, onShow }: Props) {
   useUiLocale();
   const states = useSyncExternalStore(runtime?.subscribe ?? noSubscribe, runtime?.getSnapshot ?? emptySnapshot);
+  const wheelStates = useSyncExternalStore(wheelRuntime?.subscribe ?? noSubscribe, wheelRuntime?.getSnapshot ?? noWheels);
   const [, refresh] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ widget: TimerWidget; pointerId: number; startX: number; startY: number; dx: number; dy: number } | null>(null);
+  const [drag, setDrag] = useState<{ widget: TimerWidget | WheelWidget; pointerId: number; startX: number; startY: number; dx: number; dy: number } | null>(null);
+  const hasWidgets = (runtime ? states : widgets).length + (wheelRuntime ? wheelStates : wheels).length > 0;
   useEffect(() => {
+    if (!hasWidgets) return;
     const changed = () => refresh(version => version + 1);
     const change = api.onChange(changed), scroll = api.onScrollChange(changed);
     let gestureFrame = 0;
@@ -51,25 +62,23 @@ export function TimerWidgetLayer({ api, runtime, widgets = [], onAction, onMoveS
       window.removeEventListener('pointercancel', finishedGesture, true);
       window.removeEventListener('blur', finishedGesture);
     };
-  }, [api]);
-  const statesById = new Map(states.map(state => [state.id, state]));
-  const current = runtime ? api.getSceneElements().flatMap(element => {
-    const state = statesById.get(element.id);
-    return state && isTimerWidget(element) ? [{ ...state, x: element.x, y: element.y, width: element.width, height: element.height,
-      angle: element.angle, version: element.version }] : [];
-  }) : widgets;
+  }, [api, hasWidgets]);
+  // The runtime subscription above also wakes the layer for the first widget.
+  if (!hasWidgets) return <div ref={root} className="timer-widget-layer"/>;
+  const current = widgetLayerItems(api.getSceneElements(), runtime ? { states: [...states,...wheelStates] } : { widgets: [...widgets,...wheels] });
   const state = api.getAppState();
   const rect = root.current?.getBoundingClientRect();
   return <div ref={root} className="timer-widget-layer">
-    {current.map(widget => {
+    {current.map(({ widget, locked }) => {
       const display = drag?.widget.id === widget.id ? { ...widget, x: widget.x + drag.dx, y: widget.y + drag.dy } : widget;
       const center = sceneCoordsToViewportCoords({ sceneX: display.x + display.width / 2, sceneY: display.y + display.height / 2 }, state);
-      const scale = Math.min(display.width / timerWidth, display.height / timerHeight) * state.zoom.value;
+      const wheel = 'names' in widget;
+      const width = wheel ? wheelWidth : timerWidth, height = wheel ? wheelHeight : timerHeight;
+      const scale = Math.min(display.width / width, display.height / height) * state.zoom.value;
       const style = { left: center.x - (rect?.left ?? 0), top: center.y - (rect?.top ?? 0),
-        width: timerWidth, height: timerHeight,
+        width, height,
         '--timer-edge-scale': 1 / scale,
         transform: `translate(-50%, -50%) rotate(${display.angle}rad) scale(${scale})` } as CSSProperties;
-      const locked = api.getSceneElements().find(element => element.id === widget.id)?.locked ?? false;
       const movable = !readOnly && !disabled && !locked && Boolean(onMoveStart || onTransform);
       const selectionMode = onTransform ? true : state.activeTool.type === 'selection';
       const selected = Boolean(state.selectedElementIds[widget.id]);
@@ -82,10 +91,11 @@ export function TimerWidgetLayer({ api, runtime, widgets = [], onAction, onMoveS
         const point = viewportCoordsToSceneCoords(event, api.getAppState());
         setDrag({ widget, pointerId: event.pointerId, startX: point.x, startY: point.y, dx: 0, dy: 0 });
       };
-      return <div key={widget.id} className={`timer-widget${readOnly ? ' is-readonly' : ''}`} data-timer-id={widget.id} style={style}
+      return <div key={widget.id} className={wheel ? 'wheel-widget' : `timer-widget${readOnly ? ' is-readonly' : ' is-jade'}`} data-timer-id={wheel ? undefined : widget.id} data-wheel-id={wheel ? widget.id : undefined} style={style}
         onPointerDownCapture={event => {
           const target = event.target as Element;
-          if (target.closest('button,input,form,.timer-widget__move-edge')) return;
+          if (target.closest('button,input,form,select,textarea,.timer-widget__move-edge')) return;
+          if (wheel) { startMove(event); return; }
           const rect = event.currentTarget.getBoundingClientRect();
           const matrix = new DOMMatrixReadOnly(getComputedStyle(event.currentTarget).transform);
           const inverse = new DOMMatrix([matrix.a, matrix.b, matrix.c, matrix.d, 0, 0]).inverse();
@@ -114,9 +124,10 @@ export function TimerWidgetLayer({ api, runtime, widgets = [], onAction, onMoveS
           {['n','e','s','w'].flatMap(edge => ['before','after'].map(half => <span key={`${edge}-${half}`}
             className={`timer-widget__move-edge at-${edge} is-${half}`} onPointerDown={startMove}/>))}
         </div>}
-        {!readOnly&&onShow&&<button type="button" className="timer-widget__show" aria-label={t("Timer zeigen")} title={t("Timer zeigen")}
-          disabled={disabled} onClick={()=>onShow(widget.id)}><MonitorUp aria-hidden="true"/></button>}
-        <TimerFace widget={widget} readOnly={readOnly} disabled={disabled || !onAction} configurationDisabled={runtime?.isConfigurationBusy() ?? false} onAction={onAction}/>
+        {!readOnly&&onShow&&<button type="button" className="timer-widget__show" aria-label={wheel ? t("Glücksrad zeigen") : t("Timer zeigen")} title={wheel ? t("Glücksrad zeigen") : t("Timer zeigen")}
+          disabled={disabled} onClick={()=>onShow(widget.id, wheel ? t('Glücksrad') : 'Timer')}><MonitorUp aria-hidden="true"/></button>}
+        {wheel ? <WheelFace widget={widget} teacher={!!wheelRuntime} onAction={disabled || readOnly ? undefined : onWheelAction}/> :
+        <TimerFace jade={!readOnly} widget={widget} readOnly={readOnly} disabled={disabled || !onAction} configurationDisabled={runtime?.isConfigurationBusy() ?? false} onAction={onAction}/>}
       </div>;
     })}
   </div>;

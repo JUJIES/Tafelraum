@@ -158,7 +158,7 @@ export function InteractiveHtmlCanvasFrame({ annotationDragActive, canvasPanActi
     if (!layer) return;
     const bounds=layer.getBoundingClientRect();
     const workspace=layer.closest(".workspace");
-    const nodes=[workspace?.querySelector(".canvas-history-actions"),workspace?.querySelector('.lesson-material-panel[data-state="open"]'),
+    const nodes=[workspace?.querySelector(".activity-anchor"),workspace?.querySelector('.lesson-material-panel[data-state="open"]'),
       layer.ownerDocument.querySelector('.toolbar:not(.is-concealed)')];
     const occupied=nodes.flatMap(node=>{
       if(!node)return [];

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TimerRuntime, timerConfig, timerDisplayTime, timerRemainingMs, validTimerAction } from './timer.ts';
+import { widgetLayerItems } from "./widget-layer.ts";
+import { TimerRuntime, timerConfig, timerConfigs, timerDisplayTime, timerRemainingMs, validTimerAction } from './timer.ts';
 import { allowsNativeTextDoubleClick } from '../canvas/canvas-double-click.ts';
 import { isPlainCanvasCoverTarget } from '../canvas/canvas-cover-target.ts';
 
@@ -169,4 +170,32 @@ test('crossing the open dial gap clamps continuously without wrapping the durati
     assert.equal(timerDialFractionAtPoint(point(degrees), angle), 1);
     angle = timerDialAngleAtPoint(point(degrees), angle);
   }
+});
+
+test('busy scenes retain timer stacking, current locks and projected Room geometry', () => {
+  const carrier = { type: 'rectangle', customData: { surfaceKind: 'timer-widget' },
+    x: 10, y: 20, width: 300, height: 354, angle: .5, version: 3 };
+  const b = { ...carrier, id: 'b', locked: true };
+  const a = { ...carrier, id: 'a', locked: false };
+  const scene = [b, ...Array.from({ length: 1000 }, (_, i) => ({ ...carrier, id: String(i), type: 'freedraw' })),
+    { ...carrier, id: 'gone', isDeleted: true }, a];
+  const configs = timerConfigs(scene);
+  assert.deepEqual(configs.map(c => c.id), ['b', 'a']);
+  const runtime = new TimerRuntime();
+  runtime.reconcile([...configs].reverse());
+  const states = runtime.getSnapshot();
+  const teacher = widgetLayerItems(scene, { states });
+  assert.deepEqual(teacher.map(item => [item.widget.id, item.locked]), [['b', true], ['a', false]]);
+  assert.equal(teacher[0].widget.angle, .5);
+  const widgets = teacher.map(({ widget }) => ({ ...widget, x: 456 })).reverse();
+  assert.deepEqual(widgetLayerItems(scene, { widgets }).map(({ widget, locked }) => [widget.id, widget.x, locked]),
+    [['a', 456, false], ['b', 456, true]]);
+  b.locked = false;
+  b.x = 35;
+  const moved = widgetLayerItems(scene, { states })[0];
+  assert.equal(moved.locked, false);
+  assert.equal(moved.widget.x, 35);
+  runtime.reconcile(timerConfigs([]));
+  assert.deepEqual(widgetLayerItems(scene, { states: runtime.getSnapshot() }), []);
+  runtime.dispose();
 });

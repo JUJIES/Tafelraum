@@ -51,6 +51,17 @@ Instanzen über ihre Objekt-ID transformieren. Materialträger bewegen ihre
 Annotationen/Abdeckungen gemeinsam. Gesperrte oder noch nicht unterstützte Inhalte
 nicht durch rohe Engineobjekte oder neue Kopien ersetzen.
 
+Vor einem Austausch die angebotenen `capabilities` der Sitzung prüfen.
+Für reine Druck-CSS-Korrekturen `update-style` aus dem Organisationsskill
+verwenden und alle Platzierungen erhalten. Für andere Quellen im Archiv
+`apply` mit `{"type":"replaceMaterial","elementId":"…","path":"…"}` je Objekt.
+PDF-Seiten gemeinsam anhand ihrer bisherigen Seitennummer ersetzen. Unpassende
+Formate oder ausgefüllte HTML-Felder verhindern den Austausch. Den alten
+Archivstand erst auf ausdrücklichen Auftrag entfernen. Für eine einzelne
+freie Platzierung `{"type":"remove","elementId":"…"}` nutzen. Bei Bindungen,
+Eingaben oder Sperren keinesfalls löschen und neu anlegen. Nach dem Speichern
+Objekt-IDs, Materialpfade, Geometrien, Clips und Darstellung kontrollieren.
+
 Entscheide Anordnung aus der Lernhandlung: Was wird gemeinsam angesehen, wo wird
 gearbeitet und wo gesichert? Entscheidend sind Lesbarkeit und Schreibraum im
 **späteren sichtbaren Ausschnitt**, nicht abstrakte Canvas-Schriftgrößen. Nutze

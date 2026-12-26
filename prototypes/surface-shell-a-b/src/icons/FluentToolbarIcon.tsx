@@ -1,5 +1,7 @@
 import type { CSSProperties, SVGProps } from "react";
 import laserUrl from "@fluentui/svg-icons/icons/wand_24_regular.svg";
+import coverUrl from "@fluentui/svg-icons/icons/eye_tracking_off_24_regular.svg";
+import revealUrl from "@fluentui/svg-icons/icons/eye_tracking_24_regular.svg";
 import clipUrl from "@fluentui/svg-icons/icons/scan_dash_24_regular.svg";
 import circleFilledUrl from "@fluentui/svg-icons/icons/circle_24_filled.svg";
 import circleRegularUrl from "@fluentui/svg-icons/icons/circle_24_regular.svg";
@@ -26,6 +28,8 @@ import chevronUpUrl from "@fluentui/svg-icons/icons/chevron_up_24_regular.svg";
 export type FluentToolbarIconName =
   | "laser"
   | "clip"
+  | "cover"
+  | "reveal"
   | "hand"
   | "selection"
   | "eraser"
@@ -47,6 +51,8 @@ type FluentShapeIconName = "rectangle" | "ellipse" | "diamond";
 const toolbarIconUrls: Record<FluentToolbarIconName, string> = {
   laser: laserUrl,
   clip: clipUrl,
+  cover: coverUrl,
+  reveal: revealUrl,
   hand: handRightUrl,
   selection: cursorUrl,
   eraser: eraserUrl,

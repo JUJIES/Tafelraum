@@ -4,8 +4,9 @@ import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
 import {readCanvasAgentCommand,type AgentCommand} from '../../canvas-agent-protocol.mjs';
 import {transformMaterialBundle} from './material-transform';
 import {assignMaterialClip,bindAreaClip,canBeMaterialClipElement,isMaterialClip,readClipFrames,resolveAreaClip,type PresentationClip} from './clip-frames';
-import {getInteractiveHtmlScroll} from './interactive-html-live';
+import {getInteractiveHtmlState,getInteractiveHtmlScroll} from './interactive-html-live';
 import {richTextOf,richTextImageSourceId} from './rich-text-scene';
+import type {StoredInteractiveHtmlStates} from './interactive-html-persistence';
 import type {AgentMaterial} from './agent-materials';
 
 export type AgentCanvasState = {
@@ -15,11 +16,24 @@ export type AgentCanvasState = {
 };
 export type AgentCanvasResult = {ok:boolean;applied:boolean;persisted:boolean;state:AgentCanvasState;created?:Record<string,string[]>;error?:string};
 type Options={persistence():AgentCanvasState['persistence'];api:ExcalidrawImperativeAPI;busy():boolean;active():boolean;theme:'light'|'dark';flush():Promise<void>;
- getClips():PresentationClip[];getHtmlState():unknown;commitClips(clips:PresentationClip[]):void;
+ getClips():PresentationClip[];getHtmlState():StoredInteractiveHtmlStates;commitClips(clips:PresentationClip[]):void;
  revealCreated?(elements:readonly ExcalidrawElement[]):void;
  buildMaterial(material:AgentMaterial,x:number,y:number):ExcalidrawElement[];
  saveMaterials(materials:AgentMaterial[]):Promise<void>;
 };
+// Only untouched standard forms can be rebound. Custom state is opaque.
+function hasInput(state:unknown):boolean {
+ if(state==null)return false;
+ const form=state as {version?:number;fields?:Record<string,{kind:string;value:unknown}>};
+ if(form.version!==1||!form.fields||typeof form.fields!=='object'||Array.isArray(form.fields)||
+    Object.keys(form).some(key=>key!=='fields'&&key!=='version'))return true;
+ return Object.values(form.fields).some(field=>{
+   if(field?.kind==='checked')return field.value!==false;
+   if(field?.kind==='selected')return !Array.isArray(field.value)||field.value.length>0;
+   return !['text','value'].includes(field?.kind)||field.value!=='';
+ });
+}
+
 /** Operates exclusively on the live engine; all mutation drafts are validated before one commit. */
 export function createCanvasAgent(o:Options){
  const generation=crypto.randomUUID();let revision=0,lastSignature='';
@@ -66,9 +80,40 @@ export function createCanvasAgent(o:Options){
    }
    let elements:readonly ExcalidrawElement[]=[...o.api.getSceneElementsIncludingDeleted()];const created:Record<string,string[]>={};
    const target=(id:string)=>{const e=elements.find(e=>e.id===id&&!e.isDeleted);if(!e||e.locked)throw new Error('Objekt fehlt oder ist gesperrt: '+id);if(richTextImageSourceId(e))throw new Error('Rekonstruierbare Textgrafik ist kein Bearbeitungsziel.');return e;};
+   const guardedHtml=new Set<string>();
+   const checkInput=(id:string)=>{
+     if(hasInput(o.getHtmlState()[id]?.state)||hasInput(getInteractiveHtmlState(id)))
+       throw new Error('Eingaben oder eigener Materialzustand vorhanden. Für Druckkorrekturen update-style verwenden.');
+   };
    const ink=o.theme==='dark'?'#f4f3ef':'#202b33';
    for(const op of command.operations){
-    if(op.type==='transform'){
+    if(op.type==='remove'||op.type==='replaceMaterial'){
+     const e=target(op.elementId);
+     const html=e.customData?.materialKind==='interactive-html';
+     if(html){guardedHtml.add(e.id);checkInput(e.id);}
+     if(op.type==='remove'){
+       if(!e.customData?.archiveMaterialPath||e.groupIds.length||e.boundElements?.length||e.frameId)
+         throw new Error('Nur einzelne ungebundene Archivmaterialien können entfernt werden.');
+       if(o.getClips().some(c=>isMaterialClip(c)?c.elementId===e.id:c.htmlAnchor?.elementId===e.id||c.pdfAnchor?.elementId===e.id))
+         throw new Error('Vor dem Entfernen den zugehörigen Clip neu zuordnen.');
+       elements=elements.map(item=>item.id===e.id?newElementWith(item,{isDeleted:true}):item);
+     }else{
+       const m=materials.get(op.path);
+       if(!m||!e.customData?.archiveMaterialPath)throw new Error('Archivmaterial fehlt.');
+       const candidates=o.buildMaterial(m,e.x,e.y);
+       const replacement=candidates.find(item=>item.customData?.sourcePageNumber===e.customData?.sourcePageNumber);
+       if(!replacement)throw new Error('Passende Materialseite fehlt.');
+       let updated:ExcalidrawElement;
+       if(html&&m.kind==='interactive'&&replacement.customData?.interactiveHtmlPageOrientation===e.customData.interactiveHtmlPageOrientation){
+         const customData={...e.customData,...replacement.customData,interactiveHtmlContentZoom:e.customData.interactiveHtmlContentZoom??1};
+         updated=newElementWith(e,{customData});
+       }else if(e.type==='image'&&replacement.type==='image'&&m.kind==='images'&&!e.crop&&
+         e.customData.sourceKind===replacement.customData?.sourceKind&&Math.abs(e.width/e.height/(replacement.width/replacement.height)-1)<0.01){
+         updated=newElementWith(e,{fileId:replacement.fileId,customData:{...e.customData,...replacement.customData}});
+       }else throw new Error('Materialtyp, Ausschnitt oder Seitenformat passen nicht zusammen.');
+       elements=elements.map(item=>item.id===e.id?updated:item);
+     }
+    }else if(op.type==='transform'){
      const e=target(op.elementId);if(e.type==='text'&&(richTextOf(e)||e.containerId))throw new Error('Gebundenen oder formatierten Text über seinen Träger transformieren.');
      if(e.type==='text'&&Math.abs(op.width/e.width-op.height/e.height)>1e-5)throw new Error('Freien Text hier proportional skalieren; Umbruch über die Textgriffe bearbeiten.');
      const changes=transformMaterialBundle(e,elements,{x:op.x,y:op.y,width:op.width,height:op.height,angle:op.angle??e.angle});
@@ -87,6 +132,7 @@ export function createCanvasAgent(o:Options){
    }
    if(elements.length>20000)throw new Error('Canvasgrenze überschritten.');
    await o.saveMaterials([...materials.values()]);guard(command,expiresAt); // user edits during async asset work win
+   guardedHtml.forEach(checkInput);
    o.api.updateScene({elements,appState:command.viewport?{scrollX:command.viewport.scrollX,scrollY:command.viewport.scrollY,zoom:{value:command.viewport.zoom as never}}:undefined,captureUpdate:command.operations.length?CaptureUpdateAction.IMMEDIATELY:CaptureUpdateAction.NEVER});
    applied=true;
    const addedIds=new Set(Object.values(created).flat());

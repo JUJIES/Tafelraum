@@ -1,0 +1,264 @@
+// Local teacher and Room with an empty synthetic lesson, no provider or external server.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { localExcalidrawFonts } from "../prototypes/surface-shell-a-b/excalidraw-fonts-plugin.ts";
+import { createArchiveMiddleware } from "../prototypes/surface-shell-a-b/archive-server.mjs";
+import { initializeEmptyArchive } from "../prototypes/surface-shell-a-b/desktop-server.mjs";
+
+const root = fileURLToPath(new URL("../prototypes/surface-shell-a-b/", import.meta.url));
+const require = createRequire(root + "package.json");
+const { createServer } = await import(require.resolve("vite"));
+const { default: react } = await import(require.resolve("@vitejs/plugin-react"));
+const playwright = require("playwright");
+const { expect } = require("playwright/test");
+const temp = await mkdtemp(join(tmpdir(), "canvas-cover-"));
+let server, browser;
+try {
+  const archive = join(temp, "archive");
+  await initializeEmptyArchive(archive);
+  server = await createServer({
+    root,
+    configFile: false,
+    cacheDir: join(temp, "vite"),
+    define: { __TAFELRAUM_VERSION__: JSON.stringify("canvas-cover-check") },
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
+    plugins: [
+      react(),
+      localExcalidrawFonts(),
+      {
+        name: "room-archive",
+        configureServer(vite) {
+          vite.middlewares.use(createArchiveMiddleware(archive));
+        },
+      },
+    ],
+  });
+  await server.listen();
+  const origin = "http://127.0.0.1:" + server.httpServer.address().port;
+  const engine = playwright[process.argv[2] ?? "chromium"];
+  browser = await engine.launch();
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1000 }, hasTouch: true });
+  context.setDefaultTimeout(10000);
+  context.setDefaultNavigationTimeout(30000);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const eye = page.locator(".cover-tool");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const covers = page.locator(".jade-layer .jade-mask:not(.leaving)");
+  const key = (type) =>
+    page.evaluate(
+      (type) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code: "Backquote", key: "Dead", bubbles: true, cancelable: true })),
+      type,
+    );
+  const press = async () => {
+    await key("keydown");
+    await key("keyup");
+  };
+  await page.goto(origin + "/?dev=1");
+  await expect(eye).toBeEnabled();
+  const icon = eye.locator("svg.cover-eye");
+  await expect(icon).toBeVisible();
+  const slash = icon.locator(".slash");
+  await expect(slash).toHaveAttribute("opacity", "1");
+  await press();
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".toolbar-items [aria-pressed=true]")).toHaveCount(1);
+  await expect.poll(() => eye.evaluate(button => {
+    const strip = document.querySelector(".tool-indicator").getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    return strip.width > strip.height
+      ? Math.abs(strip.x + strip.width / 2 - box.x - box.width / 2)
+      : Math.abs(strip.y + strip.height / 2 - box.y - box.height / 2);
+  })).toBeLessThan(1);
+  await page.mouse.move(440, 300);
+  await page.mouse.down();
+  await page.mouse.move(790, 480, { steps: 5 });
+  await page.mouse.up();
+  await expect(covers).toHaveCount(1);
+  await expect(eye).toHaveAccessibleName("Aufdecken");
+  await expect(slash).toHaveAttribute("opacity", "0");
+  if (process.env.COVER_SCREENSHOT) await page.screenshot({ path: process.env.COVER_SCREENSHOT });
+  await page.locator(".cover-face").click();
+  await expect(covers).toHaveCount(0);
+  await page.locator(".cover-tab").click();
+  await expect(covers).toHaveCount(1);
+  await page.locator(".cover-face").hover();
+  await page.keyboard.press("Delete");
+  await expect(covers).toHaveCount(0);
+  console.log("App toolbar, German dead key and free area deletion passed");
+  await page.goto(origin + "/src/live/clip.browser.html?lesson=lesson-start");
+  await page.waitForFunction(() => window.clipFixture?.port?.initialScene.ready);
+  await button("Testinhalt").click();
+  await button("Auswahl").click();
+  const select = (indices) =>
+    page.evaluate((indices) => {
+      const { api } = window.clipFixture;
+      const elements = api.getSceneElements();
+      api.updateScene({
+        appState: {
+          selectedElementIds: Object.fromEntries(indices.map((i) => [elements[i].id, true])),
+          selectedGroupIds: {},
+        },
+      });
+    }, indices);
+  await select([0, 2]);
+  await expect(eye).toContainText("2");
+  await press();
+  await expect(covers).toHaveCount(2);
+  await expect(eye).toHaveAttribute("aria-label", "Aufdecken");
+  await press();
+  await expect(covers).toHaveCount(0);
+  await expect(page.locator(".cover-tab")).toHaveCount(2);
+  await eye.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Alle wieder abdecken" }).click();
+  await expect(covers).toHaveCount(2);
+  await select([]);
+  await expect(eye).toHaveAttribute("aria-label", "Abdecken");
+  const mask = covers.first();
+  const box = await mask.boundingBox();
+  const pane = await mask.locator(".jade-pane").elementHandle();
+  await key("keydown");
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
+  await expect(page.locator(".cover-target")).toHaveCount(0);
+  assert.ok(await pane.evaluate((el) => el.isConnected), "Hover preserves the original light animation");
+  await page.mouse.click(box.x + 50, box.y + 50);
+  await expect(covers).toHaveCount(1);
+  await page.mouse.click(box.x + 50, box.y + 50);
+  await key("keyup");
+  await expect(covers).toHaveCount(2);
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
+  await page.locator(".cover-face").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Abdeckung entfernen" }).click();
+  await expect(covers).toHaveCount(1);
+  assert.equal(
+    await page.evaluate(
+      () => window.clipFixture.api.getSceneElements().filter((e) => e.type === "rectangle" && !e.customData?.role).length,
+    ),
+    3,
+  );
+  console.log("Batch reveal, reset, held shortcut, stable hover and removal passed");
+  await button("Lange Textbox").click();
+  await eye.click();
+  await expect(covers).toHaveCount(1);
+  await page.locator(".cover-face").click();
+  await page.locator(".cover-tab.text-tab").click();
+  await expect(covers).toHaveCount(1);
+  await page.evaluate(() => window.clipFixture.port.flushPersistence());
+  await page.reload();
+  await button("Auswahl").click();
+  await expect(covers).toHaveCount(1);
+  await page.locator(".cover-face").click();
+  await expect(covers).toHaveCount(0);
+
+  console.log("Text tab, reload and reveal passed");
+  await page.evaluate(async () => {
+    const { api, port } = window.clipFixture;
+    api.updateScene({ elements: [], appState: { selectedElementIds: {} } });
+    const sheet = document.createElement("canvas");
+    sheet.width = 400;
+    sheet.height = 570;
+    const g = sheet.getContext("2d");
+    g.fillStyle = "white";
+    g.fillRect(0, 0, 400, 570);
+    g.fillStyle = "black";
+    g.font = "24px sans-serif";
+    g.fillText("Arbeitsblatt · Seite 1", 36, 80);
+    await port.placeImages(
+      [
+        {
+          id: crypto.randomUUID(),
+          dataUrl: sheet.toDataURL(),
+          mimeType: "image/png",
+          pixelWidth: 400,
+          pixelHeight: 570,
+          source: { fileName: "Test.pdf", kind: "pdf-page", pageNumber: 1 },
+        },
+      ],
+      { clientX: 440, clientY: 460 },
+    );
+  });
+  await select([0]);
+  await eye.click();
+  await expect(covers).toHaveCount(1);
+  await page.locator(".cover-face").click();
+  await expect(covers).toHaveCount(0);
+  await page.route("**/materials/interactive/live-canvas-html/index.html*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><input aria-label="Antwort" style="position:absolute;left:120px;top:100px">',
+    }),
+  );
+  await page.evaluate(() => window.clipFixture.api.updateScene({ elements: [], appState: { selectedElementIds: {} } }));
+  await button("Test-HTML").click();
+  const frame = page.locator(".interactive-html-canvas-frame");
+  const input = frame.frameLocator("iframe").getByLabel("Antwort");
+  await input.fill("42");
+  await select([0]);
+  await eye.click();
+  await expect(frame).toHaveClass(/is-fully-covered/);
+  await expect(covers).toHaveCount(1);
+  await page.locator(".cover-face").click();
+  await expect(frame).not.toHaveClass(/is-fully-covered/);
+  await expect(input).toHaveValue("42");
+  await input.fill("43");
+  await expect(input).toHaveValue("43");
+  console.log("Rendered PDF page and interactive HTML input after reveal passed");
+  await page.evaluate(() => {
+    const { api, port } = window.clipFixture;
+    api.updateScene({ elements: [], appState: { selectedElementIds: {} } });
+    port.placeInteractiveHtml(
+      {
+        id: "live-canvas-html",
+        lessonId: "lesson-start",
+        entry: "index.html",
+        title: "A4",
+        archiveMaterialPath: "material/interaktiv/live-canvas-html",
+        defaultViewport: { width: 794, height: 1123 },
+        print: { entry: "index.html", page: "A4", orientation: "portrait", mode: "template", layout: "shared-pages" },
+      },
+      { clientX: 680, clientY: 490 },
+    );
+  });
+  await expect(input).toBeVisible();
+  await select([0]);
+  await eye.click();
+  await expect(frame).toHaveClass(/is-fully-covered/);
+  await page.locator(".cover-face").click();
+  await expect(input).toBeVisible();
+  await button("Testinhalt").click();
+  await page.evaluate(() => {
+    const { api } = window.clipFixture;
+    const shapes = api
+      .getSceneElements()
+      .filter((el) => el.type === "rectangle")
+      .slice(0, 2)
+      .map((el, i) => ({ ...el, type: i ? "diamond" : "ellipse", roundness: null, version: el.version + 1 }));
+    api.updateScene({ elements: shapes, appState: { selectedElementIds: { [shapes[0].id]: true } } });
+  });
+  await eye.click();
+  await expect(covers).toHaveCount(1);
+  await select([0, 1]);
+  await expect(eye).toContainText("2");
+  await eye.click();
+  await expect(covers).toHaveCount(2);
+  await expect(page.locator(".jade-layer .shaped")).toHaveCount(2);
+  await eye.click();
+  await expect(covers).toHaveCount(0);
+  await page.evaluate(() => window.clipFixture.port.undo());
+  await expect(covers).toHaveCount(2);
+  await page.evaluate(() => window.clipFixture.port.redo());
+  await expect(covers).toHaveCount(0);
+  console.log("A4 HTML worksheet, mixed shape selection and batch undo/redo passed");
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(temp, { recursive: true, force: true });
+}

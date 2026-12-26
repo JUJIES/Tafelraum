@@ -56,7 +56,21 @@ vorhandenen Archiv-APIs und Schreibqueues. HTML nutzt exakt den vorhandenen
 additiven Installer, gebunden an die Basis des laufenden Servers. `worksheet`
 setzt zwingend `requirePrint`; fehlende Moduswahl wird abgelehnt. Druckfähigkeit
 ersetzt keine Sichtprüfung der Prüf-PDF aus dem Ziel-Druckdialog. Kein Überschreiben
-abweichender Paketbytes, keine automatische Canvasplatzierung, kein Löschen.
+abweichender Paketbytes, keine automatische Canvasplatzierung, kein direktes Löschen.
+
+### Materialpflege · Arbeitsstand 07.12.2026
+
+`style-status`, `update-style` und `restore-style` adressieren eine vorhandene
+CSS-Datei im Stamm eines gemeinsamen A4-Pakets per `--lesson`, `--path` und
+`--name`. Der Archivserver serialisiert Änderungen, prüft den SHA-256-Stand
+(`--revision`) und ersetzt die Datei atomar. Vorversionen unter
+`.history/worksheet-styles` sind an Archivpfad, Paket und Dateinamen gebunden.
+`--file` liefert neue CSS-Bytes als UTF-8, `--restore` die frühere Prüfsumme.
+Die Druckansicht lädt die Vorlage erneut. Geöffnete Bildschirmansichten können
+bis zum Neuladen noch die alte Gestaltung zeigen. Die Abnahme im Druckdialog
+bleibt getrennt. `request-delete` öffnet die Bestätigung der Lehreransicht.
+`confirmationRequested` belegt keine Löschung. Der bestehende manuelle
+Löschpfad bereinigt nach Bestätigung auch die abhängigen Platzierungen.
 
 Import und Aktualisierung der offenen Ansicht werden getrennt bestätigt:
 `persisted:true` mit `view.refreshed:false` ist ein erfolgreicher Archivcommit.
@@ -77,7 +91,7 @@ Lehreransichten verlangen `--session ID`. Aufträge `context`, `refresh` und
 `openLesson` akzeptieren weder beliebige Engineobjekte noch Dateipfade oder Code.
 
 `context` liefert aktive Lesson-ID, Canvasrevision, Bereit-/Busy-Zustand und
-Speicherstatus, keine Antworten, privaten Stundennotizen oder Schülerliste.
+Speicherstatus, keine Antworten, oder privaten Stundennotizen.
 `refresh` liest den kanonischen Katalog und aktualisiert den vorhandenen Cache
 und Materialzähler. Kein Katalog-PUT; ungespeicherte oder während des Lesens
 veränderte lokale Navigation verhindert die Übernahme.

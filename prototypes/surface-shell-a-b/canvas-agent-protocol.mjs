@@ -24,6 +24,13 @@ export function readCanvasAgentCommand(value) {
   const keys = new Set();
   const operations = value.operations.map(op => {
     requireValue(object(op), 'Ungültige Canvasoperation.');
+    if(op.type==='remove'||op.type==='replaceMaterial'){
+      requireValue(id(op.elementId),'Objekt-ID fehlt.');
+      if(op.type==='remove')return {type:op.type,elementId:op.elementId};
+      requireValue(typeof op.path==='string'&&op.path.length<=1000&&!/[\\\x00-\x1f]/.test(op.path)&&
+        op.path.split('/').every(part=>part&&part!=='.'&&part!=='..'),'Ungültiger Materialpfad.');
+      return {type:op.type,elementId:op.elementId,path:op.path};
+    }
     if (op.type === 'transform') {
       requireValue(id(op.elementId) && (op.angle === undefined || finite(op.angle, -Math.PI*20, Math.PI*20)), 'Ungültiges Transformationsziel.');
       return {type:op.type,elementId:op.elementId,...geometry(op),...(op.angle === undefined ? {} : {angle:op.angle})};

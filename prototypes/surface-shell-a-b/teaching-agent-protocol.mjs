@@ -1,6 +1,13 @@
 /** Small app-shell contract. Material creation and canvas commands stay separate. */
 export const teachingAgentProtocol = 'tafelraum-teaching-agent-v1';
 export const teachingAgentPrefix = '/api/teaching-agent';
+// Local CLI or the teacher origin. Cross-port browser and sandbox requests are excluded.
+export function isLocalAgentRequest(headers) {
+  const host=headers.host??'';
+  return /^(127\.0\.0\.1|localhost):\d+$/.test(host)&&headers['x-tafelraum-agent']==='1'
+    &&(headers.origin===undefined||headers.origin==='http://'+host)
+    &&!['cross-site','same-site'].includes(headers['sec-fetch-site']);
+}
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 export function readTeachingAgentCommand(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Ungültiger Organisationsauftrag.');
@@ -24,6 +31,11 @@ export function readTeachingAgentCommand(value) {
         (preparation!==undefined&&(action!=='start'||preparation!=='images'))) throw new Error('Ungültiger Arbeitsumfang.');
     return {type:'workPhase',lessonId,workId,action,...(scope?{scope}:{}),...(preparation?{preparation}:{})};
   }
+  if(value.type==='requestMaterialDeletion'&&typeof value.lessonId==='string'&&/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(value.lessonId)
+    &&typeof value.path==='string'&&value.path.length<=1000&&!/[\\\x00-\x1f]/.test(value.path)
+    &&value.path.split('/').every(part=>part&&part!=='.'&&part!=='..')
+    &&typeof value.expectedRevision==='string'&&value.expectedRevision.length>0&&value.expectedRevision.length<=200)
+    return {type:value.type,lessonId:value.lessonId,path:value.path,expectedRevision:value.expectedRevision};
   if (value.type === 'context' || value.type === 'refresh') return {type:value.type};
   if (value.type !== 'openLesson' || ![value.lessonId,value.expectedLessonId].every(id => typeof id === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(id))
       || typeof value.expectedRevision !== 'string' || !value.expectedRevision || value.expectedRevision.length > 200) {

@@ -32,6 +32,7 @@ export type ImageCoverHandle =
 export type ImageCoverEdge = "left" | "right" | "top" | "bottom";
 
 export type ImageCoverMemory = {
+  closedRect?: ImageCoverRect;
   edge: ImageCoverEdge;
   rect: ImageCoverRect;
 };
@@ -70,11 +71,12 @@ export function rememberImageCover(
   customData: Record<string, unknown> | null | undefined,
   rect: ImageCoverRect,
   edge: ImageCoverEdge,
+  closedRect?: ImageCoverRect,
 ) {
   return {
     ...customData,
     [imageCoverMemoryKey]: {
-      edge,
+      ...(closedRect?{closedRect}:{}),edge,
       rect: constrainImageCoverRect(rect),
       version: 1,
     },
@@ -84,7 +86,7 @@ export function rememberImageCover(
 export function recallImageCover(element: { customData?: Record<string, unknown> }): ImageCoverMemory | null {
   const stored = element.customData?.[imageCoverMemoryKey];
   if (!stored || typeof stored !== "object") return null;
-  const candidate = stored as { edge?: unknown; rect?: unknown; version?: unknown };
+  const candidate = stored as { closedRect?:ImageCoverRect;edge?: unknown; rect?: unknown; version?: unknown };
   if (candidate.version !== 1 || !isImageCoverEdge(candidate.edge) || !candidate.rect || typeof candidate.rect !== "object") {
     return null;
   }
@@ -93,6 +95,7 @@ export function recallImageCover(element: { customData?: Record<string, unknown>
     return null;
   }
   return {
+    ...(candidate.closedRect&&[candidate.closedRect.x,candidate.closedRect.y,candidate.closedRect.width,candidate.closedRect.height].every(isFiniteNumber)?{closedRect:constrainImageCoverRect(candidate.closedRect)}:{}),
     edge: candidate.edge,
     rect: constrainImageCoverRect(rect as ImageCoverRect),
   };

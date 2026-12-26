@@ -1,6 +1,8 @@
 import { penRole } from "../canvas/pen-stroke.ts";
 import {textBoxContent} from '../canvas/text-box-transform.ts';
 import {readHtmlPageOrientation} from "../canvas/interactive-html-pages";
+import { jadeAnchor } from "../canvas/jade-anchor.ts";
+import { isWheelWidget } from "../widgets/wheel/runtime.ts";
 import { isTimerWidget, type TimerWidget } from "../widgets/timer.ts";
 import type { ExcalidrawElement, ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -24,6 +26,7 @@ export type PublicProjection = {
   assetIds: string[];
   viewport: PublicViewport;
   background: string;
+  jade?:Record<string,ReturnType<typeof jadeAnchor>>;
   coverTransition?: CoverTransition;
   materials: import("../canvas/interactive-html-live").RoomInteractiveMaterial[];
   /** Local host disclosure only. Do not include this field in a public snapshot. */
@@ -83,18 +86,18 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
     async project(api, materialId) {
       // Capture one immutable native snapshot before the first await. Camera changes
       // during export are separate messages; they must not mix content generations.
-      const source = withoutTemporaryEraserState(api.getSceneElements());
+      const source = withoutTemporaryEraserState(api.getSceneElements()).filter(e=>e.customData?.role!=='free-tab');
       const material = materialId ? source.find(element => element.id === materialId && !element.isDeleted) : null;
       if (materialId && !material) throw new Error("Das gezeigte Material ist nicht mehr auf der Fläche.");
       const groupId = material ? imageAnnotationGroupId(material.id) : null;
       const selected = material ? source.filter(element => element.id === material.id
         || element.groupIds.includes(groupId!) || imageCoverBelongsTo(element,material.id)) : source;
       const plan = planPublicProjection(selected);
-      // Room's local media layer renders the selected player, cover and
-      // annotations from the same source snapshot. Keep the public canvas
-      // empty here so no placeholder or duplicate ink obscures the player.
-      if (material
-        && ['audio', 'video', 'youtube'].includes(String(material.customData?.materialKind))) plan.elements = [];
+      // Room owns playback and media annotations. Keep just the native mask
+      // so the same Jade layer also follows a focused player.
+      if (material && ['audio', 'video', 'youtube'].includes(String(material.customData?.materialKind))) {
+        plan.elements = plan.elements.filter(element => imageCoverBelongsTo(element, material.id));
+      }
       const currentCovers = new Map(plan.elements.filter(element => element.customData?.role === "image-cover")
         .map(element => [element.id, publicCoverFrame(element)!]));
       const coverTransition = previousCovers === undefined
@@ -170,7 +173,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
 
       const prepared = plan.elements.flatMap((element) => {
         if (element.customData?.materialKind === "interactive-html" || htmlProjection.projectedElementIds.has(element.id)
-          || isTimerWidget(element)) return [];
+          || isTimerWidget(element) || isWheelWidget(element)) return [];
         const kind = placeholderKind(element);
         if (!kind) return [element];
         const fontSize = Math.min(20, element.height / 4, element.width / (kind.length + 3));
@@ -306,7 +309,7 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
         });
       }
       for(const candidate of selected){
-        if((!candidate.customData?.materialKind && !isTimerWidget(candidate))||roomObjects.some(object=>object.sourceId===candidate.id))continue;
+        if((!candidate.customData?.materialKind && !isTimerWidget(candidate) && !isWheelWidget(candidate))||roomObjects.some(object=>object.sourceId===candidate.id))continue;
         roomObjects.push({id:publicId('room-edit',candidate.id),sourceId:candidate.id,version:candidate.version,type:candidate.type,
           x:candidate.x,y:candidate.y,width:candidate.width,height:candidate.height,angle:candidate.angle,erasable:false});
       }
@@ -344,6 +347,8 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
       return {
         elements, assets: distinctAssets, assetIds, viewport, background, unsupported: plan.unsupported,
         materials:htmlProjection.materials,
+        jade:Object.fromEntries(plan.elements.filter(e=>e.customData?.role==='image-cover'&&renderedIds.has(e.id))
+          .map(e=>[renderedIds.get(e.id)![0],jadeAnchor(e,source)])),
         roomObjects,roomTimers:roomObjects.filter(object=>source.some(element=>element.id===object.sourceId&&isTimerWidget(element)))
           .map(({id,x,y,width,height,angle,version})=>({id,x,y,width,height,angle,version})),
         ...(coverTransition ? { coverTransition } : {}),
@@ -351,3 +356,8 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
     },
   };
 }
+
+export type JadeScene = {
+  jade?: PublicProjection["jade"];
+  jadeReveal?: boolean;
+};

@@ -1,14 +1,13 @@
+import {CoverTool} from "./CoverTool";
+import type {CoverControls} from "./CoverButton";
 import { useCanvasTextMove } from "./useCanvasTextMove";
-import { ImageCoverControls, useImageCoverGrips } from "./ImageCoverControls";
+import { useImageCoverGrips } from "./ImageCoverControls";
 import {
-  type ImageCoverFrame,
-  getImageCoverFrame,
   isCoverTarget,
   isVideoMaterialElement,
   reconcileCanvasCoverContours,
-  sameImageCoverFrame,
-  sameImageCoverFrames,
 } from "./canvas-cover-scene";
+import { JadeLayer } from "./Jade";
 import { useCanvasCovers } from "./useCanvasCovers";
 import {
   getContextFormattingPosition,
@@ -49,14 +48,14 @@ import {
 } from "./canvas-element-frames";
 import type { AgentMaterial } from "./agent-materials";
 import { resolveAnnotationSelectionIntent, annotationAfterIndependentMove, annotationScrollProjection, independentAnnotationMovePatch, isIndependentMaterialAnnotation } from "./annotation-move";
-import { coverSweepPath } from "./cover-sweep-geometry";
 import {normalizeHtmlPageFrames} from "./material-transform";
 import {HtmlPageSelection} from "./HtmlPageSelection";
 import { readHtmlPageOrientation } from "./interactive-html-pages";
 import { dispatchWheelToCanvas } from "./projected-media-gestures";
 import { TextBoxSelection } from "./TextBoxSelection";
-import { TimerRuntime, timerConfig, isTimerWidget } from "../widgets/timer";
-import { TimerWidgetLayer } from "../widgets/TimerWidgetLayer";
+import { isWheelWidget, WheelRuntime } from "../widgets/wheel/runtime";
+import { TimerRuntime, timerConfigs, isTimerWidget } from "../widgets/timer";
+import { CanvasWidgetLayer } from "../widgets/CanvasWidgetLayer";
 import { TimerSound } from "../widgets/timer-sound";
 import { normalizeInteractiveHtmlFrameGeometry } from "./interactive-html-frame-geometry";
 import { pruneRemovedMaterials, type MaterialRemoval } from "../../material-removal.mjs";
@@ -77,7 +76,7 @@ import {
   sceneCoordsToViewportCoords,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import { ALargeSmall, ChevronDown, ChevronUp, Crop, Eye, EyeOff, LoaderCircle, LocateFixed, MonitorUp, Printer, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
+import { ALargeSmall, ChevronDown, ChevronUp, Crop, LoaderCircle, LocateFixed, MonitorUp, Printer, RotateCcw, Save, TextCursorInput, TriangleAlert, WandSparkles } from "lucide-react";
 import type {
   AppState,
   BinaryFileData,
@@ -98,10 +97,6 @@ import type {
   ShapeFillMode,
 } from "./canvas-port";
 import { rotateElementAroundSelectionCenter } from "./selection-rotation";
-import {
-  resolvePlainCanvasCoverTarget,
-} from "./canvas-cover-target";
-
 import { elementContainsPoint, topmostElementAtPoint } from "./canvas-hit-test";
 import { isMarkerRibbonElement } from "./marker-stroke";
 import { useInkInput } from "./useInkInput";
@@ -110,7 +105,7 @@ import type { VideoCanvasPlayerFrame } from "./VideoCanvasPlayer";
 import type { InteractiveHtmlCanvasFrameData } from "./InteractiveHtmlCanvasFrame";
 import type { YouTubeCanvasPlayerFrame } from "./YouTubeCanvasPlayer";
 
-import { getInteractiveHtmlCanvasZoom, isInteractiveHtmlMaterialElement, type InteractiveHtmlScrollOffset, type InteractiveHtmlWheelPanMessage, type InteractiveHtmlZoomMessage } from "./interactive-html-embed";
+import { getInteractiveHtmlCanvasZoom, type InteractiveHtmlScrollOffset, type InteractiveHtmlWheelPanMessage, type InteractiveHtmlZoomMessage } from "./interactive-html-embed";
 import { resolveCanvasDoubleClick, editableShapeAboveImageAtPoint, existingTextSelectionTarget } from "./canvas-double-click";
 import type { LessonSeed } from "../lesson-catalog";
 import { useCanvasPan } from "./useCanvasPan";
@@ -162,15 +157,13 @@ import {
   type ImageControls,
 } from "./image-selection-geometry";
 import {
-  getCanvasCoverQuickAction,
+  getTextQuickActions,
   getImageQuickActions,
   getSelectedInteractiveHtmlQuickActions,
   getVideoQuickActions,
-  sameCanvasCoverQuickAction,
   sameImageQuickActions,
   sameInteractiveHtmlQuickActions,
   sameVideoQuickActions,
-  type CanvasCoverQuickAction,
   type ImageQuickActions,
   type InteractiveHtmlQuickActions,
   type TextEditorBounds,
@@ -203,7 +196,6 @@ import {
 } from "./projected-media-gestures";
 import { isExternalTextPaste } from "../clipboard-import";
 import {
-  getImageCover,
   isImageCoverElement,
   isImageCoverFull,
 } from "./image-cover";
@@ -212,8 +204,9 @@ import { coverRectForTarget } from "./canvas-cover-geometry";
 type CanvasSurfaceProps = {
   canvasBackgroundColor?: string;
   clipControls?: ClipControls;
+  coverControls?: CoverControls;
   materialControls?: CanvasMediaControls & {
-    showTimer?(id: string): void;
+    showWidget?(id: string, title: string): void;
     active: boolean;
     show(elementId: string): void;
   };
@@ -229,6 +222,7 @@ type CanvasSurfaceProps = {
   onMaterialFocusChange?(usage: CanvasMaterialUsage): void;
   getFocusViewport?(): { left: number; top: number; width: number; height: number } | undefined;
   onPortReady(port: CanvasPort | null): void;
+  onWheelRuntimeReady?(runtime: WheelRuntime | null): void;
   onTimerRuntimeReady?(runtime: TimerRuntime | null): void;
   onLiveApiReady?(api: ExcalidrawImperativeAPI | null): void;
   onLiveInkPreviewChange?(elementId: string | null): void;
@@ -305,7 +299,7 @@ function isVideoOrAppElement(element: ExcalidrawElement | null | undefined): ele
   return isVideoMaterialElement(element) || isEmbeddedAppElement(element);
 }
 
-export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
+export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusViewport, onTimerRuntimeReady, onWheelRuntimeReady, laserControls, clipControls, materialControls, activeShape, activeTool, canvasBackgroundColor: requestedCanvasBackgroundColor, lessonId, lessonSeed, markerColor, markerStrokeWidth, materialShadows, onMaterialUsageChange, onPortReady, onLiveApiReady, onLiveInkPreviewChange, onShapeColorChange, onShapeFillChange, onTemporaryPanChange, onToolChange, onZoomChange, penColor, penStrokeWidth, shapeColor, shapeFill, theme }: CanvasSurfaceProps) {
   useUiLocale();
   const [recoveryResolver, setRecoveryResolver] = useState<((choice: CanvasRecoveryChoice) => void) | null>(null);
   const recoveryRequest = useRef<{ lessonId: string; choice: Promise<CanvasRecoveryChoice> } | null>(null);
@@ -368,10 +362,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     toggleImageCropMenu, syncCropFrame, getCropImageId, isCropDragging } = useImageCropEditor(
     api, rootRef, imageQuickActions, setCanvasActionError, transformDragThreshold,
   );
-  const [imageCoverFrame, setImageCoverFrame] = useState<ImageCoverFrame | null>(null);
-  const { startCoveredMaterialDrag, startCoveredMaterialDragFromFrame, isCoveredMaterialMoving } =
-    useCoveredMaterialMove(api, imageCoverFrame, transformDragThreshold);
-  const { startImageCoverDrag, isCoverDragging } = useImageCoverGrips(api, imageCoverFrame, transformDragThreshold);
+  const { startCoveredMaterialDrag, isCoveredMaterialMoving } =
+    useCoveredMaterialMove(api, transformDragThreshold);
+  const [activeYouTubePlayerId, setActiveYouTubePlayerId] = useState<ExcalidrawElement["id"] | null>(null);
+  const { toggleCanvasCover, coverAnimations } = useCanvasCovers(api, rootRef, setActiveYouTubePlayerId);
+  const { startImageCoverDrag, isCoverDragging } = useImageCoverGrips(api, transformDragThreshold, toggleCanvasCover);
   const [textFormattingContext, setTextFormattingContext] = useState<TextFormattingContext | null>(null);
   const textFormatting = useCanvasTextFormatting(api, rootRef, textFormattingContext, setCanvasActionError);
   const { keepTextEditorFocused } = textFormatting;
@@ -391,24 +386,37 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     setElementFocusFrames([]);
   }, []);
 
-  const [activeYouTubePlayerId, setActiveYouTubePlayerId] = useState<ExcalidrawElement["id"] | null>(null);
   const { spacePanReadyRef, spacePanReady, panCursorDragging, setPanCursorDragging, routeInteractiveHtmlBackgroundPan } =
     useCanvasPan(api, rootRef, activeTool, activeYouTubePlayerId, onTemporaryPanChange);
   const { startProjectedMediaMove, routeInteractiveHtmlMaterialMove, projectedMediaMoveActive, isProjectedMediaMoving } =
     useProjectedMediaMove(api, rootRef, activeTool, spacePanReadyRef, clearImageFocus, onToolChange, transformDragThreshold);
-  const timerApiRef = useRef(api); timerApiRef.current = api;
+  const widgetApiRef = useRef(api); widgetApiRef.current = api;
+  const [wheelRuntime] = useState(() => new WheelRuntime(config => {
+    const currentApi = widgetApiRef.current;
+    if (!currentApi) return;
+    currentApi.updateScene({
+      elements: currentApi.getSceneElementsIncludingDeleted().map(element => element.id === config.id && isWheelWidget(element)
+        ? newElementWith(element, { customData: { ...element.customData, wheelEntries: config.names,
+          wheelOnce: config.once, wheelSoundEnabled: config.sound } }) : element),
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches));
+  useLayoutEffect(() => {
+    onWheelRuntimeReady?.(wheelRuntime);
+    return () => onWheelRuntimeReady?.(null);
+  }, [wheelRuntime, onWheelRuntimeReady]);
   const [timerSound] = useState(() => new TimerSound());
   const [timerRuntime] = useState(() => new TimerRuntime({
     onPrepareSound: () => { void timerSound.activate(); },
     isConfigurationBusy: () => {
-      const state = timerApiRef.current?.getAppState();
+      const state = widgetApiRef.current?.getAppState();
       return Boolean(inkPreviewId.current || isProjectedMediaMoving() || getMovingAnnotationId()
         || pageTransformActive.current || textBoxTransformActive.current || isCoverDragging() || isCoveredMaterialMoving() || isImageRotating() || isTextMoving()
         || isCropDragging() || state?.newElement || state?.editingTextElement
         || state?.selectedElementsAreBeingDragged || state?.isResizing || state?.isRotating);
     },
     onConfig: (config, origin) => {
-      const currentApi = timerApiRef.current;
+      const currentApi = widgetApiRef.current;
       if (!currentApi) return;
       currentApi.updateScene({ elements: currentApi.getSceneElementsIncludingDeleted().map(element => element.id === config.id && isTimerWidget(element)
         ? newElementWith(element, { customData: { ...element.customData, timerDurationSeconds: config.durationSeconds, timerSoundEnabled: config.soundEnabled } }) : element),
@@ -416,7 +424,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     },
     onAlarm: id => {
       // Native deletion can precede its onChange notification by one frame.
-      if (!timerApiRef.current?.getSceneElements().some(element => element.id === id && isTimerWidget(element))) return;
+      if (!widgetApiRef.current?.getSceneElements().some(element => element.id === id && isTimerWidget(element))) return;
       if (!timerSound.play()) setCanvasActionError("Ton am Lehrergerät aktivieren");
     },
   }));
@@ -431,21 +439,23 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   }, [onTimerRuntimeReady, timerRuntime, timerSound]);
   useEffect(() => {
     if (!api) return;
-    const sync = () => timerRuntime.reconcile(api.getSceneElements().flatMap(element => { const config = timerConfig(element); return config ? [config] : []; }));
+    const sync = () => {
+      const elements = api.getSceneElements();
+      timerRuntime.reconcile(timerConfigs(elements));
+      wheelRuntime.reconcile(elements);
+    };
     sync(); const stop = api.onChange(sync);
     const protectText = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || event.target instanceof Element && event.target.closest("button, input, textarea, [contenteditable=true]")) return;
-      if (api.getSceneElements().some(element => isTimerWidget(element) && api.getAppState().selectedElementIds[element.id])) {
+      if (event.key !== "Enter" || event.target instanceof Element && event.target.closest("button, input, textarea, select, [contenteditable=true]")) return;
+      if (api.getSceneElements().some(element => (isTimerWidget(element) || isWheelWidget(element)) && api.getAppState().selectedElementIds[element.id])) {
         event.preventDefault(); event.stopImmediatePropagation();
       }
     };
     window.addEventListener("keydown", protectText, true);
     return () => { stop(); window.removeEventListener("keydown", protectText, true); };
-  }, [api, timerRuntime]);
-  const [projectedMaterialCoverFrames, setProjectedMaterialCoverFrames] = useState<ImageCoverFrame[]>([]);
+  }, [api, timerRuntime, wheelRuntime]);
 
 
-  const [canvasCoverQuickAction, setCanvasCoverQuickAction] = useState<CanvasCoverQuickAction | null>(null);
   const { enhancementDialog, enhancingImageId, toggleScanEnhancement } =
     useDocumentImageEnhancement(api, lessonId, setCanvasActionError);
   const [materialShadowFrames, setMaterialShadowFrames] = useState<ImageAppearanceFrame[]>([]);
@@ -456,7 +466,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
   const [interactiveHtmlQuickActions, setInteractiveHtmlQuickActions] = useState<InteractiveHtmlQuickActions | null>(null);
   const [interactiveHtmlPrintCapabilityRevision, setInteractiveHtmlPrintCapabilityRevision] = useState(0);
   const [youtubePlayerFrames, setYouTubePlayerFrames] = useState<YouTubeCanvasPlayerFrame[]>([]);
-  const { toggleCanvasCover, coverAnimations } = useCanvasCovers(api, rootRef, setActiveYouTubePlayerId);
+
   const [projectedMediaZoomModifierActive, setProjectedMediaZoomModifierActive] = useState(false);
   const [videoQuickActions, setVideoQuickActions] = useState<VideoQuickActions | null>(null);
 
@@ -634,21 +644,15 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     setElementFocusFrames(previous => sameElementFocusFrames(previous, frames) ? previous : frames);
   }, []);
 
-  const selectedMaterialCoverFrame = useRef<ImageCoverFrame | null>(null);
   const syncImageActions = useCallback((elements: readonly ExcalidrawElement[], state: AppState) => {
     const images = sceneImages.current;
     const enabled = state.activeTool.type === "hand" || state.activeTool.type === "selection";
     const hovered = enabled && hoveredImageId.current ? images.find(image => image.id === hoveredImageId.current) : null;
     if (!hovered) hoveredImageId.current = null;
     const target = enabled ? hovered || images.find(image => image.id === selectedImageId.current) : null;
-    const cover = target ? getImageCover(elements, target.id) : null;
-    const actions = target ? getImageQuickActions(target, Boolean(cover), elements, state, rootRef.current) : null;
-    const frame = target && cover && state.croppingElementId !== target.id && getCropImageId() !== target.id
-      ? getImageCoverFrame(target, cover, state, rootRef.current)
-      : selectedMaterialCoverFrame.current;
+    const actions = target ? getImageQuickActions(target, elements, state, rootRef.current) : null;
     setImageQuickActions(previous => sameImageQuickActions(previous, actions) ? previous : actions);
-    setImageCoverFrame(previous => sameImageCoverFrame(previous, frame) ? previous : frame);
-  }, [getCropImageId]);
+  }, []);
 
   const handleChange: NonNullable<ExcalidrawProps["onChange"]> = useCallback((elements, appState) => {
     const selected=elements.filter(element=>!element.isDeleted&&appState.selectedElementIds[element.id]);
@@ -796,16 +800,6 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     ));
     const nextShapeShadowFrames = materialShadows ? getShapeShadowFrames(elements, appState, rootRef.current) : [];
     setShapeShadowFrames(previous => sameShapeShadowFrames(previous, nextShapeShadowFrames) ? previous : nextShapeShadowFrames);
-    const nextProjectedMaterialCoverFrames = elements.flatMap((element) => {
-      if (!isVideoMaterialElement(element) && !isInteractiveHtmlMaterialElement(element) && !isEmbeddedAppElement(element)) return [];
-      const cover = getImageCover(elements, element.id);
-      if (!cover) return [];
-      const frame = getImageCoverFrame(element, cover, appState, rootRef.current, true);
-      return frame ? [frame] : [];
-    });
-    setProjectedMaterialCoverFrames((previous) => (
-      sameImageCoverFrames(previous, nextProjectedMaterialCoverFrames) ? previous : nextProjectedMaterialCoverFrames
-    ));
     const nextMaterialUsage = canvasMaterialUsageFromElements(elements);
     if (!sameCanvasMaterialUsage(materialUsage.current, nextMaterialUsage)) {
       materialUsage.current = nextMaterialUsage;
@@ -946,33 +940,10 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       : isBasicShapeElement(groupedShape) ? groupedShape : null;
     const creatingShape = isBasicShapeElement(appState.newElement) ? appState.newElement : null;
     const nextShapeFormattingContext = !nextTextFormattingContext && (selectedShape || creatingShape)
-      ? getShapeFormattingContext(selectedShape ?? creatingShape!, elements, appState, rootRef.current)
+      ? getShapeFormattingContext(selectedShape ?? creatingShape!, appState, rootRef.current)
       : null;
     setShapeFormattingContext((previous) => (
       sameShapeFormattingContext(previous, nextShapeFormattingContext) ? previous : nextShapeFormattingContext
-    ));
-    const plainCanvasCoverTarget = appState.activeTool.type === "selection"
-      ? resolvePlainCanvasCoverTarget(
-        elements,
-        selectedIds,
-        Object.keys(appState.selectedGroupIds).filter((groupId) => appState.selectedGroupIds[groupId]),
-      )
-      : null;
-    const plainCanvasCover = plainCanvasCoverTarget
-      ? getImageCover(elements, plainCanvasCoverTarget.id)
-      : null;
-    const nextCanvasCoverQuickAction = plainCanvasCoverTarget
-      ? getCanvasCoverQuickAction(
-        plainCanvasCoverTarget,
-        Boolean(plainCanvasCover),
-        appState,
-        rootRef.current,
-      )
-      : null;
-    setCanvasCoverQuickAction((previous) => (
-      sameCanvasCoverQuickAction(previous, nextCanvasCoverQuickAction)
-        ? previous
-        : nextCanvasCoverQuickAction
     ));
     const selectedImageGroupId = Object.keys(appState.selectedGroupIds).find((groupId) => isImageAnnotationGroupId(groupId));
     const groupedSelectedImage = selectedImageGroupId
@@ -1002,9 +973,8 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       : selectedElements.length === 1 && isVideoOrAppElement(selectedElements[0])
         ? selectedElements[0]
         : null;
-    const selectedVideoCover = selectedVideo ? getImageCover(elements, selectedVideo.id) : null;
     const nextVideoQuickActions = appState.activeTool.type === "selection" && selectedVideo
-      ? getVideoQuickActions(selectedVideo, Boolean(selectedVideoCover), elements, appState, rootRef.current)
+      ? getVideoQuickActions(selectedVideo, elements, appState, rootRef.current)
       : null;
     setVideoQuickActions((previous) => (
       sameVideoQuickActions(previous, nextVideoQuickActions) ? previous : nextVideoQuickActions
@@ -1021,21 +991,6 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         : nextInteractiveHtmlQuickActions
     ));
 
-    const selectedInteractive = nextInteractiveHtmlQuickActions
-      ? elementsById.get(nextInteractiveHtmlQuickActions.elementId) ?? null
-      : null;
-    const selectedInteractiveCover = selectedInteractive ? getImageCover(elements, selectedInteractive.id) : null;
-
-    const nextVideoCoverFrame = selectedVideo && selectedVideoCover
-      ? getImageCoverFrame(selectedVideo, selectedVideoCover, appState, rootRef.current)
-      : null;
-    const nextInteractiveCoverFrame = selectedInteractive && selectedInteractiveCover
-      ? getImageCoverFrame(selectedInteractive, selectedInteractiveCover, appState, rootRef.current)
-      : null;
-    const nextCanvasObjectCoverFrame = plainCanvasCoverTarget && plainCanvasCover
-      ? getImageCoverFrame(plainCanvasCoverTarget, plainCanvasCover, appState, rootRef.current)
-      : null;
-    selectedMaterialCoverFrame.current = nextVideoCoverFrame ?? nextInteractiveCoverFrame ?? nextCanvasObjectCoverFrame;
     syncImageActions(elements, appState);
 
     syncCropFrame(elementsById, appState);
@@ -1228,7 +1183,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
       }
     }
     const targetsImageQuickAction = event.target instanceof Element && event.target.closest(".image-quick-action");
-    const targetsImageCoverControl = event.target instanceof Element && event.target.closest(".image-cover-controls");
+    const targetsImageCoverControl = event.target instanceof Element && event.target.closest(".cover-input");
     const targetsImageCropControl = event.target instanceof Element && event.target.closest(".image-crop-mode-menu, .image-crop-selection-frame");
     const targetsElementContextMenu = event.target instanceof Element && event.target.closest(".canvas-element-context-menu");
     if (targetsElementContextMenu) return;
@@ -1380,11 +1335,11 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
     dispatchCanvasKeyboardCommand(rootRef.current, { code: "Delete", key: "Delete" });
   }, []);
   const { contextMenu, openElementContextMenu, closeElementContextMenu, handleProjectedMediaContextMenu } =
-    useCanvasElementContextMenu(api, lessonId, clearImageFocus, onToolChange, setCanvasActionError, deleteSelection);
+    useCanvasElementContextMenu(api, lessonId, clearImageFocus, onToolChange, setCanvasActionError, deleteSelection, ids => toggleCanvasCover(ids, { discard: true }));
 
   const handleCanvasContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (!api) return;
-    if (event.target instanceof Element && event.target.closest("button, input, textarea, .context-formatting-toolbar, .image-cover-controls, .image-crop-selection-frame")) return;
+    if (event.target instanceof Element && event.target.closest("button, input, textarea, .context-formatting-toolbar, .cover-input, .image-crop-selection-frame")) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -1510,7 +1465,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
 
     const routeProjectedMediaWheel = (event: WheelEvent) => {
       const fixedProjectedMediaTarget = event.target instanceof Element
-        && Boolean(event.target.closest(".audio-canvas-player, .local-video-canvas-player, .youtube-canvas-player, .timer-widget"));
+        && Boolean(event.target.closest(".audio-canvas-player, .local-video-canvas-player, .youtube-canvas-player, .timer-widget, .wheel-widget"));
       const interactiveHtmlTarget = event.target instanceof Element
         && Boolean(event.target.closest(".interactive-html-canvas-frame"));
       const laserTarget = event.target instanceof Element && Boolean(event.target.closest(".laser-surface"));
@@ -2226,7 +2181,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
           bottom: mainToolbarBounds.bottom - bounds.top + 8,
         }]
         : [];
-      return getCanvasCoverQuickAction(target, Boolean(getImageCover(elements, target.id)), api.getAppState(), root, 3,
+      return getTextQuickActions(target, api.getAppState(), root,
         [...paletteObstacle, ...mainToolbarObstacle], textEditorBounds);
     })()
     : null;
@@ -2255,9 +2210,9 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         setTextFormattingContext(previous => sameTextFormattingContext(previous, next) ? previous : next);
         setRichEditorSelectionRevision(revision => revision + 1);
       }}
-      onClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasClickCapture(event); }}
-      onContextMenuCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) handleCanvasContextMenu(event); }}
-      onDoubleClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .rich-text-selection-overlay, .timer-widget"))) handleCanvasDoubleClickCapture(event); }}
+      onClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget"))) handleCanvasClickCapture(event); }}
+      onContextMenuCapture={event => { if (!(event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget"))) handleCanvasContextMenu(event); }}
+      onDoubleClickCapture={event => { if (!(event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .rich-text-selection-overlay, .timer-widget, .wheel-widget"))) handleCanvasDoubleClickCapture(event); }}
       onPointerDownCapture={event => {
         // Keep a second contact out of both the native canvas and projected hit targets
         // before they can change selection or capture the pointer.
@@ -2266,12 +2221,12 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
           event.stopPropagation();
           return;
         }
-        if (event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget")) return;
+        if (event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget")) return;
         updateMarkerEraserHit(event, "down");
         handleCanvasPointerDownCapture(event);
       }}
       data-page-selection={selectedPageId ? "true" : undefined}
-      onPointerMoveCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget"))) { updateMarkerEraserHit(event, "move"); handleCanvasPointerMoveCapture(event); } }}
+      onPointerMoveCapture={event => { if (!(event.target instanceof Element && event.target.closest(".cover-input, .document-image-dialog, .clip-layer, .laser-surface, .rich-text-selection-overlay, .timer-widget, .wheel-widget"))) { updateMarkerEraserHit(event, "move"); handleCanvasPointerMoveCapture(event); } }}
       onPointerUpCapture={event => { if (!(event.target instanceof Element && event.target.closest(".document-image-dialog"))) updateMarkerEraserHit(event, "up"); }}
       onPointerCancelCapture={() => { markerEraserPointer.current = null; }}
       onPointerLeave={() => handleCanvasPointerMoveCapture()}
@@ -2344,8 +2299,16 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         }}
       />}
       {panCursorDragging && <div className="pan-cursor-guard" aria-hidden="true" />}
-      {api && <TimerWidgetLayer api={api} runtime={timerRuntime} onMoveStart={startProjectedMediaMove}
-        onShow={materialControls?.active?materialControls.showTimer:undefined}
+      {api && <CanvasWidgetLayer api={api} runtime={timerRuntime} wheelRuntime={wheelRuntime}
+        onWheelAction={(id, action, revision) => {
+          if ((action.type === 'list' || action.type === 'sound') && timerRuntime.isConfigurationBusy()) {
+            setCanvasActionError("Bearbeitung der Fläche zuerst beenden."); return false;
+          }
+          const applied = wheelRuntime.apply(id, action, revision);
+          if (!applied) setCanvasActionError("Das Glücksrad wurde inzwischen geändert.");
+          return applied;
+        }} onMoveStart={startProjectedMediaMove}
+        onShow={materialControls?.active?materialControls.showWidget:undefined}
         onContextMenu={handleProjectedMediaContextMenu} onAction={(id, action, revision) => {
           if ((action.type === 'duration' || action.type === 'sound') && timerRuntime.isConfigurationBusy()) {
             setCanvasActionError("Bearbeitung der Fläche zuerst beenden."); return;
@@ -2389,36 +2352,13 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         theme={theme}
         rootRef={rootRef}
       />
+      {api && <JadeLayer api={api}/>}
+      {api && coverControls && <CoverTool api={api} controls={coverControls}
+        active={activeTool==="selection"&&!coverControls.pan&&!coverControls.disabled&&!cropFrame}
+        toggleCanvasCover={toggleCanvasCover} coverMenu={handleProjectedMediaContextMenu}
+        startImageCoverDrag={startImageCoverDrag} startCoveredMaterialDrag={startCoveredMaterialDrag}/>}
       {coverAnimations}
       <CanvasFocusLayer elementFocusFrames={elementFocusFrames} />
-      {projectedMaterialCoverFrames.length > 0 && (
-        <div className="projected-material-cover-display-layer" aria-hidden="true">
-          {projectedMaterialCoverFrames.map((frame) => (
-            <svg
-              viewBox={`0 0 ${frame.geometry.width} ${frame.geometry.height}`}
-              className="projected-material-cover-display-surface"
-              key={`projected-cover-${frame.coverId}`}
-              style={{
-                height: frame.height,
-                left: frame.centerX,
-                top: frame.centerY,
-                transform: `translate(-50%, -50%) rotate(${frame.angle}rad)`,
-                width: frame.width,
-              }}
-            >
-              <path d={coverSweepPath(frame.geometry)} fill="#3e4854"/>
-            </svg>
-          ))}
-        </div>
-      )}
-      {imageCoverFrame && elementFocusFrames.length === 0 && (
-        <ImageCoverControls
-          frame={imageCoverFrame}
-          selectionActive={activeTool === "selection"}
-          onGripDown={startImageCoverDrag}
-          onMoveMaterial={startCoveredMaterialDragFromFrame}
-        />
-      )}
       {textFormattingContext && textFormattingExpanded && textToolbarPlacement && (
         <TextFormattingToolbar
           key={textFormattingContext.elementId}
@@ -2439,7 +2379,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
         context={shapeFormattingContext}
         onShapeColorChange={onShapeColorChange}
         onShapeFillChange={onShapeFillChange}
-        onToggleCover={toggleCanvasCover}
+
       />
       {contextMenu}
       {rotationPreview}
@@ -2488,37 +2428,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
               ? <ChevronUp className="text-formatting-toggle-chevron" aria-hidden="true" strokeWidth={2.2}/>
               : <ChevronDown className="text-formatting-toggle-chevron" aria-hidden="true" strokeWidth={2.2}/>}
           </button>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={textQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={textQuickActions.hasCover}
-            title={textQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: textQuickActions.cover.x, top: textQuickActions.cover.y }}
-            onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
-            onClick={() => toggleCanvasCover(textQuickActions.targetId)}
-          >
-            {textQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
-        </div>
-      )}
-      {canvasCoverQuickAction && !textQuickActions && !shapeFormattingContext && (
-        <div className="image-quick-actions canvas-object-quick-actions" aria-label={t("Abdeckung für Canvasobjekt")}>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={canvasCoverQuickAction.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={canvasCoverQuickAction.hasCover}
-            title={canvasCoverQuickAction.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: canvasCoverQuickAction.cover.x, top: canvasCoverQuickAction.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(canvasCoverQuickAction.targetId)}
-          >
-            {canvasCoverQuickAction.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
+
         </div>
       )}
       {interactiveHtmlQuickActions && (
@@ -2599,21 +2509,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
           >
             <LocateFixed aria-hidden="true" strokeWidth={1.9}/>
           </button>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={interactiveHtmlQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={interactiveHtmlQuickActions.hasCover}
-            title={interactiveHtmlQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: interactiveHtmlQuickActions.cover.x, top: interactiveHtmlQuickActions.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(interactiveHtmlQuickActions.elementId)}
-          >
-            {interactiveHtmlQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
+
           {materialControls?.active && <button
             className="image-quick-action image-focus-button"
             type="button"
@@ -2680,21 +2576,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
           >
             <LocateFixed aria-hidden="true" strokeWidth={1.9}/>
           </button>
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={videoQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={videoQuickActions.hasCover}
-            title={videoQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: videoQuickActions.cover.x, top: videoQuickActions.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(videoQuickActions.videoId)}
-          >
-            {videoQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
+
           {videoQuickActions.kind==='app'&&materialControls?.active&&<button
             className="image-quick-action image-focus-button" type="button"
             aria-label={materialControls.activeId===videoQuickActions.videoId?t("Material wird gezeigt"):t("Material zeigen")}
@@ -2785,21 +2667,7 @@ export function CanvasSurface({ onMaterialFocusChange, getFocusViewport, onTimer
             <Crop aria-hidden="true" strokeWidth={1.9}/>
           </button>
           {cropMenu}
-          <button
-            className="image-quick-action image-cover-button"
-            type="button"
-            aria-label={imageQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            aria-pressed={imageQuickActions.hasCover}
-            title={imageQuickActions.hasCover ? t("Abdeckung entfernen") : t("Abdeckung hinzufügen")}
-            style={{ left: imageQuickActions.cover.x, top: imageQuickActions.cover.y }}
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => toggleCanvasCover(imageQuickActions.imageId)}
-          >
-            {imageQuickActions.hasCover ? <EyeOff aria-hidden="true" strokeWidth={1.9}/> : <Eye aria-hidden="true" strokeWidth={1.9}/>}
-          </button>
+
           {materialControls?.active && <button
             className="image-quick-action image-focus-button"
             type="button"

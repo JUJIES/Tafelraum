@@ -85,3 +85,24 @@ Auf Nutzerwunsch ersetzt ein kleiner runder Akzent-Halo die gefüllte Hoverkache
 Wie bei HTML und Apps bewegt die Lehrkraft im Auswahlmodus die Uhr durch Ziehen auf neutralen Außenflächen; ein Tipp wählt sie. Bei Auswahl bieten gerade äußere Rahmenabschnitte zusätzliche Trefferflächen, mit 48 Bildschirm-Pixeln Tiefe für grobe Zeiger und Abstand zu den nativen Skalierungs-/Drehgriffen. Die Mitte, Zeitmarken, Ring und Buttons behalten ihre eigene Bedienung; keine Zeitänderung beim Verschieben. Im Room verschieben neutrale Außenflächen über den bestehenden revisionsgeprüften Transformationsbefehl, Timerbedienung und andere Room-Werkzeuge bleiben bestehen. Kein neues Datenmodell oder zusätzlicher Speicherpfad.
 
 Abnahme: Browser mit synthetischer Stunde und Touchsimulation prüft direkte Bewegung und ausgewählten Rahmen, 50 % Canvaszoom, laufenden Countdown, Zeitmarken/Ring, Abbruch, Undo/Redo, Rotation, Room-Synchronisierung und Speichern/Reload. 395 App-, 15 Playback- und 115 Live-/Room-Tests sowie beide Typprüfungen bestanden. Die Oberfläche wurde im Browser gesichtet. Physisches Touchboard und Zweitdisplay sind noch nicht geprüft; lokal seit 0.1.81 installiert.
+
+## Zeit direkt im Zifferblatt bearbeiten · 26.12.2026
+
+Lehrer und Room verwenden das Jadegrün der aktiven Werkzeuge (`--success`) für Ringfortschritt, Regler, gewählte Zeitmarke und Bestätigung. Beim Bearbeiten kennzeichnet eine Linie unter den Ziffern den Fokus. Haken und X bleiben ohne dauerhafte Füllung mit je 48 × 48 px Trefferfläche bei Standardgröße. Bei ungültiger Eingabe erscheint der Hinweis unterhalb der Skala. Die passive Ansicht behält ihre eigene Akzentfarbe.
+
+Die Ziffern behalten beim Öffnen Position und Schriftgröße. Eine ganze Zahl steht für Minuten, `2:15` für zwei Minuten und 15 Sekunden. Gültige Eingaben zeigen die Dauer sofort lokal am Ring. Erst Haken oder Enter übernehmen sie über den bestehenden Dauerbefehl. X oder Escape verwerfen die Vorschau. Bei fehlerhafter Bestätigung wird der Wert zum Überschreiben markiert. Start, Pause und Weiter bleiben als separate Hauptaktion mit Symbol und Text erkennbar. Prüfung mit synthetischem Archiv in `scripts/timer-dial-browser-test.mjs`.
+
+## Jade Precision V2 · Balance · 26.12.2026
+
+Lehrer und Room nutzen das feste Balance-Profil. Der Glasring dreht sich beim Start in 860 ms um 135° auf zwölf Uhr. Die Marken blenden aus, die Ziffern bleiben aufrecht. Pause kehrt den Übergang um. In den letzten 30 Sekunden wechselt Jade zu Bernstein, in den letzten fünf Sekunden pulsiert der Ring. Bei null läuft eine Lichtwelle über das Zifferblatt. Die Designwerkstatt bleibt ein separater Prototyp. Keine Profilfelder im Archiv oder Room-Protokoll.
+
+- `TimerFace.tsx` behält Eingabe und Gesten. `useTimerDisplay.ts` berechnet die Ringposition pro sichtbarem Animationsbild über `timerRemainingMs` aus der gemeinsamen Deadline. Die Ziffern brauchen nur beim Sekundenwechsel eine Aktualisierung. Keine zweite Uhr und keine Zwischenwerte aus dem SVG.
+- `timer-jade.ts` enthält die festen Materialwerte und teilt einen WebGL-2-Kontext pro Dokument. `timer-jade.frag` zeichnet den Ring. Das letzte Bild bleibt je Widget erhalten. Außer Sicht und nach dem Abklingen in Ruhe stoppt die Animation. Reduzierte Bewegung überspringt Drehung und Effekte und zeigt den Fortschritt im Sekundentakt. Bei fehlendem WebGL oder Kontextverlust bleibt SVG verfügbar.
+- `scripts/timer-dial-browser-test.mjs` prüft den aktiven Renderer und die konkurrierende Room-Eingabe. Nach einem Room-Verschieben beide Berührungspunkte erst anhand der aktualisierten Lehreransicht bestimmen. Die Szene kann vor der DOM-Position aktualisiert sein.
+
+### Large boards · 2026-12-26
+
+- `timerConfigs` collects saved configuration in one traversal without allocating arrays per unrelated shape. With no timers or wheels the shared layer keeps its runtime subscription but skips scene and viewport listeners. `widgetLayerItems` resolves geometry and locks without a scene search per timer. Keep teacher stacking in scene order and Room geometry in projection order.
+- The Jade fragment shader skips arc work in the opaque centre outside intro/alarm effects. Tick and refraction bounds include antialiasing. Keep them aligned with the Balance radii. Shared context, deadlines and SVG fallback are unchanged.
+- Synthetic Chromium check with 2,000 shapes and four running timers confirmed no dial paints for two seconds outside the viewport and current values on return. Intersection measures viewport clipping, not occlusion behind another object. Separate M4 shader checks are not whole-app FPS measurements.
+- The historical `live-canvas-browser-check.mjs` launcher cited above is absent in this tree. For `timer-dial-browser-test.mjs` use the clip fixture on an isolated loopback Vite host with `scripts/browser-test-archive.mjs` and an empty temporary archive. Set `LIVE_CANVAS_HOST_PORT` to that host.
