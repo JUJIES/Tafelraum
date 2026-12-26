@@ -111,7 +111,7 @@ const tool = (name, description, properties, required = Object.keys(properties))
   inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
 
-export const canvasViewTool = tool('view_canvas', 'See the actual visible teacher canvas. Omit elementId for an overview or use a visible native drawing, text or material elementId for a detail. Optional expectedRevision rejects a different scene. Reuse the image for the same unchanged view. Historical image only, never moves the camera.', {lesson: string, elementId: string, expectedRevision:string}, ['lesson']);
+export const canvasViewTool = tool('view_canvas', 'See the actual visible teacher canvas. Omit elementId for an overview or use a current confirmed elementId of a visible native drawing, text or material for a detail. Optional expectedRevision rejects a different scene. Reuse the image for the same unchanged view. Historical image only, never moves the camera.', {lesson: string, elementId: string, expectedRevision:string}, ['lesson']);
 
 const audioClip = {path: string, startSeconds: {type: 'number', minimum: 0},
   durationSeconds: {type: 'number', exclusiveMinimum: 0, maximum: maxClipSeconds}};

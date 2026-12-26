@@ -66,7 +66,7 @@ export const authoringTools = [
       }, required: ['target', 'find', 'replace'], additionalProperties: false,
     }},
   }),
-  tool('archive_worksheet', 'Save the checked worksheet and solution as lesson materials without changing the canvas. Returns both material paths for later use, including independent placement with edit_canvas.'),
+  tool('archive_worksheet', 'Archive a checked worksheet and solution as new materials, leaving the canvas unchanged. Returns both paths for edit_canvas. For CSS-only changes or rollback on existing worksheets see archive_request.'),
   tool('place_worksheet', 'Archive the current checked worksheet pair and place only the worksheet at the confirmed target. Requires an explicit archive and placement task and the same checked versions. Omit replaceElementId for a separate placement. To update a placementReplaceable object in place, pass its replaceElementId and current expectedRevision. Earlier files stay archived.', {
     replaceElementId: {...textValue, minLength: 1}, expectedRevision: {...textValue, minLength: 1},
   }, []),

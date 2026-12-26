@@ -15,8 +15,6 @@ Im integrierten Assistenten liefern der sichtbare Katalog und
 `archive_request` die verfügbaren Stunden, Materialien und bestätigten
 Zustände. Die laufende Lehrer-App bestimmt das aktive Archiv. Für den
 externen Zugang gelten die [CLI-Anleitung und Arbeitsphasen](../../../docs/implementation/47_TEACHING_AGENT.md).
-Vor direkten produktiven Dateiänderungen gelten die Sicherungsregeln in
-[AGENTS.md](../../../AGENTS.md).
 
 1. Eine im aktuellen Auftrag genannte Zielstunde hat Vorrang. Sonst ein im
    Gespräch eindeutig festgelegtes Ziel übernehmen, auch bei „füg hinzu“ oder
@@ -75,12 +73,10 @@ Beim externen CLI-Zugang gelten [Start, Heartbeat und Abschluss](../../../docs/i
 
 ## Nur die Gestaltung eines Arbeitsblatts korrigieren
 
-Bei gemeinsamen A4-Seiten mit eigener CSS-Datei zuerst Paket und Ziel prüfen.
-Mit `style-status` die Revision lesen, das Paket exportieren und die vollständige
-geänderte CSS-Datei an der Kopie prüfen. Bei `archive_request` übernimmt
-`update-style` mit `lesson`, `path`, `name`, `revision` und `css` nur die Gestaltung.
-Für `restore-style` die aktuelle Revision und den gewünschten früheren Hash als
-`restore` angeben. Bei Konflikten neu lesen. Keine zweite Platzierung anlegen.
+Bei [reinen CSS-Korrekturen](../../../docs/implementation/47_TEACHING_AGENT.md#css-eines-arbeitsblatts-ändern)
+die vollständige Änderung an einer Kopie prüfen. `archive_request` unterstützt
+`style-status`, `update-style` und `restore-style`. Aktuelle Revision verwenden,
+bei Konflikten neu lesen und Platzierungen erhalten.
 
 ## Canvas und Präsentation
 
@@ -98,7 +94,7 @@ ist kein Bestandteil der Vorbereitung.
 
 ## Abschluss und Fehler
 
-`materials` bestätigt Bestand und Zuordnung. Eine Importantwort mit
+Bei unklarer Zuordnung hilft `materials`. Eine Importantwort mit
 `persisted:true` und `view.refreshed:false` bedeutet: archiviert, aber die offene
 Liste nicht aktualisiert. Nur `refresh` wiederholen, nicht den Import.
 Bei unbestätigten Aufträgen zuerst den aktuellen Zustand prüfen. Beim externen

@@ -47,21 +47,13 @@ contract first. Keep layout, language and interaction specific to the task.
   columns move. New or repurposed fields need distinct keys so an old answer
   cannot silently become the answer to a different question. A possible loss
   prompts the teacher. Actual answers are absent from the source package.
-- **Room.** Ordinary fields use the form bridge. Every scripted package must expose
-  `window.tafelraumLive.getState()` and `applyState(value)`, round-trip bounded
-  semantic JSON including phase, feedback and scores, and signal semantic changes
-  via `tafelraum:statechange`. Keep focus and scrolling local. Test real actions
-  teacher → Room and Room → teacher before handoff. Source
-  validation cannot prove that every action signals a change.
-- **Playback.** Follow D-295 and D-296 in 04. For synchronised playback declare
-  `playback.protocol = room-v1` and bounded `initialState`. Use the same original
-  HTML on both views, `window.tafelraumPlayback.getStatus()`, `execute(command)`
-  and the shared Mirror contract. Persist semantic paused position through
-  `tafelraumLive`. Running playback is transient. Only Room is audible when
-  connected, otherwise the teacher.
-- **Compatibility.** D-124 in 04 describes historical Remote Canvas. Local Room
-  sync does not require `live.state = v1`. Keep private data and secret answers
-  out of package bytes. A manifest cannot grant host capabilities.
+- **Room.** Ordinary fields use the form bridge. Scripted interactions need
+  bounded semantic state via `tafelraumLive.getState()`, `applyState(value)`
+  and `tafelraum:statechange`. Check actual actions in both directions before
+  handoff. Keep focus and scrolling local, secrets and private answers out of
+  package bytes. Local Room does not require Remote Canvas opt-in.
+- **Synchronised playback.** Use the [HTML contract](../../../docs/implementation/04_INTERAKTIVE_HTML_MATERIALIEN.md)
+  (D-295 and D-296) for room-v1, pause recovery and audio ownership.
 
 ## Print and screen
 
@@ -94,8 +86,9 @@ available controls. Use a custom check if the tools leave a question open.
 
 ## Validate and hand off
 
-Run the technical package check for the current version. A printable worksheet
-and its separate solution require the print gate.
+The current package must pass the technical check. Both a printable worksheet
+and its separate solution require the print gate. A confirmed result applies
+only to the same bytes, checker version and mode. For standalone checks:
 
 ```sh
 node scripts/check-interactive-material.mjs --source-dir "$PACKAGE" --require-print
@@ -107,6 +100,10 @@ new or print-relevant changes. Scope visual and interaction checks to the
 concrete material. The [target print procedure](../../../docs/unterricht/00_ARBEITSWEISE_UNTERRICHT.md#verbindliche-druckfreigabe-für-unterrichtsmaterial)
 defines formal print acceptance. Report an open check as open. Authorised
 archiving and placement may proceed after technical preflight and quality review.
+
+For CSS-only edits to an archived shared-page worksheet with a separate
+stylesheet, [archive style revisions](../tafelraum-unterricht-organisieren/SKILL.md#nur-die-gestaltung-eines-arbeitsblatts-korrigieren)
+in `archive_request` preserve placements and support rollback. Check the revised print layout.
 
 Archive or place only as requested, using the confirmed target and verified
 package. The integrated host starts any necessary work phase for those writes.

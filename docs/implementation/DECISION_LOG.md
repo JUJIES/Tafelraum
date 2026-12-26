@@ -1,5 +1,19 @@
 # Public edition decisions
 
+## 2026-12-26 · Evaluate skill discovery outside the app
+
+Use an opt-in CLI suite with paired requests, negative controls and offline
+regrading. Keep observable file evidence separate from content checks and
+live studio outcomes. No routing or telemetry is added to the teacher app.
+
+## 2026-12-26 · Load specialist guidance by task
+
+Keep the four Kit skill names stable for native discovery. Link media, playback
+and stylesheet details from the relevant skill to the existing contracts.
+Keep current print evidence for both roles, confirmed writes and actual UI
+checks mandatory. Group related UI edits when their states can be checked
+together. The onboarding file map stays in the development checkout.
+
 ## 2026-12-26 · Choose a sign-in method in teacher settings
 
 Start sign-in only after the teacher chooses browser or device code. The local

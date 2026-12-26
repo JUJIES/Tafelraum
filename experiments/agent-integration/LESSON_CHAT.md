@@ -266,9 +266,12 @@ input need their own hardware check.
 The bundled App Server registers the manifest-verified Kit skill directory
 with `skills/extraRoots/set` before starting or resuming a native thread.
 Codex selects and loads skills from the read-only Kit while the working
-directory stays in scratch. Keep the four descriptions specific to lesson
-organization, teaching design, local HTML and canvas work. Codex supplies
-their paths and descriptions. Only minimal test kits without skills need a
+directory stays in scratch. The four teaching skill names identify the tasks.
+Codex 0.180.0 defaults to names and locations in its initial catalogue
+(`omit_skill_descriptions`). Descriptions remain required metadata. Check
+implicit discovery with natural requests and unrelated controls, without
+mentioning a skill. Verify the resulting action and any necessary specialist
+reference separately from skill reads. Only minimal test kits without skills need a
 separate root hint. Leave skill bodies and examples on disk until selected.
 `search_kit` and `read_kit` remain reference
 tools. Search reports file sizes and the supported reader. Full reads take

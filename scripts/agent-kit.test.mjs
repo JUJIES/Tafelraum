@@ -48,6 +48,15 @@ test('kit is a bounded, self-contained copy of the canonical local pipeline; no 
   for (const name of teachingSkills) {
    const entry = '.agents/skills/' + name + '/SKILL.md';
    assert.ok(skills.has(entry), 'Missing teaching skill in the kit: ' + entry);
+   const source = await readFile(path.join(repository,entry),'utf8');
+   const shipped = await readFile(path.join(root,entry),'utf8');
+   assert.equal(shipped.match(/^name: (.+)$/m)?.[1],name,entry);
+   // The builder strips unavailable links. A deferred guide must survive packaging.
+   for (const [,href] of source.matchAll(/\]\((\.{1,2}\/[^)]+|references\/[^)]+)\)/g)) {
+    const target = path.posix.join(path.posix.dirname(entry),href.split('#')[0]);
+    assert.ok(kit.files.some(file=>file.path===target),entry+' references missing '+target);
+    assert.ok(shipped.includes(']('+href+')'),entry+' lost '+href);
+   }
   }
   for(const entry of kit.files){
    assert.doesNotMatch(entry.path,/(?:^|\/)(?:data|local-data|test-materials|beispiele|node_modules|_private|plugins)(?:\/|$)|openai\.yaml/);

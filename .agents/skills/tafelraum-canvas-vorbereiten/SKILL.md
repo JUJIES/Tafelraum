@@ -6,7 +6,7 @@ description: Prepare or edit a Tafelraum lesson canvas (Tafelbild) with archived
 # Tafelraum-Canvas vorbereiten
 
 Bereite die beauftragte Unterrichtsfläche über die **laufende Lehreransicht** vor.
-Der Skill wählt Inhalt und Anordnung; Tafelraum besitzt Objekte, Materialbindungen,
+Wähle Inhalt und Anordnung. Tafelraum besitzt Objekte, Materialbindungen,
 Verlauf und Speicherung. Für den externen Zugang gelten
 die [CLI-Befehle im Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS_AGENT.md).
 
@@ -15,9 +15,6 @@ die [CLI-Befehle im Canvas-Agent-Vertrag](../../../docs/implementation/45_CANVAS
 Auftrag und Arbeitsmodus bestimmen den Umfang. Kläre mehrdeutige Ziele aus
 Chat und Archiv. Eine Quelle oder die offene Stunde ist nicht automatisch
 das Schreibziel. Ohne klares Ziel können Materialien privat bleiben.
-
-Im Code Mode lassen sich zusammengehörige Schritte in einem Skript ausführen.
-Wähle die Aufteilung nach den Entscheidungen, die noch offen sind.
 
 - `tools.sources__archive_request` findet und öffnet Stunden. Bei „Selbstständig
   vorbereiten“ mit Archivzugriff für eine ausdrücklich beauftragte andere
@@ -102,7 +99,6 @@ veralteter Revision erneut lesen und die beabsichtigte Änderung auf den aktuell
 Stand beziehen. Bei einem speichernden Auftrag mit `applied: true, persisted: false`
 das Speicherproblem klären und **nicht erneut hinzufügen**. Bei Zeitüberschreitung den aktuellen Zustand prüfen. Beim externen Zugang
 zusätzlich den Auftragsstatus für dieselbe Request-ID lesen. Keine neue ID als blinden Retry verwenden.
-Bei Sitzungswechsel ist die alte Revision ungültig.
 
 Keine direkten `board/scene.json`- oder Board-PUT-Änderungen als automatischer
 Fallback, kein Cache-/Outbox-Reset und kein Appneustart zur Konfliktkaschierung.
@@ -126,4 +122,5 @@ Tests/Replays nur in einer isolierten Teststunde.
 Vorhandene vereinbarte Unterrichtsdokumentation bei einer Ablaufänderung knapp aktualisieren; keine zusätzlichen
 Planungsmodelle oder Kopien der Canvasgeometrie in Dokumentation anlegen.
 
-In der persönlichen Mac-App kann `view_canvas` die sichtbare Tafel aufnehmen. Gib für eine Detailprüfung die Objekt-ID aus `inspect_canvas` an. Das Bild belegt die sichtbare Darstellung zum Aufnahmezeitpunkt. Für Änderungen gilt die Live-Revision.
+In der persönlichen Mac-App zeigt `view_canvas` die sichtbare Tafel zum Aufnahmezeitpunkt.
+Für eine Detailprüfung genügt die bestätigte aktuelle Objekt-ID. Für Änderungen gilt die Live-Revision.

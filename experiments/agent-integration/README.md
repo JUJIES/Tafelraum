@@ -205,6 +205,47 @@ The teacher app focuses a placed material or selects its archive entry when
 it is unplaced. Lesson links use the regular guarded switch. Clip links focus
 the teacher canvas without starting Room.
 
+## Evaluate teaching skills
+
+Run from the repository root with Node and an authenticated Codex CLI for live
+trials. The default prints the plan. Only `--live` starts billable model work.
+The runner creates a fresh Kit, uses ephemeral read-only CLI sessions and
+deletes the Kit afterwards. Keep the printed temporary directory outside
+the checkout for comparisons. It contains the manifest, synthetic answers,
+usage and filtered command evidence. Treat answers as local test data.
+
+```sh
+runner=experiments/agent-integration/check-skills.mjs
+node "$runner"
+node "$runner" --live --cases css,copy --mode auto --rounds 1
+node "$runner" --live
+node "$runner" --replay "$run"
+node "$runner" --replay "$run" --baseline "$previous"
+node "$runner" --live --baseline "$previous"
+```
+
+Set `run` and `previous` to saved run directories. Replay uses today's
+checks on both samples without model calls. Compare identical CLI versions,
+models, effort, prompt hashes and rounds across Kit revisions. Deltas are
+current minus previous. Time is summed wall time including CLI startup.
+Uncached input excludes cached tokens. Log machine load and cache conditions
+when interpreting small samples.
+
+Following [OpenAI's skill eval guide](https://developers.openai.com/blog/eval-skills),
+pair implicit and explicit requests in alternating order for css, room,
+dialogue and canvas. Keep copy and arithmetic as implicit controls. Default
+is two rounds (20 trials). Select 1–10 rounds and auto, explicit or both.
+A missing required term or incorrect exact control fails the content check.
+Review failed commands and tool use on controls separately. A header in
+successful output is stronger evidence than a path in a successful command.
+Neither proves use. A skill can be supplied without any shell read. Command
+timestamps are elapsed milliseconds at completion.
+
+Review shuffled answers without mode labels for correct revisions and rollback,
+Room event direction, targeted listening and saved canvas IDs across sessions.
+A keyword hit alone cannot establish correctness. Retain the studio's live
+artifact checks for actual writes, print layout and playback.
+
 ## Evaluating the studio
 
 Signed-in QA runs bind to the initial connection. Keep the teacher view
@@ -271,8 +312,8 @@ separately. Do not equate exports with visual inspection or code reuse.
 ## Starting from a short request
 
 Each new lesson thread receives the active class, subject, series, lesson,
-local date and the four skill descriptions from the verified Kit. The host
-points to the read-only Kit root. Codex loads the [tool schemas](LESSON_CHAT.md#native-context-and-tools-codex-01800)
+and local date. The host registers the verified read-only Kit for native
+discovery of four teaching skills. Codex loads the [tool schemas](LESSON_CHAT.md#native-context-and-tools-codex-01800)
 for archive navigation, examples and canvas operations on demand.
 Material search and reading stay directly callable. Use
 `kit__search_kit` with `overview=true` in Code Mode for curated examples. Native shell
