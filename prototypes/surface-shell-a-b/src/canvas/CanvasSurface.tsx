@@ -288,6 +288,43 @@ function dispatchCanvasKeyboardCommand(
   (editor ?? document).dispatchEvent(event);
 }
 
+function canUpdateImageGroups(appState: AppState, transformingText: boolean, previewingInk: boolean, selectingCrop: boolean) {
+  return appState.activeTool.type !== "eraser"
+    && !transformingText
+    && !appState.newElement
+    && !previewingInk
+    && !appState.editingTextElement
+    && !appState.selectedElementsAreBeingDragged
+    && !appState.isResizing
+    && !appState.isRotating
+    && !appState.isCropping
+    && !appState.croppingElementId
+    && !selectingCrop;
+}
+
+function repairCovers(elements: readonly ExcalidrawElement[]) {
+  const constrained = constrainImageCoversToImages(elements);
+  const repaired = reconcileCanvasCoverContours(constrained.elements);
+  return { elements: repaired.elements, changed: constrained.changed || repaired.changed };
+}
+
+// The preview may use only the affected subset. Always commit against the
+// latest full scene so intervening edits and unrelated elements survive.
+function scheduleSceneRepair(
+  api: ExcalidrawImperativeAPI,
+  scheduled: { current: boolean },
+  preview: readonly ExcalidrawElement[],
+  repair: (elements: readonly ExcalidrawElement[]) => { changed: boolean; elements: readonly ExcalidrawElement[] },
+) {
+  if (!repair(preview).changed) return;
+  scheduled.current = true;
+  queueMicrotask(() => {
+    scheduled.current = false;
+    const updated = repair(api.getSceneElements());
+    if (updated.changed) api.updateScene({ elements: updated.elements, captureUpdate: CaptureUpdateAction.NEVER });
+  });
+}
+
 function nativeTextDoubleClickRange(
   element: ExcalidrawTextElement,
   value: string,
@@ -1072,59 +1109,15 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       syncFocusedElements(focusedElementIds.current, getElementsById(), appState);
     }
 
-    const canUpdateImageGroups = appState.activeTool.type !== "eraser"
-      && !textBoxTransformActive.current
-      && !appState.newElement
-      && !inkPreviewId.current
-      && !appState.editingTextElement
-      && !appState.selectedElementsAreBeingDragged
-      && !appState.isResizing
-      && !appState.isRotating
-      && !appState.isCropping
-      && !appState.croppingElementId
-      && !selectingCropImageId;
-    const coverScene = covers.size ? coverSceneElements(elements, covers) : null;
-    if (api && coverScene && canUpdateImageGroups && !isCoverDragging() && !isCoveredMaterialMoving() && !imageCoverRepairScheduled.current) {
-      // Only preview the affected subset. A repair must use the latest full
-      // scene so concurrent edits and unrelated elements keep their order.
-      const materialPreview = constrainImageCoversToImages(coverScene);
-      const preview = reconcileCanvasCoverContours(materialPreview.elements);
-      if (materialPreview.changed || preview.changed) {
-        imageCoverRepairScheduled.current = true;
-        queueMicrotask(() => {
-          imageCoverRepairScheduled.current = false;
-          const constrained = constrainImageCoversToImages(api.getSceneElements());
-          const repaired = reconcileCanvasCoverContours(constrained.elements);
-          if (!constrained.changed && !repaired.changed) return;
-          api.updateScene({
-            elements: repaired.elements,
-            captureUpdate: CaptureUpdateAction.NEVER,
-          });
-        });
+    if (api && canUpdateImageGroups(appState, textBoxTransformActive.current, !!inkPreviewId.current, !!selectingCropImageId)) {
+      if (covers.size && !isCoverDragging() && !isCoveredMaterialMoving() && !imageCoverRepairScheduled.current) {
+        scheduleSceneRepair(api, imageCoverRepairScheduled, coverSceneElements(elements, covers), repairCovers);
       }
-    }
-    if (
-      api
-      && canUpdateImageGroups
-      && !imageGroupUpdateScheduled.current
-      && (hasNewImage || pendingNewAnnotationIds.current.size > 0)
-    ) {
-      const annotationIds = new Set(pendingNewAnnotationIds.current);
-      const scrollOffsets = new Map(interactiveHtmlScrollOffsets.current);
-      const preview = attachNewAnnotationsToCanvasTargets(elements, annotationIds, scrollOffsets);
-      if (preview.changed) {
-        pendingNewAnnotationIds.current.clear();
-        imageGroupUpdateScheduled.current = true;
-        queueMicrotask(() => {
-          imageGroupUpdateScheduled.current = false;
-          const updated = attachNewAnnotationsToCanvasTargets(api.getSceneElements(), annotationIds, scrollOffsets);
-          if (!updated.changed) return;
-          api.updateScene({
-            elements: updated.elements,
-            captureUpdate: CaptureUpdateAction.NEVER,
-          });
-        });
-      } else if (annotationIds.size > 0) {
+      if (!imageGroupUpdateScheduled.current && (hasNewImage || pendingNewAnnotationIds.current.size > 0)) {
+        const annotationIds = new Set(pendingNewAnnotationIds.current);
+        const scrollOffsets = new Map(interactiveHtmlScrollOffsets.current);
+        scheduleSceneRepair(api, imageGroupUpdateScheduled, elements,
+          scene => attachNewAnnotationsToCanvasTargets(scene, annotationIds, scrollOffsets));
         pendingNewAnnotationIds.current.clear();
       }
     }

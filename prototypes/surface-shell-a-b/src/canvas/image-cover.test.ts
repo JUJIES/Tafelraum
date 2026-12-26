@@ -8,6 +8,7 @@ import {
   imagePointToNormalized,
   indexImageCover,
   coverSceneElements,
+  selectionAfterCoverChange,
   initialImageCoverEdge,
   initialImageCoverRect,
   isImageCoverFull,
@@ -196,4 +197,19 @@ test("Jade keeps the crop and dock edge of earlier finishes when reopening a boa
     assert.deepEqual(recallImageCover({ customData }), { edge: "right", rect });
     assert.equal(memory.finish, finish);
   }
+});
+
+test("batch cover changes retain live selection and attach only covers of selected targets", () => {
+  const elements = [
+    { id: "sheet" }, { id: "note" }, { id: "other" },
+    { id: "sheetMask", customData: { role: "image-cover", imageId: "sheet" } },
+    { id: "otherMask", customData: { role: "image-cover", imageId: "other" } },
+    { id: "removed", isDeleted: true, customData: { role: "image-cover", imageId: "sheet" } },
+  ];
+  const selected = { sheet: true, note: true, removed: true };
+  assert.deepEqual(selectionAfterCoverChange(elements, selected, ["sheet"], false),
+    { sheet: true, note: true, sheetMask: true });
+  assert.deepEqual(selectionAfterCoverChange(elements, selected, ["sheet"], true), {});
+  assert.deepEqual(selectionAfterCoverChange(elements, selected, "sheet", false), {});
+  assert.deepEqual(selectionAfterCoverChange(elements, { other: true }, ["sheet"], false), {});
 });

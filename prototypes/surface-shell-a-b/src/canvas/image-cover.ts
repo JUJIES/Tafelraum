@@ -282,3 +282,21 @@ export function getImageCover(elements: readonly ExcalidrawElement[], imageId: E
     && imageCoverBelongsTo(element, imageId)
   )) ?? null;
 }
+
+// A batch keeps the current selection and includes newly attached covers.
+// Single toggles, removal and a selection that moved on clear the selection.
+export function selectionAfterCoverChange(
+  elements: readonly { id: string; isDeleted?: boolean; customData?: Record<string, unknown> }[],
+  selected: Readonly<Record<string, boolean>>,
+  request: string | string[],
+  discard: boolean,
+) {
+  const ids: Record<string, true> = {};
+  if (discard || !Array.isArray(request) || !request.some((id) => selected[id])) return ids;
+  for (const element of elements) {
+    if (element.isDeleted) continue;
+    const target = imageCoverTarget(element);
+    if (selected[element.id] || (target !== undefined && selected[target])) ids[element.id] = true;
+  }
+  return ids;
+}
