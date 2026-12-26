@@ -30,6 +30,11 @@ const fileTypes = '.txt,.srt,.vtt,.md,.csv,.tsv,.json,.html,.css,.pdf,.png,.jpeg
 export const lessonChatWidth = {min: 280, max: 520, default: 364};
 
 const activityLabels = {
+  boardRead: {step: 'Tafel lesen', running: 'Tafel wird gelesen …'},
+  boardView: {step: 'Tafelbild prüfen', running: 'Tafelbild wird geprüft …'},
+  boardEdit: {step: 'Tafel bearbeiten', running: 'Tafel wird bearbeitet …'},
+  boardUndo: {step: 'Tafeländerung zurücknehmen', running: 'Änderung wird zurückgenommen …'},
+  boardClip: {step: 'Clip vorbereiten', running: 'Clip wird vorbereitet …'},
   inspection: {step: 'Interaktives Material prüfen', running: 'HTML wird geprüft …'},
   image: {step: 'Bild erstellen', running: 'Bild wird erstellt …'},
   interactive: {step: 'Interaktives Material bereitstellen', running: 'HTML wird vorbereitet …'},
@@ -62,7 +67,12 @@ function TurnProgress({turn}: {turn: ActiveChatTurn}) {
   const preparing = worksheet && (last?.kind === 'worksheet' || last?.kind === 'proof');
   const idle = fallback === 'Auftrag läuft …' && turn.previewKinds?.length && last?.status !== 'failed'
     ? activityLabels[preparing ? 'worksheet' : 'offer'].running : fallback;
-  const label = t(proof && !longProof ? activityLabels.worksheet.running : current ? activityLabels[current].running : idle);
+  // Fast reads can finish between two polls. Keep the last confirmed activity
+  // legible during model generation, without implying a save or another change.
+  const afterRead = !current && last?.status === 'ended' && fallback === 'Auftrag läuft …'
+    && (last.kind === 'boardRead' || last.kind === 'boardView');
+  const label = t(proof && !longProof ? activityLabels.worksheet.running : current ? activityLabels[current].running
+    : afterRead ? 'Tafel gelesen · Auftrag läuft …' : idle);
   const progress = <span className="lesson-chat-progress" role="status" title={label}>{label}</span>;
   if (!steps?.length) return <div className="chat-activity">{progress}</div>;
   return <details className="chat-activity">

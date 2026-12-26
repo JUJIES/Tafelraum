@@ -545,10 +545,14 @@ test('native namespaces preserve the authorized catalogue and version the exact 
   assert.ok(!registered.some(t => t.name === 'websites'));
   const browser = nativeCatalogue(threadTools({...options, browserEnabled:true})).find(t => t.name === 'websites');
   assert.deepEqual(browser.tools.map(t => [t.name, t.deferLoading]), [['web_browser', true]]);
-  const edit = registered.find(t => t.name === 'materials').tools.find(t => t.name === 'edit_canvas');
+  const edit = registered.find(t => t.name === 'canvas').tools.find(t => t.name === 'edit_canvas');
+  const operations = edit.inputSchema.properties.command.properties.operations;
+  assert.equal(operations.maxItems, 100);
+  for (const type of ['shape','arrow','line','style']) assert.ok(operations.items.properties.type.enum.includes(type));
+  assert.equal(edit.outputSchema.properties.created.additionalProperties.items.type, 'string');
   assert.equal(edit.inputSchema.properties.command.type, 'object');
   const state = edit.outputSchema.properties.state.properties;
-  assert.equal(edit.outputSchema.properties.created.additionalProperties.items.type, 'string');
+  assert.equal(edit.outputSchema.properties.replaced.additionalProperties.type, 'string');
   assert.equal(edit.outputSchema.properties.selectionOnly.type, 'boolean');
   assert.equal(state.selectedIds.items.type, 'string');
   assert.ok(state.revision && state.clips.items.properties.number && state.objects.items.properties.materialPath);
@@ -560,7 +564,7 @@ test('native namespaces preserve the authorized catalogue and version the exact 
   assert.ok(!flat.some(t => t.name === 'begin_worksheet'));
   assert.ok(!threadTools({authoring:true}).some(t => t.name === 'begin_worksheet'));
   const visual = [...flat, ...browser.tools].filter(t => t.outputSchema?.properties.images);
-  assert.deepEqual(visual.map(t => t.name).sort(), ['image_assets', 'lesson_context', 'read_material',
+  assert.deepEqual(visual.map(t => t.name).sort(), ['image_assets', 'inspect_canvas', 'lesson_context', 'read_material',
     'revise_worksheet', 'search_kit', 'stage_worksheet', 'stage_worksheet_pair', 'view_canvas', 'view_proof', 'web_browser']);
   assert.ok(visual.every(t => t.outputSchema.required.includes('images')));
   assert.deepEqual(flat.map(t => t.name).sort(), tools.map(t => t.name).sort());
@@ -569,6 +573,7 @@ test('native namespaces preserve the authorized catalogue and version the exact 
     sources: ['lesson_status', 'archive_request', 'export_material', 'search_lesson_chats', 'lesson_context'],
     kit: ['search_kit', 'read_kit'],
     materials: ['inspect_canvas', 'view_canvas'],
+    canvas: ['edit_canvas','undo_canvas'],
   })) {
     const members = registered.find(t => t.name === group).tools;
     for (const name of names) assert.ok(members.some(t => t.name === name), name);

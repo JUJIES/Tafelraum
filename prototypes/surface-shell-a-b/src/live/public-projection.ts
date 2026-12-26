@@ -300,6 +300,10 @@ export function createPublicProjector(onMaterialChange: (change:LiveMaterialStat
           ?raster.sourceId.slice(6):origin?.kind==='element'?origin.sourceId:null;
         const native=sourceId&&nativeById.get(sourceId);
         if(native)renderedIds.set(native.id,[...(renderedIds.get(native.id)??[]),element.id]);
+        // Keep bound parts in the drawing. Room gestures move the owner,
+        // never the label or an attached endpoint independently.
+        if(native && ((native.type==='text'&&native.containerId) ||
+          (native.type==='arrow'&&(native.startBinding||native.endBinding))))return [];
         return native&&native.customData?.role!=='rich-text-rendition-v1'
           &&native.customData?.role!=='image-cover'?[{id:element.id,sourceId:native.id,version:native.version,type:native.type,
           x:native.x,y:native.y,width:native.width,height:native.height,angle:native.angle,

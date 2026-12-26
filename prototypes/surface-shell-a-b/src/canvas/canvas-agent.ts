@@ -1,10 +1,13 @@
 import type {StoredInteractiveHtmlState,StoredInteractiveHtmlStates} from './interactive-html-persistence';
 import {flushSync} from 'react-dom';
-import {convertToExcalidrawElements,newElementWith,FONT_FAMILY,CaptureUpdateAction} from '@excalidraw/excalidraw';
+import {convertToExcalidrawElements,newElementWith,CaptureUpdateAction} from '@excalidraw/excalidraw';
 import type {ExcalidrawImperativeAPI} from '@excalidraw/excalidraw/types';
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types';
-import {isSelectionOnly,readCanvasAgentCommand,type AgentCommand} from '../../canvas-agent-protocol.mjs';
-import {transformMaterialBundle} from './material-transform.ts';
+import {isSelectionOnly,readCanvasAgentCommand,type AgentCommand,type AgentReference} from '../../canvas-agent-protocol.mjs';
+import {connectorNode,layoutShapeLabel} from './native-connectors.ts';
+import {canvasLayout} from './agent-layout.ts';
+import {drawNative,editDrawingSet,styleNative} from './agent-drawing.ts';
+import {transformCanvasObject,transformMaterialBundle} from './material-transform.ts';
 import {areaClipElementId,assignMaterialClip,bindAreaClip,canBeMaterialClipElement,isMaterialClip,readClipFrames,resolveAreaClip,type PresentationClip} from './clip-frames.ts';
 import {getInteractiveHtmlScroll} from './interactive-html-live.ts';
 import {richTextOf,richTextImageSourceId} from './rich-text-scene.ts';
@@ -18,7 +21,8 @@ import {isImageCoverElement} from './image-cover.ts';
 
 export type AgentCanvasState = {
  revision:string;busy:boolean;persistence:{archiveRevision:string|null;state:string;pending:boolean};selectedIds:string[];viewport:{scrollX:number;scrollY:number;zoom:number;width:number;height:number};
- objects:{id:string;type:string;x:number;y:number;width:number;height:number;angle:number;locked:boolean;erasable:boolean;removable:boolean;placementRemovable:boolean;placementReplaceable:boolean;annotationTargetIds:string[];text?:string;materialPath?:string;groupIds:readonly string[]}[];
+ layout:ReturnType<typeof canvasLayout>;
+ objects:{id:string;fontSize?:number;containerId?:string;type:string;x:number;y:number;width:number;height:number;angle:number;locked:boolean;erasable:boolean;removable:boolean;placementRemovable:boolean;placementReplaceable:boolean;annotationTargetIds:string[];text?:string;materialPath?:string;groupIds:readonly string[]}[];
  clips:PresentationClip[];
 };
 type UndoReference = {id:string;revision:string};
@@ -35,8 +39,9 @@ type Options={persistence():AgentCanvasState['persistence'];api:ExcalidrawImpera
  canSwapHtml?(id:string):boolean;
  commitClips(clips:PresentationClip[]):void;
  onSelectionTool():void;
- revealCreated?(elements:readonly ExcalidrawElement[]):void;
- buildMaterial(material:AgentMaterial,x:number,y:number):ExcalidrawElement[];
+ previewWork?(command:Extract<AgentCommand,{type:"apply"}>):()=>void;
+ revealChanges?(elements:readonly ExcalidrawElement[]):void;
+ buildMaterial(material:AgentMaterial,x:number,y:number):readonly ExcalidrawElement[];
  saveMaterials(materials:AgentMaterial[]):Promise<void>;
 };
 function isAgentVisible(element:ExcalidrawElement) {
@@ -233,14 +238,15 @@ export function createCanvasAgent(o:Options){
   const a=o.api.getAppState();
   const visible=elements.filter(isAgentVisible);
   const visibleIds=new Set(visible.map(e=>e.id));
+  const viewport= {scrollX:a.scrollX,scrollY:a.scrollY,zoom:a.zoom.value,width:a.width,height:a.height};
   return {revision:readRevision(elements,clips),busy:o.busy(),persistence:o.persistence(),
    selectedIds:Object.keys(a.selectedElementIds).filter(id=>a.selectedElementIds[id]&&visibleIds.has(id)),
-   viewport:{scrollX:a.scrollX,scrollY:a.scrollY,zoom:a.zoom.value,width:a.width,height:a.height},
+   viewport,layout:canvasLayout(visible,viewport),
    clips:clips.flatMap(clip=>{
     const target=isMaterialClip(clip)?clip:resolveAreaClip(clip,elements,getInteractiveHtmlScroll);
     return target?[target]:[];
    }),
-   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,canSwap),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
+   objects:visible.map(e=>({id:e.id,type:e.customData?.materialKind?String(e.customData.materialKind):e.type,x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle,locked:e.locked,groupIds:e.groupIds,erasable:rules.erasable(e),removable:rules.removable(e),placementRemovable:rules.placementRemovable(e),placementReplaceable:placementReplaceable(e,canSwap),annotationTargetIds:rules.annotationTargetIds(e),...(e.type==='text'?{text:e.originalText??e.text,fontSize:e.fontSize,...(e.containerId?{containerId:e.containerId}:{})}:{}),...(typeof e.customData?.archiveMaterialPath==='string'?{materialPath:e.customData.archiveMaterialPath}:{})}))};
  };
  const guard=(command:Exclude<AgentCommand,{type:'inspect'}>,expiresAt:number)=>{
   if(Date.now()>expiresAt)throw new Error('Agentauftrag ist vor der Übernahme abgelaufen.');
@@ -265,6 +271,7 @@ export function createCanvasAgent(o:Options){
  }
  const execute=async(value:unknown,materials:Map<string,AgentMaterial>=new Map(),expiresAt=Date.now()+30000,onSaving?:()=>void):Promise<AgentCanvasResult>=>{
   let applied=false;
+  let endPreview:(()=>void)|undefined;
   try{
    const command=readCanvasAgentCommand(value);if(command.type==='inspect')return {ok:true,applied:false,persisted:false,state:inspect()};
    guard(command,expiresAt);
@@ -288,6 +295,10 @@ export function createCanvasAgent(o:Options){
      const canonical=withoutTemporaryEraserState(o.api.getSceneElementsIncludingDeleted());
      for(const op of removals)requireRemovalTargets(canonical,o.getClips(),op.mode,op.elementIds,o.canReplaceHtml);
     }
+   }
+   // Material placements have their own markers. Keep unconfirmed HTML loss out of the preview.
+   if(command.type==='apply'&&!command.operations.some(op=>['material','remove'].includes(op.type))){
+    endPreview=o.previewWork?.(command);
    }
    await document.fonts.ready;
    await document.fonts.load('28px "Nunito"');
@@ -351,11 +362,17 @@ export function createCanvasAgent(o:Options){
    let elements:readonly ExcalidrawElement[]=canonical;
    let selected:ReturnType<typeof selectionState>|undefined;
    const removed=new Set(command.operations.flatMap(op=>op.type==='remove'?op.elementIds:[]));
-   const created:Record<string,string[]>={};
+   const created=new Map<string,string[]>();
    const replaced=new Map<string,string>();
    const html:HtmlChanges=new Map(), priorHtml:HtmlChanges=new Map();
    const atRisk:string[]=[];
    const target=(id:string)=>{const e=elements.find(e=>e.id===id&&!e.isDeleted);if(!e||e.locked)throw new Error('Objekt fehlt oder ist gesperrt: '+id);if(richTextImageSourceId(e))throw new Error('Rekonstruierbare Textgrafik ist kein Bearbeitungsziel.');return e;};
+   const resolve=(ref:AgentReference)=>{
+    if('elementId' in ref)return target(ref.elementId);
+    const id=created.get(ref.key)?.[0];
+    if(!id)throw Error('Kein Zeichenobjekt für '+ref.key);
+    return target(id);
+   };
    const ink=o.theme==='dark'?'#f4f3ef':'#202b33';
    for(const op of command.operations){
     if(op.type==='select'){
@@ -364,17 +381,34 @@ export function createCanvasAgent(o:Options){
      requireRemovalTargets(elements,o.getClips(),op.mode,op.elementIds,o.canReplaceHtml);
      const ids=new Set(op.elementIds);
      elements=elements.map(element=>ids.has(element.id)?newElementWith(element,{isDeleted:true}):element);
+    }else if('targets' in op){
+     elements=editDrawingSet(elements,op,resolve);
+    }else if(op.type==='style'){
+     const original=resolve(op.target);
+     const updated=styleNative(original,op);
+     elements=elements.map(e=>e===original?updated:e);
     }else if(op.type==='transform'){
-     const e=target(op.elementId);if(e.type==='text'&&(richTextOf(e)||e.containerId))throw new Error('Gebundenen oder formatierten Text über seinen Träger transformieren.');
+     const e=target(op.elementId);
+     if(e.type==='arrow'&&(e.startBinding||e.endBinding))throw Error('Gebundenen Pfeil über seine Formen bewegen.');
+     if(e.type==='text'&&(richTextOf(e)||e.containerId))throw new Error('Gebundenen oder formatierten Text über seinen Träger transformieren.');
      if(e.type==='text'&&Math.abs(op.width/e.width-op.height/e.height)>1e-5)throw new Error('Freien Text hier proportional skalieren; Umbruch über die Textgriffe bearbeiten.');
      const changes=transformMaterialBundle(e,elements,{x:op.x,y:op.y,width:op.width,height:op.height,angle:op.angle??e.angle});
      if(changes.some(change=>removed.has(change.original.id)))throw new Error('Ein Löschziel gehört zu einem zu ändernden Verbund.');
      if(changes.some(c=>c.original.locked||c.original.type==='text'&&richTextOf(c.original)))throw new Error('Verbund enthält gesperrte oder formatierte Inhalte; Transformation hier noch nicht unterstützt.');
      const replacements=new Map(changes.map(c=>[c.original.id,c.updated]));elements=elements.map(e=>replacements.get(e.id)??e);
     }else if(op.type==='setText'){
-     const e=target(op.elementId);if(e.type!=='text'||richTextOf(e)||e.containerId)throw new Error('Nur freier unformatierter Text kann direkt ersetzt werden.');
-     const [measured]=convertToExcalidrawElements([{type:'text',x:e.x,y:e.y,text:op.text,fontFamily:e.fontFamily,fontSize:e.fontSize}]);
-     const updated=newElementWith(e,{text:op.text,originalText:op.text,width:measured.width,height:measured.height,autoResize:true});elements=elements.map(item=>item.id===e.id?updated:item);
+     const e=target(op.elementId);
+     if(e.type==='text'&&!richTextOf(e)&&!e.containerId){
+      const [measured]=convertToExcalidrawElements([{type:'text',x:e.x,y:e.y,text:op.text,fontFamily:e.fontFamily,fontSize:e.fontSize}]);
+      const updated=newElementWith(e,{text:op.text,originalText:op.text,width:measured.width,height:measured.height,autoResize:true});
+      elements=elements.map(item=>item.id===e.id?updated:item);
+     }else{
+      const binding=e.boundElements?.find(b=>b.type==='text');
+      const label=binding&&target(binding.id);
+      if(label?.type!=='text')throw Error('Freien Text oder eine beschriftete Grundform wählen.');
+      const updated=layoutShapeLabel(connectorNode(e),label,op.text);
+      elements=elements.map(item=>item===label?updated:item);
+     }
     }else if(op.type==='material'){
      const material=materials.get(op.path);
      if(!material)throw new Error('Material wurde nicht aufgelöst.');
@@ -393,14 +427,27 @@ export function createCanvasAgent(o:Options){
       elements=elements.map(item=>item===original?updated:item);
       replaced.set(op.key,original.id);
      }else{
-      const added=o.buildMaterial(material,op.x,op.y);
-      created[op.key]=added.map(e=>e.id);elements=[...elements,...added];
+      let added=o.buildMaterial(material,op.x,op.y);
+      if(op.width!==undefined||op.height!==undefined){
+       if(added.length!==1||(material.kind!=='images'&&material.kind!=='interactive'))
+        throw new Error('Maße nur für ein einzelnes Bild oder HTML-Embed angeben.');
+       const [item]=added;
+       const scale=Math.min(op.width===undefined?Infinity:op.width/item.width,op.height===undefined?Infinity:op.height/item.height);
+       const width=item.width*scale,height=item.height*scale;
+       if(!(width>=1&&height>=1&&width<=20000&&height<=20000))throw new Error('Proportionale Materialgröße außerhalb des gültigen Bereichs.');
+       added=[transformCanvasObject(item,{x:op.x,y:op.y,width,height,angle:item.angle})];
+      }
+      created.set(op.key,added.map(e=>e.id));elements=[...elements,...added];
      }
     }else{
-     const added=convertToExcalidrawElements([op.type==='text'
-      ?{type:'text',x:op.x,y:op.y,text:op.text,fontFamily:FONT_FAMILY.Nunito,fontSize:op.fontSize,strokeColor:op.color??ink}
-      :{type:op.shape,x:op.x,y:op.y,width:op.width,height:op.height,strokeColor:op.color??ink,backgroundColor:op.fill,fillStyle:'solid',roughness:0,strokeWidth:1.5}]);
-     created[op.key]=added.map(e=>e.id);elements=[...elements,...added];
+     const added=drawNative(op,ink,resolve);
+     const edge=added[0];
+     if(edge.type==='arrow'){
+      const owners=[edge.startBinding?.elementId,edge.endBinding?.elementId];
+      elements=elements.map(e=>owners.includes(e.id)
+       ?newElementWith(e,{boundElements:[...(e.boundElements??[]),{id:edge.id,type:'arrow'}]}):e);
+     }
+     created.set(op.key,added.map(e=>e.id));elements=[...elements,...added];
     }
    }
    if(elements.length>20000)throw new Error('Canvasgrenze überschritten.');
@@ -440,6 +487,7 @@ export function createCanvasAgent(o:Options){
    const inverse=changed?{...elementInverse(canonical,elements),html:priorHtml}:undefined;
    const clips=o.getClips();
    if(changed){candidate=undefined;o.onReplacementUndo?.(undefined);}
+   endPreview?.();endPreview=undefined;
    const expected=flushSync(()=>{
     if(html.size)o.commitHtml(html);
     if(selected&&viewport)o.api.updateScene({...update,appState:{...selected,...viewport}});
@@ -451,13 +499,16 @@ export function createCanvasAgent(o:Options){
    });
    const result=await finishCommit(expected,()=>{
     if(explicitSelection)o.onSelectionTool();
-    const addedIds=new Set(Object.values(created).flat());
-    if(addedIds.size)o.revealCreated?.(elements.filter(element=>addedIds.has(element.id)));
+    if(inverse){
+     const visibleChanges=elements.filter(element=>inverse.elements.has(element.id)&&isAgentVisible(element));
+     if(visibleChanges.length)o.revealChanges?.(visibleChanges);
+    }
     onSaving?.();
    },inverse);
    if(html.size&&result.undo)o.onReplacementUndo?.(result.undo);
-   return {...result,created,...(replaced.size?{replaced:Object.fromEntries(replaced)}:{})};
+   return {...result,created:Object.fromEntries(created),...(replaced.size?{replaced:Object.fromEntries(replaced)}:{})};
   }catch(e){return {ok:false,applied,persisted:false,error:e instanceof Error?e.message:String(e),state:inspect()};}
+  finally{endPreview?.();}
  };
  return {inspect,execute};
 }

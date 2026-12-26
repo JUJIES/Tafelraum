@@ -2,7 +2,11 @@
 
 ## 2026-12-26 · Reuse confirmed canvas results in Code Mode
 
-Expose created IDs and selection in the deferred canvas contract. Let Codex
+Keep inspect_canvas and view_canvas in materials. Access to the board alone
+does not authorize imagePath or soleImage. Resolve the requested image through
+the material read checks. Keep edit_canvas and undo_canvas in canvas, with
+an object-valued command for edits. Preserve selectedIds, selectionOnly,
+created and replaced in their respective state and result payloads. Let Codex
 group reads and continue from a confirmed revision without requiring another
 inspection after each save. Keep clip commits independent and recheck when
 the session, revision or outcome is uncertain. No host-side task sequence.
@@ -29,6 +33,50 @@ turn-wide work phase. Only the requested archive or placement operation
 opens a write phase. Pass approved target, session, revision and verification
 directly to that operation. Private drafts, targeted revisions, explicit
 review, source rights and external CLI work phases keep their existing scope.
+
+## 2026-12-26 · Optional image on board inspection
+
+Allow one explicitly named image or an opt-in sole image with a board read. Share the
+material read, grant and provenance path. Do not retain bytes or access
+decisions between requests. The existing revision guard handles concurrent
+board changes while the image is read.
+
+## 2026-12-26 · Optional early board edits
+
+Expose interactive viewport dimensions with existing material entries. Encourage
+reuse within the turn without caching authorization, images or live state.
+Keep timing and batch boundaries with the model. Reuse teacher activity,
+material previews and scene commits. Only indicate a pending native target
+after a delay, with no draft scene, persistent mark or Room update.
+
+## 2026-12-26 · Teacher feedback and read latency
+
+Run context, resolution, search and material listing through the teaching
+command module in process with cancellation and the same session and archive
+checks. Keep mutation dispatch separate. Reuse material paths from authorized
+board inspection. Report board activity in the selected conversation and
+highlight applied changes only in the teacher DOM. Keep persistence receipts
+independent of transient UI feedback.
+
+## 2026-12-26 · Native board feedback and groups
+
+Compute bounded layout hints from the live scene. Keep measured text, viewport
+and optional visual details separate from persisted data. Move and group
+explicit drawing sets via engine group IDs and existing history. For chat,
+read current session metadata directly and preflight with the shared parser.
+Keep the verified CLI dispatch, permission checks and mutation receipts.
+
+## 2026-12-26 · Native whiteboard edits
+
+Expose edit and undo in the deferred canvas namespace. Resolve earlier drawing
+keys inside the validated draft. Native labels and arrow bindings persist as
+engine relationships. Agent and Room transforms include dependent changes in
+the same history entry. Keep clip commands, source access, confirmations and
+worksheet proofs on their existing paths.
+A single image or HTML placement accepts optional proportional bounds. Prepare
+its annotation group before committing so setup cannot invalidate agent undo.
+Preserve deleted history entries when switching eraser modes to avoid saving
+a scene change on a subsequent selection.
 
 ## 2026-12-26 · Reuse resolved lesson targets and canvas receipts
 

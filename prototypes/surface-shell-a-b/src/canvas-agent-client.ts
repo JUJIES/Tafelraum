@@ -63,7 +63,7 @@ export function useCanvasAgent(port:CanvasPort|null,lessonId:string,title:string
        const command=readCanvasAgentCommand(job.command);
        if(command.type==='inspect'){
         const collection=await loadLessonMaterials(lessonId);
-        result={ok:true,applied:false,state:port.inspectAgentCanvas(),lessonId,title,materials:collection.materials.map(m=>({path:m.path,name:m.displayName??m.name,kind:m.kind}))};
+        result={ok:true,applied:false,state:port.inspectAgentCanvas(),lessonId,title,materials:collection.materials.map(m=>({path:m.path,name:m.displayName??m.name,kind:m.kind,...(m.kind==='interactive'?{defaultViewport:m.defaultViewport}:{})}))};
        }else{
         activeJob=job.id;
         show(lessonId,job.id,command.type==='clip'?'Ordnet die Clips':'Ordnet den Canvas','working',job.expiresAt);

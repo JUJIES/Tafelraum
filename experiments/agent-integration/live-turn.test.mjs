@@ -108,3 +108,15 @@ test('worksheet retries keep their place and verified offers reserve separate in
   turn.stop();
   assert.equal(previews(), undefined);
 });
+
+test('board work reports only the public phase to the selected teacher chat',()=>{
+  const turn=createLiveTurn('visible','test',[]);
+  for(const [tool,kind] of [['inspect_canvas','boardRead'],['edit_canvas','boardEdit'],['board_clip','boardClip'],['view_canvas','boardView'],['undo_canvas','boardUndo']]){
+    const done=turn.beginActivity(tool);
+    assert.deepEqual(turn.snapshot('visible').activities.at(-1),{kind,status:'running'});
+    assert.equal(turn.snapshot('hidden').activities,undefined);
+    assert.equal(turn.snapshot('visible').previewKinds,undefined);
+    done(true);
+    assert.equal(turn.snapshot('visible').activities.at(-1).status,'ended');
+  }
+});

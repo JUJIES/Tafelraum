@@ -77,6 +77,16 @@ for (const engine of ['chromium', 'webkit']) {
     assert.equal(added.state.persistence.pending, false);
     assert.ok(added.undo, added.error);
     const [elementId] = added.created.note;
+    const {full, detail} = await page.evaluate(id => {
+      const {port} = window.clipFixture;
+      return {full: port.agentCanvasCrop(), detail: port.agentCanvasCrop(id)};
+    }, elementId);
+    const [left, top, cropWidth, cropHeight] = detail.rect;
+    assert.ok(cropWidth > 0 && cropWidth < full.rect[2] && cropHeight > 0 && cropHeight < full.rect[3]);
+    assert.ok(left >= full.rect[0] && top >= full.rect[1]);
+    assert.ok(left + cropWidth <= full.rect[0] + full.rect[2] && top + cropHeight <= full.rect[1] + full.rect[3]);
+    assert.deepEqual(detail.materialPaths, []);
+    assert.equal((await run({type:'inspect'})).state.revision, added.state.revision);
     const savedWithoutPaint = await page.request.get(boardPath);
     assert.ok(savedWithoutPaint.ok());
     const savedSnapshot = await savedWithoutPaint.json();

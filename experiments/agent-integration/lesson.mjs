@@ -6,11 +6,11 @@ import {basename, dirname, extname, join, posix, relative} from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {readPdf, htmlSource, htmlSearchText, pdfSearchText} from './document-read.mjs';
 import {archiveMaterialPath, bindMaterialDirectory, copyMaterialSource, effectRecorder, materialVersion, materialWriteProof, snapshotPackage, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
-import {serverModule} from './host-layout.mjs';
+import {kitRoot,packaged,serverModule} from './host-layout.mjs';
 
 const {normalizeScheduledFor, teachingAgentPrefix, teachingAgentProtocol} = await import(serverModule('teaching-agent-protocol.mjs'));
 const {resolveLessonMaterialBasis} = await import(serverModule('archive-material-paths.mjs'));
-const {isSelectionOnly} = await import(serverModule('canvas-agent-protocol.mjs'));
+const {isSelectionOnly, readCanvasAgentCommand} = await import(serverModule('canvas-agent-protocol.mjs'));
 const exec = promisify(execFile);
 const untrackedMutation = effectRecorder();
 
@@ -102,8 +102,20 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
       signal?.throwIfAborted();
       await resolveTeacher(origin, binding.id);
     }
-    return runWithSignal(signal, 'tafelraum-unterricht.mjs', ...args, '--url', origin, '--archive-root', archive,
-      ...(binding ? ['--session', binding.id] : []));
+    const argv = [...args, '--url', origin, '--archive-root', archive, ...(binding ? ['--session', binding.id] : [])];
+    if (['context', 'resolve', 'find', 'materials'].includes(args[0])) {
+      // Reuse the shipped read command in process. No cached lesson, permission or session data.
+      signal?.throwIfAborted();
+      const {parseTeachingArguments,runTeachingCommand} = await import(packaged
+        ? new URL('scripts/tafelraum-unterricht.mjs',kitRoot) : '../../scripts/tafelraum-unterricht.mjs');
+      const {action,options} = parseTeachingArguments(argv);
+      const deadline = AbortSignal.timeout(45000);
+      const result = await runTeachingCommand(action, options, undefined, signal ? AbortSignal.any([signal,deadline]) : deadline);
+      const data = JSON.stringify(result);
+      if (Buffer.byteLength(data)>8*1024*1024) throw Error('Archivantwort zu groß.');
+      return JSON.parse(data);
+    }
+    return runWithSignal(signal, 'tafelraum-unterricht.mjs', ...argv);
   }
 
   function teaching(...args) {
@@ -498,7 +510,14 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
   }
 
   async function resolveCanvas(active, signal) {
-    const sessions = (await canvasWithSignal(signal, 'sessions')).filter(view => view.lessonId === active.id);
+    // Session metadata is volatile. Re-read it locally at every binding check.
+    if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) throw Error('Unerwartete Tafelverbindung.');
+    const deadline = AbortSignal.timeout(5000);
+    const response = await fetch(origin + '/api/canvas-agent/sessions', {
+      headers: {'X-Tafelraum-Agent':'1'}, redirect:'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    });
+    if (!response.ok) throw Error('Tafelverbindung nicht verfügbar.');
+    const sessions = (await response.json()).sessions.filter(view => view.lessonId === active.id);
     // New clients report their canvas through the authenticated teaching connection.
     // A missing binding while reconnecting must never select another window.
     if (binding?.explicit || active.canvasSessionId) {
@@ -530,7 +549,9 @@ function lessonCommands({kit, origin, archive, workspace, navigation, synthetic,
     return withMaterialStaging('tafelraum-canvas-command-', async directory => {
       const file = join(directory, 'command.json');
       await writeFile(file, JSON.stringify(command));
-      await canvasWithSignal(signal, 'validate', null, '--file', file);
+      // Preflight in the host, using the same parser as the kit and broker.
+      // The apply CLI independently validates the staged file before dispatch.
+      readCanvasAgentCommand(command);
       signal?.throwIfAborted();
       const kind = placementPath ? 'placement' : {clip: 'clip', undo: 'canvasUndo', apply: 'canvas'}[command.type];
       const selection = isSelectionOnly(command);

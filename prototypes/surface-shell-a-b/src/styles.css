@@ -5269,6 +5269,7 @@ button.agent-activity-field:focus-visible {outline:2px solid currentColor;outlin
   }
 }
 @keyframes agent-activity-shimmer {72%,100% {background-position:0% center}}
+.agent-work-anchor {position:absolute;pointer-events:none;z-index:4;width:20px;height:20px;border:2px dashed var(--text-muted);border-right:0;border-bottom:0;border-top-left-radius:6px}
 .agent-placement-outline {position:absolute;pointer-events:none;z-index:4;border:2px solid var(--text-muted);border-radius:8px;box-sizing:border-box}
 @media(prefers-reduced-motion:reduce){.agent-activity-spin{animation:none}.agent-activity-dock,.agent-activity-dock[data-visible="true"]{transition:none}}
 

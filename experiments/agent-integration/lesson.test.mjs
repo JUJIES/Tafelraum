@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join, relative, resolve} from 'node:path';
 import {test} from 'node:test';
 import {prepareAgentKit} from '../../scripts/prepare-agent-kit.mjs';
+import {teachingAgentPrefix, teachingAgentProtocol} from '../../prototypes/surface-shell-a-b/teaching-agent-protocol.mjs';
 import {createDesktopServer} from '../../prototypes/surface-shell-a-b/desktop-server.mjs';
 import {inspectEmbedded, openLabTeacher} from './canvas-browser.mjs';
 import {lessonFixture} from './test-support/lesson-fixture.mjs';
@@ -321,11 +322,6 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
     const action = process.argv[2];
     const marker = ${JSON.stringify(join(root, 'phase'))};
     if (action === 'status') console.log(JSON.stringify({archiveRoot: ${JSON.stringify(archive)}}));
-    else if (action === 'context') console.log(JSON.stringify({context: {lessonId: 'target', ready: true}}));
-    else if (action === 'find') console.log(JSON.stringify({lessons: [{id: 'target', title: 'Test'}]}));
-    else if (action === 'resolve') console.log(JSON.stringify({lesson: {id: 'target'}}));
-    else if (action === 'materials') console.log(JSON.stringify({lesson: {id: 'target'}, lessonId: 'target',
-      basis: {scope: 'lesson'}, materials: [{path: 'A.pdf'}]}));
     else if (action === 'order') {
       const file = process.argv[process.argv.indexOf('--file') + 1];
       process.on('SIGTERM', () => { writeFileSync(marker, 'aborted'); process.exit(0); });
@@ -333,8 +329,25 @@ test('aborting a running order tool reaches the scoped CLI and removes its stagi
       setTimeout(() => { writeFileSync(marker, 'committed'); }, 5000);
     }
   `);
+  // Read commands run inside the host against the lesson HTTP endpoints.
+  // Keep the delayed write in the separate CLI so abort still exercises SIGTERM.
+  const lesson = {id: 'target', title: 'Test', classId: 'class', subjectId: 'subject', seriesId: 'series'};
+  const sessions = teachingAgentPrefix + '/sessions';
+  const jobs = sessions + '/teacher/jobs';
   const server = createServer((request, response) => {
-    response.end(JSON.stringify({root, nodeBinary: process.execPath}));
+    const reply = data => response.end(JSON.stringify(data));
+    if (request.url === '/api/agent-kit') return reply({root, nodeBinary: process.execPath});
+    if (request.url === '/api/archive/status') return reply({available: true, archiveRoot: archive});
+    if (request.url === '/api/archive') return reply({classes: [{id: 'class', label: 'Klasse'}],
+      catalog: {subjects: [{id: 'subject', classId: 'class', label: 'Fach'}],
+        series: [{id: 'series', subjectId: 'subject', label: 'Reihe'}], lessons: [lesson]}});
+    if (request.url === '/api/archive/lessons/target/materials') return reply({
+      lessonId: 'target', basis: {scope: 'lesson'}, materials: [{path: 'A.pdf'}]});
+    if (request.url === sessions) return reply({sessions: [{id: 'teacher', protocol: teachingAgentProtocol}]});
+    if (request.url === jobs && request.method === 'POST') return reply({});
+    if (request.url.startsWith(jobs + '/')) return reply({status: 'completed',
+      result: {ok: true, context: {lessonId: 'target', ready: true}}});
+    response.writeHead(404).end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {server.close(); server.closeAllConnections();});

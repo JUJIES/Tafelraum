@@ -40,7 +40,7 @@ import {
 import { t, useUiLocale, uiLanguageTag } from "../i18n";
 import { canvasMaterialPlacement } from "./canvas-material-placement";
 import { canvasImageFiles, createImageElements, createAudioElement, createVideoElement, createInteractiveHtmlElement, createYouTubeElement, createCanvasLinkElements } from "./material-elements";
-import {previewAgentMaterials} from "./agent-material-preview";
+import {previewAgentMaterials,previewAgentWork} from "./agent-material-preview";
 import { createCanvasAgent } from "./canvas-agent";
 import {
   getElementFocusFrame,
@@ -139,6 +139,7 @@ import {
   getCanvasAnnotationSelectionIntent,
   getCanvasAnnotationEditingGroupId,
   imageAnnotationGroupId,
+  prepareCanvasAnnotationGroups,
   isImageAnnotationGroupId,
   isShapeAnnotationGroupId,
   preservesIndependentImageAnnotationMultiSelection,
@@ -1992,26 +1993,41 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       await flushFileCanvasSnapshot(lessonId);
       confirmedScenes.set(snapshot, version);
     };
+    const buildMaterial = (material:AgentMaterial,x:number,y:number) => {
+        switch(material.kind){
+          case 'audio':return [createAudioElement(material.asset,x,y)];
+          case 'video':return [createVideoElement(material.asset,x,y)];
+          case 'youtube':return [createYouTubeElement(material.asset,x,y)];
+          case 'link':return [...createCanvasLinkElements(material.asset,x,y,theme,api.getAppState().viewBackgroundColor)];
+          case 'images':return createImageElements(material.assets,x,y);
+          case 'interactive':{const a=material.asset;const size=interactiveHtmlMaterialSize(a);return [createInteractiveHtmlElement(a,x,y,size)];}
+        }
+    };
     const agent = createCanvasAgent({api, theme, flush:flushPersistence, onReplacementUndo:setReplacementUndo,
       onSelectionTool: () => {
         toolCommands.adoptSelection();
         clearImageFocus();
         onToolChangeRef.current("selection");
       },
-      revealCreated:elements=>{
+      previewWork:command=>previewAgentWork(api,rootRef.current,command),
+      revealChanges:elements=>{
         const root=rootRef.current;
         if(!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
         const [x,y,right,bottom]=getCommonBounds(elements);
         const state=api.getAppState(),rect=root.getBoundingClientRect();
         const a=sceneCoordsToViewportCoords({sceneX:x,sceneY:y},state);
         const b=sceneCoordsToViewportCoords({sceneX:right,sceneY:bottom},state);
+        root.querySelector('.agent-placement-outline')?.remove();
+        if(b.x<=rect.left||a.x>=rect.right||b.y<=rect.top||a.y>=rect.bottom)return;
         const mark=document.createElement('div');
         mark.className='agent-placement-outline';
         mark.setAttribute('aria-hidden','true');
         Object.assign(mark.style,{left:a.x-rect.left-5+'px',top:a.y-rect.top-5+'px',width:b.x-a.x+10+'px',height:b.y-a.y+10+'px'});
         root.appendChild(mark);
-        const clear=()=>mark.remove();
-        mark.animate([{opacity:0},{opacity:.8,offset:.25},{opacity:0}],{duration:560}).finished.then(clear,clear);
+        const events=new AbortController();
+        const clear=()=>{events.abort();mark.remove();};
+        for(const name of ['pointerdown','wheel'])root.addEventListener(name,clear,{capture:true,passive:true,signal:events.signal});
+        mark.animate([{opacity:0},{opacity:.8,offset:.2},{opacity:0}],{duration:760}).finished.then(clear,clear);
       },
       persistence:() => ({...fileCanvasSaveStatus(lessonId),pending:fileCanvasSaveStatus(lessonId).pending || persistenceTimer.current !== null}),
       active:() => agentActive.current && committedAgentPort.current === port,
@@ -2022,16 +2038,8 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
         || isCropDragging() || rootRef.current?.querySelector("textarea:focus, input:focus, [contenteditable=true]:focus")); },
       getClips:() => clipsRef.current, getHtmlState:getAgentStates, commitHtml, canSwapHtml, confirmHtmlLoss, canReplaceHtml,
       commitClips:next => {if(!agentClipCommit.current)throw new Error(t("Clipsteuerung noch nicht bereit.")); agentClipCommit.current(next);},
-      buildMaterial:(material:AgentMaterial,x,y) => {
-        switch(material.kind){
-          case 'audio':return [createAudioElement(material.asset,x,y)];
-          case 'video':return [createVideoElement(material.asset,x,y)];
-          case 'youtube':return [createYouTubeElement(material.asset,x,y)];
-          case 'link':return [...createCanvasLinkElements(material.asset,x,y,theme,api.getAppState().viewBackgroundColor)];
-          case 'images':return createImageElements(material.assets,x,y);
-          case 'interactive':{const a=material.asset;const size=interactiveHtmlMaterialSize(a);return [createInteractiveHtmlElement(a,x,y,size)];}
-        }
-      },
+      // Include annotation groups in the initial commit signature and undo.
+      buildMaterial:(material,x,y) => prepareCanvasAnnotationGroups(buildMaterial(material,x,y)).elements,
       saveMaterials:async materials => {
         const files:BinaryFileData[]=materials.flatMap(m=>m.kind==='images'?canvasImageFiles(m.assets):[]);
         if(files.length){await saveCanvasFiles(lessonId,files);api.addFiles(files);}
@@ -2043,36 +2051,40 @@ export function CanvasSurface({ coverControls, onMaterialFocusChange, getFocusVi
       agentCanvasCrop(elementId) {
         const root = rootRef.current;
         if (!root || root.closest("[inert]")) throw new Error("Die sichtbare Tafel ist nicht verfügbar. Öffne die Lehreransicht.");
+        root.querySelector('.agent-placement-outline')?.remove();
         const bounds = root.getBoundingClientRect();
         let {left, top, right, bottom} = bounds;
         const scene = agent.inspect();
         const state = api.getAppState();
+        const native = new Map(api.getSceneElements().map(item=>[item.id,item]));
         function objectBounds(object: typeof scene.objects[number]) {
           const frame = root?.querySelector(`[data-canvas-element-id="${CSS.escape(object.id)}"]`);
           if (frame) return frame.getBoundingClientRect();
-          const {x, y, width, height, angle} = object;
-          const halfWidth = (width * Math.abs(Math.cos(angle)) + height * Math.abs(Math.sin(angle))) / 2;
-          const halfHeight = (width * Math.abs(Math.sin(angle)) + height * Math.abs(Math.cos(angle))) / 2;
-          const first = sceneCoordsToViewportCoords({sceneX: x + width / 2 - halfWidth, sceneY: y + height / 2 - halfHeight}, state);
-          const last = sceneCoordsToViewportCoords({sceneX: x + width / 2 + halfWidth, sceneY: y + height / 2 + halfHeight}, state);
+          const element = native.get(object.id);
+          if (!element) throw new Error("Tafelobjekt nicht mehr sichtbar.");
+          const [x,y,x2,y2] = getCommonBounds([element]);
+          const first = sceneCoordsToViewportCoords({sceneX:x,sceneY:y}, state);
+          const last = sceneCoordsToViewportCoords({sceneX:x2,sceneY:y2}, state);
           return new DOMRect(first.x, first.y, last.x - first.x, last.y - first.y);
         }
         if (elementId) {
           const object = scene.objects.find(item => item.id === elementId);
-          if (!object || (!object.materialPath && !["image", "interactive", "video", "audio", "youtube", "pdf"].includes(object.type))) {
-            throw new Error("Wähle die ID eines sichtbaren Materialobjekts.");
-          }
+          if (!object) throw new Error("Wähle ein sichtbares Tafelobjekt.");
           const detail = objectBounds(object);
-          left = Math.max(left, detail.left);
-          top = Math.max(top, detail.top);
-          right = Math.min(right, detail.right);
-          bottom = Math.min(bottom, detail.bottom);
+          if (detail.right<=left || detail.left>=right || detail.bottom<=top || detail.top>=bottom)
+            throw new Error("Das Objekt liegt außerhalb der sichtbaren Tafel.");
+          // Include context and keep horizontal and vertical strokes visible.
+          const pad = object.materialPath ? 0 : 24;
+          left = Math.max(left, detail.left-pad);
+          top = Math.max(top, detail.top-pad);
+          right = Math.min(right, detail.right+pad);
+          bottom = Math.min(bottom, detail.bottom+pad);
         }
         left = Math.ceil(Math.max(left, 0));
         top = Math.ceil(Math.max(top, 0));
         right = Math.floor(Math.min(right, window.innerWidth));
         bottom = Math.floor(Math.min(bottom, window.innerHeight));
-        if (right <= left || bottom <= top) throw new Error("Das Material liegt außerhalb der sichtbaren Tafel.");
+        if (right <= left || bottom <= top) throw new Error("Das Objekt liegt außerhalb der sichtbaren Tafel.");
         const intersects = (rect: DOMRect) => rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top;
         const materialPaths = [...new Set(scene.objects.flatMap(object =>
           object.materialPath && intersects(objectBounds(object)) ? [object.materialPath] : []))].sort();

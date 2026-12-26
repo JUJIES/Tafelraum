@@ -112,9 +112,11 @@ const specialistGroups = [
   ['worksheets', 'Create, inspect, revise, archive and place worksheets and solutions.',
     ['stage_worksheet', 'stage_worksheet_pair', 'read_worksheet_source', 'revise_worksheet',
       'view_proof', 'archive_worksheet', 'place_worksheet']],
-  ['materials', 'Preview, offer, reopen, copy, import and archive teaching materials and inspect or edit the canvas.',
+  ['materials', 'Preview, offer, reopen, copy, import and archive teaching materials. Inspect the board by lesson ID for state, material paths and optionally one authorized image.',
     ['browser', 'offer_material', 'reopen_material_result', 'request_material_deletion', 'archive_file',
-      'import_package', 'copy_material', 'reference_lesson_object', 'inspect_canvas', 'view_canvas', 'edit_canvas', 'undo_canvas']],
+      'import_package', 'copy_material', 'reference_lesson_object', 'inspect_canvas', 'view_canvas']],
+  ['canvas', 'Create or revise editable native whiteboard diagrams, labels, lines, arrows, text, materials and clips. Undo a confirmed board edit.',
+    ['edit_canvas', 'undo_canvas']],
   ['media', 'Inspect and produce images, audio, video, transcripts and QR codes.',
     ['read_transcript', 'generate_qr_code', 'read_qr_code', 'image_assets', 'measure_speech', 'view_video',
       'listen_to_audio', 'edit_speech', ...mediaTools.map(tool => tool.name)]],
@@ -637,7 +639,8 @@ export async function connectAppServer({binary, home, workspace, kit, modelEndpo
             }
             const interactive = params.tool === 'offer_material' && params.arguments?.kind === 'interactive';
             const checkingPackage = params.tool === 'browser' && params.arguments?.target === 'workspace';
-            endActivity = liveTurn?.beginActivity?.(checkingPackage ? 'inspect_interactive' : interactive ? 'offer_interactive' : params.tool);
+            const clip = params.tool === 'edit_canvas' && params.arguments?.command?.type === 'clip';
+            endActivity = liveTurn?.beginActivity?.(checkingPackage ? 'inspect_interactive' : interactive ? 'offer_interactive' : clip ? 'board_clip' : params.tool);
             const contentItems = await author.call(params.tool, params.arguments, cancellation.signal, progress);
             if (['stage_worksheet','stage_worksheet_pair','revise_worksheet'].includes(params.tool)) needsReview = true;
             failure = undefined;

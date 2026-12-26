@@ -210,6 +210,12 @@ test('material swaps require an unambiguous placement and preserve normal additi
  const drop={type:'remove',mode:'placement',elementIds:['sheet']};
  const apply=(...operations)=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations});
  const add={type:'material',key:'extra',path:swap.path,x:25,y:40};
+ for(const size of [{width:400},{height:300},{width:400,height:300}]){
+  const sized={...add,...size};
+  assert.deepEqual(apply(sized).operations,[sized]);
+  assert.throws(()=>apply({...swap,...size}));
+ }
+ for(const width of [null,0,-1,'480',Infinity,20001])assert.throws(()=>apply({...add,width}));
  const command=apply(swap,add);
  assert.deepEqual(command.operations,[{...swap,x:0,y:0},add]);
  assert.deepEqual(readCanvasAgentCommand(command),command);
@@ -232,4 +238,51 @@ test('closed brokers reject new teacher connections during HTTP drain', async t 
     assert.equal(response.headers.get('connection'), 'close');
     await response.body.cancel();
   }
+});
+
+test('native drawing commands are stable through host, broker and kit validation',()=>{
+ const apply=operations=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations});
+ const card={type:'shape',key:'card',x:10,y:15,width:180,height:80,label:{text:'Wind'},strokeWidth:2};
+ const line={type:'line',key:'axis',start:{x:0,y:20},end:{x:0,y:130},strokeStyle:'dotted'};
+ const arrow={type:'arrow',key:'link',start:{key:'card'},end:{elementId:'existing'}};
+ const style={type:'style',target:{key:'link'},color:'#223344'};
+ const command=apply([card,line,arrow,style]);
+ assert.deepEqual(readCanvasAgentCommand(command),command);
+ assert.equal(command.operations[0].label.fontSize,28);
+ assert.deepEqual(command.operations[2],arrow);
+ for(const ops of [
+   [arrow,card],[card,{...arrow,end:{key:'card'}}],[card,{...arrow,end:{elementId:'a',key:'card'}}],
+   [card,{...arrow,start:{key:'card',x:0,y:10}}],[card,{...line,start:{key:'card'}}],
+   [{...line,end:line.start}],[{...line,strokeWidth:0}],[{...line,strokeStyle:'unknown'}],
+   [{...card,label:{text:' '}}],[{...card,label:{text:'a',fontSize:999}}],
+   [card,arrow,{type:'remove',mode:'object',elementIds:['existing']}],
+   [{type:'style',target:{elementId:'a'},locked:false}],[card,arrow,{...style,color:'red'}],
+   Array.from({length:101},(_,i)=>({...line,key:'line'+i})),
+ ])assert.throws(()=>apply(ops));
+ const sanitized=apply([{...card,label:{text:'A',containerId:'evil'}},
+   {...arrow,startBinding:{elementId:'evil'}},{...style,locked:false}]);
+ assert.equal(sanitized.operations[0].label.containerId,undefined);
+ assert.equal(sanitized.operations[1].startBinding,undefined);
+ assert.equal(sanitized.operations[2].locked,undefined);
+});
+
+test('drawing sets resolve prior keys and reject partial request syntax',()=>{
+ const apply=(...operations)=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations});
+ const a={type:'text',key:'a',text:'Hi',x:10,y:15};
+ const targets=[{key:'a'},{elementId:'b'}];
+ const group={type:'group',targets},move={type:'move',targets,dx:1,dy:-2};
+ const result=apply(a,group,move,{type:'ungroup',targets});
+ assert.deepEqual(readCanvasAgentCommand(result),result);
+ assert.throws(()=>apply(group,a));
+ assert.throws(()=>apply(a,{...move,dx:Infinity}));
+ assert.throws(()=>apply(a,{...group,targets:targets.slice(1)}));
+ assert.throws(()=>apply(a,{...group,targets:[targets[0],targets[0]]}));
+ assert.throws(()=>apply(a,group,{type:'remove',mode:'object',elementIds:['b']}));
+});
+
+test('setText accepts an unambiguous target and canonicalizes before approval',()=>{
+ const edit=fields=>readCanvasAgentCommand({type:'apply',expectedRevision:'r',operations:[{type:'setText',text:'Hi',...fields}]});
+ assert.deepEqual(edit({target:{elementId:'title'}}),edit({elementId:'title'}));
+ assert.throws(()=>edit({target:{elementId:'title'},elementId:'other'}));
+ assert.throws(()=>edit({target:{key:'missing'}}));
 });

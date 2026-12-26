@@ -25,8 +25,13 @@ Wähle die Aufteilung nach den Entscheidungen, die noch offen sind.
 - Nach dem Öffnen kannst du unabhängige Materiallektüre und
   `tools.materials__inspect_canvas({lesson})` zusammen abrufen. Verwende
   die Live-Objekte, IDs, Auswahl, Kamera, Clips und Revision der Zielstunde.
-  Private Schülernotizen sind keine Quelle.
-- `tools.materials__edit_canvas({lesson, command})` liefert den neuen Stand.
+  Private Stundennotizen sind keine Quelle.
+  Zum Platzieren genügt der Materialpfad. `defaultViewport` nennt die Standardgröße.
+  Für Bildinhalte mit separater Materialfreigabe optional `imagePath` oder
+  `soleImage:true` bei genau einem Bild verwenden. Ein geliefertes Bild bei
+  Bedarf direkt mit `image(result.structuredContent.images[0])` ansehen und
+  im selben Auftrag weiterverwenden.
+- `tools.canvas__edit_canvas({lesson, command})` erwartet ein Befehlsobjekt und liefert den neuen Stand.
   Bei `!result.isError` und `persisted === true` mit vorhandener
   `commitRevision === state.revision` in `result.structuredContent` dient
   dieser Stand zur Kontrolle und für Folgeschritte im selben Skript.
@@ -52,6 +57,10 @@ Instanzen über ihre Objekt-ID transformieren. Materialträger bewegen ihre
 Annotationen/Abdeckungen gemeinsam. Gesperrte oder noch nicht unterstützte Inhalte
 nicht durch rohe Engineobjekte oder neue Kopien ersetzen.
 
+Bei einem einzelnen Bild oder HTML-Embed kann `material` gleich mit `width`
+oder `height` proportional platzieren. Beide Maße begrenzen den Rahmen ab
+`x,y` links oben. Die bestätigte Größe steht im zurückgegebenen Zustand.
+
 Entscheide Anordnung aus der Lernhandlung: Was wird gemeinsam angesehen, wo wird
 gearbeitet und wo gesichert? Entscheidend sind Lesbarkeit und Schreibraum im
 **späteren sichtbaren Ausschnitt**, nicht abstrakte Canvas-Schriftgrößen. Nutze
@@ -67,10 +76,26 @@ Ein Clip ist ein eigener Befehl mit eigener Rücknahme. Ein Clipauftrag
 beinhaltet weder erneutes Platzieren noch Präsentationsstart.
 
 Für eigene bestätigte Änderungen im selben Gespräch gibt es, wenn angeboten,
-`undo_canvas`. Kein allgemeines Tastatur-Undo. Eine entfernte Platzierung
+`tools.canvas__undo_canvas`. Kein allgemeines Tastatur-Undo. Eine entfernte Platzierung
 lässt das Archivmaterial bestehen. Für einen Quellwechsel am selben Objekt
 erhalten `material` und `place_worksheet` mit `replaceElementId` ID, Geometrie
 und Ebenenposition. `annotationTargetIds` benennt gebundene Träger.
+
+Für verschiebbare Wortkarten eignen sich Grundformen mit `label: {text}`.
+`line` verbindet freie Punkte. `arrow` kann auch an Formen gebunden werden.
+Ein früherer `{key}` im selben Auftrag oder eine vorhandene `{elementId}`
+bezeichnet das Ziel für Pfeile und `style`. Die erste zurückgegebene ID einer
+Karte gehört zur Form. Mit ihr lässt sich die Beschriftung per `setText` ändern.
+
+Für mehrere Zeichnungen kann `move` mit `dx,dy` gemeinsam verschieben.
+`group` und `ungroup` bilden oder lösen eine native Gruppe. Bei allen drei
+`targets` als Liste von `{key}` oder `{elementId}` angeben, einschließlich
+verbundener Pfeile. Beschriftungen folgen. Einzeln sortierbare Karten frei lassen.
+
+`state.layout` gibt Hinweise auf sichtbare und freie Fläche, angeschnittene
+Objekte und Textüberschneidungen. Die tatsächlichen Objektmaße stehen in
+`state.objects`. Für visuelle Details kann `tools.materials__view_canvas` auch Zeichenobjekte
+mit `elementId` und optionaler `expectedRevision` zeigen.
 
 Bei `busy` die laufende Eingabe abwarten, erneut lesen und weiterarbeiten. Bei
 veralteter Revision erneut lesen und die beabsichtigte Änderung auf den aktuellen

@@ -46,6 +46,22 @@ an error in another conversation or account. Reconnecting
 prefers GPT-6.3 Astra with medium effort, falling back to the first visible text
 model when Astra is absent.
 
+Board reads, visual checks, edits, undo and clip work have distinct public
+activity labels. A completed read or visual check can replace the generic
+waiting message between polls. Never infer a saved result from an activity.
+The teacher canvas briefly outlines the affected objects after application,
+independently of chat completion.
+
+Code Mode can request `imagePath` or `soleImage:true` with
+`inspect_canvas`. Emit the returned image in the same cell. The command
+returns the original board revision and checks material access separately.
+Omit the image for placement alone.
+
+The collapsed chat edge already indicates a running turn. Keep the existing
+activity dock and material markers. A delayed teacher-only corner can identify
+a pending drawing target before the applied outline. Each optional early batch
+is a real edit with a separate confirmation and undo boundary.
+
 Show a single animated status line. Prefer the latest running activity,
 then the current plan text or “Auftrag läuft …”. A finished review must
 not keep its live label. When activity history exists, the same line
@@ -565,7 +581,8 @@ In Code Mode discover specialist names through `ALL_TOOLS`.
 |---|---|
 | `sources` | Live lesson status, archive navigation, lesson context, chat search and material exports |
 | `kit` | Verified guides, curated examples and first-page previews |
-| `materials` | Material actions, canvas inspection, capture and editing |
+| `materials` | Material actions, canvas inspection and capture |
+| `canvas` | Native board edits, material placement, clips and agent undo |
 | `worksheets` | Worksheet creation, revision, proof inspection, archiving and placement |
 | `media` | Image, video, audio and QR tools |
 | `websites` | Connected browser |
@@ -576,10 +593,15 @@ The native skill catalogue provides paths into the verified Kit. A search with
 builds a separate sample of that list.
 
 The websites namespace is present only with a connected browser. In Code Mode
-use `websites__web_browser` and `materials__edit_canvas`. Canvas edits take a
+use `websites__web_browser` for the connected browser. The independent
+`canvas__edit_canvas` and `canvas__undo_canvas` tools require the same
+destination and writing rights as before. Canvas edits take a
 `command` object checked by the shared canvas protocol. Reuse a confirmed
 `state.revision` matching `commitRevision` for the next edit. Reinspect
 when the revision is stale or the write outcome is uncertain.
+The [canvas contract (German)](../../docs/implementation/45_CANVAS_AGENT.md#native-zeichnungen)
+covers editable labels, lines, arrows and styles. Local references resolve
+within one batch. The returned `created` map contains persistent IDs.
 Codex supplies the namespace separately at dispatch. Studio still verifies
 each operation, including chained calls within one script.
 
@@ -803,7 +825,9 @@ historical progress so an earlier phase start cannot imply successful placement.
 
 The personal Mac host offers `view_canvas` for one on-demand screenshot.
 It uses the live teacher WebView and returns one native image for the visible
-Canvas or the visible portion of a selected material object. The current
+Canvas or the visible portion of a material or native drawing object.
+Optional `expectedRevision` rejects a different scene. Inspect and confirmed
+edit states include approximate `layout` hints in scene units. The current
 viewport and display remain in place. The isolated material browser covers
 workspace and Kit packages. Its Canvas-frame actions are available in the lab.
 The teacher session returns capture data to the host without exposing images

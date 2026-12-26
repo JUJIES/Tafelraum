@@ -39,12 +39,13 @@ export function parseTeachingArguments(argv) {
   return {action,options};
 }
 
-export function createTeachingClient(origin) {
+export function createTeachingClient(origin, signal) {
   if(!origin)throw new Error('Appadresse fehlt. Die lokale Adresse der laufenden App als --url URL angeben.');
   if(!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))throw new Error('Nur ein lokaler Tafelraum-Server ist erlaubt.');
   async function request(route,{method='GET',body,stream,timeoutMs}={}){
+    const deadline=AbortSignal.timeout(timeoutMs??(stream?600000:45000));
     const response=await fetch(origin+route,{method,headers:{'X-Tafelraum-Agent':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},
-      body:stream??(body===undefined?undefined:JSON.stringify(body)),...(stream?{duplex:'half'}:{}),signal:AbortSignal.timeout(timeoutMs??(stream?600000:45000)),redirect:'error'});
+      body:stream??(body===undefined?undefined:JSON.stringify(body)),...(stream?{duplex:'half'}:{}),signal:signal?AbortSignal.any([signal,deadline]):deadline,redirect:'error'});
     const result=await response.json().catch(()=>null);
     if(!response.ok)throw new Error(result?.error??`Tafelraum antwortet mit ${response.status}; Anschluss gegebenenfalls noch nicht installiert.`);
     if(result===null)throw new Error('Tafelraum liefert keine gültige API-Antwort. Serveradresse und Appversion prüfen.');
@@ -61,6 +62,8 @@ export function createTeachingClient(origin) {
     onRequest({sessionId:target.id,requestId});
     await request(`${teachingAgentPrefix}/sessions/${target.id}/jobs`,{method:'POST',body:{lessonId:'teacher',requestId,command}});
     const deadline=Date.now()+40000;
+    let delay=command.type==='context'?15:150;
+
     while(Date.now()<deadline){
       const job=await request(`${teachingAgentPrefix}/sessions/${target.id}/jobs/${requestId}`);
       if(job.status==='unconfirmed')throw new Error('Ergebnis unbestätigt. Auftragsstatus und aktuellen Stundenstand prüfen; nicht mit neuer ID wiederholen.');
@@ -68,17 +71,18 @@ export function createTeachingClient(origin) {
         if(!job.result.ok)throw new Error(job.result.error??'Auftrag fehlgeschlagen.');
         return job.result;
       }
-      await new Promise(resolve=>setTimeout(resolve,150));
+      await new Promise(resolve=>setTimeout(resolve,delay));
+      delay=Math.min(150,delay*2);
     }
     throw new Error(`Ergebnis unbestätigt. Nicht blind wiederholen: job --url ${origin} --session ${target.id} --request-id ${requestId}`);
   }
   return {request,command,session};
 }
 
-export async function runTeachingCommand(action,o={},log=()=>{}) {
+export async function runTeachingCommand(action,o={},log=()=>{},abortSignal) {
   if(!action||action==='--help'||action==='help')return {help:usage};
   if(!['status','find','resolve','materials','create','import','link','install-html','style-status','update-style','restore-style','request-delete','rename','order','open','refresh','context','job','work-start','work-heartbeat','work-finish','work-cancel'].includes(action))throw new Error('Unbekannter Befehl. --help verwenden.');
-  const client=createTeachingClient(o.url),{request}=client;
+  const client=createTeachingClient(o.url,abortSignal),{request}=client;
   const status=await request('/api/archive/status');
   if(!status.available||typeof status.archiveRoot!=='string'||!path.isAbsolute(status.archiveRoot))throw new Error('Aktive Archivbasis ist nicht verfügbar.');
   if(o['archive-root']&&path.resolve(o['archive-root'])!==path.resolve(status.archiveRoot))throw new Error('Aktiver Server verwendet eine andere Archivbasis. Keine Änderung.');

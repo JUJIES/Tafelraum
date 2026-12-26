@@ -60,9 +60,10 @@ function applyTool(api: ExcalidrawImperativeAPI, tool: CanvasTool, context: Canv
     currentItemRoughness: tool === "shape" ? 0 : api.getAppState().currentItemRoughness,
   };
 
+  // A tool change must preserve deleted entries retained for history and revision checks.
   if (tool === "eraser") {
     api.setActiveTool({ type: tool, locked: true });
-    const prepared = prepareCanvasAnnotationsForEraser(api.getSceneElements());
+    const prepared = prepareCanvasAnnotationsForEraser(api.getSceneElementsIncludingDeleted());
     if (prepared.changed) {
       api.updateScene({
         elements: prepared.elements,
@@ -72,7 +73,7 @@ function applyTool(api: ExcalidrawImperativeAPI, tool: CanvasTool, context: Canv
     return;
   }
 
-  const restored = restoreCanvasAnnotationsAfterEraser(api.getSceneElements());
+  const restored = restoreCanvasAnnotationsAfterEraser(api.getSceneElementsIncludingDeleted());
   const prepared = prepareCanvasAnnotationGroups(restored.elements);
   if (restored.changed || prepared.changed) {
     api.updateScene({

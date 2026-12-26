@@ -34,7 +34,7 @@ test('Code Mode exposes fields and ordered image URLs without mixing them into t
   const metadata = {text:'Zeile 1\nZeile 2', page:2, source:{path:'scan.pdf'}};
   const items = [{type:'inputText', text:JSON.stringify(metadata)}];
   const images = ['data:image/jpeg;base64,AAAA','data:image/png;base64,BBBB'];
-  for (const tool of ['read_material', 'search_kit', 'image_assets', 'view_canvas']) {
+  for (const tool of ['read_material', 'search_kit', 'image_assets', 'view_canvas', 'inspect_canvas']) {
     const params = {tool, supportedResultFormat:'structuredContent'};
     assert.deepEqual(toolResult(params, true, items).structuredContent, {...metadata, images:[]});
     const mixed = [...items, ...images.map(imageUrl => ({type:'inputImage', imageUrl}))];
@@ -666,6 +666,23 @@ test('catalog results register every visible source before returning without gra
   await assert.rejects(request('find'), /widerrufen/);
 });
 
+test('native detail checks the requested revision before returning pixels', async () => {
+  const lesson={id:'target',title:'Test'};
+  const adapter=withStudioTools({},bindLesson({
+    archiveCommand:async()=>({lesson}), context:async()=>({ready:true,id:'target'}),
+  },lesson.id),undefined,undefined,undefined,{
+    personal:true, workMode:'draft', trackCanvasMaterials:async()=>true,
+    captureCanvas:async(id,elementId)=>{
+      assert.equal(id,lesson.id);
+      assert.equal(elementId,'line');
+      return {image:'data:image/jpeg;base64,AAAA',revision:'r2',persistent:true,materialPaths:[]};
+    },
+  });
+  const view=expectedRevision=>adapter.call('view_canvas',{lesson:'target',elementId:'line',expectedRevision},AbortSignal.timeout(5000));
+  await assert.rejects(view('r1'),/Tafelstand/);
+  assert.equal((await view('r2'))[1].type,'inputImage');
+});
+
 test('canvas inspection reuses the resolved target and checks it again after reading', async () => {
   const calls = [];
   let title = 'Auswertung', change = false;
@@ -899,6 +916,13 @@ test('canvas approval names positions, dimensions, transformations and the start
     {scrollX: 15, scrollY: 30, zoom: 1.25});
   assert.match(approvals[2], /Merksatz.*bisher x=10, y=20.*x=42, y=70.*200 × 80.*90°.*Startansicht.*x=15, y=30.*125 %/);
   assert.deepEqual(committed.map(command => command.operations[0].x), [25, 500, 42]);
+  await edit([{type:'shape',key:'card',x:80,y:40,width:160,height:80,label:{text:'Wind'}},
+    {type:'arrow',key:'link',start:{key:'card'},end:{x:340,y:80}},
+    {type:'style',target:{key:'link'},color:'#224466'}]);
+  assert.match(approvals[3], /Rechteck.*Wind.*Pfeil.*card.*x=340, y=80.*Stil.*link/);
+  assert.equal(committed[3].operations[1].start.key,'card');
+  await edit([{type:'move',targets:[{elementId:'box'}],dx:13,dy:-4}]);
+  assert.match(approvals[4],/verschieben.*dx=13, dy=-4.*Merksatz/);
 });
 
 test('global confirm mode ignores legacy grants and rechecks the teacher session after approval', async t => {
@@ -967,6 +991,8 @@ test('global confirm mode ignores legacy grants and rechecks the teacher session
   assert.match(approvals.at(-1), /Startansicht/);
   assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', x: 10, y: 10})), /nicht zugestimmt/);
   assert.match(approvals.at(-1), /Material Bild\.png .*platzieren/);
+  assert.match(await edit(studio, apply({type:'material',key:'fit',path:'Bild.png',x:10,y:10,width:400,height:220})), /nicht zugestimmt/);
+  assert.match(approvals.at(-1), /Material Bild\.png .*proportional in 400 × 220 platzieren/);
   assert.match(await edit(studio, apply({type: 'material', key: 'img', path: 'Bild.png', replaceElementId: 'old'})), /nicht zugestimmt/);
   assert.match(approvals.at(-1), /Quelle von Objekt old durch Bild\.png ersetzen/);
   assert.match(await edit(studio, apply(remove('placement', 'old'))), /nicht zugestimmt/);
@@ -1234,6 +1260,7 @@ test('prepare binds a newly created lesson from an empty view without expanding 
   let revision = 'r1';
   let objects = [];
   let materialReads = [];
+  let contentReads = 0;
   let creationIsNew = false;
   const effects = [];
   const approvals = [];
@@ -1262,8 +1289,9 @@ test('prepare binds a newly created lesson from an empty view without expanding 
           assert.fail(action);
       }
     },
-    inspectCanvas: async () => ({state: {revision, objects, clips: []}}),
+    inspectCanvas: async () => ({state: {revision, objects, clips: []}, materials: [{kind: 'image', path: 'a.png'}]}),
     async readMaterial() {
+      contentReads++;
       return {source: {lessonId: created.id, path: link.path}, text: 'Quelle'};
     },
     async editCanvas(id, command, signal, requestId, session) {
@@ -1321,6 +1349,11 @@ test('prepare binds a newly created lesson from an empty view without expanding 
     type: 'apply', expectedRevision, operations: [{type: 'shape', shape: 'rectangle', key: 'shape', x: 30, y: 80, width: 120, height: 75}],
   }});
   const starting = await inspect();
+  // Access to our new canvas does not grant access to its material bytes.
+  for (const option of [{imagePath: 'a.png'}, {soleImage: true}]) {
+    assert.match(await denied('inspect_canvas', {lesson: created.id, ...option}), /ohne Rückfrage/);
+  }
+  assert.equal(contentReads, 0);
   const [first, stale] = await Promise.allSettled([edit(starting.state.revision), edit(starting.state.revision)]);
   assert.equal(first.status, 'fulfilled');
   assert.equal(stale.status, 'rejected');
@@ -1614,4 +1647,42 @@ test('reviewing a media attachment never creates a working copy in the author wo
   assert.match(result[0].text, /Ton.mp3/);
   assert.doesNotMatch(result[0].text, /Arbeitskopie: /);
   assert.equal(studio.toolCalls[0].reviewer, true);
+});
+
+test('optional canvas image is explicit, version tracked and scoped to the current lesson', async () => {
+  const catalog = [{kind:'image',path:'x.png'},{kind:'interactive',path:'html'}];
+  let active = 'a', reads = 0, allowed = true, change = () => {};
+  const tracked = [];
+  const lessons = {
+    context: async () => ({ready:true, id:active}),
+    archiveCommand: async (_, {lesson}) => ({lesson:{id:lesson}}),
+    inspectCanvas: async () => ({state:{revision:'r1'}, materials:catalog}),
+    async readMaterial(lessonId, path) {
+      reads++;
+      change();
+      return {source:{lessonId,path}, materialVersion:'v'+reads, imageUrl:'data:image/png;base64,AAAA'};
+    },
+  };
+  const studio = withStudioTools({}, bindLesson(lessons,'a'), undefined, undefined, undefined, {
+    personal:true, checkAccess:async()=>allowed, trackMaterial:(...args)=>tracked.push(args),
+  });
+  const inspect = imagePath => studio.call('inspect_canvas',{lesson:'a',imagePath},AbortSignal.timeout(3000));
+  assert.equal((await inspect()).length,1);
+  for(const path of ['html','../x.png',''])await assert.rejects(inspect(path), /imagePath/);
+  assert.equal(reads,0);
+  const items = await inspect('x.png');
+  assert.equal(JSON.parse(items[0].text).imageSource.path,'x.png');
+  assert.equal(items[1].type,'inputImage');
+  assert.deepEqual(tracked,[['a','x.png','v1']]);
+  const sole = imagePath => studio.call('inspect_canvas',{lesson:'a',soleImage:true,imagePath},AbortSignal.timeout(3000));
+  await assert.rejects(sole('x.png'), /soleImage/);
+  assert.equal((await sole())[1].type,'inputImage');
+  catalog.push({kind:'image',path:'y.png'});
+  assert.equal((await sole()).length,1);
+  assert.equal(reads,2);
+  change=()=>{allowed=false;};
+  await assert.rejects(inspect('x.png'), /widerrufen/);
+  allowed=true;
+  change=()=>{active='b';};
+  await assert.rejects(inspect('x.png'), /Zielstunde/);
 });

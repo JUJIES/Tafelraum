@@ -217,6 +217,20 @@ try {
   expectObject(ready, 'material-placement', {removable: false, erasable: false});
 
   await page.frameLocator('.interactive-html-canvas-frame iframe').getByText('Testblatt').waitFor();
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 300;
+    canvas.height = 150;
+    return canvas.toDataURL().split(',')[1];
+  });
+  await writeFile(path.join(archive, 'material', 'picture.png'), Buffer.from(image, 'base64'));
+  const fit = await apply([{type:'material',key:'picture',path:'picture.png',x:2000,y:50,width:400,height:140}]);
+  assertSaved(fit);
+  const [picture] = fit.created.picture;
+  expectObject(fit.state, picture, {x:2000,y:50,width:280,height:140,groupIds:['tafelraum-image-annotations:'+picture]});
+  assert.equal((await inspect()).revision, fit.commitRevision);
+  assertSaved(await job({type:'undo',expectedRevision:fit.commitRevision,undoId:fit.undo.id}));
+  assert.deepEqual(order((await inspect()).objects.map(object=>object.id)),liveIds(seed));
   const clip = await job({type: 'clip', expectedRevision: (await inspect()).revision, number: 1, elementId: 'material-placement'});
   assertSaved(clip);
   assert.equal(clip.state.clips.length, 1);
@@ -410,6 +424,85 @@ try {
   assert.equal(await roomUndo.isDisabled(), true, 'Teacher Undo does not resurrect an invalidated Room action');
   await teacherRedo.click();
   await expectArchivedIds(lastIds);
+  const card = {type:'shape', key:'cause', x:180, y:550, width:200, height:90,
+    label:{text:'Cause',fontSize:24},fill:'#d6e8fa'};
+  const arrow = {type:'arrow',key:'relation',start:{key:'cause'},end:{key:'effect'}};
+  // Hold a real prerequisite to observe the teacher marker before a rejected batch.
+  const workView=(await inspect()).viewport;
+  await page.evaluate(()=>{
+    const load=document.fonts.load.bind(document.fonts);
+    document.fonts.load=async (...args)=>{
+      if(args[0]==='28px "Nunito"')await new Promise(resolve=>{window.releaseFont=resolve;});
+      return load(...args);
+    };
+  });
+  const pending=apply([{...card,x:80/workView.zoom-workView.scrollX,y:80/workView.zoom-workView.scrollY},
+    {...arrow,end:{elementId:'material-placement'}}]);
+  const anchor=page.locator('.agent-work-anchor');
+  await anchor.waitFor({state:'visible',timeout:5000});
+  assert.equal(await anchor.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+  await page.evaluate(()=>{delete document.fonts.load;window.releaseFont();});
+  const invalid=await pending;
+  assert.equal(await anchor.count(),0);
+  assert.equal(invalid.applied,false);
+  await expectArchivedIds(lastIds);
+  const drawn = await apply([card,{...card,key:'effect',shape:'ellipse',x:600,label:{text:'Effect'}},
+    arrow,{type:'style',target:{key:'relation'},strokeWidth:3,color:'#306898'},
+    {type:'line',key:'rule',start:{x:180,y:680},end:{x:800,y:680},strokeStyle:'dashed'}]);
+  assertSaved(drawn);
+  const {cause:[box,label],effect:[oval],relation:[edge],rule:[rule]}=drawn.created;
+  const ids=[...lastIds,...Object.values(drawn.created).flat()];
+  const savedDrawing = await expectArchivedIds(ids);
+  const findElement=(snapshot,id)=>snapshot.elements.find(e=>e.id===id&&!e.isDeleted);
+  const saved=id=>findElement(savedDrawing.snapshot,id);
+  assert.equal(saved(label).containerId,box);
+  assert.equal(saved(edge).startBinding.elementId,box);
+  assert.equal(saved(edge).endBinding.elementId,oval);
+  assert.equal(saved(edge).strokeWidth,3);
+  assert.equal(saved(edge).strokeColor,'#306898');
+  assert.equal(saved(rule).strokeStyle,'dashed');
+  assert.equal(saved(rule).height,0);
+  assert.ok(saved(box).boundElements.some(b=>b.id===edge));
+  await room.waitForFunction(()=>{
+    const elements=window.canvasEditRoomScene.elements;
+    const label=elements.find(e=>e.text==='Cause');
+    return label?.containerId && elements.some(e=>e.type==='arrow'&&e.startBinding?.elementId===label.containerId&&e.endBinding);
+  });
+  const staleStyle=await apply([{type:'style',target:{elementId:box},color:'#123456'}],invalid.state.revision);
+  assert.equal(staleStyle.applied,false);
+  const moved=await apply([{type:'transform',elementId:box,x:200,y:550,width:200,height:90},
+    {type:'style',target:{elementId:box},fill:'#faebcc'}]);
+  assertSaved(moved);
+  const changed=(await board()).snapshot;
+  assert.equal(findElement(changed,label).x,saved(label).x+20);
+  assert.equal(findElement(changed,edge).x,saved(edge).x+20);
+  assert.equal(findElement(changed,box).backgroundColor,'#faebcc');
+  const undone=await job({type:'undo',expectedRevision:moved.commitRevision,undoId:moved.undo.id});
+  assertSaved(undone);
+  for(const id of [box,label,edge]) assert.equal(findElement((await board()).snapshot,id).x,saved(id).x);
+  assert.deepEqual(undone.state.clips,clip.state.clips);
+  console.log(`${engine}: native labels, arrow bindings, line, style, Room, stale revision, transform and agent undo`);
+  const targets=[box,oval,edge].map(elementId=>({elementId}));
+  assert.equal((await apply([{type:'group',targets:targets.slice(0,2)}])).applied,false);
+  assert.equal((await apply([{type:'group',targets:[{elementId:rule},{elementId:'material-placement'}]}])).applied,false);
+  const grouped=await apply([{type:'group',targets}]);
+  assertSaved(grouped);
+  const groupId=grouped.state.objects.find(e=>e.id===box).groupIds[0];
+  assert.ok(groupId);
+  assert.ok(grouped.state.layout.visible.width>0);
+  assert.ok(grouped.state.objects.find(e=>e.id===label).fontSize>0);
+  assert.equal((await apply([{type:'move',targets:[targets[0]],dx:10,dy:5}])).applied,false);
+  const shift=await apply([{type:'move',targets,dx:10,dy:5}]);
+  assertSaved(shift);
+  for(const id of [box,label,oval,edge])expectObject(shift.state,id,{x:saved(id).x+10,y:saved(id).y+5,groupIds:[groupId]});
+  const restoredGroup=await job({type:'undo',expectedRevision:shift.commitRevision,undoId:shift.undo.id});
+  assertSaved(restoredGroup);
+  for(const id of [box,label,oval,edge])expectObject(restoredGroup.state,id,{x:saved(id).x,y:saved(id).y});
+  await room.waitForFunction(()=>{
+    const elements=window.canvasEditRoomScene.elements;
+    const label=elements.find(e=>e.text==='Cause');
+    return label?.groupIds.length===1 && elements.some(e=>e.type==='arrow'&&e.groupIds[0]===label.groupIds[0]);
+  });
   const oldSession = session;
   const oldRevision = (await inspect()).revision;
   await context.close();
@@ -418,13 +511,83 @@ try {
   await freshPage.goto(origin);
   session = await waitForSession(oldSession.id);
   const reloaded = await until('Fresh teacher loads confirmed archive', inspect,
-    state => !state.busy && JSON.stringify(order(state.objects.map(object => object.id))) === JSON.stringify(order(lastIds)));
+    state => !state.busy && JSON.stringify(order(state.objects.map(object => object.id))) === JSON.stringify(order(ids)));
   assert.deepEqual(reloaded.selectedIds, []);
+  for(const id of [box,label,oval,edge])expectObject(reloaded,id,{groupIds:[groupId]});
+  const split=await apply([{type:'ungroup',targets}]);
+  assertSaved(split);
+  // The engine recalculates arrow clearance on reload. Splitting must leave that geometry intact.
+  for(const id of [box,label,oval,edge]){
+    const {x,y}=reloaded.objects.find(e=>e.id===id);
+    expectObject(split.state,id,{x,y,groupIds:[]});
+  }
+  console.log(engine+': group, move, undo, projected group, saved membership and ungroup');
+  const restyled=await apply([{type:'style',target:{elementId:rule},color:'#1d509b'},
+    {type:'setText',elementId:box,text:'Reason'}]);
+  assertSaved(restyled);
+  const reopened=(await board()).snapshot;
+  assert.equal(findElement(reopened,label).containerId,box);
+  assert.equal(findElement(reopened,label).text,'Reason');
+  assert.equal(findElement(reopened,edge).endBinding.elementId,oval);
+  // Drag the native shape in a fresh teacher session. No agent emulation.
+  await button(freshPage, 'Auswahl').click();
+  const surface=await freshPage.locator('.canvas-engine canvas.interactive').first().boundingBox();
+  const view=(await inspect()).viewport;
+  const px=surface.x+(saved(box).x+30+view.scrollX)*view.zoom;
+  const py=surface.y+(saved(box).y+30+view.scrollY)*view.zoom;
+  await freshPage.mouse.move(px,py);
+  await freshPage.mouse.down();
+  await freshPage.mouse.move(px+45,py-35,{steps:10});
+  await freshPage.mouse.up();
+  const dragged=await until('Teacher drag after reopen',board,({snapshot})=>findElement(snapshot,box).x>saved(box).x+10);
+  const draggedBox=findElement(dragged.snapshot,box);
+  const draggedLabel=findElement(dragged.snapshot,label);
+  const draggedArrow=findElement(dragged.snapshot,edge);
+  assert.ok(Math.abs((draggedLabel.x-findElement(reopened,label).x)-(draggedBox.x-saved(box).x))<1);
+  assert.equal(draggedArrow.startBinding?.elementId,box);
+  assert.ok(draggedArrow.x>saved(edge).x+10);
+  console.log(`${engine}: teacher drag carries the label and updates the arrow after reopen`);
   assert.deepEqual(reloaded.clips, clip.state.clips);
   await freshPage.frameLocator('.interactive-html-canvas-frame iframe').getByText('Testblatt').waitFor();
   assert.notEqual(reloaded.revision, oldRevision);
   expectObject(reloaded, 'bound-sibling', {annotationTargetIds: ['sheet-target']});
   expectObject(reloaded, 'material-placement', {removable: false});
+  const pair=await apply([{...card,key:'first',x:100,y:140},{...card,key:'other',x:430,y:140},
+    {type:'group',targets:[{key:'first'},{key:'other'}]}]);
+  assertSaved(pair);
+  const x0=surface.x+(120+view.scrollX)*view.zoom, y0=surface.y+(160+view.scrollY)*view.zoom;
+  await freshPage.mouse.move(x0,y0);
+  await freshPage.mouse.down();
+  await freshPage.mouse.move(x0+60,y0+30,{steps:10});
+  await freshPage.mouse.up();
+  const movedPair=await until('Teacher drag moves both cards',board,({snapshot})=>findElement(snapshot,pair.created.other[0]).x>450);
+  assert.ok(Math.abs(findElement(movedPair.snapshot,pair.created.other[0]).x-findElement(movedPair.snapshot,pair.created.first[0]).x-330)<1);
+  // Keep the teacher's stroke while a command based on the old board arrives.
+  await button(freshPage, 'Stift').click();
+  const beforeInk = await inspect();
+  const beforeIds = new Set(beforeInk.objects.map(item => item.id));
+  const pendingEdit = [{type:'text', key:'parallel', text:'Nicht übernehmen', x:30, y:60}];
+  const startX = surface.x + surface.width * .68, startY = surface.y + surface.height * .77;
+  await freshPage.mouse.move(startX, startY);
+  await freshPage.mouse.down();
+  try {
+    await freshPage.mouse.move(startX + 58, startY + 25, {steps: 9});
+    const held = await apply(pendingEdit, beforeInk.revision);
+    assert.equal(held.applied, false);
+    assert.equal(held.state.busy, true);
+    assert.match(held.error, /gerade bearbeitet/);
+  } finally { await freshPage.mouse.up(); }
+  const afterInk = await until('Saved concurrent teacher stroke', inspect, state =>
+    !state.busy && !state.persistence.pending && state.revision !== beforeInk.revision &&
+    state.objects.some(item => item.type === 'freedraw' && !beforeIds.has(item.id)));
+  const late = await apply(pendingEdit, beforeInk.revision);
+  assert.equal(late.applied, false);
+  assert.match(late.error, /inzwischen verändert/);
+  assert.equal(late.state.revision, afterInk.revision);
+  const storedInk = (await board()).snapshot.elements;
+  assert.ok(storedInk.some(item => !item.isDeleted && item.type === 'freedraw' && !beforeIds.has(item.id)));
+  assert.ok(!storedInk.some(item => item.text === pendingEdit[0].text));
+  console.log(engine + ': held pen and stale revision reject the agent edit without losing ink');
   assert.deepEqual(pageErrors, []);
   console.log(`${engine}: stale Room history is pruned, teacher Undo/Redo stays available, and a fresh profile reopens the saved board`);
 } finally {
