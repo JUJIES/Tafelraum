@@ -4,7 +4,7 @@ import {mkdir, open, readFile, rename, rm, stat, writeFile} from 'node:fs/promis
 import {basename, dirname, extname, join} from 'node:path';
 import {preserveWorksheetProofs, describeStoredProofs, viewWorksheetProof} from './worksheet-proofs.mjs';
 import {viewVideo} from './video-context.mjs';
-import {attachmentInput, materialHeaderType} from './lesson-files.mjs';
+import {attachmentInput, attachmentMaxBytes, materialHeaderType, verifiedContext} from './lesson-files.mjs';
 import {listenToAudio, mediaTypes, videoHasAudio, videoPoster} from './listen-audio.mjs';
 import {workingCopy} from './working-copy.mjs';
 import {browserSnapshot, inspectMaterial} from './material-browser.mjs';
@@ -341,6 +341,38 @@ export async function createMaterialResults({archive, getKit, checkArchive}) {
 
   return {
     offer,
+    // A chat text source is read-only. Keep its original name as metadata.
+    // Even HTML source never becomes a browser resource or importable offer.
+    async preserveTextSource(conversationId, file, signal) {
+      const {id, name, size, type, data} = verifiedContext(file, file.id);
+      if (type !== 'text/plain') throw Error('Kein Textanhang.');
+      const snapshotId = randomUUID();
+      const {directory, verify} = await folder(conversationId, snapshotId, true);
+      try {
+        await withMaterialStaging('tafelraum-chat-text-', async root => {
+          await writeFile(join(root, 'source.txt'), Buffer.from(data, 'base64'), {flag: 'wx', mode: 0o600, signal});
+          await verify();
+          await copy({sourceRoot: root, sourcePath: 'source.txt', destinationRoot: directory,
+            packageFolder: false, signal, maxBytes: attachmentMaxBytes});
+        });
+        await verify();
+        return {snapshotId, id, name, size, type};
+      } catch (error) {
+        if (await verify().then(() => true, () => false)) await rm(directory, {recursive: true, force: true});
+        throw error;
+      }
+    },
+    async readTextSource(conversationId, source, signal) {
+      const {directory, verify} = await folder(conversationId, source.snapshotId);
+      await verify();
+      return withMaterialSnapshot({sourceRoot: directory, sourcePath: 'source.txt', packageFolder: false,
+        maxBytes: attachmentMaxBytes, timeout: 30_000, signal}, async path => {
+        const data = await readFile(path, {encoding: 'base64', signal});
+        await verify();
+        if (source.type !== 'text/plain') throw Error('Kein Textanhang.');
+        return verifiedContext({...source, data}, source.id);
+      });
+    },
     // Teacher uploads use the same verified snapshot and deletion scope as
     // generated files, but are never listed as agent results or revisions.
     async preserveUpload(conversationId, file, signal) {

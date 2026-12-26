@@ -800,7 +800,7 @@ export async function createLessonChatHost({
     const canPreview = disclose && connection?.conversationId === detail.id;
     const project = (item, available) =>
       projectMaterialResult(item, available, artifactAction?.artifactId === item.id, lessonId);
-    return detail.messages.map(({recipient, dependencies, requestHash, artifacts, uploads, nativeThread, failure, diagnostics, ...message}) => {
+    return detail.messages.map(({recipient, dependencies, requestHash, artifacts, uploads, textSources, nativeThread, failure, diagnostics, ...message}) => {
       const owned = disclose && detail.status !== 'trash' && recipient === login?.recipient;
       const effects = message.effects?.map(({requestDigest, ...effect}) =>
         effect.status === 'confirmed' && ['media-speech', 'media-image'].includes(effect.kind)
@@ -1260,7 +1260,7 @@ export async function createLessonChatHost({
   }
 
   function createTurnResults(current, activeTurn, {
-    trackDependencies, effects, diagnostics, writeTurnUpdate, getExchange, rememberWorksheetCopy,
+    trackDependencies, effects, diagnostics, writeTurnUpdate, getExchange, rememberWorksheetCopy, conversation, attached,
   }) {
     const startingLogin = current.login;
     const {conversationId} = activeTurn;
@@ -1276,6 +1276,31 @@ export async function createLessonChatHost({
       if (!resultTurnActive(signal, version) || !await checkAccess(current) || !resultTurnActive(signal, version)) {
         throw Error('Der Quellenzugriff wurde widerrufen.');
       }
+    }
+    // Only direct uploads in this thread. Independent of lesson context and
+    // excluded from automatic recall, cross-chat search and material actions.
+    const priorText = new Map();
+    if (materialResults) {
+      for (const message of [...conversation.messages].reverse()) {
+        if (message.recipient !== startingLogin.recipient || message.status !== 'completed'
+            || !Array.isArray(message.textSources)) continue;
+        for (const source of message.textSources) {
+          if (source?.type === 'text/plain' && !priorText.has(source.id)
+              && !attached.some(item => item.id === source.id)) priorText.set(source.id, source);
+        }
+      }
+    }
+    const previousTextAttachments = [...priorText.values()].map(({id, name, size, type}) => ({id, name, size, type}));
+    async function readChatText(id, cancellation) {
+      const source = priorText.get(id);
+      if (!source) return;
+      const signal = AbortSignal.any([cancellation, activeTurn.signal]);
+      const version = accessVersion;
+      await verifyResultTurn(signal, version);
+      const file = await materialResults.readTextSource(conversationId, source, signal);
+      await verifyResultTurn(signal, version);
+      current.chatAttachments = true;
+      return file;
     }
     function privateResultCandidates() {
       const saved = chats.get(conversationId);
@@ -1436,7 +1461,7 @@ export async function createLessonChatHost({
         throw error;
       }
     }
-    return {readReopenedProof, inspectResult, listResults, reopenResult, saveResult};
+    return {readReopenedProof, inspectResult, listResults, reopenResult, saveResult, previousTextAttachments, readChatText};
   }
 
   async function handleWebsiteAccess({req, json}) {
@@ -1750,9 +1775,20 @@ export async function createLessonChatHost({
         }
       }
       if (materialResults && uploads.length) {
-        const snapshots = [];
+        const snapshots = [], textSources = [];
         for (const [index, file] of attached.entries()) {
-          if (!uploads.includes(file) || file.type === 'text/plain') continue;
+          if (!uploads.includes(file)) continue;
+          if (file.type === 'text/plain') {
+            if (!keep) {
+              try {
+                textSources.push(await materialResults.preserveTextSource(conversationId, file, activeTurn.signal));
+              } catch {
+                activeTurn.signal.throwIfAborted();
+                logWarning = 'Ein Textanhang konnte nicht für spätere Aufträge in diesem Gespräch gespeichert werden.';
+              }
+            }
+            continue;
+          }
           const result = await materialResults.preserveUpload(conversationId, file, activeTurn.signal).catch(() => {
             activeTurn.signal.throwIfAborted();
             logWarning = 'Ein Anhang konnte nicht zur späteren Übernahme im Chat gespeichert werden.';
@@ -1761,7 +1797,9 @@ export async function createLessonChatHost({
             contexts: [], materials: [], conversations: [], collection: false, shareable: false, chatAttachments: true,
           }});
         }
-        if (snapshots.length) await writeTurnUpdate(() => ({uploads: snapshots}));
+        if (snapshots.length || textSources.length) await writeTurnUpdate(() => ({
+          ...(snapshots.length && {uploads: snapshots}), ...(textSources.length && {textSources}),
+        }));
       }
       if (keep && attached.length) {
         for (const file of attached) {
@@ -1844,9 +1882,9 @@ export async function createLessonChatHost({
       const web = searchAvailable && !current.nativeSearch
         ? createSearchTurn({automation, approval: searchApproval, chatgpt: current.login.chatgpt, liveTurn,
           checkAccess: () => checkAccess(current)}) : undefined;
-      const {readReopenedProof, inspectResult, listResults, reopenResult, saveResult} = createTurnResults(current, activeTurn, {
+      const {readReopenedProof, inspectResult, listResults, reopenResult, saveResult, previousTextAttachments, readChatText} = createTurnResults(current, activeTurn, {
         trackDependencies, effects, diagnostics, writeTurnUpdate,
-        getExchange: () => exchange,
+        getExchange: () => exchange, conversation, attached,
         rememberWorksheetCopy: (...args) => provider?.rememberWorksheetCopy?.(...args),
       });
       const browserSources = new Map();
@@ -1875,6 +1913,7 @@ export async function createLessonChatHost({
           effects.delete(id);
           return {};
         }),
+        previousTextAttachments, readChatText,
         attached, liveTurn, personal, recordEffect, collection: current.collection, worksheetHistory: current.worksheetHistory,
         accountSession: live,
         captureCanvas,
@@ -1897,6 +1936,7 @@ export async function createLessonChatHost({
         ? {id, title, ready, classId, className, subjectId, subjectName, seriesId, seriesName} : active;
       const permissions = personal ? automation?.status() : undefined;
       const context = {active: activeContext,
+        ...(previousTextAttachments.length && {previousTextAttachments: previousTextAttachments.slice(0, 4)}),
         ...(current.login.browser ? {connectedApps: connectedApps(browserApps)} : {}), collection: current.collection, workMode, automation: permissions,
         ...(navigation ? {originLessonId: target.originId ?? null, writeTargetId: target.targetId ?? null} : {}), earlier, ...(recalled.length ? {recall: recalled} : {})};
       const log = startLog(record, {model: current.login.chatgpt?.model ?? 'fixture', lessonId: active.id,

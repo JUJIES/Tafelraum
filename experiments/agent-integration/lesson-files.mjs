@@ -10,7 +10,7 @@ import {readPdf, textSection} from './document-read.mjs';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const keyPattern = /^[a-f0-9]{64}$/;
 export const workModes = Object.freeze(['draft', 'confirm', 'prepare']);
-const maxBytes = 3 * 1024 * 1024;
+export const attachmentMaxBytes = 3 * 1024 * 1024;
 const textExtension = /\.(txt|srt|vtt|md|csv|tsv|json|html|css)$/i;
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const metadata = ({id, name, type, size}) => ({id, name, type, size});
@@ -65,11 +65,11 @@ export function materialHeaderType(name, bytes) {
 
 export function attachment(value) {
   if (typeof value?.name !== 'string' || value.name.length > 200 || /[\u0000-\u001f/\\]/.test(value.name)
-      || !value.name.trim() || typeof value.data !== 'string' || value.data.length > Math.ceil(maxBytes / 3) * 4) {
+      || !value.name.trim() || typeof value.data !== 'string' || value.data.length > Math.ceil(attachmentMaxBytes / 3) * 4) {
     throw Error('Ungültiger Anhang oder Datei größer als 3 MB.');
   }
   const bytes = Buffer.from(value.data, 'base64');
-  if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64') !== value.data) throw Error('Ungültige Dateidaten.');
+  if (!bytes.length || bytes.length > attachmentMaxBytes || bytes.toString('base64') !== value.data) throw Error('Ungültige Dateidaten.');
   let type = materialHeaderType(value.name, bytes);
   if (!type && textExtension.test(value.name)) {
     const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
@@ -104,7 +104,7 @@ ${text ?? ''}`},
     ...(imageUrl ? [{type: 'inputImage', imageUrl}] : [])];
 }
 
-function verifiedContext(file, id) {
+export function verifiedContext(file, id) {
   try {
     const verified = attachment(file);
     if (verified.id === id && file.id === id && file.type === verified.type && file.size === verified.size) return verified;

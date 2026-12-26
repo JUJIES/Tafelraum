@@ -184,6 +184,11 @@ The same interval is available to the listening tool without `wordCount`.
   Example for replacing seconds 8–12 and extending the following gap:
   `{"clips":[{"path":"old.wav","durationSeconds":8},{"path":"new.wav","pauseAfter":0.4},{"path":"old.wav","startSeconds":12}]}`.
   Check the returned timeline. Keep the original until the edit passes.
+  For a new performance reuse the role's voice, accent and profile. Adjust
+  the turn cue. Compare the same speaker across the cut, including pace,
+  loudness and register. If the join is conspicuous, keep the original and
+  explain the issue. Respect a declined recording. Never splice isolated
+  words to simulate a new line.
 - In the same turn `retake_dialogue_line` takes an original dialogue WAV
   `path`, revised `direction` and optional replacement `text`. It keeps
   scene, voice and profile. It requires active speech automation. If a
@@ -191,9 +196,12 @@ The same interval is available to the listening tool without `wordCount`.
   For a longer piece compare the new line with its neighbours, then expand
   the affected block only if needed and authorized. Never retry an uncertain
   charge. Do not claim a listening check if audio input was unavailable.
-- Check downstream facts as well as the edit itself. A bus leaving at
-  10:40 for a twenty-minute ride leaves no snack break before an 11:00
-  tour. Revisit later lines, captions, questions and the answer key.
+- Before recording a revision, reopen the source and separate the requested
+  change from fixed constraints. Recompute consequences such as intervals
+  and totals. Preserve unrelated facts, question targets and order. Revise
+  dependent lines and answers together. If fixed constraints conflict, ask
+  which to relax before spending on speech. Check the final recording against
+  the revised questions, key and transcript. Flag inaccessible source material.
 
 **Comparing revisions.** Keep originals available. For any proposed fix,
 the same words in both versions are a useful comparison. Adjust the clip

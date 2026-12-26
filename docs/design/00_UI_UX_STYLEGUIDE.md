@@ -24,7 +24,7 @@ Use `lucide-react` for shell and contextual actions. The teacher toolbar combine
 
 The active teacher tool has a short indicator on the canvas-facing edge. Preserve ink and shape previews. The indicator follows exclusive tools, including the pointer, clip and cover modes. One-shot actions leave it in place. Respect reduced motion. Room keeps its own controls.
 
-The teacher dock uses icons on all four edges. Give each command a 48 × 48 CSS pixel target, a delayed tooltip with any available shortcut and an accessible name. Separate tools, insertions and canvas commands with two subtle dividers. Mark the active tool on the edge facing the canvas. Keep active tools identifiable without relying on colour alone. Room Canvas retains its floating toolbar and existing labels. Icon-only global actions also need accessible names.
+The teacher dock uses icons on all four edges. Page in whole targets and preserve order and keyboard access when docking. Give each command a 48 × 48 CSS pixel target, a delayed tooltip with any available shortcut and an accessible name. Separate tools, insertions and canvas commands with two subtle dividers. Mark the active tool on the edge facing the canvas. Keep active tools identifiable without relying on colour alone. Room Canvas retains its floating toolbar and existing labels. Icon-only global actions also need accessible names.
 
 Give the canvas the largest uninterrupted area. Group tools by task and distinguish tool selection from global actions. Show stroke width and colour only where relevant. Keep reset, diagnostics and infrequent settings out of the primary tool group. Use spacing for grouping before adding dividers, headings, shadows or cards.
 

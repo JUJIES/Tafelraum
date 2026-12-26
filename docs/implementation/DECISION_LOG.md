@@ -4,6 +4,14 @@
 
 Keep the integrated dock and shared edge controls. Tool gestures and the active indicator follow selection. The central eye owns `^`. Jade replaces the earlier cover finishes. Restore bound covers from the target ID and local geometry. Keep native opaque contours for projection fallback. Lesson notes retain the private storage boundary. Material revisions continue to use `material.replaceElementId`.
 
+## 2026-12-26 · Preserve sources and intent across speech revisions
+
+The assistant reconciles fixed facts, dependent answers and delivery before
+recording. The host scopes recent text sources to the conversation and
+recipient, distinguishes declined recording from failure and keeps the
+audio edit local when only timing changes. Use listening alongside timing
+and transcript checks. The teacher decides unresolved content conflicts.
+
 ## 2026-12-26 · Stage Live speech and local audio revisions
 
 The assistant selects delivery and teaching content. The trusted media host

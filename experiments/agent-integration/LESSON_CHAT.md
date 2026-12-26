@@ -781,6 +781,13 @@ receives projected metadata only. Text sources and old name-only records
 have no invented material target. Single HTML source files are distinct
 from validated interactive packages.
 
+For follow-ups, the private store also retains direct text uploads outside
+saved lesson context. Include up to four recent text descriptors in the next prompt for the
+same conversation and recipient. Use `lesson_context` list for older sources
+from completed requests. Read a selected source with `lesson_context` by ID
+without a lesson. Keep text out of transferable cards and leave old records
+unchanged.
+
 ### Private offers
 
 Shell files can expire immediately after an assignment. Use `offer_material`
@@ -1261,6 +1268,9 @@ cannot open external URLs, select a provider endpoint or install material.
 See the [media guide](../../docs/agent-examples/MEDIEN.md).
 
 In manual mode the host accepts one image and one speech batch per turn.
+Only an explicit decline records a teacher decision. On decline, leave the
+recording alone. Missing approval, timeout and a lost connection are separate
+from teacher intent. Do not retry a charge of uncertain status.
 Each requires a separate gesture for the displayed request. The media grant
 has two alternatives. **Nur Bilder automatisch** uses an `image-v1` gesture
 bound to the connection and automation scope. Its `imageOnly` flag keeps
@@ -1587,7 +1597,8 @@ examples in German.
 | --- | --- |
 | „Mach mir aus diesem Hörtext ein A2-Arbeitsblatt mit Lösungen.“ | Supply only a bus recording. Check that the assistant hears it, asks answerable questions, validates the worksheet pair and offers the requested result. |
 | „Hier ist mein Arbeitsbogen mit Lösung. Erstelle das passende Hörbeispiel und Transkript.“ | Supply only questions and key (school gate, 10:15, 20 minutes, 11:00 tour). Check the finished recording against the key without the script, then verify the transcript. No worksheet rewrite. |
-| „Der Bus fährt jetzt um 10:40 Uhr. Pass bitte auch die Aufgaben an.“ | In a later turn reopen the earlier result. No time remains for the old snack break. Update the dependent line, transcript, affected questions and answers. Keep unrelated items intact. |
+| „Der Bus fährt jetzt um 10:40 Uhr. Pass bitte auch die Aufgaben an.“ | In a later turn reopen the earlier result. No time remains for the old snack break. Update the dependent line, transcript, affected questions and answers. Keep unrelated items intact. Ask before changing fixed times. |
+| „Wie lautete Frage 5 im ursprünglichen Anhang?“ | Restart the host. Check the original text via `lesson_context` in the same conversation. Verify isolation by conversation and recipient, and no new offer. |
 | „Lass nach der Uhrzeit eine Sekunde mehr Zeit.“ | Measure the original gap. Add one second, preserve wording and delivery, check the new gap, no paid generation. |
 | „Die letzte Frage etwas langsamer, die Pausen passen.“ | Change the phrase, listen to the transition, compare speech rate without the quiet periods. No extra pauses substituted for slower speech. |
 | „Das klingt zu aufgeregt. Sprich nur die Antwort ruhiger.“ | Preserve voice and content, authorize any new take, compare joins against the original. Leave the prior result intact on cancellation. |

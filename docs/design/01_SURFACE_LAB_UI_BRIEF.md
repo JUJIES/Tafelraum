@@ -69,7 +69,7 @@ Die Lehrerleiste belegt standardmäßig die Unterkante. Die gespeicherte Seite h
 
 Andock-Erkennung und Andockvorschau beziehen sich auf die sichtbare Canvasfläche, nicht auf das gesamte Browserfenster. Die Vorschau bleibt deshalb an allen vier Seiten innerhalb der Arbeitsfläche und passt Breite, Lage und Mittelpunkt beim Öffnen oder Schließen der Unterrichtsnavigation gemeinsam mit der Canvasfläche an.
 
-An allen vier Kanten stehen die Symbole in derselben Reihenfolge mit Tooltip und zugänglichem Namen. Zwei feine Linien teilen den Platz zwischen Werkzeugen, Einfügeaktionen und Canvasaktionen gleichmäßig. Nach 400 ms mit Maus oder Tastaturfokus erscheint der Name mit verfügbarem Kürzel zur Canvasfläche hin. Escape, Scrollen und Klick schließen den Hinweis.
+Der Griff öffnet per Klick die Seitenwahl, Pfeiltasten docken direkt an. Bei wenig Platz blättert die Leiste um ganze Tasten. An allen vier Kanten stehen die Symbole in derselben Reihenfolge mit Tooltip und zugänglichem Namen. Zwei feine Linien teilen den Platz zwischen Werkzeugen, Einfügeaktionen und Canvasaktionen gleichmäßig. Nach 400 ms mit Maus oder Tastaturfokus erscheint der Name mit verfügbarem Kürzel zur Canvasfläche hin. Escape, Scrollen und Klick schließen den Hinweis.
 
 ### Werkzeugleiste kurz ausblenden – fokussierte UI-Probe
 

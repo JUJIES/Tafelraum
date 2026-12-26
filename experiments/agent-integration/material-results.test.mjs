@@ -10,7 +10,7 @@ import test from 'node:test';
 import {chromium, webkit} from '../../prototypes/surface-shell-a-b/node_modules/playwright/index.mjs';
 import {closeServer, fixtureCleanup, lessonFixture} from './test-support/lesson-fixture.mjs';
 import {createConversations} from './lesson-chats.mjs';
-import {openLessonFiles} from './lesson-files.mjs';
+import {attachment, openLessonFiles} from './lesson-files.mjs';
 import {copyMaterialSource, materialVersion} from './workspace-material.mjs';
 import {createMaterialResults, projectMaterialResult} from './material-results.mjs';
 import {mediaRuntime} from './host-layout.mjs';
@@ -74,6 +74,13 @@ test('chat uploads preserve original file bytes by conversation, excluding plain
     await assert.rejects(store.checkWorkingCopy(conversation, item, signal));
   }
   assert.equal(await store.preserveUpload(conversation, {name:'Notiz.txt', type:'text/plain'}, signal), undefined);
+  const text = attachment({name: 'Blatt.html', data: Buffer.from('<p>10:15 Uhr</p>').toString('base64')});
+  const source = await store.preserveTextSource(conversation, text, signal);
+  assert.deepEqual(await store.readTextSource(conversation, source, signal), text);
+  await assert.rejects(store.readTextSource(randomUUID(), source, signal));
+  const path = join(archive, '_private', 'lesson-agent', 'material-results', conversation, source.snapshotId, 'source.txt');
+  await writeFile(path, '<p>10:40 Uhr</p>');
+  await assert.rejects(store.readTextSource(conversation, source, signal), /Ungültige gespeicherte/);
   await store.purge(conversation);
   await assert.rejects(readFile(join(archive, '_private', 'lesson-agent', 'material-results', conversation)), {code:'ENOENT'});
 });

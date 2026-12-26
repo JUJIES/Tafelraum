@@ -223,6 +223,12 @@ backups and is purged with the conversation. Transfers require the original
 recipient. Only an explicit import creates an independent lesson material.
 Deleting a chat does not delete that material. Earlier name-only entries
 cannot recover file bytes.
+
+Direct text attachments also have a private conversation copy for follow-up
+requests. The same recipient can reopen a recent source in that conversation.
+These copies are included in backups and purged with the conversation. They
+are not material cards. Text saved as lesson context follows the existing
+lesson context lifecycle.
 New exchanges carry a local recipient fingerprint and known source dependencies.
 On a content read, the descriptor-based copy helper hashes the file bytes
 or the relative names, structure and bytes of a package. A link uses its URL.

@@ -97,6 +97,12 @@ function describe(request, previousUncertainCents, previousUncertain) {
   throw Error('Die Medienanfrage ist ungültig.');
 }
 
+// Only the explicit decline button signals a teacher decision. Expiry,
+// malformed answers and missing native proof must never be attributed to it.
+export class MediaDeclined extends Error {
+  constructor() { super('Medienauftrag abgelehnt und nicht freigegeben.'); }
+}
+
 // Both the HTTP answer and the separate, one-use native response are required.
 // Only paid speech needs a dollar estimate and the native Keychain exchange.
 export async function approveMedia({approval, liveTurn, signal, turnId, checkAccess, request, previousUncertainCents = 0, previousUncertain = false}) {
@@ -113,6 +119,7 @@ export async function approveMedia({approval, liveTurn, signal, turnId, checkAcc
     && await checkAccess() === true && !signal?.aborted && !liveTurn.signal?.aborted && !liveTurn.revoked;
   if (!await current()) throw Error('Der Medienzugang ist abgelaufen.');
   const result = await liveTurn.ask({kind: 'approval', text: 'Medien an OpenAI senden?', media}, {signal});
+  if (result === false) throw new MediaDeclined();
   if (typeof result?.mediaAction !== 'string' || !uuid.test(result.mediaAction)) {
     throw Error('Der Medienauftrag wurde nicht freigegeben.');
   }

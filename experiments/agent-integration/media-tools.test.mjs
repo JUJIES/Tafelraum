@@ -612,3 +612,42 @@ test('Live script, contextual replacement and receipt stay inside the approved t
   assert.match(starts[2].input[0].content[0].text,/Ten forty/);
   assert.deepEqual(f.events.at(-1).usage,{seconds:4.5});
 });
+
+test('explicit speech decline is distinct from incomplete approval and does not permit a retry', async t => {
+  for (const answer of [false, null, {}, {mediaAction: randomUUID()}]) {
+    const confirm = t.mock.fn(() => { throw Error('private broker detail'); });
+    const f = await fixture(t, {media: personalMedia({confirm})});
+    const rejected = assert.rejects(f.call(), error => {
+      assert.doesNotMatch(error.message, /private/);
+      if (answer === false) assert.match(error.message, /abgelehnt.*Keine Ersatzstimme oder Wortmontage/);
+      else assert.doesNotMatch(error.message, /abgelehnt/);
+      return true;
+    });
+    const proposal = await waitForApproval(f.liveTurn);
+    f.liveTurn.answer(proposal.id, answer);
+    await rejected;
+    assert.equal(confirm.mock.callCount(), answer?.mediaAction ? 1 : 0);
+    assert.deepEqual(f.events, []);
+    await assert.rejects(f.call(), /Nicht wiederholen/);
+  }
+});
+
+test('a Live pickup after the same speaker retains the text cue and profile without sending audio', async t => {
+  const automation = createAutomationGrants({connectionId:'test', approval:{confirm:()=> 'sk-'+randomUUID()}});
+  await automation.enable({kind:'media',action:randomUUID()});
+  const requests = [];
+  const f = await fixture(t, {automation, media: {async approve({request, dialogueCue}) {
+    requests.push({request, dialogueCue});
+    return {send: async () => audio};
+  }}});
+  const batch = {dialogue:true, voice:'halo', direction:'British English', profiles:{halo:'Classmate'},
+    segments:['One more thing.', 'Bring lunch.', {voice:'vesper', text:'Of course.'}]};
+  const {files} = await f.call(batch);
+  await f.retake({path:files[1].path, direction:'Gentler'});
+  const {request, dialogueCue} = requests.at(-1);
+  assert.deepEqual(dialogueCue, {text:'One more thing.'});
+  assert.equal(request.voice, batch.voice);
+  assert.equal(request.direction, batch.direction);
+  assert.deepEqual(request.profiles, batch.profiles);
+  assert.deepEqual(request.segments, [{text:'Bring lunch.',direction:'Gentler'}]);
+});

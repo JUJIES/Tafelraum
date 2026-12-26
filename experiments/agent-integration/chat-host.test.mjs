@@ -1519,7 +1519,7 @@ test('authorized material revisions remain available across recall, collection s
   assert.equal(renamed.effects[0].status, 'confirmed');
 });
 
-test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 45_000}, async t => {
+async function privateHostFixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'tafelraum-turn-restart-')));
   const archive = join(root, 'archive');
   const workspace = join(root, 'workspace');
@@ -1566,8 +1566,27 @@ test('host process loss keeps acknowledged private results and confirmed effects
           async context() { return {...lesson, ready: true}; },
           withWorkspace(_path, {recordEffect}) { record = recordEffect; return this; }},
         async openAgent({workspace: scratch}) {
-          return {workspace: scratch, async close() {}, async turn({text, author, liveTurn}) {
+          return {workspace: scratch, async close() {}, async turn({text, author, liveTurn, context}) {
             const call = async (name, args) => JSON.parse((await author.call(name, args, liveTurn.signal, () => {}))[0].text);
+            if (text === 'Remember text') return {text: 'Datei gelesen'};
+            if (text.startsWith('Earlier text ')) {
+              const id = text.split(' ').at(-1);
+              const read = () => author.call('lesson_context', {action: 'read', id}, liveTurn.signal, () => {});
+              if (text.includes('denied')) {
+                assert.equal(context.previousTextAttachments, undefined);
+                await assert.rejects(read());
+              } else {
+                const [file] = context.previousTextAttachments;
+                assert.equal(file.id, id);
+                assert.equal(file.name, 'Aufgaben.txt');
+                assert.doesNotMatch(JSON.stringify(context), /SYNTHETIC_ANSWER|snapshotId/);
+                assert.deepEqual(await call('lesson_context', {action: 'list'}), [file]);
+                assert.deepEqual(await call('reopen_material_result', {}), []);
+                assert.match((await read())[0].text, /SYNTHETIC_ANSWER/);
+                await assert.rejects(call('lesson_context', {action: 'save', id}));
+              }
+              return {text: 'Quelle geprüft'};
+            }
             if (text.startsWith('Revision ')) {
               const id = text.slice('Revision '.length);
               const revision = {kind: 'file', title: 'Revision', path: 'image.png', revisionOf: id};
@@ -1670,6 +1689,33 @@ test('host process loss keeps acknowledged private results and confirmed effects
     return {child, get, post, send: body => post('turn', body)};
   }
 
+  return {launch, archive, workspace, png};
+}
+
+test('earlier chat text is readable after restart only in its original thread and account', {timeout: 30_000}, async t => {
+  const {launch} = await privateHostFixture(t);
+  const original = await launch();
+  const textChat = (await (await original.post('conversation', {op: 'create'})).json()).conversationId;
+  const textFile = attachment({name: 'Aufgaben.txt', data: Buffer.from('SYNTHETIC_ANSWER').toString('base64')});
+  const sendText = async (session, conversationId, text, attachments = []) => {
+    const response = await session.send({conversationId, clientTurnId: randomUUID(), text, attachments});
+    assert.equal(response.status, 200, await response.text());
+  };
+  await sendText(original, textChat, 'Remember text', [textFile]);
+  assert.doesNotMatch(JSON.stringify((await original.get(textChat)).messages), /textSources|snapshotId|SYNTHETIC_ANSWER/);
+  const closed = once(original.child, 'close');
+  original.child.kill('SIGKILL');
+  await closed;
+  const resumed = await launch();
+  await sendText(resumed, textChat, 'Earlier text read ' + textFile.id);
+  const other = await (await resumed.post('conversation', {op: 'create'})).json();
+  await sendText(resumed, other.conversationId, 'Earlier text denied ' + textFile.id);
+  const differentRecipient = await launch('unrelated-synthetic-account');
+  await sendText(differentRecipient, textChat, 'Earlier text denied ' + textFile.id);
+});
+
+test('host process loss keeps acknowledged private results and confirmed effects', {timeout: 45_000}, async t => {
+  const {launch, archive, workspace, png} = await privateHostFixture(t);
   const original = await launch();
   const {conversationId} = await original.get();
   const clientTurnId = randomUUID();

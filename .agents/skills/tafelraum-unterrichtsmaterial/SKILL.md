@@ -59,9 +59,18 @@ Gespräche. Unterscheide frühere Wünsche vom aktuellen Auftrag.
 - **Hörverstehen** — Aus der Aufnahme lösbare Fragen und passende Lösungen
   entwickeln. Bei gegebenem Arbeitsbogen die Lösungshinweise zuerst klären,
   dann das Skript darauf abstimmen. In beiden Richtungen die fertige Aufnahme
-  ohne Lösungsschlüssel gegen die Aufgaben prüfen. Bei Änderungen auch
-  spätere Aussagen, Lösungen, Transkript und Zeitmarken abgleichen. Nur die
-  beauftragten Ergebnisse anbieten. Nicht geprüfte Stellen benennen.
+  ohne Lösungsschlüssel gegen die Aufgaben prüfen und mit dem Schlüssel
+  vergleichen. Nur die beauftragten Ergebnisse anbieten.
+- **Änderungen** — Vor der Aufnahme Original und Folgeauftrag abgleichen.
+  Nur die beauftragten Fakten und ihre notwendigen Folgen ändern. Rechne
+  abhängige Angaben nach. Behalte sonstige Vorgaben, Fragen und Reihenfolge
+  bei. Bei einem echten Zielkonflikt vor der Aufnahme gezielt nachfragen.
+  Fehlende Vorlagen benennen. Prüfe anschließend spätere Aussagen, Aufgaben,
+  Lösungen, Transkript und Zeitmarken am fertigen Ton.
+  Bei einer Neufassung Stimme, Akzent und Rollenprofil beibehalten, nur die
+  gewünschte Darbietung ändern. Vergleiche die Rolle im Original und beide
+  Schnittstellen im Kontext, soweit vorhanden. Nach abgelehnter Aufnahme
+  keinen Ersatz aus Wortschnipseln bauen.
 - **Hörprobe und Messung** — `listen_to_audio` macht auf Wunsch auch
   einzelne Stellen hörbar. `measure_speech` misst Dauer und Ruhephasen,
   mit Wortzahl auch das Tempo. Beispiel E dient als Orientierung für

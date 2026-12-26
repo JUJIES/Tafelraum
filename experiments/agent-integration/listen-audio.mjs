@@ -79,7 +79,10 @@ export async function videoHasAudio(path, signal) {
 // macOS decoder. No archive lookup, playback, transcription or provider call.
 async function decodeClip(workspace, stagingRoot, args, signal) {
   const {path, startSeconds = 0, durationSeconds} = args ?? {};
-  const format = typeof path === 'string' && formats.get(extname(path).slice(1).toLowerCase());
+  if (typeof path !== 'string' || !path.trim()) {
+    throw Error('Relativer Audiopfad fehlt. In Code Mode erfolgreiche JSON-Antwort einmal mit JSON.parse(result) lesen. Für Schnitt oder wiedergeöffnete Datei path, für Sprachaufnahmen files[i].path verwenden.');
+  }
+  const format = formats.get(extname(path).slice(1).toLowerCase());
   if (!format || path.includes('\0')
     || Object.keys(args).some(key => !['path', 'startSeconds', 'durationSeconds'].includes(key))
     || !Number.isFinite(startSeconds) || startSeconds < 0

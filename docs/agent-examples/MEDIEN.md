@@ -154,7 +154,17 @@ private result reopened this turn. Offer individual parts only if requested.
 
 Example: `listen_to_audio({"path":"mix.wav","startSeconds":12,"durationSeconds":8})`.
 Omit both times for a short recording. Choose up to 180 seconds per call.
-In Code Mode use `audio(await tools.listen_to_audio({path:"mix.wav"}))`.
+In Code Mode parse JSON text before accessing fields. Keep audio data
+separate from error text.
+
+```js
+const result = await tools.edit_speech({clips:[{path:"take.wav",pauseAfter:1}]});
+const mix = typeof result === "string" ? JSON.parse(result) : result;
+const a = await tools.listen_to_audio({path:mix.path});
+if (typeof a === "string" && a.startsWith("data:audio/")) audio(a);
+else text(a);
+```
+
 Report only the portion actually heard. If unavailable, identify any checks
 based on text, timing or levels separately.
 

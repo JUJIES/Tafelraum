@@ -28,6 +28,9 @@ test('native samples observe access, snapshot boundaries and source lifetime', {
   await writeFile(join(workspace, 'broken.mp3'), 'invalid audio');
   const invoke = (args, access = {audioStaging}, signal = new AbortController().signal) =>
     withStudioTools({}, {}, {}, workspace, undefined, access).call('listen_to_audio', args, signal);
+  for (const invalid of [undefined, '', {path}]) {
+    await assert.rejects(invoke({path: invalid}), /JSON.parse.*files\[i\].path/);
+  }
   await assert.rejects(invoke({path}, {}), /keine Audioeingaben/);
   await assert.rejects(invoke({path}, {audioStaging}, AbortSignal.abort()), {name: 'AbortError'});
   for (const args of [{path: '../outside.wav'}, {path: 'linked.wav'}, {path: '/private.wav'},
@@ -135,7 +138,7 @@ test('edit speech in the workspace preserves originals and returns measured join
   t.after(() => rm(root,{recursive:true,force:true}));
   const workspace = join(root,'scratch'), attachmentStaging = join(root,'staging');
   await mkdir(workspace); await mkdir(attachmentStaging);
-  const tools = withStudioTools({}, {}, {}, workspace, undefined, {attachmentStaging});
+  const tools = withStudioTools({}, {}, {}, workspace, undefined, {attachmentStaging, audioStaging: attachmentStaging});
   const edit = async clips => JSON.parse((await tools.call('edit_speech',{clips},new AbortController().signal))[0].text);
   const path = 'source.wav', pcm = Buffer.alloc(48000);
   for (let i=0; i<24000; i++) pcm.writeInt16LE(Math.round(6000*Math.sin(i/9)),2*i);
@@ -145,6 +148,9 @@ test('edit speech in the workspace preserves originals and returns measured join
   assert.ok(slower.durationSeconds > 1.05 && slower.durationSeconds < 1.16);
   const mix = await edit([{path,durationSeconds:0.25,pauseAfter:1},{path:slower.path},{path,startSeconds:0.75}]);
   const out = await readFile(join(workspace,mix.path));
+  const [sample] = await tools.call('listen_to_audio', {path: mix.path, durationSeconds: 0.25}, AbortSignal.timeout(10000));
+  assert.equal(sample.type, 'inputAudio');
+  assert.match(sample.audioUrl, /^data:audio\/wav;base64,/);
   assert.equal(mix.timeline[1].startSeconds,1.25);
   assert.deepEqual(out.subarray(44,12044),pcm.subarray(0,12000));
   assert.deepEqual(out.subarray(12044,60044),Buffer.alloc(48000));

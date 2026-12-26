@@ -3,13 +3,14 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {AutomationDecision, automationText} from './automation-grants.mjs';
 import {bindMaterialDirectory, publishMediaFile, withMaterialSnapshot, withMaterialStaging} from './workspace-material.mjs';
-import {voices, spokenLine, speechIssue, dialogueLimit, imageSizes, visibleText} from './media-approval.mjs';
+import {MediaDeclined, liveVoices, voices, spokenLine, speechIssue, dialogueLimit, imageSizes, visibleText} from './media-approval.mjs';
 
 const voice = {type: 'string', enum: voices};
 const direction = {type: 'string', maxLength: 500};
 const tool = (name, description, properties, required = Object.keys(properties)) => ({
   name, description, inputSchema: {type: 'object', properties, required, additionalProperties: false},
 });
+const speechResult = 'Code Mode success is JSON text. Parse once with JSON.parse(result) for files[i].path. On error read the message, never rerun a paid call to recover paths.';
 export const mediaTools = [
   tool('generate_image', 'Generate or edit a PNG through native ChatGPT. Size is a preference. For an edit or visual continuity pass references (up to 4 authorized local PNG/JPEG/WebP paths, maximum 4 MiB each). Without these the image tool sees only your prompt. For cutouts set background="transparent" and check files[].hasTransparentPixels. For scenes omit background. Describe the image in at most 1800 characters. Returns a relative workspace path. Never retry an uncertain charge.', {
     prompt: {type: 'string', maxLength: 1800}, size: {type: 'string', enum: imageSizes},
@@ -20,10 +21,11 @@ export const mediaTools = [
     'Prefer GPT-Live-1.2 for new material: German flitz/nuri/juni, UK halo/vesper, US gleam/meridian, Australian pearl/ripple, Irish willow/stone, Indian English aabha. Other voices are legacy Realtime for continuity. Never mix families in one batch. Choose voice and optional direction for pace, emotion, accent, emphasis or pronunciation. Keep notes outside the script. Phrasing and local time stretching affect pace in different ways.',
     'Send strings or {text, voice?, direction?}. Default: 1–6 independent takes. Line settings override defaults.',
     'For dialogue options and listening examples see docs/agent-examples/dialogue/GUIDE.md, including “Listen and edit in context”. Optional dialogue=true: 2–8 turns with at least two voices, Live takes use the previous scripted line as silent context. Legacy dialogues retain per-voice sessions and partner audio.',
-    'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Use profiles keyed by voice for stable roles. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
-    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Check facts and flagged takes, hear transitions if available. Use edit_speech for local pacing and replacement. Recheck listening questions and answers after changes.',
+    'In dialogue mode give shared direction for the scene and pacing within phrases. Match the requested pace and learner needs. For extra support try calm connected phrasing, clear endings and breathing room after key information. Keep each voice and its profile (accent, age, baseline delivery) constant across revisions. Use profiles keyed by voice. For one independent pickup repeat the original profile in direction. Segment direction can express a pivotal reaction to a cue. Up to 500 characters per note.',
+    'Dialogue options include measure_speech for timing, listen_to_audio for clarity and interaction, local edits, and authorized retakes. Check facts and flagged takes, hear transitions if available. Use edit_speech for local pacing and replacement. Before recording revisions preserve unrelated facts and question targets, check dependent answers, clarify conflicts. After recording check the final audio against transcript and key.',
     'Maximum 500 characters per passage and 1800 total. Returns ordered mono PCM16 WAV files at 24 kHz. For extensions reopen or export the original and request only new passages.',
     'Assemble locally and offer the finished file or package with offer_material. Check fidelity and disclose the AI voice. Never retry an uncertain charge.',
+    speechResult,
   ].join(' '), {
     voice, direction, dialogue: {type: 'boolean'},
     profiles: {type: 'object', additionalProperties: false, properties: Object.fromEntries(voices.map(name => [name, direction]))},
@@ -39,6 +41,7 @@ export const mediaTools = [
     'Paid alternative for one original dialogue WAV from this turn with automatic speech approval (image-only does not qualify). Useful for unclear words or acting.',
     'Pass its returned path and a revised turn direction. Keep voice, scene and profile. Optional text replaces this line. Recheck dependent cues and worksheet answers.',
     'Compare in context for voice drift. Keep the original if better. Local pitch-preserving tempo editing is another option for rushed phrases.',
+    speechResult,
   ].join(' '), {path: {type: 'string'}, direction, text: {type:'string', maxLength:500}}, ['path','direction']),
 ];
 export const isMediaTool = name => mediaTools.some(tool => tool.name === name);
@@ -133,6 +136,7 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       stagingRoot: staging, maxBytes, timeout: 10000, signal}, async file => {
       const bytes = await readFile(file);
       if (sha256(bytes) !== previous.sha256) throw Error('Die vorherige Dialogaufnahme wurde verändert.');
+      if (liveVoices.includes(voice)) return {text: partner.text};
       return {text: partner.text, voice: partner.voice, pcm: bytes.subarray(44)};
     });
     return {request, cue};
@@ -193,7 +197,14 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
     try {
       grant = await media.approve({chatgpt, dialogueCue: alternative?.cue, references: inputs, liveTurn, turnId: liveTurn.id, signal, checkAccess, request, previousUncertainCents,
         reservation, previousUncertain: previousUncertain.length > 0})
-        .catch(() => { throw Error('Medienanfrage nicht freigegeben oder Medien-API nicht verfügbar. Nichts gesendet.'); });
+        .catch(error => {
+          if (error instanceof MediaDeclined) {
+            throw Error('Die Lehrkraft hat die Medienanfrage abgelehnt. Nichts gesendet. Nicht erneut versuchen.'
+              + (image ? '' : ' Aufnahme unverändert lassen. Keine Ersatzstimme oder Wortmontage.'));
+          }
+          // Keep broker details and credentials private.
+          throw Error('Medienanfrage nicht freigegeben. Bestätigung fehlend, abgelaufen oder technisch nicht verfügbar. Nichts gesendet.');
+        });
       if (!grant || typeof grant.send !== 'function' || (!reservation && !image && (!Number.isFinite(grant.maximumUsd) || grant.maximumUsd <= 0))) {
         throw Error('Keine Medienfreigabe. Es wurde nichts gesendet.');
       }
@@ -258,9 +269,12 @@ export function createMediaTurn({media, chatgpt, liveTurn, workspace, staging, p
       }
       if (request.dialogue && !alternative) {
         for (const [index, file] of files.entries()) {
-          const partner = index > 0 && spokenLine(request, index - 1).voice !== spokenLine(request, index).voice;
+          // Live uses the preceding text even for a continued speech by one
+          // speaker. Legacy Realtime only uses a different speaker's audio.
+          const hasCue = index > 0 && (liveVoices.includes(request.voice)
+            || spokenLine(request, index - 1).voice !== spokenLine(request, index).voice);
           originals.set(file.path, {batch: request, index, sha256: file.sha256,
-            previous: partner ? {path: files[index - 1].path, sha256: files[index - 1].sha256} : undefined});
+            previous: hasCue ? {path: files[index - 1].path, sha256: files[index - 1].sha256} : undefined});
         }
       }
       return {files};
